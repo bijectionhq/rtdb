@@ -1,6 +1,6 @@
 //! What a configured policy is charged for.
 //!
-//! `verification/verus/w41_c07_steps` mounts this file and `rust/crates/principal` verifies it in place.
+//! `verification/verus/w41_c07_steps` mounts this file and `rust/crates/trust` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -25,12 +25,22 @@ pub(crate) fn charged(bytes: usize, held: usize, fixed: usize) -> usize {
     if held > room || fixed > room - held { usize::MAX } else { bytes + held + fixed }
 }
 
+/// A named table holds its schema and table buffers plus a fixed 96-byte entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == charge(bytes as int, schema as int + table as int, 96),
+))]
+pub(super) fn charge_table(bytes: usize, schema: usize, table: usize) -> usize {
+    charged(charged(bytes, schema, 0), table, 96)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
 
     #[test]
     fn a_charge_stops_at_the_greatest_number() {
+        assert_eq!(charge_table(1, 2, 3), 102);
+        assert_eq!(charge_table(1, usize::MAX, 1), usize::MAX);
         assert_eq!(charged(1, 2, 32), 35);
         assert_eq!(charged(usize::MAX - 34, 2, 32), usize::MAX);
         assert_eq!(charged(usize::MAX - 33, 2, 32), usize::MAX);

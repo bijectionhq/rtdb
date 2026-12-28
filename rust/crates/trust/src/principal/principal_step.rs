@@ -2,7 +2,7 @@
 //! whole database.
 //!
 //! `verification/verus/auth_db_engine_steps` and `verification/verus/login_rules` mount this file and
-//! `rust/crates/principal` verifies it in place.
+//! `rust/crates/trust` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 
@@ -105,4 +105,40 @@ pub fn key_range_memory_bytes(start_len: usize, end_len: usize) -> usize {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (known && holds)))]
 pub fn over_whole_database(known: bool, holds: bool) -> bool {
     known && holds
+}
+
+/// How a configured account came to be this one.
+#[derive(Clone, Copy)]
+pub enum AccountProof {
+    /// By its name alone, which a login rule trusts.
+    Named,
+    /// By a credential.
+    Proved,
+    /// By being in the process of the application that owns the database.
+    EmbeddedOwner,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl AccountProof {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> self is Proved || self is EmbeddedOwner,
+    ))]
+    pub(super) fn identifies_member(self) -> bool {
+        !matches!(self, Self::Named)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> self is Proved))]
+    pub(super) fn proves_account(self) -> bool {
+        matches!(self, Self::Proved)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> length > 0))]
+pub(super) fn has_subject(length: usize) -> bool {
+    length != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> length > 0 && !contains_nul))]
+pub(super) fn local_name(length: usize, contains_nul: bool) -> bool {
+    has_subject(length) && !contains_nul
 }

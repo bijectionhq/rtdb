@@ -43,9 +43,10 @@ proof fn a_charge_only_grows(bytes: int, held: int, fixed: int)
 {
 }
 
-/// A right to read footprints is of no use to a reader that some labels hide rows from.
-proof fn a_hidden_row_hides_the_footprint(whole: bool)
-    ensures !principal_w41_step::footprint(whole, false),
+/// A table whose two buffers alone use all remaining space saturates the policy charge.
+proof fn an_overflowing_table_saturates(bytes: int, schema: int, table: int)
+    requires bytes + schema + table >= usize::MAX,
+    ensures principal_w41_step::charge(bytes, schema + table, 96) == usize::MAX,
 {
 }
 

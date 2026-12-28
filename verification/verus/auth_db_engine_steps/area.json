@@ -41,7 +41,6 @@
     "proof::principal_step::role_heap_bytes": "rust/crates/trust/src/principal/principal_step.rs",
     "proof::auth_step::policy_digest_route": "rust/crates/auth/src/auth_step.rs",
     "proof::principal_step::key_range_memory_bytes": "rust/crates/trust/src/principal/principal_step.rs",
-    "proof::principal_step::label_entry_memory_bytes": "rust/crates/trust/src/principal/principal_step.rs",
     "proof::auth_step::address_block_family_match": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::remote_place_kind": "rust/crates/auth/src/auth_step.rs",
     "proof::witness_step::certificate_scope_step": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
@@ -98,7 +97,9 @@
     "proof::laws::home_error_classes_are_disjoint": "verification/verus/auth_db_engine_steps/laws.rs",
     "proof::laws::update_finish_moved_requires_failed_conflict": "verification/verus/auth_db_engine_steps/laws.rs",
     "proof::laws::active_erasure_outcomes_partition": "verification/verus/auth_db_engine_steps/laws.rs",
-    "proof::laws::selectivity_bps_floors_at_one": "verification/verus/auth_db_engine_steps/laws.rs"
+    "proof::laws::selectivity_bps_floors_at_one": "verification/verus/auth_db_engine_steps/laws.rs",
+    "proof::principal_step::local_name": "rust/crates/trust/src/principal/principal_step.rs",
+    "proof::principal_step::has_subject": "rust/crates/trust/src/principal/principal_step.rs"
   },
   "controls": {
     "foreign_certificate_bucket": {
@@ -335,23 +336,6 @@
         {
           "file": "rust/crates/trust/src/principal/principal_step.rs",
           "function": "key_range_memory_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "label_entry_memory_bytes_drops_overhead": {
-      "defect": "Label entry memory charge drops 32-byte overhead.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/principal/principal_step.rs",
-          "find": "if capacity <= usize::MAX - 32 {\n        capacity + 32\n    } else {\n        usize::MAX\n    }",
-          "replace": "capacity"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/principal/principal_step.rs",
-          "function": "label_entry_memory_bytes",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1168,6 +1152,40 @@
         {
           "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "columnar_batch_part_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_principal_step_local_name": {
+      "defect": "Accepts a local name containing NUL.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "find": "    has_subject(length) && !contains_nul\n",
+          "replace": "    has_subject(length)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "function": "local_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_principal_step_has_subject": {
+      "defect": "Admits the empty subject instead of nonempty subjects.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "find": "    length != 0\n",
+          "replace": "    length == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "function": "has_subject",
           "category": "postcondition not satisfied"
         }
       ]

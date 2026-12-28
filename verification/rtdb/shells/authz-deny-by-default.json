@@ -50,7 +50,7 @@
         "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
-        "the embedding's fixed owner cannot produce a proved account": "pub fn embedded_owner\\([\\s\\S]*?proof: AccountProof::EmbeddedOwner,\\s*refresh: None, cell: None, entry: None,[\\s\\S]*?pub fn proved_account\\([\\s\\S]*?AccountProof::Named \\| AccountProof::EmbeddedOwner, \\.\\. \\}[\\s\\S]*?=> None"
+        "the embedding's fixed owner cannot produce a proved account": "(?s)pub fn embedded_owner\\(.*?proof: AccountProof::EmbeddedOwner,\\s*refresh: None, cell: None, entry: None,.*?pub fn proved_account\\(.*?Authority::Configured \\{ account, proof, refresh, entry, \\.\\. \\} => proof\\.proves_account\\(\\)\\.then\\(\\|\\| \\{"
       }
     },
     {
@@ -92,10 +92,10 @@
         "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
-        "missing account grants confer no database right and a named grant wins": "let\\s+mut\\s+overrides\\s+=\\s+grants\\.cloned\\(\\)\\.unwrap_or_default\\(\\);[\\s\\S]*?let\\s+default\\s+=\\s+overrides\\.remove\\(\"\\*\"\\)\\.unwrap_or_else\\(\\|\\|\\s+PolicyGrant::scoped\\(RightSet::NONE,\\s+ScopeGrant::default\\(\\)\\)\\);[\\s\\S]*?pub\\s+fn\\s+grant_on\\(\\&self,\\s+database:\\s+\\&str\\)\\s+\\->\\s+\\&PolicyGrant\\s+\\{\\s+self\\.deciding\\(database\\)\\.1\\s+\\}[\\s\\S]*?policy_step::deciding\\(\\&self\\.overrides,\\s+\\&self\\.default,\\s+database\\)\\s+\\}\\s+pub\\s+fn\\s+rights_on\\(\\&self,\\s+database:\\s+\\&str\\)\\s+\\->\\s+RightSet\\s+\\{\\s+self\\.grant_on\\(database\\)\\.rights\\s+\\}",
-        "a whole operation checks rights before requiring unrestricted scope": "pub\\s+fn\\s+authorize_whole\\(\\&self,\\s+database:\\s+\\&str,\\s+right:\\s+Right\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+require_unrestricted_read\\(\\&self\\.authorize_scoped\\(database,\\s+right\\)\\?\\)\\s+\\}",
-        "only unrestricted scope bypasses the typed row visibility refusal": "if\\s+\\*scope\\s+==\\s+ScopeFilter::Unrestricted\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(hides_rows\\(\\)\\)\\s+\\}\\s+///[^\\n]*\\s+pub\\s+fn\\s+hides_rows\\(\\)\\s+->\\s+Anomaly\\s+\\{\\s+Anomaly::from_code\\(errors::RESTRICTED_READ_PROJECTION,\\s+\"This\\s+operation\\s+requires\\s+unrestricted\\s+row\\s+visibility\"\\)\\s+\\.with_context\\(\"feature\",\\s+ROW_VISIBILITY\\.into\\(\\)\\)",
-        "scoped authority returns visibility after checking the required right": "let\\s+grant\\s+=\\s+policy\\.grant_on\\(database\\);\\s+let\\s+user\\s+=\\s+account\\.subject\\(\\);\\s+match\\s+grant\\.rights\\.grant\\(needed\\)\\s+\\{\\s+Grant::Whole\\s+=>\\s+Ok\\(grant\\.labels\\.reader_scope\\(grant\\.rights\\)\\),"
+        "missing account grants confer no database right and a named grant wins": "let mut overrides = grants\\.cloned\\(\\)\\.unwrap_or_default\\(\\);\\s*let default = overrides\\.remove\\(\"\\*\"\\)\\.unwrap_or_else\\(\\|\\| PolicyGrant::rights\\(RightSet::NONE\\)\\);\\s*Self::from_grants\\(default, overrides\\)[\\s\\S]*?policy_step::deciding\\(&self\\.overrides, &self\\.default, database\\)",
+        "a whole operation checks the requested right against the current grant": "pub fn authorize_whole\\(\\&self, database: \\&str, right: Right\\) \\-> Result<\\(\\)> \\{\\s*self\\.authorize_scoped\\(database, right\\)\\.map\\(drop\\)",
+        "only unrestricted scope bypasses the typed row visibility refusal": "if \\*scope == ScopeFilter::Database \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*Err\\(hides_rows\\(\\)\\)[\\s\\S]*?Anomaly::from_code\\(errors::RESTRICTED_READ_PROJECTION, \"This operation requires unrestricted row visibility\"\\)\\s*\\.with_context\\(\"feature\", ROW_VISIBILITY\\.into\\(\\)\\)",
+        "scoped authority returns visibility after checking the required right": "let grant = policy\\.grant_on\\(database\\);\\s*let user = account\\.subject\\(\\);\\s*match grant\\.rights\\.grant\\(needed\\) \\{\\s*Grant::Whole => Ok\\(grant\\.rights\\.reader_scope\\(\\)\\),"
       }
     },
     {
@@ -319,8 +319,8 @@
         "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
-        "a capability has no configured right on a database": "pub fn rights_on\\(&self, database: &str\\) -> RightSet \\{\\s*match &self\\.authority \\{\\s*Authority::Configured \\{ policy, \\.\\. \\} => policy\\.rights_on\\(database\\),\\s*Authority::Capability \\{ \\.\\. \\} => RightSet::NONE,",
-        "key-only tenant identity comes from the admitted capability": "Authority::Capability \\{ bearer: ChainBearer::KeyOnly, capability \\} =>\\s*capability\\.tenant_member_key\\(\\)\\.map\\(\\|key_digest\\| TenantMember::CapabilityKey \\{\\s*cell: capability\\.cell\\(\\),\\s*key_digest,\\s*\\}"
+        "a database role has no configured rights": "policy_step::configured_rights\\(match \\&self\\.authority \\{\\s*Authority::Configured \\{ policy, \\.\\. \\} => Some\\(policy\\.rights_on\\(database\\)\\),\\s*Authority::Role \\{ \\.\\. \\} => None,\\s*\\}\\)",
+        "key-only tenant identity comes from the admitted role": "Authority::Role \\{ bearer: TokenSubject::KeyOnly, role \\} =>\\s*Some\\(TenantMember::CapabilityKey \\{\\s*cell: role\\.cell\\(\\),\\s*key_digest: role\\.subject_key\\(\\),"
       }
     },
     {

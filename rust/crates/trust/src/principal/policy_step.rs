@@ -8,6 +8,7 @@
 
 use std::{cmp::Ordering, collections::BTreeMap};
 
+use crate::rights::RightSet;
 use rtdb_scalar::text_lookup::under;
 #[cfg(verus_keep_ghost)]
 use rtdb_scalar::text_order::{texts_compare_by_their_bytes, two_texts};
@@ -29,6 +30,18 @@ pub(crate) fn deciding<'a, 'n, G>(
     match under(entries, database) {
         Some(grant) => (database, grant),
         None => ("*", default),
+    }
+}
+
+/// A role has no configured rights, even when it also carries a proved account.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    configured is None ==> out.mask() == 0,
+    configured matches Some(rights) ==> out == rights,
+))]
+pub(super) fn configured_rights(configured: Option<RightSet>) -> RightSet {
+    match configured {
+        Some(rights) => rights,
+        None => RightSet::empty(),
     }
 }
 

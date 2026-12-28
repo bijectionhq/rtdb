@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_value;
+extern crate self as rtdb_scalar;
 
 mod laws;
 #[path = "../../../rust/crates/auth/src/login_step.rs"]

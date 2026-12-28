@@ -132,7 +132,7 @@ impl PolicyGrant {
 
     /// Control authorizes whole-database operator actions.
     pub fn with_control(mut self) -> Result<Self> {
-        if !self.read_tables.is_empty() {
+        if principal_w46_step::has_table_role(Some(self.read_tables.len())) {
             return Err(Anomaly::from_code(self::errors::DATABASE_NOT_GRANTED, "A table role cannot control the database"));
         }
         self.control = DatabaseControl::Granted;
@@ -142,11 +142,9 @@ impl PolicyGrant {
     /// Whether it authorizes whole-database operator actions.
     pub fn controls(&self) -> bool { self.control == DatabaseControl::Granted }
 
-    /// Whether its reader sees the rows of every place.
-
     fn memory_bytes(&self) -> usize {
         self.read_tables.iter().fold(0usize, |bytes, table| {
-            bytes.saturating_add(table.schema.capacity()).saturating_add(table.name.capacity()).saturating_add(96)
+            principal_w41_step::charge_table(bytes, table.schema.capacity(), table.name.capacity())
         })
     }
 }
@@ -226,7 +224,7 @@ pub struct UserName(String);
 
 impl UserName {
     pub fn new(name: &str) -> Result<Self> {
-        if name.is_empty() || name.contains('\0') {
+        if !principal_step::local_name(name.len(), name.contains('\0')) {
             return Err(Anomaly::from_code(self::errors::USER_NAME, "A user name must be nonempty and contain no NUL"));
         }
         Ok(Self(name.to_owned()))
@@ -242,7 +240,7 @@ pub struct OidcSub(String);
 
 impl OidcSub {
     pub fn new(subject: &str) -> Result<Self> {
-        if subject.is_empty() {
+        if !principal_step::has_subject(subject.len()) {
             return Err(Anomaly::from_code(self::errors::OIDC_SUBJECT, "The OIDC subject must be nonempty"));
         }
         Ok(Self(subject.to_owned()))
@@ -279,7 +277,7 @@ impl AccountIdentity {
 
     fn memory_bytes(&self) -> usize {
         match self {
-            Self::Oidc { issuer, sub } => issuer.as_str().len().saturating_add(sub.0.capacity()),
+            Self::Oidc { issuer, sub } => principal_w41_step::charged(issuer.len(), sub.0.capacity(), 0),
             Self::Local { name, .. } => name.0.capacity(),
         }
     }
@@ -350,16 +348,7 @@ enum Authority {
     },
 }
 
-/// How a configured account came to be this one.
-#[derive(Clone, Copy)]
-pub enum AccountProof {
-    /// By its name alone, which a login rule trusts.
-    Named,
-    /// By a credential.
-    Proved,
-    /// By being in the process of the application that owns the database.
-    EmbeddedOwner,
-}
+pub use principal_step::AccountProof;
 
 /// What a node's configuration admits for one account. The code that proves accounts forms it, and nothing else.
 pub struct ConfiguredAuthority {
@@ -436,7 +425,7 @@ impl Principal {
             Coverage::Cell => 0,
             Coverage::KeyRanges { ranges } => ranges.iter().fold(0usize, |bytes, range| {
                 let entry = principal_step::key_range_memory_bytes(range.start().len(), range.end().map_or(0, <[u8]>::len));
-                bytes.saturating_add(entry)
+                principal_w41_step::charged(bytes, entry, 0)
             }),
             Coverage::Database { birth_key, .. } => birth_key.capacity(),
         }
@@ -506,10 +495,10 @@ impl Principal {
         use rtdb_domain::tenant::TenantMember;
 
         match &self.authority {
-            Authority::Configured { proof: AccountProof::Named, .. } => None,
-            Authority::Configured { account, proof: AccountProof::Proved | AccountProof::EmbeddedOwner, .. }
-            | Authority::Role { bearer: TokenSubject::Account(ProvedAccount { identity: account, .. }), .. } =>
-                account_member(account),
+            Authority::Configured { account, proof, .. } => {
+                if proof.identifies_member() { account_member(account) } else { None }
+            }
+            Authority::Role { bearer: TokenSubject::Account(account), .. } => account_member(&account.identity),
             Authority::Role { bearer: TokenSubject::KeyOnly, role } =>
                 Some(TenantMember::CapabilityKey {
                     cell: role.cell(),
@@ -537,11 +526,11 @@ impl Principal {
 
     pub fn proved_account(&self) -> Option<ProvedAccount> {
         match &self.authority {
-            Authority::Configured { account, proof: AccountProof::Proved, refresh, entry, .. } =>
-                Some(ProvedAccount { identity: account.clone(), refresh: refresh.clone(), entry: entry.clone() }),
+            Authority::Configured { account, proof, refresh, entry, .. } => proof.proves_account().then(|| {
+                ProvedAccount { identity: account.clone(), refresh: refresh.clone(), entry: entry.clone() }
+            }),
             Authority::Role { bearer: TokenSubject::Account(account), .. } => Some(account.clone()),
-            Authority::Configured { proof: AccountProof::Named | AccountProof::EmbeddedOwner, .. }
-            | Authority::Role { bearer: TokenSubject::KeyOnly, .. } => None,
+            Authority::Role { bearer: TokenSubject::KeyOnly, .. } => None,
         }
     }
 
@@ -605,10 +594,10 @@ impl Principal {
     }
 
     pub fn rights_on(&self, database: &str) -> RightSet {
-        match &self.authority {
-            Authority::Configured { policy, .. } => policy.rights_on(database),
-            Authority::Role { .. } => RightSet::NONE,
-        }
+        policy_step::configured_rights(match &self.authority {
+            Authority::Configured { policy, .. } => Some(policy.rights_on(database)),
+            Authority::Role { .. } => None,
+        })
     }
 
     /// The row visibility of this authority after admission to read the named database.
@@ -729,4 +718,27 @@ pub fn authentication_required() -> Anomaly {
         self::errors::NO_MATCHING_RULE,
         "Authentication is required",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_ownership_identifies_a_member_without_proving_credentials() {
+        assert!(AccountProof::EmbeddedOwner.identifies_member());
+        assert!(!AccountProof::EmbeddedOwner.proves_account());
+        assert!(!AccountProof::Named.identifies_member());
+        assert!(!AccountProof::Named.proves_account());
+        assert!(AccountProof::Proved.identifies_member());
+        assert!(AccountProof::Proved.proves_account());
+    }
+
+    #[test]
+    fn only_a_local_name_excludes_nul() {
+        assert!(UserName::new("").is_err());
+        assert!(OidcSub::new("").is_err());
+        assert!(UserName::new("x\0y").is_err());
+        assert!(OidcSub::new("x\0y").is_ok());
+    }
 }

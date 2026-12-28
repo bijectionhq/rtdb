@@ -33230,61 +33230,60 @@ rust/crates/trust/src/policy.rs	unavailable	shell	Builds the unavailable policy 
 rust/crates/trust/src/policy.rs	valid	shell	Projects issuer, revision and revocation facts for snapshot_valid.
 rust/crates/trust/src/policy.rs	versions	shell	Pairs the cell version with the signer slot version, using zero for an absent signer.
 rust/crates/trust/src/policy.rs	with_issuer	shell	Installs the assignment key at version one only when installs_issuer admits the snapshot.
-rust/crates/trust/src/principal/mod.rs	account	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	account_capability	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	account_member	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	admit	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	authentication_required	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	authority_heap_bytes	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	authorize_control	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	authorize_scoped	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	authorize_whole	shell	authorize_scoped and require_unrestricted_read decide; open callees: require_unrestricted_read (this file), authorize_scoped (this file)
+rust/crates/trust/src/principal/mod.rs	account	shell	Borrows the configured account or account carried by a role, if present.
+rust/crates/trust/src/principal/mod.rs	account_member	shell	Maps an account to the tenant member representation using the local incarnation or OIDC issuer and subject.
+rust/crates/trust/src/principal/mod.rs	account_role	shell	Pairs a proved account with the authenticated role and delegates to admit.
+rust/crates/trust/src/principal/mod.rs	admit	shell	Charges the checked principal allocation to the memory budget and stores the authority's receipt owner.
+rust/crates/trust/src/principal/mod.rs	authentication_required	shell	Constructs the typed no matching rule refusal.
+rust/crates/trust/src/principal/mod.rs	authority_heap_bytes	shell	Projects account, entry, policy, coverage and token sizes for configured_heap_bytes and role_heap_bytes.
+rust/crates/trust/src/principal/mod.rs	authorize_control	shell	Checks the cell revision and submits the configured control mark to over_whole_database.
+rust/crates/trust/src/principal/mod.rs	authorize_scoped	shell	Checks the configuration revision and renders the RightSet::grant outcome or the role target refusal.
+rust/crates/trust/src/principal/mod.rs	authorize_whole	shell	Delegates the named right to authorize_scoped and discards the scope.
 rust/crates/trust/src/principal/mod.rs	bind_table_read	shell	Checks the cell policy and submits request presence and membership to allows_table_read before constructing a call-local principal.
-rust/crates/trust/src/principal/mod.rs	capability	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	capability_actor	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	check	shell	Asks the cell roots to validate the configured realm and policy digest.
-rust/crates/trust/src/principal/mod.rs	configured	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	configured_account	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/trust/src/principal/mod.rs	check	shell	Invokes the supplied cell revision check.
+rust/crates/trust/src/principal/mod.rs	configured	shell	Packages the configured authority and delegates reservation to admit.
+rust/crates/trust/src/principal/mod.rs	configured_account	shell	Borrows the configured account for test support.
 rust/crates/trust/src/principal/mod.rs	configured_footprint	shell	authorize_whole decides
-rust/crates/trust/src/principal/mod.rs	configured_read	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/trust/src/principal/mod.rs	configured_read	shell	Wraps the scope returned by authorize_scoped for Read.
 rust/crates/trust/src/principal/mod.rs	controls	shell	compares the control mark of a grant
-rust/crates/trust/src/principal/mod.rs	coverage_memory_bytes	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	decision_visibility	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/trust/src/principal/mod.rs	coverage_memory_bytes	shell	Projects the birth buffer or folds range charges with key_range_memory_bytes and charged.
+rust/crates/trust/src/principal/mod.rs	deciding	shell	Forwards the default and override map to policy_step::deciding.
+rust/crates/trust/src/principal/mod.rs	decision_visibility	shell	Projects the configured or signed rights into their decision scope.
 rust/crates/trust/src/principal/mod.rs	digest	shell	Hashes the configured grant and, for a table role, its ordered length-prefixed table names.
 rust/crates/trust/src/principal/mod.rs	embedded_owner	shell	names the root account, the policy of the superuser and the proof of the embedding, and passes them to configured
 rust/crates/trust/src/principal/mod.rs	entry	shell	projects the login out of the authority, or none for a key alone
-rust/crates/trust/src/principal/mod.rs	for_account	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	grant_id_on	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	grant_ids	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	grants_some_footprint	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	hides_rows	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	holdings	shell	confirms the policy with the cell and lends the grants or the capability
-rust/crates/trust/src/principal/mod.rs	identity	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	is_capability	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	is_keyed_only	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	keyed	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	labels_on	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	may_handoff_writer	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	memory_bytes	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	new	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	proved_account	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	reader_scope	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	reads_every_place	shell	compares the reader scope of a grant with the unrestricted one
-rust/crates/trust/src/principal/mod.rs	reads_some_footprint	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	receipt_namespace	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	require_erasure	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	require_unrestricted_read	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/trust/src/principal/mod.rs	fmt	shell	Renders the identity of a proved account without its refresh handle.
+rust/crates/trust/src/principal/mod.rs	for_account	shell	Separates the wildcard entry from named grants and constructs an empty grant for an absent default.
+rust/crates/trust/src/principal/mod.rs	grant_id_on	shell	Hashes the name and grant returned by deciding.
+rust/crates/trust/src/principal/mod.rs	grant_ids	shell	Enumerates the wildcard and named grants and collects their digests.
+rust/crates/trust/src/principal/mod.rs	grant_on	shell	Projects the grant from deciding.
+rust/crates/trust/src/principal/mod.rs	grants_some_footprint	shell	Scans the default and named entries using RightSet::contains for ReadFootprint.
+rust/crates/trust/src/principal/mod.rs	has_role_session	shell	Projects the role authority variant.
+rust/crates/trust/src/principal/mod.rs	hides_rows	shell	Builds the typed row visibility refusal with feature context.
+rust/crates/trust/src/principal/mod.rs	identity	shell	Projects the configured or bearer account identity, or the role's subject key.
+rust/crates/trust/src/principal/mod.rs	is_keyed_only	shell	Projects the key-only bearer variant.
+rust/crates/trust/src/principal/mod.rs	keyed	shell	Packages the key-only bearer and delegates to admit.
+rust/crates/trust/src/principal/mod.rs	may_handoff_writer	shell	Queries RightSet::contains for HandoffWriter on the configured rights.
+rust/crates/trust/src/principal/mod.rs	memory_bytes	shell	Projects held buffer sizes and folds the table and override charges using charge_table and charged.
+rust/crates/trust/src/principal/mod.rs	new	shell	Builds the revision callback or grant map, or passes string facts to local_name and has_subject before ownership.
+rust/crates/trust/src/principal/mod.rs	proved_account	shell	Projects the bearer account or uses proves_account to select configured credentials with their refresh handle.
+rust/crates/trust/src/principal/mod.rs	reader_scope	shell	Lends the configured scope or projects the reader scope of the selected grant or role.
+rust/crates/trust/src/principal/mod.rs	reads_some_footprint	shell	Checks the cell revision before querying grants_some_footprint on configured policy.
+rust/crates/trust/src/principal/mod.rs	receipt_owner	shell	Projects the stored owner or frames the configured, bearer or key-only identity through OwnerId.
+rust/crates/trust/src/principal/mod.rs	require_erasure	shell	Passes tenant membership and held Erase to over_whole_database and renders the refusal.
+rust/crates/trust/src/principal/mod.rs	require_unrestricted_read	shell	Maps the database scope to success and a denied projection to hides_rows.
 rust/crates/trust/src/principal/mod.rs	requires_table_check	shell	Projects the configured table count or absence of a configured grant for has_table_role.
-rust/crates/trust/src/principal/mod.rs	revalidate	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	rights_on	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	root	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	stable_actor	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	subject	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	superuser	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/trust/src/principal/mod.rs	revalidate	shell	Sequences revision, lease and provider checks, rechecking the role after an awaited credential refresh.
+rust/crates/trust/src/principal/mod.rs	rights_on	shell	Projects a policy grant's rights and passes configured authority or its absence to configured_rights.
+rust/crates/trust/src/principal/mod.rs	role_session	shell	Lends the session of a role authority.
+rust/crates/trust/src/principal/mod.rs	root	shell	Builds the local root identity with the fixed root incarnation.
+rust/crates/trust/src/principal/mod.rs	stable_actor	shell	Delegates realm binding of the tenant member to PrincipalIdentity::from_member.
+rust/crates/trust/src/principal/mod.rs	subject	shell	Lends the account name or OIDC subject.
+rust/crates/trust/src/principal/mod.rs	superuser	shell	Constructs the root policy with aggregate rights and database control.
 rust/crates/trust/src/principal/mod.rs	table_reader	shell	Constructs a read-only grant after has_table_role accepts its named tables.
-rust/crates/trust/src/principal/mod.rs	tenant_member	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	user_id	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
-rust/crates/trust/src/principal/mod.rs	with_control	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/trust/src/principal/mod.rs	tenant_member	shell	Uses identifies_member for configured accounts and projects authenticated bearer accounts or cell-qualified subject keys.
+rust/crates/trust/src/principal/mod.rs	user_id	shell	Projects the subject of an available account.
+rust/crates/trust/src/principal/mod.rs	with_control	shell	Checks for a table role with has_table_role before attaching the control mark.
 rust/crates/trust/src/receipt_namespace.rs	account	shell	Passes the account name and incarnation to the local receipt owner encoder.
 rust/crates/trust/src/receipt_namespace.rs	identity	shell	Frames the domain and ordered fields selected by receipt_namespace_w46_step and feeds them to SHA-256.
 rust/crates/trust/src/receipt_namespace.rs	member	shell	Passes the cell name and subject bytes to the member receipt owner encoder.

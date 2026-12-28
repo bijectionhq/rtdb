@@ -14,8 +14,8 @@
         "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
-        "a proved principal carries its provider proof through extraction": "pub fn proved_account\\(&self\\) -> Option<ProvedAccount> \\{\\s*match &self\\.authority \\{\\s*Authority::Configured \\{ account, proof: AccountProof::Proved, refresh, entry, \\.\\. \\} =>\\s*Some\\(ProvedAccount \\{ identity: account\\.clone\\(\\), refresh: refresh\\.clone\\(\\), entry: entry\\.clone\\(\\) \\}\\),\\s*Authority::Capability \\{ bearer: ChainBearer::Account\\(account\\), \\.\\. \\} => Some\\(account\\.clone\\(\\)\\),",
-        "account capability renewal requires both credential proof and current roots": "Authority::Capability \\{ bearer, capability \\} => \\{\\s*capability\\.check\\(WallTime::from_micros\\(now\\.0\\)\\)\\?;\\s*if let ChainBearer::Account\\(ProvedAccount \\{ identity, refresh: Some\\(credentials\\), \\.\\. \\}\\) = bearer \\{\\s*credentials\\.revalidate\\(identity\\.subject\\(\\)\\)\\.await\\?;\\s*capability\\.check\\(WallTime::from_micros\\(now\\.0\\)\\)\\?;"
+        "a proved principal carries its provider proof through extraction": "pub fn proved_account\\(\\&self\\) \\-> Option<ProvedAccount> \\{\\s*match \\&self\\.authority \\{\\s*Authority::Configured \\{ account, proof, refresh, entry, \\.\\. \\} => proof\\.proves_account\\(\\)\\.then\\(\\|\\| \\{\\s*ProvedAccount \\{ identity: account\\.clone\\(\\), refresh: refresh\\.clone\\(\\), entry: entry\\.clone\\(\\) \\}\\s*\\}\\),\\s*Authority::Role \\{ bearer: TokenSubject::Account\\(account\\), \\.\\. \\} => Some\\(account\\.clone\\(\\)\\),",
+        "account role renewal checks the lease before and after credential refresh": "Authority::Role \\{ bearer, role \\} => \\{\\s*role\\.check\\(WallTime::from_micros\\(now\\.0\\)\\)\\?;\\s*if let TokenSubject::Account\\(ProvedAccount \\{ identity, refresh: Some\\(credentials\\), \\.\\. \\}\\) = bearer \\{\\s*credentials\\.revalidate\\(identity\\.subject\\(\\)\\)\\.await\\?;\\s*role\\.check\\(WallTime::from_micros\\(now\\.0\\)\\)\\?;"
       }
     },
     {

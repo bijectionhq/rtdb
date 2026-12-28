@@ -109882,11 +109882,9 @@
         "rtdb_trust::principal::principal_step::role_heap_bytes": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::principal_step::configured_heap_bytes": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::principal_step::key_range_memory_bytes": "rust/crates/trust/src/principal/principal_step.rs",
-        "rtdb_trust::principal::principal_step::label_entry_memory_bytes": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::principal_step::over_whole_database": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::principal_step::principal_allocation_bytes": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::principal_w41_step::charged": "rust/crates/trust/src/principal/principal_w41_step.rs",
-        "rtdb_trust::principal::principal_w41_step::reads_footprint": "rust/crates/trust/src/principal/principal_w41_step.rs",
         "rtdb_trust::principal::principal_w46_step::allows_table_read": "rust/crates/trust/src/principal/principal_w46_step.rs",
         "rtdb_trust::principal::principal_w46_step::has_table_role": "rust/crates/trust/src/principal/principal_w46_step.rs",
         "rtdb_trust::rights::set::Right::ordinal": "rust/crates/trust/src/rights/set.rs",
@@ -109928,7 +109926,13 @@
         "rtdb_trust::access::bits::Asked::for_target": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::access::bits::RoleRights::assigned": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::authorization::decision::same_use": "rust/crates/trust/src/authorization/decision.rs",
-        "rtdb_trust::authorization::decision::exact_birth": "rust/crates/trust/src/authorization/decision.rs"
+        "rtdb_trust::authorization::decision::exact_birth": "rust/crates/trust/src/authorization/decision.rs",
+        "rtdb_trust::principal::principal_step::local_name": "rust/crates/trust/src/principal/principal_step.rs",
+        "rtdb_trust::principal::principal_step::has_subject": "rust/crates/trust/src/principal/principal_step.rs",
+        "rtdb_trust::principal::principal_w41_step::charge_table": "rust/crates/trust/src/principal/principal_w41_step.rs",
+        "rtdb_trust::principal::principal_step::AccountProof::identifies_member": "rust/crates/trust/src/principal/principal_step.rs",
+        "rtdb_trust::principal::principal_step::AccountProof::proves_account": "rust/crates/trust/src/principal/principal_step.rs",
+        "rtdb_trust::principal::policy_step::configured_rights": "rust/crates/trust/src/principal/policy_step.rs"
       },
       "controls": {
         "access_bits_unknown_bit_accepted": {
@@ -110017,13 +110021,6 @@
           "find": "{ usize::MAX } else { bytes + held + fixed }",
           "replace": "{ 0 } else { bytes + held + fixed }",
           "defect": "Charges nothing for a policy too great to count."
-        },
-        "w41-c07-principal-reads-footprint": {
-          "function": "rtdb_trust::principal::principal_w41_step::reads_footprint",
-          "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
-          "find": "    whole && every_place\n",
-          "replace": "    whole\n",
-          "defect": "Reads a whole footprint for a reader that sees some labels."
         },
         "w46-a01-page-fresh": {
           "function": "rtdb_trust::authorization::authorization_w46_step::page_fresh",
@@ -110206,6 +110203,55 @@
           "find": "    key_len != 0 && is_nonzero(id)\n",
           "replace": "    is_nonzero(id)\n",
           "defect": "Accepts an empty birth key."
+        },
+        "trust_principal_step_local_name": {
+          "function": "rtdb_trust::principal::principal_step::local_name",
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "find": "    has_subject(length) && !contains_nul\n",
+          "replace": "    has_subject(length)\n",
+          "defect": "Accepts a local name containing NUL."
+        },
+        "trust_principal_step_has_subject": {
+          "function": "rtdb_trust::principal::principal_step::has_subject",
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "find": "    length != 0\n",
+          "replace": "    length == 0\n",
+          "defect": "Admits the empty subject instead of nonempty subjects."
+        },
+        "trust_principal_w41_step_charge_table": {
+          "function": "rtdb_trust::principal::principal_w41_step::charge_table",
+          "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
+          "find": "charged(charged(bytes, schema, 0), table, 96)",
+          "replace": "charged(charged(bytes, schema, 0), table, 0)",
+          "defect": "Omits the fixed charge for each named table."
+        },
+        "trust_principal_step_identifies_member": {
+          "function": "rtdb_trust::principal::principal_step::AccountProof::identifies_member",
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "find": "        !matches!(self, Self::Named)\n",
+          "replace": "        true\n",
+          "defect": "Gives a named account a tenant identity."
+        },
+        "trust_principal_step_proves_account": {
+          "function": "rtdb_trust::principal::principal_step::AccountProof::proves_account",
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "find": "        matches!(self, Self::Proved)\n",
+          "replace": "        !matches!(self, Self::Named)\n",
+          "defect": "Treats embedded ownership as a credential."
+        },
+        "trust_principal_step_over_whole_database": {
+          "function": "rtdb_trust::principal::principal_step::over_whole_database",
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "find": "    known && holds\n}",
+          "replace": "    holds\n}",
+          "defect": "Allows an unidentified actor to erase."
+        },
+        "trust_policy_step_configured_rights": {
+          "function": "rtdb_trust::principal::policy_step::configured_rights",
+          "file": "rust/crates/trust/src/principal/policy_step.rs",
+          "find": "        None => RightSet::empty(),",
+          "replace": "        None => RightSet::only(crate::rights::Right::Read),",
+          "defect": "Grants configured Read to a role."
         }
       },
       "areas_only": [

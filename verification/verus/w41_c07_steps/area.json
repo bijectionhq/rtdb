@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the staging of a group, the start of a suspension, the charge and the footprint of a policy, the guards of a submission, the head of a restore, the names of signing domains, the state of a family key, the nodes of an analysis, the blocks of a series and the registry of interests.",
+  "summary": "Pure decisions for the staging of a group, the start of a suspension, the charge of a policy and its named tables, the guards of a submission, the head of a restore, the names of signing domains, the state of a family key, the nodes of an analysis, the blocks of a series and the registry of interests.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/submission.rs",
     "rust/crates/cell-registers/src/standing/mod.rs",
@@ -24,7 +24,6 @@
     "proof::submission_w41_step::samples_decision": "rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs",
     "proof::standing_w41_step::begin": "rust/crates/cell-registers/src/standing/standing_w41_step.rs",
     "proof::principal_w41_step::charged": "rust/crates/trust/src/principal/principal_w41_step.rs",
-    "proof::principal_w41_step::reads_footprint": "rust/crates/trust/src/principal/principal_w41_step.rs",
     "proof::submit_w41_step::is_unbounded": "rust/crates/typed-model/src/submit/submit_w41_step.rs",
     "proof::node_heads_w41_step::stands_at": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w41_step.rs",
     "proof::signing_domain_w41_step::begins": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
@@ -38,7 +37,6 @@
     "proof::laws::one_order_suspends": "verification/verus/w41_c07_steps/laws.rs",
     "proof::laws::a_charge_has_no_order": "verification/verus/w41_c07_steps/laws.rs",
     "proof::laws::a_charge_only_grows": "verification/verus/w41_c07_steps/laws.rs",
-    "proof::laws::a_hidden_row_hides_the_footprint": "verification/verus/w41_c07_steps/laws.rs",
     "proof::laws::a_plain_submission_counts_its_own_guards": "verification/verus/w41_c07_steps/laws.rs",
     "proof::laws::a_bound_leaves_a_doubt": "verification/verus/w41_c07_steps/laws.rs",
     "proof::laws::a_restore_stands_on_one_version": "verification/verus/w41_c07_steps/laws.rs",
@@ -46,7 +44,9 @@
     "proof::laws::a_last_byte_tells_the_kind": "verification/verus/w41_c07_steps/laws.rs",
     "proof::laws::only_one_state_is_live": "verification/verus/w41_c07_steps/laws.rs",
     "proof::laws::a_node_starts_once": "verification/verus/w41_c07_steps/laws.rs",
-    "proof::laws::a_later_cut_asks_no_less": "verification/verus/w41_c07_steps/laws.rs"
+    "proof::laws::a_later_cut_asks_no_less": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::laws::an_overflowing_table_saturates": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::principal_w41_step::charge_table": "rust/crates/trust/src/principal/principal_w41_step.rs"
   },
   "controls": {
     "w41-c07-submission-grown": {
@@ -130,23 +130,6 @@
         {
           "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
           "function": "charged",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c07-principal-reads-footprint": {
-      "defect": "Reads a whole footprint for a reader that sees some labels.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
-          "find": "    whole && every_place\n",
-          "replace": "    whole\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
-          "function": "reads_footprint",
           "category": "postcondition not satisfied"
         }
       ]
@@ -283,6 +266,23 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/predecessor_w41_step.rs",
           "function": "is_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_principal_w41_step_charge_table": {
+      "defect": "Omits the fixed charge for each named table.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
+          "find": "charged(charged(bytes, schema, 0), table, 96)",
+          "replace": "charged(charged(bytes, schema, 0), table, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_w41_step.rs",
+          "function": "charge_table",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,5 +1,5 @@
 {
-  "summary": "A login lets in the name that was proved, only by the method that the first login rule for that name asks for, and the typed name, if there is one, must have the same method; no later rule stands in for one whose address cannot be compared, a chain needs the key of the connection, and a name that was only typed is no account.",
+  "summary": "The first rule for the proved name decides login. A typed name must satisfy its own rule. An embedded owner identifies a tenant member without proving a credential, and a named account alone does neither.",
   "caller_sources": [
     "rust/crates/auth/src/lib.rs",
     "rust/crates/trust/src/principal/mod.rs"
@@ -18,10 +18,12 @@
     "proof::principal_step::over_whole_database": "rust/crates/trust/src/principal/principal_step.rs",
     "proof::laws::no_rule_lets_nobody_in": "verification/verus/login_rules/laws.rs",
     "proof::laws::no_weaker_method_by_another_name": "verification/verus/login_rules/laws.rs",
-    "proof::laws::a_chain_is_held_by_a_key": "verification/verus/login_rules/laws.rs",
-    "proof::laws::who_shows_nothing_is_nobody": "verification/verus/login_rules/laws.rs",
     "proof::laws::a_full_block_is_one_address": "verification/verus/login_rules/laws.rs",
-    "proof::laws::a_part_is_not_the_whole": "verification/verus/login_rules/laws.rs"
+    "proof::laws::credentials_identify_a_member": "verification/verus/login_rules/laws.rs",
+    "proof::laws::a_name_is_no_proof": "verification/verus/login_rules/laws.rs",
+    "proof::laws::an_unknown_actor_cannot_erase": "verification/verus/login_rules/laws.rs",
+    "proof::principal_step::AccountProof::identifies_member": "rust/crates/trust/src/principal/principal_step.rs",
+    "proof::principal_step::AccountProof::proves_account": "rust/crates/trust/src/principal/principal_step.rs"
   },
   "controls": {
     "any_name_is_the_name": {
@@ -131,13 +133,47 @@
         }
       ]
     },
-    "some_labels_are_the_whole": {
-      "defect": "A right over some labels counts for the whole database.",
+    "trust_principal_step_identifies_member": {
+      "defect": "Gives a named account a tenant identity.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/principal/principal_step.rs",
-          "find": "    known && holds && all_labels\n}",
-          "replace": "    known && holds\n}"
+          "find": "        !matches!(self, Self::Named)\n",
+          "replace": "        true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "function": "identifies_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_principal_step_proves_account": {
+      "defect": "Treats embedded ownership as a credential.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "find": "        matches!(self, Self::Proved)\n",
+          "replace": "        !matches!(self, Self::Named)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "function": "proves_account",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_principal_step_over_whole_database": {
+      "defect": "Allows an unidentified actor to erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/principal/principal_step.rs",
+          "find": "    known && holds\n}",
+          "replace": "    holds\n}"
         }
       ],
       "expect": [

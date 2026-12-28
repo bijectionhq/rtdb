@@ -12,7 +12,8 @@
     "proof::set::RightSet::grant": "rust/crates/trust/src/rights/set.rs",
     "proof::text_lookup::under": "rust/crates/scalar/src/text_lookup.rs",
     "proof::laws::an_unnamed_database_is_refused": "verification/verus/configured_grant/laws.rs",
-    "proof::laws::a_wider_default_does_not_add": "verification/verus/configured_grant/laws.rs"
+    "proof::laws::a_wider_default_does_not_add": "verification/verus/configured_grant/laws.rs",
+    "proof::policy_step::configured_rights": "rust/crates/trust/src/principal/policy_step.rs"
   },
   "controls": {
     "the_default_decides_a_named_database": {
@@ -113,6 +114,23 @@
         {
           "file": "verification/verus/configured_grant/laws.rs",
           "function": "a_wider_default_does_not_add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_step_configured_rights": {
+      "defect": "Grants configured Read to a role.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/principal/policy_step.rs",
+          "find": "        None => RightSet::empty(),",
+          "replace": "        None => RightSet::only(crate::rights::Right::Read),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/principal/policy_step.rs",
+          "function": "configured_rights",
           "category": "postcondition not satisfied"
         }
       ]

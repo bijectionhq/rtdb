@@ -2,8 +2,8 @@
 
 use vstd::prelude::*;
 
-use crate::login_step::{Admitted, Place, Rule, Shown, admitted, decides, gives, in_block, is_for, lets_in, passes};
-use crate::principal_step::over_whole_database;
+use crate::login_step::{Place, Rule, decides, gives, in_block, is_for, lets_in, passes};
+use crate::principal_step::{AccountProof, over_whole_database};
 
 verus! {
 
@@ -49,18 +49,18 @@ pub fn no_weaker_method_by_another_name(rules: &[Rule], typed: Option<&[u8]>, wh
     assert(!out);
 }
 
-/// No chain counts on a connection without a proved key, and a typed name never carries one.
-pub fn a_chain_is_held_by_a_key(shown: Shown, roots: bool) {
-    let without = admitted(shown, true, false, roots);
-    assert(without is NoKey);
-    let typed = admitted(Shown::Name, true, true, true);
-    assert(typed is ChainOfKey);
+/// Credentials identify a tenant member. The embedded owner is a member by construction.
+pub fn credentials_identify_a_member(kind: AccountProof) {
+    let member = kind.identifies_member();
+    let proved = kind.proves_account();
+    assert(proved ==> member);
+    assert(kind is EmbeddedOwner ==> member && !proved);
 }
 
-/// Who shows nothing gets nothing without a chain.
-pub fn who_shows_nothing_is_nobody(keyed: bool, roots: bool) {
-    let out = admitted(Shown::Nothing, false, keyed, roots);
-    assert(out is Nobody);
+pub fn a_name_is_no_proof() {
+    let member = AccountProof::Named.identifies_member();
+    let proved = AccountProof::Named.proves_account();
+    assert(!member && !proved);
 }
 
 /// A block of full length holds one address.
@@ -70,9 +70,8 @@ pub fn a_full_block_is_one_address(network: u128, address: u128) {
     assert(inside == (network == address));
 }
 
-/// A right over some labels is none over the whole database.
-pub fn a_part_is_not_the_whole(known: bool, holds: bool) {
-    let whole = over_whole_database(known, holds, false);
+pub fn an_unknown_actor_cannot_erase(holds: bool) {
+    let whole = over_whole_database(false, holds);
     assert(!whole);
 }
 
