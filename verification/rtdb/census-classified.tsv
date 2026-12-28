@@ -21531,13 +21531,19 @@ rust/crates/keys/src/bucket/memory.rs	unwrap	shell	one require_enabled call, whi
 rust/crates/keys/src/bucket/memory.rs	wrap	shell	one require_enabled call, which decides whether the key may be used, then one Record::seal call; open callees: require_enabled (this file), bind (keys/src/bucket.rs)
 rust/crates/keys/src/compartment.rs	cold_object_scope	shell	Supplies the cold-object domain, unit bytes and full immutable key to the digest in that order.
 rust/crates/keys/src/compartment.rs	compartment_keyring_id	shell	Passes the domain, complete lineage and compartment unit to the digest and copies its first 16 bytes into the lineage-scoped identifier.
+rust/crates/keys/src/custody.rs	binding	shell	Answers empty bytes for the unit id, since the log custody inspects and rotates generations only and binds no data key.
 rust/crates/keys/src/custody.rs	from	shell	Renames the two rotation variants and copies the exact successor or newest generation from the key home.
 rust/crates/keys/src/custody.rs	local	shell	Opens the file KMS with the supplied path and entropy and translates a failure through custody_error.
 rust/crates/keys/src/custody.rs	memory	shell	Copies the supplied master into the memory KMS and shares it with the supplied entropy source.
+rust/crates/keys/src/custody.rs	newest	shell	Forwards the pool to the generation listing of the key home and translates a failure through custody_error.
 rust/crates/keys/src/custody.rs	observed	shell	Returns a successful key unchanged, renders the missing and retired cases from home_refusal and forwards all remaining errors to custody_error.
+rust/crates/keys/src/custody.rs	open	shell	Opens the key home with the log part reserved under the supplied policy, translates a failure through custody_error and wires the KMS to the group keys.
+rust/crates/keys/src/custody.rs	path	shell	Answers the empty path for the unit id, which lies outside the reserved log part, so the key home would refuse a data key there.
 rust/crates/keys/src/custody.rs	probe_wrap	shell	Calls wrap with the probe context and key and translates a failure through custody_error.
 rust/crates/keys/src/custody.rs	regional	shell	Passes the regional client, key and domain to the single-region KMS constructor.
+rust/crates/keys/src/custody.rs	repairs	shell	Shares the key home as a reader of its repair counter alone.
 rust/crates/keys/src/custody.rs	replicated	shell	Passes the primary and replica client and key pairs in order with the same domain to the replicated KMS constructor.
+rust/crates/keys/src/custody.rs	rotate	shell	Forwards the pool and the expected generation to the rotation of the key home, renames its answer through PoolRotation::from and translates a failure through custody_error.
 rust/crates/keys/src/custody.rs	stuck_secondary_repairs	shell	Forwards the key home repair counter without changing its value.
 rust/crates/keys/src/custody.rs	unwrap	shell	Forwards the exact context and wrapped bytes to the domain KMS and returns its future unchanged.
 rust/crates/keys/src/custody.rs	wrap	shell	Forwards the exact context and key to the domain KMS and returns its future unchanged.
