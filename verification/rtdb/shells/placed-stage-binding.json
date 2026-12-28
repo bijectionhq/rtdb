@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "Stage leaves the ordered attempt to use the writer handle's bounded binding park": "(?s)pub async fn stage_publication_part.*?call_keyed\\(\\|reply\\| AfterCutControl::StagePart \\{[^}]*\\}\\)\\.await;\\s*match result \\{\\s*Err\\(error\\) if error\\.code == rtdb_tx::errors::BINDING_REPLAN => \\{\\s*self\\.reorder\\(&mut reordering, &mut applied, error\\)\\.await\\?;"
+        "Stage retains the same part and lookup cache across attempts under the original grant": "pub async fn stage_publication_part\\([^{]*\\{\\s*let looked_up = Arc::new\\(OwnAnswers::new\\(&self\\.memory\\)\\);\\s*let body = rtdb_writer_index::publication::directory::stored_body\\(part\\)\\?\\.with_looked_up\\(Arc::clone\\(&looked_up\\)\\);\\s*let mut reordering = super::Reordering::new\\(super::reorder_caller_end\\(None, admission\\.grant\\)\\);\\s*loop \\{\\s*let result = self\\.call_keyed\\(\\|reply\\| AfterCutControl::StagePart \\{\\s*admission, id: id\\.clone\\(\\), key: key\\.clone\\(\\), expected, body: body\\.clone\\(\\),\\s*visibility: visibility\\.clone\\(\\), reply,\\s*\\}\\)\\.await;\\s*match result \\{\\s*Err\\(error\\) if super::Reordering::looks_up\\(&error\\) => self\\.look_up\\(&mut reordering, &looked_up, error\\)\\.await\\?,\\s*result => return result,\\s*\\}\\s*\\}\\s*\\}"
       }
     }
   ]

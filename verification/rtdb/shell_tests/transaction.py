@@ -6033,14 +6033,13 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("ordered-tuple-key", law, original, mutants)
 
-    def test_placed_stage_parks_binding_checks_before_installing(self):
-        shell = "placed-stage-binding"
-        for law, original, mutant in (
-            ("Stage leaves the ordered attempt to use the writer handle's bounded binding park",
-             "admission, id: id.clone(), key: key.clone(), expected, body: body.clone(),\n                visibility: visibility.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    self.reorder(&mut reordering, &mut applied, error).await?;",
-             "admission, id: id.clone(), key: key.clone(), expected, body: body.clone(),\n                visibility: visibility.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    return Err(error);"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (mutant,))
+    def test_placed_stage_keeps_the_part_and_answers_across_attempts(self):
+        self.check_rejected_replacements(
+            "placed-stage-binding", "Stage retains the same part and lookup cache across attempts under the original grant",
+            "admission, id: id.clone(), key: key.clone(), expected, body: body.clone(),",
+            ("admission, id: id.clone(), key: key.clone(), expected: None, body: body.clone(),",
+             "admission, id: id.clone(), key: key.clone(), expected, body: body.clone().with_looked_up(Arc::new(OwnAnswers::new(&self.memory))),"),
+        )
 
     def test_r87_control_mark_header_time_is_sealed_but_is_not_a_batch(self):
         shell = "control-header-time-cross-stream"
