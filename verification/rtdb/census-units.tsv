@@ -27,7 +27,7 @@ rust/crates/client	kernel	244	116	37	0	0	0	0	8	34	49	95.03	153	95.03	0
 rust/crates/client-api	kernel	16	12	0	0	0	0	0	0	0	4	100.00	12	100.00	0
 rust/crates/codec-derive	kernel	39	13	0	0	0	5	0	15	3	3	39.39	13	39.39	0
 rust/crates/columnar	kernel	2516	544	59	110	0	12	2	1327	393	69	34.71	602	29.31	0
-rust/crates/conformance	not-shipped	256	73	5	1	0	0	0	146	6	25	35.11	78	34.67	0
+rust/crates/conformance	not-shipped	272	89	6	1	0	0	0	144	6	26	40.00	95	39.58	0
 rust/crates/cow-tree	kernel	194	33	9	14	0	0	0	92	32	14	37.84	42	28.38	0
 rust/crates/crypto	kernel+out-of-scope	270	87	0	7	0	0	0	82	87	7	53.41	87	49.43	0
 rust/crates/database	kernel	775	101	6	104	0	5	11	416	90	42	32.81	107	16.64	0
@@ -127,7 +127,7 @@ rust/crates/writer-index	kernel	121	44	0	2	0	0	0	49	21	5	48.42	44	46.32	0
 rust/crates/writer-retention	kernel	70	12	7	17	0	4	0	13	13	4	67.92	19	35.85	0
 rust/crates/xtql	kernel	594	80	0	0	0	19	0	200	267	28	26.76	80	26.76	0
 TOTAL	-	109939	23661	2294	5880	978	2474	402	39853	28157	6240	42.14	25829	34.19	22
-# RTDB: covered 31835/75542 in scope = 42.14% [contract with a planted error 25829/75542 = 34.19%; decisions covered 31835/35689 = 89.20%; shells reviewed 39853/75542 = 52.76%] (verified 23661, linked 2294, glue 5880; trusted 978, open 2474, schedule 402, reviewed shell 39853; out of scope 28157; types 6240); kernel tier 31835/74565 = 42.69%; assumed of our own code 22; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 255 functions, covered 109, open 0
+# RTDB: covered 31835/75542 in scope = 42.14% [contract with a planted error 25829/75542 = 34.19%; decisions covered 31835/35689 = 89.20%; shells reviewed 39853/75542 = 52.76%] (verified 23661, linked 2294, glue 5880; trusted 978, open 2474, schedule 402, reviewed shell 39853; out of scope 28157; types 6240); kernel tier 31835/74565 = 42.69%; assumed of our own code 22; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 270 functions, covered 126, open 0
 # Unit totals aggregate the checked-in census.tsv snapshot.
 # This partial refresh reconciles file moves and direct step contracts with their controls. It records no new proof runs.
 # Previous full census, trust that is in no row: axioms 2 (in shipped files 2, in files of the proofs 0); external bodies in stand-ins 22, in 4 files; assumed contracts of library functions 1
