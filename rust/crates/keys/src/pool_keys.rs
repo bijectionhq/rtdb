@@ -73,8 +73,7 @@ impl PoolKeys {
 
     /// The wrapping context names the whole object path, which the KMS grants of a node are bound to.
     pub(crate) fn context(&self, path: &str) -> Vec<u8> {
-        let path = format!("keys/{}/{path}", self.domain);
-        [self.purpose.context, path.as_bytes()].concat()
+        pool_keys_step::wrapping_context(self.purpose.context, self.domain.as_bytes(), path.as_bytes())
     }
 
     async fn home(&self) -> Result<Arc<PublicationKeyHome>> {
@@ -115,7 +114,7 @@ impl PoolKeys {
     }
 
     async fn unwrap(&self, path: &str, wrapped: &[u8]) -> Result<Key32> {
-        let ciphertext = pool_keys_step::key_start(wrapped, self.purpose.format).and_then(|start| wrapped.get(start..))
+        let ciphertext = pool_keys_step::ciphertext(wrapped, self.purpose.format)
             .ok_or_else(|| Error::Corrupt(format!("The pool's {} key has an invalid envelope", self.purpose.name)))?;
         self.kms.unwrap(&self.context(path), ciphertext).await
     }

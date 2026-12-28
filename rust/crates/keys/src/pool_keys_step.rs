@@ -51,6 +51,39 @@ pub(super) fn key_start(wrapped: &[u8], format: &[u8]) -> Option<usize> {
     if has_format(wrapped, format) && format.len() < wrapped.len() { Some(format.len()) } else { None }
 }
 
+/// Pass the KMS exactly the nonempty suffix of a correctly tagged envelope.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> enveloped(wrapped@, format@),
+        out matches Some(bytes) ==> bytes@ == wrapped@.skip(format@.len() as int) && bytes@.len() > 0,
+))]
+pub(super) fn ciphertext<'a>(wrapped: &'a [u8], format: &[u8]) -> Option<&'a [u8]> {
+    let Some(start) = key_start(wrapped, format) else { return None; };
+    let (_, bytes) = wrapped.split_at(start);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@ =~= wrapped@.skip(start as int)); }
+    Some(bytes)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const ROOT: &[u8; 5] = b"keys/";
+
+/// Bind the purpose to the entire object name, including the storage domain.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == purpose@ + ROOT@ + domain@ + seq![b'/'] + path@,
+))]
+pub(super) fn wrapping_context(purpose: &[u8], domain: &[u8], path: &[u8]) -> Vec<u8> {
+    let mut binding = Vec::new();
+    binding.extend_from_slice(purpose);
+    binding.extend_from_slice(ROOT);
+    binding.extend_from_slice(domain);
+    binding.push(b'/');
+    binding.extend_from_slice(path);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(binding@ =~= purpose@ + ROOT@ + domain@ + seq![b'/'] + path@); }
+    binding
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@ == format@ + ciphertext@,
 ))]
@@ -117,6 +150,19 @@ pub(super) fn resolve<K, T>(won: bool, drawn: K, held: Slot<T>) -> Resolution<K,
         Slot::Retired => Resolution::Punctured,
         Slot::Absent => Resolution::Missing,
     }
+}
+
+#[cfg(test)]
+#[test]
+fn wrapping_binds_the_full_path_and_opening_strips_only_the_format() {
+    let path = b"session-state/v1/cell/pool/42";
+    let binding = wrapping_context(b"purpose\0", b"domain", path);
+    assert_eq!(binding.as_slice(), b"purpose\0keys/domain/session-state/v1/cell/pool/42");
+    let wrapped = envelope(b"RSS1", b"\0payload");
+    assert_eq!(ciphertext(&wrapped, b"RSS1"), Some(b"\0payload".as_slice()));
+    assert_eq!(ciphertext(&wrapped, b"RDS1"), None);
+    assert_eq!(ciphertext(b"RSS1", b"RSS1"), None);
+    assert_eq!(ciphertext(b"RSS", b"RSS1"), None);
 }
 
 #[cfg(test)]

@@ -22098,13 +22098,13 @@ rust/crates/keys/src/memory.rs	versioning	shell	passes the versioning query thro
 rust/crates/keys/src/memory.rs	with_key	shell	runs the operation on a live key under the lock; memory_step::refusal decides the refusal of any other slot
 rust/crates/keys/src/memory.rs	with_retirement	shell	hands destroy_key to the retirement as its action
 rust/crates/keys/src/memory.rs	wrap	shell	passes the held key to wrap_with_key; open callees: with_key (this file)
-rust/crates/keys/src/pool_keys.rs	context	shell	joins the wrapping context and the whole object path
+rust/crates/keys/src/pool_keys.rs	context	shell	Passes the purpose prefix, domain and unmodified relative path to wrapping_context.
 rust/crates/keys/src/pool_keys.rs	home	shell	Shares the first successful key home open under the mutex and propagates an open failure without caching it.
 rust/crates/keys/src/pool_keys.rs	new	shell	Stores the clients, domain, purpose and pool directory with an empty key home cache.
 rust/crates/keys/src/pool_keys.rs	open	shell	Reads one generation without creating it, translates absence to missing and forwards the stored envelope to unwrap.
 rust/crates/keys/src/pool_keys.rs	slot	shell	Translates all three key home states and moves the live stored key unchanged.
 rust/crates/keys/src/pool_keys.rs	stage	shell	Executes prepare and resolve for one path, passing the create result and its exact primary envelope to resolve.
-rust/crates/keys/src/pool_keys.rs	unwrap	shell	asks the KMS for the key; pool_keys_step::key_start decides where it begins
+rust/crates/keys/src/pool_keys.rs	unwrap	shell	Passes only the suffix accepted by ciphertext to the KMS under the supplied path and reports a malformed envelope as corrupt.
 rust/crates/keys/src/pool_lineage.rs	answer	shell	dispatches each kek_run request to its port operation
 rust/crates/keys/src/pool_lineage.rs	context	shell	encodes the domain and path into the wrapping context
 rust/crates/keys/src/pool_lineage.rs	decode	shell	reads the envelope and validates its UTF-8 pool path
