@@ -119,7 +119,10 @@
     "proof::laws::a_merge_stands_for_both": "verification/verus/exact_sum/laws.rs",
     "proof::laws::units_are_the_value": "verification/verus/exact_sum/laws.rs",
     "proof::laws::present_rows_cancel": "verification/verus/exact_sum/laws.rs",
-    "proof::laws::changes_stand_for_the_rows": "verification/verus/exact_sum/laws.rs"
+    "proof::laws::changes_stand_for_the_rows": "verification/verus/exact_sum/laws.rs",
+    "proof::state::ExactSum::add_float_by": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::state::LinearSum::add_float_by": "rust/crates/value/src/exact_sum/state.rs",
+    "proof::state::LinearSum::integers": "rust/crates/value/src/exact_sum/state.rs"
   },
   "controls": {
     "input_lowest_half": {
@@ -776,6 +779,57 @@
         {
           "file": "rust/crates/value/src/exact_sum/magnitude.rs",
           "function": "window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exact_sum_drops_sign_bit": {
+      "defect": "The encoded float loses its sign before entering the exact sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "self.add_bits(word, weight);",
+          "replace": "self.add_bits(word & 0x7fff_ffff_ffff_ffff, weight);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "add_float_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "linear_sum_ignores_retractions": {
+      "defect": "Negative weights are clamped to zero so floating contributors cannot be retracted.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "self.add_bits(bits, weight);",
+          "replace": "self.add_bits(bits, if weight < 0 { 0 } else { weight });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "add_float_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "partial_sum_confuses_count_with_total": {
+      "defect": "An integer partial uses the contributor count as the accumulated value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "Self { contributors, floats: 0, integer: sum, fraction: None }",
+          "replace": "Self { contributors, floats: 0, integer: contributors, fraction: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "function": "integers",
           "category": "postcondition not satisfied"
         }
       ]

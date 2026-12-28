@@ -32,7 +32,12 @@
     "proof::laws::two_changes_in_either_order": "verification/verus/decimal_sum/laws.rs",
     "proof::laws::a_row_that_leaves_leaves_nothing": "verification/verus/decimal_sum/laws.rs",
     "proof::laws::taken_back": "verification/verus/decimal_sum/laws.rs",
-    "proof::exact_sum::DecimalSum::empty": "rust/crates/value/src/exact_sum.rs"
+    "proof::exact_sum::DecimalSum::empty": "rust/crates/value/src/exact_sum.rs",
+    "proof::exact_sum::coefficients::CoefficientSum::add_integer": "rust/crates/value/src/exact_sum.rs",
+    "proof::exact_sum::coefficients::CoefficientSum::integer": "rust/crates/value/src/exact_sum.rs",
+    "proof::exact_sum::DecimalSum::merge": "rust/crates/value/src/exact_sum.rs",
+    "proof::exact_sum::DecimalSum::contributors": "rust/crates/value/src/exact_sum.rs",
+    "proof::exact_sum::DecimalSum::is_empty": "rust/crates/value/src/exact_sum.rs"
   },
   "controls": {
     "a_sum_forgets_its_rows": {
@@ -279,6 +284,91 @@
         {
           "file": "rust/crates/value/src/exact_sum.rs",
           "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "integer_loses_sign_extension": {
+      "defect": "A negative integer is widened with zero upper limbs.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum.rs",
+          "find": "self.add(words);",
+          "replace": "self.add([words[0], words[1], 0, 0]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum.rs",
+          "function": "add_integer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "narrowing_silently_substitutes_zero": {
+      "defect": "A coefficient that fits 256 bits but exceeds the signed integer range is reported as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum.rs",
+          "find": "sum_step::read_integer(self.narrowed()?)",
+          "replace": "match sum_step::read_integer(self.narrowed()?) { Some(n) => Some(n), None => Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum.rs",
+          "function": "integer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "merge_keeps_only_left_total": {
+      "defect": "Merging the row counts leaves the right partial sum out of the coefficient.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum.rs",
+          "find": "state::add_limbs(&mut self.total.limbs, &other.total.limbs);",
+          "replace": "state::add_limbs(&mut self.total.limbs, &[0; 6]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum.rs",
+          "function": "merge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "count_truncated_to_low_word": {
+      "defect": "The contributor count loses its upper 32 bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum.rs",
+          "find": "pub fn contributors(&self) -> u64 { self.contributors }",
+          "replace": "pub fn contributors(&self) -> u64 { self.contributors as u32 as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum.rs",
+          "function": "contributors",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "singleton_is_empty": {
+      "defect": "A singleton decimal sum is treated as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum.rs",
+          "find": "sum_step::no_contributors(self.contributors)",
+          "replace": "self.contributors <= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum.rs",
+          "function": "is_empty",
           "category": "postcondition not satisfied"
         }
       ]
