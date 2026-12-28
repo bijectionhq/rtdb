@@ -41375,6 +41375,15 @@ rust/crates/value/src/key_id.rs	of_marker_id	shell	takes an id of 32 bytes as th
 rust/crates/value/src/key_id.rs	require_application_column	shell	one comparison with the reserved name, then its refusal
 rust/crates/value/src/key_id.rs	untyped_row_keeps_units	shell	one fixed refusal
 rust/crates/value/src/key_range.rs	try_from	shell	key-range requires decoded fields to pass through the checked constructor
+rust/crates/value/src/keyed.rs	enter	shell	keyed-adapters checks the wiring only, the adapter forwards the stored item to set_enter or decodes the displaced persistent item with is_new
+rust/crates/value/src/keyed.rs	first_where	shell	keyed-adapters checks the wiring only, the adapter bounds checks both cuts and first_passing selects the first match from the library range
+rust/crates/value/src/keyed.rs	get	shell	keyed-adapters checks the wiring only, the adapter passes the requested key to map_probe or lends its stored form to OrdMap::get
+rust/crates/value/src/keyed.rs	holds	shell	keyed-adapters checks the wiring only, the adapter lends the stored item to set_probe or the persistent membership query
+rust/crates/value/src/keyed.rs	is_none	shell	keyed-adapters checks the wiring only, the adapter forwards persistent group emptiness to OrdSet::is_empty
+rust/crates/value/src/keyed.rs	leave	shell	keyed-adapters checks the wiring only, the adapter lends the stored item to set_leave or decodes the persistent removal with was_present
+rust/crates/value/src/keyed.rs	none	shell	keyed-adapters checks the wiring only, the adapter constructs an empty persistent group with OrdSet::new
+rust/crates/value/src/keyed.rs	set	shell	keyed-adapters checks the wiring only, the adapter passes the supplied entry to map_replace or inserts it under the stored form of its key
+rust/crates/value/src/keyed.rs	take	shell	keyed-adapters checks the wiring only, the adapter returns the entry removed by OrdMap at the supplied key
 rust/crates/value/src/keyed.rs	with_ref	shell	lends the stored form of a key to one call
 rust/crates/value/src/list_value.rs	admit_signed	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/value/src/list_value.rs	all_f32_or_null	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins

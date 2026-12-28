@@ -1,5 +1,5 @@
 {
-  "summary": "A change of one table's entry in a map by table: the entry is what the change makes of the one that stood, every other entry stays, and a refusal changes none. The table definitions change through it. Premise: the persistent map is a map. Lean RTDB.Transaction.WholeChange takes the frame as its premise on a definition.",
+  "summary": "A change of one table's entry in a map by table: the entry is what the change makes of the one that stood, every other entry stays, and a refusal changes none. The table definitions change through it. For a complete ordered range, the scan returns the first passing entry and rejects all earlier entries. Range enumeration and the persistent map remain premises. Lean RTDB.Transaction.WholeChange takes the frame as its premise on a definition.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/definitions.rs"
   ],
@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::keyed::first_passing": "rust/crates/value/src/keyed.rs",
+    "proof::laws::ordered_search": "verification/verus/one_table/laws.rs",
     "proof::keyed::alter": "rust/crates/value/src/keyed.rs",
     "proof::laws::two_edits_in_order": "verification/verus/one_table/laws.rs",
     "proof::keyed::change_one": "rust/crates/value/src/keyed.rs",
@@ -21,6 +23,40 @@
     "proof::laws::a_change_leaves_every_other_table": "verification/verus/one_table/laws.rs"
   },
   "controls": {
+    "keyed_scan_drops_first_hit": {
+      "defect": "The first passing entry ends the scan without returning the matching pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "find": "if passes { return Some(entry); }",
+          "replace": "if passes { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed.rs",
+          "function": "first_passing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "search_skips_a_lower_key": {
+      "defect": "The ordered search places a lower key beyond its stopping position.",
+      "mutate": [
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "find": "assert(j < stop);",
+          "replace": "assert(j > stop);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "function": "ordered_search",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_overwritten_entry_comes_from_the_initial_snapshot": {
       "defect": "A later replacement of the same key returns the value from before the first edit.",
       "mutate": [{

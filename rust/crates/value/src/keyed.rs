@@ -9,14 +9,15 @@
 //! They require a valid tree and a lawful order in which only identical keys tie.
 //! The borrowed-key laws derive faithful conversion when cloning the borrowed component preserves its value.
 //! Applying these laws to an adapter still requires its tree, order and clone premises.
-//! Ordered range search and the persistent collections remain premises as well.
+//! Ordered range enumeration and the persistent collections remain premises.
+//! The scan over those entries is checked separately by `one_table`.
 //! The tests compare the adapters with a plain list.
 
 #![allow(unexpected_cfgs)]
 
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(verus_keep_ghost)]
-use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::strictly_cloned, prelude::*, std_specs::btree::*};
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::strictly_cloned, prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 
 /// A map whose copies share their entries, so a changed copy costs what it changes. Its laws are those stated below.
 pub type SharedMap<K, V> = imbl::OrdMap<K, V>;
@@ -316,6 +317,75 @@ pub(crate) fn stored_pair<A: Copy, T: Clone>(key: (A, &T)) -> (A, T) {
     (key.0, stored_key(key.1))
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+/// All entries before this position were visited and rejected.
+pub open spec fn rejected<K, V, T: Fn(&K, &V) -> bool>(test: T, entries: Seq<(&K, &V)>, count: int) -> bool {
+    forall|i: int| 0 <= i < count ==> call_ensures(test, #[trigger] entries[i], false)
+}
+
+/// A successful scan returns the entry at the first passing position, including its original borrows.
+pub open spec fn picked<K, V, T: Fn(&K, &V) -> bool>(
+    test: T, entries: Seq<(&K, &V)>, found: Option<(&K, &V)>,
+) -> bool {
+    match found {
+        Some(entry) => exists|i: int| {
+            &&& 0 <= i < entries.len()
+            &&& #[trigger] rejected(test, entries, i)
+            &&& entry == entries[i]
+            &&& call_ensures(test, entry, true)
+        },
+        None => rejected(test, entries, entries.len() as int),
+    }
+}
+}
+
+/// Scan the borrowed entries once, stopping as soon as the predicate accepts one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        entries.obeys_prophetic_iter_laws(),
+        entries.decrease() is Some,
+        forall|key: &K, value: &V| #[trigger] call_requires(test, (key, value)),
+    ensures picked(test, entries.remaining(), out),
+))]
+pub(crate) fn first_passing<'a, K: 'a, V: 'a, I: Iterator<Item = (&'a K, &'a V)>, T: Fn(&K, &V) -> bool>(
+    entries: I, test: T,
+) -> Option<(&'a K, &'a V)> {
+    let mut rest = entries;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost all = IteratorSpec::remaining(&rest);
+        let ghost mut seen: int = 0;
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            all == entries.remaining(),
+            0 <= seen <= all.len(),
+            rejected(test, all, seen),
+            IteratorSpec::remaining(&rest) == all.skip(seen),
+            IteratorSpec::obeys_prophetic_iter_laws(&rest),
+            IteratorSpec::decrease(&rest) is Some,
+            forall|key: &K, value: &V| #[trigger] call_requires(test, (key, value)),
+        decreases IteratorSpec::decrease(&rest)->Some_0,
+    ))]
+    loop {
+        let Some(entry) = rest.next() else { return None };
+        let passes = test(entry.0, entry.1);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(entry == all[seen]);
+            assert(call_ensures(test, all[seen], passes));
+        }
+        if passes { return Some(entry); }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(rejected(test, all, seen + 1));
+            assert(all.skip(seen).drop_first() =~= all.skip(seen + 1));
+            seen = seen + 1;
+        }
+    }
+}
+
 /// How a lookup or membership key maps to a stored key in a map or set of [`believed`].
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
@@ -380,7 +450,7 @@ mod believed {
 
     impl<K: Ord + Ordered, V> Ascending<K, V> for BTreeMap<K, V> {
         fn first_where<'a, T: Fn(&K, &V) -> bool>(&'a self, after: Option<&K>, through: Option<&K>, test: T) -> Option<(&'a K, &'a V)> {
-            self.range::<K, _>(bounds(after, through)?).find(|(key, value)| test(key, value))
+            super::first_passing(self.range::<K, _>(bounds(after, through)?), test)
         }
     }
 

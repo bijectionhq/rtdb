@@ -1,10 +1,59 @@
 // What a reader of another table concludes from a definition.
 
-use crate::keyed::{Rows, Shown, Tables, alter, change_one, defined_entry, map_probe, map_replace, only, owned};
+use crate::keyed::{
+    Ordered, Rows, Shown, Tables, alter, between, change_one, defined_entry, map_probe, map_replace, only, owned, picked, rejected,
+};
 use std::collections::BTreeMap;
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
 
 verus! {
+
+/// The range provider supplies each in-range entry, in order, and no others.
+/// The scan supplies the decision at the returned key and at every earlier key.
+pub proof fn ordered_search<K: Ordered, V, M: Shown<K, V>, T: Fn(&K, &V) -> bool>(
+    map: M, after: Option<&K>, through: Option<&K>, entries: Seq<(&K, &V)>, test: T, found: Option<(&K, &V)>,
+)
+    requires
+        picked(test, entries, found),
+        forall|i: int| 0 <= i < entries.len() ==> {
+            &&& map.held(*(#[trigger] entries[i]).0) == Some(*entries[i].1)
+            &&& between(after, through, *entries[i].0)
+        },
+        forall|k: K| #[trigger] map.held(k) is Some && between(after, through, k)
+            ==> exists|j: int| 0 <= j < entries.len() && *(#[trigger] entries[j]).0 == k,
+        forall|i: int, j: int| 0 <= i < entries.len() && 0 <= j < entries.len()
+            && (#[trigger] entries[j]).0.below((#[trigger] entries[i]).0) ==> j < i,
+    ensures match found {
+        Some((key, value)) => {
+            &&& map.held(*key) == Some(*value) && between(after, through, *key)
+            &&& call_ensures(test, (key, value), true)
+            &&& forall|k: K| #[trigger] map.held(k) is Some && between(after, through, k) && k.below(key)
+                ==> call_ensures(test, (&k, &map.held(k)->Some_0), false)
+        },
+        None => forall|k: K| #[trigger] map.held(k) is Some && between(after, through, k)
+            ==> call_ensures(test, (&k, &map.held(k)->Some_0), false),
+    },
+{
+    let stop = match found {
+        Some(entry) => {
+            let at = choose|i: int| 0 <= i < entries.len() && #[trigger] rejected(test, entries, i)
+                && entry == entries[i] && call_ensures(test, entry, true);
+            assert(map.held(*entry.0) == Some(*entry.1));
+            assert(between(after, through, *entry.0));
+            at
+        },
+        None => entries.len() as int,
+    };
+    assert(rejected(test, entries, stop));
+    assert forall|k: K| #[trigger] map.held(k) is Some && between(after, through, k)
+        && (found matches Some(entry) ==> k.below(entry.0))
+        implies call_ensures(test, (&k, &map.held(k)->Some_0), false) by {
+        let j = choose|j: int| 0 <= j < entries.len() && *(#[trigger] entries[j]).0 == k;
+        assert(j < stop);
+        assert(map.held(k) == Some(*entries[j].1));
+        assert(call_ensures(test, entries[j], false));
+    }
+}
 
 /// Exactly the point update in the standard map view satisfies the table frame.
 pub proof fn standard_map_frame<K: Ord, V>(before: BTreeMap<K, V>, after: BTreeMap<K, V>, key: K, made: Option<V>)

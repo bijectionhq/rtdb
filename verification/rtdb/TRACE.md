@@ -1387,7 +1387,7 @@ The table says what is registered. A run record says what passed.
 | [`one_page`](../verus/one_page/area.json) | 1 | 3 | `rust/crates/plan/src/one_page.rs` |
 | [`one_parent`](../verus/one_parent/area.json) | 6 | 4 | `rust/crates/format/src/run_index/one_parent.rs` |
 | [`one_step`](../verus/one_step/area.json) | 7 | 4 | `rust/crates/tx/src/transact/one_step.rs` |
-| [`one_table`](../verus/one_table/area.json) | 12 | 15 | `rust/crates/value/src/keyed.rs` |
+| [`one_table`](../verus/one_table/area.json) | 14 | 17 | `rust/crates/value/src/keyed.rs` |
 | [`one_type`](../verus/one_type/area.json) | 4 | 8 | `rust/crates/columnar/src/one_type.rs` |
 | [`open_units`](../verus/open_units/area.json) | 4 | 3 | `rust/crates/typed-engine/src/erase/open_units.rs` |
 | [`opening_step`](../verus/opening_step/area.json) | 10 | 10 | `rust/crates/dr-export/src/image_export/cut_step.rs`, `rust/crates/writer/src/pipeline/seat/opening_step.rs` |
