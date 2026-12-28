@@ -38,7 +38,7 @@
       "require": {
         "a replacement uses the later of its row position and the preserved read basis": "fn preserving\\(mut self, previous: AppliedBasis\\) -> Self \\{\\s*self\\.basis = previous\\.rebased\\(self\\.basis\\.row_cut\\(\\)\\);\\s*self\\s*\\}",
         "every metadata the head installs carries its basis onto the metadata's row cut": "pub struct HeadState \\{\\s*rows: Arc<IndexRows>,\\s*pub meta: HeadMeta,\\s*basis: AppliedBasis,\\s*\\}[\\s\\S]*?pub struct HeadMeta\\(Arc<DbHead>\\);[\\s\\S]*?let basis = AppliedBasis::at_row\\(meta\\.head\\(\\)\\.basis\\.version\\(\\)\\);[\\s\\S]*?fn replacing_meta\\(mut self, meta: Arc<DbHead>\\) -> Self \\{\\s*self\\.basis = self\\.basis\\.rebased\\(meta\\.head\\(\\)\\.basis\\.version\\(\\)\\);\\s*self\\.meta = HeadMeta\\(meta\\);",
-        "a captured read retains only the checked basis": "pub fn captured_at\\(mut self, at: Version, cut: Option<rtdb_log::scoped_head::RecordedCut>\\) -> Option<Self> \\{\\s*self\\.basis = self\\.basis\\.capture\\(at, cut\\)\\?;\\s*Some\\(self\\)\\s*\\}\\s*pub fn basis_head\\(&self\\) -> BasisHead \\{ self\\.basis\\.head\\(\\) \\}"
+        "a captured read retains only the checked basis": "pub fn captured_at\\(mut self, at: Version, recorded: Option<Option<Timestamp>>\\) -> Option<Self> \\{\\s*self\\.basis = self\\.basis\\.capture\\(at, recorded\\)\\?;\\s*Some\\(self\\)\\s*\\}\\s*pub fn basis_head\\(&self\\) -> BasisHead \\{ self\\.basis\\.head\\(\\) \\}"
       }
     },
     {
@@ -46,7 +46,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "the journal supplies its own position together with the recorded cut": "pub fn capture_basis\\(&self, head: HeadState\\) -> Result<HeadState> \\{\\s*head\\.captured_at\\(self\\.version_at\\(self\\.head\\)\\?, self\\.recorded_cut\\)\\s*\\.ok_or_else\\(\\|\\| invalid\\(\"The applied head is newer than the committed prefix\"\\)\\)\\s*\\}"
+        "the journal supplies its own position together with the recorded cut": "pub fn capture_basis\\(&self, head: HeadState\\) -> Result<HeadState> \\{\\s*let recorded = self\\.recorded_cut\\.map\\(\\|cut\\| cut\\.time_micros\\.map\\(Timestamp\\)\\);\\s*head\\.captured_at\\(self\\.version_at\\(self\\.head\\)\\?, recorded\\)\\s*\\.ok_or_else\\(\\|\\| invalid\\(\"The applied head is newer than the committed prefix\"\\)\\)\\s*\\}"
       }
     },
     {

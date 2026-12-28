@@ -139,7 +139,6 @@ verification/verus/refusal_effect/proof.rs	Reason	model	crate	The 112 variants o
 verification/verus/reply_inputs/hashing.rs	hashing::Hashing	model	law	The real `Hashing` is SHA-256: `finish` is a function of the domain and the parts, in their order and in nothing else, and gives 32 bytes (X-1)
 verification/verus/retained_watch_ack/proof.rs	Payload	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/scope_verdict/proof.rs	Db	model	crate	`Uuid` is a number of 128 bits, and two are equal when the numbers are
-verification/verus/segment_boundary/proof.rs	scoped_head::RecordedCut	model	crate	The real cut has more fields. The mounted code reads only the time
 verification/verus/session_values/proof.rs	carried::ClaimReads	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/session_values/proof.rs	carried::ClientKey	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/session_values/proof.rs	carried::Duration	carrier	law	`std::time::Duration` is a number of time that only moves

@@ -2041,7 +2041,8 @@ impl Committed {
     }
 
     pub fn capture_basis(&self, head: HeadState) -> Result<HeadState> {
-        head.captured_at(self.version_at(self.head)?, self.recorded_cut)
+        let recorded = self.recorded_cut.map(|cut| cut.time_micros.map(Timestamp));
+        head.captured_at(self.version_at(self.head)?, recorded)
             .ok_or_else(|| invalid("The applied head is newer than the committed prefix"))
     }
 

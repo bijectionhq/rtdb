@@ -766,7 +766,7 @@ pub(crate) fn durable_after_succession(serving: &crate::cursor::Serving, prefix_
 // no durable decision lies beyond the head and the cursor resumes at the next position. When the seat's fresh segment
 // continues there, the boundary cut that it owes is placed at the head and is the successor's first record.
 pub(crate) fn a_captured_head_resumes_right_above_itself(
-    head: u64, current: u64, applied: crate::basis_head::AppliedBasis, recorded: Option<crate::scoped_head::RecordedCut>,
+    head: u64, current: u64, applied: crate::basis_head::AppliedBasis, recorded: Option<Option<crate::timestamp::Timestamp>>,
     base: Lsn, live: crate::live::Boundary,
 ) {
     let row = applied.row_cut().0;

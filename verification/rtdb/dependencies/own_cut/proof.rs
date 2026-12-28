@@ -20,13 +20,6 @@ pub mod record_field;
 #[path = "../../../../rust/crates/value/src/database/identity.rs"]
 pub mod database;
 
-#[path = "../../../../rust/crates/scalar/src/big_endian.rs"]
-mod head_word;
-#[path = "../../../../rust/crates/log/src/scoped_head/cut.rs"]
-mod recorded_cut;
-mod scoped_head {
-    pub use crate::recorded_cut::RecordedCut;
-}
 #[path = "../../../../rust/crates/fold-persisted/src/persisted/basis_head.rs"]
 mod basis_head;
 mod basis;

@@ -1,9 +1,9 @@
 //! What a read can observe about the applied and recorded head.
-//! The journal retains the complete recorded cut for replay.
+//! The journal retains the complete recorded cut for replay, and hands over only its time: `None` without a recorded cut,
+//! and `Some(None)` for a cut that has no data time.
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_log::scoped_head::RecordedCut;
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::timestamp::Timestamp;
 #[cfg(all(verus_keep_ghost, fold_area))]
@@ -73,13 +73,10 @@ verus! {
         }
     }
 
-    pub(crate) open spec fn applied(version: Version, cut: Option<RecordedCut>) -> BasisHead {
-        match cut {
+    pub(crate) open spec fn applied(version: Version, recorded: Option<Option<Timestamp>>) -> BasisHead {
+        match recorded {
             None => BasisHead::Applied(version),
-            Some(c) => BasisHead::Recorded {
-                version,
-                time: match c.time_micros { Some(t) => Some(Timestamp(t)), None => None },
-            },
+            Some(time) => BasisHead::Recorded { version, time },
         }
     }
 }
@@ -104,16 +101,13 @@ impl BasisHead {
 
     /// Never label an already newer head with an older register's answer.
     #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out => ensures
-        out == if at.0 < self.position().0 { None } else { Some(applied(at, cut)) },
+        out == if at.0 < self.position().0 { None } else { Some(applied(at, recorded)) },
     ))]
-    pub(crate) fn capture(self, at: Version, cut: Option<RecordedCut>) -> Option<Self> {
+    pub(crate) fn capture(self, at: Version, recorded: Option<Option<Timestamp>>) -> Option<Self> {
         if at.0 < self.version().0 { return None; }
-        Some(match cut {
+        Some(match recorded {
             None => Self::Applied(at),
-            Some(recorded) => Self::Recorded {
-                version: at,
-                time: match recorded.time_micros { Some(t) => Some(Timestamp(t)), None => None },
-            },
+            Some(time) => Self::Recorded { version: at, time },
         })
     }
 
@@ -199,12 +193,12 @@ impl AppliedBasis {
     /// The row cut needs no check of its own: it lies at or below the applied position.
     #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out => ensures
         (out is None) == (at.0 < self.basis().position().0),
-        out matches Some(o) ==> o.row() == self.row() && o.basis() == applied(at, cut) && self.row().0 <= at.0,
+        out matches Some(o) ==> o.row() == self.row() && o.basis() == applied(at, recorded) && self.row().0 <= at.0,
     ))]
-    pub(crate) fn capture(self, at: Version, cut: Option<RecordedCut>) -> Option<Self> {
+    pub(crate) fn capture(self, at: Version, recorded: Option<Option<Timestamp>>) -> Option<Self> {
         #[cfg(all(verus_keep_ghost, fold_area))]
         proof! { use_type_invariant(&self); }
-        let basis = self.basis.capture(at, cut)?;
+        let basis = self.basis.capture(at, recorded)?;
         Some(Self { row: self.row, basis })
     }
 
@@ -234,17 +228,16 @@ mod tests {
         let later = Version(8);
         let inherited = Some((v, Some(Timestamp(42))));
         let plain = BasisHead::Applied(v);
-        let recorded = plain.capture(v, Some(RecordedCut::default())).unwrap();
+        let recorded = plain.capture(v, Some(None)).unwrap();
         assert_eq!(plain.lookup(v, inherited), Some(Some(Timestamp(42))));
         assert_eq!(recorded.lookup(v, inherited), Some(None));
         assert_eq!(recorded.lookup(older, inherited), None);
         assert_eq!(recorded.advance(older).advance(v), recorded);
         assert_eq!(recorded.advance(later), BasisHead::Applied(later));
-        assert_eq!(recorded.capture(older, Some(RecordedCut::default())), None);
+        assert_eq!(recorded.capture(older, Some(None)), None);
         assert_eq!(recorded.capture(v, None), Some(plain));
-        let left = RecordedCut::parked(Some(i64::MIN), [0; 32]);
-        let right = RecordedCut::parked(Some(i64::MIN), [1; 32]);
-        assert_eq!(plain.capture(later, Some(left)), recorded.capture(later, Some(right)));
-        assert_eq!(plain.capture(later, Some(left)).unwrap().lookup(later, None), Some(Some(Timestamp(i64::MIN))));
+        let earliest = Some(Some(Timestamp(i64::MIN)));
+        assert_eq!(plain.capture(later, earliest), recorded.capture(later, earliest));
+        assert_eq!(plain.capture(later, earliest).unwrap().lookup(later, None), Some(Some(Timestamp(i64::MIN))));
     }
 }

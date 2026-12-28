@@ -1,5 +1,5 @@
 {
-  "summary": "Prove both cuts through catalog encoding, register placement, canonical physical children, re-admission, exact family lookup and Logkeeper seal recovery with an independently selected local clock. A separate captured read head keeps exactly the applied version, presence of the journal observation and optional signed data time. Compare all interleavings of physical replacements, advances, captures and inherited reads to a reference retaining the complete native cut. The exact alphabet size across n supplied versions is n times (2^64 + 2). The committed register retains the full evidence and is outside this read quotient.",
+  "summary": "Prove both cuts through catalog encoding, register placement, canonical physical children, re-admission, exact family lookup and Logkeeper seal recovery with an independently selected local clock. A separate captured read head keeps exactly the applied version, presence of the journal observation and optional signed data time. Compare all interleavings of physical replacements, advances, captures and inherited reads to a reference retaining the version and all that the journal hands over. The exact alphabet size across n supplied versions is n times (2^64 + 2). The digest and the preparation of the cut never reach a head, by type.",
   "flags": [
     "--cfg",
     "fold_area",
@@ -151,7 +151,6 @@
     "proof::basis_head::BasisHead::advance": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
     "proof::basis_head::BasisHead::lookup": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
     "proof::basis::replay": "verification/rtdb/dependencies/own_cut/basis.rs",
-    "proof::basis::sufficient": "verification/rtdb/dependencies/own_cut/basis.rs",
     "proof::basis::quotient": "verification/rtdb/dependencies/own_cut/basis.rs",
     "proof::basis::decode": "verification/rtdb/dependencies/own_cut/basis.rs",
     "proof::basis::encode": "verification/rtdb/dependencies/own_cut/basis.rs",
@@ -721,8 +720,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-          "find": "time: match recorded.time_micros { Some(t) => Some(Timestamp(t)), None => None },",
-          "replace": "time: None,"
+          "find": "Some(time) => Self::Recorded { version: at, time },",
+          "replace": "Some(_) => Self::Recorded { version: at, time: None },"
         }
       ],
       "expect": [
@@ -733,13 +732,13 @@
         }
       ]
     },
-    "basis_digest": {
-      "defect": "Use digest presence to decide whether to retain a read observation.",
+    "basis_absent_time": {
+      "defect": "Take a recorded cut without a data time for no record.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-          "find": "Some(match cut {",
-          "replace": "Some(match cut {\n            Some(r) if r.frame_digest.is_none() => Self::Applied(at),"
+          "find": "Some(match recorded {",
+          "replace": "Some(match recorded {\n            Some(None) => Self::Applied(at),"
         }
       ],
       "expect": [

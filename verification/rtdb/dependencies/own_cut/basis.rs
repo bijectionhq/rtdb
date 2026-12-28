@@ -1,7 +1,7 @@
 //! Observation and exact capacity of the captured read basis.
 //! This is the ordered read API over supplied heads, not journal replay.
 
-use super::{basis_head::{BasisHead, applied}, coord::Version, recorded_cut::RecordedCut, timestamp::Timestamp};
+use super::{basis_head::{BasisHead, applied}, coord::Version, timestamp::Timestamp};
 use std::collections::VecDeque;
 use vstd::prelude::*;
 
@@ -9,11 +9,14 @@ verus! {
 
 type Inherited = Option<(Version, Option<Timestamp>)>;
 
+/// The time of the journal's cut: `None` without a cut, and `Some(None)` for a cut that has no data time.
+type Recorded = Option<Option<Timestamp>>;
+
 enum Action {
     Position,
     Read(Version, Inherited),
     Advance(Version),
-    Capture(Version, Option<RecordedCut>),
+    Capture(Version, Recorded),
 }
 
 enum Reply {
@@ -23,19 +26,16 @@ enum Reply {
     Regressed,
 }
 
-spec fn clock(record: Option<RecordedCut>) -> Option<Option<i64>> {
-    match record { None => None, Some(cut) => Some(cut.time_micros) }
-}
-
-/// The reference machine deliberately retains the entire journal cut.
+/// The reference machine retains all that the journal hands over. The
+/// digest and the preparation of its cut never reach a head, by type.
 /// A read at the register precedes the inherited observation, even when
 /// the register explicitly says there is no data timestamp.
-spec fn step(v: Version, cut: Option<RecordedCut>, op: Action) -> (Version, Option<RecordedCut>, Reply) {
+spec fn step(v: Version, cut: Recorded, op: Action) -> (Version, Recorded, Reply) {
     match op {
         Action::Position => (v, cut, Reply::Position(v)),
         Action::Read(at, inherited) => {
             let time = match cut {
-                Some(c) if at == v => Some(match c.time_micros { None => None, Some(t) => Some(Timestamp(t)) }),
+                Some(time) if at == v => Some(time),
                 _ => match inherited { Some((i, t)) if i == at => Some(t), _ => None },
             };
             (v, cut, Reply::Time(time))
@@ -47,7 +47,7 @@ spec fn step(v: Version, cut: Option<RecordedCut>, op: Action) -> (Version, Opti
     }
 }
 
-spec fn run(v: Version, c: Option<RecordedCut>, ops: Seq<Action>) -> Seq<Reply>
+spec fn run(v: Version, c: Recorded, ops: Seq<Action>) -> Seq<Reply>
     decreases ops.len(),
 {
     if ops.len() == 0 {
@@ -60,7 +60,7 @@ spec fn run(v: Version, c: Option<RecordedCut>, ops: Seq<Action>) -> Seq<Reply>
 
 /// Consume the actual compact implementation over arbitrary interleavings.
 /// Neither successful captures nor monotone proposals are required.
-fn replay(version: Version, cut: Option<RecordedCut>, mut actions: VecDeque<Action>) -> (out: Vec<Reply>)
+fn replay(version: Version, cut: Recorded, mut actions: VecDeque<Action>) -> (out: Vec<Reply>)
     ensures out@ == run(version, cut, actions@),
 {
     let mut basis = BasisHead::Applied(version).capture(version, cut).unwrap();
@@ -105,41 +105,24 @@ fn replay(version: Version, cut: Option<RecordedCut>, mut actions: VecDeque<Acti
     answer
 }
 
-spec fn same(v: Version, a: Option<RecordedCut>, w: Version, b: Option<RecordedCut>) -> bool {
+spec fn same(v: Version, a: Recorded, w: Version, b: Recorded) -> bool {
     forall|ops: Seq<Action>| #[trigger] run(v, a, ops) == #[trigger] run(w, b, ops)
 }
 
-proof fn sufficient(v: Version, a: Option<RecordedCut>, b: Option<RecordedCut>, ops: Seq<Action>)
-    requires clock(a) == clock(b),
-    ensures run(v, a, ops) == run(v, b, ops),
-    decreases ops.len(),
-{
-    if ops.len() == 0 { return; }
-    let (next, left, r) = step(v, a, ops[0]);
-    let (other, right, s) = step(v, b, ops[0]);
-    assert(next == other && clock(left) == clock(right) && r == s);
-    sufficient(next, left, right, ops.skip(1));
-}
-
 /// Version and a single read at that version already distinguish all
-/// distinguishable states. Digest and preparation fields never enter.
-proof fn quotient(v: Version, a: Option<RecordedCut>, w: Version, b: Option<RecordedCut>)
+/// distinguishable states.
+proof fn quotient(v: Version, a: Recorded, w: Version, b: Recorded)
     ensures
-        same(v, a, w, b) == (v == w && clock(a) == clock(b)),
+        same(v, a, w, b) == (v == w && a == b),
         same(v, a, w, b) == (applied(v, a) == applied(w, b)),
 {
-    if v == w && clock(a) == clock(b) {
-        assert forall|ops: Seq<Action>| #[trigger] run(v, a, ops) == #[trigger] run(w, b, ops) by {
-            sufficient(v, a, b, ops);
-        }
-    }
     if same(v, a, w, b) {
         let p = seq![Action::Position];
         assert(run(v, a, p)[0] == run(w, b, p)[0]);
         assert(v == w);
         let t = seq![Action::Read(v, None)];
         assert(run(v, a, t)[0] == run(w, b, t)[0]);
-        assert(clock(a) == clock(b));
+        assert(a == b);
     }
 }
 
@@ -148,23 +131,19 @@ proof fn quotient(v: Version, a: Option<RecordedCut>, w: Version, b: Option<Reco
 /// position besides the full signed timestamp range.
 spec fn width() -> int { 18_446_744_073_709_551_618 }
 
-spec fn rank(first: int, v: Version, cut: Option<RecordedCut>) -> int {
-    (v.0 - first) * width() + match clock(cut) {
+spec fn rank(first: int, v: Version, cut: Recorded) -> int {
+    (v.0 - first) * width() + match cut {
         None => 0int,
         Some(None) => 1int,
-        Some(Some(t)) => 2 + t - i64::MIN,
+        Some(Some(t)) => 2 + t.0 - i64::MIN,
     }
 }
 
-spec fn representative(first: int, code: int) -> (Version, Option<RecordedCut>) {
+spec fn representative(first: int, code: int) -> (Version, Recorded) {
     let v = Version((first + code / width()) as u64);
     let offset = code % width();
     let cut = if offset == 0 { None } else {
-        Some(RecordedCut {
-            time_micros: if offset == 1 { None } else { Some((i64::MIN + offset - 2) as i64) },
-            frame_digest: None,
-            pending: None,
-        })
+        Some(if offset == 1 { None } else { Some(Timestamp((i64::MIN + offset - 2) as i64)) })
     };
     (v, cut)
 }
@@ -180,7 +159,7 @@ proof fn decode(first: int, stop: int, i: int)
     assert(i / width() * width() + i % width() == i);
 }
 
-proof fn encode(first: int, stop: int, v: Version, cut: Option<RecordedCut>)
+proof fn encode(first: int, stop: int, v: Version, cut: Recorded)
     requires 0 <= first <= v.0 < stop <= u64::MAX + 1,
     ensures
         0 <= rank(first, v, cut) < (stop - first) * width(),
@@ -192,15 +171,15 @@ proof fn encode(first: int, stop: int, v: Version, cut: Option<RecordedCut>)
     assert(i / width() == k);
     assert(i % width() == i - k * width());
     let (w, c) = representative(first, i);
-    assert(v == w && clock(cut) == clock(c));
+    assert(v == w && cut == c);
     quotient(v, cut, w, c);
 }
 
-type Code = spec_fn(Version, Option<RecordedCut>) -> int;
+type Code = spec_fn(Version, Recorded) -> int;
 type Read = spec_fn(int, Seq<Action>) -> Seq<Reply>;
 
 spec fn faithful(first: int, stop: int, capacity: int, code: Code, read: Read) -> bool {
-    forall|v: Version, c: Option<RecordedCut>| first <= v.0 < stop ==> {
+    forall|v: Version, c: Recorded| first <= v.0 < stop ==> {
         &&& 0 <= #[trigger] code(v, c) < capacity
         &&& forall|ops: Seq<Action>| #[trigger] read(code(v, c), ops) == run(v, c, ops)
     }
@@ -219,9 +198,9 @@ proof fn capacity_iff(first: int, stop: int, capacity: int)
 {
     let n = (stop - first) * width();
     if n <= capacity {
-        let code = |v: Version, c: Option<RecordedCut>| rank(first, v, c);
+        let code = |v: Version, c: Recorded| rank(first, v, c);
         let read = |i: int, ops: Seq<Action>| run(representative(first, i).0, representative(first, i).1, ops);
-        assert forall|v: Version, c: Option<RecordedCut>| first <= v.0 < stop implies {
+        assert forall|v: Version, c: Recorded| first <= v.0 < stop implies {
             &&& 0 <= #[trigger] code(v, c) < capacity
             &&& forall|ops: Seq<Action>| #[trigger] read(code(v, c), ops) == run(v, c, ops)
         } by {

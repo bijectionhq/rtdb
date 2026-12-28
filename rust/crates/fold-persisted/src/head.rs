@@ -247,9 +247,9 @@ impl HeadState {
     /// already newer applied position. The row cut lies at or below it, so a
     /// captured head holds no decision beyond `at`, which is what lets a
     /// successor resume directly after its fresh head.
-    /// Full evidence stays with the journal.
-    pub fn captured_at(mut self, at: Version, cut: Option<rtdb_log::scoped_head::RecordedCut>) -> Option<Self> {
-        self.basis = self.basis.capture(at, cut)?;
+    /// `recorded` is the time of the journal's recorded cut. Full evidence stays with the journal.
+    pub fn captured_at(mut self, at: Version, recorded: Option<Option<Timestamp>>) -> Option<Self> {
+        self.basis = self.basis.capture(at, recorded)?;
         Some(self)
     }
 
@@ -1267,7 +1267,7 @@ mod tests {
             spec: br#"{"analyzer":"simple","history":false}"#.to_vec(),
         };
         let snapshot = head.snapshot().with_index_declaration(declaration.clone()).unwrap();
-        let staged = head.with_snapshot(snapshot).captured_at(Version(7), Some(Default::default())).unwrap();
+        let staged = head.with_snapshot(snapshot).captured_at(Version(7), Some(None)).unwrap();
         assert!(!staged.snapshot().column_sketches(&docs()).unwrap().is_empty());
         let tables = staged.catalog().table_catalog().without_sketches(&docs());
         let refreshed = staged.with_statistics_of(staged.catalog().with_table_catalog(Arc::new(tables)).unwrap());
@@ -1678,7 +1678,7 @@ mod tests {
         let cache = PageCache::funding_reads_from(MemoryBudget::new(1), MemoryBudget::new(1 << 22));
         let install = || HeadState::install(delta.root().unwrap(), &store, Arc::clone(&cache), LiveIndex::new(None, TrieConfig::default()), rtdb_keys::memory::lineage_keys());
         let head = install().await.unwrap();
-        let head = head.captured_at(Version(7), Some(Default::default())).unwrap();
+        let head = head.captured_at(Version(7), Some(None)).unwrap();
         let event = CatalogEvent::Removed { table_oid: head.catalog().table_catalog().entry(&docs()).unwrap().oid, names: Vec::new() };
         let resident = head.make_event_resident(&event).await.unwrap();
         assert_eq!(resident.applied_version(), Version(7));

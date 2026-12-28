@@ -52,14 +52,6 @@ pub mod timestamp;
 #[path = "../../../rust/crates/storage-encoding/src/position/key.rs"]
 pub mod position;
 
-// The capture reads only the recorded time of the journal's cut; the native carrier's digest and pending
-// fields are not inspected, so this carrier keeps the one field it reads.
-pub mod scoped_head {
-    #[derive(Clone, Copy)]
-    pub struct RecordedCut {
-        pub time_micros: Option<i64>,
-    }
-}
 #[path = "../../../rust/crates/fold-persisted/src/persisted/basis_head.rs"]
 mod basis_head;
 

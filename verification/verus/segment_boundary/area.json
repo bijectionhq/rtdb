@@ -156,8 +156,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-          "find": "o.basis() == applied(at, cut) && self.row().0 <= at.0,",
-          "replace": "o.basis() == applied(at, cut),"
+          "find": "o.basis() == applied(at, recorded) && self.row().0 <= at.0,",
+          "replace": "o.basis() == applied(at, recorded),"
         }
       ],
       "expect": [
@@ -1778,8 +1778,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-          "find": "        proof! { use_type_invariant(&self); }\n        let basis = self.basis.capture(at, cut)?;",
-          "replace": "        let basis = self.basis.capture(at, cut)?;"
+          "find": "        proof! { use_type_invariant(&self); }\n        let basis = self.basis.capture(at, recorded)?;",
+          "replace": "        let basis = self.basis.capture(at, recorded)?;"
         }
       ],
       "expect": [
