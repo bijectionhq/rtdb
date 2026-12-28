@@ -80949,6 +80949,8 @@
         "rtdb_query::sections::read::operator_cases::operator_cases_step::scalar_group": "rust/crates/query/src/sections/read/operator_cases_step.rs",
         "rtdb_query::sections::read::operator_cases::operator_cases_step::selection": "rust/crates/query/src/sections/read/operator_cases_step.rs",
         "rtdb_query::sections::read::operator_cases::operator_cases_step::table_modes": "rust/crates/query/src/sections/read/operator_cases_step.rs",
+        "rtdb_query::sections::read::page_policy::scan_costs": "rust/crates/query/src/sections/read/page_policy.rs",
+        "rtdb_query::sections::read::page_policy::scalar_receipt": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::aggregate_stops": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::batch_has_room": "rust/crates/query/src/sections/read/page_policy.rs",
         "rtdb_query::sections::read::page_policy::batch_mode": "rust/crates/query/src/sections/read/page_policy.rs",
@@ -81309,6 +81311,20 @@
         "rtdb_query::judge::judge_step::same_commitment": "rust/crates/query/src/judge/judge_step.rs"
       },
       "controls": {
+        "page_policy_scan_costs": {
+          "function": "rtdb_query::sections::read::page_policy::scan_costs",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    database && table",
+          "replace": "    table",
+          "defect": "A restricted scan discloses rejected alternatives for a table that permits costing."
+        },
+        "page_policy_scalar_receipt": {
+          "function": "rtdb_query::sections::read::page_policy::scalar_receipt",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "ScalarPath::Table { displaced: true } => ReceiptAction::DisplaceSeek,",
+          "replace": "ScalarPath::Table { displaced: true } => ReceiptAction::Keep,",
+          "defect": "A whole-table read reuses the displaced seek receipt."
+        },
         "admit_negative_count": {
           "function": "rtdb_query::limit_bounds::checked_row_count",
           "file": "rust/crates/query/src/limit_bounds.rs",

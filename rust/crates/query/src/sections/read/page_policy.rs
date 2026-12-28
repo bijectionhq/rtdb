@@ -153,6 +153,13 @@ pub(super) fn cost_alternatives(allowed: bool, partitioned: bool, expires: bool)
     allowed && !partitioned && !expires
 }
 
+/// A scan receipt also needs database scope, even when the table alone permits costs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (table && database)))]
+// lean-link: served_page = RTDB.Read.PageLaws.scanCosts
+pub(super) fn scan_costs(table: bool, database: bool) -> bool {
+    database && table
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !allowed || alternatives == 0))]
 pub(super) fn compare_seeks(allowed: bool, alternatives: usize) -> bool {
     alternatives != 0 && allowed
@@ -197,6 +204,36 @@ pub(super) fn scalar_path(every: bool, seek: bool) -> ScalarPath {
     if every { ScalarPath::Table { displaced: seek } }
     else if seek { ScalarPath::Ordered }
     else { ScalarPath::Partition }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ReceiptAction {
+    DisplaceSeek,
+    Keep,
+    Plan,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: served_page = RTDB.Read.PageLaws.reuseReceipt
+pub open spec fn reuse_receipt(displaced: bool, recorded: bool) -> bool {
+    recorded && !displaced
+}
+}
+
+/// A shared table read supersedes even a seek that already has a costed receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is DisplaceSeek) == (path == (ScalarPath::Table { displaced: true })),
+    (out is Keep) == reuse_receipt(path == (ScalarPath::Table { displaced: true }), recorded),
+    (out is Plan) == (!recorded && path != (ScalarPath::Table { displaced: true })),
+))]
+pub(super) fn scalar_receipt(path: ScalarPath, recorded: bool) -> ReceiptAction {
+    match path {
+        ScalarPath::Table { displaced: true } => ReceiptAction::DisplaceSeek,
+        ScalarPath::Table { displaced: false } | ScalarPath::Ordered | ScalarPath::Partition => {
+            if recorded { ReceiptAction::Keep } else { ReceiptAction::Plan }
+        }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> every || place != Some(false)))]
@@ -290,6 +327,17 @@ mod tests {
     }
 
     #[test]
+    fn a_displaced_seek_loses_its_receipt_even_if_already_costed() {
+        for recorded in [false, true] {
+            assert!(matches!(scalar_receipt(scalar_path(true, true), recorded), ReceiptAction::DisplaceSeek));
+        }
+        for path in [scalar_path(false, true), scalar_path(false, false), scalar_path(true, false)] {
+            assert!(matches!(scalar_receipt(path, true), ReceiptAction::Keep));
+            assert!(matches!(scalar_receipt(path, false), ReceiptAction::Plan));
+        }
+    }
+
+    #[test]
     fn only_a_valid_member_can_advance_the_next_deadline() {
         assert_eq!(membership_deadline(true, true, 5, 5), None);
         assert_eq!(membership_deadline(true, true, 6, 5), Some(6));
@@ -342,6 +390,10 @@ mod tests {
         assert!(!cost_alternatives(true, false, true));
         assert!(!cost_alternatives(false, false, false));
         assert!(cost_alternatives(true, false, false));
+        assert!(scan_costs(true, true));
+        assert!(!scan_costs(true, false));
+        assert!(!scan_costs(false, true));
+        assert!(!scan_costs(false, false));
     }
 
     #[test]

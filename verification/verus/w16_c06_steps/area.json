@@ -19,6 +19,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::page_policy::scan_costs": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::page_policy::scalar_receipt": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::cost_alternatives": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::compare_seeks": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::primary_families": "rust/crates/query/src/sections/read/page_policy.rs",
@@ -125,6 +127,40 @@
     "proof::page_policy::reads_group_carry": "rust/crates/query/src/sections/read/page_policy.rs"
   },
   "controls": {
+    "w16_c06_steps_scan_costs": {
+      "defect": "A restricted scan discloses rejected alternatives for a table that permits costing.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    database && table",
+          "replace": "    table"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "scan_costs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_scalar_receipt": {
+      "defect": "A whole-table read reuses the displaced seek receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "ScalarPath::Table { displaced: true } => ReceiptAction::DisplaceSeek,",
+          "replace": "ScalarPath::Table { displaced: true } => ReceiptAction::Keep,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "scalar_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "spatial_candidate_ignores_access": {
       "defect": "Admit a valid spatial candidate despite denied database access.",
       "mutate": [

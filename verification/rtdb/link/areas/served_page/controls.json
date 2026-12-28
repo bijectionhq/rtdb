@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_scan_ignores_database_scope",
+    "file": "rust/crates/query/src/sections/read/page_policy.rs",
+    "find": "out == (table && database)",
+    "replace": "out == (table || database)",
+    "theorem": "link_scan_costs"
+  },
+  {
+    "name": "a_displaced_seek_keeps_its_receipt",
+    "file": "rust/crates/query/src/sections/read/page_policy.rs",
+    "find": "    recorded && !displaced",
+    "replace": "    recorded",
+    "theorem": "link_reuse_receipt"
+  },
+  {
     "name": "a_lifetime_range_bypasses_row_access",
     "file": "rust/crates/query/src/sections/read/read_w43_step.rs",
     "find": "    allowed && (lifetime || declared)",

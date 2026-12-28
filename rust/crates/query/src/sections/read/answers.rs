@@ -89,12 +89,16 @@ enum Scan {
     Scalar { every: bool, has_seek: bool },
 }
 
+fn scan_allows_costs(def: &TableDef, scope: &ScopeFilter) -> bool {
+    page_policy::scan_costs(table_allow_cost_alternatives(def, scope.access()), scope == &ScopeFilter::Database)
+}
+
 fn scan_plan(def: &TableDef, query: &Query, scope: &ScopeFilter, scan: Scan) -> PlanReceipt {
     let access = scope.access();
     let properties = table_scan_properties(def, access, false);
     let mut inputs = ScanPlanInputs {
         properties: &properties,
-        allow_cost_alternatives: table_allow_cost_alternatives(def, access) && scope == &ScopeFilter::Database,
+        allow_cost_alternatives: scan_allows_costs(def, scope),
         staged: !query.staged.is_empty(),
         reads_expiry: query.reads_expiry(),
         has_unit_filter: false,
@@ -435,7 +439,7 @@ impl ScalarTable<'_> {
     fn report_choice(&self, report: &mut QueryWork, choice: Choice) {
         let access = self.scope.access();
         let predicate = table_admission(&self.defined.def, access);
-        let allow_cost = table_allow_cost_alternatives(&self.defined.def, access) && self.scope == &ScopeFilter::Database;
+        let allow_cost = scan_allows_costs(&self.defined.def, self.scope);
         if let Some(shown) = page_policy::disclosed(self.scope == &ScopeFilter::Database, choice) {
             report.choice = Some(shown);
         }
@@ -455,7 +459,7 @@ impl ScalarTable<'_> {
     }
 
     fn report_path(&self, work: &mut QueryWork, query: &Query, key: Option<&EntryKey>, every: bool) {
-        use page_policy::ScalarPath;
+        use page_policy::{ReceiptAction, ScalarPath};
         let path = page_policy::scalar_path(every, key.is_some());
         match path {
             ScalarPath::Table { .. } => work.path(AccessPath::WholeTable, None),
@@ -463,12 +467,14 @@ impl ScalarTable<'_> {
             ScalarPath::Partition => work.path(AccessPath::PartitionSeek, None),
         }
         let def = &self.defined.def;
-        if let ScalarPath::Table { displaced: true } = path {
-            let access = self.scope.access();
-            let allow_cost = table_allow_cost_alternatives(def, access) && self.scope == &ScopeFilter::Database;
-            work.set_plan(scan_receipt_from_choice(&Choice::uncosted(1), &table_admission(def, access), allow_cost, true));
-        } else if work.plan.is_none() {
-            work.set_plan(scan_plan(def, query, self.scope, Scan::Scalar { every, has_seek: key.is_some() }));
+        match page_policy::scalar_receipt(path, work.plan.is_some()) {
+            ReceiptAction::DisplaceSeek => {
+                let predicate = table_admission(def, self.scope.access());
+                let allow_cost = scan_allows_costs(def, self.scope);
+                work.set_plan(scan_receipt_from_choice(&Choice::uncosted(1), &predicate, allow_cost, true));
+            }
+            ReceiptAction::Keep => {}
+            ReceiptAction::Plan => work.set_plan(scan_plan(def, query, self.scope, Scan::Scalar { every, has_seek: key.is_some() })),
         }
     }
 }

@@ -37,6 +37,20 @@ theorem link_show_costs (allowed partitioned expires : Bool) :
 #print axioms link_show_costs
 #print axioms PageLaws.hidden_costs_withheld
 
+theorem link_scan_costs (table database : Bool) :
+    scan_costs table database ↔ PageLaws.scanCosts table database := by
+  cases table <;> cases database <;> simp [scan_costs, PageLaws.scanCosts]
+
+#print axioms link_scan_costs
+#print axioms PageLaws.scoped_scan_withholds_costs
+
+theorem link_reuse_receipt (displaced recorded : Bool) :
+    reuse_receipt displaced recorded ↔ PageLaws.reuseReceipt displaced recorded := by
+  cases displaced <;> cases recorded <;> simp [reuse_receipt, PageLaws.reuseReceipt]
+
+#print axioms link_reuse_receipt
+#print axioms PageLaws.displaced_seek_loses_receipt
+
 theorem link_expand_batch (joins fusion : Bool) :
     expand_batch joins fusion ↔ PageLaws.expandBatch joins fusion := by
   cases joins <;> simp [expand_batch, PageLaws.expandBatch]

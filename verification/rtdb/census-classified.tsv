@@ -35756,6 +35756,7 @@ rust/crates/query/src/sections/read/answers.rs	read_tables	shell	Checks describe
 rust/crates/query/src/sections/read/answers.rs	validate_pages	shell	Checks query shapes and retained cuts in request order and gathers staged rows under the cached visibility column.
 rust/crates/query/src/sections/read/answers.rs	resolve_memberships	shell	Resolves each indexed membership at the captured evaluation time and reports root counts only to an admitted reader.
 rust/crates/query/src/sections/read/answers.rs	lower_pages	shell	Supplies the spatial and ordered candidates to PageOperator::lower and checks cursors after all shapes are lowered.
+rust/crates/query/src/sections/read/answers.rs	scan_allows_costs	shell	Passes table eligibility and database scope to scan_costs for each scan receipt.
 rust/crates/query/src/sections/read/answers.rs	scan_plan	shell	Builds the table properties and scope-limited inputs for plan_scan and returns its receipt.
 rust/crates/query/src/sections/read/answers.rs	bind_scan	shell	Projects primary access, unit, ordered and scalar operators into the fields consumed by plan_scan.
 rust/crates/query/src/sections/read/answers.rs	fetch	shell	Unions the selected scalar reads under whole_table, fetches them and records one shared duration.
@@ -35763,7 +35764,7 @@ rust/crates/query/src/sections/read/answers.rs	add_ranges	shell	Collects whole p
 rust/crates/query/src/sections/read/answers.rs	read_ranges	shell	Hydrates whole places and then the remaining named points at the same cut.
 rust/crates/query/src/sections/read/answers.rs	report_choice	shell	Stores the costed choice for database scope and emits its sanitized scan receipt.
 rust/crates/query/src/sections/read/answers.rs	report_reads	shell	Applies the shared duration and the index selected for each scalar request to its telemetry.
-rust/crates/query/src/sections/read/answers.rs	report_path	shell	Translates scalar_path into telemetry and records a subsumed seek or the missing fallback receipt.
+rust/crates/query/src/sections/read/answers.rs	report_path	shell	Applies scalar_path to the work record and follows scalar_receipt to replace, retain or build the plan.
 rust/crates/query/src/sections/read/answers.rs	scalar_places	shell	Chains explicit destinations with places matching a requested family prefix.
 rust/crates/query/src/sections/read/answers.rs	name_points	shell	Decodes index entries and deduplicates the keys accepted by needs_point.
 rust/crates/query/src/sections/read/answers.rs	scalar_answer	shell	Feeds member rows and the staged overlay to the bounded evaluator and records its work under the supplied clock.

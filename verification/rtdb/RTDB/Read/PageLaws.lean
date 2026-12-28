@@ -37,6 +37,20 @@ theorem hidden_costs_withheld (partitioned expires : Bool) :
     ¬ showCosts false partitioned expires := by
   simp [showCosts]
 
+/-- Reporting scan costs requires both the table policy and database scope. -/
+def scanCosts (table database : Bool) : Prop :=
+  table = true ∧ database = true
+
+theorem scoped_scan_withholds_costs (table : Bool) : ¬ scanCosts table false := by
+  simp [scanCosts]
+
+/-- A recorded receipt still describes the scan exactly when its seek was not displaced. -/
+def reuseReceipt (displaced recorded : Bool) : Prop :=
+  displaced = false ∧ recorded = true
+
+theorem displaced_seek_loses_receipt (recorded : Bool) : ¬ reuseReceipt true recorded := by
+  simp [reuseReceipt]
+
 /-- A lifetime range and a declared order both require row access. -/
 def orderedAccess (allowed lifetime declared : Bool) : Prop :=
   allowed = true ∧ (lifetime = true ∨ declared = true)
