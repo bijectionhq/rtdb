@@ -16,8 +16,6 @@
     "proof::bits::Access::union": "rust/crates/trust/src/access/bits.rs",
     "proof::bits::Access::contains": "rust/crates/trust/src/access/bits.rs",
     "proof::bits::Access::admits": "rust/crates/trust/src/access/bits.rs",
-    "proof::bits::Access::admits_lifecycle": "rust/crates/trust/src/access/bits.rs",
-    "proof::bits::Access::holds_lifecycle": "rust/crates/trust/src/access/bits.rs",
     "proof::bits::Access::admits_copy_export": "rust/crates/trust/src/access/bits.rs",
     "proof::bits::Access::database_rights": "rust/crates/trust/src/access/bits.rs",
     "proof::bits::Access::feed_rights": "rust/crates/trust/src/access/bits.rs",
@@ -35,7 +33,9 @@
     "proof::laws::who_orders_acts_alone_reads_and_writes_nothing": "verification/verus/leaf_rights/laws.rs",
     "proof::set::RightSet::from_distinct": "rust/crates/trust/src/rights/set.rs",
     "proof::bits::Asked::for_target": "rust/crates/trust/src/access/bits.rs",
-    "proof::bits::RoleRights::assigned": "rust/crates/trust/src/access/bits.rs"
+    "proof::bits::RoleRights::assigned": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::RoleRights::admits_lifecycle": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::RoleRights::holds_lifecycle": "rust/crates/trust/src/access/bits.rs"
   },
   "controls": {
     "an_unknown_access_bit_is_read": {
@@ -145,8 +145,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/access/bits.rs",
-          "find": "access_step::lifecycle_admits(reach, rights.bits(), self.0, verb)",
-          "replace": "access_step::lifecycle_admits(reach, 0x7f, self.0, verb)"
+          "find": "access_step::lifecycle_admits(reach, self.signed.bits(), access.bits(), verb)",
+          "replace": "access_step::lifecycle_admits(reach, 0x4f, access.bits(), verb)"
         }
       ],
       "expect": [
@@ -162,8 +162,8 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/access/bits.rs",
-          "find": "access_step::lifecycle_holds(rights.bits(), self.0, verb)",
-          "replace": "access_step::lifecycle_holds(0x7f, self.0, verb)"
+          "find": "access_step::lifecycle_holds(self.signed.bits(), access.bits(), verb)",
+          "replace": "access_step::lifecycle_holds(0x4f, access.bits(), verb)"
         }
       ],
       "expect": [
@@ -476,6 +476,40 @@
         {
           "file": "rust/crates/trust/src/rights/set.rs",
           "function": "intersection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unassigned_role_orders_lifecycle": {
+      "defect": "A role without assigned access orders a lifecycle verb.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "access_step::lifecycle_admits(reach, self.signed.bits(), access.bits(), verb),\n            None => false,",
+          "replace": "access_step::lifecycle_admits(reach, self.signed.bits(), access.bits(), verb),\n            None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "admits_lifecycle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unassigned_role_holds_lifecycle": {
+      "defect": "A role without assigned access holds a lifecycle verb.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "access_step::lifecycle_holds(self.signed.bits(), access.bits(), verb),\n            None => false,",
+          "replace": "access_step::lifecycle_holds(self.signed.bits(), access.bits(), verb),\n            None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "function": "holds_lifecycle",
           "category": "postcondition not satisfied"
         }
       ]

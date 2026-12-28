@@ -36,12 +36,12 @@ pub proof fn an_act_bit_admits_its_own_act_alone(reach: Reach, rights: u16, sign
 pub proof fn no_other_right_admits_an_act(reach: Reach, rights: u16, bits: u16, verb: AccessVerb)
     requires
         act(verb),
-        bits & 0x7fc0 == 0,
+        bits & 0x57c0 == 0,
     ensures
         !lifecycle_admitted(reach, rights, bits, verb),
 {
-    assert(bits & 0x7fc0 == 0 ==> bits & 0x40 == 0 && bits & 0x80 == 0 && bits & 0x100 == 0 && bits & 0x200 == 0
-        && bits & 0x400 == 0 && bits & 0x800 == 0 && bits & 0x1000 == 0 && bits & 0x2000 == 0 && bits & 0x4000 == 0) by (bit_vector);
+    assert(bits & 0x57c0 == 0 ==> bits & 0x40 == 0 && bits & 0x80 == 0 && bits & 0x100 == 0 && bits & 0x200 == 0
+        && bits & 0x400 == 0 && bits & 0x1000 == 0 && bits & 0x4000 == 0) by (bit_vector);
 }
 
 /// Whatever bits it holds, a chain that covers the cell or key ranges orders no act on a database.

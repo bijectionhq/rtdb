@@ -93,37 +93,52 @@ mod tests {
     #[test]
     fn a_chain_that_only_retires_pools_orders_nothing_of_a_database() {
         let retire = RightSet::only(Right::RetirePool);
-        let all = Access::from_bits(bits::KNOWN_BITS).unwrap();
+        let all = RoleRights::assigned(retire, Some(Access::from_bits(bits::KNOWN_BITS).unwrap()));
         let verbs = ACTS.map(|(_, verb)| verb).into_iter().chain([AccessVerb::Create, AccessVerb::Fork]);
         for verb in verbs {
             for reach in [Reach::Cell, Reach::Database, Reach::Range] {
-                assert!(!all.admits_lifecycle(reach, retire, verb), "{reach:?} {verb:?}");
+                assert!(!all.admits_lifecycle(reach, verb), "{reach:?} {verb:?}");
             }
-            assert!(!all.holds_lifecycle(retire, verb), "{verb:?}");
+            assert!(!all.holds_lifecycle(verb), "{verb:?}");
         }
         for other in Right::ALL.into_iter().filter(|right| *right != Right::RetirePool) {
             for rights in [RightSet::only(other), retire.with(other)] {
-                assert!(Access::RECOVER.admits_lifecycle(Reach::Cell, rights, AccessVerb::Create), "{rights:?}");
-                assert!(Access::SHAPE.holds_lifecycle(rights, AccessVerb::Fork), "{rights:?}");
+                assert!(RoleRights::assigned(rights, Some(Access::RECOVER)).admits_lifecycle(Reach::Cell, AccessVerb::Create), "{rights:?}");
+                assert!(RoleRights::assigned(rights, Some(Access::SHAPE)).holds_lifecycle(AccessVerb::Fork), "{rights:?}");
             }
         }
     }
 
     #[test]
+    fn unsigned_access_cannot_hold_or_order_lifecycle_verbs() {
+        let role = RoleRights::assigned(RightSet::ALL, None);
+        for verb in ACTS.map(|(_, verb)| verb).into_iter().chain([AccessVerb::Create, AccessVerb::Fork]) {
+            assert!(!role.holds_lifecycle(verb));
+            assert!(!role.admits_lifecycle(Reach::Database, verb));
+            assert!(!role.admits_lifecycle(Reach::Cell, verb));
+        }
+    }
+
+    #[test]
     fn an_act_needs_its_own_bit_and_a_role_over_one_database() {
-        for (own, verb) in ACTS {
-            assert!(own.admits_lifecycle(Reach::Database, READER, verb), "{verb:?}");
+        let all = RoleRights::assigned(READER, Some(Access::from_bits(bits::KNOWN_BITS).unwrap()));
+        for (access, verb) in ACTS {
+            let own = RoleRights::assigned(READER, Some(access));
+            assert!(own.admits_lifecycle(Reach::Database, verb), "{verb:?}");
             for (_, other) in ACTS.into_iter().filter(|(_, other)| *other != verb) {
-                assert!(!own.admits_lifecycle(Reach::Database, READER, other), "a grant for {verb:?} permits no {other:?}");
+                assert!(!own.admits_lifecycle(Reach::Database, other), "a grant for {verb:?} permits no {other:?}");
             }
             for reach in [Reach::Cell, Reach::Range] {
-                assert!(!Access::from_bits(bits::KNOWN_BITS).unwrap().admits_lifecycle(reach, READER, verb), "{reach:?} names no database for {verb:?}");
+                assert!(!all.admits_lifecycle(reach, verb), "{reach:?} names no database for {verb:?}");
             }
             for verb in [AccessVerb::Create, AccessVerb::Fork] {
-                assert!(!own.admits_lifecycle(Reach::Cell, READER, verb) && !own.admits_lifecycle(Reach::Database, READER, verb), "{verb:?}");
+                assert!(!own.admits_lifecycle(Reach::Cell, verb) && !own.admits_lifecycle(Reach::Database, verb), "{verb:?}");
             }
         }
-        assert!(Access::from_bits(0x7fc0).unwrap().database_rights(RightSet::ALL).is_empty(), "the right of an act reads nothing");
+        let acts = ACTS.into_iter().fold(0u16, |mask, (access, _)| mask | access.bits());
+        assert_eq!(acts, 0x57c0);
+        assert!(Access::from_bits(acts).unwrap().database_rights(RightSet::ALL).is_empty());
+        assert_eq!(Access::from_bits(0x7fc0), None);
     }
 
     #[test]
@@ -144,8 +159,9 @@ mod tests {
         let copy = Access::READ.union(Access::SHAPE).union(Access::EXPORT);
         let bits = copy.bits();
         assert!(copy.admits_copy_export());
+        let role = RoleRights::assigned(RightSet::ALL, Some(copy));
         for verb in [AccessVerb::Drop, AccessVerb::Restore, AccessVerb::Suspend, AccessVerb::Resume] {
-            assert!(!copy.admits_lifecycle(Reach::Database, RightSet::ALL, verb), "a copy grant never needs the right of {verb:?}");
+            assert!(!role.admits_lifecycle(Reach::Database, verb), "a copy grant never needs the right of {verb:?}");
         }
         for missing in [Access::READ, Access::SHAPE, Access::EXPORT] {
             assert!(!Access::from_bits(bits & !missing.bits()).unwrap().admits_copy_export());

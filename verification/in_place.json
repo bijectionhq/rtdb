@@ -112364,13 +112364,11 @@
         "rtdb_trust::acl::coverage::AccessTarget::is_feed": "rust/crates/trust/src/acl/coverage.rs",
         "rtdb_trust::access::bits::Access::admits": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::access::bits::Access::admits_copy_export": "rust/crates/trust/src/access/bits.rs",
-        "rtdb_trust::access::bits::Access::admits_lifecycle": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::access::bits::Access::bits": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::access::bits::Access::contains": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::access::bits::Access::database_rights": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::access::bits::Access::feed_rights": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::access::bits::Access::from_bits": "rust/crates/trust/src/access/bits.rs",
-        "rtdb_trust::access::bits::Access::holds_lifecycle": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::access::bits::Access::union": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::access::bits::RoleRights::at_birth": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::access::bits::RoleRights::at_some_birth": "rust/crates/trust/src/access/bits.rs",
@@ -112455,7 +112453,9 @@
         "rtdb_trust::policy::decision::PolicyRevision::version": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::PolicyRevision::digest": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::next_revision": "rust/crates/trust/src/policy/decision.rs",
-        "rtdb_trust::authorization::decision::copy_export_rights": "rust/crates/trust/src/authorization/decision.rs"
+        "rtdb_trust::authorization::decision::copy_export_rights": "rust/crates/trust/src/authorization/decision.rs",
+        "rtdb_trust::access::bits::RoleRights::admits_lifecycle": "rust/crates/trust/src/access/bits.rs",
+        "rtdb_trust::access::bits::RoleRights::holds_lifecycle": "rust/crates/trust/src/access/bits.rs"
       },
       "controls": {
         "trust_table_reader_claims_control": {
@@ -113014,6 +113014,34 @@
           "find": "needed.bits() == copy_export_rights().bits() && unrestricted && actor.matches_member(verified)",
           "replace": "copy_export_rights().is_subset_of(needed) && unrestricted && actor.matches_member(verified)",
           "defect": "Binds a permit that also grants additional rights."
+        },
+        "a_lifecycle_verb_forgets_the_rights": {
+          "function": "rtdb_trust::access::bits::RoleRights::admits_lifecycle",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "access_step::lifecycle_admits(reach, self.signed.bits(), access.bits(), verb)",
+          "replace": "access_step::lifecycle_admits(reach, 0x4f, access.bits(), verb)",
+          "defect": "A lifecycle order is judged as if every right were signed."
+        },
+        "unassigned_role_orders_lifecycle": {
+          "function": "rtdb_trust::access::bits::RoleRights::admits_lifecycle",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "access_step::lifecycle_admits(reach, self.signed.bits(), access.bits(), verb),\n            None => false,",
+          "replace": "access_step::lifecycle_admits(reach, self.signed.bits(), access.bits(), verb),\n            None => true,",
+          "defect": "A role without assigned access orders a lifecycle verb."
+        },
+        "a_held_verb_forgets_the_rights": {
+          "function": "rtdb_trust::access::bits::RoleRights::holds_lifecycle",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "access_step::lifecycle_holds(self.signed.bits(), access.bits(), verb)",
+          "replace": "access_step::lifecycle_holds(0x4f, access.bits(), verb)",
+          "defect": "Whether a chain may order at all is answered without its rights."
+        },
+        "unassigned_role_holds_lifecycle": {
+          "function": "rtdb_trust::access::bits::RoleRights::holds_lifecycle",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "access_step::lifecycle_holds(self.signed.bits(), access.bits(), verb),\n            None => false,",
+          "replace": "access_step::lifecycle_holds(self.signed.bits(), access.bits(), verb),\n            None => true,",
+          "defect": "A role without assigned access holds a lifecycle verb."
         }
       },
       "areas_only": [

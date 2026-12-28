@@ -33199,11 +33199,11 @@ rust/crates/trust/src/session.rs	covers_database	shell	Projects the exact databa
 rust/crates/trust/src/session.rs	expires_at	shell	Converts the signed expiry to wall time.
 rust/crates/trust/src/session.rs	fmt	shell	Renders the session deadlines for debugging.
 rust/crates/trust/src/session.rs	held_rights	shell	Projects all potential rights with RoleRights::at_some_birth.
-rust/crates/trust/src/session.rs	holds_lifecycle	shell	Queries the assigned access for the signed rights and verb.
+rust/crates/trust/src/session.rs	holds_lifecycle	shell	Delegates possession of this verb to RoleRights::holds_lifecycle on the signed role.
 rust/crates/trust/src/session.rs	invalid_grant	shell	Constructs the typed workload grant refusal.
 rust/crates/trust/src/session.rs	may_cover_database	shell	Delegates the id-only disposal check to Coverage::may_cover_database.
 rust/crates/trust/src/session.rs	observation	shell	Passes wall time, expiry and proof deadline to RoleLease::observe and wraps the returned positions and deadline.
-rust/crates/trust/src/session.rs	orders_lifecycle	shell	Forwards coverage reach, signed rights and verb to the assigned access's admits_lifecycle.
+rust/crates/trust/src/session.rs	orders_lifecycle	shell	Supplies the coverage reach and requested verb to RoleRights::admits_lifecycle.
 rust/crates/trust/src/session.rs	pool_signer	shell	Requests the signer from the role lease.
 rust/crates/trust/src/session.rs	reader_scope	shell	Converts the session's rights to a reader scope.
 rust/crates/trust/src/session.rs	rights	shell	Evaluates rights_at_birth without any explicit extensions.

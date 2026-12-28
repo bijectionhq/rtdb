@@ -128,7 +128,7 @@ impl DatabaseSession {
     /// Whether the role orders the lifecycle `verb` over what it covers. This tells a caller what it holds. An order is judged by
     /// [`Self::admits_lifecycle`], which also asks whether the role still stands.
     pub fn orders_lifecycle(&self, verb: AccessVerb) -> bool {
-        self.role.access.is_some_and(|access| access.admits_lifecycle(self.role.coverage.reach(), self.role.rights, verb))
+        self.role_rights().admits_lifecycle(self.role.coverage.reach(), verb)
     }
 
     /// A floor request needs its own signed act over this database, in addition to
@@ -147,7 +147,7 @@ impl DatabaseSession {
 
     /// Whether this role holds the access of the lifecycle `verb`, over whatever it covers. This admits nothing alone.
     pub fn holds_lifecycle(&self, verb: AccessVerb) -> bool {
-        self.role.access.is_some_and(|access| access.holds_lifecycle(self.role.rights, verb))
+        self.role_rights().holds_lifecycle(verb)
     }
 
     /// Whether the role covers the whole database `id` that was born with `birth_key`. The name of a database is never

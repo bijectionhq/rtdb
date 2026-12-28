@@ -101,18 +101,6 @@ impl Access {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admitted(self.mask(), verb)))]
     pub const fn admits(self, verb: AccessVerb) -> bool { access_step::admits(self.0, verb) }
 
-    /// Whether this access admits the lifecycle `verb` for a role of this `reach` with these signed `rights`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lifecycle_admitted(reach, rights.mask(), self.mask(), verb)))]
-    pub(crate) const fn admits_lifecycle(self, reach: Reach, rights: RightSet, verb: AccessVerb) -> bool {
-        access_step::lifecycle_admits(reach, rights.bits(), self.0, verb)
-    }
-
-    /// Whether this access holds the lifecycle `verb` for a role with these signed `rights`, over whatever it covers.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == held(rights.mask(), self.mask(), verb)))]
-    pub(crate) const fn holds_lifecycle(self, rights: RightSet, verb: AccessVerb) -> bool {
-        access_step::lifecycle_holds(rights.bits(), self.0, verb)
-    }
-
     /// A copy grant authorizes Fork and DiscardFork at the source without Recover.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == (self.mask() & 1 != 0 && self.mask() & 4 != 0 && self.mask() & 0x20 != 0),
@@ -194,6 +182,28 @@ impl RoleRights {
     pub(crate) fn assigned(signed: RightSet, access: Option<Access>) -> Self {
         let gated = RightSet::only(Right::Erase).with(Right::Export);
         Self { signed, access, gated }
+    }
+
+    /// Only an assigned role can order a lifecycle verb, within the reach of its coverage.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> (self.access matches Some(access) && lifecycle_admitted(reach, self.signed.mask(), access.mask(), verb)),
+    ))]
+    pub(crate) const fn admits_lifecycle(self, reach: Reach, verb: AccessVerb) -> bool {
+        match self.access {
+            Some(access) => access_step::lifecycle_admits(reach, self.signed.bits(), access.bits(), verb),
+            None => false,
+        }
+    }
+
+    /// Possession of a lifecycle verb alone does not establish coverage of its target.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> (self.access matches Some(access) && held(self.signed.mask(), access.mask(), verb)),
+    ))]
+    pub(crate) const fn holds_lifecycle(self, verb: AccessVerb) -> bool {
+        match self.access {
+            Some(access) => access_step::lifecycle_holds(self.signed.bits(), access.bits(), verb),
+            None => false,
+        }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
