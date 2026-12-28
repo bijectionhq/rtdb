@@ -111662,6 +111662,8 @@
         "rtdb_value::exact_sum::DecimalSum::is_empty": "rust/crates/value/src/exact_sum.rs",
         "rtdb_value::exact_sum::DecimalSum::merge": "rust/crates/value/src/exact_sum.rs",
         "rtdb_value::exact_sum::coefficients::CoefficientSum::add": "rust/crates/value/src/exact_sum/coefficients.rs",
+        "rtdb_value::exact_sum::coefficients::CoefficientSum::add_integer": "rust/crates/value/src/exact_sum.rs",
+        "rtdb_value::exact_sum::coefficients::CoefficientSum::integer": "rust/crates/value/src/exact_sum.rs",
         "rtdb_value::exact_sum::coefficients::CoefficientSum::narrowed": "rust/crates/value/src/exact_sum/coefficients.rs",
         "rtdb_value::exact_sum::coefficients::CoefficientSum::zero": "rust/crates/value/src/exact_sum/coefficients.rs",
         "rtdb_value::exact_sum::coefficients::its_sign_is_repeated": "rust/crates/value/src/exact_sum/coefficients.rs",
@@ -118189,6 +118191,27 @@
           "find": "self.kind.is_caller_error()",
           "replace": "!self.kind.is_caller_error()",
           "defect": "Blames the caller for an unjudged request."
+        },
+        "omit_integer_coefficient": {
+          "function": "rtdb_value::exact_sum::coefficients::CoefficientSum::add_integer",
+          "file": "rust/crates/value/src/exact_sum.rs",
+          "find": "self.add(words);",
+          "replace": "self.add([0; 4]);",
+          "defect": "Adds a zero contribution even for a nonzero signed integer."
+        },
+        "drop_representable_integer": {
+          "function": "rtdb_value::exact_sum::coefficients::CoefficientSum::integer",
+          "file": "rust/crates/value/src/exact_sum.rs",
+          "find": "sum_step::read_integer(self.narrowed()?)",
+          "replace": "None",
+          "defect": "Drops a representable coefficient."
+        },
+        "narrow_discards_second_word": {
+          "function": "rtdb_value::exact_sum::coefficients::CoefficientSum::narrowed",
+          "file": "rust/crates/value/src/exact_sum/coefficients.rs",
+          "find": "if limbs[4] == sign && limbs[5] == sign { Some(out) } else { None }",
+          "replace": "if limbs[4] == sign && limbs[5] == sign { Some([out[0], out[0], out[2], out[3]]) } else { None }",
+          "defect": "Repeats the least significant limb when narrowing the total."
         }
       }
     },

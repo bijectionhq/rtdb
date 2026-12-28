@@ -204,12 +204,47 @@ impl LinearSum {
     pub fn average(&self) -> Option<f64> { self.mean_bits().map(f64::from_bits) }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+/// A signed integer occupying the low half of a 256-bit coefficient.
+pub open spec fn extended(value: i128) -> Seq<u64> {
+    let sign = if value < 0 { u64::MAX } else { 0u64 };
+    seq![value as u64, ((value as u128) >> 64u128) as u64, sign, sign]
+}
+
 impl CoefficientSum {
+    /// A narrower integer is present only when both pairs of discarded words are redundant.
+    pub closed spec fn as_integer(self) -> Option<i128> {
+        match self.coefficient() {
+            None => None,
+            Some(words) => {
+                let sign = if words@[1] >= 0x8000_0000_0000_0000 { u64::MAX } else { 0u64 };
+                if words@[2] == sign && words@[3] == sign {
+                    Some((((words@[1] as u128) << 64u128) | words@[0] as u128) as i128)
+                } else {
+                    None
+                }
+            },
+        }
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl CoefficientSum {
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        ensures forall|total: int| #[trigger] old(self).stands(total)
+            ==> final(self).stands(total + coefficients::written(extended(value), 4)),
+    ))]
     pub fn add_integer(&mut self, value: i128) {
-        self.add(sum_step::wide_integer(value));
+        let words = sum_step::wide_integer(value);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(words@ =~= extended(value)); }
+        self.add(words);
     }
 
     /// The total as an i128, or nothing where it needs more bits.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.as_integer()))]
     pub fn integer(&self) -> Option<i128> {
         sum_step::read_integer(self.narrowed()?)
     }

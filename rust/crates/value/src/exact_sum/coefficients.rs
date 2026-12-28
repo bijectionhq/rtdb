@@ -41,6 +41,16 @@ pub open spec fn fits(total: int) -> bool { -place(4) <= 2 * total < place(4) }
 pub open spec fn above(top: u64) -> u64 { if top >= 0x8000_0000_0000_0000 { u64::MAX } else { 0 } }
 
 impl CoefficientSum {
+    /// The four low words when the remaining two carry only the sign.
+    pub closed spec fn coefficient(self) -> Option<[u64; 4]> {
+        let w = self.limbs@;
+        if w[4] == above(w[3]) && w[5] == above(w[3]) {
+            Some([w[0], w[1], w[2], w[3]])
+        } else {
+            None
+        }
+    }
+
     /// The state holds `total`, modulo its size.
     pub closed spec fn stands(self, total: int) -> bool { same(low(self.limbs@, 6), total, place(6)) }
 }
@@ -142,10 +152,12 @@ impl CoefficientSum {
 
     /// The total in 256 bits, or nothing where it needs more.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures forall|total: int| #[trigger] self.stands(total) && -place(6) <= 2 * total < place(6) ==> match out {
-            Some(coefficient) => written(coefficient@, 4) == total,
-            None => !fits(total),
-        },
+        ensures
+            out == self.coefficient(),
+            forall|total: int| #[trigger] self.stands(total) && -place(6) <= 2 * total < place(6) ==> match out {
+                Some(coefficient) => written(coefficient@, 4) == total,
+                None => !fits(total),
+            },
     ))]
     pub fn narrowed(&self) -> Option<[u64; 4]> {
         let limbs = self.limbs;
