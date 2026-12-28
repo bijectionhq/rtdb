@@ -10,7 +10,7 @@ def keeper_sources(root, contract):
     """Read the exact Git tree composed by the cell, independent of the checkout of Logkeeper."""
     revision, module, iam = contract["revision"], contract["module_path"], contract["iam"]
     if (not re.fullmatch("[0-9a-f]{40}", revision) or module != "deploy/terraform/logkeeper-cluster"
-            or iam != "contracts/keeper-storage-rights.json"):
+            or iam != "contracts/iam.json"):
         raise ValueError("invalid Logkeeper pin in contracts/topology.json")
     cargo = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
     repos = [root / "verification/rtdb/.lake/packages/logkeeper", *sorted((cargo / "git/db").glob("logkeeper-*"))]

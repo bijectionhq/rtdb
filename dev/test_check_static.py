@@ -55,7 +55,7 @@ class StaticChecks(unittest.TestCase):
             f'\n[[package]]\nname = "{name}"\nversion = "0.1.0"\n' for name in sorted(MAP)
         ))
         cls.write("contracts/topology.json", json.dumps({"external_contracts": {"logkeeper": {
-            "repository": LOGKEEPER + ".git", "module_path": "deploy/terraform/logkeeper-cluster", "revision": PIN,
+            "repository": LOGKEEPER + ".git", "module_path": "deploy/terraform/logkeeper-cluster", "revision": PIN, "iam": "contracts/iam.json",
         }}}))
         cls.write(
             "aws/terraform/rtdb-cell/keepers.tf",

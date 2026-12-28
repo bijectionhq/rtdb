@@ -71,7 +71,7 @@ variable "identity" {
     certificate and chain become every process's trust anchors. `ca_trust_pem` replaces those anchors: from a CA
     rotation on it holds only the CAs whose certificates may connect. Retired anchors belong in retired_ca_pem. When null (the default), identity.tf creates the cell's
     CA (`ca`) and issuance function (`issuer`). A supplied CA must have an EC key that signs with SHA256WITHECDSA.
-    The cluster issues keeper certificates directly through AWS Private CA with the end-entity template.
+    The Logkeeper enrollment service must return chains trusted by the cluster.
   EOT
   type = object({
     url          = string
@@ -181,7 +181,8 @@ variable "keepers" {
     - `subnet_ids`: private IPv6-enabled subnets in `serving_network.vpc_id`, one per availability zone and at least three.
       Each regional AZ ID gets a keeper group and appears in the deployment's `keepers.zones`.
     - `client_security_group_id`: a pre-existing, empty security group in the serving VPC, dedicated to this cell.
-      Only home nodes and followers attach it. Logkeeper uses the ID as a plan-time key.
+      Only home nodes and followers attach it.
+    - `enrollment` identifies the Logkeeper issuer Lambda, its signed HTTPS endpoint, region and HTTPS trust bundle.
     - `per_zone`, `instance_type`, `ami_id`: the keeper groups' size and hosts (Logkeeper's README). The capacity tier
       gives the first two where they are null.
     - `image_repository_name`, `image_digest`: the account's private ECR repository holding the Logkeeper keeper image
@@ -202,6 +203,12 @@ variable "keepers" {
     instance_type         = optional(string)
     ami_id                = string
     client_security_group_id = string
+    enrollment = object({
+      endpoint     = string
+      region       = string
+      function_arn = string
+      https_ca_pem = string
+    })
     image_repository_name = string
     image_digest          = string
     q_ms                  = optional(number, 10000)

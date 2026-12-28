@@ -55,6 +55,7 @@ LOGKEEPER = "https://github.com/bijectionhq/logkeeper.git"
 CLUSTER = "deploy/terraform/logkeeper-cluster"
 FLEET = f"{CLUSTER}/main.tf"
 FLEET_IDENTITY = f"{CLUSTER}/identity.tf"
+FLEET_IAM = "contracts/iam.json"
 FLEET_VARIABLES = f"{CLUSTER}/variables.tf"
 KEEPER_SCRIPT = f"{CLUSTER}/keeper.sh"
 
@@ -308,12 +309,20 @@ CELL_RULES = {
     "keeper-groups-share-a-zone": (
         only("aws_autoscaling_group", "keeper"),
         block(KEEPERS, 'module "keepers"', "private_subnet_ids = var.keepers.subnet_ids",
-              "pki = { ca_arn = local.ca_arn signing_algorithm = local.signing_algorithm ca_certificate = local.trust }",
-              "retired_ca = var.retired_ca_pem"),
-        has(KEEPER_SCRIPT, 'zone=$(availability_zone_id) sans=$(keeper_sans "$id" "$deployment" "$zone") openssl genpkey', 'pki_verify_zone "$pending/certificate.pem" "$zone"',
-            'pki_verify_zone "$work/renewed.pem" "$zone"'),
+              "ca_issuer_endpoint = var.keepers.enrollment.endpoint",
+              "ca_issuer_region = var.keepers.enrollment.region",
+              "ca_issuer_function_arn = var.keepers.enrollment.function_arn",
+              "ca_issuer_https_ca_pem = var.keepers.enrollment.https_ca_pem",
+              "ca_pem = local.trust",
+              "retired_ca_pem = var.retired_ca_pem"),
+        has(KEEPER_SCRIPT,
+            'zone=$(availability_zone_id) id=$(prepare_keeper "$store" "$runtime" "$deployment" /etc/logkeeper/ca.pem /etc/logkeeper/issuer-https-ca.pem "$zone")',
+            'verify_keeper "$work/renewed.pem" "$state/private-key.pem" "$ca" "$cluster" "$id" "$zone"',
+            'issue_keeper "$deployment" "$endpoint_ca" "$runtime" "$pending/private-key.pem" "$zone" "$pending/certificate.pem"',
+            'verify_keeper "$pending/certificate.pem" "$pending/private-key.pem" "$ca" "$cluster" "$id" "$zone"'),
         has(FLEET,
-            "zones = { for id, subnet in data.aws_subnet.keeper : subnet.availability_zone => id }",
+            "zone_subnets = { for id, subnet in data.aws_subnet.keeper : subnet.availability_zone_id => id... }",
+            "zones = { for zone, ids in local.zone_subnets : zone => ids[0] }",
             "condition = length(distinct([for subnet in data.aws_subnet.keeper : subnet.availability_zone_id])) == length(var.private_subnet_ids)"),
         has(FLEET_VARIABLES,
             "condition = length(var.private_subnet_ids) >= 3 && length(distinct(var.private_subnet_ids)) == length(var.private_subnet_ids)",
@@ -347,9 +356,9 @@ keep_memory_off_disk() {
         block(FLEET, 'resource "aws_launch_template" "keeper"',
               "disable_api_stop = true", 'instance_initiated_shutdown_behavior = "terminate"'),
     ),
-    # Start the memory guard immediately after loading the PKI functions.
+    # Start the memory guard immediately after loading the issuer functions.
     "keeper-memory-guard-not-called": (
-        has(KEEPER_SCRIPT, "source /usr/local/lib/logkeeper/pki.sh keep_memory_off_disk region="),
+        has(KEEPER_SCRIPT, "source /usr/local/lib/logkeeper/issuer.sh keep_memory_off_disk region="),
     ),
     "keeper-metadata-takes-no-token": (
         only("aws_launch_template", "keeper"),
@@ -368,26 +377,16 @@ keep_memory_off_disk() {
              r'Action = "\*"', r'Action = \["\*', r"\bNot(?:Action|Resource|Principal)\b"),
         none((KEEPERS,), r'\bresource "aws_iam_'),
         block(FLEET_IDENTITY, 'resource "aws_iam_role" "keeper"', '"sts:AssumeRole"'),
-        has(FLEET_IDENTITY, 'keeper_prefix = "hint/${var.cluster}/"', '"sts:AssumeRole"', """
-      {
-        Sid      = "KeeperHints"
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
-        Resource = "${local.registers_arn}/${local.keeper_prefix}*"
-      }""", """
-      {
-        Sid       = "KeeperWritesAreConditional"
-        Effect    = "Deny"
-        Action    = "s3:PutObject"
-        Resource  = "${local.registers_arn}/*"
-        Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
-      }""", """
-      Sid    = "KeeperSegmentKeys"
-      Effect = "Allow"
-      Action = "s3:GetObject"
-      Resource = flatten([for scope, home in var.key_buckets : [for bucket in [home.primary, home.secondary] :
-        "arn:${local.partition}:s3:::${bucket}/keys/${scope}/log/*/seg/*"
-      ]])"""),
+        block(FLEET_IDENTITY, 'resource "aws_iam_role_policy" "keeper_registers"',
+              'policy = jsonencode({ Version = "2012-10-17", Statement = local.iam.registers })'),
+        block(FLEET_IDENTITY, 'resource "aws_iam_role_policy" "keeper_keys"',
+              'for side in local.iam.places.SegmentKeys.buckets : replace(replace(grant.Resource, "<bucket>", home[side]), "<scope>", scope)'),
+        has(FLEET_IAM,
+            '"Sid": "ReadAdmission", "Effect": "Allow", "Action": "s3:GetObject", "Resource": "${registers_arn}/cluster/${cluster}/admission"',
+            '"Sid": "ReadClockWords", "Effect": "Allow", "Action": "s3:GetObject", "Resource": "${registers_arn}/cluster/${cluster}/clock-words/*"',
+            '"Sid": "PublishClocks", "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"], "Resource": "${registers_arn}/cluster/${cluster}/clocks/*"',
+            '"Sid": "RequireClockPrecondition", "Effect": "Deny", "Action": "s3:PutObject", "Resource": "${registers_arn}/cluster/${cluster}/clocks/*", "Condition": {"Null": {"s3:if-match": "true", "s3:if-none-match": "true"}}',
+            '"Sid": "KeeperSegmentKeys", "Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:${partition}:s3:::<bucket>/keys/<scope>/log/*/seg/*"'),
     ),
     "key-deletes-allowed": KEY_BOUNDARY + (
         has(STORAGE, """
@@ -644,7 +643,7 @@ def form_problems(manifest):
     if (not isinstance(keeper, dict) or set(external) != {"logkeeper"}
             or set(keeper) != {"repository", "revision", "module_path", "iam"}
             or keeper["repository"] != LOGKEEPER or keeper["module_path"] != CLUSTER
-            or keeper["iam"] != "contracts/keeper-storage-rights.json"
+            or keeper["iam"] != "contracts/iam.json"
             or not isinstance(keeper["revision"], str) or not re.fullmatch("[0-9a-f]{40}", keeper["revision"])):
         yield f"the Logkeeper contract is not of the form {SCHEMA}"
         return
@@ -708,10 +707,12 @@ CONTROLS = (
     ("keeper-lives-twice", FLEET, "disable_api_stop        = true", "disable_api_stop        = false"),
     ("keeper-memory-guard-not-called", KEEPER_SCRIPT, "    keep_memory_off_disk\n", ""),
     ("keeper-metadata-takes-no-token", FLEET, '= "required"', '= "optional"'),
-    ("keeper-writes-key-objects", FLEET_IDENTITY,
-     '      Sid    = "KeeperSegmentKeys"\n      Effect = "Allow"\n      Action = "s3:GetObject"',
-     '      Sid    = "KeeperSegmentKeys"\n      Effect = "Allow"\n      Action = ["s3:GetObject", "s3:PutObject"]'),
-    ("keeper-writes-key-objects", FLEET_IDENTITY, '"${local.registers_arn}/${local.keeper_prefix}*"', '"${local.registers_arn}/*"'),
+    ("keeper-writes-key-objects", FLEET_IAM,
+     '"Sid": "KeeperSegmentKeys",\n      "Effect": "Allow",\n      "Action": "s3:GetObject",',
+     '"Sid": "KeeperSegmentKeys",\n      "Effect": "Allow",\n      "Action": ["s3:GetObject", "s3:PutObject"],'),
+    ("keeper-writes-key-objects", FLEET_IAM,
+     '"Sid": "PublishClocks",\n      "Effect": "Allow",\n      "Action": ["s3:GetObject", "s3:PutObject"],\n      "Resource": "${registers_arn}/cluster/${cluster}/clocks/*"',
+     '"Sid": "PublishClocks",\n      "Effect": "Allow",\n      "Action": ["s3:GetObject", "s3:PutObject"],\n      "Resource": "${registers_arn}/*"'),
     ("keeper-writes-key-objects", KEEPERS, "module \"keepers\" {", "resource \"aws_iam_role_policy\" \"keeper\" {\n}\nmodule \"keepers\" {"),
     ("key-deletes-allowed", STORAGE, '"s3:DeleteObject*", ', ""),
     ("key-deletes-allowed", STORAGE, 'local.key_write_boundary : statements if name == "replica_${each.key}"',
@@ -795,7 +796,7 @@ def main():
     upstream = {}
     @functools.cache
     def read(path):
-        if path.startswith(CLUSTER + "/"):
+        if path.startswith(CLUSTER + "/") or path == FLEET_IAM:
             return upstream.get(path)
         return (root / path).read_text(encoding="utf-8") if (root / path).is_file() else None
 

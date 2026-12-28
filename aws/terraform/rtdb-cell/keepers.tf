@@ -12,20 +12,19 @@ module "keepers" {
   ami_id                = var.keepers.ami_id
   image_repository_name = var.keepers.image_repository_name
   image_digest          = var.keepers.image_digest
-  # The cluster uses these IDs as for_each keys. They must be known at plan time.
-  client_security_group_ids = toset([var.keepers.client_security_group_id])
+  client_security_group_ids = { cell = var.keepers.client_security_group_id }
   trusted_prefix_list_ids   = toset([var.trusted_prefix_lists.ipv6])
 
-  pki = {
-    ca_arn            = local.ca_arn
-    signing_algorithm = local.signing_algorithm
-    ca_certificate    = local.trust
-  }
-  retired_ca = var.retired_ca_pem
+  ca_issuer_endpoint     = var.keepers.enrollment.endpoint
+  ca_issuer_region       = var.keepers.enrollment.region
+  ca_issuer_function_arn = var.keepers.enrollment.function_arn
+  ca_issuer_https_ca_pem = var.keepers.enrollment.https_ca_pem
+  ca_pem                 = local.trust
+  retired_ca_pem         = var.retired_ca_pem
 
   # Only the client policies use the KMS keys. Keepers read retirement metadata.
   registers_bucket_name = aws_s3_bucket.log_registers.bucket
-  key_buckets = {
+  scope_key_buckets = {
     (local.domain) = {
       primary          = aws_s3_bucket.primary_log_keys.bucket
       secondary        = aws_s3_bucket.replica_log_keys.bucket

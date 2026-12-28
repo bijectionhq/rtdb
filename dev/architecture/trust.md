@@ -191,7 +191,7 @@ Closure affects subsequent admission observations, and a previously issued certi
 A certificate names `{node, cell, pool}` and, for a read follower or a stateless analytical reader alone, its role (`rtdb_identity_records::PoolRole`, `urn:rtdb:role:follower` or `urn:rtdb:role:analytical-reader`, from the task role `rtdb.<cell>.<pool>.follower` or `.analytical`); the issuance function decides the role from the caller's task role, so no process takes it from its configuration (Pass M; the deploy lane reverses the "never a role" rule for this one role, recorded in DEVIATIONS).
 The right to write is stated, never inferred: a data-pool certificate carries `urn:logkeeper:role:writer` for a member and `urn:logkeeper:role:reader` for the two reading roles, and one that states neither, both or the wrong one is refused at decode (`pool_role::stated`).
 Verus `pool_role` states these decisions: a role is read only from exactly the names that its own certificate has, and a node or a worker runs only under a certificate that states the writer's access (`only_a_member_runs_a_writer`).
-The processes of the reserved pools `control`, `ingress` and `keepers` have kinds of their own (`PoolRole::of_pool`), so no check for `PoolRole::Member` admits them, and `NodeIdentity::member` gives them no right to write.
+The processes of the reserved pools `control` and `ingress` have kinds of their own (`PoolRole::of_pool`), so no check for `PoolRole::Member` admits them, and `NodeIdentity::member` gives them no right to write.
 A data-pool certificate also carries `urn:logkeeper:scope:<d>` for its storage domain, and RTDB, as Logkeeper, reads no identity from one that lacks it.
 The local authority names the domain `local` where the subject names none.
 It states its Logkeeper access once, `urn:logkeeper:role:writer` for a pool member and `urn:logkeeper:role:reader` for a follower or an analytical reader, and a keeper refuses one that states none.
@@ -199,18 +199,17 @@ The keeper transport checks this domain against the node's key home before it op
 The follower role stays in the RTDB URI namespace when the subject uses Logkeeper's node, cluster, group and scope URIs.
 The issuer reads the create-only `PoolDomain` record for the authenticated role's pool on every issue and renewal.
 It refuses signing on missing or unreadable evidence or when the read binding differs from `RTDB_ISSUER_STORAGE_DOMAIN`.
-The CA's API-passthrough template uses the issuer's names, and the control, ingress, and keeper certificates carry no scope SAN.
+The CA's API-passthrough template uses the issuer's names, and the control and ingress certificates carry no scope SAN.
 RTDB reserves control and ingress and checks the pool kind both when it issues a certificate and when it assembles a Logkeeper client.
 Logkeeper reserves keepers and derives a data caller only from a named scope and an explicit reader or writer role.
 A control or ingress certificate states neither and gives no Logkeeper caller.
 `rtdb-identity-records` owns the issuer register keys and the process names and roles shared with the control plane.
-Logkeeper's `San` and `Sans` write and read every `urn:logkeeper:` name, so `rtdb-identity` has no parser of its own for them.
-It reads the rest, which is one RTDB role or nothing, and maps the typed names onto its narrower ones.
-The pinned cluster gives the EC2 keeper role direct end-entity issuance and retrieval on the cluster CA.
+`rtdb-identity` checks the cluster URI subjects and the RTDB role before constructing a process identity.
+The pinned cluster grants the EC2 keeper role access to the configured Logkeeper enrollment function.
 Each host requests a certificate naming its node UUID, cluster, keeper role and regional AZ ID.
 The host checks its key, chain and local zone on bootstrap and renewal.
 The cell issuer receives no keeper configuration or placement grant.
-The host and its role are trusted issuers within the cell because the CA template does not bind the requested names to EC2 placement.
+The enrollment service must bind the authenticated role and placement to the issued names.
 `ClientDomain` is the DNS domain a cell serves clients under.
 The issuance function and `LocalAuthority::serving` name `<pool>.<domain>` in data pool certificates and `*.<domain>` in the home account's ingress certificate.
 Pgwire and direct pool listeners use `rtdb_net::tls::validation::optional_client_possession` to prove the client's in-memory key.

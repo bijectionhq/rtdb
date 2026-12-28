@@ -26,6 +26,8 @@ def check_topology(root):
     module = topology["external_contracts"]["logkeeper"]
     if f"git::{module['repository']}//{module['module_path']}" != LOGKEEPER_MODULE:
         raise ValueError("the topology must name the Logkeeper cluster module")
+    if module.get("iam") != "contracts/iam.json":
+        raise ValueError("the topology must name Logkeeper's IAM manifest")
     if module["revision"] != composed_logkeeper_ref(root):
         raise ValueError("the topology revision must match the keeper fleet")
 

@@ -56,12 +56,11 @@ PLANTED = [
     (STORE, "S3Objects::new(", "S3Objects::open(", "`S3Objects::new` stands 0 times"),
     (STORE, "use ", "fn planted(client: &aws_sdk_s3::Client) { client.list_parts(); }\nuse ", "`list_parts` is sent outside"),
     (STORE, "use ", "fn planted(client: &aws_sdk_s3::Client) { client.get_object(); }\nuse ", "`get_object` is sent outside"),
-    ("rust/crates/log/src/recovery_history.rs", "self.bucket.versioning()", "self.bucket.posture()", "`.versioning` stands 0 times"),
     (f"{CELL}/grants.tf", 'Action   = ["s3:GetBucketVersioning", "s3:ListBucket"]', 'Action   = "s3:ListBucket"', "Node GetBucketVersioning History"),
-    (f"{CLUSTER}/identity.tf", 'Sid       = "KeeperWritesAreConditional"\n        Effect    = "Deny"',
-     'Sid       = "KeeperWritesAreConditional"\n        Effect    = "Allow"', "Keeper s3:PutObject KeeperWritesAreConditional"),
-    (f"{CLUSTER}/identity.tf", "/log/*/seg/*", "/log/*/segment/*", "Keeper HeadObject SegmentKeys"),
-    (storage_rights.TABLE, "Place::KeeperHints, REPLACE),", "Place::KeeperHints, READ),", "LOGKEEPER_KEEPER differs"),
+    ("contracts/iam.json", '"Sid": "RequireClockPrecondition",\n      "Effect": "Deny"',
+     '"Sid": "RequireClockPrecondition",\n      "Effect": "Allow"', "Keeper s3:PutObject RequireClockPrecondition"),
+    ("contracts/iam.json", "/log/*/seg/*", "/log/*/segment/*", "Keeper HeadObject SegmentKeys"),
+    (storage_rights.TABLE, "Place::KeeperClocks, REPLACE),", "Place::KeeperClocks, READ),", "LOGKEEPER_KEEPER differs"),
 ]
 
 

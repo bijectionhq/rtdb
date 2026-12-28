@@ -996,6 +996,12 @@ variables {
   keepers = {
     subnet_ids            = ["subnet-aaaaaaaa", "subnet-bbbbbbbb", "subnet-cccccccc"]
     client_security_group_id = "sg-abcdffff"
+    enrollment = {
+      endpoint     = "https://keeper.lambda-url.eu-north-1.on.aws/"
+      region       = "eu-north-1"
+      function_arn = "arn:aws:lambda:eu-north-1:123456789012:function:keeper-issuer"
+      https_ca_pem = "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----"
+    }
     ami_id                = "ami-11111111"
     image_repository_name = "logkeeper"
     image_digest          = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -1257,6 +1263,12 @@ run "the_cell_requires_three_distinct_keeper_subnets" {
     keepers = {
       subnet_ids            = ["subnet-aaaaaaaa", "subnet-bbbbbbbb"]
       client_security_group_id = "sg-abcdffff"
+      enrollment = {
+        endpoint     = "https://keeper.lambda-url.eu-north-1.on.aws/"
+        region       = "eu-north-1"
+        function_arn = "arn:aws:lambda:eu-north-1:123456789012:function:keeper-issuer"
+        https_ca_pem = "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----"
+      }
       ami_id                = "ami-11111111"
       image_repository_name = "logkeeper"
       image_digest          = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

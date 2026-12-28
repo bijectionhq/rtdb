@@ -499,25 +499,23 @@ If a key became known to others, take it out at once, in the partners first. The
 
 The cell downloads Logkeeper's `deploy/terraform/logkeeper-cluster` directly from Git at `78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a`.
 Keep the source in link:keepers.tf[keepers.tf], the topology and telemetry contracts, and the keeper image on the same revision.
-The pinned keeper permissions are described by Logkeeper's `contracts/keeper-storage-rights.json`.
+The pinned keeper permissions are described by Logkeeper's `contracts/iam.json`.
 Run `dev/lint-topology-contract.py` with `LOGKEEPER_OBJECTS` set to a local Logkeeper Git repository if the revision is absent from the Lake and Cargo caches.
 
-The cluster uses the cell's short-lived AWS Private CA for mTLS and keeper evidence.
-Its EC2 role requests certificates directly with the end-entity template.
+Supply the Logkeeper enrollment service in `keepers.enrollment`.
+Set `endpoint` to its IAM-authenticated HTTPS URL, `region` and `function_arn` to the serving Lambda's region and ARN, and `https_ca_pem` to the trust bundle for that URL.
+Authorize the cluster's `<name>-keeper` role at the service and issue keeper chains trusted by the cluster.
 The host checks its local AZ ID and key on issuance and renewal.
 The RTDB Lambda issuer has no keeper role or EC2 placement permission.
-Treat access to the keeper role and host as access to certificate issuance in the cell's trust domain.
-The CA template alone does not attest the requested subject or zone.
 
 Supply at least three private subnets in distinct zones through `keepers.subnet_ids`.
 Control and the pools read the sorted regional AZ IDs of these subnets in `keepers.zones`.
-The group names in `health_outputs.keeper_groups` are indexed by account-local AZ name.
-Nodes discover live addresses from authenticated hints in Logkeeper's registers bucket.
-The keeper role reads and conditionally updates hints and reads retirement labels in both log key buckets.
+The group names in `health_outputs.keeper_groups` are indexed by AZ ID.
+Clients and keepers read the cluster admission register.
+The keeper role reads clock approvals, conditionally publishes clocks and reads retirement labels in both log key buckets.
 It has no KMS permission or access to RTDB's registers.
 
 Supply `keepers.client_security_group_id` as a dedicated security group in the serving VPC with no ingress or egress rules.
-Create it before planning the cell because Logkeeper uses the ID as a Terraform resource key.
 Only the cell's home node and follower tasks should carry it.
 A member account reaches the keepers through the trusted IPv6 prefix list.
 Follow the pinned Logkeeper operator guide for replacement and retirement.

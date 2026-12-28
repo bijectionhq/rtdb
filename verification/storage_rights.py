@@ -66,7 +66,6 @@ WRAPPED = {
     ("rust/crates/deploy/src/providers/key_home.rs", ".versioning"): (1, "OPEN_HOME"),
     ("rust/crates/deploy/src/providers/key_home/companion.rs", ".versioning"): (1, "OPEN_KEYS"),
     ("rust/crates/cell-custody/src/second_key_bucket.rs", ".versioning"): (2, "OPEN_KEYS, for a node's second key bucket"),
-    ("rust/crates/log/src/recovery_history.rs", ".versioning"): (1, "OPEN_HISTORY"),
 }
 # Media of tests and simulations, which reach no AWS.
 SIMULATED = {
@@ -184,12 +183,14 @@ def keeper_rows(root, sources):
     path = json.loads((root / TOPOLOGY).read_text())["external_contracts"]["logkeeper"]["iam"]
     manifest = json.loads(sources[path])
     operations = {"Read": "GetObject", "Label": "HeadObject", "Create": "CreateObject", "Replace": "ReplaceObject"}
-    if (manifest.get("schema") != "keeper-storage-rights/v1" or manifest.get("owner") != "logkeeper"
-            or set(manifest["acts"]) != operations.keys() or not isinstance(manifest["places"], list)):
-        raise ValueError(f"{path}: expected Logkeeper keeper-storage-rights/v1")
+    places = {"Admission": "KeeperAdmission", "ClockWords": "KeeperClockWords",
+              "Clocks": "KeeperClocks", "SegmentKeys": "SegmentKeys"}
+    if (manifest.get("schema") != "logkeeper/iam/v1" or manifest.get("owner") != "logkeeper-server"
+            or manifest["acts"].keys() != operations.keys() or manifest["places"].keys() != places.keys()):
+        raise ValueError(f"{path}: expected logkeeper/iam/v1")
     rows = []
-    for entry in manifest["places"]:
-        place = {"Hints": "KeeperHints", "SegmentKeys": "SegmentKeys"}[entry["place"]]
+    for name, entry in manifest["places"].items():
+        place = places[name]
         if not isinstance(entry["acts"], list) or not entry["acts"]:
             raise ValueError(f"{path}: missing acts for {place}")
         rows.extend(("Keeper", place, operations[act]) for act in entry["acts"])
@@ -238,12 +239,14 @@ class Cell:
             "keepers": {"metrics": None}, "allow_domain_rebind": False, "tags": {}, "recovery_partners": [], "recovery_source": None, **variables,
         }, computed(account, region, recovery))
         inputs = self.module.inputs["keepers"]
-        storage = {key: self.module.evaluate(inputs[key], {}) for key in ("name", "cluster", "registers_bucket_name", "key_buckets")}
-        self.module.modules["keepers"] = Module(root, {
-            **storage, "image_repository_name": "keeper",
-            "pki": {"ca_arn": "arn:aws:acm-pca:eu-west-1:111111111111:certificate-authority/test",
-                    "signing_algorithm": "SHA256WITHECDSA", "validity_days": 7},
-        }, computed(account, region, recovery), sources=[text for path, text in sources.items() if path.endswith(".tf")])
+        storage = {key: self.module.evaluate(inputs[key], {}) for key in ("name", "cluster", "registers_bucket_name", "scope_key_buckets")}
+        cluster = json.loads((root / TOPOLOGY).read_text())["external_contracts"]["logkeeper"]["module_path"]
+        self.module.modules["keepers"] = Module(root / cluster, {
+            **storage, "image_repository_name": "keeper", "ca_issuer_role_arn": None, "ca_issuer_region": region, "metrics_config": None,
+            "ca_issuer_function_arn": "arn:aws:lambda:eu-west-1:111111111111:function:keeper-issuer",
+        }, computed(account, region, recovery),
+            functions={"file": lambda path: sources[Path(path).resolve().relative_to(root.resolve()).as_posix()]},
+            sources=[text for path, text in sources.items() if path.endswith(".tf")])
         local = self.module.local
         self.contract = {
             "identity": {"name": variables["name"], "cell": variables["cell"], "region": region, "home_account": account},
@@ -442,7 +445,9 @@ def places(source, pool):
         "SourceKeyHomeKey": [(domain_keys[1], "scope")],
         "SourceHistory": [(history, "family/main/one")], "SourceWitnessCell": [(tables[1], cell_key)],
         "SourceWitnessExposures": [(tables[1], exposure)],
-        "KeeperHints": [(log_registers, "hint/cell-a/one")],
+        "KeeperAdmission": [(log_registers, "cluster/cell-a/admission")],
+        "KeeperClockWords": [(log_registers, "cluster/cell-a/clock-words/one")],
+        "KeeperClocks": [(log_registers, "cluster/cell-a/clocks/one")],
         "LogHeads": [(log_registers, f"{prefix}/main/one") for prefix in ("head", "head-annex")],
     }
 

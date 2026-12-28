@@ -183,14 +183,14 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- The hosted RTDB issuer and its peers agree on the Logkeeper node, cluster, group, scope and access URIs and the RTDB process role.
 -- The Logkeeper transport loads cluster credentials separately from the cell process identity.
 -- Renewal preserves the certified pool, role and storage domain.
--- Hosted keepers use the pinned Logkeeper cluster to request and renew their own certificates from AWS Private CA.
--- The cluster grants its keeper role issuance on the cluster CA with the end-entity template and retrieval of the resulting certificate.
+-- Hosted keepers authenticate to the configured Logkeeper enrollment service with the cluster's EC2 role.
+-- The role may invoke the issuer for initial enrollment and renewal.
 -- The hosted keeper role lists no bucket and holds no right in RTDB's registers bucket. A keeper meets a pool as the owner group of a node's certificate.
--- The keeper role reads and conditionally writes its hint objects.
+-- The keeper role reads admission and clock approvals and conditionally publishes clocks.
 -- The cluster checks the keeper key, chain and local AZ ID on the host. The RTDB issuer has no EC2 placement grant.
 -- Renewal verifies the persisted node and local AZ ID before replacing the certificate over the same key.
 -- At keeper transport startup, the certificate's storage domain must agree with the domain of the pool's key home.
--- The cell CA never issues keeper credentials or accepts a keeper as an RTDB process.
+-- The RTDB issuer never issues keeper credentials or accepts a keeper as an RTDB process.
 -- A mutual TLS peer channel admits only through the earliest expiry in the presented certificate chain.
 -- An operator permit binds the complete request under the registered OperatorRequest domain.
 -- The digest covers compact UTF-8 JSON with object keys sorted recursively and array order preserved.

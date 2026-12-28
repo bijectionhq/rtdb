@@ -509,7 +509,7 @@ class Module:
         if spread:
             values = [*values[:-1], *values[-1]]
         if name == "templatefile":
-            text = Path(values[0]).read_text()
+            text = self.functions["file"](values[0])
             return self.evaluate(template(text, 0, None)[0], dict(values[1]))
         if name not in self.functions:
             raise Unknown(f"{name}()")

@@ -13041,3 +13041,11 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - The replacement pressure case exercises budget admission and an explicit collector retry. Re-establish end-to-end coverage of autonomous pressure relief without a new client write when the writer actor uses the scoped backend.
 - Verify key destruction and shipped segment disposal inside Logkeeper. RTDB now checks retained reads, image availability and its confirmed frontier.
 - Verify control head census, domain isolation and create-only destroyed-store grants against the pinned client and the rendered cell IAM policies.
+
+## Logkeeper IAM manifest and enrollment cutover at 78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a
+- Logkeeper stays pinned at `78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a` (descendant of `ec048dc1dc4a4d620bb5ccb7d637a8e60fa19327`), and all seven Datum workspace dependencies in `Cargo.toml` remain pinned at `1db179582bdca45d96302d00c0cc61fe2abb7084`.
+- Run `dev/check-logkeeper-pin.py`, `dev/test_check_static.py`, `dev/lint-topology-contract.py --selftest`, and `dev/lint-topology-contract.py` with `LOGKEEPER_OBJECTS` pointing to a repository containing `78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a`.
+- Run `verification/storage_rights.py` and `verification/storage_rights_selftest.py` (including checking the `ca_issuer_region` input passed to the mocked `keepers` module and whether `OPEN_HISTORY` in `rust/crates/iam/src/storage_rights.rs` should stay after removing the deleted `rust/crates/log/src/recovery_history.rs` entry from `WRAPPED`).
+- Run `terraform test` on `aws/terraform/rtdb-cell` to verify `keepers.enrollment`, `scope_key_buckets`, and `client_security_group_ids` map wiring against Logkeeper's cluster module at `78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a`.
+- Refresh the stale `WitnessClock` pattern in `verification/rtdb/shells/derived-read-footprint.json` and review `cargo check`/`cargo test` across `rtdb-log` and every caller crate touched by the 22-commit consolidation once executable verification is authorized.
+- No Cargo, rustc, Go, Terraform, Python linter/selftest, Lean, or Verus checks ran during this handover (implementation-only policy).
