@@ -32761,7 +32761,7 @@ rust/crates/testkit/src/lib.rs	endpoint	shell	builds the connections, login and 
 rust/crates/testkit/src/lib.rs	fail_disk_writes	shell	switches the simulated write failure of every keeper disk
 rust/crates/testkit/src/lib.rs	heal	shell	removes the stream fault of this client process
 rust/crates/testkit/src/lib.rs	invalid	shell	reports the message under INVALID_NODE_CONFIG
-rust/crates/testkit/src/lib.rs	keeper	shell	looks up the keeper at this index and refuses an unknown one
+rust/crates/testkit/src/lib.rs	keeper_at	shell	Delegates the member lookup to slice::get and maps a missing index to INVALID_NODE_CONFIG.
 rust/crates/testkit/src/lib.rs	keeper_count	shell	counts the members of the simulated keepers
 rust/crates/testkit/src/lib.rs	placeable	shell	awaits the serving node and then the capacity of its pool within the fixed limit
 rust/crates/testkit/src/lib.rs	restart_keeper	shell	starts the keeper at this index on its retained media
