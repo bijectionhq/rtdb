@@ -5,11 +5,11 @@
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
-        "the new line is distinct from the parent and ancestors": "if child == parent_id \\|\\| parent\\.ancestors\\(\\)\\.iter\\(\\)\\.any\\(\\|ancestor\\| ancestor\\.database_id == child\\) \\{\\s*return Err\\(",
+        "the new line is distinct from the parent and ancestors": "if !step::fresh_child\\(child == parent_id, parent\\.ancestors\\(\\)\\.iter\\(\\)\\.any\\(\\|ancestor\\| ancestor\\.database_id == child\\)\\) \\{\\s*return Err\\(",
         "an undone position cannot become a fork cut": "parent\\.check_retained_version\\(cut\\.basis\\.version\\(\\)\\)\\?;\\s*parent\\.check_not_undone\\(cut\\.basis\\.position\\(\\)\\)\\?;",
-        "the placed birth refuses a home image beyond the root version (\u00a75.0)": "let frontier = Basis::new\\(parent_id, root\\.version\\.0\\);[\\s\\S]*?if head\\.basis\\.order\\(frontier\\)\\.is_none_or\\(std::cmp::Ordering::is_gt\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_PIN,",
-        "the placed birth refuses a cut beyond the root version (\u00a75.0)": "cut\\.basis\\.order\\(frontier\\)\\.is_none_or\\(std::cmp::Ordering::is_gt\\) \\|\\| cut\\.system_time > root\\.time\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_ROOT,",
-        "the placed birth refuses a cut beyond the line time at the root (\u00a75.0)": "cut\\.system_time > root\\.time\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_ROOT,",
+        "the placed birth refuses a home image beyond the root version (\u00a75.0)": "let frontier = Basis::new\\(parent_id, root\\.version\\.0\\);[\\s\\S]*?if !step::root_covers\\(head\\.basis\\.order\\(frontier\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_PIN,",
+        "the placed birth refuses a cut beyond the root version (\u00a75.0)": "fn require_fork_cut\\([^\\n]*\\n\\s*let parent = self;\\s*let frontier = Basis::new\\(parent_id, root\\.version\\.0\\);\\s*if let Some\\(cut\\) = cut\\s*&& !step::cut_covered\\(cut\\.basis\\.order\\(frontier\\), cut\\.system_time\\.0, root\\.time\\.0\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_ROOT,",
+        "the placed birth refuses a cut beyond the line time at the root (\u00a75.0)": "!step::cut_covered\\(cut\\.basis\\.order\\(frontier\\), cut\\.system_time\\.0, root\\.time\\.0\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_ROOT,",
         "a cut below the birth root in time and version order caps through the root version (\u00a75.0)": "(?s)let cap = Self::fork_cap\\(root, cut, effective_cap, valid_time\\);.*?fn fork_cap\\(.*?cut\\s*\\.filter\\(\\|cut\\| fork_child_w50_step::cap_required\\(\\s*cut\\.system_time\\.0, cut\\.basis\\.version\\(\\)\\.0, root\\.time\\.0, root\\.version\\.0, valid_time\\.is_some\\(\\),\\s*\\)\\)\\s*\\.map\\(\\|cut\\| ForkCap \\{\\s*at: root\\.version\\.0,\\s*position: cut\\.basis\\.position\\(\\),\\s*system_time: effective_cap\\.unwrap_or\\(cut\\.system_time\\),\\s*valid_time,\\s*\\}\\)",
         "a single-root fork delegates with the aligned version and parent time (\u00a75.0)": "Self::fork_child_at_root\\(parent, parent_id, child, Lsn\\(at\\), BirthRoot \\{ version: Version\\(at\\), time: parent\\.head\\(\\)\\.system_time \\}, cut, None, edge, limits\\)",
         "the child head stands at the version of its root and the root's time (\u00a75.0a)": "meta\\.advance\\(Cut \\{ basis: Basis::new\\(child, root\\.version\\.0\\), system_time: root\\.time \\}\\)",
@@ -21,8 +21,8 @@
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
-        "a fork's edge names the log position and the version of its root": "if\\s*\\(edge\\.through,\\s*edge\\.frontier\\)\\s*!=\\s*\\(at,\\s*root\\.version\\)\\s*\\{\\s*return\\s*Err\\(",
-        "a version below the root of a fork is told by the version of that root": "self\\.birth_root_version\\(\\)\\s*==\\s*Some\\(version\\)\\s*\\&\\&\\s*self\\.inherited_birth_version\\(\\)\\.is_some_and\\(\\|cut\\|\\s*cut\\s*<\\s*version\\)"
+        "a fork's edge names the log position and the version of its root": "if !step::edge_matches\\(\\(edge\\.through\\.0, edge\\.frontier\\.0\\), at\\.0, root\\.version\\.0\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_PIN,",
+        "a version below the root of a fork is told by the version of that root": "pub fn starts_below_root\\(&self, version: Version\\) -> bool \\{\\s*step::root_above_cut\\(\\s*self\\.birth_root_version\\(\\)\\.map\\(\\|root\\| root\\.0\\), self\\.inherited_birth_version\\(\\)\\.map\\(\\|cut\\| cut\\.0\\), version\\.0,\\s*\\)\\s*\\}"
       }
     },
     {

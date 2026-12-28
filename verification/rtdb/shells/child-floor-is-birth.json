@@ -6,7 +6,7 @@
       ],
       "note": "R104 BF0 (scale limits rev 3 §7.2, corrected fork floor).",
       "require": {
-        "a placed member refuses a cut below its birth": "pub fn check_birth_version\\(&self, cut: Version\\) -> Result<\\(\\)> \\{\\s*if let Some\\(birth\\) = self\\.inherited_birth_version\\(\\)\\.filter\\(\\|birth\\| cut < \\*birth\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED"
+        "a placed member refuses a cut below its birth": "pub fn check_birth_version\\(&self, cut: Version\\) -> Result<\\(\\)> \\{\\s*if let Some\\(birth\\) = step::blocking_birth\\(self\\.inherited_birth_version\\(\\)\\.map\\(\\|floor\\| floor\\.0\\), cut\\.0\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED"
       }
     },
     {

@@ -36037,6 +36037,13 @@
         "rtdb_fold_persisted::history::expiry_carries::expiry_carries_step::validate_checkpoint": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
         "rtdb_fold_persisted::history::fork_child::fork_child_step::immediate_parent": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
         "rtdb_fold_persisted::history::fork_child::fork_child_step::rebased": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+        "rtdb_fold_persisted::history::fork_child::fork_child_step::blocking_birth": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+        "rtdb_fold_persisted::history::fork_child::fork_child_step::cut_covered": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+        "rtdb_fold_persisted::history::fork_child::fork_child_step::edge_matches": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+        "rtdb_fold_persisted::history::fork_child::fork_child_step::inherited_end": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+        "rtdb_fold_persisted::history::fork_child::fork_child_step::root_above_cut": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+        "rtdb_fold_persisted::history::fork_child::fork_child_step::root_covers": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+        "rtdb_fold_persisted::history::fork_child::fork_child_step::fresh_child": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
         "rtdb_fold_persisted::history::fork_child::fork_child_step::root_version": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
         "rtdb_fold_persisted::history::fork_child::fork_child_step::same_basis": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
         "rtdb_fold_persisted::history::fork_child::fork_child_step::same_cap": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
@@ -43154,6 +43161,97 @@
           "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
           "find": "    (database, position)\n",
           "replace": "    (database, 0)\n"
+        },
+        "fork_replacement_keeps_prefix": {
+          "function": "rtdb_fold_persisted::history::fork_child::fork_child_step::inherited_end",
+          "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+          "find": "(true, Some(cut)) => cut",
+          "replace": "(_, Some(cut)) => cut",
+          "defect": "An edge-free replacement reports an inherited prefix."
+        },
+        "fork_includes_equal_birth": {
+          "function": "rtdb_fold_persisted::history::fork_child::fork_child_step::root_above_cut",
+          "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+          "find": "frontier == version && cut < version",
+          "replace": "frontier == version && cut <= version",
+          "defect": "An equal cut loses its own batch."
+        },
+        "fork_ignores_root_version": {
+          "function": "rtdb_fold_persisted::history::fork_child::fork_child_step::root_above_cut",
+          "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+          "find": "frontier == version && cut < version",
+          "replace": "cut < version",
+          "defect": "An unrelated version is treated as the root."
+        },
+        "fork_rejects_own_floor": {
+          "function": "rtdb_fold_persisted::history::fork_child::fork_child_step::blocking_birth",
+          "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+          "find": "Some(floor) if position < floor",
+          "replace": "Some(floor) if position <= floor",
+          "defect": "The birth cut itself is refused."
+        },
+        "fork_reports_requested_floor": {
+          "function": "rtdb_fold_persisted::history::fork_child::fork_child_step::blocking_birth",
+          "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+          "find": "position < floor => Some(floor)",
+          "replace": "position < floor => Some(position)",
+          "defect": "A refused cut reports itself as the minimum."
+        },
+        "fork_ignores_log_position": {
+          "function": "rtdb_fold_persisted::history::fork_child::fork_child_step::edge_matches",
+          "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+          "find": "edge.0 == through && edge.1 == version",
+          "replace": "edge.1 == version",
+          "defect": "A different log position passes the edge check."
+        },
+        "fork_ignores_edge_version": {
+          "function": "rtdb_fold_persisted::history::fork_child::fork_child_step::edge_matches",
+          "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+          "find": "edge.0 == through && edge.1 == version",
+          "replace": "edge.0 == through",
+          "defect": "A different root version passes the edge check."
+        },
+        "fork_accepts_foreign_basis": {
+          "function": "rtdb_fold_persisted::history::fork_child::fork_child_step::root_covers",
+          "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+          "find": "None | Some(Ordering::Greater) => false",
+          "replace": "None => true, Some(Ordering::Greater) => false",
+          "defect": "An incomparable basis is treated as covered."
+        },
+        "fork_rejects_root_itself": {
+          "function": "rtdb_fold_persisted::history::fork_child::fork_child_step::root_covers",
+          "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+          "find": "Some(Ordering::Less) | Some(Ordering::Equal) => true",
+          "replace": "Some(Ordering::Less) => true, Some(Ordering::Equal) => false",
+          "defect": "A home image exactly at the root is rejected."
+        },
+        "fork_ignores_line_time": {
+          "function": "rtdb_fold_persisted::history::fork_child::fork_child_step::cut_covered",
+          "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+          "find": "root_covers(order) && time <= root_time",
+          "replace": "root_covers(order)",
+          "defect": "A selected cut may run ahead of the root clock."
+        },
+        "fork_ignores_order": {
+          "function": "rtdb_fold_persisted::history::fork_child::fork_child_step::cut_covered",
+          "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+          "find": "root_covers(order) && time <= root_time",
+          "replace": "time <= root_time",
+          "defect": "A timely cut on another database passes."
+        },
+        "fork_reuses_parent": {
+          "function": "rtdb_fold_persisted::history::fork_child::fork_child_step::fresh_child",
+          "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+          "find": "!same_parent && !in_ancestors",
+          "replace": "!in_ancestors",
+          "defect": "The fork can reuse the direct parent identifier."
+        },
+        "fork_reuses_ancestor": {
+          "function": "rtdb_fold_persisted::history::fork_child::fork_child_step::fresh_child",
+          "file": "rust/crates/fold-persisted/src/history/fork_child_step.rs",
+          "find": "!same_parent && !in_ancestors",
+          "replace": "!same_parent",
+          "defect": "The fork can reuse an earlier ancestor identifier."
         },
         "w23_c15_fork_child_root_version": {
           "function": "rtdb_fold_persisted::history::fork_child::fork_child_step::root_version",

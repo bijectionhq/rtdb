@@ -51,23 +51,22 @@ impl DbHead {
 
     /// The last inherited version, or zero for a database with no parent.
     pub fn inherited_through(&self) -> Version {
-        match self.birth_edge() {
-            Some(_) => self.inherited_birth_version().unwrap_or(Version(0)),
-            None => Version(0),
-        }
+        Version(step::inherited_end(self.is_forked(), self.inherited_birth_version().map(|cut| cut.0)))
     }
 
     /// Whether `version` is that of the root this fork started from, while the fork reads only an earlier cut of its parent.
     /// The batch of that version is not in the fork's history, so its time is not the time of the version here.
     pub fn starts_below_root(&self, version: Version) -> bool {
-        self.birth_root_version() == Some(version) && self.inherited_birth_version().is_some_and(|cut| cut < version)
+        step::root_above_cut(
+            self.birth_root_version().map(|root| root.0), self.inherited_birth_version().map(|cut| cut.0), version.0,
+        )
     }
 
     /// Placed operations replay only this member's own line, starting at its authenticated birth cut.
     pub fn check_birth_version(&self, cut: Version) -> Result<()> {
-        if let Some(birth) = self.inherited_birth_version().filter(|birth| cut < *birth) {
+        if let Some(birth) = step::blocking_birth(self.inherited_birth_version().map(|floor| floor.0), cut.0) {
             return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The cut precedes the database's birth")
-                .with_context("position", cut.0.into()).with_context("floor", birth.0.into()));
+                .with_context("position", cut.0.into()).with_context("floor", birth.into()));
         }
         Ok(())
     }
@@ -249,13 +248,13 @@ impl DbHead {
         let parent = self;
         let head = &parent.index.cut;
         let frontier = Basis::new(parent_id, root.version.0);
-        if child == parent_id || parent.ancestors().iter().any(|ancestor| ancestor.database_id == child) {
+        if !step::fresh_child(child == parent_id, parent.ancestors().iter().any(|ancestor| ancestor.database_id == child)) {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork cannot reuse its source history"));
         }
-        if (edge.through, edge.frontier) != (at, root.version) {
+        if !step::edge_matches((edge.through.0, edge.frontier.0), at.0, root.version.0) {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_PIN, "A fork's edge must name the log position and the version of its root"));
         }
-        if head.basis.order(frontier).is_none_or(std::cmp::Ordering::is_gt) {
+        if !step::root_covers(head.basis.order(frontier)) {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_PIN, "The pinned fold must belong to the parent and be covered by its root"));
         }
         Ok(())
@@ -265,7 +264,7 @@ impl DbHead {
         let parent = self;
         let frontier = Basis::new(parent_id, root.version.0);
         if let Some(cut) = cut
-            && (cut.basis.order(frontier).is_none_or(std::cmp::Ordering::is_gt) || cut.system_time > root.time)
+            && !step::cut_covered(cut.basis.order(frontier), cut.system_time.0, root.time.0)
         {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork's cut must be the parent's, at or below its basis root"));
         }
@@ -472,6 +471,32 @@ mod tests {
             .fold_control(&crate::history::control_section(&crate::sections::HistoryWindow { micros: 5 }), 2)?
             .admit_schemas(admission, &inventory)?
             .advance(timed(3, 300))
+    }
+
+    #[test]
+    fn a_replacement_keeps_the_birth_floor_without_an_inherited_prefix() {
+        assert_eq!(step::inherited_end(false, Some(9)), 0);
+        assert_eq!(step::inherited_end(true, None), 0);
+        assert_eq!(step::inherited_end(true, Some(9)), 9);
+        assert_eq!(step::blocking_birth(Some(9), 8), Some(9));
+        assert_eq!(step::blocking_birth(Some(9), 9), None);
+        assert_eq!(step::blocking_birth(None, 0), None);
+        assert!(!step::root_above_cut(Some(9), Some(9), 9));
+        assert!(!step::root_above_cut(Some(9), None, 9));
+    }
+
+    #[test]
+    fn a_fork_cut_needs_both_parent_order_and_root_time() {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        assert!(step::fresh_child(false, false));
+        assert!(!step::fresh_child(true, false));
+        assert!(!step::fresh_child(false, true));
+        assert!(step::edge_matches((3, 10), 3, 10));
+        assert!(!step::edge_matches((10, 3), 3, 10));
+        assert!(step::cut_covered(Some(Equal), 42, 42));
+        assert!(!step::cut_covered(Some(Less), 43, 42));
+        assert!(!step::cut_covered(Some(Greater), 41, 42));
+        assert!(!step::cut_covered(None, 41, 42));
     }
 
     #[test]

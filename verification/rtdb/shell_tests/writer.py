@@ -1635,9 +1635,9 @@ class WriterShellTests(ShellCase):
         shell = "birth-root-coordinates"
         for law, original, mutant in (
             ("a fork's edge names the log position and the version of its root",
-             "(edge.through, edge.frontier) != (at, root.version)", "edge.through != at"),
+             "step::edge_matches((edge.through.0, edge.frontier.0), at.0, root.version.0)", "step::edge_matches((edge.through.0, edge.through.0), at.0, root.version.0)"),
             ("a version below the root of a fork is told by the version of that root",
-             "self.birth_root_version() == Some(version)", "self.birth_root_lsn() == Some(Lsn(version.0))"),
+             "self.birth_root_version().map(|root| root.0)", "self.birth_edge().map(|edge| edge.through.0)"),
             ("materialization closes a birth edge at the version of its root", "edge.frontier.0 <= at", "edge.through.0 <= at"),
             ("a settlement drops a birth edge at the version of its root", "edge.frontier.0)", "edge.through.0)"),
             ("the settling decision asks everything the live head can open", "&self.held().await?", "&[]"),

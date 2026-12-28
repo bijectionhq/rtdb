@@ -14502,7 +14502,7 @@ rust/crates/fold-persisted/src/history/expiry_carries.rs	settle_grouped_contribu
 rust/crates/fold-persisted/src/history/expiry_carries.rs	through	shell	Copies only admissions accepted by checkpoint::included at the selected cut.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	try_decode	shell	Reads required fields and ordered group components, supplies Arrow comparisons to coefficient, then inserts each read_slot admission once.
 rust/crates/fold-persisted/src/history/expiry_carries.rs	validate	shell	Maps the per-admission cut checks and nonempty status through admits_checkpoint to a typed refusal.
-rust/crates/fold-persisted/src/history/fork_child.rs	check_birth_version	shell	refuses a cut below the birth; a shell rule holds the comparison
+rust/crates/fold-persisted/src/history/fork_child.rs	check_birth_version	shell	Reports the floor returned by blocking_birth as CUT_RETIRED.
 rust/crates/fold-persisted/src/history/fork_child.rs	fork_cap	shell	Projects cap_required and the requested time ceilings into the selected or root ForkCap.
 rust/crates/fold-persisted/src/history/fork_child.rs	fork_child	shell	delegates an aligned root and parent clock to the placed fork constructor
 rust/crates/fold-persisted/src/history/fork_child.rs	fork_child_at_root	shell	forwards a root without a valid-time ceiling
@@ -14514,11 +14514,11 @@ rust/crates/fold-persisted/src/history/fork_child.rs	fork_index	shell	Assembles 
 rust/crates/fold-persisted/src/history/fork_child.rs	fork_line_start	shell	takes the highest of the caps, the markers and the birth, and hands it to `line_start`
 rust/crates/fold-persisted/src/history/fork_child.rs	fork_lineage	shell	Copies the family identity and inherited restore evidence into the child's fresh lineage with its birth cap.
 rust/crates/fold-persisted/src/history/fork_child.rs	imported_birth	shell	names every field of the head and says what becomes of it
-rust/crates/fold-persisted/src/history/fork_child.rs	inherited_through	shell	gives the version of the root to a filtered birth, the cut to any other one, and 0 to a line of its own; a shell rule holds the filtered case
+rust/crates/fold-persisted/src/history/fork_child.rs	inherited_through	shell	Projects the birth edge and immediate parent cut into inherited_end, including replacements without an edge.
 rust/crates/fold-persisted/src/history/fork_child.rs	rebase_fork_birth	shell	rewrites carried basis identities and resets the typed cache
-rust/crates/fold-persisted/src/history/fork_child.rs	require_fork_cut	shell	Checks parent ordering, line time, retention and restore history for an explicit cut.
-rust/crates/fold-persisted/src/history/fork_child.rs	require_fork_root	shell	Checks distinct ancestry, both edge coordinates and coverage of the pinned head.
-rust/crates/fold-persisted/src/history/fork_child.rs	starts_below_root	shell	asks for the version of the root and a cut below it; a shell rule holds both
+rust/crates/fold-persisted/src/history/fork_child.rs	require_fork_cut	shell	Uses cut_covered for basis order and line time before checking retention and restore history.
+rust/crates/fold-persisted/src/history/fork_child.rs	require_fork_root	shell	Passes parent and ancestor membership to fresh_child, the paired coordinates to edge_matches and the pinned basis order to root_covers.
+rust/crates/fold-persisted/src/history/fork_child.rs	starts_below_root	shell	Passes the root version, selected parent cut and queried version to root_above_cut.
 rust/crates/fold-persisted/src/history/fork_child.rs	with_birth_cap	shell	clones the head and installs a previously absent cap
 rust/crates/fold-persisted/src/history/global_generations.rs	admit	shell	adds the named global and transaction families to the admitted inventory
 rust/crates/fold-persisted/src/history/global_generations.rs	definition_generation	shell	finds the last reached definition and omits it when dropped

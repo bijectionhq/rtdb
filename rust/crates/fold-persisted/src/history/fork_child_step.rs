@@ -4,6 +4,8 @@
 #![allow(unexpected_cfgs)]
 #![allow(clippy::indexing_slicing, reason = "The step contracts bound each index.")]
 
+use std::cmp::Ordering;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -34,6 +36,73 @@ pub(crate) fn root_version(edge: Option<(u64, u64)>) -> Option<u64> {
 ))]
 pub(crate) fn immediate_parent<T>(ancestors: &[T]) -> Option<&T> {
     if ancestors.is_empty() { None } else { Some(&ancestors[0]) }
+}
+
+/// A replacement can keep a parent cut even after it loses the edge.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match parent { Some(cut) if has_edge => cut, _ => 0u64 },
+))]
+pub(super) fn inherited_end(has_edge: bool, parent: Option<u64>) -> u64 {
+    match (has_edge, parent) {
+        (true, Some(cut)) => cut,
+        _ => 0,
+    }
+}
+
+/// The root's own batch is outside the inherited prefix only for a strictly earlier cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (root == Some(version) && (parent matches Some(cut) && cut < version)),
+))]
+pub(super) fn root_above_cut(root: Option<u64>, parent: Option<u64>, version: u64) -> bool {
+    match (root, parent) {
+        (Some(frontier), Some(cut)) => frontier == version && cut < version,
+        _ => false,
+    }
+}
+
+/// Preserve the exact inherited floor for the refusal, including on an edge-free replacement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (parent matches Some(floor) && position < floor),
+    out is Some ==> out == parent,
+))]
+pub(super) fn blocking_birth(parent: Option<u64>, position: u64) -> Option<u64> {
+    match parent {
+        Some(floor) if position < floor => Some(floor),
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (same_parent || in_ancestors),
+))]
+pub(super) fn fresh_child(same_parent: bool, in_ancestors: bool) -> bool {
+    !same_parent && !in_ancestors
+}
+
+/// The log position and version can differ on a fork of a fork.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> edge == (through, version),
+))]
+pub(super) fn edge_matches(edge: (u64, u64), through: u64, version: u64) -> bool {
+    edge.0 == through && edge.1 == version
+}
+
+/// A foreign database is incomparable, even at the same numeric position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (order == Some(Ordering::Less) || order == Some(Ordering::Equal)),
+))]
+pub(super) fn root_covers(order: Option<Ordering>) -> bool {
+    match order {
+        Some(Ordering::Less) | Some(Ordering::Equal) => true,
+        None | Some(Ordering::Greater) => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (order is Some && order != Some(Ordering::Greater) && time <= root_time),
+))]
+pub(super) fn cut_covered(order: Option<Ordering>, time: i64, root_time: i64) -> bool {
+    root_covers(order) && time <= root_time
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

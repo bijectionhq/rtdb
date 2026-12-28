@@ -2004,8 +2004,8 @@ rust/crates/fold-persisted/src/history/expiry_carries.rs	rust/crates/fold-persis
 rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs	rust/crates/fold-persisted	kernel+test	20	14	0	0	0	0	0	0	5	1	14	0	kept_ending;told;w20_c07_steps;w22_c15_steps
 rust/crates/fold-persisted/src/history/expiry_carries_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c15_steps
 rust/crates/fold-persisted/src/history/folded_fields.rs	rust/crates/fold-persisted	kernel	14	14	0	0	0	0	0	0	0	0	14	0	told
-rust/crates/fold-persisted/src/history/fork_child.rs	rust/crates/fold-persisted	kernel+test	60	0	0	5	0	0	0	18	37	0	0	0	-
-rust/crates/fold-persisted/src/history/fork_child_step.rs	rust/crates/fold-persisted	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w23_c15_steps
+rust/crates/fold-persisted/src/history/fork_child.rs	rust/crates/fold-persisted	kernel+test	62	0	0	5	0	0	0	18	39	0	0	0	-
+rust/crates/fold-persisted/src/history/fork_child_step.rs	rust/crates/fold-persisted	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w23_c15_steps
 rust/crates/fold-persisted/src/history/fork_child_w50_step.rs	rust/crates/fold-persisted	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w50_a08_steps
 rust/crates/fold-persisted/src/history/global_generations.rs	rust/crates/fold-persisted	kernel+test	19	0	0	2	0	0	0	14	3	0	0	0	-
 rust/crates/fold-persisted/src/history/global_generations_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c14_steps
