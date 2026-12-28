@@ -752,6 +752,12 @@
     "rust/crates/client/src/interests/subscription.rs::wake_within": {
       "test": "rust/crates/client/src/interests/tests.rs::a_window_gathers_the_changes_after_the_first"
     },
+    "rust/crates/client/src/interests/views.rs::refresh_at": {
+      "test": "rust/crates/client/src/interests/tests.rs::a_view_refreshes_on_a_selected_change_and_after_idle_expiry"
+    },
+    "rust/crates/client/src/interests/views.rs::sample": {
+      "test": "rust/crates/client/src/interests/tests.rs::head_readers_share_samples_skip_quiet_rounds_and_reject_regression"
+    },
     "rust/crates/columnar/src/interleave.rs::interleave_union": {
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/columnar/src/interleave.rs::compact_selection_keeps_sliced_run_end_values_encoded"

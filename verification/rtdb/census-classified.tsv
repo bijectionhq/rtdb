@@ -8398,6 +8398,13 @@ rust/crates/client/src/interests/subscription.rs	rearm	shell	drops the held wake
 rust/crates/client/src/interests/subscription.rs	through	shell	asks each follower in order and hands on the first that tells something
 rust/crates/client/src/interests/subscription.rs	wake	shell	Returns the held wake left by a cancelled coalescing wait or awaits the next selection through wait.
 rust/crates/client/src/interests/subscription.rs	woken	shell	takes the first page or end that was told and adds the pages that are ready
+rust/crates/client/src/interests/views.rs	current	shell	Reads the live view or its locked cache, clearing a copy with no remaining live_interval.
+rust/crates/client/src/interests/views.rs	deadline	shell	Checks live_interval and converts the clock’s checked addition failure into an invalid deadline.
+rust/crates/client/src/interests/views.rs	new	shell	Captures the timer, checks the deadline and arms eviction through a weak reference to the cached copy.
+rust/crates/client/src/interests/views.rs	next	shell	Reads and rearms a view after admits_view or waits for a changed head through sample at the requested cadence.
+rust/crates/client/src/interests/views.rs	perishable	shell	Passes the shared clock, value and lifetime to Perishable::new.
+rust/crates/client/src/interests/views.rs	subscribe_view	shell	Checks the deadline and selection and binds the initial read to the requested cut.
+rust/crates/client/src/interests/views.rs	watch_head	shell	Checks the period with deadline before constructing an unsampled head watch.
 rust/crates/client/src/pipeline.rs	default	shell	makes a queue with the bound of a handle
 rust/crates/client/src/pipeline.rs	drop	shell	takes the place out of the queue under the lock and starts those behind it
 rust/crates/client/src/pipeline.rs	enter	shell	compares a new entry with each earlier one and keeps it; with_earlier and next_ticket decide

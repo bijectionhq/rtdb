@@ -7,7 +7,8 @@ use rtdb_client_api::{Anomaly, CursorEnd, Cut, ReadAt, ReadRequest, Version, Vie
 use rtdb_effects::task::TaskGroup;
 use rtdb_value::error::public;
 
-use super::{InterestHub, Subscription, Wake};
+use super::{InterestHub, Subscription, Wake, interests_step as step};
+use step::{HeadReply, PriorHead, Refresh, SampleAge, ViewCut};
 use crate::answers::{invalid, malformed};
 
 /// The timer and the reader enforce the same exclusive deadline. An outstanding reader keeps its own reference.
@@ -34,13 +35,13 @@ impl<T: Send + Sync + 'static> Perishable<T> {
 
     pub fn current(&self) -> Option<Arc<T>> {
         let mut held = self.value.lock();
-        if self.clock.now() >= self.ends { held.take(); }
+        if !step::live_interval(self.ends.saturating_duration_since(self.clock.now()).as_nanos()) { held.take(); }
         held.clone()
     }
 }
 
 fn deadline(now: Tick, span: Duration) -> Result<Tick, Anomaly> {
-    if span.is_zero() { return Err(invalid("The interval must be positive")); }
+    if !step::live_interval(span.as_nanos()) { return Err(invalid("The interval must be positive")); }
     now.into_std().checked_add(span).map(Tick::from_std).ok_or_else(|| invalid("The deadline is out of range"))
 }
 
@@ -87,31 +88,40 @@ impl ViewSubscription {
         }
     }
 
-    /// Cancellation during refresh preserves the required read, even after the wake has been consumed.
-    pub async fn next(&mut self) -> Result<Arc<ViewPage>, Anomaly> {
+    async fn refresh_at(&mut self) -> Result<ReadAt, Anomaly> {
         let clock = &self.hub.0.effects.clock;
-        let at = match &self.state {
-            ViewState::Read(at) => *at,
-            ViewState::Live(copy, version) => tokio::select! {
-                biased;
-                () = clock.sleep_until(copy.ends) => ReadAt::AtLeast(*version),
-                wake = self.subscription.wake() => match wake? {
-                    Wake::Touched(touched) => ReadAt::AtLeast(touched.at.basis.version()),
-                    Wake::Ended(CursorEnd::Restored(marker)) => ReadAt::AtLeast(marker.at),
-                    Wake::Ended(CursorEnd::Expired(rebuild)) => rebuild.at_least.map_or(ReadAt::Head, ReadAt::AtLeast),
-                },
+        let (copy, version) = match &self.state {
+            ViewState::Read(at) => return Ok(*at),
+            ViewState::Live(copy, version) => (copy, *version),
+        };
+        let reason = tokio::select! {
+            biased;
+            () = clock.sleep_until(copy.ends) => Refresh::Deadline,
+            wake = self.subscription.wake() => match wake? {
+                Wake::Touched(touched) => Refresh::Touched(touched.at.basis.version().0),
+                Wake::Ended(CursorEnd::Restored(marker)) => Refresh::Restored(marker.at.0),
+                Wake::Ended(CursorEnd::Expired(rebuild)) => Refresh::Expired(rebuild.at_least.map(|at| at.0)),
             },
         };
+        Ok(step::refresh_floor(version.0, reason).map_or(ReadAt::Head, |at| ReadAt::AtLeast(Version(at))))
+    }
+
+    /// Cancellation during refresh preserves the required read, even after the wake has been consumed.
+    pub async fn next(&mut self) -> Result<Arc<ViewPage>, Anomaly> {
+        let at = self.refresh_at().await?;
+        let clock = &self.hub.0.effects.clock;
         self.state = ViewState::Read(at);
         self.request.at = at;
         let page = Arc::new(self.hub.0.source.read_view(&self.request).await?);
         let version = page.cut.basis.version();
-        let correct_cut = match at {
-            ReadAt::Head => true,
-            ReadAt::AtLeast(minimum) => version >= minimum,
-            ReadAt::Exact(requested) => version == requested,
+        let requested = match at {
+            ReadAt::Head => ViewCut::Head,
+            ReadAt::AtLeast(minimum) => ViewCut::AtLeast(minimum.0),
+            ReadAt::Exact(requested) => ViewCut::Exact(requested.0),
         };
-        if page.cut.basis.database != self.hub.database_id() || !correct_cut { return Err(malformed()); }
+        if !step::admits_view(page.cut.basis.database == self.hub.database_id(), requested, version.0) {
+            return Err(malformed());
+        }
         let copy = Perishable::new(clock.clone(), page.clone(), self.lifetime)?;
         self.subscription.rearm(version);
         self.state = ViewState::Live(copy, version);
@@ -128,29 +138,43 @@ pub struct HeadWatch {
 
 impl HeadWatch {
     pub async fn next(&mut self) -> Result<Cut, Anomaly> {
-        let hub = &self.hub.0;
-        let clock = &hub.effects.clock;
         loop {
             let due = self.seen.map(|(at, _)| deadline(at, self.period)).transpose()?;
-            if let Some(due) = due { clock.sleep_until(due).await; }
-            let mut last = hub.head.lock().await;
-            let sample = match *last {
-                Some(sample) if due.map_or_else(|| clock.now().saturating_duration_since(sample.0) < self.period, |due| sample.0 >= due) => sample,
-                prior => {
-                    let page = hub.source.read(&ReadRequest::default()).await?;
-                    if !page.answers.is_empty() || page.cut.basis.database != hub.source.id() { return Err(malformed()); }
-                    if let Some((_, cut)) = prior && (page.cut.basis.version() < cut.basis.version()
-                        || (page.cut.basis == cut.basis && page.cut.timestamp != cut.timestamp))
-                    {
-                        return Err(Anomaly::from_code(public::REGRESSED.code(), "The database head contradicts an earlier cut"));
-                    }
-                    let sample = (clock.now(), page.cut);
-                    *last = Some(sample);
-                    sample
-                }
-            };
+            if let Some(due) = due { self.hub.0.effects.clock.sleep_until(due).await; }
+            let sample = self.sample(due).await?;
             let earlier = self.seen.replace(sample);
             if earlier.is_none_or(|(_, cut)| cut != sample.1) { return Ok(sample.1); }
         }
+    }
+
+    async fn sample(&self, due: Option<Tick>) -> Result<(Tick, Cut), Anomaly> {
+        let hub = &self.hub.0;
+        let clock = &hub.effects.clock;
+        let mut last = hub.head.lock().await;
+        if let Some(sample) = *last {
+            let age = match due {
+                None => SampleAge::Initial {
+                    elapsed: clock.now().saturating_duration_since(sample.0).as_nanos(),
+                    period: self.period.as_nanos(),
+                },
+                Some(at) => SampleAge::Scheduled { remaining: at.saturating_duration_since(sample.0).as_nanos() },
+            };
+            if step::reuse_sample(age) { return Ok(sample); }
+        }
+        let page = hub.source.read(&ReadRequest::default()).await?;
+        let prior = (*last).map(|(_, cut)| PriorHead {
+            version: cut.basis.version().0,
+            same_basis: page.cut.basis == cut.basis,
+            same_time: page.cut.timestamp == cut.timestamp,
+        });
+        let local = page.cut.basis.database == hub.source.id();
+        match step::head_reply(local, page.answers.len(), page.cut.basis.version().0, prior) {
+            HeadReply::Malformed => return Err(malformed()),
+            HeadReply::Regressed => return Err(Anomaly::from_code(public::REGRESSED.code(), "The database head contradicts an earlier cut")),
+            HeadReply::Accept => {}
+        }
+        let sample = (clock.now(), page.cut);
+        *last = Some(sample);
+        Ok(sample)
     }
 }

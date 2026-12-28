@@ -579,3 +579,39 @@ fn row_snapshots_require_full_selections_and_matching_progress() {
     assert!([Image::Unnamed, Image::Schema, Image::Touched].into_iter().all(step::rebuild_rows));
     assert!(![Image::Row, Image::Range].into_iter().any(step::rebuild_rows));
 }
+
+#[test]
+fn view_and_head_samples_observe_exclusive_lifetimes_and_inclusive_floors() {
+    use super::interests_step::{self as step, SampleAge, ViewCut};
+    assert!(!step::live_interval(0));
+    assert!(step::live_interval(1));
+    assert!(!step::reuse_sample(SampleAge::Initial { elapsed: 3, period: 3 }));
+    assert!(step::reuse_sample(SampleAge::Initial { elapsed: 2, period: 3 }));
+    assert!(!step::reuse_sample(SampleAge::Scheduled { remaining: 1 }));
+    assert!(step::reuse_sample(SampleAge::Scheduled { remaining: 0 }));
+    assert!(!step::admits_view(false, ViewCut::Head, 4));
+    assert!(!step::admits_view(true, ViewCut::Exact(3), 4));
+    assert!(step::admits_view(true, ViewCut::AtLeast(3), 3));
+    assert!(!step::admits_view(true, ViewCut::AtLeast(3), 2));
+}
+
+#[test]
+fn head_envelope_precedes_regression_and_time_may_change_on_a_new_basis() {
+    use super::interests_step::{HeadReply, PriorHead, head_reply};
+    let prior = |same_basis| Some(PriorHead { version: 3, same_basis, same_time: false });
+    assert!(matches!(head_reply(false, 0, 2, prior(false)), HeadReply::Malformed));
+    assert!(matches!(head_reply(true, 1, 2, prior(false)), HeadReply::Malformed));
+    assert!(matches!(head_reply(true, 0, 2, prior(false)), HeadReply::Regressed));
+    assert!(matches!(head_reply(true, 0, 3, prior(true)), HeadReply::Regressed));
+    assert!(matches!(head_reply(true, 0, 4, prior(false)), HeadReply::Accept));
+}
+
+#[test]
+fn view_refresh_preserves_the_deadline_floor_but_follows_a_restore_back() {
+    use super::interests_step::{Refresh, refresh_floor};
+    assert_eq!(refresh_floor(7, Refresh::Deadline), Some(7));
+    assert_eq!(refresh_floor(7, Refresh::Touched(9)), Some(9));
+    assert_eq!(refresh_floor(7, Refresh::Restored(3)), Some(3));
+    assert_eq!(refresh_floor(7, Refresh::Expired(Some(4))), Some(4));
+    assert_eq!(refresh_floor(7, Refresh::Expired(None)), None);
+}

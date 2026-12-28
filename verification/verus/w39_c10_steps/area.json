@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for shared change streams, wakes, placements, the maintenance of embedded images, decoded rows and the slices of a schema image.",
   "caller_sources": [
+    "rust/crates/client/src/interests/views.rs",
     "rust/crates/client/src/interests/rows.rs",
     "rust/crates/client/src/interests.rs",
     "rust/crates/client/src/interests/subscription.rs",
@@ -17,6 +18,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::interests_step::refresh_floor": "rust/crates/client/src/interests/interests_step.rs",
+    "proof::interests_step::live_interval": "rust/crates/client/src/interests/interests_step.rs",
+    "proof::interests_step::admits_view": "rust/crates/client/src/interests/interests_step.rs",
+    "proof::interests_step::reuse_sample": "rust/crates/client/src/interests/interests_step.rs",
+    "proof::interests_step::head_reply": "rust/crates/client/src/interests/interests_step.rs",
     "proof::interests_step::selections_admitted": "rust/crates/client/src/interests/interests_step.rs",
     "proof::interests_step::earlier_page": "rust/crates/client/src/interests/interests_step.rs",
     "proof::interests_step::complete_commit": "rust/crates/client/src/interests/interests_step.rs",
@@ -52,6 +58,91 @@
     "proof::laws::the_last_slice_ends_the_image": "verification/verus/w39_c10_steps/laws.rs"
   },
   "controls": {
+    "client_refresh_floor": {
+      "defect": "Retain the previous floor after a restore instead of following the marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "Refresh::Touched(at) | Refresh::Restored(at) => Some(at),",
+          "replace": "Refresh::Touched(at) | Refresh::Restored(at) => Some(previous),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "refresh_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_live_interval": {
+      "defect": "Expire a cached view a nanosecond early.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "    nanos != 0\n",
+          "replace": "    nanos > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "live_interval",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_admits_view": {
+      "defect": "Admit a view from another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "    if !local { return false; }",
+          "replace": "    if !local { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "admits_view",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_reuse_sample": {
+      "defect": "Reuse a sample from before the scheduled tick.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "SampleAge::Scheduled { remaining } => !live_interval(remaining),",
+          "replace": "SampleAge::Scheduled { remaining } => live_interval(remaining),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "reuse_sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_head_reply": {
+      "defect": "Ignore a timestamp change at the same database basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "if version < old.version || (old.same_basis && !old.same_time) {",
+          "replace": "if version < old.version {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "head_reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "client_selections_admitted": {
       "defect": "Allow an empty set of selections to enter the wait.",
       "mutate": [

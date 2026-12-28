@@ -111,3 +111,104 @@ pub(super) fn snapshot_answer(same_table: bool, observed: bool) -> bool {
 pub(super) fn snapshot_resume<T>(next: T, repeated: bool) -> Option<T> {
     if repeated { None } else { Some(next) }
 }
+
+/// A zero span is neither a valid period nor any remaining lifetime.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> nanos > 0))]
+pub(super) fn live_interval(nanos: u128) -> bool {
+    nanos != 0
+}
+
+pub(super) enum ViewCut {
+    Head,
+    Exact(u64),
+    AtLeast(u64),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> local && match requested {
+        ViewCut::Head => true,
+        ViewCut::Exact(at) => version == at,
+        ViewCut::AtLeast(at) => version >= at,
+    },
+))]
+pub(super) fn admits_view(local: bool, requested: ViewCut, version: u64) -> bool {
+    if !local { return false; }
+    match requested {
+        ViewCut::Head => true,
+        ViewCut::Exact(at) => version == at,
+        ViewCut::AtLeast(at) => version >= at,
+    }
+}
+
+pub(super) enum SampleAge {
+    Initial { elapsed: u128, period: u128 },
+    Scheduled { remaining: u128 },
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match age {
+        SampleAge::Initial { elapsed, period } => elapsed < period,
+        SampleAge::Scheduled { remaining } => remaining == 0,
+    },
+))]
+pub(super) fn reuse_sample(age: SampleAge) -> bool {
+    match age {
+        SampleAge::Initial { elapsed, period } => elapsed < period,
+        SampleAge::Scheduled { remaining } => !live_interval(remaining),
+    }
+}
+
+pub(super) enum HeadReply {
+    Malformed,
+    Regressed,
+    Accept,
+}
+
+pub(super) struct PriorHead {
+    pub(super) version: u64,
+    pub(super) same_basis: bool,
+    pub(super) same_time: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Malformed <==> (!local || answers != 0),
+    out is Regressed <==> (local && answers == 0 && prior is Some
+        && (version < prior->Some_0.version || (prior->Some_0.same_basis && !prior->Some_0.same_time))),
+    out is Accept <==> (local && answers == 0 && match prior {
+        None => true,
+        Some(old) => old.version <= version && (!old.same_basis || old.same_time),
+    }),
+))]
+pub(super) fn head_reply(local: bool, answers: usize, version: u64, prior: Option<PriorHead>) -> HeadReply {
+    if !local || answers != 0 { return HeadReply::Malformed; }
+    if let Some(old) = prior {
+        if version < old.version || (old.same_basis && !old.same_time) {
+            return HeadReply::Regressed;
+        }
+    }
+    HeadReply::Accept
+}
+
+pub(super) enum Refresh {
+    Deadline,
+    Touched(u64),
+    Restored(u64),
+    Expired(Option<u64>),
+}
+
+/// A restore can move the lower bound back. Only expiry without a rebuild floor asks for an unconstrained head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match reason {
+        Refresh::Deadline => Some(previous),
+        Refresh::Touched(at) => Some(at),
+        Refresh::Restored(at) => Some(at),
+        Refresh::Expired(floor) => floor,
+    },
+))]
+pub(super) fn refresh_floor(previous: u64, reason: Refresh) -> Option<u64> {
+    match reason {
+        Refresh::Deadline => Some(previous),
+        Refresh::Touched(at) | Refresh::Restored(at) => Some(at),
+        Refresh::Expired(floor) => floor,
+    }
+}

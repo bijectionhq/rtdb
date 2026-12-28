@@ -20247,6 +20247,11 @@
     },
     "rust/crates/client": {
       "required": {
+        "rtdb_client::interests::interests_step::refresh_floor": "rust/crates/client/src/interests/interests_step.rs",
+        "rtdb_client::interests::interests_step::live_interval": "rust/crates/client/src/interests/interests_step.rs",
+        "rtdb_client::interests::interests_step::admits_view": "rust/crates/client/src/interests/interests_step.rs",
+        "rtdb_client::interests::interests_step::reuse_sample": "rust/crates/client/src/interests/interests_step.rs",
+        "rtdb_client::interests::interests_step::head_reply": "rust/crates/client/src/interests/interests_step.rs",
         "rtdb_client::interests::interests_step::selections_admitted": "rust/crates/client/src/interests/interests_step.rs",
         "rtdb_client::interests::interests_step::earlier_page": "rust/crates/client/src/interests/interests_step.rs",
         "rtdb_client::interests::interests_step::complete_commit": "rust/crates/client/src/interests/interests_step.rs",
@@ -20388,6 +20393,41 @@
         "rtdb_client::window_step::registration": "rust/crates/client/src/window_step.rs"
       },
       "controls": {
+        "client_refresh_floor": {
+          "function": "rtdb_client::interests::interests_step::refresh_floor",
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "Refresh::Touched(at) | Refresh::Restored(at) => Some(at),",
+          "replace": "Refresh::Touched(at) | Refresh::Restored(at) => Some(previous),",
+          "defect": "Retain the previous floor after a restore instead of following the marker."
+        },
+        "client_live_interval": {
+          "function": "rtdb_client::interests::interests_step::live_interval",
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "    nanos != 0\n",
+          "replace": "    nanos > 1\n",
+          "defect": "Expire a cached view a nanosecond early."
+        },
+        "client_admits_view": {
+          "function": "rtdb_client::interests::interests_step::admits_view",
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "    if !local { return false; }",
+          "replace": "    if !local { return true; }",
+          "defect": "Admit a view from another database."
+        },
+        "client_reuse_sample": {
+          "function": "rtdb_client::interests::interests_step::reuse_sample",
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "SampleAge::Scheduled { remaining } => !live_interval(remaining),",
+          "replace": "SampleAge::Scheduled { remaining } => live_interval(remaining),",
+          "defect": "Reuse a sample from before the scheduled tick."
+        },
+        "client_head_reply": {
+          "function": "rtdb_client::interests::interests_step::head_reply",
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "if version < old.version || (old.same_basis && !old.same_time) {",
+          "replace": "if version < old.version {",
+          "defect": "Ignore a timestamp change at the same database basis."
+        },
         "client_selections_admitted": {
           "function": "rtdb_client::interests::interests_step::selections_admitted",
           "file": "rust/crates/client/src/interests/interests_step.rs",
