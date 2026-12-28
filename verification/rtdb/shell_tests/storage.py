@@ -900,8 +900,8 @@ class StorageShellTests(ShellCase):
              "            Held::Live(_) | Held::Absent => Err(failed(Error::Conflict)),",
              "            Held::Live(_) | Held::Absent => Ok(()),"),
             ("placed-erase-receipt", "the keyring update checks conflicting ownership and intact adoption on every base",
-             "            let mut bind = |keyring: &mut Keyring, ordinal: u16, name: &str| match keyring.bind(ordinal, name)? {\n                Bind::Keep | Bind::Name => Ok(()),\n                Bind::Gone => Err(keyhome::Error::Punctured),",
-             "            let mut bind = |keyring: &mut Keyring, ordinal: u16, name: &str| match keyring.bind(ordinal, name)? {\n                Bind::Keep | Bind::Name | Bind::Gone => Ok(()),"),
+             "                    let mut bind = |keyring: &mut Keyring, ordinal: u16, name: &str| match keyring.bind(ordinal, name)? {\n                        Bind::Keep | Bind::Name => Ok(()),\n                        Bind::Gone => Err(keyhome::Error::Punctured),",
+             "                    let mut bind = |keyring: &mut Keyring, ordinal: u16, name: &str| match keyring.bind(ordinal, name)? {\n                        Bind::Keep | Bind::Name | Bind::Gone => Ok(()),"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
