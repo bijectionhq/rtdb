@@ -85,6 +85,7 @@ pub open spec fn found_refusal<S, R, E, V: Fn(S, u64, &[u64]) -> Result<(S, Met<
 pub open spec fn every_id() -> nat { 0x1_0000_0000_0000_0000 }
 
 /// How many ids below `size` were not visited. Forks, cycles and repeated edges can make the queue longer while this falls.
+#[verifier::opaque]
 pub open spec fn remaining(size: nat, seen: Seq<u64>) -> nat
     decreases size,
 {
@@ -98,6 +99,7 @@ pub proof fn remaining_empty(size: nat)
     ensures remaining(size, Seq::empty()) == size,
     decreases size,
 {
+    reveal_with_fuel(remaining, 1);
     if size > 0 {
         remaining_empty((size - 1) as nat);
     }
@@ -111,6 +113,7 @@ pub proof fn visit_one(size: nat, seen: Seq<u64>, id: u64)
         remaining(size, seen.push(id)) + (if id < size { 1nat } else { 0nat }) == remaining(size, seen),
     decreases size,
 {
+    reveal_with_fuel(remaining, 1);
     if size > 0 {
         visit_one((size - 1) as nat, seen, id);
         let last = (size - 1) as u64;
