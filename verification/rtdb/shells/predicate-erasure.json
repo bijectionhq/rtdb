@@ -191,7 +191,7 @@
         "rust/crates/value/src/errors.rs"
       ],
       "require": {
-        "INVALID_TYPED_RANGE is declared INVALID_TYPED_RANGE with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+INVALID_TYPED_RANGE:\\s*Code\\s*=\\s*Code::new\\(\\s*crate::id::INVALID_TYPED_RANGE,\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
+        "INVALID_TYPED_RANGE is declared rtdb/invalid-typed-range with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+INVALID_TYPED_RANGE:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/invalid-typed-range\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
       }
     },
     {
