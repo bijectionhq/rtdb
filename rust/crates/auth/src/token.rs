@@ -9,6 +9,9 @@ use rtdb_trust::{
 };
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::key_range::KeyRange};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod token_step;
+
 pub const MAX_TOKEN_MICROS: i64 = 300_000_000;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -39,7 +42,7 @@ impl Signable for DatabaseClaims {
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut decoder = Reader::new(bytes);
-        if decoder.array()? != 8 { return None; }
+        if !token_step::claims_header(decoder.array()?) { return None; }
         let cell = CellName::try_from(decoder.str()?.to_owned()).ok()?;
         let issued_at = Timestamp(decoder.i64()?);
         let subject_key = decoder.bytes()?.try_into().ok()?;
@@ -48,7 +51,7 @@ impl Signable for DatabaseClaims {
         let rights = RightSet::from_bits(decoder.u16()?)?;
         let expires_at = Timestamp(decoder.i64()?);
         let access = match decoder.u16()? { 0 => None, bits => Some(Access::from_bits(bits)?) };
-        if !decoder.finished() || rights.is_empty() || !coverage.valid() || expires_at.0 <= 0 { return None; }
+        if !token_step::complete(decoder.finished(), rights.is_empty(), coverage.valid(), expires_at.0) { return None; }
         Some(Self { cell, issued_at, subject_key, pool_ceiling, coverage, rights, expires_at, access })
     }
 }
@@ -65,18 +68,18 @@ impl DatabaseToken {
     }
 
     pub fn decode_cbor(bytes: &[u8]) -> Result<Self> {
-        if bytes.is_empty() || bytes.len() > MAX_TOKEN_BYTES { return Err(invalid()); }
+        if !token_step::envelope_size(bytes.len(), MAX_TOKEN_BYTES) { return Err(invalid()); }
         Self::from_signed(Signed::<DatabaseClaims>::from_bytes(bytes)?)
     }
 
     pub fn from_signed(signed: Signed<DatabaseClaims>) -> Result<Self> {
-        if signed.as_bytes().len() > MAX_TOKEN_BYTES { return Err(invalid()); }
+        if !token_step::within_limit(signed.as_bytes().len(), MAX_TOKEN_BYTES) { return Err(invalid()); }
         let claims = signed.unverified_payload()?;
         Ok(Self { signed, claims })
     }
 
     pub fn decode_base64url(text: &[u8]) -> Result<Self> {
-        if text.len() > MAX_TOKEN_BYTES * 4 / 3 + 2 { return Err(invalid()); }
+        if !token_step::within_limit(text.len(), MAX_TOKEN_BYTES * 4 / 3 + 2) { return Err(invalid()); }
         Self::decode_cbor(&URL_SAFE_NO_PAD.decode(text).map_err(|_| invalid())?)
     }
 
@@ -87,12 +90,13 @@ impl DatabaseToken {
 
     pub fn verify(&self, policy: &PoolPolicy, subject: KeyDigest, now: Timestamp) -> Result<DatabaseRole> {
         let issuer = policy.roots().issuer().ok_or_else(invalid)?;
-        if policy.pool_signer().is_some_and(|slot| slot.key() == issuer) { return Err(invalid()); }
+        if !token_step::issuer_separate(policy.pool_signer().map(|slot| slot.key() == issuer)) { return Err(invalid()); }
         let claims = self.signed.verify(issuer)?;
-        let lifetime = claims.expires_at.0.checked_sub(claims.issued_at.0).ok_or_else(invalid)?;
-        if claims.cell != *policy.cell() || subject == [0; 32] || claims.subject_key != subject
-            || !claims.pool_ceiling.admits(policy.pool()) || claims.rights.contains(Right::RetirePool)
-            || now < claims.issued_at || now >= claims.expires_at || lifetime > MAX_TOKEN_MICROS {
+        let current = token_step::live(claims.issued_at.0, now.0, claims.expires_at.0, MAX_TOKEN_MICROS);
+        if !token_step::admits(
+            claims.cell == *policy.cell(), subject == [0; 32], claims.subject_key == subject,
+            claims.pool_ceiling.admits(policy.pool()), claims.rights.contains(Right::RetirePool), current,
+        ) {
             return Err(invalid());
         }
         Ok(DatabaseRole {
@@ -130,26 +134,30 @@ fn encode_coverage(
 }
 
 fn decode_coverage(input: &mut Reader<'_>) -> Option<Coverage> {
-    match (input.array()?, input.u8()?) {
-        (1, 0) => Some(Coverage::Cell),
-        (2, 1) => {
-            let count = usize::try_from(input.array()?).ok()?;
-            if !(1..=MAX_COVERAGE_RANGES).contains(&count) { return None; }
-            let mut ranges = Vec::with_capacity(count);
-            for _ in 0..count {
-                let fields = input.array()?;
-                let start = input.bytes()?.to_vec();
-                let end = match fields { 1 => None, 2 => Some(input.bytes()?.to_vec()), _ => return None };
-                ranges.push(KeyRange::new(start, end).ok()?);
-            }
-            Some(Coverage::KeyRanges { ranges })
-        }
-        (3, 2) => Some(Coverage::Database {
+    use token_step::CoverageForm;
+    match token_step::coverage_form(input.array()?, input.u8()?) {
+        CoverageForm::Cell => Some(Coverage::Cell),
+        CoverageForm::Ranges => decode_ranges(input),
+        CoverageForm::Database => Some(Coverage::Database {
             id: input.bytes()?.try_into().ok()?,
             birth_key: input.bytes()?.to_vec(),
         }),
-        _ => None,
+        CoverageForm::Invalid => None,
     }
+}
+
+fn decode_ranges(input: &mut Reader<'_>) -> Option<Coverage> {
+    let count = input.array()?;
+    if !token_step::range_count(count, MAX_COVERAGE_RANGES) { return None; }
+    let count = usize::try_from(count).ok()?;
+    let mut ranges = Vec::with_capacity(count);
+    for _ in 0..count {
+        let bounded = token_step::range_has_end(input.array()?)?;
+        let start = input.bytes()?.to_vec();
+        let end = if bounded { Some(input.bytes()?.to_vec()) } else { None };
+        ranges.push(KeyRange::new(start, end).ok()?);
+    }
+    Some(Coverage::KeyRanges { ranges })
 }
 
 fn encode_pool_ceiling(
@@ -167,19 +175,16 @@ fn encode_pool_ceiling(
 }
 
 fn decode_pool_ceiling(input: &mut Reader<'_>) -> Option<PoolCeiling> {
-    match (input.array()?, input.u8()?) {
-        (1, 0) => Some(PoolCeiling::CellWide),
-        (2, 1) => {
-            let mut pools = Vec::new();
-            for _ in 0..input.array()? {
-                let pool = PoolName::try_from(input.str()?.to_owned()).ok()?;
-                if pools.last().is_some_and(|prior| prior >= &pool) { return None; }
-                pools.push(pool);
-            }
-            Some(PoolCeiling::Pools { pools: NonemptyPools::try_from(pools).ok()? })
-        }
-        _ => None,
+    if !token_step::lists_pools(input.array()?, input.u8()?)? {
+        return Some(PoolCeiling::CellWide);
     }
+    let mut pools = Vec::new();
+    for _ in 0..input.array()? {
+        let pool = PoolName::try_from(input.str()?.to_owned()).ok()?;
+        if !token_step::pool_order(pools.last().map(|prior| prior < &pool)) { return None; }
+        pools.push(pool);
+    }
+    Some(PoolCeiling::Pools { pools: NonemptyPools::try_from(pools).ok()? })
 }
 
 fn invalid() -> Anomaly {
@@ -191,6 +196,25 @@ mod tests {
     use super::*;
     use rtdb_trust::{access::AssignmentRoot, policy::CellPolicySnapshot};
     use rtdb_crypto::evidence::PoolSigner;
+
+    #[test]
+    fn coverage_and_pool_lists_require_canonical_forms() {
+        let mut bytes = Writer::new();
+        bytes.array(2).u8(1).array(2).array(2).bytes(b"a").bytes(b"b").array(1).bytes(b"c");
+        let bytes = bytes.finish();
+        let coverage = decode_coverage(&mut Reader::new(&bytes)).unwrap();
+        let mut encoded = Writer::new();
+        encode_coverage(&mut encoded, &coverage);
+        assert_eq!(encoded.finish(), bytes);
+        assert!(decode_coverage(&mut Reader::new(&[0x82, 1, 0x80])).is_none());
+        assert!(decode_coverage(&mut Reader::new(&[0x81, 2])).is_none());
+
+        for second in ["pool", "other"] {
+            let mut list = Writer::new();
+            list.array(2).u8(1).array(2).str("pool").str(second);
+            assert!(decode_pool_ceiling(&mut Reader::new(&list.finish())).is_none());
+        }
+    }
 
     #[test]
     fn only_the_cell_issuer_can_bind_a_database_role_to_a_subject_and_pool() {
@@ -219,6 +243,12 @@ mod tests {
         assert!(verify(&token, 10, &elsewhere).is_err());
         let foreign = PoolPolicy::new(CellName::try_from("other".to_owned()).unwrap(), pool, policy, None);
         assert!(verify(&token, 10, &foreign).is_err());
+        let full = DatabaseClaims { expires_at: Timestamp(10 + MAX_TOKEN_MICROS), ..claims.clone() };
+        assert!(verify(&DatabaseToken::sign(&full, &issuer).unwrap(), 10, &here).is_ok());
+        let extreme = DatabaseClaims { issued_at: Timestamp(i64::MIN), expires_at: Timestamp(i64::MAX), ..claims.clone() };
+        assert!(verify(&DatabaseToken::sign(&extreme, &issuer).unwrap(), 10, &here).is_err());
+        let retirement = DatabaseClaims { rights: RightSet::only(Right::RetirePool), ..claims.clone() };
+        assert!(verify(&DatabaseToken::sign(&retirement, &issuer).unwrap(), 10, &here).is_err());
         let long = DatabaseClaims { expires_at: Timestamp(11 + MAX_TOKEN_MICROS), ..claims.clone() };
         assert!(verify(&DatabaseToken::sign(&long, &issuer).unwrap(), 10, &here).is_err());
         assert!(DatabaseToken::decode_cbor(&[0; MAX_TOKEN_BYTES + 1]).is_err());

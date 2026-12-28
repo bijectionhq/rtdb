@@ -3054,6 +3054,19 @@ rust/crates/auth/src/password.rs	salt	shell	fills a 16-byte salt from the suppli
 rust/crates/auth/src/password.rs	verification_bytes	shell	reads the parameters of an Argon2id hash; password_step::memory_bytes counts the memory
 rust/crates/auth/src/password.rs	verify	shell	the hash libraries judge the password, and password_step::accepts reads the answer of bcrypt
 rust/crates/auth/src/password.rs	with_cache	shell	password_step::turns_of, costlier and room_for decide the memory that logins share
+rust/crates/auth/src/token.rs	decode_base64url	shell	Applies within_limit before the base64url library and hands the result to decode_cbor.
+rust/crates/auth/src/token.rs	decode_cbor	shell	Reads typed fields under claims_header and complete, or checks envelope_size before passing the bytes to Signed.
+rust/crates/auth/src/token.rs	decode_coverage	shell	Reads the payload selected by coverage_form and delegates range decoding to decode_ranges.
+rust/crates/auth/src/token.rs	decode_pool_ceiling	shell	Reads the form selected by lists_pools, checks each adjacent pair with pool_order and constructs NonemptyPools.
+rust/crates/auth/src/token.rs	decode_ranges	shell	Reads range_count bounded entries using range_has_end and delegates endpoint validation to KeyRange.
+rust/crates/auth/src/token.rs	encode_base64url	shell	Encodes the existing signature envelope with the unpadded URL alphabet.
+rust/crates/auth/src/token.rs	encode_cbor	shell	Writes the eight signed claim fields or copies the existing signed envelope.
+rust/crates/auth/src/token.rs	encode_coverage	shell	Writes the coverage variant and its range endpoints or database binding to the CBOR writer.
+rust/crates/auth/src/token.rs	encode_pool_ceiling	shell	Writes the ceiling tag and the names of the designated pools in their stored order.
+rust/crates/auth/src/token.rs	from_signed	shell	Applies within_limit and asks Signed to decode the unverified canonical payload.
+rust/crates/auth/src/token.rs	invalid	shell	Constructs the typed WORKLOAD_GRANT refusal for invalid bearers.
+rust/crates/auth/src/token.rs	sign	shell	Signs the claims and sends the envelope through the normal CBOR decoder.
+rust/crates/auth/src/token.rs	verify	shell	Checks issuer_separate, verifies the signature through Signed and constructs the role only under live and admits.
 rust/crates/aws-dr/src/acts.rs	decrypt	shell	starts the one SDK request of its name
 rust/crates/aws-dr/src/acts.rs	describe_key	shell	starts the one SDK request of its name
 rust/crates/aws-dr/src/acts.rs	encrypt	shell	starts the one SDK request of its name

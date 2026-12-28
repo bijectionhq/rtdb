@@ -7585,7 +7585,19 @@
         "rtdb_auth::password::password_step::memory_bytes": "rust/crates/auth/src/password/password_step.rs",
         "rtdb_auth::password::password_step::room_for": "rust/crates/auth/src/password/password_step.rs",
         "rtdb_auth::password::password_step::turns_of": "rust/crates/auth/src/password/password_step.rs",
-        "rtdb_auth::password::password_step::work_factor": "rust/crates/auth/src/password/password_step.rs"
+        "rtdb_auth::password::password_step::work_factor": "rust/crates/auth/src/password/password_step.rs",
+        "rtdb_auth::token::token_step::admits": "rust/crates/auth/src/token/token_step.rs",
+        "rtdb_auth::token::token_step::claims_header": "rust/crates/auth/src/token/token_step.rs",
+        "rtdb_auth::token::token_step::complete": "rust/crates/auth/src/token/token_step.rs",
+        "rtdb_auth::token::token_step::coverage_form": "rust/crates/auth/src/token/token_step.rs",
+        "rtdb_auth::token::token_step::envelope_size": "rust/crates/auth/src/token/token_step.rs",
+        "rtdb_auth::token::token_step::issuer_separate": "rust/crates/auth/src/token/token_step.rs",
+        "rtdb_auth::token::token_step::lists_pools": "rust/crates/auth/src/token/token_step.rs",
+        "rtdb_auth::token::token_step::live": "rust/crates/auth/src/token/token_step.rs",
+        "rtdb_auth::token::token_step::pool_order": "rust/crates/auth/src/token/token_step.rs",
+        "rtdb_auth::token::token_step::range_count": "rust/crates/auth/src/token/token_step.rs",
+        "rtdb_auth::token::token_step::range_has_end": "rust/crates/auth/src/token/token_step.rs",
+        "rtdb_auth::token::token_step::within_limit": "rust/crates/auth/src/token/token_step.rs"
       },
       "controls": {
         "auth_step_cidr_prefix_max_wrong_v4": {
@@ -7605,6 +7617,90 @@
           "file": "rust/crates/auth/src/auth_step.rs",
           "find": "{\n    digest_eq && is_root_user\n}",
           "replace": "{\n    digest_eq\n}"
+        },
+        "token_step_admits": {
+          "function": "rtdb_auth::token::token_step::admits",
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "pool_allowed && !retire_pool && current\n}",
+          "replace": "pool_allowed && retire_pool && current\n}",
+          "defect": "Require retirement authority instead of excluding it."
+        },
+        "token_step_claims_header": {
+          "function": "rtdb_auth::token::token_step::claims_header",
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "    fields == 8\n}",
+          "replace": "    fields == 7\n}",
+          "defect": "Require only seven claim fields."
+        },
+        "token_step_complete": {
+          "function": "rtdb_auth::token::token_step::complete",
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "    finished && !empty_rights && valid_coverage && expires > 0",
+          "replace": "    finished && !empty_rights && valid_coverage && expires >= 0",
+          "defect": "Accept zero expiry."
+        },
+        "token_step_coverage_form": {
+          "function": "rtdb_auth::token::token_step::coverage_form",
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "(3, 2) => CoverageForm::Database",
+          "replace": "(3, 2) => CoverageForm::Cell",
+          "defect": "Read a database binding as cell-wide."
+        },
+        "token_step_envelope_size": {
+          "function": "rtdb_auth::token::token_step::envelope_size",
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "len != 0 && len <= limit",
+          "replace": "len <= limit",
+          "defect": "Accept an empty signed envelope."
+        },
+        "token_step_issuer_separate": {
+          "function": "rtdb_auth::token::token_step::issuer_separate",
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "Some(same) => !same",
+          "replace": "Some(same) => same",
+          "defect": "Allow a pool signer to act as issuer."
+        },
+        "token_step_lists_pools": {
+          "function": "rtdb_auth::token::token_step::lists_pools",
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "(2, 1) => Some(true)",
+          "replace": "(2, 1) => Some(false)",
+          "defect": "Treat a list of pools as cell-wide."
+        },
+        "token_step_live": {
+          "function": "rtdb_auth::token::token_step::live",
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "issued <= now && now < expires",
+          "replace": "issued <= now && now <= expires",
+          "defect": "Admit a bearer at expiry."
+        },
+        "token_step_pool_order": {
+          "function": "rtdb_auth::token::token_step::pool_order",
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "None => true, Some(after) => after",
+          "replace": "None => true, Some(after) => !after",
+          "defect": "Reverse strict pool ordering."
+        },
+        "token_step_range_count": {
+          "function": "rtdb_auth::token::token_step::range_count",
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "count > 0 && count <= limit as u64",
+          "replace": "count > 0 && count < limit as u64",
+          "defect": "Exclude the largest allowed range list."
+        },
+        "token_step_range_has_end": {
+          "function": "rtdb_auth::token::token_step::range_has_end",
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "1 => Some(false), 2 => Some(true)",
+          "replace": "1 => Some(true), 2 => Some(true)",
+          "defect": "Read a missing end as present."
+        },
+        "token_step_within_limit": {
+          "function": "rtdb_auth::token::token_step::within_limit",
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "    len <= limit\n}",
+          "replace": "    len < limit\n}",
+          "defect": "Reject a token exactly at the size bound."
         },
         "w12_oidc_step_cached_failure_blocks_ignores_window": {
           "function": "rtdb_auth::oidc::oidc_step::cached_failure_blocks",
