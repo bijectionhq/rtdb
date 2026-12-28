@@ -252,13 +252,13 @@ rtdb-trust = { path = "rust/crates/trust" }
 # round of opening a segment waits one more call timeout for a silent keeper. From 6333ac229 up to the commit before
 # 3c0e326f8, restoring the feed index of a keeper can take quadratic time.
 # Later pins also end the match of some source patterns under verification/rtdb/dependencies; VERIFY-DEBT.md lists them.
-logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "4b1c969c9e2aa056ca4ffcb866c83c17d995bb52", features = ["host"] }
+logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a", features = ["host"] }
 bijection-sim-wire = { git = "https://github.com/bijectionhq/datum.git", rev = "1db179582bdca45d96302d00c0cc61fe2abb7084" }
 bijection-outbound = { git = "https://github.com/bijectionhq/datum.git", rev = "1db179582bdca45d96302d00c0cc61fe2abb7084" }
 bijection-object-store = { git = "https://github.com/bijectionhq/datum.git", rev = "1db179582bdca45d96302d00c0cc61fe2abb7084", default-features = false }
 bijection-effects = { git = "https://github.com/bijectionhq/datum.git", rev = "1db179582bdca45d96302d00c0cc61fe2abb7084" }
-logkeeper-local = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "4b1c969c9e2aa056ca4ffcb866c83c17d995bb52" }
-logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "4b1c969c9e2aa056ca4ffcb866c83c17d995bb52" }
+logkeeper-local = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a" }
+logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a" }
 dst-engine = { git = "https://github.com/bijectionhq/datum.git", rev = "1db179582bdca45d96302d00c0cc61fe2abb7084" }
 fault-sites = { git = "https://github.com/bijectionhq/datum.git", rev = "1db179582bdca45d96302d00c0cc61fe2abb7084" }
 keyhome = { git = "https://github.com/bijectionhq/datum.git", rev = "1db179582bdca45d96302d00c0cc61fe2abb7084", features = ["host"] }

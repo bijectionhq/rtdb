@@ -13031,3 +13031,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - Check overflow at the last LSN, replay over changed records or a regressed tip, and no-writer route errors after moving callers to Lsn::next and typed log anomalies. Recheck all fixture futures and 32-byte evidence signatures.
 - Check park against a moving end and malformed digest, verify installed roots and readable retained history across a refused trim, and replay the partitioned retirement case with a nonempty log and a retry.
 - Recheck the host fault sweep against the bounded RTDB time rules, including early expiry, forgotten renewal reads, stale ceilings, monotonic rate and equal-to-frontier cases.
+
+## Logkeeper pin at 78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a
+- Recheck product and deployment sources, the revision-38 contract, the narrowed local Tokio features and the segment-key lock entry after the upstream dependency changes.
+- Resolve the public IAM policy constructor and pool key rotation interfaces before host qualification. ClientStores needs a Part for each name and the public key home view cannot rotate segment keys.

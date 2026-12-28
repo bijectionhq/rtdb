@@ -497,7 +497,7 @@ If a key became known to others, take it out at once, in the partners first. The
 
 == Keepers
 
-The cell downloads Logkeeper's `deploy/terraform/logkeeper-cluster` directly from Git at `4b1c969c9e2aa056ca4ffcb866c83c17d995bb52`.
+The cell downloads Logkeeper's `deploy/terraform/logkeeper-cluster` directly from Git at `78e7ebfb3ccecaae7182bd659f26cb2e37b7ce6a`.
 Keep the source in link:keepers.tf[keepers.tf], the topology and telemetry contracts, and the keeper image on the same revision.
 The pinned keeper permissions are described by Logkeeper's `contracts/keeper-storage-rights.json`.
 Run `dev/lint-topology-contract.py` with `LOGKEEPER_OBJECTS` set to a local Logkeeper Git repository if the revision is absent from the Lake and Cargo caches.
