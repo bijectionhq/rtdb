@@ -25,6 +25,10 @@ pub(super) open spec fn has_local_markers(next: bool, primary: bool, secondary: 
     (keeper || register) && (next || (primary && secondary))
 }
 
+pub(super) open spec fn lower_hex(byte: u8) -> bool {
+    b'0' <= byte <= b'9' || b'a' <= byte <= b'f'
+}
+
 pub(super) open spec fn image_entry(valid: bool, temporary: bool, root: bool, image: bool) -> ImageEntry {
     if !valid || !(root || image) { ImageEntry::Unexpected }
     else if temporary { ImageEntry::Staged }
@@ -81,13 +85,38 @@ pub(super) fn opaque_entry(directory: bool, regular: bool) -> OpaqueEntry {
     if directory { OpaqueEntry::Directory } else if regular { OpaqueEntry::File } else { OpaqueEntry::Unexpected }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires overhead <= u64::MAX - 32,
-    ensures out <==> envelope_fits(kind, len, overhead),
+#[allow(clippy::manual_is_ascii_check, clippy::manual_range_contains, reason = "Verus checks both byte intervals.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> lower_hex(byte)))]
+fn digest_digit(byte: u8) -> bool {
+    (b'0' <= byte && byte <= b'9') || (b'a' <= byte && byte <= b'f')
+}
+
+/// Journal manifests and published images use the same 32-byte digest spelling.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (name@.len() == 64 && (forall|i: int| 0 <= i < name@.len() ==> lower_hex(#[trigger] name@[i]))),
 ))]
+pub(super) fn digest_name(name: &[u8]) -> bool {
+    if name.len() != 64 { return false; }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            name@.len() == 64,
+            at <= name@.len(),
+            forall|i: int| 0 <= i < at ==> lower_hex(#[trigger] name@[i]),
+        decreases name@.len() - at,
+    ))]
+    while at < name.len() {
+        if !digest_digit(name[at]) { return false; }
+        at += 1;
+    }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> envelope_fits(kind, len, overhead)))]
 pub(super) fn fits(kind: Envelope, len: u64, overhead: u64) -> bool {
     match kind {
-        Envelope::Key => len == overhead + 32,
+        Envelope::Key => overhead.checked_add(32) == Some(len),
         Envelope::Manifest => len > overhead,
         Envelope::Object => len >= overhead,
     }

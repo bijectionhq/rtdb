@@ -296,7 +296,7 @@ impl Scan<'_> {
             } else if name == "staged" {
                 self.staged(&file);
             } else if let Some(id) = name.strip_prefix("manifest-") {
-                if digest_name(id) { manifest = true; } else { self.record(&file, ScrubIssue::UnexpectedEntry); }
+                if step::digest_name(id.as_bytes()) { manifest = true; } else { self.record(&file, ScrubIssue::UnexpectedEntry); }
                 self.envelope(&file, Envelope::Manifest);
             } else {
                 self.journal_object(&file, name);
@@ -363,12 +363,8 @@ impl Scan<'_> {
 fn image_entry(name: &str) -> Option<(&str, ImageEntry)> {
     let published = name.strip_suffix(".tmp").unwrap_or(name);
     let (id, kind) = published.rsplit_once('.')?;
-    let entry = step::classify_image(id == "birth" || digest_name(id), published != name, kind == "root", kind == "image");
+    let entry = step::classify_image(id == "birth" || step::digest_name(id.as_bytes()), published != name, kind == "root", kind == "image");
     Some((id, entry))
-}
-
-fn digest_name(name: &str) -> bool {
-    name.len() == 64 && name.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }
 
 #[cfg(test)]
@@ -403,6 +399,28 @@ mod tests {
         let report = scrub_directory(path);
         assert_eq!(before, inventory(path)?);
         Ok(report)
+    }
+
+    #[test]
+    fn manifest_and_image_ids_require_a_complete_lowercase_digest() {
+        use super::{ImageEntry, image_entry, step};
+
+        let id = "0123456789abcdef".repeat(4);
+        assert!(step::digest_name(id.as_bytes()));
+        assert!(matches!(image_entry(&format!("{id}.root")), Some((_, ImageEntry::Root))));
+        for invalid in ["0".repeat(63), "0".repeat(65), id.to_uppercase(), format!("{}g", "0".repeat(63))] {
+            assert!(!step::digest_name(invalid.as_bytes()));
+            assert!(matches!(image_entry(&format!("{invalid}.image.tmp")), Some((_, ImageEntry::Unexpected))));
+        }
+    }
+
+    #[test]
+    fn a_key_envelope_never_wraps_its_length() {
+        use super::{Envelope, step};
+
+        assert!(step::fits(Envelope::Key, u64::MAX, u64::MAX - 32));
+        assert!(!step::fits(Envelope::Key, u64::MAX, u64::MAX - 31));
+        assert!(!step::fits(Envelope::Key, 0, u64::MAX - 31));
     }
 
     #[test]

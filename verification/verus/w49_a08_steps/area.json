@@ -23,7 +23,9 @@
     "proof::laws::staging_never_publishes": "verification/verus/w49_a08_steps/laws.rs",
     "proof::laws::header_alone_is_no_manifest": "verification/verus/w49_a08_steps/laws.rs",
     "proof::laws::key_has_manifest_room": "verification/verus/w49_a08_steps/laws.rs",
-    "proof::laws::a_conflicting_retry_cannot_reuse_a_plan": "verification/verus/w49_a08_steps/laws.rs"
+    "proof::laws::a_conflicting_retry_cannot_reuse_a_plan": "verification/verus/w49_a08_steps/laws.rs",
+    "proof::offline_w49_step::digest_digit": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::offline_w49_step::digest_name": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs"
   },
   "controls": {
     "w49-a08-admission-reuse-plan": {
@@ -141,6 +143,57 @@
         {
           "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
           "function": "classify_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w49-a08-offline-digest-digit": {
+      "defect": "Accepts a letter beyond the hexadecimal alphabet.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "byte <= b'f')",
+          "replace": "byte <= b'g')"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "digest_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w49-a08-offline-digest-width": {
+      "defect": "Accepts manifest and checkpoint identifiers of the wrong length.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "if name.len() != 64 { return false; }",
+          "replace": "if name.len() != 64 { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "digest_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w49-a08-offline-key-size": {
+      "defect": "Accepts a truncated key when the complete envelope cannot fit in a file length.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "overhead.checked_add(32) == Some(len)",
+          "replace": "overhead.saturating_add(32) == len"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "fits",
           "category": "postcondition not satisfied"
         }
       ]
