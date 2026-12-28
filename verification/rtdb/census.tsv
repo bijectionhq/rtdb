@@ -4259,7 +4259,7 @@ rust/crates/reclaim-ledger/src/collection/basis.rs	rust/crates/reclaim-ledger	ke
 rust/crates/reclaim-ledger/src/collection/boundary.rs	rust/crates/reclaim-ledger	kernel	16	14	2	0	0	0	0	0	0	0	16	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/codec.rs	rust/crates/reclaim-ledger	kernel	10	10	0	0	0	0	0	0	0	0	10	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/create_doubt.rs	rust/crates/reclaim-ledger	kernel	5	4	0	0	0	0	0	0	0	1	4	0	create_doubt;segment_collection
-rust/crates/reclaim-ledger/src/collection/disposal_step.rs	rust/crates/reclaim-ledger	kernel+test	13	9	1	0	0	0	0	0	1	2	10	0	disposal_step
+rust/crates/reclaim-ledger/src/collection/disposal_step.rs	rust/crates/reclaim-ledger	kernel+test	19	12	1	0	0	0	0	0	3	3	13	0	disposal_step
 rust/crates/reclaim-ledger/src/collection/drop_step.rs	rust/crates/reclaim-ledger	kernel	3	2	0	0	0	0	0	0	0	1	2	0	collection_steps
 rust/crates/reclaim-ledger/src/collection/edit.rs	rust/crates/reclaim-ledger	kernel	14	11	0	1	0	0	0	0	0	2	11	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/ending.rs	rust/crates/reclaim-ledger	kernel	5	0	0	3	0	0	0	2	0	0	0	0	-
@@ -4269,7 +4269,7 @@ rust/crates/reclaim-ledger/src/collection/late_claim.rs	rust/crates/reclaim-ledg
 rust/crates/reclaim-ledger/src/collection/late_key.rs	rust/crates/reclaim-ledger	kernel+test	13	0	4	0	0	0	0	0	4	5	4	0	-
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	rust/crates/reclaim-ledger	kernel	8	0	0	0	0	0	0	7	0	1	0	0	-
 rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs	rust/crates/reclaim-ledger	kernel	7	3	0	0	0	0	0	0	0	4	2	0	lease_edit_run
-rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs	rust/crates/reclaim-ledger	kernel+test	27	15	0	0	0	0	0	0	9	3	15	0	log_retirement_row
+rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs	rust/crates/reclaim-ledger	kernel+test	31	17	0	0	0	0	0	0	11	3	17	0	log_retirement_row
 rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs	rust/crates/reclaim-ledger	kernel+test	6	3	2	0	0	0	0	0	1	0	5	0	lost_cut
 rust/crates/reclaim-ledger/src/collection/object_names.rs	rust/crates/reclaim-ledger	kernel	7	7	0	0	0	0	0	0	0	0	7	0	retirement_names
 rust/crates/reclaim-ledger/src/collection/opening.rs	rust/crates/reclaim-ledger	kernel	6	0	0	4	0	0	0	2	0	0	0	0	-
