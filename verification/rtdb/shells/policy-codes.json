@@ -2,10 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/trust/src/capability.rs"
+        "rust/crates/trust/src/policy.rs"
       ],
       "require": {
-        "a drifted configured policy is refused with its own definite identity, never unavailable grant roots": "Some\\(policy\\) if policy\\.digest\\(\\) == digest => stream\\.position\\(policy\\.version\\(\\)\\),\\s*Some\\(_\\) => Err\\(Anomaly::from_code\\(crate::errors::CONFIGURATION_DRIFT,"
+        "a drifted configured policy is refused with its own definite identity, never unavailable grant roots": "Agreement::Drift => Err\\(Anomaly::from_code\\(crate::errors::CONFIGURATION_DRIFT,\\s*\"[^\"]+\"\\)\\),\\s*Agreement::Missing => Err\\(Anomaly::from_code\\(crate::errors::GRANT_ROOTS,"
       }
     },
     {

@@ -111,7 +111,7 @@
         "rust/crates/trust/src/authorization.rs"
       ],
       "require": {
-        "provenance needs the observed stream position at the admitted version": "let position = database\\.position\\.ok_or_else\\(invalid_grant\\)\\?;\\s*if position\\.version\\(\\) != database\\.positions\\.cell \\{ return Err\\(invalid_grant\\(\\)\\); \\}"
+        "the permit captures the lease and both version coordinates of its observation": "token_digest: role\\.token_digest\\(\\),\\s*roots: Arc::clone\\(role\\.source\\(\\)\\),\\s*positions: observation\\.versions\\(\\),\\s*fresh_until: observation\\.fresh_until\\(\\),"
       }
     },
     {
@@ -128,15 +128,15 @@
       ],
       "require": {
         "a cell node decides no configured read, write or revalidation at a drifted policy": "(?s)Authority::Configured \\{ account, policy, cell, \\.\\. \\} => \\{\\s*if let Some\\(cell\\) = cell \\{\\s*cell\\.check\\(\\)\\?;\\s*\\}\\s*let grant = policy\\.grant_on\\(database\\);.*?pub fn authorize_control\\(.*?if let Some\\(cell\\) = cell \\{\\s*cell\\.check\\(\\)\\?;\\s*\\}\\s*let grant = policy\\.grant_on\\(database\\);\\s*if principal_step::over_whole_database.*?pub async fn revalidate\\(.*?if let Some\\(cell\\) = cell \\{\\s*cell\\.check\\(\\)\\?;\\s*\\}\\s*if let Some\\(credentials\\) = refresh \\{",
-        "a configured write Permit records its grant id at the recorded policy position": "(?s)pub fn configured_provenance\\(.*?let position = cell\\.position\\(\\)\\?;.*?let actor = self\\.stable_actor\\(&cell\\.realm\\)\\.ok_or_else\\(authentication_required\\)\\?;\\s*let grant = policy\\.grant_id_on\\(&actor, database\\);\\s*let actor = actor\\.actor_key\\(&cell\\.realm\\)\\.ok_or_else\\(authentication_required\\)\\?;"
+        "the configured grant digest binds the actor to the deciding entry and its name": "fn grant_id_on\\([^{]*\\{\\s*let \\(key, grant\\) = self\\.deciding\\(database\\);\\s*grant\\.digest\\(actor, key\\)\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/trust/src/capability.rs"
+        "rust/crates/trust/src/policy.rs"
       ],
       "require": {
-        "a configured position is the revision that recorded the node's own digest": "Some\\(policy\\) if policy\\.digest\\(\\) == digest => stream\\.position\\(policy\\.version\\(\\)\\),"
+        "configured access requires the observed digest in an active stream": "let agrees = self\\.roots\\.configured_policy\\(\\)\\.map\\(\\|policy\\| policy\\.digest\\(\\) == digest\\);\\s*match decision::agreement\\(self\\.stream\\.is_some\\(\\), agrees\\) \\{\\s*Agreement::Inactive => Err\\(unavailable\\(\\)\\),\\s*Agreement::Current => Ok\\(\\(\\)\\),"
       }
     },
     {
@@ -157,10 +157,10 @@
     },
     {
       "paths": [
-        "rust/crates/trust/src/capability.rs"
+        "rust/crates/trust/src/policy.rs"
       ],
       "require": {
-        "the grant-root set carries accepted terminal revocations without removing or replacing a row": "(?s)pub fn record_revocations\\(.*?for row in &self\\.revocations \\{\\s*carried\\.observe\\(row\\.clone\\(\\)\\)\\?;\\s*\\}\\s*if carried\\.delta\\(accepted\\)\\?\\.is_empty\\(\\) \\{\\s*return Err\\(invalid_transition\\(\\)\\);\\s*\\}\\s*for row in accepted\\.rows\\(\\) \\{\\s*carried\\.observe\\(row\\.clone\\(\\)\\)\\?;",
+        "the grant-root set carries accepted terminal revocations without removing or replacing a row": "(?s)pub fn record_revocations\\(.*?for row in &self\\.revocations \\{\\s*carried\\.observe\\(row\\.clone\\(\\)\\)\\?;\\s*\\}\\s*if !decision::extends_revocations\\(carried\\.delta\\(accepted\\)\\?\\.len\\(\\)\\) \\{\\s*return Err\\(invalid_transition\\(\\)\\);\\s*\\}\\s*for row in accepted\\.rows\\(\\) \\{\\s*carried\\.observe\\(row\\.clone\\(\\)\\)\\?;\\s*\\}.*?revocations: carried\\.rows\\(\\)\\.cloned\\(\\)\\.collect\\(\\)",
         "a data host reads terminal revocations from its grant-root observation": "(?s)pub fn revocations\\(&self\\) -> Result<rtdb_domain::principal_revocation::PrincipalRevocations> \\{.*?for row in self\\.roots\\.revocations\\(\\) \\{\\s*observed\\.observe\\(row\\.clone\\(\\)\\)\\?;"
       }
     },

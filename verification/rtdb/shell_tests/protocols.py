@@ -2318,15 +2318,14 @@ class ProtocolsShellTests(ShellCase):
 
     def test_submit_permit_visibility_mutants(self):
         for law, original, mutant in (
-            ("a sealed read-only permit cannot produce the database write projection",
-             "target.needed.contains(Right::Write) || target.needed.contains(Right::Erase),", "true,"),
-            ("a sealed read-only permit cannot produce the database write projection",
-             "Some(TenantMember::CapabilityKey { key_digest, .. }) => target.member_key == Some(key_digest),",
-             "Some(TenantMember::CapabilityKey { .. }) => true,"),
-            ("a sealed read-only permit cannot produce the database write projection",
-             "            None => false,\n        };", "            None => true,\n        };"),
-            ("a sealed read-only permit cannot produce the database write projection",
-             "visibility: labels.decision_visibility(rights),", "visibility: DecisionScope::unrestricted(),"),
+            ("the permit projects only rights admitted at its exact birth",
+             "let rights = role.rights_at_birth(ceilings);", "let rights = role.held_rights();"),
+            ("the permit projects only rights admitted at its exact birth",
+             "role.coverage().admits(target), rights.bits(), needed.bits(),", "true, rights.bits(), needed.bits(),"),
+            ("the permit projects only rights admitted at its exact birth",
+             "rights.bits(), needed.bits(),", "needed.bits(), needed.bits(),"),
+            ("the permit projects only rights admitted at its exact birth",
+             "visibility: rights.decision_visibility(),", "visibility: DecisionScope::unrestricted(),"),
             ("typed Submit consumes the exact capability projection for the effects that can be selected",
              "let (visibility, provenance) = permit.into_write_admission(actor).map_err(|error| refusal_of(&error))?;",
              "let (_, provenance) = permit.into_write_admission(actor).map_err(|error| refusal_of(&error))?;\n                let visibility = self.principal.decision_visibility(self.database.name());"),
