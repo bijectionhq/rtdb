@@ -67609,8 +67609,8 @@
         "unread_foreign_checkpoint": {
           "function": "rtdb_log::unread::unread_step::checkpoint_step",
           "file": "rust/crates/log/src/unread/unread_step.rs",
-          "find": "if same_log { Some(checkpoint) } else { None }",
-          "replace": "Some(checkpoint)",
+          "find": "    if same_log { Some(checkpoint) } else { None }\n",
+          "replace": "    Some(checkpoint)\n",
           "defect": "Descends into a checkpoint of another log."
         },
         "retirement_lost_clears_doubt": {

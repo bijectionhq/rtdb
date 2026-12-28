@@ -95,8 +95,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/unread/unread_step.rs",
-          "find": "if same_log { Some(checkpoint) } else { None }",
-          "replace": "Some(checkpoint)"
+          "find": "    if same_log { Some(checkpoint) } else { None }\n",
+          "replace": "    Some(checkpoint)\n"
         }
       ],
       "expect": [
