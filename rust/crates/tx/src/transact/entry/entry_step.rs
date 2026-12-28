@@ -139,3 +139,27 @@ pub(super) fn home_counter<T>(edit: Option<(u32, T)>, home: u32) -> Result<Optio
 pub fn trust_carrier(authority: bool, fingerprint: bool) -> bool {
     authority && !fingerprint
 }
+
+/// A write without global edits leaves the previously collected section intact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if count == 0 { previous } else { Some(changes) },
+))]
+pub(super) fn globals_after<T>(previous: Option<T>, count: usize, changes: T) -> Option<T> {
+    if count > 0 { Some(changes) } else { previous }
+}
+
+/// Only a nonempty definition list carries a floor, and it keeps its original order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if defines@.len() == 0 { None } else { Some((floor, defines)) },
+))]
+pub(super) fn definitions_at<F, T>(floor: F, defines: Vec<T>) -> Option<(F, Vec<T>)> {
+    if defines.is_empty() { None } else { Some((floor, defines)) }
+}
+
+/// A carried payload cannot supply a history floor of its own.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if floor == minimum { Ok(defines) } else { Err(()) },
+))]
+pub(super) fn carried_definitions<T>(floor: i64, minimum: i64, defines: T) -> Result<T, ()> {
+    if floor != minimum { Err(()) } else { Ok(defines) }
+}

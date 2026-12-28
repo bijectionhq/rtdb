@@ -125,9 +125,7 @@ impl Metadata {
             rtdb_typed_model::submit::Write::SetGlobal { key, value_digest } => Some((key.clone(), *value_digest)),
             _ => None,
         }).collect();
-        if !changes.is_empty() {
-            self.set_globals = Some(SetGlobals(changes));
-        }
+        self.set_globals = entry_step::globals_after(self.set_globals.take(), changes.len(), SetGlobals(changes));
     }
 
     pub(super) fn staging(&self) -> Option<&StagingRootEdit> { self.staging.as_ref() }
@@ -176,7 +174,8 @@ impl Metadata {
     /// `addresses`, the catalog of its write, which keys the publication row a hold names.
     pub(crate) fn sections(&self, floor: Timestamp, addresses: &Addresses<'_>) -> Result<MetadataSections> {
         Ok(MetadataSections {
-            definitions: (!self.defines.is_empty()).then(|| TableDefinitions { floor, defines: self.defines.clone() }),
+            definitions: entry_step::definitions_at(floor, self.defines.clone())
+                .map(|(floor, defines)| TableDefinitions { floor, defines }),
             hold: self.hold.as_ref()
                 .map(|HoldStep { command, observed_at, floor }| ScopedHoldEdit::resolve(command, *observed_at, *floor, Some(addresses)))
                 .transpose()?,
@@ -205,8 +204,8 @@ impl Metadata {
 
     fn message_fields(&self) -> Result<proto::TransactionMetadata> {
         Ok(proto::TransactionMetadata {
-            definitions: (!self.defines.is_empty())
-                .then(|| owner_section(&TableDefinitions { floor: Timestamp::MIN, defines: self.defines.clone() }))
+            definitions: entry_step::definitions_at(Timestamp::MIN, self.defines.clone())
+                .map(|(floor, defines)| owner_section(&TableDefinitions { floor, defines }))
                 .transpose()?,
             hold: self.hold.as_ref().map(HoldStep::message),
             publication_staging_edit: self.staging.as_ref().map(owner_section).transpose()?,
@@ -236,10 +235,8 @@ impl Metadata {
         let defines = match message.definitions {
             Some(section) => {
                 let TableDefinitions { floor, defines } = owner_section_of(section)?;
-                if floor != Timestamp::MIN {
-                    return Err(family::invalid("A record's definitions carry no history floor"));
-                }
-                defines
+                entry_step::carried_definitions(floor.0, Timestamp::MIN.0, defines)
+                    .map_err(|()| family::invalid("A record's definitions carry no history floor"))?
             }
             None => Vec::new(),
         };

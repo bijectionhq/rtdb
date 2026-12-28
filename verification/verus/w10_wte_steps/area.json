@@ -98,7 +98,10 @@
     "proof::laws::progress_disposal_and_counter_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::due_runner_retention_and_index_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::pipeline_step::loss_image_owned": "rust/crates/writer/src/pipeline/pipeline_step.rs",
-    "proof::pipeline_step::drop_precedes": "rust/crates/writer/src/pipeline/pipeline_step.rs"
+    "proof::pipeline_step::drop_precedes": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::entry_step::globals_after": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::definitions_at": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::carried_definitions": "rust/crates/tx/src/transact/entry/entry_step.rs"
   },
   "controls": {
     "tx_home_counter": {
@@ -1406,6 +1409,57 @@
         {
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
           "function": "metadata_has_stored_edits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_globals_after": {
+      "defect": "An empty edit list replaces the globals already collected.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    if count > 0 { Some(changes) } else { previous }",
+          "replace": "    Some(changes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "globals_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_definitions_at": {
+      "defect": "An empty definition list creates an owner section.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    if defines.is_empty() { None } else { Some((floor, defines)) }",
+          "replace": "    Some((floor, defines))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "definitions_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_carried_definitions": {
+      "defect": "A carried record supplies a history floor above the minimum.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    if floor != minimum { Err(()) } else { Ok(defines) }",
+          "replace": "    if floor < minimum { Err(()) } else { Ok(defines) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "carried_definitions",
           "category": "postcondition not satisfied"
         }
       ]

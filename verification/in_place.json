@@ -103888,7 +103888,10 @@
         "rtdb_tx::transact::state_step::plain_adapter_options": "rust/crates/tx/src/transact/state_step.rs",
         "rtdb_tx::family::typed_step::interval_registry_valid": "rust/crates/tx/src/family/typed_step.rs",
         "rtdb_tx::model::model_step::counter_actor_for": "rust/crates/tx/src/model/model_step.rs",
-        "rtdb_tx::model::model_step::counter_actor_matches": "rust/crates/tx/src/model/model_step.rs"
+        "rtdb_tx::model::model_step::counter_actor_matches": "rust/crates/tx/src/model/model_step.rs",
+        "rtdb_tx::transact::entry::entry_step::globals_after": "rust/crates/tx/src/transact/entry/entry_step.rs",
+        "rtdb_tx::transact::entry::entry_step::definitions_at": "rust/crates/tx/src/transact/entry/entry_step.rs",
+        "rtdb_tx::transact::entry::entry_step::carried_definitions": "rust/crates/tx/src/transact/entry/entry_step.rs"
       },
       "controls": {
         "candidate_step_column_name_valid_breaks_postcondition": {
@@ -108022,6 +108025,24 @@
           "file": "rust/crates/tx/src/family/typed_step.rs",
           "find": "    !ordered && group_len == 0",
           "replace": "    group_len == 0"
+        },
+        "tx_globals_after": {
+          "function": "rtdb_tx::transact::entry::entry_step::globals_after",
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    if count > 0 { Some(changes) } else { previous }",
+          "replace": "    Some(changes)"
+        },
+        "tx_definitions_at": {
+          "function": "rtdb_tx::transact::entry::entry_step::definitions_at",
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    if defines.is_empty() { None } else { Some((floor, defines)) }",
+          "replace": "    Some((floor, defines))"
+        },
+        "tx_carried_definitions": {
+          "function": "rtdb_tx::transact::entry::entry_step::carried_definitions",
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    if floor != minimum { Err(()) } else { Ok(defines) }",
+          "replace": "    if floor < minimum { Err(()) } else { Ok(defines) }"
         }
       }
     },

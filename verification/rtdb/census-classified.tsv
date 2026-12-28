@@ -34499,11 +34499,24 @@ rust/crates/tx/src/transact/ended_labels.rs	redeclares_labels	shell	Compares eac
 rust/crates/tx/src/transact/ended_labels.rs	taking	shell	Gives each kind of effect its Taking.
 rust/crates/tx/src/transact/ended_labels.rs	tell_unread	shell	Names the unknown label where a column of labels was not decoded.
 rust/crates/tx/src/transact/ended_labels.rs	unknown_label	shell	Copies the reserved UNKNOWN_LABEL bytes of the fold into the batch.
+rust/crates/tx/src/transact/entry.rs	addressed_table	shell	Projects the publication table from a retain command. A release has no publication row.
 rust/crates/tx/src/transact/entry.rs	check_owed_effects	shell	Counts rows owed and passes the adapter frame and closure facts to entry_step::rows_owed_admitted.
 rust/crates/tx/src/transact/entry.rs	entry	shell	passes the transaction and the sections to encode_tx_entry; open callees: encode_tx_entry (this file)
-rust/crates/tx/src/transact/entry.rs	fold	shell	Applies the table, hold, generation, fence and time-series edits in order before folding owner sections.
-rust/crates/tx/src/transact/entry.rs	fold_owner_sections	shell	Applies globals, the counter admitted by home_counter and the custody stamp in order.
+rust/crates/tx/src/transact/entry.rs	fold	shell	Applies definitions, the optional hold and the cut-checked series delta before folding owner sections.
+rust/crates/tx/src/transact/entry.rs	fold_owner_sections	shell	Applies globals and the counter edit admitted by home_counter.
+rust/crates/tx/src/transact/entry.rs	instant_edits	shell	Borrows the edit slice of the optional series delta or an empty slice.
+rust/crates/tx/src/transact/entry.rs	instant_units	shell	Flattens the unit lists exposed by the instant edits.
 rust/crates/tx/src/transact/entry.rs	is_empty	shell	Negates the stored-edit predicate supplied by has_stored_edits.
+rust/crates/tx/src/transact/entry.rs	message	shell	Encodes stored edits only when has_stored_edits holds. HoldStep maps each command through kept_fields.
+rust/crates/tx/src/transact/entry.rs	message_fields	shell	Frames the optional sections and passes the minimum floor to definitions_at for carried definitions.
+rust/crates/tx/src/transact/entry.rs	of_message	shell	Uses carried_definitions and has_stored_edits for metadata admission. HoldStep reads required command fields through kept_fields and the value codecs.
+rust/crates/tx/src/transact/entry.rs	owner_section	shell	Encodes the owner value through Framed and copies its family, schema and bytes.
+rust/crates/tx/src/transact/entry.rs	owner_section_of	shell	Requires the three frame fields and delegates decoding to the owner schema.
+rust/crates/tx/src/transact/entry.rs	same_instant_series	shell	Compares the two stored series deltas for equality.
+rust/crates/tx/src/transact/entry.rs	sections	shell	Uses definitions_at for the table section and resolves the optional hold against the staged addresses.
+rust/crates/tx/src/transact/entry.rs	set_globals	shell	Collects SetGlobal writes by key and passes the prior section and changes to globals_after.
+rust/crates/tx/src/transact/entry.rs	set_instant_series	shell	Collects series definitions and edits in write order and uses instant_series_delta_non_empty to select the delta.
+rust/crates/tx/src/transact/entry.rs	submit_digest	shell	Hashes the encoded edits with the metadata domain and byte length when has_stored_edits holds.
 rust/crates/tx/src/transact/fences.rs	admit_operation	shell	Applies fence_premise, enrollment_covered and floor_check before the lineage checks
 rust/crates/tx/src/transact/fences.rs	authority_refusal	shell	Maps each authority refusal to its prescribed code and message
 rust/crates/tx/src/transact/fences.rs	committed_fence_noop	shell	Requires committed_scope and returns only the unchanged states selected by confirmed_noop
