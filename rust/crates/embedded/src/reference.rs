@@ -66,7 +66,7 @@ impl Model {
         let current = self.0.head();
         let marker = Restore {
             position: cap, cap: saved.cut().system_time, marker_commit: Some(time),
-            at: self.cut().basis.position().checked_add(1).ok_or_else(invalid)?,
+            at: crate::fold_step::successor(self.cut().basis.position()).ok_or_else(invalid)?,
             through: self.cut().basis.position(), root: current.erasure_fingerprint(), scope_change: None,
             previous_marker: current.meta.restore_links().next().map(|link| link.marker.0),
         };
@@ -139,7 +139,7 @@ impl observation::Capture for Engine {
     }
 
     async fn ancestry(&self, position: u64) -> Result<Option<Digest>, archive::Refusal> {
-        if position == 0 { return Ok(Some([0; 32])); }
+        if crate::fold_step::is_genesis(position) { return Ok(Some([0; 32])); }
         Ok(self.commits.get(&position).map(|(_, digest)| *digest))
     }
 

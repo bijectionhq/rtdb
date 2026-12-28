@@ -10881,12 +10881,11 @@ rust/crates/embedded/src/database.rs	cut	shell	one call of the local database
 rust/crates/embedded/src/database.rs	decide	shell	attempts, opens again in place and attempts once more; database_w40_step::asks_again and replaces_first decide
 rust/crates/embedded/src/database.rs	draw	shell	fills an array from the entropy of the host
 rust/crates/embedded/src/database.rs	erase_through	shell	reclaims the history up to the erase, then runs a checkpoint that is due
-rust/crates/embedded/src/database.rs	erase_work	shell	Projects each ErasureState to its matching Progress variant and passes the result to database_w47_step::erase_pending.
 rust/crates/embedded/src/database.rs	excludes	shell	Asks the log about an uncertain claim, projects the settlement for database_w40_step::excludes_append and wraps declared loss.
 rust/crates/embedded/src/database.rs	fmt	shell	writes one fixed text or the text of the held error for each variant
 rust/crates/embedded/src/database.rs	from	shell	turns the failure of a lower layer into its own variant; database_w33_step::is_in_use tells an error of a database in use
 rust/crates/embedded/src/database.rs	guard_cut	shell	one call of the local database
-rust/crates/embedded/src/database.rs	is_erase_pending	shell	Reads the local erase status and passes it to erase_work, preserving the outer storage error.
+rust/crates/embedded/src/database.rs	is_erase_pending	shell	Queries the guarded engine snapshot for the erase obligation against its checkpoint floor.
 rust/crates/embedded/src/database.rs	keep_up	shell	resumes, then runs a checkpoint that is due
 rust/crates/embedded/src/database.rs	keeps_itself_up	shell	only a database in a directory has a thread of its own
 rust/crates/embedded/src/database.rs	limited	shell	sets the image limit of the local database
@@ -10912,30 +10911,74 @@ rust/crates/embedded/src/database.rs	stopped	shell	database_w33_step::reopens re
 rust/crates/embedded/src/database.rs	submit	shell	Passes the caller's rows through replica::admit_rows before submitting them to decide.
 rust/crates/embedded/src/database.rs	sweep	shell	compacts, draws a nonce and sweeps one page through at_end_of_life
 rust/crates/embedded/src/database.rs	with_budget	shell	Stores the image limit selected by database_w47_step::image_limit for the host and engine budgets.
+rust/crates/embedded/src/engine.rs	buffers	shell	Borrows the shared buffer pool.
+rust/crates/embedded/src/engine.rs	capture	shell	Captures the admitted head at the supplied row-fold cut.
+rust/crates/embedded/src/engine.rs	check_readable	shell	Maps a missing generation from get to the token refusal.
+rust/crates/embedded/src/engine.rs	check_table_versions	shell	Checks the requested version or current head through the table index.
+rust/crates/embedded/src/engine.rs	current	shell	Wraps the local key as the newest sealing key.
+rust/crates/embedded/src/engine.rs	cut	shell	Reads the transaction state cut.
+rust/crates/embedded/src/engine.rs	decide	shell	Installs the successor only when prepare returns Append and returns its evidence.
+rust/crates/embedded/src/engine.rs	dispatch_write	shell	Loads missing reads for dispatch_request and records a successor only for a prepared decision.
+rust/crates/embedded/src/engine.rs	erase_pending	shell	Looks up the erase cut and calls advances against the checkpoint floor, refusing unknown IDs.
+rust/crates/embedded/src/engine.rs	evaluate	shell	Executes the captured typed read with the admission and sealing work selected by witness_work.
+rust/crates/embedded/src/engine.rs	get	shell	Returns the local material only for generation_matches.
+rust/crates/embedded/src/engine.rs	head	shell	Borrows the transaction head.
+rust/crates/embedded/src/engine.rs	id	shell	Wraps the database identity from the cut.
+rust/crates/embedded/src/engine.rs	inline	shell	Drives the operation with run_inline and maps suspension to invalid history.
+rust/crates/embedded/src/engine.rs	invalid	shell	Builds the fixed invalid-history anomaly.
+rust/crates/embedded/src/engine.rs	local_commit	shell	Signs the stored time and digest of a retained position using the local frame domain.
+rust/crates/embedded/src/engine.rs	message	shell	Concatenates the local frame domain, database, public key, position and body.
+rust/crates/embedded/src/engine.rs	occupied	shell	Loads the guarded write keys and asks the transaction state for an adapter receipt.
+rust/crates/embedded/src/engine.rs	open	shell	Assembles the in-memory storage, lineage, token keys, answer custody and empty transaction state.
+rust/crates/embedded/src/engine.rs	open_commit	shell	Rejects genesis, checks the local frame signature and decodes the versioned time and digest.
+rust/crates/embedded/src/engine.rs	prepare	shell	Dispatches submit_route and checks the existing receipt before refusing an unsupported local envelope.
+rust/crates/embedded/src/engine.rs	read	shell	Calls read_with_options with default options.
+rust/crates/embedded/src/engine.rs	read_files	shell	Uses scan_isolated to choose the buffer pool for the supplied budget.
+rust/crates/embedded/src/engine.rs	read_with_options	shell	Builds a read report and forwards the request to evaluate, attaching work on refusal.
+rust/crates/embedded/src/engine.rs	record	shell	Records the digest and indexes the erasure IDs carried by applied evidence at the same cut.
+rust/crates/embedded/src/engine.rs	record_answers	shell	Binds the admitted read, retains each present replay and confirms the answer batch.
+rust/crates/embedded/src/engine.rs	record_digest	shell	Hashes the prior digest, database, position, time and bytes in order and stores the result at the cut.
+rust/crates/embedded/src/engine.rs	replay	shell	Decodes a transaction at successor and records the receipt returned by the shared fold.
+rust/crates/embedded/src/engine.rs	restore_answers	shell	Reserves, holds and confirms the supplied answer bodies under their original handles.
+rust/crates/embedded/src/engine.rs	retained_floor	shell	Reads the head metadata floor.
+rust/crates/embedded/src/engine.rs	seal_answers	shell	Seals available derived footprints for the requested witness mode in query order.
+rust/crates/embedded/src/engine.rs	stamp	shell	Uses stamp_source to select the time source and requires the retained floor before returning the cut.
+rust/crates/embedded/src/engine.rs	storage_witness	shell	Reads the head metadata lower time bound.
+rust/crates/embedded/src/engine.rs	verdict	shell	Maps live_witness invalidation and stability to the reference result.
+rust/crates/embedded/src/engine.rs	verify	shell	Opens the claim through the storage token provider on the calling thread.
+rust/crates/embedded/src/engine.rs	watch	shell	Opens the query replay and checks its erasure and scope context before returning the live witness.
 rust/crates/embedded/src/inline.rs	fmt	shell	Writes the fixed diagnostic for an exhausted cooperative yield budget.
-rust/crates/embedded/src/inline.rs	run_inline	shell	complete_read bounds the turns; an operation that it does not finish is refused as Suspended
+rust/crates/embedded/src/inline.rs	run_inline	shell	Polls the unconstrained local operation up to 4096 times with a no-op waker and returns Suspended on exhaustion.
 rust/crates/embedded/src/maintenance.rs	default	shell	gives the first pause to a new worker
 rust/crates/embedded/src/maintenance.rs	due_at	shell	asks again after a collection where nothing was due
 rust/crates/embedded/src/maintenance.rs	into_parts	shell	names whether each failure is a full image
 rust/crates/embedded/src/maintenance.rs	rotate	shell	maintenance_step::is_unchanged and blocked_after decide the wait; calls the ports in order
 rust/crates/embedded/src/maintenance.rs	turn	shell	maintenance_step::next_pause decides the next pause; rotate does the work
+rust/crates/embedded/src/reference.rs	ancestry	shell	Uses is_genesis for the empty digest and otherwise reads the committed digest at the requested position.
 rust/crates/embedded/src/reference.rs	answered	shell	Moves the cut, result and query dependencies from the memory read into a reference page.
 rust/crates/embedded/src/reference.rs	changes	shell	forwards the cursor, limits, selection and scope to the memory database
 rust/crates/embedded/src/reference.rs	check_table_versions	shell	asks the memory database to check the expected versions at the requested cut
+rust/crates/embedded/src/reference.rs	closed	shell	Filters the supplied dependencies through the snapshot erasure masks.
+rust/crates/embedded/src/reference.rs	closure_revision	shell	Reads the lineage erasure revision.
 rust/crates/embedded/src/reference.rs	compacted_replay	shell	checkpoints the writer at the supplied time before replaying the trace
 rust/crates/embedded/src/reference.rs	create	shell	wraps a new memory database or creates the local writer and keeps its replay inputs
 rust/crates/embedded/src/reference.rs	cut	shell	reads the current cut from the memory database
-rust/crates/embedded/src/reference.rs	fork_snapshot	shell	wraps the snapshot fork returned by the memory database
-rust/crates/embedded/src/reference.rs	observe	shell	forwards the request to reference_observation on the memory database
+rust/crates/embedded/src/reference.rs	describe	shell	Reads the definition from a captured cut and maps missing history to the archive refusal.
+rust/crates/embedded/src/reference.rs	fork_snapshot	shell	Clones the reference engine and its saved heads.
+rust/crates/embedded/src/reference.rs	frontier	shell	Packages the local writer identity, database, head and floor for archive comparison.
+rust/crates/embedded/src/reference.rs	install	shell	Installs the supplied reference head, records its erasure fingerprint and saves the snapshot.
+rust/crates/embedded/src/reference.rs	observe	shell	Executes the observation against the reference engine with its test budgets.
 rust/crates/embedded/src/reference.rs	pin_feed	shell	passes the pin request, principal, terms and time to the local writer
-rust/crates/embedded/src/reference.rs	read	shell	forwards the read and maps a successful memory answer to a page
+rust/crates/embedded/src/reference.rs	read	shell	Maps an engine page into the model, or extracts its row answer for an archive request at the same cut.
 rust/crates/embedded/src/reference.rs	read_with_options	shell	passes the page limit and witness to the memory reader at the current cut time and maps its answer to a page
 rust/crates/embedded/src/reference.rs	register	shell	reads the pin register from a snapshot of the local writer
 rust/crates/embedded/src/reference.rs	release_feed_pin	shell	forwards the token, principal and time to the local writer
-rust/crates/embedded/src/reference.rs	replay	shell	drops the writer and reopens its directory with the same identity and key at the supplied time
-rust/crates/embedded/src/reference.rs	replay_control	shell	passes the replay cut to the memory database
-rust/crates/embedded/src/reference.rs	restore	shell	forwards the restore cap and time to the memory database
-rust/crates/embedded/src/reference.rs	submit	shell	forwards the submission, principal, scope and time to the memory database
+rust/crates/embedded/src/reference.rs	remember	shell	Saves the current immutable head under its position.
+rust/crates/embedded/src/reference.rs	replay	shell	Drops the trace writer and reopens its directory with the original identity and key.
+rust/crates/embedded/src/reference.rs	replay_control	shell	Advances the reference metadata and installs it at the supplied cut.
+rust/crates/embedded/src/reference.rs	restore	shell	Reinstalls the saved head with current lineage erasures and the restore marker at successor, unless already at the cap.
+rust/crates/embedded/src/reference.rs	stamp	shell	Maps an unavailable engine stamp to OutsideArchive.
+rust/crates/embedded/src/reference.rs	submit	shell	Asks the engine to decide, saves the head and returns unrecorded refusals as errors.
 rust/crates/embedded/src/reference.rs	verdict	shell	maps the memory database witness verdict to the invalidation version or the next recheck time
 rust/crates/embedded/src/reference.rs	watch	shell	Registers the query dependency with the supplied scope as an unpositioned witness and wraps the result.
 rust/crates/embedded/src/reference.rs	witness_time	shell	forwards the witnessed time to the local writer
@@ -11025,7 +11068,7 @@ rust/crates/embedded/src/session.rs	is_erase_pending	shell	Queries the database 
 rust/crates/embedded/src/session.rs	join	shell	Extends the last change group when session_w40_step::continues_commit says it continues the same commit, otherwise appends a group.
 rust/crates/embedded/src/session.rs	keep_up	shell	keeps the database up under its lock and wakes who follows it
 rust/crates/embedded/src/session.rs	looked_up	shell	Executes session_step::read_plan under one lock, pairing the recorded witness with a waking turn and checking the local cut when requested.
-rust/crates/embedded/src/session.rs	lookup	shell	Checks the log and follows the snapshot’s retry_route under one turn. Only a retained key goes to submit.
+rust/crates/embedded/src/session.rs	lookup	shell	Checks key expiry before asking the snapshot for a receipt and submits only an occupied key within the turn.
 rust/crates/embedded/src/session.rs	open	shell	Passes the local key configuration and unrestricted owner scope to open_local.
 rust/crates/embedded/src/session.rs	open_local	shell	Opens the standalone directory and binds the supplied principal and scope.
 rust/crates/embedded/src/session.rs	open_memory	shell	Opens the simulated database and binds the supplied principal and scope.
@@ -11053,7 +11096,7 @@ rust/crates/embedded/src/session.rs	uncertified	shell	one fixed refusal
 rust/crates/embedded/src/session.rs	undelivered	shell	Maps the fault from session_step::fault_of to its public code and reports uncertainty according to may_be_decided.
 rust/crates/embedded/src/session.rs	unrecorded	shell	names one refusal
 rust/crates/embedded/src/session.rs	unsettled	shell	marks that the turn can have been written
-rust/crates/embedded/src/session.rs	verified	shell	takes the witness of the cut from the log of the process
+rust/crates/embedded/src/session.rs	verified	shell	Uses is_genesis for the empty record and otherwise looks up the frame digest at the selected cut.
 rust/crates/embedded/src/session.rs	verify_commit	shell	Opens the embedded envelope and passes the seal and version to the local writer before packaging the verified cut.
 rust/crates/embedded/src/session.rs	versions	shell	checks the expected versions at the cut that session_step::exact names
 rust/crates/embedded/src/session.rs	with_authority	shell	Clones the shared database handle and pairs it with the supplied principal and scope.

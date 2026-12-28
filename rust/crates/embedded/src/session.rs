@@ -241,7 +241,7 @@ fn versions(database: &Standalone, expected: Option<&VersionExpectation>, asked:
 /// The record at the cut of an answer. The log of this process holds it, so its digest is that of the record itself.
 fn verified(database: &Standalone, cut: TimedCut) -> Result<VerifiedCut, Anomaly> {
     let snapshot = database.snapshot().map_err(storage)?;
-    let record = if cut.basis.position() == 0 {
+    let record = if crate::fold_step::is_genesis(cut.basis.position()) {
         CutRecord::Empty
     } else {
         let (_, digest) = snapshot.commits.get(&cut.basis.position()).ok_or_else(unrecorded)?;

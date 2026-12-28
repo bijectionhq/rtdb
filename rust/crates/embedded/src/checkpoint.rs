@@ -84,7 +84,7 @@ impl Image {
             let catalog = head.catalog().with_floor_raised(floor.time);
             head = head.with_catalog(Arc::new(catalog));
         }
-        if tip.version.0 != 0 {
+        if !fold_step::is_genesis(tip.version.0) {
             let mut census = rebuild_census(&head, db.buffers(), &memory, cut).await?;
             census.advance_moment_time(head.meta.census_fold().moment_time());
             head = head.with_census(census);

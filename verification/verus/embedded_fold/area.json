@@ -1,7 +1,10 @@
 {
   "summary": "Admission, replay and retention decisions of the embedded transaction fold.",
   "caller_sources": [
-    "rust/crates/embedded/src/checkpoint.rs"
+    "rust/crates/embedded/src/checkpoint.rs",
+    "rust/crates/embedded/src/engine.rs",
+    "rust/crates/embedded/src/reference.rs",
+    "rust/crates/embedded/src/session.rs"
   ],
   "flags": [
     "--edition",
@@ -14,7 +17,15 @@
     "proof::fold_step::retained": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::image_tip": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::matches_cut": "rust/crates/embedded/src/fold_step.rs",
-    "proof::fold_step::complete_batches": "rust/crates/embedded/src/fold_step.rs"
+    "proof::fold_step::complete_batches": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::stamp_source": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::submit_route": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::witness_work": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::generation_matches": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::advances": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::scan_isolated": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::is_genesis": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::successor": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
     "embedded_retained": {
@@ -81,6 +92,142 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "complete_batches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_stamp_source": {
+      "defect": "Refuses a read exactly at the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "if at > head { None }",
+          "replace": "if at >= head { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "stamp_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_submit_route": {
+      "defect": "Allows an expired key to enter preparation.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "else if expired { SubmitRoute::Expired }",
+          "replace": "else if expired { SubmitRoute::Prepare }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "submit_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_witness_work": {
+      "defect": "Persists a dependency for an inline-only read.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Witness::Inline => (false, true),",
+          "replace": "Witness::Inline => (true, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "witness_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_generation_matches": {
+      "defect": "Returns the live key for a retired generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    number == generation\n",
+          "replace": "    number <= generation\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "generation_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_advances": {
+      "defect": "Treats the checkpoint floor as an outstanding erasure.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    at > floor\n",
+          "replace": "    at >= floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_scan_isolated": {
+      "defect": "Shares the scan pool when the host limit is smaller.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    budget < shared\n",
+          "replace": "    budget > shared\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "scan_isolated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_is_genesis": {
+      "defect": "Treats the first committed record as genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    position == 0\n",
+          "replace": "    position <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "is_genesis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_successor": {
+      "defect": "Skips a version when assigning a transaction position.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    position.checked_add(1)",
+          "replace": "    position.checked_add(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "successor",
           "category": "postcondition not satisfied"
         }
       ]

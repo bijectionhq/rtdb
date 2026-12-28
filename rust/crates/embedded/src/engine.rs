@@ -1,9 +1,10 @@
 //! Passive assembly of the transaction fold and the same admitted readers used by a placed writer.
 //! Clones share immutable heads. Only the owner of the journal installs a prepared successor.
+use crate::fold_step::{self, Stamp, SubmitRoute, Witness};
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_adapter_feeds::{
-    feeds::{TypedReadOptions, read_typed_at},
+    feeds::{AdapterRows, TypedReadOptions, read_typed_at},
     read_capture::CapturedHead, read_files::DatabaseFiles, read_tokens::ReadTokens,
 };
 use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
@@ -54,7 +55,7 @@ struct LocalKeys(TokenKeyMaterial);
 impl TokenKeyRing for LocalKeys {
     async fn current(&self) -> Result<SealingTokenKey> { Ok(SealingTokenKey::newest(self.0.clone())) }
     async fn get(&self, number: u64) -> Result<Option<TokenKeyMaterial>> {
-        Ok((number == self.0.generation).then(|| self.0.clone()))
+        Ok(fold_step::generation_matches(number, self.0.generation).then(|| self.0.clone()))
     }
     async fn check_readable(&self, generation: u64) -> Result<()> {
         self.get(generation).await?.map(drop).ok_or_else(AnswerReadToken::invalid)
@@ -145,10 +146,13 @@ impl Engine {
     }
 
     pub(crate) async fn stamp(&self, at: Version) -> Result<TimedCut> {
-        if at > self.cut().basis.version() { return Err(crate::session::basis_ahead()); }
+        let source = fold_step::stamp_source(at.0, self.cut().basis.position()).ok_or_else(crate::session::basis_ahead)?;
         rtdb_adapter_feeds::read::require_floor(self.retained_floor().0, at.0)?;
-        if at == self.cut().basis.version() { return Ok(self.cut()); }
-        let system_time = if at.0 == 0 { Timestamp::MIN } else { batch_time(self.head(), self.buffers(), at).await? };
+        let system_time = match source {
+            Stamp::Head => return Ok(self.cut()),
+            Stamp::Genesis => Timestamp::MIN,
+            Stamp::Batch => batch_time(self.head(), self.buffers(), at).await?,
+        };
         Ok(TimedCut { basis: Cut::new(self.id().0, at.0), system_time })
     }
 
@@ -170,22 +174,27 @@ impl Engine {
     pub(crate) async fn prepare(
         &self, submit: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
     ) -> Result<Decision> {
-        if submit.database_id != LogId::of(self.id()).bytes() {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Submission names another database"));
-        }
         let lower = self.storage_witness().unwrap_or(now);
-        if submit.retry_key.expired(Some(lower)) {
-            return Ok(Decision::Answer(Evidence::Unrecorded(Refusal::KeyExpired)));
+        match fold_step::submit_route(submit.database_id == LogId::of(self.id()).bytes(), submit.retry_key.expired(Some(lower))) {
+            SubmitRoute::Foreign => return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Submission names another database")),
+            SubmitRoute::Expired => return Ok(Decision::Answer(Evidence::Unrecorded(Refusal::KeyExpired))),
+            SubmitRoute::Prepare => {}
         }
         if submit.prepare_local(false, false).is_none() && !self.occupied(principal, submit).await? {
             return Ok(Decision::Answer(Evidence::Unrecorded(Refusal::Unsupported { feature: "local submission envelope".into() })));
         }
+        self.dispatch_write(submit, principal, scope, now, lower).await
+    }
+
+    async fn dispatch_write(
+        &self, submit: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp, lower: Timestamp,
+    ) -> Result<Decision> {
         let floor = AnswerFloor::default();
         floor.raise(self.retained_floor().0);
         let write = GuardedWrite::adapter_admitted(principal, submit.clone(), scope.clone())
             .open_adapter_witnesses(self.id().uuid(), self.storage.keys.as_ref(), &self.storage.answers, &floor, true).await;
         let request = Request::Write(Box::new(write));
-        let position = Version(self.cut().basis.position().checked_add(1).ok_or_else(invalid)?);
+        let position = Version(fold_step::successor(self.cut().basis.position()).ok_or_else(invalid)?);
         let frame = Frame::at(position).granted(GrantedTime {
             predecessor: self.cut().predecessor_time(), request: TimeReq::Observed(now.0), lead: None,
         }).with_census_moment(now.max(self.cut().system_time))
@@ -237,7 +246,7 @@ impl Engine {
     }
 
     pub(crate) async fn replay(&mut self, bytes: &[u8]) -> Result<()> {
-        let position = self.cut().basis.position().checked_add(1).ok_or_else(invalid)?;
+        let position = fold_step::successor(self.cut().basis.position()).ok_or_else(invalid)?;
         let record = TransactionRecord::decode(bytes)?;
         let receipt = self.state.apply_prefetched(&self.storage.buffers, position, record).await?.ok_or_else(invalid)?;
         self.record(bytes, &receipt.adapter.ok_or_else(invalid)?);
@@ -266,6 +275,11 @@ impl Engine {
         self.evaluate(queries, at, scope, budget, options, now, &report).await.map_err(|reason| report.refusal(reason))
     }
 
+    fn read_files(&self, budget: usize) -> DatabaseFiles {
+        let files = DatabaseFiles::from(self.buffers().clone());
+        if fold_step::scan_isolated(budget, files.scan_byte_limit()) { files.isolated_for_analytics(budget) } else { files }
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn evaluate(
         &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
@@ -273,35 +287,56 @@ impl Engine {
     ) -> Result<Page> {
         let cut = self.stamp(at.map(Version).unwrap_or(self.cut().basis.version())).await?;
         let head = self.capture(cut)?;
-        let files = DatabaseFiles::from(self.buffers().clone());
-        let files = if budget < files.scan_byte_limit() { files.isolated_for_analytics(budget) } else { files };
+        let files = self.read_files(budget);
         let tokens = &self.storage.tokens;
-        let recorded = options.witness == AnswerWitness::Recorded;
+        let (recorded, seal) = fold_step::witness_work(match options.witness {
+            AnswerWitness::Unasked => Witness::Unasked,
+            AnswerWitness::Inline => Witness::Inline,
+            AnswerWitness::Recorded => Witness::Recorded,
+        });
         let admission = if recorded { Some(tokens.admit_answers().await?) } else { None };
         let settings = TypedReadOptions {
             request_query_witnesses: recorded, prefer_columnar: false, max_page_bytes: options.max_page_bytes,
         };
         let mut rows = read_typed_at(&head, &files, queries, cut, scope, settings, at.map(|_| tokens), report).await?;
+        let (holds, query_dependencies) = match admission {
+            Some(admission) => self.record_answers(&mut rows, admission, &head).await?,
+            None => (Vec::new(), Vec::new()),
+        };
+        let witnesses = self.seal_answers(&rows, queries, seal, cut, scope, now).await?;
+        let result = ReadResult { answers: rows.answers, fuse_inputs: BTreeMap::new(), work: rows.work };
+        Ok(Page { cut, result, witnesses, query_dependencies, holds })
+    }
+
+    async fn record_answers(
+        &self, rows: &mut AdapterRows, admission: rtdb_reclaim_ledger::held_answers::WitnessAdmission, head: &CapturedHead,
+    ) -> Result<(Vec<Vec<u8>>, Vec<Option<QueryWitness>>)> {
+        let tokens = &self.storage.tokens;
         let mut holds = Vec::new();
         let mut query_dependencies = Vec::new();
-        if let Some(admission) = admission {
-            rows.bind_answers(tokens, admission, &head).await?;
-            for replay in std::mem::take(&mut rows.query_dependencies) {
-                query_dependencies.push(match replay {
-                    Some(replay) => {
-                        holds.push(replay.record_parts()?.1);
-                        Some(rows.hold_answer(tokens, &replay).await?)
-                    }
-                    None => None,
-                });
-            }
-            rows.confirm_answers(tokens).await?;
+        rows.bind_answers(tokens, admission, head).await?;
+        for replay in std::mem::take(&mut rows.query_dependencies) {
+            query_dependencies.push(match replay {
+                Some(replay) => {
+                    holds.push(replay.record_parts()?.1);
+                    Some(rows.hold_answer(tokens, &replay).await?)
+                }
+                None => None,
+            });
         }
+        rows.confirm_answers(tokens).await?;
+        Ok((holds, query_dependencies))
+    }
+
+    async fn seal_answers(
+        &self, rows: &AdapterRows, queries: &[Query], seal: bool, cut: TimedCut, scope: &ScopeFilter, now: Timestamp,
+    ) -> Result<Vec<Option<Vec<u8>>>> {
+        let tokens = &self.storage.tokens;
         let mut witnesses = Vec::with_capacity(rows.answers.len());
         for (answer, query) in rows.answers.iter().zip(queries) {
             let footprint = answer.read_footprint().and_then(|read| read.derived.clone());
-            let token = match (options.witness, footprint) {
-                (AnswerWitness::Unasked, _) | (_, None) => None,
+            let token = match (seal, footprint) {
+                (false, _) | (_, None) => None,
                 (_, Some(footprint)) => {
                     let evidence = WitnessEvidence::new(cut, rows.incarnation, scope, WitnessSelection::from(&query.predicate), footprint, now);
                     tokens.seal_witness(&evidence).await?.map(|token| token.encode())
@@ -309,14 +344,13 @@ impl Engine {
             };
             witnesses.push(token);
         }
-        let result = ReadResult { answers: rows.answers, fuse_inputs: BTreeMap::new(), work: rows.work };
-        Ok(Page { cut, result, witnesses, query_dependencies, holds })
+        Ok(witnesses)
     }
 }
 
 impl Engine {
     pub(crate) fn erase_pending(&self, id: &[u8; 16]) -> Result<bool> {
-        self.erases.get(id).map(|cut| cut.basis.version() > self.checkpoint_floor).ok_or_else(|| {
+        self.erases.get(id).map(|cut| fold_step::advances(cut.basis.position(), self.checkpoint_floor.0)).ok_or_else(|| {
             Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Unknown erasure identity")
         })
     }
@@ -326,7 +360,7 @@ impl Engine {
     }
 
     pub(crate) fn local_commit(&self, position: u64) -> Option<Vec<u8>> {
-        if position < self.retained_floor().0 { return None; }
+        if !fold_step::retained(position, self.retained_floor().0) { return None; }
         let (time, digest) = self.commits.get(&position)?;
         let key = rtdb_crypto::local::LocalKey::derive(&self.key, &self.id().0);
         let mut seal = [[0].as_slice(), &time.0.to_be_bytes(), digest].concat();
@@ -339,7 +373,7 @@ impl Engine {
         use rtdb_crypto::local::LocalKey;
         let public = LocalKey::derive(&self.key, &self.id().0).public();
         let (body, signature) = seal.split_at_checked(41)?;
-        if position == 0 || !LocalKey::verify(&public, &self.message(position, public, body), signature) { return None; }
+        if fold_step::is_genesis(position) || !LocalKey::verify(&public, &self.message(position, public, body), signature) { return None; }
         let (&0, fields) = body.split_first()? else { return None };
         let (stamp, digest) = fields.split_at_checked(8)?;
         Some((i64::from_be_bytes(stamp.try_into().ok()?), digest.try_into().ok()?))
@@ -397,5 +431,32 @@ impl Engine {
         let (witness, _) = replay.into_live_witness(|erasures, at| self.head().check_answer_erasure(erasures, at))?;
         witness.check_context(self.id().0, self.head().incarnation(), scope)?;
         Ok(witness)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Stamp, SubmitRoute, Witness, fold_step};
+
+    #[test]
+    fn head_precedes_genesis_and_foreign_submissions_precede_expiry() {
+        assert!(matches!(fold_step::stamp_source(0, 0), Some(Stamp::Head)));
+        assert!(matches!(fold_step::stamp_source(0, 1), Some(Stamp::Genesis)));
+        assert!(matches!(fold_step::stamp_source(1, 2), Some(Stamp::Batch)));
+        assert!(fold_step::stamp_source(2, 1).is_none());
+        assert!(matches!(fold_step::submit_route(false, true), SubmitRoute::Foreign));
+        assert!(matches!(fold_step::submit_route(true, true), SubmitRoute::Expired));
+        assert_eq!(fold_step::successor(u64::MAX), None);
+    }
+
+    #[test]
+    fn inline_witnesses_are_sealed_without_being_recorded() {
+        assert_eq!(fold_step::witness_work(Witness::Inline), (false, true));
+        assert_eq!(fold_step::witness_work(Witness::Recorded), (true, true));
+        assert_eq!(fold_step::witness_work(Witness::Unasked), (false, false));
+        assert!(fold_step::scan_isolated(9, 10));
+        assert!(!fold_step::scan_isolated(10, 10));
+        assert!(!fold_step::generation_matches(1, 2));
+        assert!(!fold_step::advances(3, 3));
     }
 }
