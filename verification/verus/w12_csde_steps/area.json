@@ -104,6 +104,7 @@
     "proof::feed_standing_step::feed_standing_kind": "rust/crates/cell-registers/src/feed_standing/step.rs",
     "proof::head_access_step::observed_line_source": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::judged_head_outcome": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::floor_action": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::owner_feed_name_matches": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::archive_owner": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::counter_owner": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -159,6 +160,23 @@
     "proof::laws::swap_step_invariants_hold": "verification/verus/w12_csde_steps/laws.rs"
   },
   "controls": {
+    "cell_floor_accepts_foreign_head": {
+      "defect": "A foreign head bypasses the departure register.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if !held { return FloorAction::Departure; }",
+          "replace": "if !held && ended { return FloorAction::Departure; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "floor_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w12_sr_missing_guard_is_accepted": {
       "defect": "A statement can proceed to its own delivery check without a guard.",
       "mutate": [

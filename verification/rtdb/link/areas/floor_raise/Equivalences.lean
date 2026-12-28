@@ -9,6 +9,17 @@ namespace RTDB.Link.floor_raise
 
 open RTDB.Serve.RestorableFloor
 
+def actionOf : FloorDecision → FloorAction
+  | .departure => .Departure
+  | .ended => .Ended
+  | .read => .Read
+
+theorem link_floor_action_spec (held ended : Bool) :
+    floor_action_spec held ended = actionOf (floorAction held ended) := by
+  cases held <;> cases ended <;> rfl
+
+#print axioms link_floor_action_spec
+
 def cutOf (cut : FloorCut) : Cut := ⟨cut.position, cut.time⟩
 
 theorem link_survey_fits (retired : Bool) (count maximum : Nat) :

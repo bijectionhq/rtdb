@@ -2,6 +2,22 @@ import Std
 
 namespace RTDB.Serve.RestorableFloor
 
+inductive FloorDecision where
+  | departure
+  | ended
+  | read
+
+def floorAction (held ended : Bool) : FloorDecision :=
+  if held then (if ended then .ended else .read) else .departure
+
+theorem only_a_live_local_head_supplies_the_floor (held ended : Bool) :
+    floorAction held ended = .read ↔ held = true ∧ ended = false := by
+  cases held <;> cases ended <;> simp [floorAction]
+
+theorem departure_precedes_an_end (ended : Bool) :
+    floorAction false ended = .departure := by
+  simp [floorAction]
+
 /-- Retired markers share a budget with the live writer. Descendant targets have their own budget. -/
 def surveyFits (retired : Bool) (count maximum : Nat) : Prop :=
   count + (if retired then 1 else 0) ≤ maximum

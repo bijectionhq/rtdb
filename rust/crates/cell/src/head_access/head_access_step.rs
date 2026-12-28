@@ -337,6 +337,31 @@ pub fn archive_floor_raises(in_force: u64, current_floor: u64) -> bool {
     in_force > current_floor
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: floor_raise
+pub(super) enum FloorAction {
+    Departure,
+    Ended,
+    Read,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: floor_raise = RTDB.Serve.RestorableFloor.floorAction
+pub(super) open spec fn floor_action_spec(held: bool, ended: bool) -> FloorAction {
+    if !held { FloorAction::Departure } else if ended { FloorAction::Ended } else { FloorAction::Read }
+}
+}
+
+/// A foreign head must be resolved through the departure register before reporting an end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == floor_action_spec(held, ended),
+))]
+pub(super) fn floor_action(held: bool, ended: bool) -> FloorAction {
+    if !held { return FloorAction::Departure; }
+    if ended { FloorAction::Ended } else { FloorAction::Read }
+}
+
 /// A restore position and the time witnessed at that position travel together.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

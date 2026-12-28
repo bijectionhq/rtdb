@@ -249,14 +249,19 @@ fn birth_root_line(root: &ColdRoot) -> Result<FrameCoordinates> {
 
 impl HeadAccess {
     async fn ended_or_moved(&self, here: &Pool, db: Db, head: &Versioned<Head>) -> Result<()> {
+        use head_access_step::FloorAction;
+
         let log = self.logs.of(here).await?.database(db.0);
         log.require_not_moving(head).await.map_err(rtdb_log::log_error)?;
-        if rtdb_cell_registers::pool_name::holder(head)? != *here {
-            return Err(self.registers.control_records().departure(&self.cell, here, db, head).await?.refusal());
-        }
-        match &head.value {
-            Head::Ended { .. } => Err(Anomaly::ended()),
-            Head::Sealed { .. } | Head::Open { .. } => Ok(()),
+        let held = rtdb_cell_registers::pool_name::holder(head)? == *here;
+        let ended = match &head.value {
+            Head::Ended { .. } => true,
+            Head::Sealed { .. } | Head::Open { .. } => false,
+        };
+        match head_access_step::floor_action(held, ended) {
+            FloorAction::Departure => Err(self.registers.control_records().departure(&self.cell, here, db, head).await?.refusal()),
+            FloorAction::Ended => Err(Anomaly::ended()),
+            FloorAction::Read => Ok(()),
         }
     }
 
@@ -1024,6 +1029,16 @@ mod tests {
     use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
 
     struct OnePool(rtdb_log::PoolLog);
+
+    #[test]
+    fn a_foreign_floor_requires_departure_evidence_even_for_an_ended_head() {
+        use head_access_step::{FloorAction, floor_action};
+
+        assert!(matches!(floor_action(false, true), FloorAction::Departure));
+        assert!(matches!(floor_action(false, false), FloorAction::Departure));
+        assert!(matches!(floor_action(true, true), FloorAction::Ended));
+        assert!(matches!(floor_action(true, false), FloorAction::Read));
+    }
 
     #[async_trait::async_trait]
     impl PoolLogs for OnePool {

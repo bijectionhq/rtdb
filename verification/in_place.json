@@ -11317,6 +11317,7 @@
         "rtdb_cell::head_access::head_access_step::installed_owner_head": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::joined": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::judged_head_outcome": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::floor_action": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::lowest_birth": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::needs_birth": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::observed_line_source": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -12680,6 +12681,12 @@
           "file": "rust/crates/cell/src/disposal/disposal_step.rs",
           "find": "if !same_record { return None; }\n    ordered",
           "replace": "ordered"
+        },
+        "cell_floor_accepts_foreign_head": {
+          "function": "rtdb_cell::head_access::head_access_step::floor_action",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if !held { return FloorAction::Departure; }",
+          "replace": "if !held && ended { return FloorAction::Departure; }"
         },
         "cell_clear_before_disposal": {
           "function": "rtdb_cell::disposal::disposal_step::clear_before_disposal",

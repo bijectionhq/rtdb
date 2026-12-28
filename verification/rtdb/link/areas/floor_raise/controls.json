@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_foreign_end_skips_departure_evidence",
+    "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "find": "if !held { FloorAction::Departure }",
+    "replace": "if !held && !ended { FloorAction::Departure }",
+    "theorem": "link_floor_action_spec"
+  },
+  {
     "name": "a_readback_must_overshoot_the_floor",
     "file": "rust/crates/log/src/restorable_floor/raise.rs",
     "find": "ensures out == (target <= stored),",

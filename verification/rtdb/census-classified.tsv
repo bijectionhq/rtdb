@@ -5817,6 +5817,7 @@ rust/crates/cell/src/head_access.rs	confirm_sealed_hold	shell	runs its checks in
 rust/crates/cell/src/head_access.rs	cut_opening	shell	passes the call to read_parked_cut_opening
 rust/crates/cell/src/head_access.rs	disposed_end	shell	passes what the disposal kept to hears_end
 rust/crates/cell/src/head_access.rs	end_of_named	shell	maps what the head shows to its end, or to what the name tells
+rust/crates/cell/src/head_access.rs	ended_or_moved	shell	Checks movement, projects the holder and head kind into floor_action and reads departure evidence only when requested.
 rust/crates/cell/src/head_access.rs	feed_pin_witness	shell	reads the lower bound of one witnessed time of the pool's log
 rust/crates/cell/src/head_access.rs	feed_verifier	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	fleet_clock_bounds	shell	passes the call to the log; open callees: fleet_clock_bounds (log/src/database_scope.rs)
@@ -5828,6 +5829,7 @@ rust/crates/cell/src/head_access.rs	install_pool_reads	shell	thin orchestration/
 rust/crates/cell/src/head_access.rs	judged	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	judged_head_refusal	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	keeper_refusal	shell	words the refusal of a keeper through log_error
+rust/crates/cell/src/head_access.rs	metadata_binding	shell	Passes access and key coverage to binding_for, then returns the admitted binding and its route generation after judged.
 rust/crates/cell/src/head_access.rs	moved_departure_from_log	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	moved_from	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	name_birth_generation	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
@@ -5845,6 +5847,7 @@ rust/crates/cell/src/head_access.rs	read_feed_head	shell	thin orchestration/IO s
 rust/crates/cell/src/head_access.rs	require_sealed_end	shell	names the refusal of each form of a head, pinned by sealed-changes
 rust/crates/cell/src/head_access.rs	require_unquarantined	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	restore_chain	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
+rust/crates/cell/src/head_access.rs	retained_floor	shell	Observes one head, passes it through ended_or_moved and check_head, then reads both bounds from that same head.
 rust/crates/cell/src/head_access.rs	route	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	route_changes	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	route_snapshot	shell	passes the call to the records; open callees: control_records (cell-registers/src/registers.rs)
