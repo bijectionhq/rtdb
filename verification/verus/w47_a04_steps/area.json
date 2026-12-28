@@ -17,12 +17,17 @@
     "proof::open_w47_step::is_null_version": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::open_w47_step::lock_policy": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::open_w47_step::path_style": "rust/crates/s3/src/open/open_w47_step.rs",
+    "proof::open_w47_step::prefix_leads": "rust/crates/s3/src/open/open_w47_step.rs",
+    "proof::open_w47_step::rule_covers": "rust/crates/s3/src/open/open_w47_step.rs",
+    "proof::open_w47_step::selects_all": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::open_w47_step::strong_etag": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::open_w47_step::tag_byte": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::open_w47_step::valid_endpoint": "rust/crates/s3/src/open/open_w47_step.rs",
     "proof::laws::rule_order_preserves_expiry": "verification/verus/w47_a04_steps/laws.rs",
     "proof::laws::enabled_limit_survives_later_rules": "verification/verus/w47_a04_steps/laws.rs",
-    "proof::laws::single_tag_excludes_list_separators": "verification/verus/w47_a04_steps/laws.rs"
+    "proof::laws::single_tag_excludes_list_separators": "verification/verus/w47_a04_steps/laws.rs",
+    "proof::laws::a_longer_key_keeps_the_prefix": "verification/verus/w47_a04_steps/laws.rs",
+    "proof::laws::a_covering_rule_governs_every_object_of_the_mount": "verification/verus/w47_a04_steps/laws.rs"
   },
   "controls": {
     "w47-a04-open-abort-days": {
@@ -191,6 +196,57 @@
         {
           "file": "rust/crates/s3/src/open/open_w47_step.rs",
           "function": "lock_policy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "s3-prefix-leads": {
+      "defect": "A lifecycle rule for another prefix covers the mount.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "    found\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "function": "prefix_leads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "s3-selects-all": {
+      "defect": "A rule that names only tagged objects covers the mount.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "    !part.tagged && !part.larger && !part.smaller && prefix_leads",
+          "replace": "    !part.larger && !part.smaller && prefix_leads"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "function": "selects_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "s3-rule-covers": {
+      "defect": "The conditions of a filter's And are ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "filter.own.prefix.is_none() && selects_all(both, keys),",
+          "replace": "filter.own.prefix.is_none(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "function": "rule_covers",
           "category": "postcondition not satisfied"
         }
       ]

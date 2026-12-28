@@ -106121,6 +106121,9 @@
         "rtdb_s3::open::open_w47_step::is_null_version": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::lock_policy": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::path_style": "rust/crates/s3/src/open/open_w47_step.rs",
+        "rtdb_s3::open::open_w47_step::prefix_leads": "rust/crates/s3/src/open/open_w47_step.rs",
+        "rtdb_s3::open::open_w47_step::rule_covers": "rust/crates/s3/src/open/open_w47_step.rs",
+        "rtdb_s3::open::open_w47_step::selects_all": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::strong_etag": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::tag_byte": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::valid_endpoint": "rust/crates/s3/src/open/open_w47_step.rs",
@@ -106200,6 +106203,24 @@
           "file": "rust/crates/s3/src/open/open_w47_step.rs",
           "find": "Some(true) => LockPolicy::Refuse,",
           "replace": "Some(true) => LockPolicy::Disabled,"
+        },
+        "s3-prefix-leads": {
+          "function": "rtdb_s3::open::open_w47_step::prefix_leads",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "    found\n}",
+          "replace": "    true\n}"
+        },
+        "s3-selects-all": {
+          "function": "rtdb_s3::open::open_w47_step::selects_all",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "    !part.tagged && !part.larger && !part.smaller && prefix_leads",
+          "replace": "    !part.larger && !part.smaller && prefix_leads"
+        },
+        "s3-rule-covers": {
+          "function": "rtdb_s3::open::open_w47_step::rule_covers",
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "filter.own.prefix.is_none() && selects_all(both, keys),",
+          "replace": "filter.own.prefix.is_none(),"
         }
       }
     },

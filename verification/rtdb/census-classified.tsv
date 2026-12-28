@@ -29060,10 +29060,12 @@ rust/crates/s3/src/open.rs	build_sdk_client	shell	Applies the verified addressin
 rust/crates/s3/src/open.rs	conditional_etag	shell	Maps the strong_etag verdict to success or the unsent precondition error.
 rust/crates/s3/src/open.rs	describe_sdk_error	shell	Formats the status, service code and message of a refused probe.
 rust/crates/s3/src/open.rs	exact_version	shell	Passes the listed version bytes to is_null_version and maps a match to Error::Unsent before retirement.
+rust/crates/s3/src/open.rs	lifecycle_abort_days	shell	Folds the SDK rules in order from zero through abort_days, with the verdict of rule_covers for each.
 rust/crates/s3/src/open.rs	parse_endpoint	shell	Parses the URL and sends its components to valid_endpoint before accepting it.
 rust/crates/s3/src/open.rs	probe	shell	Maps check_location errors, binds the SDK client and maps the probed versioning state to history or refusal.
 rust/crates/s3/src/open.rs	probe_bucket	shell	Reads bucket versioning and lock configuration, maps lock_policy to evidence or refusal and probes the lifecycle.
 rust/crates/s3/src/open.rs	probe_lifecycle	shell	Folds SDK rules with abort_days and maps abort_seconds to a stage expiry or a missing-rule refusal.
+rust/crates/s3/src/open.rs	rule_scope	shell	Copies the prefixes of an SDK lifecycle rule and the presence of its tag and size conditions into the RuleScope that rule_covers judges.
 rust/crates/s3/src/open.rs	sdk_status	shell	Reads the HTTP status from the raw SDK response when present.
 rust/crates/s3/src/registers.rs	bounded	shell	applies the SDK timeout defaults only to limits absent from the client configuration
 rust/crates/s3/src/registers.rs	new	shell	stores the bounded client with its bucket, owner and monotonic clock
