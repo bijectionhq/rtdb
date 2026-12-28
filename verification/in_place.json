@@ -127692,6 +127692,7 @@
         "rtdb_cell_registers::grant_roots::roots_step::is_published": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
         "rtdb_cell_registers::grant_roots::roots_step::policy_current": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
         "rtdb_cell_registers::grant_roots::roots_step::reopened_signer": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+        "rtdb_cell_registers::grant_roots::roots_step::revocation_retry_step": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
         "rtdb_cell_registers::grant_roots::roots_step::retry_revocations": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
         "rtdb_cell_registers::passes::cadence::Cadence::priority": "rust/crates/cell-registers/src/passes/cadence.rs",
         "rtdb_cell_registers::passes::cadence::Cadence::turn": "rust/crates/cell-registers/src/passes/cadence.rs",
@@ -128088,6 +128089,13 @@
           "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
           "find": "    configured == Some(digest)\n",
           "replace": "    configured.is_some()\n"
+        },
+        "revocation_retry_unchanged": {
+          "function": "rtdb_cell_registers::grant_roots::roots_step::revocation_retry_step",
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "if retry_revocations(attempted, observed)",
+          "replace": "if !retry_revocations(attempted, observed)",
+          "defect": "Retries on an unchanged root and loses the publication failure."
         },
         "grant_revocations_retry_unchanged": {
           "function": "rtdb_cell_registers::grant_roots::roots_step::retry_revocations",

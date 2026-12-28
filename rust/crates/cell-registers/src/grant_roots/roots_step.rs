@@ -46,6 +46,21 @@ pub(super) fn retry_revocations(attempted: u64, observed: u64) -> bool {
     observed != attempted
 }
 
+/// Retry on the winning snapshot, preserving the original failure if the version did not change.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if observed == attempted { Err(error) } else { Ok(winner) },
+))]
+pub(super) fn revocation_retry_step<T, E>(attempted: u64, observed: u64, winner: T, error: E) -> Result<T, E> {
+    if retry_revocations(attempted, observed) { Ok(winner) } else { Err(error) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn retry_uses_the_winning_snapshot_or_returns_the_publish_error() {
+    assert_eq!(revocation_retry_step(4, 5, "new", "failed"), Ok("new"));
+    assert_eq!(revocation_retry_step(4, 4, "same", "failed"), Err("failed"));
+}
+
 /// Custody must return the entire staged slot at the requested activation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_slot && opened == requested)))]
 // lean-link: control_words = RTDB.Cell.PrincipalRevocations.reopenedSigner

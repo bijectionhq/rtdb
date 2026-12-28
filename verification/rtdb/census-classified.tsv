@@ -4405,7 +4405,7 @@ rust/crates/cell-registers/src/grant_roots/admin.rs	activate_signer	shell	Follow
 rust/crates/cell-registers/src/grant_roots/admin.rs	genesis	shell	Uses roots_step::is_published on the initial read and after a failed conditional publication of the issuer.
 rust/crates/cell-registers/src/grant_roots/admin.rs	invalid_transition	shell	Constructs the typed GRANT_ROOT_CHANGE refusal.
 rust/crates/cell-registers/src/grant_roots/admin.rs	record_policy	shell	Uses roots_step::policy_current on the held snapshot and on the reread after a failed publication.
-rust/crates/cell-registers/src/grant_roots/admin.rs	record_revocations	shell	Reconstructs the carried rows with PrincipalRevocations::observe, checks covers and repeats a failed write only when roots_step::retry_revocations permits it.
+rust/crates/cell-registers/src/grant_roots/admin.rs	record_revocations	shell	Reconstructs the carried rows with PrincipalRevocations::observe, checks covers and passes the reread snapshot and publication error to revocation_retry_step.
 rust/crates/cell-registers/src/grant_roots/admin.rs	successor	shell	Propagates a failed transition or pairs the successor value with the tag of the held register.
 rust/crates/cell-registers/src/name.rs	parse	shell	reads UTF-8 length and character classes for bounds_step::database_name_fits and database_letter, then wraps the name or refusal
 rust/crates/cell-registers/src/name.rs	try_from	shell	passes the borrowed string to parse

@@ -132,10 +132,8 @@ impl<R: PolicyWrite> PolicyAdmin<R> {
             let Err(error) = self.register.publish(held.successor(next)?).await else {
                 return Ok(());
             };
-            held = self.register.current().await?;
-            if !roots_step::retry_revocations(lost_to, held.value.version()) {
-                return Err(error);
-            }
+            let winner = self.register.current().await?;
+            held = roots_step::revocation_retry_step(lost_to, winner.value.version(), winner, error)?;
         }
     }
 }

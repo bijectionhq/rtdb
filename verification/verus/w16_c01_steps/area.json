@@ -64,6 +64,7 @@
     "proof::laws::a_held_slot_counts_in_its_class_alone": "verification/verus/w16_c01_steps/laws.rs",
     "proof::evidence_step::settled_root": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
     "proof::roots_step::policy_current": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+    "proof::roots_step::revocation_retry_step": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
     "proof::roots_step::retry_revocations": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
     "proof::roots_step::reopened_signer": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
     "proof::roots_step::fresh_signer": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
@@ -798,6 +799,23 @@
         {
           "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
           "function": "policy_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "revocation_retry_unchanged": {
+      "defect": "Retries on an unchanged root and loses the publication failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "find": "if retry_revocations(attempted, observed)",
+          "replace": "if !retry_revocations(attempted, observed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/grant_roots/roots_step.rs",
+          "function": "revocation_retry_step",
           "category": "postcondition not satisfied"
         }
       ]
