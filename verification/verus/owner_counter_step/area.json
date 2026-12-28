@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::step::settled": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::tenure_round_trip": "verification/verus/owner_counter_step/proof.rs",
     "proof::tenure_canonical": "verification/verus/owner_counter_step/proof.rs",
     "proof::step::write_tenure": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",

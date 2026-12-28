@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::standing::redeemed": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
     "proof::standing::stands": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
     "proof::standing::charge": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
     "proof::laws::a_turn_that_is_over_stays_over": "verification/verus/standing_turn/laws.rs",

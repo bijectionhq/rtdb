@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::named_cut::decided_over": "rust/crates/fold-persisted/src/history/named_cut.rs",
+    "proof::named_cut::goes_on": "rust/crates/fold-persisted/src/history/named_cut.rs",
     "proof::named_cut::place": "rust/crates/fold-persisted/src/history/named_cut.rs",
     "proof::named_cut::reads_at": "rust/crates/fold-persisted/src/history/named_cut.rs",
     "proof::laws::a_lookup_reads_what_the_named_cut_holds": "verification/verus/named_cut/laws.rs",

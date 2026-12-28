@@ -46,6 +46,7 @@
     "rust/crates/tx-contract/src/receipt.rs"
   ],
   "required_functions": {
+    "proof::account::room": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
     "proof::image_step::project_predecessor": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
     "proof::image_step::image": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
     "proof::image_step::drop_query": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",

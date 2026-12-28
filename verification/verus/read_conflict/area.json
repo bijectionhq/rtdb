@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::reach::row_touched_after": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+    "proof::reach::touched_after": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
     "proof::reach::Reach::row": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
     "proof::reach::Reach::keys": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
     "proof::reach::Newest::record": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",

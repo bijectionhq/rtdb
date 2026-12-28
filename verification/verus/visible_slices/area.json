@@ -12,6 +12,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::start::defined": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
     "proof::start::start_probe": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
     "proof::laws::probing_preserves_every_movable_start": "verification/verus/visible_slices/laws.rs",
     "proof::image::permits_image": "rust/crates/fold-persisted/src/persisted/read_demand/image.rs",

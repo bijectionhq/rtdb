@@ -495,7 +495,9 @@ impl<T> ValueLine<T> {
     /// Whether [`Self::trim_below`] would drop an entry.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.wf(),
-        ensures !out ==> kept(self.view(), floor.0) == self.view(),
+        ensures
+            out <==> kept(self.view(), floor.0).len() < self.view().len(),
+            !out ==> kept(self.view(), floor.0) == self.view(),
     ))]
     pub fn trims(&self, floor: Version) -> bool {
         let count = self.reaching(floor);
@@ -572,6 +574,7 @@ mod tests {
             let (mut rewound, mut trimmed) = (whole.clone(), whole.clone());
             rewound.rewind(Version(bound));
             trimmed.trim_below(Version(bound));
+            assert_eq!(whole.trims(Version(bound)), trimmed.entries().len() < whole.entries().len());
             assert_eq!(rewound.ends_by(Version(bound)), Ok(()));
             for cut in 0..11 {
                 assert_eq!(rewound.at(Version(cut)), whole.at(Version(cut.min(bound))));

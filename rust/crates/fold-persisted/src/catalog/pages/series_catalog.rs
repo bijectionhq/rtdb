@@ -515,6 +515,16 @@ fn series_catalog_page_and_record_boundaries() {
 }
 
 #[test]
+fn a_partial_prefix_keeps_only_the_high_bits_of_its_last_byte() {
+    for index in 0..32u16 {
+        for bits in 1..8u16 {
+            let depth = index * 8 + bits;
+            assert_eq!(step::prefix_mask(depth, index), !(u8::MAX >> bits));
+        }
+    }
+}
+
+#[test]
 fn every_radix_split_selects_opposite_children() {
     let zero = [0; 32];
     assert_eq!(radix::common(&zero, &zero), BITS);

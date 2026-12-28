@@ -12,6 +12,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::value_line::ValueLine::only_from": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::trims": "rust/crates/fold-persisted/src/history/value_line.rs",
     "proof::laws::stamp::at_birth": "rust/crates/fold-persisted/src/history/custody_edep/stamp.rs",
     "proof::laws::stamp::enters": "rust/crates/fold-persisted/src/history/custody_edep/stamp.rs",
     "proof::laws::inherited_stamp_at_birth": "verification/verus/value_line/laws.rs",
@@ -45,6 +47,23 @@
     "proof::value_line::ValueLine::forget_first": "rust/crates/fold-persisted/src/history/value_line.rs"
   },
   "controls": {
+    "a_trim_drops_the_only_reached_value": {
+      "defect": "The trim check reports a removal when the only reached entry must stay.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "        count > 1\n    }",
+          "replace": "        count > 0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "trims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_ordinary_stamp_replaces_an_inherited_entry": {
       "defect": "A later contributor at the same owner version enters as an ordinary increase.",
       "mutate": [

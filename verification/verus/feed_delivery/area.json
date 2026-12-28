@@ -26,6 +26,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::signed_line::started": "rust/crates/fold-persisted/src/history/signed_line.rs",
     "proof::feed_step::resume_skip": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
     "proof::feed_step::extend_range": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
     "proof::laws::range_union_releases_exactly_the_covered_prefix": "verification/verus/feed_delivery/laws.rs",

@@ -82,6 +82,7 @@ pub(super) fn may_append_record(bytes: usize, chunk: usize) -> bool {
     ensures
         depth <= 8 * index ==> out == 0,
         depth >= 8 * index + 8 ==> out == 255,
+        8 * index < depth < 8 * index + 8 ==> out == (255u8 << ((8 * index + 8 - depth) as u32)),
 ))]
 pub(super) fn prefix_mask(depth: u16, index: u16) -> u8 {
     let first = index as u32 * 8;

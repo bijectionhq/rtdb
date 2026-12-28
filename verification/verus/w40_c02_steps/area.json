@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::series_w40_step::occurrences": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
     "proof::database_w40_step::asks_twice": "rust/crates/client/src/database/database_w40_step.rs",
     "proof::database_w40_step::judge": "rust/crates/client/src/database/database_w40_step.rs",
     "proof::database_w40_step::makes_room": "rust/crates/client/src/database/database_w40_step.rs",

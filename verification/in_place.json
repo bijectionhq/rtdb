@@ -37039,6 +37039,12 @@
           "find": "if keys.len() < 2 { return None; }",
           "replace": "if keys.len() < 3 { return None; }"
         },
+        "a_partial_prefix_keeps_the_suffix": {
+          "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::prefix_mask",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "255u8 << (first + 8 - end)",
+          "replace": "255u8 >> (first + 8 - end)"
+        },
         "a_pending_cut_is_read_as_none": {
           "function": "rtdb_fold_persisted::sections::catalog::head_wire::take_optional",
           "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
@@ -37368,6 +37374,12 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
           "find": "if position < cut { position } else { cut }",
           "replace": "position"
+        },
+        "a_trim_drops_the_only_reached_value": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::trims",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "        count > 1\n    }",
+          "replace": "        count > 0\n    }"
         },
         "a_typed_key_is_placed_by_its_handle_bytes": {
           "function": "rtdb_fold_persisted::live::transaction::placement::placement_step::locality_key",

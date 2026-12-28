@@ -18,6 +18,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::series_catalog_step::prefix_mask": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
     "proof::join_read_step::is_bounded": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
     "proof::join_read_step::orders_each_once": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
     "proof::join_read_step::joined_at": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
@@ -71,6 +72,23 @@
     "proof::laws::a_malformed_refusal_says_no_size": "verification/verus/w39_c01_steps/laws.rs"
   },
   "controls": {
+    "a_partial_prefix_keeps_the_suffix": {
+      "defect": "A partial prefix keeps the low bits of its last byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "255u8 << (first + 8 - end)",
+          "replace": "255u8 >> (first + 8 - end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "prefix_mask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w39_c01_join_is_bounded": {
       "defect": "A join answers no rows or no columns.",
       "mutate": [
