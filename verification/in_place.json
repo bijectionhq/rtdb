@@ -16344,7 +16344,7 @@
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
           "find": "Some(database) => database == requested,",
           "replace": "Some(database) => database != requested,",
-          "defect": "Treats the plan of another database as the caller\u2019s order."
+          "defect": "Treats the plan of another database as the caller’s order."
         },
         "cell_pool_acts_step_forward_target": {
           "function": "rtdb_cell::agent::pool_acts::pool_acts_step::forward_target",
@@ -22149,7 +22149,7 @@
           "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_w50_step.rs",
           "find": "    if same_request { outcome } else { None }\n}\n",
           "replace": "    if !same_request { outcome } else { None }\n}\n",
-          "defect": "Accepts another request\u2019s recorded move."
+          "defect": "Accepts another request’s recorded move."
         },
         "w50-a03-terminal-action": {
           "function": "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::action",
@@ -22609,7 +22609,11 @@
         "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::probe_limit_seconds": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
         "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::refusal": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
         "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::seconds_part": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
-        "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::timeout_observation": "rust/crates/cell-custody/src/second_key_bucket_step.rs"
+        "rtdb_cell_custody::second_key_bucket::second_key_bucket_step::timeout_observation": "rust/crates/cell-custody/src/second_key_bucket_step.rs",
+        "rtdb_cell_custody::pools::settle_node::looked": "rust/crates/cell-custody/src/pools/settle_node.rs",
+        "rtdb_cell_custody::pools::settle_node::claims_told": "rust/crates/cell-custody/src/pools/settle_node.rs",
+        "rtdb_cell_custody::pools::pools_step::names_same": "rust/crates/cell-custody/src/pools/pools_step.rs",
+        "rtdb_cell_custody::pools::pools_step::names_feed": "rust/crates/cell-custody/src/pools/pools_step.rs"
       },
       "controls": {
         "unread_assignment": {
@@ -22838,6 +22842,34 @@
           "find": "        self.on(answer)",
           "replace": "        Next::Ask(Act::Look, self)",
           "defect": "Asks for the log again without consuming the answer or decreasing the remaining work."
+        },
+        "settle_node_look_reads_a_loss_as_closed": {
+          "function": "rtdb_cell_custody::pools::settle_node::looked",
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "find": "        Journal::Closed => Some(Told::Closed),\n        Journal::Standing => Some(if spent { Told::Closed } else { Told::Open }),\n        Journal::Lost => None,\n    }\n}",
+          "replace": "        Journal::Closed => Some(Told::Closed),\n        Journal::Standing => Some(if spent { Told::Closed } else { Told::Open }),\n        Journal::Lost => Some(Told::Closed),\n    }\n}",
+          "defect": "Take a journal that was declared lost for a closed one, and retire it."
+        },
+        "settle_node_open_claims_count_as_settled": {
+          "function": "rtdb_cell_custody::pools::settle_node::claims_told",
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "find": "    if open == 0 { Told::Settled } else { Told::Waiting }\n",
+          "replace": "    if open <= 1 { Told::Settled } else { Told::Waiting }\n",
+          "defect": "Retire the journal while one database still has a claim in it."
+        },
+        "pool_names_match_by_length": {
+          "function": "rtdb_cell_custody::pools::pools_step::names_same",
+          "file": "rust/crates/cell-custody/src/pools/pools_step.rs",
+          "find": "    asked == own\n",
+          "replace": "    asked.len() == own.len()\n",
+          "defect": "Open the log of a pool in a foreign storage domain whose name is as long."
+        },
+        "fenced_database_names_a_feed": {
+          "function": "rtdb_cell_custody::pools::pools_step::names_feed",
+          "file": "rust/crates/cell-custody/src/pools/pools_step.rs",
+          "find": "    !fences\n",
+          "replace": "    true\n",
+          "defect": "Give out the feed key of an id that is only fenced."
         }
       }
     },
@@ -32806,7 +32838,7 @@
           "file": "rust/crates/crypto/src/sign_step.rs",
           "find": "Self::Keyed(digest) => Some(digest),",
           "replace": "Self::Keyed(_) => Some([0; 32]),",
-          "defect": "Replaces the connection\u2019s actual key digest with zeros."
+          "defect": "Replaces the connection’s actual key digest with zeros."
         },
         "connection_keyed_inverted": {
           "function": "rtdb_crypto::sign_step::ConnectionProof::is_keyed",
@@ -47843,7 +47875,7 @@
           "file": "rust/crates/fold-persisted/src/history/signers.rs",
           "find": "Some(signer(held, version, cut.1))",
           "replace": "Some(cut.1)",
-          "defect": "Credits the current database for a predecessor\u2019s receipt."
+          "defect": "Credits the current database for a predecessor’s receipt."
         },
         "receipt_outside_line": {
           "function": "rtdb_fold_persisted::history::signers::expected_signer_step",
@@ -66440,7 +66472,7 @@
           "file": "rust/crates/head-look/src/look_step.rs",
           "find": "if birth_names_other(created, asked) { BirthDecode::SignedForeign }",
           "replace": "if birth_names_other(created, asked) { BirthDecode::SignedOwn(birth) }",
-          "defect": "Expose another database\u2019s signed birth as the witness."
+          "defect": "Expose another database’s signed birth as the witness."
         },
         "birth_decode_retries_unread": {
           "function": "rtdb_head_look::look_step::birth_decode_immediate",
@@ -77498,8 +77530,8 @@
         "like_forgets_dotless_i": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
-          "replace": "matches!(ch, 'I' | 'i' | '\u0130')"
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'I' | 'i' | 'İ')"
         },
         "like_rejects_case_member": {
           "function": "rtdb_lang::like_step::in_class",
@@ -79195,8 +79227,8 @@
         "w21_c14_like_i_variant": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
-          "replace": "matches!(ch, 'i' | '\u0130' | '\u0131')"
+          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
+          "replace": "matches!(ch, 'i' | 'İ' | 'ı')"
         },
         "w21_c14_like_in_class": {
           "function": "rtdb_lang::like_step::in_class",
@@ -105851,7 +105883,10 @@
         "rtdb_served::served::ledger::rows::rows_step::keeps": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
         "rtdb_served::served::ledger::rows::rows_step::owes": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
         "rtdb_served::served::ledger::rows::rows_step::span": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
-        "rtdb_served::served::served_step::database_bytes": "rust/crates/served/src/served/served_step.rs"
+        "rtdb_served::served::served_step::database_bytes": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::stands_on_birth": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::follows": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::reaches": "rust/crates/served/src/served/served_step.rs"
       },
       "controls": {
         "break_counter_wraps": {
@@ -106153,6 +106188,27 @@
           "find": "    u64::from_le_bytes(field)\n",
           "replace": "    { let _ = field; 0 }\n",
           "defect": "Reads each number of a served record as zero."
+        },
+        "served_journal_stands_on_a_later_root": {
+          "function": "rtdb_served::served::served_step::stands_on_birth",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ born && through == 0 }",
+          "replace": "{ born || through == 0 }",
+          "defect": "Serve from a journal whose root is not its birth root."
+        },
+        "served_replay_skips_a_row": {
+          "function": "rtdb_served::served::served_step::follows",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "at == seen + 1 && same_cut }",
+          "replace": "at >= seen + 1 && same_cut }",
+          "defect": "Replay a journal with a missing row."
+        },
+        "served_replay_ends_early": {
+          "function": "rtdb_served::served::served_step::reaches",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ last == through }",
+          "replace": "{ last <= through }",
+          "defect": "Take a replay that ended before the tip for the whole journal."
         }
       }
     },
@@ -121280,8 +121336,8 @@
         "a_final_sigma_uses_the_medial_character": {
           "function": "rtdb_text::letters::letters_step::sigma",
           "file": "rust/crates/text/src/letters/letters_step.rs",
-          "find": "if ends_word(cased_before, cased_after) { '\u03c2' }",
-          "replace": "if ends_word(cased_before, cased_after) { '\u03c3' }"
+          "find": "if ends_word(cased_before, cased_after) { 'ς' }",
+          "replace": "if ends_word(cased_before, cased_after) { 'σ' }"
         },
         "a_frequency_band_excludes_its_first_count": {
           "function": "rtdb_text::score::counts::CountBand::contains",

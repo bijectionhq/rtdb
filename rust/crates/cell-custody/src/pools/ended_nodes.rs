@@ -24,9 +24,10 @@ use rtdb_value::error::{Anomaly, Result, Retry};
 use tokio_util::sync::CancellationToken;
 
 use super::PoolCustody;
-use super::settle_node::{Act, Stays, Told, begin};
+use super::settle_node::{Act, Journal, Stays, Told, begin, claims_told, looked};
 
-
+/// The birth root that spends an id: the journal that it names never serves.
+const SPENT: &[u8] = b"rtdb/served/spent/v1";
 const LOOK_EVERY: Duration = Duration::from_secs(60);
 /// How long a node has to be seen without a lease. A start writes the row before the node joins its pool, and takes less.
 /// A node that comes back later finds its log ended. It then keeps no claim, and ends itself ([`super::leaving`]).
@@ -204,17 +205,8 @@ impl EndedNodes {
     async fn carry_out(&self, node: &NodeId, claims: &Revocations, act: Act) -> Result<Told> {
         let log = &self.logs.own.log;
         let db = rtdb_storage_encoding::coord::DatabaseId(claims.database().into_bytes());
-        const SPENT: &[u8] = b"rtdb/served/spent/v1";
         Ok(match act {
-            Act::Look => match log.state(db).await.map_err(StorageRefusal::anomaly)? {
-                None => Told::Unborn,
-                Some(State::Closed { .. }) => Told::Closed,
-                Some(State::Lost { .. }) => return Err(StorageRefusal::IntegrityFault.anomaly()),
-                Some(State::Writing(_) | State::Parked { .. }) => {
-                    let root = log.durable_root(db).await.map_err(StorageRefusal::anomaly)?;
-                    if root.is_some_and(|root| root.matches(SPENT)) { Told::Closed } else { Told::Open }
-                }
-            },
+            Act::Look => self.look(db).await?,
             // A delayed creation can never turn this reserved id into a served journal.
             Act::Spend => match log.birth(db, root_digest(SPENT)).await {
                 Ok(()) => Told::Closed,
@@ -224,7 +216,7 @@ impl EndedNodes {
             Act::Settle => {
                 claims.open().await?;
                 claims.settle_owed().await?;
-                if claims.open_databases().is_empty() { Told::Settled } else { Told::Waiting }
+                claims_told(claims.open_databases().len())
             }
             Act::Retire => {
                 self.logs.admin().retire_log(db).await.map_err(MutationError::anomaly)?;
@@ -232,6 +224,20 @@ impl EndedNodes {
             }
             Act::Forget => self.forget(node).await?,
         })
+    }
+
+    async fn look(&self, db: rtdb_storage_encoding::coord::DatabaseId) -> Result<Told> {
+        let log = &self.logs.own.log;
+        let (journal, spent) = match log.state(db).await.map_err(StorageRefusal::anomaly)? {
+            None => (Journal::Unborn, false),
+            Some(State::Closed { .. }) => (Journal::Closed, false),
+            Some(State::Lost { .. }) => (Journal::Lost, false),
+            Some(State::Writing(_) | State::Parked { .. }) => {
+                let root = log.durable_root(db).await.map_err(StorageRefusal::anomaly)?;
+                (Journal::Standing, root.is_some_and(|root| root.matches(SPENT)))
+            }
+        };
+        looked(journal, spent).ok_or_else(|| StorageRefusal::IntegrityFault.anomaly())
     }
 
     async fn forget(&self, node: &NodeId) -> Result<Told> {

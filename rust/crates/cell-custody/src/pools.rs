@@ -21,6 +21,8 @@ mod ended_nodes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod give_up;
 mod leaving;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pools_step;
 mod served_watch;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settle_node;
@@ -92,9 +94,11 @@ pub struct NodeClaims {
 #[async_trait::async_trait]
 impl PoolLogs for PoolCustody {
     async fn of(&self, pool: &Pool) -> Result<ScopedLog> {
-        if pool == &self.pool() { return Ok(self.own.clone()); }
+        if pools_step::names_same(pool.as_str(), self.own.scope.pool.name.as_str()) { return Ok(self.own.clone()); }
         let other = self.records.log_pool(pool).await?;
-        if other.domain != self.own.scope.pool.domain { return Err(StorageRefusal::Unauthorized.anomaly()); }
+        if !pools_step::names_same(other.domain.as_str(), self.own.scope.pool.domain.as_str()) {
+            return Err(StorageRefusal::Unauthorized.anomaly());
+        }
         let scope = Scope { cell: self.own.scope.cell.clone(), pool: other };
         Ok(ScopedLog { log: self.directory.connect(&scope).await?, scope })
     }
@@ -110,7 +114,7 @@ impl CommitSource for PoolCustody {
 
     async fn feed_key(&self, db: Uuid) -> Result<Option<Bytes>> {
         let named = self.records.named(&self.cell(), Db(db)).await?;
-        Ok(named.filter(|row| !row.value.is_of_fence())
+        Ok(named.filter(|row| pools_step::names_feed(row.value.is_of_fence()))
             .map(|row| rtdb_domain::feed_key::at_birth(&row.value.feed_key, db).into()))
     }
 

@@ -95,35 +95,44 @@ impl Revocations {
         Ok(())
     }
 
+    /// Bears the journal unless it has a head. Another process may bear it first.
+    async fn bear(&self) -> Result<()> {
+        if self.log.state(self.database).await.map_err(StorageRefusal::anomaly)?.is_some() { return Ok(()); }
+        match self.log.birth(self.database, root_digest(BIRTH)).await {
+            Ok(()) | Err(MutationError::Refused(StorageRefusal::AlreadyExists)) => Ok(()),
+            Err(error) => Err(error.anomaly()),
+        }
+    }
+
+    /// The ledger of the rows from the first one through `through`.
+    async fn replay(&self, through: Lsn) -> Result<ServedLedger> {
+        let mut ledger = ServedLedger::default();
+        if through == Lsn(0) { return Ok(ledger); }
+        let mut rows = self.log.read(self.database, Lsn(1), through).map_err(StorageRefusal::anomaly)?;
+        let mut seen = Lsn(0);
+        while let Some((at, row)) = rows.try_next().await.map_err(StorageRefusal::anomaly)? {
+            if !served_step::follows(seen.0, at.0, row.cut == Cut::new(self.database.0, at.0)) {
+                return Err(StorageRefusal::IntegrityFault.anomaly());
+            }
+            let record = ServedRecord::decode(&row.body).ok_or_else(|| StorageRefusal::IntegrityFault.anomaly())?;
+            ledger.apply(&record);
+            seen = at;
+        }
+        if !served_step::reaches(seen.0, through.0) { return Err(StorageRefusal::IntegrityFault.anomaly()); }
+        Ok(ledger)
+    }
+
     async fn recover(&self) -> Result<Progress> {
         let db = self.database;
-        if self.log.state(db).await.map_err(StorageRefusal::anomaly)?.is_none() {
-            match self.log.birth(db, root_digest(BIRTH)).await {
-                Ok(()) | Err(MutationError::Refused(StorageRefusal::AlreadyExists)) => {}
-                Err(error) => return Err(error.anomaly()),
-            }
-        }
+        self.bear().await?;
         let writer = self.log.open_writer(db).await.map_err(MutationError::anomaly)?;
         let root = self.log.durable_root(db).await.map_err(StorageRefusal::anomaly)?
             .ok_or_else(|| StorageRefusal::IntegrityFault.anomaly())?;
-        if !root.matches(BIRTH) || root.cursor().through() != Lsn(0) {
+        if !served_step::stands_on_birth(root.matches(BIRTH), root.cursor().through().0) {
             return Err(StorageRefusal::IntegrityFault.anomaly());
         }
         let through = self.log.tip(db).await.map_err(StorageRefusal::anomaly)?;
-        let mut ledger = ServedLedger::default();
-        if through != Lsn(0) {
-            let mut rows = self.log.read(db, Lsn(1), through).map_err(StorageRefusal::anomaly)?;
-            let mut seen = Lsn(0);
-            while let Some((at, row)) = rows.try_next().await.map_err(StorageRefusal::anomaly)? {
-                if seen.next() != Some(at) || row.cut != Cut::new(db.0, at.0) {
-                    return Err(StorageRefusal::IntegrityFault.anomaly());
-                }
-                let record = ServedRecord::decode(&row.body).ok_or_else(|| StorageRefusal::IntegrityFault.anomaly())?;
-                ledger.apply(&record);
-                seen = at;
-            }
-            if seen != through { return Err(StorageRefusal::IntegrityFault.anomaly()); }
-        }
+        let ledger = self.replay(through).await?;
         if self.log.state(db).await.map_err(StorageRefusal::anomaly)? != Some(State::Writing(writer.generation())) {
             return Err(StorageRefusal::Fenced.anomaly());
         }
@@ -140,13 +149,7 @@ impl Revocations {
                 cut: Cut::new(self.database.0, at.0), epoch: active.writer.generation().epoch(), body: record.encode().into(),
             };
             let batch = AppendBatch::new(at, &[frame]).map_err(StorageRefusal::anomaly)?;
-            match active.writer.append_payloads(batch).await {
-                AppendOutcome::Committed(receipt) if receipt.cursor().through() == at => Ok(at),
-                AppendOutcome::Committed(_) => Err(StorageRefusal::IntegrityFault.anomaly()),
-                AppendOutcome::Refused(reason) => Err(reason.anomaly()),
-                AppendOutcome::NeedsRoll(_) => Err(StorageRefusal::Changed.anomaly()),
-                AppendOutcome::Unknown(_) => Err(MutationError::Unknown.anomaly()),
-            }
+            committed(at, active.writer.append_payloads(batch).await)
         }.await;
         active.through = self.answered(appended)?;
         if let Some(incident) = self.ledger.lock().apply(&record) {
@@ -172,24 +175,40 @@ impl Revocations {
         Ok(())
     }
 
+    /// Where the history of `db` ends for the claims in it.
+    async fn tail_end(&self, db: DatabaseId) -> Result<TailEnd> {
+        Ok(match self.log.state(db).await.map_err(StorageRefusal::anomaly)? {
+            Some(State::Lost { through }) => TailEnd::Lost { frontier: through },
+            Some(State::Closed { through } | State::Parked { through, .. }) => TailEnd::Through { end: through },
+            Some(State::Writing(_)) => match self.log.durable_root(db).await.map_err(StorageRefusal::anomaly)? {
+                Some(root) => TailEnd::Through { end: root.cursor().through() },
+                None => TailEnd::Unrelated,
+            },
+            None => return Err(StorageRefusal::NotFound.anomaly()),
+        })
+    }
+
     pub async fn settle_owed(&self) -> Result<()> {
         let mut turn = self.turn.lock().await;
         if turn.is_none() { return Err(StorageRefusal::Transient.anomaly()); }
         let databases = self.ledger.lock().open_databases();
         for db in databases {
-            let end = match self.log.state(db).await.map_err(StorageRefusal::anomaly)? {
-                Some(State::Lost { through }) => TailEnd::Lost { frontier: through },
-                Some(State::Closed { through } | State::Parked { through, .. }) => TailEnd::Through { end: through },
-                Some(State::Writing(_)) => match self.log.durable_root(db).await.map_err(StorageRefusal::anomaly)? {
-                    Some(root) => TailEnd::Through { end: root.cursor().through() },
-                    None => TailEnd::Unrelated,
-                },
-                None => return Err(StorageRefusal::NotFound.anomaly()),
-            };
+            let end = self.tail_end(db).await?;
             let records: Vec<_> = self.ledger.lock().open(db)
                 .filter_map(|tail| ServedLedger::settlement(db, tail, &end)).collect();
             for record in records { self.persist(&mut turn, record).await?; }
         }
         Ok(())
+    }
+}
+
+/// The position that a row took, `at` where the log committed it there.
+fn committed(at: Lsn, outcome: AppendOutcome) -> Result<Lsn> {
+    match outcome {
+        AppendOutcome::Committed(receipt) if served_step::reaches(receipt.cursor().through().0, at.0) => Ok(at),
+        AppendOutcome::Committed(_) => Err(StorageRefusal::IntegrityFault.anomaly()),
+        AppendOutcome::Refused(reason) => Err(reason.anomaly()),
+        AppendOutcome::NeedsRoll(_) => Err(StorageRefusal::Changed.anomaly()),
+        AppendOutcome::Unknown(_) => Err(MutationError::Unknown.anomaly()),
     }
 }

@@ -24,6 +24,12 @@ pub enum Told { Unborn, Open, Closed, Settled, Waiting, Released, Forgotten, Blo
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Stays { Blocked, Waiting, NotDone, Unsettled }
 
+/// What the pool's log says of the journal of the ended node.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Journal { Unborn, Standing, Closed, Lost }
+
 pub struct SettleNode {
     pub act: Act,
     pub given_up: bool,
@@ -104,6 +110,33 @@ impl Law<Act, Told, Result<(), Stays>> for SettleNode {
     open spec fn left(&self) -> (nat, nat) { self.rest() }
 }
 
+}
+
+/// What a look tells the plan. A journal whose id is `spent` never takes a record. No loss is ever declared for a journal, so
+/// `None` for one is an integrity fault.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match journal {
+        Journal::Unborn => Some(Told::Unborn),
+        Journal::Closed => Some(Told::Closed),
+        Journal::Standing => Some(if spent { Told::Closed } else { Told::Open }),
+        Journal::Lost => None,
+    },
+))]
+pub fn looked(journal: Journal, spent: bool) -> Option<Told> {
+    match journal {
+        Journal::Unborn => Some(Told::Unborn),
+        Journal::Closed => Some(Told::Closed),
+        Journal::Standing => Some(if spent { Told::Closed } else { Told::Open }),
+        Journal::Lost => None,
+    }
+}
+
+/// What the settlement tells the plan while `open` databases still have a claim in the journal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if open == 0 { Told::Settled } else { Told::Waiting },
+))]
+pub fn claims_told(open: usize) -> Told {
+    if open == 0 { Told::Settled } else { Told::Waiting }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == next(act, given_up)))]

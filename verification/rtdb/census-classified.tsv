@@ -4084,7 +4084,6 @@ rust/crates/cell-custody/src/logkeeper_logs.rs	databases	shell	Delegates databas
 rust/crates/cell-custody/src/logkeeper_logs.rs	ended_node_logs	shell	addresses the logs of an ended node after writes.member, which decides
 rust/crates/cell-custody/src/logkeeper_logs.rs	fed	shell	Opens the requested database on the node's own pool log.
 rust/crates/cell-custody/src/logkeeper_logs.rs	feed_key	shell	Returns the cached key or derives and caches it from the database birth record.
-rust/crates/cell-custody/src/logkeeper_logs.rs	keepers	shell	Reads the shared keeper roster on the tier clock.
 rust/crates/cell-custody/src/logkeeper_logs.rs	lifecycle_logs	shell	Clones the pool log and parent root handles into the lifecycle ports.
 rust/crates/cell-custody/src/logkeeper_logs.rs	member	shell	gives the certificate of a member, or refuses
 rust/crates/cell-custody/src/logkeeper_logs.rs	members	shell	Reads the held head and forwards its value to open_members, treating retired or absent heads as missing.
@@ -4124,42 +4123,18 @@ rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	page	shell	checks th
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	read_heads	shell	reads bounded concurrent heads and retains the previous membership on a failed read
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	read_part	shell	Lists one page, applies listing_failure on error and advances the cursor through advance after the head reads finish.
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	roster	shell	copies the known keepers and the completion flag under the lock
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	accepts_assignment	shell	resets the permanent refusal and its reporting state only when ended_nodes_step::remains_blocked releases it
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	carry_out	shell	carries out the one request that the proved plan makes; ended_nodes_step::answer words a yes or no
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	claimed	shell	names what came of the claims for the plan
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	end_served	shell	ends the served log and answers by ended_nodes_step::answer; logs what an operator gave up
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	forget	shell	deletes the row of the node
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	found	shell	names where a log stands for the plan
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	log_node	shell	parses the ID of a node and refuses one that is no UUID
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	note_outcome	shell	reports settlement and records the assignment on permanent refusal
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	pass	shell	lists the nodes with logs, forgets those that are gone and visits each other one
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	passes	shell	sleeps between two passes and logs a pass that failed
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	release	shell	Disposes of the named node's served log and passes retirement completion to ended_nodes_step::answer for Released or Not.
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	settle	shell	opens the ended logs once, drives the settlement plan with timed calls and delegates refusal precedence and the final reply to ended_nodes_step
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	settled	shell	reads the operator decision and settles only under an accepted assignment
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	stays	shell	ended_nodes_step::tells_operator decides; logs why the row stays
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	visit	shell	only a lease that was read as ended counts, then ended_nodes_step::has_lasted decides; keeps what is known of the node
-rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	works_on	shell	ended_nodes_step::turn_of and ended_nodes_step::is_named decide; asks the membership for the first node
-rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	ask	shell	asks another node and passes its word on
-rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	carry_out	shell	carries out each request of the plan by its own method
-rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	hand_over	shell	logs the incident and awaits the normal stop
-rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	leave	shell	drives the plan of give_up over a told break
-rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	millis	shell	reads a time in milliseconds; leaving_step::told_millis decides
-rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	standing	shell	reads the told break; leaving_step::standing decides
-rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	win	shell	asks for the exit of the pool and logs an unknown answer; leaving_step::exit_is_won decides
 rust/crates/cell-custody/src/logkeeper_logs/leaving.rs	write	shell	records the served log of this node
-rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	look	shell	reads the segment for an untold break and reports it only after standing_still rechecks its number
-rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	mark_told	shell	Marks the break of same_break as told, with its segment.
-rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	metrics	shell	Reserves gauge_bytes and builds one gauge from the time of shown.
-rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	register	shell	Registers the gauge with the metrics of the process.
-rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	report	shell	Logs the incident with the fields of one break.
-rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	standing	shell	Reads the break that stands and keeps its count where same_break says so.
-rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	standing_still	shell	Reads the break that stands and keeps the one of same_break.
 rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	told	shell	Reads the break number and notification flag under the lock and passes them to served_watch_step::was_told.
-rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	told_break	shell	Hands the break that stands to break_told.
-rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs	untold	shell	Hands the break that stands to owes_word.
 rust/crates/cell-custody/src/logkeeper_logs/writer_key.rs	register_writer_key	shell	registers one process counter with a reader of the rival batches that the log counted
 rust/crates/cell-custody/src/pool_kek/key_home.rs	answer	shell	Forwards newest and rotate requests to PoolKeyGenerations and maps each reply to the corresponding PoolKekAnswer.
+rust/crates/cell-custody/src/pool_kek/key_home.rs	newest	shell	passes the pool to the newest of the custody of the keys
+rust/crates/cell-custody/src/pool_kek/key_home.rs	rotate	shell	passes the pool and the expected generation to the rotation of the custody of the keys
 rust/crates/cell-custody/src/read_only_reclaim.rs	admit_pending	shell	a read follower refuses it
 rust/crates/cell-custody/src/read_only_reclaim.rs	collect	shell	a read follower refuses it
 rust/crates/cell-custody/src/read_only_reclaim.rs	default	shell	passes on to new
@@ -29231,7 +29206,6 @@ rust/crates/served/src/served.rs	requeue	shell	stores the reached place where sa
 rust/crates/served/src/served.rs	segment	shell	reads the segment that the head of the served log names
 rust/crates/served/src/served.rs	serve	shell	Holds the log turn, appends the record selected by ServedLedger::claim and translates any frontier returned by above_loss into a revoked-position refusal.
 rust/crates/served/src/served.rs	settle	shell	owes each tail the walk or record that its end decides, and wakes the settler where owes says so
-rust/crates/served/src/served.rs	settle_owed	shell	Forwards the segment reader to settle_with for one settlement pass.
 rust/crates/served/src/served.rs	settle_with	shell	Walks each owed lineage and then appends the records, folding each result through settle_step::pass_after and disarming the cancellation wake after the append.
 rust/crates/served/src/served.rs	succeeded	shell	marks the attempt judged and stores what Breaks::succeeded answers
 rust/crates/served/src/served.rs	untold	shell	Projects all four incident fields and keeps replay order while served_w45_step::differs compares each previous report.
@@ -37380,6 +37354,45 @@ rust/crates/budget/src/workspace.rs	checked_add_bytes	shell	thin workspace-accou
 rust/crates/budget/src/workspace.rs	default	shell	constructs a workspace with the operator byte limit
 rust/crates/budget/src/workspace.rs	exhausted	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/budget/src/workspace.rs	unlimited	shell	Constructs the replay workspace with the maximum byte limit through Workspace::new.
+rust/crates/cell-custody/src/pools.rs	cell	shell	names its own cell as the registers do
+rust/crates/cell-custody/src/pools.rs	connect	shell	opens the log of its own scope and keeps the ports
+rust/crates/cell-custody/src/pools.rs	databases	shell	passes the page to the records of the pool
+rust/crates/cell-custody/src/pools.rs	feed_key	shell	reads the birth record of the database; pools_step::names_feed leaves out a fence
+rust/crates/cell-custody/src/pools.rs	journal	shell	reads the node identity and opens the claims over the journal that journal_id names
+rust/crates/cell-custody/src/pools.rs	keepers	shell	asks the directory for the roster of its own scope
+rust/crates/cell-custody/src/pools.rs	observe	shell	passes the hint to read_feed_change over its own log
+rust/crates/cell-custody/src/pools.rs	of	shell	pools_step::names_same decides between the own log and a client for the recorded pool, and refuses another storage domain
+rust/crates/cell-custody/src/pools.rs	open_served	shell	records the journal of the node before it opens the claims, and builds the probe and the watch over them
+rust/crates/cell-custody/src/pools.rs	pool	shell	names its own pool as the registers do
+rust/crates/cell-custody/src/pools.rs	read_commits	shell	passes the page to the commit stream of one source
+rust/crates/cell-custody/src/pools/ended_nodes.rs	accepts_assignment	shell	resets the permanent refusal and its reporting state only when ended_nodes_step::remains_blocked releases it
+rust/crates/cell-custody/src/pools/ended_nodes.rs	carry_out	shell	carries out the one request that the proved plan makes; looked and claims_told of settle_node word what the log and the claims answer
+rust/crates/cell-custody/src/pools/ended_nodes.rs	forget	shell	deletes the row of the node
+rust/crates/cell-custody/src/pools/ended_nodes.rs	look	shell	reads the state of the journal, and the root of one that stands; settle_node::looked decides
+rust/crates/cell-custody/src/pools/ended_nodes.rs	note_outcome	shell	reports settlement and records the assignment on permanent refusal
+rust/crates/cell-custody/src/pools/ended_nodes.rs	pass	shell	lists the nodes with logs, forgets those that are gone and visits each other one
+rust/crates/cell-custody/src/pools/ended_nodes.rs	passes	shell	sleeps between two passes and logs a pass that failed
+rust/crates/cell-custody/src/pools/ended_nodes.rs	settle	shell	opens the ended logs once, drives the settlement plan with timed calls and delegates refusal precedence and the final reply to ended_nodes_step
+rust/crates/cell-custody/src/pools/ended_nodes.rs	settled	shell	reads the operator decision and settles only under an accepted assignment
+rust/crates/cell-custody/src/pools/ended_nodes.rs	stays	shell	ended_nodes_step::tells_operator decides; logs why the row stays
+rust/crates/cell-custody/src/pools/ended_nodes.rs	visit	shell	only a lease that was read as ended counts, then ended_nodes_step::has_lasted decides; keeps what is known of the node
+rust/crates/cell-custody/src/pools/ended_nodes.rs	works_on	shell	ended_nodes_step::turn_of and ended_nodes_step::is_named decide; asks the membership for the first node
+rust/crates/cell-custody/src/pools/leaving.rs	ask	shell	asks another node and passes its word on
+rust/crates/cell-custody/src/pools/leaving.rs	carry_out	shell	carries out each request of the plan by its own method
+rust/crates/cell-custody/src/pools/leaving.rs	hand_over	shell	logs the incident and awaits the normal stop
+rust/crates/cell-custody/src/pools/leaving.rs	leave	shell	drives the plan of give_up over a told break
+rust/crates/cell-custody/src/pools/leaving.rs	millis	shell	reads a time in milliseconds; leaving_step::told_millis decides
+rust/crates/cell-custody/src/pools/leaving.rs	standing	shell	reads the told break; leaving_step::standing decides
+rust/crates/cell-custody/src/pools/leaving.rs	win	shell	asks for the exit of the pool and logs an unknown answer; leaving_step::exit_is_won decides
+rust/crates/cell-custody/src/pools/served_watch.rs	look	shell	reads the epoch for an untold break and reports it only after standing_still rechecks its number
+rust/crates/cell-custody/src/pools/served_watch.rs	mark_told	shell	marks the break of same_break as told, with its epoch
+rust/crates/cell-custody/src/pools/served_watch.rs	metrics	shell	reserves gauge_bytes and builds one gauge from the time of shown
+rust/crates/cell-custody/src/pools/served_watch.rs	register	shell	Registers the gauge with the metrics of the process.
+rust/crates/cell-custody/src/pools/served_watch.rs	report	shell	Logs the incident with the fields of one break.
+rust/crates/cell-custody/src/pools/served_watch.rs	standing	shell	Reads the break that stands and keeps its count where same_break says so.
+rust/crates/cell-custody/src/pools/served_watch.rs	standing_still	shell	Reads the break that stands and keeps the one of same_break.
+rust/crates/cell-custody/src/pools/served_watch.rs	told_break	shell	Hands the break that stands to break_told.
+rust/crates/cell-custody/src/pools/served_watch.rs	untold	shell	Hands the break that stands to owes_word.
 rust/crates/frame-evidence/src/commit_proof.rs	from_wire	shell	proof_kind of the verified commit_proof_step decides
 rust/crates/identity/src/anchors.rs	parse	shell	hands the PEM to the parser and maps its error
 rust/crates/identity/src/anchors.rs	verifier	shell	has_anchor of the verified trust_step decides; PeerChainVerifier::new builds the verifier
@@ -37958,6 +37971,17 @@ rust/crates/reclaim-ledger/src/seal_archive.rs	covers	shell	accounts of the veri
 rust/crates/reclaim-ledger/src/seal_archive.rs	read	shell	reads the manifest; whole_through decides whether it accounts for the interval
 rust/crates/reclaim-ledger/src/seal_archive.rs	read_manifest	shell	reads one object and decodes it; a missing one is the empty manifest
 rust/crates/reclaim-ledger/src/seal_archive.rs	seed_retired_prefix	shell	test support: creates one manifest and refuses a store that has one
+rust/crates/served/src/served.rs	answered	shell	Breaks::succeeded and Breaks::refused decide; stores what they answer
+rust/crates/served/src/served.rs	bear	shell	bears the journal where it has no head, and accepts one that was born since
+rust/crates/served/src/served.rs	committed	shell	served_step::reaches decides over the committed position; translates every other outcome to its anomaly
+rust/crates/served/src/served.rs	epoch_label	shell	names the epoch of a journal that is written, and none otherwise
+rust/crates/served/src/served.rs	journal_id	shell	hashes the cell and the node; served_step::database_bytes takes the id from the digest
+rust/crates/served/src/served.rs	new	shell	begins with an empty ledger and no writer
+rust/crates/served/src/served.rs	persist	shell	takes the progress, appends one record at the next position and folds it once committed accepts the reply
+rust/crates/served/src/served.rs	recover	shell	bears the journal, opens its writer, replays it and reads its state again; served_step::stands_on_birth decides over its root
+rust/crates/served/src/served.rs	replay	shell	reads the rows in order; served_step::follows and served_step::reaches decide, ServedLedger::apply folds
+rust/crates/served/src/served.rs	settle_owed	shell	appends the records of ServedLedger::settlement for each open database
+rust/crates/served/src/served.rs	tail_end	shell	translates the state of the database, and the root of an open one, into the end that ServedLedger::settlement judges
 rust/crates/tx-contract/src/reservation.rs	codec	shell	names the codec options and the byte limit of footprint_limit
 rust/crates/tx-contract/src/reservation.rs	decode	shell	the codec reads the header and decode_guard of the verified conflict_step decides
 rust/crates/tx-contract/src/reservation.rs	decode_all	shell	one deserialization within the codec's limit
