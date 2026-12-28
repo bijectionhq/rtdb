@@ -8,6 +8,8 @@ use crate::faults::FaultProfile;
 #[cfg(not(verus_keep_ghost))]
 use std::time::Duration;
 #[cfg(verus_keep_ghost)]
+use crate::link::can_reach;
+#[cfg(verus_keep_ghost)]
 use {crate::Duration, vstd::prelude::*};
 
 #[cfg(verus_keep_ghost)]
@@ -89,7 +91,7 @@ pub struct Effect {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         *final(running) == Some(session),
-        crate::link::can_reach(false, final(running).is_some()),
+        can_reach(false, final(running).is_some()),
         out == EffectKind::Opened,
 ))]
 pub(crate) fn opened_effect<T>(running: &mut Option<T>, session: T) -> EffectKind {
@@ -112,7 +114,7 @@ pub(crate) fn profile_effect(current: &mut FaultProfile, requested: FaultProfile
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         *final(current) == cut,
-        (out == EffectKind::LinkHealed) <==> crate::link::can_reach(*final(current), true),
+        (out == EffectKind::LinkHealed) <==> can_reach(*final(current), true),
         out == if cut { EffectKind::LinkCut } else { EffectKind::LinkHealed },
 ))]
 pub(crate) fn link_effect(current: &mut bool, cut: bool) -> EffectKind {
@@ -124,7 +126,7 @@ pub(crate) fn link_effect(current: &mut bool, cut: bool) -> EffectKind {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         *final(running) == None,
-        !crate::link::can_reach(false, final(running).is_some()),
+        !can_reach(false, final(running).is_some()),
         out == EffectKind::Crashed,
 ))]
 pub(crate) fn crash_effect<T>(running: &mut Option<T>) -> EffectKind {
