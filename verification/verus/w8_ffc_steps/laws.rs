@@ -12,21 +12,19 @@ use vstd::prelude::*;
 
 verus! {
 
-/// Moving a mask or field header into a per-item charge cannot change the measured size.
+/// The mask reservation includes the initial delta vector and every possible displacement.
 /// A saturated sum still refuses puts at every finite budget below the saturation point.
-fn root_admission(held: usize, payload: usize, limit: usize) {
-    let mask = store_step::root_charge(store_step::RootPart::Mask { serialized: payload });
+fn root_admission(held: usize, rows: usize, payload: usize, limit: usize) {
+    let mask = store_step::root_charge(store_step::RootPart::Masks { rows });
     let charge = store_step::root_add(held, mask);
-    let header = store_step::root_add(held, 32);
-    let separate = store_step::root_add(header, payload);
-    assert(charge == separate);
+    assert(charge as int == if held + 128 + 256 * rows > usize::MAX { usize::MAX as int } else { held + 128 + 256 * rows });
     let field = store_step::root_charge(store_step::RootPart::SampleField { bytes: payload });
     let sample = store_step::root_add(held, field);
     let prefix = store_step::root_add(held, 16);
     let original = store_step::root_add(prefix, payload);
     assert(sample == original);
     let measured = store_step::root_excess(Some(charge), limit);
-    assert(limit < usize::MAX ==> ((measured is Some) == (held + 32 + payload > limit)));
+    assert(limit < usize::MAX ==> ((measured is Some) == (held + 128 + 256 * rows > limit)));
     assert(measured matches Some(bytes) ==> bytes == charge);
     let exact = store_step::root_excess(Some(charge), charge);
     assert(exact is None);

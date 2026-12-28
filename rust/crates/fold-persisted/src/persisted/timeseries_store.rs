@@ -119,6 +119,11 @@ impl PersistedTimeSeriesBlock {
             return Err(invalid("PersistedTimeSeriesBlock zone map differs from its row count"));
         }
         self.retractions.validate_row_count(self.row_count)?;
+        // Bound iteration over compressed runs before checking individual positions.
+        let mut masks = std::iter::once(self.retractions.base()).chain(self.retractions.deltas().iter().map(|(_, bits)| bits));
+        if masks.try_fold(self.row_count as u64, |left, mask| left.checked_sub(mask.len())).is_none() {
+            return Err(invalid("More retractions than series slots"));
+        }
         if let Some((committed_at, mask)) = self.retractions.deltas().first()
             && mask_refusal(self.created_at, self.row_count, *committed_at, mask.max()).is_some()
         {
@@ -444,6 +449,11 @@ impl PersistedTimeSeriesStore {
         if !all_fit(origins, registered_at, prior, entry.created_at, floor) || !base_ok {
             return Err(invalid("Invalid packed transaction creation interval"));
         }
+        // SlotEnds needs the checked, budgeted row count. Establish one displacement
+        // per slot before copying any masks or settling to the catalog reservation.
+        if !entry.retractions.deltas().is_empty() {
+            entry.inline_mask_positions(Version(floor))?;
+        }
         let canonical = PersistedTimeSeriesBlock::sample_columns(samples, origins.iter().map(|v| v.0 as i64).collect())?;
         let mut descriptor = PersistedTimeSeriesBlock::describe_samples(entry.created_at, samples, &canonical, entry.bytes.clone());
         descriptor.retractions = entry.retractions.clone();
@@ -503,14 +513,14 @@ impl PersistedTimeSeriesStore {
     fn inline_extent(held: u64, value_through: u64, origins: &[Version], samples: &[Sample]) -> Result<InlineExtent> {
         // Packing boundaries must agree between log replay and an installed checkpoint.
         let mut packing_bytes = 1024u64;
-        let mut catalog_bytes = store_step::root_charge(store_step::RootPart::Block { payload: 256 });
+        let block = store_step::root_charge(store_step::RootPart::Block { payload: 256 });
+        let masks = store_step::root_charge(store_step::RootPart::Masks { rows: samples.len() });
+        let mut catalog_bytes = store_step::root_add(block, masks);
         let mut slots = Vec::with_capacity(samples.len());
         for (&origin, sample) in origins.iter().zip(samples) {
             let image = SlotImage::new(origin, sample, value_through)?;
             let length = image.value.map_or(sample.value.len() as u64, |(_, len)| len);
-            // Each slot can be displaced only once. Reserve its mask before the first removal.
-            let mask = store_step::root_charge(store_step::RootPart::Mask { serialized: 32 });
-            catalog_bytes = catalog_bytes.saturating_add(mask).saturating_add(budget::sample_bytes(sample, length));
+            catalog_bytes = store_step::root_add(catalog_bytes, budget::sample_bytes(sample, length));
             slots.push(image);
             let units = sample.units.iter().map(|unit| 512 + unit.len() as u64).sum::<u64>();
             packing_bytes = packing_step::packed_bytes(packing_bytes, sample.label.len() as u64, units, length);
@@ -1241,8 +1251,10 @@ fn decode_manifest_series(
         let registered_at = registered_tables.get(&key.table)
             .ok_or_else(|| invalid("Unregistered series in checkpoint"))?;
         for entry in entry.blocks {
-            // Converting the inline Vec to an Arc briefly needs both buffers.
-            budget.charge(0, entry.inline.as_ref().map_or(0, Vec::len))?;
+            // The wire buffers coexist with the inline Arc, frames and decoded masks.
+            let inline = entry.inline.as_ref().map_or(0, Vec::len);
+            let (masks, scratch) = store_step::retraction_charge(entry.versioned_retractions.len(), inline);
+            budget.charge(masks, scratch)?;
             let block = decode_block_entry(entry)?;
             store.append_within(block, *registered_at, BlockCut { floor: retained_floor, through: value_through }, budget)?;
             budget.charge(0, 0)?;
@@ -1468,6 +1480,95 @@ mod tests {
             at_micros: 5, accepted_micros: Some(10), value: vec![17], label: vec![2],
             units: BTreeSet::new(), expires_micros: None, expires_after_micros: None,
         }])
+    }
+
+    fn series_image(block: &PersistedTimeSeriesBlock) -> Result<proto::InstantSeriesManifest> {
+        Ok(proto::InstantSeriesManifest {
+            registered_tables: vec![manifest_wire::TableName {
+                schema: "app".into(), table: "samples".into(), registered_at: Some(1),
+            }],
+            series: vec![manifest_wire::SeriesEntry {
+                schema: "app".into(), table: "samples".into(), place: Some(vec![1]), series_id: Some(vec![2]),
+                blocks: vec![encode_block_entry(block)?],
+            }],
+            value_through: Some(0), retained_floor: Some(0), erased_count: Some(0), ..Default::default()
+        })
+    }
+
+    #[test]
+    fn packed_singleton_deltas_need_room_before_the_first_mask_is_decoded() -> Result<()> {
+        use rtdb_budget::{errors::MEMORY_BUDGET_EXCEEDED, memory::MemoryBudget};
+        use rtdb_value::varint;
+
+        let mut image = series_image(&stored()?)?;
+        let mut bitmap = Vec::new();
+        RoaringBitmap::from_iter([0]).serialize_into(&mut bitmap).unwrap();
+        let mut wire = vec![0];
+        let count = 16_384u64;
+        varint::append(&mut wire, count);
+        for at in 2..count + 2 {
+            wire.extend_from_slice(&at.to_le_bytes());
+            varint::append(&mut wire, bitmap.len() as u64);
+            wire.extend_from_slice(&bitmap);
+        }
+        image.series[0].blocks[0].versioned_retractions = wire;
+        let held = image.encoded_len();
+        let node = MemoryBudget::new(3 * held);
+        let require = |index: usize, scratch| node.reserve(index.saturating_add(scratch)).map(drop);
+        let mut budget = DecodeBudget::Opening { held, require: &require };
+        assert_eq!(decode_manifest_within(image.clone(), &mut budget).unwrap_err().code, MEMORY_BUDGET_EXCEEDED);
+        assert_eq!(decode_manifest_proto(image).unwrap_err().code, crate::errors::CORRUPT_PAGE);
+        Ok(())
+    }
+
+    fn two_slots() -> Result<PersistedTimeSeriesBlock> {
+        let sample = stored()?.samples(held_by_the_head)?.pop().unwrap();
+        PersistedTimeSeriesBlock::from_samples(Version(1), &[
+            sample.clone(), Sample { at_micros: 6, ..sample },
+        ])
+    }
+
+    #[test]
+    fn disjoint_deltas_stay_charged_after_the_frame_scratch_is_released() -> Result<()> {
+        let mut block = two_slots()?;
+        block.retract_at(Version(2), [0].into_iter().collect())?;
+        block.retract_at(Version(3), [1].into_iter().collect())?;
+        let image = series_image(&block)?;
+        let wire = image.series[0].blocks[0].versioned_retractions.len();
+        let charges = parking_lot::Mutex::new(Vec::new());
+        let require = |held, scratch| {
+            charges.lock().push((held, scratch));
+            Ok(())
+        };
+        let mut budget = DecodeBudget::Opening { held: 0, require: &require };
+        let decoded = decode_manifest_within(image, &mut budget)?;
+        let store = decoded.series.values().next().unwrap();
+        assert_eq!(store.blocks()[0], block);
+        let charges = charges.lock();
+        let (masks, scratch) = charges[0];
+        assert_eq!(masks, 128 + 8 * wire);
+        assert!(scratch >= block.bytes.len() + 2 * size_of::<(Version, &[u8])>());
+        assert!(charges.iter().all(|&(held, _)| held >= masks));
+        assert_eq!(charges.last().unwrap().1, 0);
+        let samples = block.samples(held_by_the_head)?;
+        let fields: usize = samples.iter().map(|row| budget::sample_bytes(row, row.value.len() as u64)).sum();
+        assert_eq!(store.catalog_bytes - fields, 512 + 128 + 2 * 256);
+        Ok(())
+    }
+
+    #[test]
+    fn a_repeated_slot_is_refused_even_when_the_mask_cardinalities_fit() -> Result<()> {
+        let mut image = series_image(&two_slots()?)?;
+        let mut overlapping = VersionedRetractions::empty();
+        for at in [3, 2] { overlapping.record_delta(Version(at), [0].into_iter().collect()); }
+        assert_eq!(overlapping.deltas().len(), 2);
+        image.series[0].blocks[0].versioned_retractions = overlapping.encode()?;
+        assert!(decode_manifest_proto(image.clone()).is_err());
+        overlapping.compact_through(Version(2));
+        image.retained_floor = Some(2);
+        image.series[0].blocks[0].versioned_retractions = overlapping.encode()?;
+        assert!(decode_manifest_proto(image).is_err());
+        Ok(())
     }
 
     #[test]

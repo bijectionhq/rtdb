@@ -2969,6 +2969,52 @@ async fn cold_series_open_keeps_one_catalog_charge_across_inline_and_overflow_re
 }
 
 #[tokio::test]
+async fn cold_series_open_settles_disjoint_retractions_to_the_reserved_head_price() -> Result<()> {
+    use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut};
+    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::TableName};
+
+    let store = rtdb_unit_store::memory::writer();
+    let inventory = crate::catalog::roots::base_inventory();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(0)));
+    let genesis = DbHead::genesis([1; 16]);
+    let admission = genesis.admitted_schemas().lazy_admissions_for(&inventory, |name| {
+        name == InstantSeriesDelta::NAME || name == InstantSeriesManifest::NAME
+    })?.unwrap();
+    let edit = |op| Edit {
+        table: TableName::new("public", "docs").unwrap(), place: vec![1], series_id: vec![2],
+        key_payload: vec![3], label: vec![4], op,
+    };
+    let put = |at_micros| edit(Op::Put(Sample {
+        at_micros, value: vec![5], label: vec![4], units: [vec![6; 8]].into(),
+        accepted_micros: Some(1), expires_micros: None, expires_after_micros: None,
+    }));
+    let mut head = genesis.admit_schemas(admission, &inventory)?;
+    for (at, edits) in [(1, vec![put(10), put(20)]), (2, vec![edit(Op::Point(10))]), (3, vec![edit(Op::Point(20))])] {
+        head = head.advance(TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(at as i64) })?
+            .apply_instant_series_delta(&InstantSeriesDelta {
+                version: Version(at), registrations: if at == 1 { vec![table()] } else { vec![] }, edits,
+            })?;
+    }
+    let image = empty.step(Version(3), &CatalogEvent::Advance).unwrap()
+        .with_head_image_with(&head, &crate::BaseHead, &inventory)?;
+    written(&image, &empty, &store).await;
+    let node = MemoryBudget::new(2 << 20);
+    let charged = empty.charged_to(HeadMemory::new(uuid::Uuid::from_u128(2), node.clone()));
+    let base = 8192;
+    let (catalog, _) = series_catalog::SeriesCatalog::read(&charged.store, image.root.series_catalog.root(), base).await?;
+    let masks = &catalog.index().series.values().next().unwrap().blocks()[0].retractions;
+    assert_eq!(masks.deltas().len(), 2);
+    assert_eq!(masks.deltas()[0], (Version(2), [0].into_iter().collect()));
+    assert_eq!(masks.deltas()[1], (Version(3), [1].into_iter().collect()));
+    assert_eq!(catalog.held_bytes(), head.instant_series().catalog_bytes());
+    assert_eq!(node.used_bytes(), base + catalog.held_bytes());
+    assert!(node.peak_bytes() > node.used_bytes());
+    Ok(())
+}
+
+#[tokio::test]
 async fn cold_open_enforces_head_memory_before_decompressing_series_blocks() -> Result<()> {
     use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
     use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::TableName};

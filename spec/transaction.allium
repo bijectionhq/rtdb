@@ -2260,6 +2260,7 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- Before append, refuse an authored decision containing a series put with LIMIT_KIND_SERIES_BYTES when the resulting metadata charge exceeds its limit.
 -- The default is 256 MiB per database for retained slots, feed, masks, names and value directory references.
 -- Reserve references per occurrence and per 256 KiB extent independently of deduplication and whether the value is still inline.
+-- Each block reserves 128 bytes for the initial delta vector and 256 bytes per slot for independent versioned masks, including spare capacity, before the first removal.
 -- The running metadata charge matches a full recount after projection, filtering, settlement and reopen.
 -- A saturated charge is recounted when history retires, and never causes an arithmetic refusal on replay.
 -- Removal-only decisions, erasure and replay of previously decided records bypass this admission.

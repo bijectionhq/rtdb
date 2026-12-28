@@ -97,6 +97,15 @@ pub(super) fn vector_charge(count: usize, rounded: Option<usize>, width: usize) 
     slots.saturating_mul(width)
 }
 
+/// The wire already pays for the bytes. Prost reserves at least eight bytes
+/// for a nonempty `Vec<u8>`, which moves with the unit into the ordered set.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if 0 < bytes && bytes < 8 { 8 - bytes } else { 0int },
+))]
+pub(super) fn unit_slack(bytes: usize) -> usize {
+    if bytes == 0 { 0 } else { 8usize.saturating_sub(bytes) }
+}
+
 /// A push into spare capacity must not replace the scratch reservation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> before < after,

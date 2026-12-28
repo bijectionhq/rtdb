@@ -318,6 +318,8 @@
 -- An opening charges the stored bytes of the registers outside the series subtree, the schema pages and the statistics page to the execution memory of the whole node before decoding them.
 -- The series subtree reserves its growing index and the working space of the current decode together.
 -- The opening counts repeated protobuf fields before allocating their vectors, including feed units and erase spans, and admits the converted sets and spans while their wire vectors still live.
+-- The charge for a nonempty feed unit includes its byte vector's minimum capacity of eight bytes.
+-- The opening reserves retraction frames, bitmap decoder scratch and resident deltas and containers before decoding any mask, even for a block declaring just one row.
 -- The decoded series catalog charge replaces the construction estimate and includes the routing index and value directory once.
 -- Each opened head holds its charge until the last head derived from it ends.
 -- An opening that the node has no room for is refused as busy (rtdb/memory-budget-exceeded). It names the database, the bytes and, once the root is read, its largest section. Nothing is quarantined, and the other databases of the node serve on.
@@ -557,6 +559,7 @@
 -- Scaled sums reduce each uninterrupted decimal run in wide integers before scaling and can round differently.
 -- Retractions on persisted `RTDBTS04` blocks are recorded as MVCC cut-stamped roaring bitmaps inside `VersionedRetractions` rather than mutating blocks in place.
 -- Every `PersistedTimeSeriesBlock` records its `created_at` commit `Version` alongside its `VersionedRetractions`, and compaction through a floor `Version` folds deltas at or below that floor into the block's base roaring bitmap.
+-- Admission rejects a slot named in both the base and a delta or in two deltas before installing the block in its series.
 -- `InstantSeriesManifest` persists the blocks of the instant series, each with its bytes, its descriptor and its cut-stamped retraction deltas, in the paged schema image of `DbHead` (omitted when empty), preserving exact MVCC state across checkpoint recovery, delta replay, cut-capped fork inheritance, and in-place restore rewind.
 -- The entry of a series block is taken only with known flags that agree with its fields, with bounds in order, and called empty exactly where it has no rows.
 -- A block travels in the fold, and none is in the object store. Its bytes are read only where they are the ones that name it and have the rows and the first and last instants that its entry states.

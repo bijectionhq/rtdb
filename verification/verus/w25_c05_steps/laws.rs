@@ -48,14 +48,14 @@ fn both_counts_agree_where_neither_is_cut(times: usize) {
     assert(manifest == equivalent);
 }
 
-fn headers_and_parts_survive_the_estimate(payload: usize, serialized: usize, bytes: usize) {
+fn headers_and_parts_survive_the_estimate(payload: usize, rows: usize, bytes: usize) {
     let block = root_charge(RootPart::Block { payload });
-    let mask = root_charge(RootPart::Mask { serialized });
+    let mask = root_charge(RootPart::Masks { rows });
     let edit = root_charge(RootPart::Edit);
     let field = root_charge(RootPart::SampleField { bytes });
     let storage = root_add(block, mask);
     let pending = root_add(edit, field);
-    assert(storage == if 288 + payload + serialized > usize::MAX { usize::MAX as int } else { 288 + payload + serialized });
+    assert(storage == if 384 + payload + 256 * rows > usize::MAX { usize::MAX as int } else { 384 + payload + 256 * rows });
     assert(pending == if 208 + bytes > usize::MAX { usize::MAX as int } else { 208 + bytes });
 }
 

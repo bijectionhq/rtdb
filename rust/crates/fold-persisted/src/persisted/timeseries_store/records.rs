@@ -8,7 +8,7 @@ use sha2::{Digest as _, Sha256};
 mod records_w43_step;
 use records_w43_step::{
     Header, HeaderEdit, Payload, Shape, additional_bytes, block_allocation, header_edit, observe_block,
-    payload, record_charge, single_record, vector_charge,
+    payload, record_charge, single_record, unit_slack, vector_charge,
 };
 
 type Digest = [u8; 32];
@@ -176,15 +176,17 @@ fn growth<T>(count: usize) -> Option<usize> {
 
 /// Follow a schema path, counting across every occurrence of an enclosing
 /// message because prost can merge several occurrences into the same field.
-fn repeated<T>(raw: &[u8], path: &[u32], count: &mut usize, budget: &mut DecodeBudget<'_>) -> Result<()> {
+fn repeated<T>(
+    raw: &[u8], path: &[u32], count: &mut usize, slack: fn(usize) -> usize, budget: &mut DecodeBudget<'_>,
+) -> Result<()> {
     let Some((&wanted, rest)) = path.split_first() else {
-        let extra = growth::<T>(*count);
+        let extra = growth::<T>(*count).unwrap_or(0).saturating_add(slack(raw.len()));
         *count += 1;
-        if let Some(bytes) = extra { budget.charge(bytes, 0)?; }
+        if extra != 0 { budget.charge(extra, 0)?; }
         return Ok(());
     };
     fields(raw, |tag, bytes| {
-        if tag == wanted { repeated::<T>(bytes, rest, count, budget)?; }
+        if tag == wanted { repeated::<T>(bytes, rest, count, slack, budget)?; }
         Ok(())
     })
 }
@@ -212,11 +214,11 @@ fn admit_record(records: &SeriesRecords, raw: &[u8], budget: &mut DecodeBudget<'
             Payload::Series => block_size(bytes)?,
             Payload::Event => {
                 // FeedEdit.edit -> InstantSeriesEdit.put -> Sample.units.
-                repeated::<Vec<u8>>(bytes, &[3, 4, 4], &mut 0, budget)?;
+                repeated::<Vec<u8>>(bytes, &[3, 4, 4], &mut 0, unit_slack, budget)?;
                 entry_size(&records.events)
             }
             Payload::Marks => {
-                repeated::<manifest_wire::EraseSpan>(bytes, &[4], &mut 0, budget)?;
+                repeated::<manifest_wire::EraseSpan>(bytes, &[4], &mut 0, |_| 0, budget)?;
                 entry_size(&records.marks)
             }
             Payload::Time => entry_size(&records.times),
@@ -352,6 +354,25 @@ mod tests {
         let error = SeriesRecords::default().take(&raw, &mut budget).unwrap_err();
         assert_eq!(error.code, MEMORY_BUDGET_EXCEEDED);
         assert!(node.peak_bytes() > raw.len());
+    }
+
+    #[test]
+    fn short_feed_units_reserve_their_minimum_capacity_beside_the_wire_bytes() -> Result<()> {
+        use rtdb_tx_contract::fold::{InstantSeriesEdit, instant_series_edit};
+        let put = instant_series_edit::Sample {
+            units: vec![vec![], vec![1], vec![2; 7], vec![3; 8], vec![4; 9]], ..Default::default()
+        };
+        let edit = InstantSeriesEdit { op: Some(instant_series_edit::Op::Put(put)), ..Default::default() };
+        let raw = proto::InstantSeriesManifest {
+            events: vec![manifest_wire::FeedEdit { version: Some(1), ordinal: Some(0), edit: Some(edit) }],
+            ..Default::default()
+        }.encode_to_vec();
+        let mut budget = DecodeBudget::Opening { held: 0, require: &|_, _| Ok(()) };
+        SeriesRecords::default().take(&raw, &mut budget)?;
+        let DecodeBudget::Opening { held, .. } = budget else { unreachable!() };
+        let vectors = repeated_bytes::<manifest_wire::FeedEdit>(1) + repeated_bytes::<Vec<u8>>(5);
+        assert_eq!(held, raw.len() + vectors + 7 + 1);
+        Ok(())
     }
 
     #[test]

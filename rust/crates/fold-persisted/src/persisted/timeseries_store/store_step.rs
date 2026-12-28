@@ -18,20 +18,22 @@ pub(super) enum RootPart {
     Manifest { times: usize },
     NamedEntry,
     Block { payload: usize },
-    Mask { serialized: usize },
+    Masks { rows: usize },
     Edit,
     SampleField { bytes: usize },
     EraseSpans { count: usize },
 }
 
 /// Include the root header even when there are no edit times.
-/// A block and each of its masks carry separate headers.
+/// Reserve the first four delta slots (128 bytes) and one possible displacement per row.
+/// Each can need its own version and bitmap with vector growth (64 bytes),
+/// four initial Roaring containers and a singleton store (192 bytes).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match part {
         RootPart::Manifest { times } => out == if 64 + 64 * times > usize::MAX { usize::MAX as int } else { 64 + 64 * times },
         RootPart::NamedEntry => out == 64,
         RootPart::Block { payload } => out == if 256 + payload > usize::MAX { usize::MAX as int } else { 256 + payload },
-        RootPart::Mask { serialized } => out == if 32 + serialized > usize::MAX { usize::MAX as int } else { 32 + serialized },
+        RootPart::Masks { rows } => out == if 128 + 256 * rows > usize::MAX { usize::MAX as int } else { 128 + 256 * rows },
         RootPart::Edit => out == 192,
         RootPart::SampleField { bytes } => out == if 16 + bytes > usize::MAX { usize::MAX as int } else { 16 + bytes },
         RootPart::EraseSpans { count } => out == if 32 * count > usize::MAX { usize::MAX as int } else { 32 * count },
@@ -42,7 +44,7 @@ pub(super) fn root_charge(part: RootPart) -> usize {
         RootPart::Manifest { times } => 64usize.saturating_add(times.saturating_mul(64)),
         RootPart::NamedEntry => 64,
         RootPart::Block { payload } => 256usize.saturating_add(payload),
-        RootPart::Mask { serialized } => 32usize.saturating_add(serialized),
+        RootPart::Masks { rows } => 128usize.saturating_add(rows.saturating_mul(256)),
         RootPart::Edit => 192,
         RootPart::SampleField { bytes } => 16usize.saturating_add(bytes),
         RootPart::EraseSpans { count } => count.saturating_mul(32),
@@ -322,6 +324,27 @@ pub fn settled_edit_is_sound(
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count > 0))]
 pub(super) fn has_registrations(count: usize) -> bool {
     count != 0
+}
+
+/// The two zero varints of an empty mask allocate nothing.
+/// Each delta has at least nine framing bytes for a 32-byte pair with doubling,
+/// plus the initial four slots. Each portable container has a four-byte description
+/// and at least two data bytes for a container (at most 40 bytes) and its store.
+/// Eight times the wire size covers both, including run storage and spare capacity.
+///
+/// Scratch covers the 24-byte frames (at most one per nine bytes) and vector
+/// relocation. Roaring can request a table or run array before discovering
+/// truncation. Allow two 64K tables of four bytes and the 64K-bit run map.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 as int == if wire <= 2 { 0int } else if 128 + 8 * wire > usize::MAX { usize::MAX as int } else { 128 + 8 * wire },
+    out.1 as int == if wire <= 2 { inline as int } else if inline + 4 * wire + 532480 > usize::MAX { usize::MAX as int }
+        else { inline + 4 * wire + 532480 },
+))]
+pub(super) fn retraction_charge(wire: usize, inline: usize) -> (usize, usize) {
+    if wire <= 2 { return (0, inline); }
+    let masks = wire.saturating_mul(8).saturating_add(128);
+    let scratch = wire.saturating_mul(4).saturating_add(2 * 65536 * 4 + 8192);
+    (masks, inline.saturating_add(scratch))
 }
 
 /// Resident slot chains and temporary decode buffers have different lifetimes.

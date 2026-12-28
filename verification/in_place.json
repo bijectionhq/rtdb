@@ -36933,6 +36933,7 @@
         "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::payload": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::additional_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::vector_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::unit_slack": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::header_edit": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::single_record": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::revisions::revisions_w43_step::retire": "rust/crates/fold-persisted/src/persisted/timeseries_store/revisions_w43_step.rs",
@@ -36986,6 +36987,7 @@
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::release_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_base_retraction_allowed": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::store_step::retraction_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_extents_match": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_row_count_fits_u32": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_strictly_newer": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
@@ -37287,6 +37289,13 @@
           "find": "if after > before { Some(after - before) }",
           "replace": "if after >= before { Some(after - before) }",
           "defect": "Replaces scratch even when no new slots are allocated."
+        },
+        "fold_series_unit_slack": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::unit_slack",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+          "find": "8usize.saturating_sub(bytes)",
+          "replace": "4usize.saturating_sub(bytes)",
+          "defect": "Leaves short units below the minimum byte vector capacity."
         },
         "fold_series_vector_charge": {
           "function": "rtdb_fold_persisted::persisted::timeseries_store::records::records_w43_step::vector_charge",
@@ -38680,6 +38689,12 @@
           "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
           "find": "if empty { 0 } else { charge }",
           "replace": "charge"
+        },
+        "fold-store-step-retraction-charge": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::retraction_charge",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "wire.saturating_mul(8).saturating_add(128)",
+          "replace": "wire.saturating_add(128)"
         },
         "fold-store-step-block-charge": {
           "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_charge",

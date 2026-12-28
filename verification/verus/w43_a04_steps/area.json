@@ -20,6 +20,7 @@
     "proof::laws::header_excludes_payload": "verification/verus/w43_a04_steps/laws.rs",
     "proof::laws::parking_keeps_the_closing_cut": "verification/verus/w43_a04_steps/laws.rs",
     "proof::records_w43_step::vector_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+    "proof::records_w43_step::unit_slack": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
     "proof::records_w43_step::additional_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
     "proof::records_w43_step::payload": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
     "proof::records_w43_step::observe_block": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
@@ -74,6 +75,23 @@
         {
           "file": "rust/crates/cell-registers/src/standing/standing_w43_step.rs",
           "function": "closing_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_series_unit_slack": {
+      "defect": "Leaves short units below the minimum byte vector capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+          "find": "8usize.saturating_sub(bytes)",
+          "replace": "4usize.saturating_sub(bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs",
+          "function": "unit_slack",
           "category": "postcondition not satisfied"
         }
       ]

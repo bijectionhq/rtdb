@@ -82,6 +82,7 @@
     "proof::store_step::unit_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::count_unit": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::block_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::retraction_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::has_registrations": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::block_base_retraction_allowed": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::block_extents_match": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
@@ -1311,6 +1312,23 @@
         }
       ]
     },
+    "fold-store-step-retraction-charge": {
+      "defect": "Counts only wire bytes for decoded retraction masks.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "wire.saturating_mul(8).saturating_add(128)",
+          "replace": "wire.saturating_add(128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "retraction_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fold-store-step-block-charge": {
       "defect": "Omits decoded bytes from the resident block index.",
       "mutate": [
@@ -1499,12 +1517,12 @@
       ]
     },
     "w8_store_root_loses_mask_header": {
-      "defect": "Retraction masks omit their individual headers.",
+      "defect": "Omits the initial allocation of the delta vector.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
-          "find": "32usize.saturating_add(serialized)",
-          "replace": "serialized"
+          "find": "128usize.saturating_add(rows.saturating_mul(256))",
+          "replace": "rows.saturating_mul(256)"
         }
       ],
       "expect": [
