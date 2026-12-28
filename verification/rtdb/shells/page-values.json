@@ -32,7 +32,7 @@
         "the rebuilt page pads the new bytes with zeros": "fn\\s+encode_padded_record_batch\\(\\s*schema:\\s*&Schema,\\s*page:\\s*&RecordBatch,\\s*metadata_length:\\s*i32,\\s*body_length:\\s*i64,\\s*memory:\\s*&Arc<MemoryBudget>,?\\s*\\)\\s*->\\s*Result<Vec<u8>>\\s*\\{[\\s\\S]*?block\\.extend_from_slice\\(&metadata\\);\\s*block\\.resize\\(metadata_end,\\s*0\\);\\s*body\\.write\\(&mut\\s+block\\)\\.map_err\\(io_error\\)\\?;\\s*block\\.resize\\(metadata_end\\s*\\+\\s*body_end,\\s*0\\);\\s*Ok\\(block\\)",
         "a page keeps room for the nulls that an erase writes into the evidence": "_\\s+if\\s+!stores_bitmap\\(null_count,\\s+gains_nulls\\)\\s+=>\\s+Part::Empty,",
         "the columns with such room are the evidence of an event": "let\\s+gains_nulls\\s+=\\s+PATCHED_COLUMNS\\.contains\\(\\&field\\.name\\(\\)\\.as_str\\(\\)\\);",
-        "the evidence of an event is its admission and the units of its delete": "pub\\s+const\\s+PATCHED_COLUMNS:\\s+\\[\\&str;\\s+2\\]\\s+=\\s+\\[\"_write_admission\",\\s+\"_delete_units\"\\];"
+        "the delete units are the only event evidence stored for erasure": "pub\\s+const\\s+PATCHED_COLUMNS:\\s+\\[\\&str;\\s+1\\]\\s+=\\s+\\[\"_delete_units\"\\];"
       }
     },
     {
@@ -40,7 +40,7 @@
         "rust/crates/format/src/event.rs"
       ],
       "require": {
-        "an erase empties the columns that a file keeps room in": "pub\\s+const\\s+EVIDENCE_FIELDS:\\s+\\[\\&str;\\s+2\\]\\s+=\\s+rtdb_ipc::canonical::PATCHED_COLUMNS;"
+        "an erase empties the columns that a file keeps room in": "pub\\s+const\\s+EVIDENCE_FIELDS:\\s+\\[\\&str;\\s+1\\]\\s+=\\s+rtdb_ipc::canonical::PATCHED_COLUMNS;"
       }
     },
     {
