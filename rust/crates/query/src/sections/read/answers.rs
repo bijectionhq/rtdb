@@ -194,7 +194,7 @@ pub(super) async fn answer_at<S: SectionSource>(
         };
         let visibility = table_vis[table_idx];
         let access = scope.access();
-        let selected: Vec<_> = queries.iter().enumerate().filter(|(_, query)| !query.is_describe() && query.predicate.table == *name).collect();
+        let mut selected: Vec<_> = queries.iter().enumerate().filter(|(_, query)| !query.is_describe() && query.predicate.table == *name).collect();
         if defined.def.instant_series() {
             for &(number, query) in &selected {
                 let max_page_bytes = page_limit(number);
@@ -454,113 +454,12 @@ pub(super) async fn answer_at<S: SectionSource>(
             }
             section_answers[number] = Some(result?);
         }
-        let selected = selected.into_iter().filter(|(number, _)| {
-            matches!(operators[*number], PageOperator::Scalar)
-        });
-        if selected.clone().next().is_none() {
-            continue;
+        selected.retain(|(number, _)| matches!(operators[*number], PageOperator::Scalar));
+        if !selected.is_empty() {
+            let table = ScalarTable { defined, scope, expiry_at };
+            let fetched = table.fetch(captured, admission, &selected, &indexed, &mut seeks, work, clock, &members).await?;
+            rows.insert(name, fetched);
         }
-        let seek_started = clock.filter(|_| selected.clone().next().is_some()).map(|now| now());
-        // A query no index serves reads every row at its places, or the whole table where it selects every place; one
-        // an index serves reads, at the places no such query reads whole, the rows its entries name.
-        let mut places = BTreeSet::new();
-        let every = selected.clone().any(|(number, query)| {
-            page_policy::whole_table(indexed[number].is_some(), seeks.contains_key(&number), query.predicate.every_place())
-        });
-        let mut entry_ranges = BTreeMap::<_, (EntryKey, BTreeSet<KeyRange>)>::new();
-        let mut chosen = BTreeMap::new();
-        let mut probed = Vec::new();
-        for (number, query) in selected.clone().filter(|_| !every) {
-            if let Some((members, _)) = &indexed[number] {
-                places.extend(members.iter().cloned());
-                continue;
-            }
-            let predicate = &query.predicate;
-            let seek = seeks.get(&number);
-            let at = predicate.partition_in.iter().cloned()
-                .chain(members.iter().filter(|place| predicate.partition_prefixes.iter().any(|prefix| place.starts_with(prefix))).cloned());
-            match seek {
-                None => places.extend(at),
-                // Counts over a scoped table would include rows the reader cannot see, so only an unrestricted seek chooses by them.
-                Some(seek) if page_policy::compare_seeks(access == RowAccess::All, seek.alternatives.len()) => {
-                    let at: BTreeSet<_> = at.collect();
-                    let (key, entries, choice) = costed_seek(captured, seek, &at, expiry_at.0, admission).await?;
-                    if let Some(report) = work.get_mut(number) {
-                        let access_predicate = table_admission(&defined.def, access);
-                        let allow_cost = table_allow_cost_alternatives(
-                            &defined.def,
-                            access,
-                        ) && scope == &ScopeFilter::Database;
-                        if scope == &ScopeFilter::Database {
-                            report.choice = Some(choice);
-                        }
-                        report.set_plan(scan_receipt_from_choice(&choice, &access_predicate, allow_cost, false));
-                    }
-                    probed.push((key.arity, entries));
-                    chosen.insert(number, key);
-                }
-                Some(seek) => {
-                    let (_, ranges) = entry_ranges.entry((seek.table.clone(), seek.key.section()))
-                        .or_insert_with(|| (seek.key.clone(), BTreeSet::new()));
-                    for place in at {
-                        ranges.extend(seek.key.window.ranges(&place));
-                    }
-                }
-            }
-        }
-        for (number, key) in chosen {
-            if let Some(seek) = seeks.get_mut(&number) { seek.key = key; }
-        }
-        let read_whole = |place: &[u8]| every || places.contains(place);
-        let mut named = BTreeSet::new();
-        for (arity, entries) in probed {
-            for entry in entries {
-                let row = rtdb_index::derive::entry_row(&entry, arity);
-                if let Some(row) = row && split_key(&row).is_some_and(|(place, _)| !read_whole(&place)) {
-                    named.insert(row);
-                }
-            }
-        }
-        // A table read whole holds every row an entry could name.
-        for (_, (key, ranges)) in entry_ranges {
-            let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Places };
-            let entries = index_entries(captured, &key.section, ranges.into_iter().collect(), reach, admission,
-                key.valid.map(|valid| (valid, expiry_at.0))).await?;
-            for entry in entries {
-                let row = rtdb_index::derive::entry_row(&entry, key.arity);
-                if let Some(row) = row && split_key(&row).is_some_and(|(place, _)| !read_whole(&place)) {
-                    named.insert(row);
-                }
-            }
-        }
-        let row_ranges = if every { vec![rtdb_typed_model::seek::whole_range()] } else { places.iter().map(|place| index::place_rows(place)).collect() };
-        let seek = captured.rows(defined, row_ranges, RowTime::Cut, admission).await?;
-        let point = captured.rows(defined, named.iter().map(|key| rtdb_typed_model::seek::row_point(key)).collect(), RowTime::Cut, admission).await?;
-        if let Some((clock, started)) = clock.zip(seek_started) {
-            let elapsed = clock().saturating_duration_since(started);
-            for (number, query) in selected {
-                let has_seek = seeks.contains_key(&number);
-                let (access_path, index) = match seeks.get(&number).map(|seek| &seek.key) {
-                    _ if every => (AccessPath::WholeTable, None),
-                    Some(key) => (AccessPath::OrderedIndexSeek, Some(key.name.as_str())),
-                    None => (AccessPath::PartitionSeek, None),
-                };
-                work[number].path(access_path, index);
-                let allow_cost = table_allow_cost_alternatives(
-                    &defined.def,
-                    access,
-                ) && scope == &ScopeFilter::Database;
-                if every && has_seek {
-                    let access_predicate = table_admission(&defined.def, access);
-                    work[number].set_plan(scan_receipt_from_choice(&Choice::uncosted(1), &access_predicate, allow_cost, true));
-                } else if work[number].plan.is_none() {
-                    work[number].set_plan(scan_plan(&defined.def, query, scope, Scan::Scalar { every, has_seek }));
-                }
-                work[number].add_duration(elapsed);
-            }
-        }
-        let table_rows = seek.into_iter().chain(point).flatten().map(|(_, row)| row).collect();
-        rows.insert(name, table_rows);
     }
     let mut answers = Vec::with_capacity(queries.len());
     let mut schemas = BTreeMap::new();
@@ -575,33 +474,10 @@ pub(super) async fn answer_at<S: SectionSource>(
         } else if let Some(result) = section_answers[number].take() {
             result
         } else {
-            let additions = &staged_additions[number];
-            let table_rows = rows.get(&query.predicate.table).map(Vec::as_slice).unwrap_or(&[]);
-            let committed = table_rows.iter()
-                .filter(|(row, _)| membership.as_ref().is_none_or(|(places, _)| places.contains(&row.key.prefix)));
-            let committed = committed.map(|(row, origin)| (row, origin));
-            let answer = if let Some((clock, telemetry)) = clock.zip(work.get_mut(number)) {
-                let started = clock();
-                let seek = match telemetry.access {
-                    AccessPath::OrderedIndexSeek => seeks.get(&number),
-                    _ => None,
-                };
-                let inputs = rows_with_staged(query, committed, additions.iter().copied(), &AdapterOrigin::Staged);
-                let answer = row_answer_bounded(query, def, query.predicate.spans_places(), inputs.inspect(|(row, origin)| {
-                    let place = query.predicate.admits_place(&row.key.prefix);
-                    let valid = query.predicate.valid.admits(&row.valid);
-                    let indexed = page_policy::indexed_input(**origin == AdapterOrigin::Staged, seek.is_some());
-                    let in_window = place && valid && indexed && seek.is_some_and(|seek| seek.key.admits_row(def, row));
-                    if page_policy::count_input(place, valid, indexed, in_window) {
-                        telemetry.examined(1, indexed);
-                    }
-                }), admission, max_page_bytes)?;
-                telemetry.section(page_policy::reports_section(telemetry.index_entries, telemetry.access == AccessPath::OrderedIndexSeek));
-                telemetry.elapsed(clock, started);
-                answer
-            } else {
-                row_answer_with_staged_bounded(query, def, committed, additions.iter().copied(), &AdapterOrigin::Staged, query.predicate.spans_places(), admission, max_page_bytes)?
-            };
+            let answer = scalar_answer(
+                query, def, rows.get(&query.predicate.table).map_or(&[], Vec::as_slice), membership.as_ref(),
+                &staged_additions[number], seeks.get(&number), clock.zip(work.get_mut(number)), admission, max_page_bytes,
+            )?;
             (answer, None)
         };
         if let Some(telemetry) = work.get_mut(number) { telemetry.returned(&answer); }
@@ -611,32 +487,214 @@ pub(super) async fn answer_at<S: SectionSource>(
             .map(str::to_owned);
         let uncovered_fields = defined.uncovered_fields.clone();
         let row_erasure = row_erasures[number].take();
-        // The reply needs the complete definition even for a narrow hit. A
-        // repeated leg of this table at the same cut can share all its defaults.
-        let schema = if queries.len() == 1 {
-            let defaults = def.columns.iter().filter_map(|column| column.backfill.as_ref());
-            admission.charge(workspace::checked_sum_bytes(defaults.map(|value| value.held_bytes() as u64))?)?;
-            Arc::new(def.clone())
-        } else {
-            match schemas.entry(&def.table) {
-                std::collections::btree_map::Entry::Occupied(entry) => Arc::clone(entry.get()),
-                std::collections::btree_map::Entry::Vacant(entry) => {
-                    let defaults = def.columns.iter().filter_map(|column| column.backfill.as_ref());
-                    admission.charge(workspace::checked_sum_bytes(defaults.map(|value| value.held_bytes() as u64))?)?;
-                    Arc::clone(entry.insert(Arc::new(def.clone())))
-                }
-            }
-        };
+        let schema = answer_schema(def, queries.len(), &mut schemas, admission)?;
         let mut answer = TypedAnswer { series_digest: series_digests.remove(&number), def: schema, visibility_column, uncovered_fields, answer, section_footprint, row_erasure, count_contributors: None, row_system_from: row_system_froms[number].take() };
         if let Some((places, dependencies)) = membership {
-            let expiry = unit_expiries.remove(&number).unwrap_or_else(|| rows.get(&query.predicate.table).into_iter().flatten()
-                .filter(|(row, _)| places.contains(&row.key.prefix) && query.predicate.valid.admits(&row.valid))
-                .filter_map(|(row, _)| row.expires.map(Timestamp).filter(|expiry| *expiry > query.predicate.expiry_instant(expiry_at)))
-                .min());
+            let expiry = unit_expiries.remove(&number).unwrap_or_else(|| {
+                membership_expiry(rows.get(&query.predicate.table).map_or(&[], Vec::as_slice), &places, &query.predicate, expiry_at)
+            });
             answer.attach_memberships(&query.predicate, places, dependencies, expiry)?;
         }
         answer.record_expiry_instant(&query.predicate, cut, expiry_at);
         answers.push(answer);
     }
     Ok(answers)
+}
+
+type Places = BTreeSet<Vec<u8>>;
+type SectionRanges = BTreeMap<(TableRef, (SectionKey, Option<ValidSelect>)), (EntryKey, BTreeSet<KeyRange>)>;
+
+/// The union of the scalar reads for one table.
+/// Whole places subsume named rows, including those from an earlier speculative seek.
+#[derive(Default)]
+struct ScalarRanges {
+    places: Places,
+    entries: SectionRanges,
+    probed: Vec<(usize, Vec<Vec<u8>>)>,
+}
+
+struct ScalarTable<'a> {
+    defined: &'a Defined,
+    scope: &'a ScopeFilter,
+    expiry_at: Timestamp,
+}
+
+impl ScalarTable<'_> {
+    #[allow(clippy::indexing_slicing, reason = "Each selected query retains its original batch index.")]
+    #[allow(clippy::too_many_arguments)]
+    async fn fetch<S: SectionSource>(
+        &self, source: &S, budget: &mut S::Budget, selected: &[(usize, &Query)], indexed: &[Option<Membership>],
+        seeks: &mut BTreeMap<usize, IndexSeek>, work: &mut [QueryWork], clock: Option<WorkClock<'_>>, members: &Places,
+    ) -> Result<Vec<AdapterRow>> {
+        let started = clock.map(|now| now());
+        let every = selected.iter().any(|&(number, query)| {
+            page_policy::whole_table(indexed[number].is_some(), seeks.contains_key(&number), query.predicate.every_place())
+        });
+        let mut ranges = ScalarRanges::default();
+        if !every {
+            for &(number, query) in selected {
+                if let Some((places, _)) = &indexed[number] {
+                    ranges.places.extend(places.iter().cloned());
+                    continue;
+                }
+                let at = scalar_places(&query.predicate, members);
+                self.add_ranges(source, budget, &mut ranges, at, seeks.get_mut(&number), work.get_mut(number)).await?;
+            }
+        }
+        let rows = self.read_ranges(source, budget, ranges, every).await?;
+        if let Some((clock, started)) = clock.zip(started) {
+            self.report_reads(selected, seeks, every, work, clock().saturating_duration_since(started));
+        }
+        Ok(rows.collect())
+    }
+
+    async fn add_ranges<S: SectionSource>(
+        &self, source: &S, budget: &mut S::Budget, ranges: &mut ScalarRanges,
+        at: impl Iterator<Item = Vec<u8>> + Send, seek: Option<&mut IndexSeek>, work: Option<&mut QueryWork>,
+    ) -> Result<()> {
+        match seek {
+            None => ranges.places.extend(at),
+            Some(seek) if page_policy::compare_seeks(self.scope.access() == RowAccess::All, seek.alternatives.len()) => {
+                let places = at.collect();
+                let (key, entries, choice) = costed_seek(source, seek, &places, self.expiry_at.0, budget).await?;
+                if let Some(report) = work { self.report_choice(report, choice); }
+                ranges.probed.push((key.arity, entries));
+                seek.key = key;
+            }
+            Some(seek) => {
+                let (_, entries) = ranges.entries.entry((seek.table.clone(), seek.key.section()))
+                    .or_insert_with(|| (seek.key.clone(), BTreeSet::new()));
+                for place in at { entries.extend(seek.key.window.ranges(&place)); }
+            }
+        }
+        Ok(())
+    }
+
+    async fn read_ranges<S: SectionSource>(
+        &self, source: &S, budget: &mut S::Budget, ranges: ScalarRanges, every: bool,
+    ) -> Result<impl Iterator<Item = AdapterRow>> {
+        let ScalarRanges { places, entries, probed } = ranges;
+        let mut named = BTreeSet::new();
+        for (arity, keys) in probed {
+            name_points(&mut named, keys, arity, every, &places);
+        }
+        for (_, (key, ranges)) in entries {
+            let reach = if self.scope.access() == RowAccess::All { Reach::Enclosing } else { Reach::Places };
+            let keys = index_entries(source, &key.section, ranges.into_iter().collect(), reach, budget,
+                key.valid.map(|valid| (valid, self.expiry_at.0))).await?;
+            name_points(&mut named, keys, key.arity, every, &places);
+        }
+        let row_ranges = if every { vec![rtdb_typed_model::seek::whole_range()] }
+            else { places.iter().map(|place| index::place_rows(place)).collect() };
+        let seek = source.rows(self.defined, row_ranges, RowTime::Cut, budget).await?;
+        let points = named.iter().map(|key| rtdb_typed_model::seek::row_point(key)).collect();
+        let point = source.rows(self.defined, points, RowTime::Cut, budget).await?;
+        Ok(seek.into_iter().chain(point).flatten().map(|(_, row)| row))
+    }
+
+    fn report_choice(&self, report: &mut QueryWork, choice: Choice) {
+        let access = self.scope.access();
+        let predicate = table_admission(&self.defined.def, access);
+        let allow_cost = table_allow_cost_alternatives(&self.defined.def, access) && self.scope == &ScopeFilter::Database;
+        if self.scope == &ScopeFilter::Database { report.choice = Some(choice); }
+        report.set_plan(scan_receipt_from_choice(&choice, &predicate, allow_cost, false));
+    }
+
+    #[allow(clippy::indexing_slicing, reason = "With a work clock every query has one report at its batch index.")]
+    fn report_reads(
+        &self, selected: &[(usize, &Query)], seeks: &BTreeMap<usize, IndexSeek>, every: bool,
+        work: &mut [QueryWork], duration: std::time::Duration,
+    ) {
+        for &(number, query) in selected {
+            let key = seeks.get(&number).map(|seek| &seek.key);
+            self.report_path(&mut work[number], query, key, every);
+            work[number].add_duration(duration);
+        }
+    }
+
+    fn report_path(&self, work: &mut QueryWork, query: &Query, key: Option<&EntryKey>, every: bool) {
+        use page_policy::ScalarPath;
+        let path = page_policy::scalar_path(every, key.is_some());
+        match path {
+            ScalarPath::Table { .. } => work.path(AccessPath::WholeTable, None),
+            ScalarPath::Ordered => work.path(AccessPath::OrderedIndexSeek, key.map(|key| key.name.as_str())),
+            ScalarPath::Partition => work.path(AccessPath::PartitionSeek, None),
+        }
+        let def = &self.defined.def;
+        if let ScalarPath::Table { displaced: true } = path {
+            let access = self.scope.access();
+            let allow_cost = table_allow_cost_alternatives(def, access) && self.scope == &ScopeFilter::Database;
+            work.set_plan(scan_receipt_from_choice(&Choice::uncosted(1), &table_admission(def, access), allow_cost, true));
+        } else if work.plan.is_none() {
+            work.set_plan(scan_plan(def, query, self.scope, Scan::Scalar { every, has_seek: key.is_some() }));
+        }
+    }
+}
+
+fn scalar_places<'a>(predicate: &'a Predicate, members: &'a Places) -> impl Iterator<Item = Vec<u8>> + 'a {
+    predicate.partition_in.iter().cloned().chain(members.iter().filter(|place| {
+        predicate.partition_prefixes.iter().any(|prefix| place.starts_with(prefix))
+    }).cloned())
+}
+
+fn name_points(named: &mut Places, entries: Vec<Vec<u8>>, arity: usize, every: bool, places: &Places) {
+    for entry in entries {
+        if let Some(row) = rtdb_index::derive::entry_row(&entry, arity) {
+            let covered = split_key(&row).map(|(place, _)| places.contains(&place));
+            if page_policy::needs_point(every, covered) { named.insert(row); }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scalar_answer(
+    query: &Query, def: &TableDef, rows: &[AdapterRow], membership: Option<&Membership>, additions: &[&Row],
+    seek: Option<&IndexSeek>, timed: Option<(WorkClock<'_>, &mut QueryWork)>, budget: &mut impl Admission, limit: Option<u64>,
+) -> Result<Answer<AdapterRow>> {
+    let committed = rows.iter()
+        .filter(|(row, _)| membership.is_none_or(|(places, _)| places.contains(&row.key.prefix)))
+        .map(|(row, origin)| (row, origin));
+    let Some((clock, telemetry)) = timed else {
+        return row_answer_with_staged_bounded(query, def, committed, additions.iter().copied(),
+            &AdapterOrigin::Staged, query.predicate.spans_places(), budget, limit);
+    };
+    let started = clock();
+    let ordered = telemetry.access == AccessPath::OrderedIndexSeek;
+    let seek = seek.filter(|_| ordered);
+    let inputs = rows_with_staged(query, committed, additions.iter().copied(), &AdapterOrigin::Staged);
+    let answer = row_answer_bounded(query, def, query.predicate.spans_places(), inputs.inspect(|(row, origin)| {
+        observe_input(telemetry, &query.predicate, def, row, origin, seek);
+    }), budget, limit)?;
+    telemetry.section(page_policy::reports_section(telemetry.index_entries, ordered));
+    telemetry.elapsed(clock, started);
+    Ok(answer)
+}
+
+fn observe_input(
+    work: &mut QueryWork, predicate: &Predicate, def: &TableDef, row: &Row, origin: &AdapterOrigin, seek: Option<&IndexSeek>,
+) {
+    let place = predicate.admits_place(&row.key.prefix);
+    let valid = predicate.valid.admits(&row.valid);
+    let indexed = page_policy::indexed_input(*origin == AdapterOrigin::Staged, seek.is_some());
+    let in_window = place && valid && indexed && seek.is_some_and(|seek| seek.key.admits_row(def, row));
+    if page_policy::count_input(place, valid, indexed, in_window) { work.examined(1, indexed); }
+}
+
+fn answer_schema<'a>(
+    def: &'a TableDef, count: usize, schemas: &mut BTreeMap<&'a TableName, Arc<TableDef>>, budget: &mut impl Admission,
+) -> Result<Arc<TableDef>> {
+    if let Some(schema) = schemas.get(&def.table) { return Ok(Arc::clone(schema)); }
+    let defaults = def.columns.iter().filter_map(|column| column.backfill.as_ref());
+    budget.charge(workspace::checked_sum_bytes(defaults.map(|value| value.held_bytes() as u64))?)?;
+    let schema = Arc::new(def.clone());
+    if count > 1 { schemas.insert(&def.table, Arc::clone(&schema)); }
+    Ok(schema)
+}
+
+fn membership_expiry(rows: &[AdapterRow], places: &Places, predicate: &Predicate, expiry_at: Timestamp) -> Option<Timestamp> {
+    let at = predicate.expiry_instant(expiry_at);
+    rows.iter().filter_map(|(row, _)| {
+        let expires = row.expires?;
+        page_policy::membership_deadline(places.contains(&row.key.prefix), predicate.valid.admits(&row.valid), expires, at.0)
+    }).min().map(Timestamp)
 }

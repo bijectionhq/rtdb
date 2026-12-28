@@ -82605,6 +82605,27 @@
           "replace": "place && valid",
           "defect": "A committed row outside the ordered window counts as examined."
         },
+        "page_policy_scalar_path": {
+          "function": "rtdb_query::sections::read::page_policy::scalar_path",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "if every { ScalarPath::Table { displaced: seek } }",
+          "replace": "if every { ScalarPath::Table { displaced: false } }",
+          "defect": "A whole read fails to disclose the displaced seek."
+        },
+        "page_policy_needs_point": {
+          "function": "rtdb_query::sections::read::page_policy::needs_point",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "!every && matches!(place, Some(false))",
+          "replace": "matches!(place, Some(false))",
+          "defect": "A whole read fetches a named row twice."
+        },
+        "page_policy_membership_deadline": {
+          "function": "rtdb_query::sections::read::page_policy::membership_deadline",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "if member && valid && at < expires",
+          "replace": "if member && valid && at <= expires",
+          "defect": "An already expired member supplies the next deadline."
+        },
         "page_policy_batch_mode": {
           "function": "rtdb_query::sections::read::page_policy::batch_mode",
           "file": "rust/crates/query/src/sections/read/page_policy.rs",

@@ -179,9 +179,62 @@ pub(super) fn count_input(place: bool, valid: bool, indexed: bool, in_window: bo
     place && valid && (!indexed || in_window)
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ScalarPath {
+    Table { displaced: bool },
+    Ordered,
+    Partition,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Table) == every,
+    out matches ScalarPath::Table { displaced } ==> displaced == seek,
+    (out is Ordered) == (!every && seek),
+    (out is Partition) == (!every && !seek),
+))]
+pub(super) fn scalar_path(every: bool, seek: bool) -> ScalarPath {
+    if every { ScalarPath::Table { displaced: seek } }
+    else if seek { ScalarPath::Ordered }
+    else { ScalarPath::Partition }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> every || place != Some(false)))]
+pub(super) fn needs_point(every: bool, place: Option<bool>) -> bool {
+    !every && matches!(place, Some(false))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (member && valid && expires > at),
+    out matches Some(time) ==> time == expires,
+))]
+pub(super) fn membership_deadline(member: bool, valid: bool, expires: i64, at: i64) -> Option<i64> {
+    if member && valid && at < expires { Some(expires) } else { None }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_read_displaces_a_seek_and_subsumes_its_points() {
+        assert!(matches!(scalar_path(true, true), ScalarPath::Table { displaced: true }));
+        assert!(matches!(scalar_path(true, false), ScalarPath::Table { displaced: false }));
+        assert!(matches!(scalar_path(false, true), ScalarPath::Ordered));
+        assert!(matches!(scalar_path(false, false), ScalarPath::Partition));
+        assert!(!needs_point(true, Some(false)));
+        assert!(!needs_point(false, Some(true)));
+        assert!(!needs_point(false, None));
+        assert!(needs_point(false, Some(false)));
+    }
+
+    #[test]
+    fn only_a_valid_member_can_advance_the_next_deadline() {
+        assert_eq!(membership_deadline(true, true, 5, 5), None);
+        assert_eq!(membership_deadline(true, true, 6, 5), Some(6));
+        assert_eq!(membership_deadline(false, true, 6, 5), None);
+        assert_eq!(membership_deadline(true, false, 6, 5), None);
+    }
 
     #[test]
     fn costing_a_seek_does_not_authorize_reporting_its_alternatives() {

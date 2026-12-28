@@ -24,6 +24,9 @@
     "proof::page_policy::primary_families": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::family_probe": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::count_input": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::page_policy::scalar_path": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::page_policy::needs_point": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::page_policy::membership_deadline": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::batch_mode": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::region_cell": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::region_boundary": "rust/crates/query/src/sections/read/page_policy.rs",
@@ -247,6 +250,57 @@
         {
           "file": "rust/crates/query/src/sections/read/page_policy.rs",
           "function": "count_input",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_scalar_path": {
+      "defect": "A whole read fails to disclose the displaced seek.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "if every { ScalarPath::Table { displaced: seek } }",
+          "replace": "if every { ScalarPath::Table { displaced: false } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "scalar_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_needs_point": {
+      "defect": "A whole read fetches a named row twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "!every && matches!(place, Some(false))",
+          "replace": "matches!(place, Some(false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "needs_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_membership_deadline": {
+      "defect": "An already expired member supplies the next deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "if member && valid && at < expires",
+          "replace": "if member && valid && at <= expires"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "membership_deadline",
           "category": "postcondition not satisfied"
         }
       ]
