@@ -38,10 +38,6 @@ impl TimeUnit {
         let offset = zone.offset_at(second)?;
         time_unit::shifted(self, value, offset.seconds()).ok_or_else(tick_overflow)
     }
-
-    pub fn nanos(self, ticks: i64) -> i128 { time_unit::nanos(self, ticks) }
-
-    pub fn units_per_second(self) -> i64 { time_unit::per_second(self) }
 }
 
 fn tick_overflow() -> Anomaly {

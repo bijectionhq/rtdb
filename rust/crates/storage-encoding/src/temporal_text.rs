@@ -24,7 +24,7 @@ pub enum TextDialect {
 
 /// Converts a tick count in `unit` into whole nanoseconds.
 pub fn nanos(value: i64, unit: TimeUnit) -> i128 {
-    i128::from(value) * (NANOS_PER_SECOND / i128::from(unit.units_per_second()))
+    unit.nanos(value)
 }
 
 pub fn date(days: i64) -> Result<String> {

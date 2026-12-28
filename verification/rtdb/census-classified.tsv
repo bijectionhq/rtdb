@@ -31975,7 +31975,7 @@ rust/crates/storage-encoding/src/temporal_text.rs	invalid_period_number	shell	Re
 rust/crates/storage-encoding/src/temporal_text.rs	is_overflow	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	local_timestamp	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	message	shell	Reads or renders temporal fields around temporal_text_step
-rust/crates/storage-encoding/src/temporal_text.rs	nanos	shell	Reads or renders temporal fields around temporal_text_step
+rust/crates/storage-encoding/src/temporal_text.rs	nanos	shell	Passes the signed tick count to TimeUnit::nanos.
 rust/crates/storage-encoding/src/temporal_text.rs	nanoseconds	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	offset_suffix	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	overflow	shell	Reads or renders temporal fields around temporal_text_step

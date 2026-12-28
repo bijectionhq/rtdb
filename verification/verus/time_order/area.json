@@ -21,7 +21,7 @@
     "proof::instant::Instant::seconds": "rust/crates/storage-encoding/src/instant_text/instant.rs",
     "proof::instant::Instant::nanos": "rust/crates/storage-encoding/src/instant_text/instant.rs",
     "proof::instant::Instant::counts_its_nanoseconds": "rust/crates/storage-encoding/src/instant_text/instant.rs",
-    "proof::time_unit::nanos": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+    "proof::time_unit::TimeUnit::nanos": "rust/crates/storage-encoding/src/logical/time_unit.rs",
     "proof::laws::instants_order_as_time": "verification/verus/time_order/laws.rs",
     "proof::laws::a_day_is_its_midnight": "verification/verus/time_order/laws.rs",
     "proof::laws::a_tie_is_one_place": "verification/verus/time_order/laws.rs",
@@ -210,7 +210,7 @@
         {
           "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
           "find": "(ticks as i128) * each",
-          "replace": "ticks as i128"
+          "replace": "((ticks as i128) * each) / 1_000"
         }
       ],
       "expect": [

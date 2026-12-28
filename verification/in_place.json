@@ -99256,8 +99256,8 @@
         "rtdb_storage_encoding::logical::logical_step::valid_union_leg": "rust/crates/storage-encoding/src/logical/logical_step.rs",
         "rtdb_storage_encoding::logical::logical_step::valid_width": "rust/crates/storage-encoding/src/logical/logical_step.rs",
         "rtdb_storage_encoding::logical::time_unit::floor_micros": "rust/crates/storage-encoding/src/logical/time_unit.rs",
-        "rtdb_storage_encoding::logical::time_unit::nanos": "rust/crates/storage-encoding/src/logical/time_unit.rs",
-        "rtdb_storage_encoding::logical::time_unit::per_second": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+        "rtdb_storage_encoding::logical::time_unit::TimeUnit::nanos": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+        "rtdb_storage_encoding::logical::time_unit::TimeUnit::units_per_second": "rust/crates/storage-encoding/src/logical/time_unit.rs",
         "rtdb_storage_encoding::needed::rule::agrees": "rust/crates/storage-encoding/src/needed/rule.rs",
         "rtdb_storage_encoding::needed::rule::counted": "rust/crates/storage-encoding/src/needed/rule.rs",
         "rtdb_storage_encoding::needed::rule::exact": "rust/crates/storage-encoding/src/needed/rule.rs",
@@ -99727,6 +99727,18 @@
           "find": "if null_carrier { all_null } else { read() }",
           "replace": "if null_carrier { all_null } else { let _ = read(); all_null }"
         },
+        "a_nanosecond_is_a_microsecond": {
+          "function": "rtdb_storage_encoding::logical::time_unit::TimeUnit::units_per_second",
+          "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+          "find": "pub fn units_per_second(self) -> i64 {\n        match self {\n            TimeUnit::Second => 1,\n            TimeUnit::Millisecond => 1_000,\n            TimeUnit::Microsecond => 1_000_000,\n            TimeUnit::Nanosecond => 1_000_000_000,\n        }",
+          "replace": "pub fn units_per_second(self) -> i64 {\n        match self {\n            TimeUnit::Second => 1,\n            TimeUnit::Millisecond => 1_000,\n            TimeUnit::Microsecond => 1_000_000,\n            TimeUnit::Nanosecond => 1_000_000,\n        }"
+        },
+        "ticks_become_microseconds": {
+          "function": "rtdb_storage_encoding::logical::time_unit::TimeUnit::nanos",
+          "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
+          "find": "(ticks as i128) * each",
+          "replace": "((ticks as i128) * each) / 1_000"
+        },
         "rescale_loses_sign": {
           "function": "rtdb_storage_encoding::logical::time_unit::rescale",
           "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
@@ -99736,14 +99748,14 @@
         "midnight_short_day": {
           "function": "rtdb_storage_encoding::logical::time_unit::midnight",
           "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
-          "find": "epoch_day.checked_mul(86_400 * per_second(unit))",
-          "replace": "epoch_day.checked_mul(86_399 * per_second(unit))"
+          "find": "epoch_day.checked_mul(86_400 * unit.units_per_second())",
+          "replace": "epoch_day.checked_mul(86_399 * unit.units_per_second())"
         },
         "zone_lookup_truncates": {
           "function": "rtdb_storage_encoding::logical::time_unit::containing_second",
           "file": "rust/crates/storage-encoding/src/logical/time_unit.rs",
-          "find": "ticks.checked_div_euclid(per_second(unit))",
-          "replace": "ticks.checked_div(per_second(unit))"
+          "find": "ticks.checked_div_euclid(unit.units_per_second())",
+          "replace": "ticks.checked_div(unit.units_per_second())"
         },
         "zone_offset_reversed": {
           "function": "rtdb_storage_encoding::logical::time_unit::shifted",
