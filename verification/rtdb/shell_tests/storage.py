@@ -654,8 +654,20 @@ class StorageShellTests(ShellCase):
              "if key.generation.space != self.domain {\n            return Err(invalid_metadata());",
              "if false {\n            return Err(invalid_metadata());"),
             ("a pool key is wrapped for its purpose and its path",
-             "[self.purpose.context, path.as_bytes()].concat()",
+             "pool_keys_step::wrapping_context(self.purpose.context, self.domain.as_bytes(), path.as_bytes())",
              "self.purpose.context.to_vec()"),
+            ("the KMS opens only the ciphertext of this purpose under the same path",
+             "self.kms.unwrap(&self.context(path), ciphertext).await",
+             "self.kms.unwrap(&self.context(path), wrapped).await"),
+            ("the primary answer retains its state and live envelope",
+             "Held::Retired => Slot::Retired,",
+             "Held::Retired => Slot::Absent,"),
+            ("only a draw request reaches entropy and a create uses the same generation",
+             "Prepare::Punctured => return Err(Error::Punctured),",
+             "Prepare::Punctured => {},"),
+            ("the primary decides whose key to return and both refusals survive",
+             "pool_keys_step::resolve(settled.won, key, slot(settled.held))",
+             "pool_keys_step::resolve(true, key, slot(settled.held))"),
             ("a remembered row is given only under the tag that it was read with",
              ".filter(|(held, _)| held == tag)",
              ""),
@@ -784,17 +796,17 @@ class StorageShellTests(ShellCase):
             ("Ok(assigned)", renewal.replace("assigned.seal", "self.seal(0)")),
         )
         self.check_rejected_replacements(
-            "keyring-lease", "a fresh assignment starts its lease before reading the same ring", ("let own = self.now().saturating_add(KEY_LEASE);\n"
+            "keyring-lease", "a fresh assignment starts its lease before reading the same ring", ("let own = self.now().saturating_add(L_KEY);\n"
                                                                                                   "            let (keyring, opener) = self.read_to_lease(object, seal).await?;\n"
                                                                                                   "            let until = ends_by(own, opener);\n"
                                                                                                   "            if runs(self.now(), until) {"),
-            (("let own = self.now().saturating_add(KEY_LEASE);\n"
+            (("let own = self.now().saturating_add(L_KEY);\n"
               "            let (keyring, opener) = self.read_to_lease(object, seal).await?;\n"
               "            let until = own;\n"
               "            if runs(self.now(), until) {"), ("let (keyring, opener) = self.read_to_lease(object, seal).await?;\n"
-              "            let own = self.now().saturating_add(KEY_LEASE);\n"
+              "            let own = self.now().saturating_add(L_KEY);\n"
               "            let until = ends_by(own, opener);\n"
-              "            if runs(self.now(), until) {"), ("let own = self.now().saturating_add(KEY_LEASE);\n"
+              "            if runs(self.now(), until) {"), ("let own = self.now().saturating_add(L_KEY);\n"
               "            let (keyring, opener) = self.read_to_lease(object, seal).await?;\n"
               "            let until = ends_by(own, opener);\n"
               "            if true {"),),
@@ -855,11 +867,11 @@ class StorageShellTests(ShellCase):
     def test_a_key_is_leased_from_before_its_read_and_ended_in_both_regions(self):
         for law, original, mutant in (
             ("a filled slot reads the lease clock at its start and keeps the key only until that lease ends",
-             "saturating_add(KEY_LEASE);\n                Told::Done",
-             "saturating_add(KEY_LEASE * 2);\n                Told::Done"),
+             "saturating_add(L_KEY);\n                Told::Done",
+             "saturating_add(L_KEY * 2);\n                Told::Done"),
             ("a filled slot reads the lease clock at its start and keeps the key only until that lease ends",
              "self.slot.store(key.clone(), self.until)",
-             "self.slot.store(key.clone(), self.slot.cache.now() + KEY_LEASE)"),
+             "self.slot.store(key.clone(), self.slot.cache.now() + L_KEY)"),
             ("a filled slot reads the lease clock at its start and keeps the key only until that lease ends",
              "self.until = ends_by(self.until, opener);",
              "let _ = opener;"),
@@ -895,23 +907,29 @@ class StorageShellTests(ShellCase):
 
     def test_the_waits_and_the_caches_share_the_key_watch(self):
         self.check_rejected_replacements(
+            "keyring-lease", "serving and partner master caches use the selected lease and scheduling clocks",
+            "crate::keyrings::key_lease_time(&crate::keyrings::key_runtime(effects)), effects.monotonic().clone()",
+            ("crate::keyrings::key_lease_time(&crate::keyrings::key_runtime(effects)), rtdb_effects::system::monotonic()",),
+            occurrences=2,
+        )
+        self.check_rejected_replacements(
             "keyring-lease", "every wait for a retired key counts the watch of its caches",
             "logkeeper_primitives::L_KEY.saturating_add(logkeeper_primitives::KEY_WATCH);", ("logkeeper_primitives::L_KEY;",))
         self.check_rejected_replacements(
             "keyring-lease", "cleanup wakes on the scheduler and evicts only by the safety clock",
-            "(*until - now).min(LEASE_WATCH)", ("*until - now",))
+            "(*until - now).min(KEY_WATCH)", ("*until - now",))
 
     def test_key_home_lease_and_puncture_use_the_lineage_keyring(self):
         for shell, law, original, mutants in (
             ("keyring-lease", "the cached lease keeps its original expiry",
              "self.leases.live_cached(&seal.ring()) {\n            return Ok(held.open(&self.clock, until));",
-             ("self.leases.live_cached(&seal.ring()) {\n            return Ok(held.open(&self.clock, self.now() + KEY_LEASE));",)),
+             ("self.leases.live_cached(&seal.ring()) {\n            return Ok(held.open(&self.clock, self.now() + L_KEY));",)),
             ("keyring-lease", "cached range authority requires an active ring and an unexpired clock",
              "self.active.strong_count() != 0 && runs(self.clock.now(), self.until)",
              ("runs(self.clock.now(), self.until)", "self.active.strong_count() != 0")),
             ("keyring-lease", "fresh lease starts before the key home read and rejects expiry",
              "if slot.store(held.clone(), until) {",
-             ("if slot.store(held.clone(), self.now() + KEY_LEASE) {", "if true {")),
+             ("if slot.store(held.clone(), self.now() + L_KEY) {", "if true {")),
             ("keyring-lease", "fresh lease starts before the key home read and rejects expiry",
              ("let until = ends_by(own, opener);\n"
               "            let held = HeldRing {"),
