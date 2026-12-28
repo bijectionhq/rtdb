@@ -27,6 +27,7 @@ use rtdb_pool_feed::{COMMIT_POLL_PERIOD, DatabasePage, FeedChange, HEAD_READ_PER
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
+use super::logkeeper_logs_w42_step::roster_due;
 use commit_reads_step::{absent_from_pass, clear_feed_keys, lands, next_flight, remaining_seats, still_ends};
 use commit_reads_w49_step::{ListingFailure, Progress, advance, listing_failure};
 
@@ -224,8 +225,11 @@ impl Roster {
         let passed = self.known.lock().passed;
         // Before the first pass ended there is more to find with every part, so the callers take turns.
         let turn = if passed { self.pass.try_lock().ok() } else { Some(self.pass.lock().await) };
-        if let Some(mut pass) = turn && pass.due.is_none_or(|due| due <= clock.now()) {
-            self.read_part(&mut pass, heads, clock).await?;
+        if let Some(mut pass) = turn {
+            let remaining = pass.due.map(|due| due.saturating_duration_since(clock.now()).as_nanos());
+            if roster_due(remaining) {
+                self.read_part(&mut pass, heads, clock).await?;
+            }
         }
         Ok(self.known.lock().roster())
     }

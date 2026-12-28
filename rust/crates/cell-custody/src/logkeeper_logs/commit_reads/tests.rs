@@ -222,6 +222,20 @@ async fn the_roster_is_complete_only_once_every_head_was_read() {
 }
 
 #[tokio::test]
+async fn the_roster_refreshes_at_its_deadline_and_never_one_nanosecond_early() {
+    let (roster, clock) = (Roster::new(), Moved::new());
+    let heads = Heads::new(1, &[(A, &[FIRST])]);
+    assert_eq!(roster.keepers(&heads, &clock).await.unwrap(), told(&[FIRST], true));
+    heads.set(A, Ok(Some(vec![SECOND])));
+    roster.pass.lock().await.due = Some(clock.now() + Duration::from_nanos(1));
+    assert_eq!(roster.keepers(&heads, &clock).await.unwrap(), told(&[FIRST], true));
+    assert_eq!(heads.parts(), 1);
+    roster.pass.lock().await.due = Some(clock.now());
+    assert_eq!(roster.keepers(&heads, &clock).await.unwrap(), told(&[SECOND], true));
+    assert_eq!(heads.parts(), 2);
+}
+
+#[tokio::test]
 async fn a_keeper_leaves_the_roster_with_its_last_open_segment() {
     let (roster, clock) = (Roster::new(), Moved::new());
     let heads = Heads::new(8, &[(A, &[FIRST]), (B, &[SECOND])]);

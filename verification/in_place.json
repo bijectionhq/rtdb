@@ -139268,7 +139268,7 @@
         "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::claim_plan": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
         "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::recovery_plan": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
         "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_step::settling_pause": "rust/crates/cell-custody/src/logkeeper_logs/logkeeper_logs_step.rs",
-        "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_w42_step::rejoin": "rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_w42_step::roster_due": "rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs",
         "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::break_told": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
         "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::gauge_bytes": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
         "rtdb_cell_custody::logkeeper_logs::served_watch::served_watch_step::lasts": "rust/crates/cell-custody/src/logkeeper_logs/served_watch/served_watch_step.rs",
@@ -139653,11 +139653,12 @@
           "replace": "fn write_told(failure: Failure) -> Told {\n    match failure {\n        Failure::Denied => Told::Denied,\n        Failure::BadKey => Told::Failed,\n        Failure::Unsent => Told::Busy,\n        Failure::Unknown => Told::Busy,",
           "defect": "Says that nothing changed after a write that may have been served."
         },
-        "w42-a11-logkeeper-logs-rejoin": {
-          "function": "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_w42_step::rejoin",
+        "w42-a11-roster-due": {
+          "function": "rtdb_cell_custody::logkeeper_logs::logkeeper_logs_w42_step::roster_due",
           "file": "rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs",
-          "find": "    remaining_ns != 0\n",
-          "replace": "    remaining_ns > 1\n"
+          "find": "    match remaining_ns {\n        None => true,",
+          "replace": "    match remaining_ns {\n        None => false,",
+          "defect": "Skips the first roster page when no deadline has been set."
         },
         "w49-a07-roster-listing-failure": {
           "function": "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_w49_step::listing_failure",

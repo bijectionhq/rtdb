@@ -4111,7 +4111,7 @@ rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	head	shell	shares re
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	join	shell	shares an existing read or registers a weak handle under next_flight's identifier
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	keep	shell	marks an unreadable database seen in this pass without replacing its keepers
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	keep_feed_key	shell	Applies clear_feed_keys under the cache lock before inserting the key.
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	keepers	shell	takes a turn when due and returns the roster after any page read
+rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	keepers	shell	Waits for the pass lock until the first pass ends, then tries it without waiting. Reads a page only when roster_due permits it.
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	learn	shell	replaces a database's membership and adjusts the seat counts under the roster lock
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	leave	shell	Updates or removes each keeper's entry according to remaining_seats.
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	new	shell	initializes empty shared reads, the roster locks and the in-flight map

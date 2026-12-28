@@ -1,7 +1,7 @@
 {
-  "summary": "Keeper wait expiry and IPC alignment padding.",
+  "summary": "Keeper roster deadlines and IPC alignment padding.",
   "caller_sources": [
-    "rust/crates/cell-custody/src/logkeeper_logs.rs",
+    "rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs",
     "rust/crates/ipc/src/lib.rs"
   ],
   "flags": [
@@ -12,23 +12,23 @@
     "silent"
   ],
   "required_functions": {
-    "proof::logkeeper_logs_w42_step::rejoin": "rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs",
+    "proof::logkeeper_logs_w42_step::roster_due": "rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs",
     "proof::lib_w42_step::padding": "rust/crates/ipc/src/lib_w42_step.rs"
   },
   "controls": {
-    "w42-a11-logkeeper-logs-rejoin": {
-      "defect": "Ends a wait with one nanosecond left.",
+    "w42-a11-roster-due": {
+      "defect": "Reads the next roster page one nanosecond early.",
       "mutate": [
         {
           "file": "rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs",
-          "find": "    remaining_ns != 0\n",
-          "replace": "    remaining_ns > 1\n"
+          "find": "        Some(left) => left == 0,",
+          "replace": "        Some(left) => left <= 1,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs",
-          "function": "rejoin",
+          "function": "roster_due",
           "category": "postcondition not satisfied"
         }
       ]
