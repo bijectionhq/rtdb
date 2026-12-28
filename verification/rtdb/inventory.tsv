@@ -9896,6 +9896,7 @@ rust/crates/typed-model/src/bound.rs	w7_typed_mem_steps	verus	keep	r-w1-core	Pur
 rust/crates/typed-model/src/bound/account.rs	adapter_submit_judge	verus	keep	pass-A	Caller of the movements between a bound's parent and its blocks, each of which keeps the account conserved [P11]	design	active
 rust/crates/typed-model/src/bound/account.rs	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
 rust/crates/typed-model/src/bound/account.rs	w22_c06_steps	verus	keep	r-w1-core	W22-C06: Pure steps for submission envelopes, secret references, trajectories, credential fences and boundary roots, and the moved rows of a bound. (w22_c06_steps)	design	active
+rust/crates/typed-model/src/bound/addresses.rs	change_reach	verus	keep	r-w1-core	Parent and owner block keys keep the complete bound identity after the ordered place (SHARD-v2 R59).	design	active
 rust/crates/typed-model/src/bound/bound_key.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
 rust/crates/typed-model/src/bound/bound_step.rs	w42_a15_steps	verus	keep	r-w1-core	W42-A15: Refusal detail precedence, saturation of pause durations and nullable columns in unique tuples. (w42_a15_steps)	design	active
 rust/crates/typed-model/src/bound/bound_step.rs	w7_typed_mem_steps	verus	keep	r-w1-core	Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	design	active

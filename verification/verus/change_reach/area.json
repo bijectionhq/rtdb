@@ -13,6 +13,8 @@
     "90"
   ],
   "required_functions": {
+    "proof::addresses::block_key_of": "rust/crates/typed-model/src/bound/addresses.rs",
+    "proof::addresses::parent_key_of": "rust/crates/typed-model/src/bound/addresses.rs",
     "proof::keys::entry_row": "rust/crates/typed-model/src/seek/keys.rs",
     "proof::keys::places_key": "rust/crates/typed-model/src/seek/keys.rs",
     "proof::keys::row_point": "rust/crates/typed-model/src/seek/keys.rs",
@@ -49,6 +51,40 @@
     "proof::laws::a_sweep_ends_only_unneeded_entries": "verification/verus/change_reach/laws.rs"
   },
   "controls": {
+    "parent_key_swaps_identity_and_place": {
+      "defect": "Swaps the bound identity and parent place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/bound/addresses.rs",
+          "find": "row_key_into(&PARENT_PREFIX, id, &mut key);",
+          "replace": "row_key_into(id, &PARENT_PREFIX, &mut key);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/bound/addresses.rs",
+          "function": "parent_key_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "block_key_uses_parent_place": {
+      "defect": "Writes an owner block at the parent place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/bound/addresses.rs",
+          "find": "row_key_into(&big_endian::encode(owner), id, &mut key);",
+          "replace": "row_key_into(&PARENT_PREFIX, id, &mut key);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/bound/addresses.rs",
+          "function": "block_key_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "entry_row_loses_place": {
       "defect": "Returns the opaque id without its ordered place.",
       "mutate": [

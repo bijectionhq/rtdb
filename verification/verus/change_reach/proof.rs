@@ -60,6 +60,9 @@ mod model_step;
 #[path = "../../../rust/crates/typed-model/src/model/primary_key.rs"]
 pub mod primary_key;
 
+#[path = "../../../rust/crates/typed-model/src/bound/addresses.rs"]
+pub mod addresses;
+
 #[path = "../../../rust/crates/typed-model/src/seek/keys.rs"]
 pub mod keys;
 

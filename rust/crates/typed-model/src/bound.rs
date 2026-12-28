@@ -33,6 +33,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod account;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod addresses;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound_key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod bound_step;
@@ -54,6 +56,7 @@ use ledger::{BlockRow, BoundRow, Mode, decode_blocks, encode_blocks};
 use rtdb_storage_encoding::row_key::row_key;
 use sha2::{Digest as _, Sha256};
 
+pub use addresses::{BoundId, block_key_of, parent_key_of};
 pub use bound_key::BoundKey;
 
 use crate::{
@@ -108,8 +111,8 @@ impl Ended {
     }
 }
 
-/// The logical place both tables key their rows at.
-pub const BOUND_PLACE: &[u8] = b"bound";
+/// The logical place of parent, timeline and seed rows.
+pub const BOUND_PLACE: &[u8] = &addresses::PARENT_PREFIX;
 
 pub(crate) use rtdb_domain::typed_tables::BOUND_PARENTS as PARENTS;
 pub(crate) const BLOCKS: &str = "bound_blocks";
@@ -291,9 +294,6 @@ impl BoundKey {
 /// How many bytes of a bound's identity name its generation ([`generation_prefix`]).
 pub const GENERATION_PREFIX: usize = 32;
 
-/// A bound's identity: its table's prefix, a digest of its index and generation, then a digest of its whole key.
-pub type BoundId = [u8; 48];
-
 /// The leading bytes of the identity of every group of the bound `index` of `table` that the define at `generation` began. In each
 /// ledger table the rows of one generation at one place are one key range.
 pub fn generation_prefix(table: &TableName, index: &str, generation: u64) -> [u8; GENERATION_PREFIX] {
@@ -347,12 +347,6 @@ impl LedgerKey {
 
     fn time_id(&self, place: timeline::Place) -> Vec<u8> { [self.id().as_slice(), &place.to_bytes()].concat() }
 }
-
-/// The storage key of the parent row of the bound whose identity is `id`.
-pub fn parent_key_of(id: &BoundId) -> Vec<u8> { row_key(BOUND_PLACE, id) }
-
-/// The storage key of `owner`'s block row of the bound whose identity is `id`.
-pub fn block_key_of(id: &BoundId, owner: u64) -> Vec<u8> { row_key(&owner.to_be_bytes(), id) }
 
 /// The scope group's bytes: the scope columns' values in declared order. `None` for a type a total cannot group by.
 pub(crate) fn scope_bytes(values: &[Value]) -> Option<Vec<u8>> {
@@ -664,6 +658,15 @@ mod tests {
             }
         }
         assert!(scope_bytes(&[Value::Int64(1), Value::List(vec![Value::Int64(1)])]).is_none(), "no total groups by a list");
+    }
+
+    #[test]
+    fn ledger_keys_keep_the_entire_identity_after_the_ordered_place() {
+        let id = [0xff; 48];
+        assert_eq!(parent_key_of(&id), row_key(b"bound", &id));
+        for owner in [0, 0x8000_0000_0000_0001, u64::MAX] {
+            assert_eq!(block_key_of(&id, owner), row_key(&owner.to_be_bytes(), &id));
+        }
     }
 
     #[test]

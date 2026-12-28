@@ -130377,7 +130377,9 @@
         "rtdb_typed_model::seek::keys::whole_range": "rust/crates/typed-model/src/seek/keys.rs",
         "rtdb_typed_model::submit::incarnation::DatabaseIncarnation::from_bytes": "rust/crates/typed-model/src/submit/incarnation.rs",
         "rtdb_typed_model::submit::incarnation::DatabaseIncarnation::bytes": "rust/crates/typed-model/src/submit/incarnation.rs",
-        "rtdb_typed_model::seek::keys::entry_row": "rust/crates/typed-model/src/seek/keys.rs"
+        "rtdb_typed_model::seek::keys::entry_row": "rust/crates/typed-model/src/seek/keys.rs",
+        "rtdb_typed_model::bound::addresses::parent_key_of": "rust/crates/typed-model/src/bound/addresses.rs",
+        "rtdb_typed_model::bound::addresses::block_key_of": "rust/crates/typed-model/src/bound/addresses.rs"
       },
       "areas_only": [
         "rust/crates/typed-model/src/changes/prior_slices.rs",
@@ -135214,6 +135216,20 @@
           "find": "    Some(row)\n}",
           "replace": "    if id.is_empty() { None } else { Some(row) }\n}",
           "defect": "Rejects an entry ending immediately after the stamp."
+        },
+        "parent_key_swaps_identity_and_place": {
+          "function": "rtdb_typed_model::bound::addresses::parent_key_of",
+          "file": "rust/crates/typed-model/src/bound/addresses.rs",
+          "find": "row_key_into(&PARENT_PREFIX, id, &mut key);",
+          "replace": "row_key_into(id, &PARENT_PREFIX, &mut key);",
+          "defect": "Swaps the bound identity and parent place."
+        },
+        "block_key_uses_parent_place": {
+          "function": "rtdb_typed_model::bound::addresses::block_key_of",
+          "file": "rust/crates/typed-model/src/bound/addresses.rs",
+          "find": "row_key_into(&big_endian::encode(owner), id, &mut key);",
+          "replace": "row_key_into(&PARENT_PREFIX, id, &mut key);",
+          "defect": "Writes an owner block at the parent place."
         }
       }
     },
