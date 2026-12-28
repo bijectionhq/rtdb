@@ -28,7 +28,7 @@ use rtdb_value::error::Result;
 use uuid::Uuid;
 
 use commit_reads_step::{absent_from_pass, clear_feed_keys, lands, next_flight, remaining_seats, still_ends};
-use commit_reads_w49_step::{Progress, advance};
+use commit_reads_w49_step::{ListingFailure, Progress, advance, listing_failure};
 
 /// How many feed keys are kept. A key never changes, so they are only dropped for room.
 const FEED_KEYS: usize = 64 * 1024;
@@ -238,12 +238,16 @@ impl Roster {
         }
         let part = match heads.part(pass.after, PART).await {
             Ok(part) => part,
-            Err(error) if self.known.lock().passed => {
+            Err(error) => {
+                let failure = listing_failure(self.known.lock().passed, error);
+                let error = match failure {
+                    ListingFailure::Propagate(error) => return Err(error),
+                    ListingFailure::Retry(error) => error,
+                };
                 tracing::warn!(code = %error.code.name, "The pool's databases could not be listed for their keepers; it is retried");
                 pass.due = Some(clock.now().saturating_add(HEAD_READ_PERIOD));
                 return Ok(());
             }
-            Err(error) => return Err(error),
         };
         let last = part.databases.last().copied();
         self.read_heads(pass, heads, part.databases).await;

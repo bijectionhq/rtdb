@@ -4116,7 +4116,7 @@ rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	new	shell	initialize
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	open_members	shell	projects keeper IDs from an open head and returns none for sealed or ended heads
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	page	shell	checks the cached end with still_ends, joins the keeper read and records a current page
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	read_heads	shell	reads bounded concurrent heads and retains the previous membership on a failed read
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	read_part	shell	lists one page and applies commit_reads_w49_step::advance after the head reads finish
+rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	read_part	shell	Lists one page, applies listing_failure on error and advances the cursor through advance after the head reads finish.
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	roster	shell	copies the known keepers and the completion flag under the lock
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	accepts_assignment	shell	resets the permanent refusal and its reporting state only when ended_nodes_step::remains_blocked releases it
 rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs	carry_out	shell	carries out the one request that the proved plan makes; ended_nodes_step::answer words a yes or no

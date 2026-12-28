@@ -13,12 +13,30 @@
   ],
   "required_functions": {
     "proof::commit_reads_w49_step::advance": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads/commit_reads_w49_step.rs",
+    "proof::commit_reads_w49_step::listing_failure": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads/commit_reads_w49_step.rs",
     "proof::lineage_secrets_w49_step::resolve": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w49_step.rs",
     "proof::laws::only_transient_failures_leave_the_primary_decisive": "verification/verus/w49_a07_steps/laws.rs",
     "proof::laws::complete_pass_needs_a_clean_end": "verification/verus/w49_a07_steps/laws.rs",
     "proof::laws::continuation_keeps_the_last_database": "verification/verus/w49_a07_steps/laws.rs"
   },
   "controls": {
+    "w49-a07-roster-listing-failure": {
+      "defect": "Retries a failed listing before the first pass has ended, returning a partial roster instead of the error.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads/commit_reads_w49_step.rs",
+          "find": "    if passed { ListingFailure::Retry(error) } else { ListingFailure::Propagate(error) }",
+          "replace": "    ListingFailure::Retry(error)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads/commit_reads_w49_step.rs",
+          "function": "listing_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w49-a07-roster-completion": {
       "defect": "Certifies a roster after missing a head.",
       "mutate": [

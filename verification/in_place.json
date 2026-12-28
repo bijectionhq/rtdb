@@ -138275,6 +138275,7 @@
         "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_step::remaining_seats": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
         "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_step::still_ends": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
         "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_w49_step::advance": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads/commit_reads_w49_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_w49_step::listing_failure": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads/commit_reads_w49_step.rs",
         "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::assignment_step": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::answer": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::has_lasted": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
@@ -138679,6 +138680,13 @@
           "file": "rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs",
           "find": "    remaining_ns != 0\n",
           "replace": "    remaining_ns > 1\n"
+        },
+        "w49-a07-roster-listing-failure": {
+          "function": "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_w49_step::listing_failure",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads/commit_reads_w49_step.rs",
+          "find": "    if passed { ListingFailure::Retry(error) } else { ListingFailure::Propagate(error) }",
+          "replace": "    ListingFailure::Retry(error)",
+          "defect": "Retries a failed listing before the first pass has ended, returning a partial roster instead of the error."
         },
         "w49-a07-roster-completion": {
           "function": "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_w49_step::advance",

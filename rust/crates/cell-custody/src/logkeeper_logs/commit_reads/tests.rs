@@ -257,6 +257,30 @@ async fn a_pool_that_was_never_listed_has_no_roster() {
 }
 
 #[tokio::test]
+async fn a_failed_second_page_propagates_until_the_first_pass_ends_then_retries_at_the_same_cursor() {
+    let (roster, clock) = (Roster::new(), Moved::new());
+    let heads = Heads::new(1, &[(A, &[FIRST]), (B, &[SECOND])]);
+    assert_eq!(roster.keepers(&heads, &clock).await.unwrap(), told(&[FIRST], false));
+    *heads.unlisted.lock() = Some(unread());
+    assert_eq!(roster.keepers(&heads, &clock).await, Err(unread()));
+    *heads.unlisted.lock() = None;
+    assert_eq!(roster.keepers(&heads, &clock).await.unwrap(), told(&[FIRST, SECOND], true));
+
+    later(&clock, HEAD_READ_PERIOD.as_secs());
+    roster.keepers(&heads, &clock).await.unwrap();
+    heads.set(B, Ok(None));
+    *heads.unlisted.lock() = Some(unread());
+    later(&clock, HEAD_READ_PERIOD.as_secs());
+    assert_eq!(roster.keepers(&heads, &clock).await.unwrap(), told(&[FIRST, SECOND], true));
+    *heads.unlisted.lock() = None;
+    assert_eq!(roster.keepers(&heads, &clock).await.unwrap(), told(&[FIRST, SECOND], true));
+    assert_eq!(heads.parts(), 5);
+    later(&clock, HEAD_READ_PERIOD.as_secs());
+    assert_eq!(roster.keepers(&heads, &clock).await.unwrap(), told(&[FIRST], true));
+    assert_eq!(heads.parts(), 6);
+}
+
+#[tokio::test]
 async fn a_head_that_a_subscriber_reads_changes_the_roster_at_once() {
     let (reads, clock) = (CommitReads::new(), Moved::new());
     let heads = Heads::new(8, &[(A, &[FIRST])]);

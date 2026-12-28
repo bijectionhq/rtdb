@@ -1,4 +1,4 @@
-//! Where a completed page leaves the pass over the pool's heads.
+//! How the roster handles a failed listing and advances after a completed page.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -9,6 +9,22 @@ use vstd::prelude::*;
 pub(super) enum Progress<T> {
     Continue(T),
     End(bool),
+}
+
+pub(super) enum ListingFailure<E> {
+    Propagate(E),
+    Retry(E),
+}
+
+/// Only a previous pass that reached its end can answer while the same page awaits a retry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        ListingFailure::Propagate(e) => !passed && e == error,
+        ListingFailure::Retry(e) => passed && e == error,
+    },
+))]
+pub(super) fn listing_failure<E>(passed: bool, error: E) -> ListingFailure<E> {
+    if passed { ListingFailure::Retry(error) } else { ListingFailure::Propagate(error) }
 }
 
 #[cfg(verus_keep_ghost)]
