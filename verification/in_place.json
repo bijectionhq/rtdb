@@ -49850,9 +49850,11 @@
         "rtdb_frame_evidence::retained_step::marker_observed": "rust/crates/frame-evidence/src/retained_step.rs",
         "rtdb_frame_evidence::retained_step::tip_agrees": "rust/crates/frame-evidence/src/retained_step.rs",
         "rtdb_frame_evidence::retained_step::versions_follow_birth": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::unborn::unborn_step::counted": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
         "rtdb_frame_evidence::unborn::unborn_step::is_whole": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
         "rtdb_frame_evidence::unborn::unborn_step::length_bytes": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
         "rtdb_frame_evidence::unborn::unborn_step::length_of": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+        "rtdb_frame_evidence::unborn::unborn_step::put": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
         "rtdb_frame_evidence::writer_evidence::check::CommitEvidence::is_committed": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::writer_evidence::check::admit_segment": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::writer_evidence::check::at_cut": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
@@ -50629,6 +50631,20 @@
           "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
           "find": "    asked > 0 && version == asked\n",
           "replace": "    version == asked\n"
+        },
+        "w39_c09_unborn_counted": {
+          "function": "rtdb_frame_evidence::unborn::unborn_step::counted",
+          "file": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+          "find": "field::take(rest, length_of(prefix[0], prefix[1]))",
+          "replace": "field::take(rest, length_of(prefix[1], prefix[0]))",
+          "defect": "A receipt reads its field length in reverse byte order."
+        },
+        "w39_c09_unborn_put": {
+          "function": "rtdb_frame_evidence::unborn::unborn_step::put",
+          "file": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+          "find": "out.extend_from_slice(&length_bytes(part.len()));",
+          "replace": "out.extend_from_slice(&length_bytes(0));",
+          "defect": "A nonempty receipt field claims a zero length."
         },
         "w39_c09_unborn_is_whole": {
           "function": "rtdb_frame_evidence::unborn::unborn_step::is_whole",

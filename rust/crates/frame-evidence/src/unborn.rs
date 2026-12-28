@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unborn_step;
-use unborn_step as step;
+use unborn_step::{self as step, counted, put};
 
 const TAG: &[u8] = b"rtdb/unborn-head/v1\0";
 
@@ -48,17 +48,6 @@ impl UnbornFenceReceipt {
     }
 }
 
-/// A name has at most 63 bytes and a feed key at most [`rtdb_domain::birth::MAX_FEED_KEY`], so every length fits.
-fn put(out: &mut Vec<u8>, part: &[u8]) {
-    out.extend_from_slice(&step::length_bytes(part.len()));
-    out.extend_from_slice(part);
-}
-
-fn counted<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
-    let [high, low] = field::array::<2>(rest)?;
-    field::take(rest, step::length_of(high, low))
-}
-
 /// The next part, if it is a name of the grammar of `T`.
 fn name<T: TryFrom<String>>(rest: &mut &[u8]) -> Option<T> {
     let text = String::from_utf8(counted(rest)?.to_vec()).ok()?;
@@ -87,6 +76,24 @@ mod tests {
             reservation: [1; 32],
             decision: [2; 32],
         }
+    }
+
+    #[test]
+    fn counted_parts_preserve_the_tail_and_reject_truncation() {
+        let mut bytes = vec![7];
+        put(&mut bytes, &[9; 256]);
+        put(&mut bytes, &[]);
+        assert_eq!(&bytes[..3], &[7, 1, 0]);
+        let mut rest = &bytes[1..];
+        assert_eq!(counted(&mut rest), Some([9u8; 256].as_slice()));
+        assert_eq!(counted(&mut rest), Some([0u8; 0].as_slice()));
+        assert!(rest.is_empty());
+
+        let mut short = &[0, 2, 8][..];
+        assert_eq!(counted(&mut short), None);
+        assert_eq!(short, &[8]);
+        assert_eq!(counted(&mut short), None);
+        assert_eq!(short, &[8]);
     }
 
     #[test]

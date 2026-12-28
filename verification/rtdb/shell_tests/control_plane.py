@@ -1638,8 +1638,8 @@ class ControlPlaneShellTests(ShellCase):
             (decode, "bytes.strip_prefix(TAG)?", ("bytes",)),
             (decode, "let (reservation, decision) =", ("let (decision, reservation) =",)),
             (decode, "if !step::is_whole(rest.len())", ("if false",)),
-            (lengths, "step::length_bytes(part.len())", ("step::length_bytes(0)",)),
-            (lengths, "step::length_of(high, low)", ("step::length_of(low, high)",)),
+            (lengths, "length_bytes(part.len())", ("length_bytes(0)",)),
+            (lengths, "length_of(prefix[0], prefix[1])", ("length_of(prefix[1], prefix[0])",)),
             (child, "let (cell, domain, pool) =", ("let (cell, pool, domain) =",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)

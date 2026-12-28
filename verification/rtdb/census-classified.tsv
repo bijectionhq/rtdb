@@ -18358,7 +18358,6 @@ rust/crates/frame-evidence/src/unborn.rs	bytes	shell	writes the parts of a recei
 rust/crates/frame-evidence/src/unborn.rs	child	shell	reads the names and the id of the database
 rust/crates/frame-evidence/src/unborn.rs	decode	shell	reads the parts of a receipt in their order; is_whole refuses more bytes
 rust/crates/frame-evidence/src/unborn.rs	name	shell	reads one part as a name of its grammar
-rust/crates/frame-evidence/src/unborn.rs	put	shell	writes one part behind its length_bytes
 rust/crates/frame-evidence/src/writer_evidence.rs	authenticate_frame	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	before_first_batch	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	cell	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment

@@ -26,6 +26,8 @@
     "proof::succession_step::told_by": "rust/crates/log/src/head_annex/succession/succession_step.rs",
     "proof::unborn_step::length_bytes": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
     "proof::unborn_step::length_of": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+    "proof::unborn_step::put": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+    "proof::unborn_step::counted": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
     "proof::unborn_step::is_whole": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
     "proof::evidence_w40_step::shows_committed": "rust/crates/client/src/evidence/evidence_w40_step.rs",
     "proof::basis_codec_step::tag_of": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
@@ -221,6 +223,40 @@
         {
           "file": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
           "function": "length_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_unborn_counted": {
+      "defect": "A receipt reads its field length in reverse byte order.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+          "find": "field::take(rest, length_of(prefix[0], prefix[1]))",
+          "replace": "field::take(rest, length_of(prefix[1], prefix[0]))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_unborn_put": {
+      "defect": "A nonempty receipt field claims a zero length.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+          "find": "out.extend_from_slice(&length_bytes(part.len()));",
+          "replace": "out.extend_from_slice(&length_bytes(0));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+          "function": "put",
           "category": "postcondition not satisfied"
         }
       ]
