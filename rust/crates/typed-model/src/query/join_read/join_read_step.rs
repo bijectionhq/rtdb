@@ -38,6 +38,41 @@ pub(super) fn is_bounded(count: usize, most: usize) -> bool {
     count >= 1 && count <= most
 }
 
+pub(super) enum AnswerBound {
+    Rows,
+    Columns,
+}
+
+/// Check the row bound first, including when both dimensions are invalid.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == Err(AnswerBound::Rows)) <==> (rows == 0 || rows > max_rows),
+    (out == Err(AnswerBound::Columns)) <==> (1 <= rows <= max_rows && (width == 0 || width > max_columns)),
+    (out is Ok) <==> (1 <= rows <= max_rows && 1 <= width <= max_columns),
+))]
+pub(super) fn answer_bounds_step(rows: usize, max_rows: usize, width: usize, max_columns: usize) -> Result<(), AnswerBound> {
+    if !is_bounded(rows, max_rows) { return Err(AnswerBound::Rows); }
+    if !is_bounded(width, max_columns) { return Err(AnswerBound::Columns); }
+    Ok(())
+}
+
+/// Rank adds a column to the answer but never to the partition or ordering inputs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    ranked && columns < usize::MAX ==> out == columns + 1,
+    !ranked || columns == usize::MAX ==> out == columns,
+))]
+pub(super) fn window_width_step(columns: usize, ranked: bool) -> usize {
+    if ranked && columns < usize::MAX { columns + 1 } else { columns }
+}
+
+/// Charge one extra value per stored ranked entry before expanding its copies.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    ranked ==> out == Some((rank, value_bytes)),
+    !ranked ==> out is None,
+))]
+pub fn rank_step(ranked: bool, rank: i64, value_bytes: u64) -> Option<(i64, u64)> {
+    if ranked { Some((rank, value_bytes)) } else { None }
+}
+
 /// Whether `keys` order keys, of which `distinct` differ and `last` is the greatest, name columns of an answer of `width`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> distinct == keys && (last matches Some(at) ==> at < width),

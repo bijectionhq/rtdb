@@ -291,17 +291,7 @@ async fn answer(pages: &mut impl JoinPages, query: &JoinQuery, account: Account)
             let mut window = PartitionWindow::new(window_spec(asked, &expressions)?)?;
             let mut consumer = WindowConsumer { window: &mut window, dim_exprs: &expressions };
             drive(pages, query, &order, &account, &mut consumer, &mut budget).await?;
-            let Fold::Folded(finished) = window.finish(&mut budget)? else { return Err(over_account()) };
-            let mut entries = finished.into_entries();
-            for entry in &mut entries {
-                if matches!(asked.op, WindowOp::Rank { .. }) {
-                    budget.charge(size_of::<Value>() as u64)?;
-                    entry.row.push(Value::Int64(entry.rank));
-                }
-                require_ordered(&query.order, |at| entry.row.get(at))?;
-            }
-            entries.sort_unstable_by(|a, b| compare(&query.order, &a.row, &b.row));
-            let answer = page(query, entries.into_iter().map(|entry| (entry.row, entry.copies)), &mut budget)?;
+            let answer = finish_window(query, window, &mut budget)?;
             pages.fund(account.peak())?;
             return Ok(answer);
         }
@@ -327,6 +317,21 @@ async fn answer(pages: &mut impl JoinPages, query: &JoinQuery, account: Account)
     };
     sort(&mut rows, &query.order);
     page(query, rows.into_iter().map(|row| (row, 1)), &mut budget)
+}
+
+fn finish_window(query: &JoinQuery, window: PartitionWindow<Column>, budget: &mut impl Admission) -> Result<JoinAnswer> {
+    let ranked = matches!(window.spec().op, WindowOp::Rank { .. });
+    let Fold::Folded(finished) = window.finish(budget)? else { return Err(over_account()) };
+    let mut entries = finished.into_entries();
+    for entry in &mut entries {
+        if let Some((rank, bytes)) = join_read_step::rank_step(ranked, entry.rank, size_of::<Value>() as u64) {
+            budget.charge(bytes)?;
+            entry.row.push(Value::Int64(rank));
+        }
+        require_ordered(&query.order, |at| entry.row.get(at))?;
+    }
+    entries.sort_unstable_by(|a, b| compare(&query.order, &a.row, &b.row));
+    page(query, entries.into_iter().map(|entry| (entry.row, entry.copies)), budget)
 }
 
 /// Holds each joined relation, then takes the base through them page by page.

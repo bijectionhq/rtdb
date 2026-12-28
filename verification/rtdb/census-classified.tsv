@@ -36388,20 +36388,20 @@ rust/crates/typed-model/src/operators/query/join_chain.rs	stages_for_modes	shell
 rust/crates/typed-model/src/operators/query/join_chain.rs	stages_for_steps	shell	require_run, after_last_fallible, ready_stage and Stages::next decide; the shell files the conditions
 rust/crates/typed-model/src/operators/query/join_chain.rs	tuple_bytes	shell	sums three sizes with checked_add_bytes
 rust/crates/typed-engine/src/query/join_read.rs	accept	shell	makes one row or one group input of the pair and charges it; has_to_settle says when to sort
-rust/crates/typed-engine/src/query/join_read.rs	answer	shell	picks the consumer of the output, holds the wanted rows and drives the join into it
+rust/crates/typed-engine/src/query/join_read.rs	answer	shell	Passes the dependency order to the selected consumer, uses wanted for plain rows and funds the window peak after finish_window.
+rust/crates/typed-engine/src/query/join_read.rs	cell	shell	Names a field on the side selected by is_of_partner.
 rust/crates/typed-engine/src/query/join_read.rs	column_type	shell	names the type of each system column and asks the definition for a declared one
 rust/crates/typed-engine/src/query/join_read.rs	compare	shell	compares by the asked values, turned by directed, and then by the whole row
 rust/crates/typed-engine/src/query/join_read.rs	drive	shell	holds each joined relation, then takes the base through them page by page
+rust/crates/typed-engine/src/query/join_read.rs	finish_window	shell	Charges the value selected by rank_step before appending it and orders the entries before page expands copies.
 rust/crates/typed-engine/src/query/join_read.rs	fund	shell	notes that the host refused
 rust/crates/typed-engine/src/query/join_read.rs	is_system	shell	names the system columns
 rust/crates/typed-engine/src/query/join_read.rs	lowered	shell	puts the system columns beside the declared ones
-rust/crates/typed-engine/src/query/join_read.rs	of	shell	names the cell on the side that is_of_partner says
 rust/crates/typed-engine/src/query/join_read.rs	over_account	shell	names one refusal
 rust/crates/typed-engine/src/query/join_read.rs	page	shell	adds rows until ends_answer ends the answer, or notes that the host refused
 rust/crates/typed-engine/src/query/join_read.rs	partner	shell	gathers the pages of one relation and keys them
 rust/crates/typed-engine/src/query/join_read.rs	pause	shell	hands the pause to the host
 rust/crates/typed-engine/src/query/join_read.rs	query	shell	builds the query of one page from the names that are no system column
-rust/crates/typed-engine/src/query/join_read.rs	read	shell	reads the cell from the side that it names, and a missing one as null
 rust/crates/typed-engine/src/query/join_read.rs	read_join	shell	checks and answers the query, and words the refusal that is_over_account tells from the host's
 rust/crates/typed-engine/src/query/join_read.rs	require_ordered	shell	asks in_order of each value that the query orders by
 rust/crates/typed-engine/src/query/join_read.rs	row_bytes	shell	adds up the bytes of the values
@@ -36411,6 +36411,7 @@ rust/crates/typed-engine/src/query/join_read.rs	steps	shell	builds one traversal
 rust/crates/typed-engine/src/query/join_read.rs	system_value	shell	names the value of each system column
 rust/crates/typed-engine/src/query/join_read.rs	traverse	shell	advances the traversal until it is done, and funds and pauses between two steps
 rust/crates/typed-engine/src/query/join_read.rs	window	shell	reads one page, refuses it where is_stalled says so or a column is missing, and charges each row
+rust/crates/typed-engine/src/query/join_read.rs	window_spec	shell	Resolves checked window positions against the projected expressions and forwards the operation and ordering to PartitionWindow.
 rust/crates/typed-model/src/operators/query/join_traversal.rs	accept	shell	passes a pair to the reduction or the window
 rust/crates/typed-model/src/operators/query/join_traversal.rs	access	shell	passes the inputs of a table to the verified access plan
 rust/crates/typed-model/src/operators/query/join_traversal.rs	act	shell	makes a turn with an action
@@ -39382,16 +39383,16 @@ rust/crates/typed-model/src/query/join_chain.rs	require_earlier	shell	emits_rows
 rust/crates/typed-model/src/query/join_chain.rs	run_all	shell	run_order::next decides each step
 rust/crates/typed-model/src/query/join_chain.rs	steps_of	shell	collects what each relationship needs for run_order::next
 rust/crates/typed-model/src/query/join_chain.rs	widening	shell	widens decides from the two answers of the mode
-rust/crates/typed-model/src/query/join_read.rs	check	shell	reads the sizes of the query and words each refusal; is_bounded and orders_each_once judge them
+rust/crates/typed-model/src/query/join_read.rs	check	shell	Checks output bounds through answer_bounds_step, resolves visible columns with emits_rows and checks window and order positions.
+rust/crates/typed-model/src/query/join_read.rs	check_positions	shell	Collects the distinct positions and passes their count and greatest position to orders_each_once.
 rust/crates/typed-model/src/query/join_read.rs	column	shell	gives the column that a measure reads
 rust/crates/typed-model/src/query/join_read.rs	columns	shell	lists the columns of the output and of its measures
 rust/crates/typed-model/src/query/join_read.rs	invalid	shell	names one refusal
 rust/crates/typed-model/src/query/join_read.rs	named	shell	names the measure under the column's name in the join
 rust/crates/typed-model/src/query/join_read.rs	needs	shell	gathers the names that the keys and the output have for the relation that joined_at places
 rust/crates/typed-model/src/query/join_read.rs	predicates	shell	lists the predicates, the base first
-rust/crates/typed-model/src/query/join_read.rs	run_order	shell	hands the keys of each join to order_dag once is_bounded has admitted their number
-rust/crates/typed-model/src/query/join_read.rs	shows	shell	finds the join at joined_at, and shows_right says whether it shows its rows
-rust/crates/typed-model/src/query/join_read.rs	width	shell	counts the columns of the output
+rust/crates/typed-model/src/query/join_read.rs	shown_relations	shell	Applies count_fits and is_bounded before checking every key against the prefix visible through emits_rows.
+rust/crates/typed-model/src/query/join_read.rs	width	shell	Uses window_width_step for rank and counts the projected fields or group keys and measures otherwise.
 rust/crates/typed-model/src/query/page_admission.rs	admits	shell	gathers the table, versions and cursors of a page and leaves each test to page_admission_step, answer_admission and the page order
 rust/crates/typed-model/src/query/page_admission.rs	admits_header	shell	joins the header bounds, the width and the weights of a fusion
 rust/crates/typed-model/src/query/page_admission.rs	admits_rank	shell	notes the rank as used and asks page_admission_step::rank_admitted

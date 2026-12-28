@@ -175,7 +175,7 @@ impl JoinOutput {
     pub fn width(&self) -> usize {
         match self {
             Self::Rows(columns) => columns.len(),
-            Self::Window(window) => window.columns.len().saturating_add(usize::from(matches!(window.op, WindowOp::Rank { .. }))),
+            Self::Window(window) => join_read_step::window_width_step(window.columns.len(), matches!(window.op, WindowOp::Rank { .. })),
             Self::Groups { by, measures } => by.len().saturating_add(measures.len()),
         }
     }
@@ -187,8 +187,8 @@ impl JoinQuery {
         std::iter::once(&self.base).chain(self.joins.iter().map(|join| &join.relation))
     }
 
-    /// Refuses a join that no table could answer. What a table does not have is refused once its definition is read.
-    pub fn check(&self) -> Result<()> {
+    /// Validate each edge against the visible prefix before using the full set for output.
+    fn shown_relations(&self) -> Result<Vec<bool>> {
         if !count_fits(self.joins.len(), join_chain::MAX_RELATIONSHIPS) {
             return Err(invalid("A join names 1 to 7 relationships"));
         }
@@ -201,13 +201,19 @@ impl JoinQuery {
                 return Err(invalid("A relationship joins from an earlier relation that emits its rows"));
             }
         }
-        if !join_read_step::is_bounded(self.limit as usize, MAX_JOIN_ROWS as usize) {
-            return Err(invalid(format!("A join answers 1 to {MAX_JOIN_ROWS} rows")));
-        }
+        Ok(shown)
+    }
+
+    /// Refuses a join that no table could answer. What a table does not have is refused once its definition is read.
+    pub fn check(&self) -> Result<()> {
+        use join_read_step::AnswerBound;
+        let shown = self.shown_relations()?;
         let width = self.output.width();
-        if !join_read_step::is_bounded(width, MAX_COLUMNS) {
-            return Err(invalid(format!("A join answers 1 to {MAX_COLUMNS} columns")));
-        }
+        join_read_step::answer_bounds_step(self.limit as usize, MAX_JOIN_ROWS as usize, width, MAX_COLUMNS)
+            .map_err(|bound| match bound {
+                AnswerBound::Rows => invalid(format!("A join answers 1 to {MAX_JOIN_ROWS} rows")),
+                AnswerBound::Columns => invalid(format!("A join answers 1 to {MAX_COLUMNS} columns")),
+            })?;
         if let JoinOutput::Window(window) = &self.output { window.check()?; }
         if self.output.columns().any(|column| !emits_rows(&shown, shown.len(), column.relation)) {
             return Err(invalid("A join answers with columns of the relations that show their rows"));

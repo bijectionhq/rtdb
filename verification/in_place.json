@@ -132323,6 +132323,9 @@
         "rtdb_typed_model::query::join_read::join_read_step::ends_answer": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
         "rtdb_typed_model::query::join_read::join_read_step::has_to_settle": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
         "rtdb_typed_model::query::join_read::join_read_step::is_bounded": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+        "rtdb_typed_model::query::join_read::join_read_step::answer_bounds_step": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+        "rtdb_typed_model::query::join_read::join_read_step::window_width_step": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+        "rtdb_typed_model::query::join_read::join_read_step::rank_step": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
         "rtdb_typed_model::query::join_read::join_read_step::is_of_partner": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
         "rtdb_typed_model::query::join_read::join_read_step::is_over_account": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
         "rtdb_typed_model::query::join_read::join_read_step::is_stalled": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
@@ -137686,6 +137689,41 @@
           "find": "    rows >= twice && rows >= least\n",
           "replace": "    rows >= least\n",
           "defect": "A long answer sorts its rows again for each one that it takes."
+        },
+        "join_bad_rows_blame_width": {
+          "function": "rtdb_typed_model::query::join_read::join_read_step::answer_bounds_step",
+          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+          "find": "if !is_bounded(rows, max_rows) { return Err(AnswerBound::Rows); }",
+          "replace": "if !is_bounded(rows, max_rows) { return Err(AnswerBound::Columns); }",
+          "defect": "Reports a width error when the requested page length is invalid."
+        },
+        "join_accepts_oversized_projection": {
+          "function": "rtdb_typed_model::query::join_read::join_read_step::answer_bounds_step",
+          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+          "find": "if !is_bounded(width, max_columns) { return Err(AnswerBound::Columns); }",
+          "replace": "if width == 0 { return Err(AnswerBound::Columns); }",
+          "defect": "Accepts an answer above the column cap."
+        },
+        "join_omits_rank_column": {
+          "function": "rtdb_typed_model::query::join_read::join_read_step::window_width_step",
+          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+          "find": "if ranked && columns < usize::MAX { columns + 1 } else { columns }",
+          "replace": "if !ranked && columns < usize::MAX { columns + 1 } else { columns }",
+          "defect": "Adds a column for deduplication and omits the rank column."
+        },
+        "join_rank_uncharged": {
+          "function": "rtdb_typed_model::query::join_read::join_read_step::rank_step",
+          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+          "find": "if ranked { Some((rank, value_bytes)) } else { None }",
+          "replace": "if ranked { Some((rank, 0u64)) } else { None }",
+          "defect": "Appends a rank without charging its stored value."
+        },
+        "join_rank_on_dedup": {
+          "function": "rtdb_typed_model::query::join_read::join_read_step::rank_step",
+          "file": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+          "find": "if ranked { Some((rank, value_bytes)) } else { None }",
+          "replace": "Some((rank, value_bytes))",
+          "defect": "Adds a rank to a deduplicated answer."
         },
         "w39_c01_join_is_bounded": {
           "function": "rtdb_typed_model::query::join_read::join_read_step::is_bounded",
