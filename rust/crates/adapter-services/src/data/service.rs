@@ -1918,6 +1918,8 @@ impl RtdbService {
     }
 
     async fn tx_status(&self, request: Request<v1::TxStatusRequest>) -> Result<Response<v1::Receipt>, Status> {
+        self.admit_program(&request, Verb::TxStatus)
+            .map_err(|error| WriteStatus::before(Verb::TxStatus, error).into_status())?;
         self.statements()?.tx_status(request).await
     }
 
@@ -3576,6 +3578,22 @@ mod tests {
         }
         let outer = <RtdbService as AdmittedRoutes>::stopped(Stop::StatementTime, WriteState::Reads);
         assert_eq!(outer.message(), read_time_status(RefusalEffect::NotApplied).message());
+    }
+
+    #[tokio::test]
+    async fn tx_status_rejects_an_unsupported_requirement_before_statement_dispatch() {
+        let service = RtdbService::with_scan_admission(
+            Arc::new(NoDatabases), rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
+            DataRoutes::Catalog, None, LaneConcurrencyGate::with_total(1), Duration::from_secs(300),
+        );
+        let mut request = Request::new(v1::TxStatusRequest::default());
+        request.metadata_mut().insert(REQUIRE_HEADER, "typed.future".parse().unwrap());
+        let error = service.tx_status(request).await.unwrap_err();
+        assert_eq!(error.code(), tonic::Code::FailedPrecondition);
+        let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
+        assert!(matches!(refusal.reason(), Some(proto::Reason::Unsupported(feature)) if feature.feature == "typed.future"));
+        assert_eq!(refusal.effect(), proto::refusal::Effect::MayHaveApplied);
+        assert!(refusal.appended_nothing);
     }
 
     #[tokio::test]

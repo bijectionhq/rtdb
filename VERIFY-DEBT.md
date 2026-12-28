@@ -12855,3 +12855,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 Source review only under the implementation-only policy.
 Verify directory create and restart, independent wall and monotonic clock overrides, deterministic simulator entropy and the embedded journal after replacing public Logkeeper node ports with RTDB Effects.
+
+- fix(adapter-services): admit transaction status before statement dispatch (unverified)
+  Run `cargo test --locked -p rtdb-adapter-services tx_status_rejects_an_unsupported_requirement` and qualify v1 keyed refusal metadata through the native listener.
+  Recheck the transaction admission proof and handler coverage in the final formal pass.

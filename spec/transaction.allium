@@ -226,6 +226,8 @@
 -- The cell ingress answers DEADLINE_EXCEEDED with the effect of the call when the deadline passes before its pool answers, and never tells it as a lost connection.
 -- That holds for the open of a change feed too, whose effect is that of the cursor pin it asked for.
 -- A stream ends with the deadline of its call, wherever it is served or relayed, and so does a read that one member asks of another for a call.
+-- TxStatus checks listener requirements and request controls before handing the key to the statement service.
+-- An admission refusal appends nothing and leaves any earlier write under that key unsettled.
 -- A Data RPC judges each name in x-rtdb-require in every process that relays or serves it, before that process does the work.
 -- A Cell, Admin or Maintenance call that names a feature which the serving process does not have is refused by that name before it is read.
 -- A relay forwards the names of a call, may add the feature that the relay itself needs on a Data call, returns a refusal of a name as it is, and never repeats the call without the name.
