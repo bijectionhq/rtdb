@@ -166,8 +166,8 @@ class NativeDecisions(ShellCase):
             "matches!(genesis.predecessor, rtdb_log::physical::Predecessor::Segment { .. })", ("true", "false"))
         self.check_rejected_replacements(
             "boundary-basis", "a seated reader distinguishes the first frame from later frames",
-            "SegmentStart::of(&segment.genesis).locate(rtdb_value::coord::Lsn(lsn.0))",
-            ("SegmentStart::of(&segment.genesis).locate(rtdb_value::coord::Lsn(segment.genesis.base.0))",))
+            "SegmentStart::of(&segment.genesis).locate(rtdb_storage_encoding::coord::Lsn(lsn.0))",
+            ("SegmentStart::of(&segment.genesis).locate(rtdb_storage_encoding::coord::Lsn(segment.genesis.base.0))",))
         self.check_rejected_replacements(
             "boundary-basis", "a seated reader distinguishes the first frame from later frames",
             "stand.segment_holding(lsn)", ("stand.segment_holding(Lsn(1))",))

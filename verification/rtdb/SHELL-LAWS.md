@@ -85,7 +85,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`child-places`](shells/child-places.json) | 3 | 0 | - | `format` |
 | [`claim-reads`](shells/claim-reads.json) | 11 | 0 | - | `domain` |
 | [`collector`](shells/collector.json) | 3 | 0 | - | `erasure`, `reclaim-ledger` |
-| [`column-layouts`](shells/column-layouts.json) | 47 | 0 | - | `columnar`, `format` |
+| [`column-layouts`](shells/column-layouts.json) | 47 | 0 | - | `columnar`, `format`, `storage-encoding` |
 | [`complete-listing`](shells/complete-listing.json) | 7 | 3 | - | `blob`, `erasure`, `reclaim`, `store`, `unit-store` |
 | [`control-header-time-cross-stream`](shells/control-header-time-cross-stream.json) | 2 | 0 | - | `frame-evidence`, `log` |
 | [`control-stream-sites`](shells/control-stream-sites.json) | 2 | 0 | `frame_stream_matches` | `frame-evidence`, `log`, `tx` |
@@ -338,7 +338,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`route-journal`](shells/route-journal.json) | 144 | 0 | - | `adapter-api`, `adapter-services`, `cell-membership`, `cell-records`, `cell-registers`, `cell` |
 | [`router-pass`](shells/router-pass.json) | 13 | 0 | - | `writer` |
 | [`row-addresses`](shells/row-addresses.json) | 29 | 5 | - | `adapter-feeds`, `adapter-services`, `fold-persisted`, `tx` |
-| [`row-expiry`](shells/row-expiry.json) | 35 | 0 | - | `adapter-feeds`, `adapter-services`, `domain`, `query-scan`, `tx`, `typed-engine`, `typed-model` |
+| [`row-expiry`](shells/row-expiry.json) | 35 | 0 | - | `adapter-feeds`, `adapter-services`, `domain`, `query-scan`, `schema`, `tx`, `typed-engine` |
 | [`row-filter`](shells/row-filter.json) | 8 | 0 | - | `query`, `typed-model` |
 | [`row-lifetime`](shells/row-lifetime.json) | 2 | 0 | - | `typed-engine` |
 | [`rows-only`](shells/rows-only.json) | 35 | 0 | - | `adapter-api`, `columnar`, `cow-tree`, `eval`, `fold-persisted`, `format`, `ipc`, `query-operators`, `query` |

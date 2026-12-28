@@ -201,7 +201,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "opening leases the capability against the observed head": "(?s)let observed = won\\.log\\.observe_head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;.*?let writer = Seat::leased\\(&log, &observed, writer, tail,.*?\\.map_err\\(\\|_\\| rtdb_log::no_writer\\(\\)\\)\\?;"
+        "opening leases the capability against the observed head": "(?s)let observed = won\\.log\\.observe_head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;.*?let writer = Seat::leased\\(&log, &observed, writer, tail,.*?\\.map_err\\(\\|_\\| rtdb_log::errors::no_writer\\(\\)\\)\\?;"
       }
     },
     {

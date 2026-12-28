@@ -29,7 +29,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "The writer publishes signed Home slots and keyed coordinates together": "(?s)if !row_slots.is_empty\\(\\) \\{\\s*sections.row_addresses = Some\\(RowAddresses::from_local_slots\\(\\s*cut.basis.database_id\\(\\), rtdb_value::coord::Version\\(cut.basis.position\\(\\)\\), row_slots,\\s*\\)\\?\\.with_keyed_rows\\(keyed_rows\\)\\?\\);"
+        "The writer publishes signed Home slots and keyed coordinates together": "(?s)if !row_slots.is_empty\\(\\) \\{\\s*sections.row_addresses = Some\\(RowAddresses::from_local_slots\\(\\s*cut.basis.database_id\\(\\), rtdb_storage_encoding::coord::Version\\(cut.basis.position\\(\\)\\), row_slots,\\s*\\)\\?\\.with_keyed_rows\\(keyed_rows\\)\\?\\);"
       }
     },
     {
@@ -125,7 +125,7 @@
         "rust/crates/adapter-feeds/src/read_progress.rs"
       ],
       "require": {
-        "a window from before the first signed version is judged from the rows": "signed: head\\.meta\\.index\\(\\)\\.address_coverage\\(rtdb_value::coord::Version\\(after\\)\\.next_or_last\\(\\)\\) == AddressCoverage::Whole"
+        "a window from before the first signed version is judged from the rows": "signed: head\\.meta\\.index\\(\\)\\.address_coverage\\(rtdb_storage_encoding::coord::Version\\(after\\)\\.next_or_last\\(\\)\\) == AddressCoverage::Whole"
       }
     },
     {

@@ -49,7 +49,7 @@
       ],
       "require": {
         "a fresh single-log grant reads its own database policy after deciding replay": "(?s)self\\.require_dedicated_turn\\(\\)\\?;.*?RedemptionState::Replay\\(receipt\\) => return Ok\\(receipt\\.grant\\(basis\\.database_id\\(\\)\\)\\),.*?RedemptionState::Fresh => \\{\\}\\s*\\}\\s*let limits = self\\.reservation_limits\\(\\)\\.await\\?\\.ok_or_else\\(\\|\\| rtdb_tx_contract::reservation::reservation_refused\\(Refusal::Disabled\\)\\)\\?;",
-        "the database policy is read from its own cell's Control record, by the single-log writer and by Home alike (SHARD-v2 R40)": "crate::ReservationPolicy::Controlled\\(reader\\) => \\{\\s*let cell = self\\.cell\\.as_ref\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s*reader\\.read\\(cell, self\\.db\\)\\.await[\\s\\S]*?db: rtdb_store::register::Db\\(self\\.options\\.database\\),"
+        "the database policy is read from its own cell's Control record, by the single-log writer and by Home alike (SHARD-v2 R40)": "crate::ReservationPolicy::Controlled\\(reader\\) => \\{\\s*let cell = self\\.cell\\.as_ref\\(\\)\\.ok_or_else\\(rtdb_log::errors::no_writer\\)\\?;\\s*reader\\.read\\(cell, self\\.db\\)\\.await[\\s\\S]*?db: rtdb_store::register::Db\\(self\\.options\\.database\\),"
       }
     },
     {
@@ -304,7 +304,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "dedicated turn edits have their own continuing section and retain transaction co-ordering (P11)": "Record::Reservation\\(edit\\) if sections\\.section\\(Operation::NAME\\)\\.is_none\\(\\) => \\{\\s*require_reservation_sections\\(edit, sections\\)\\?;\\s*let edit = rtdb_value::schema::Framed::encode\\(edit\\)\\?;\\s*HistoryEntry::new\\(sections\\.sections\\(\\)\\.iter\\(\\)\\.cloned\\(\\)\\.chain\\(\\[edit\\]\\)\\.collect\\(\\)\\)\\?\\.encode\\(\\)[\\s\\S]+?entry\\.decode_section::<ReservationRecord>\\(\\)\\? \\{[\\s\\S]+?require_reservation_sections\\(&edit, &sections\\)\\?;\\s*return Ok\\(ContinuingBody::Reservation\\(edit, sections\\)\\);[\\s\\S]+?if matches!\\(edit\\.event, ReservationEvent::Ended\\)\\s*&& sections\\.section\\(TxBatch::NAME\\)\\.is_some\\(\\)\\s*&& sections\\.section\\(rtdb_history::lineage::Restored::NAME\\)\\.is_none\\(\\)"
+        "dedicated turn edits have their own continuing section and retain transaction co-ordering (P11)": "Record::Reservation\\(edit\\) if sections\\.section\\(Operation::NAME\\)\\.is_none\\(\\) => \\{\\s*require_reservation_sections\\(edit, sections\\)\\?;\\s*let edit = rtdb_storage_encoding::schema::Framed::encode\\(edit\\)\\?;\\s*HistoryEntry::new\\(sections\\.sections\\(\\)\\.iter\\(\\)\\.cloned\\(\\)\\.chain\\(\\[edit\\]\\)\\.collect\\(\\)\\)\\?\\.encode\\(\\)[\\s\\S]+?entry\\.decode_section::<ReservationRecord>\\(\\)\\? \\{[\\s\\S]+?require_reservation_sections\\(&edit, &sections\\)\\?;\\s*return Ok\\(ContinuingBody::Reservation\\(edit, sections\\)\\);[\\s\\S]+?if matches!\\(edit\\.event, ReservationEvent::Ended\\)\\s*&& sections\\.section\\(TxBatch::NAME\\)\\.is_some\\(\\)\\s*&& sections\\.section\\(rtdb_history::lineage::Restored::NAME\\)\\.is_none\\(\\)"
       }
     },
     {

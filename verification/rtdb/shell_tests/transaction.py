@@ -2049,7 +2049,7 @@ class TransactionShellTests(ShellCase):
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
              "posting::delete_units(units.len(), posts_units(table))", "true"),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
-             "rtdb_value::key_id::attached(cells.get(rtdb_schema::model::UNITS), |_| ()).map(|listed| listed.len())", "Some(0)"),
+             "rtdb_storage_encoding::key_id::attached(cells.get(rtdb_schema::model::UNITS), |_| ()).map(|listed| listed.len())", "Some(0)"),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
              "*table == receipts, posts_units(table)", "true, posts_units(table)"),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
@@ -2875,7 +2875,7 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a redacted receipt occupies its key and returns the original position as unverifiable",
-            "ReceiptStep::RetryUnverifiable { position } => Refusal::RetryUnverifiable { position: rtdb_value::coord::Version(position) },",
+            "ReceiptStep::RetryUnverifiable { position } => Refusal::RetryUnverifiable { position: rtdb_storage_encoding::coord::Version(position) },",
             ("ReceiptStep::RetryUnverifiable { .. } => return Ok(None),",),
         )
 

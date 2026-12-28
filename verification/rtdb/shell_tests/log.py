@@ -381,7 +381,7 @@ class LogShellTests(ShellCase):
              "            RestoreDebt::Newest => {\n                let state",
              "            RestoreDebt::Newest | RestoreDebt::Diverged => {\n                let state"),
             ("a restore debt compares this writer's fold only with a head it owns",
-             "        if seat.names_owned(observed).is_none() { return Err(rtdb_log::no_writer()); }\n        let folded",
+             "        if seat.names_owned(observed).is_none() { return Err(rtdb_log::errors::no_writer()); }\n        let folded",
              "        let folded"),
             ("a restore debt compares this writer's fold only with a head it owns",
              "(restore.previous_marker, restore.at)",
@@ -617,7 +617,7 @@ class LogShellTests(ShellCase):
             ("the end of a loss is where its successor starts, and a loss that does not say it is refused",
              "lost.durable().ok_or_else(malformed_retirement) }", "Ok(lost.end()) }"),
             ("a cut names the version of the end on the line of the lost log",
-             "let end_version = line.version(rtdb_log::physical::Lsn(end_at))?;", "let end_version = Version(end_at);"),
+             "let end_version = line.version(rtdb_storage_encoding::coord::Lsn(end_at))?;", "let end_version = Version(end_at);"),
             ("a cut compares durable positions, and corroborates the version of the end",
              "self.successor.as_u128(), self.end_at),", "self.successor.as_u128(), self.end_version.0),"),
             ("a cut compares durable positions, and corroborates the version of the end",
@@ -997,7 +997,7 @@ class LogShellTests(ShellCase):
             ("a pack below the floor stays until every retry in it has expired",
              "lapse::answering(time, RECEIPT_RETENTION, lower)", "lapse::answering(time, std::time::Duration::ZERO, lower)"),
             ("a pack below the floor stays until every retry in it has expired",
-             "before: floor.min(Lsn(rtdb_value::counter::next_or_last(passed.0)))", "before: floor"),
+             "before: floor.min(Lsn(rtdb_storage_encoding::counter::next_or_last(passed.0)))", "before: floor"),
             ("a pack below the floor stays until every retry in it has expired",
              "whole_prefix(&manifest.packs, passed, manifest.seek(floor))", "manifest.seek(floor)"),
             ("a pack below the floor stays until every retry in it has expired",
@@ -1019,7 +1019,7 @@ class LogShellTests(ShellCase):
             ("a floor raise carries its physical bound into the same annex write",
              "annex.floor_lsn = archive_boundary;", "annex.floor_lsn = Some(Lsn(floor.position));"),
             ("archive retirement resolves a legacy logical floor through a signed opening",
-             "archive.signed_floor(rtdb_value::coord::Version(floor.position), head.value.recorded(), facts).await?",
+             "archive.signed_floor(rtdb_storage_encoding::coord::Version(floor.position), head.value.recorded(), facts).await?",
              "archive.cut(Lsn(floor.position)).await?"),
             ("an archive upload at the floor is retained by its physical end",
              "range.last < floor", "range.last <= floor"),
@@ -1099,7 +1099,7 @@ class LogShellTests(ShellCase):
             ("an ordinary read check refuses the evidence of a birth",
              "        _ => Err(invalid()),\n    }\n}\n\n/// The signed birth", ("        _ => Ok(None),\n    }\n}\n\n/// The signed birth",)),
             ("a stated version is compared with the version its frame states, never with a log position",
-             "seal_evidence::exact_version_frame(&cut.database_id, rtdb_value::coord::Version(at), evidence, frame, facts)",
+             "seal_evidence::exact_version_frame(&cut.database_id, rtdb_storage_encoding::coord::Version(at), evidence, frame, facts)",
              ("sealed(Some(evidence), at)",)),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, mutants)
@@ -1679,7 +1679,7 @@ class LogShellTests(ShellCase):
     def test_writer_tick_reseals_only_when_needed_and_rechecks_afterward(self):
         self.check_rejected_replacements(
             "seat-roll", "the seat version comes from a fresh head naming its segment",
-            "    if !seat.matches_observed(&observed) {\n        return Err(rtdb_log::no_writer());", ("    if false {\n        return Err(rtdb_log::no_writer());",),
+            "    if !seat.matches_observed(&observed) {\n        return Err(rtdb_log::errors::no_writer());", ("    if false {\n        return Err(rtdb_log::errors::no_writer());",),
         )
         self.check_rejected_replacements(
             "seat-roll", "the agent hands a reseal to the cell lifecycle",

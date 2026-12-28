@@ -5,7 +5,7 @@
         "rust/crates/bounds/src/bound.rs", "rust/crates/query/src/bound.rs"
       ],
       "require": {
-        "a group's key keeps its table, index and the verified bytes of its typed scope (P11)": "(?s)bound\\.scope\\.iter\\(\\)\\.map\\(\\|name\\|\\s+match\\s+name\\.as_str\\(\\)\\s+\\{\\s+KEY_PREFIX\\s+=>\\s+Value::Binary\\(row\\.key\\.prefix\\.clone\\(\\)\\),\\s+name\\s+=>\\s+row\\.columns\\.get\\(name\\)\\.cloned\\(\\)\\.unwrap_or\\(Value::Null\\),\\s+\\}\\)\\.collect\\(\\).*?Some\\(Self\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+index:\\s+index\\.to_owned\\(\\),\\s+scope:\\s+scope_bytes\\(&scope_values\\(bound,\\s+row\\)\\)\\?\\s+\\}\\).*?scope::bytes\\(values,\\s+&\\|value:\\s+&crate::model::F64\\|\\s+value\\.0\\.to_bits\\(\\)\\)"
+        "a group's key keeps its table, index and the verified bytes of its typed scope (P11)": "(?s)bound\\.scope\\.iter\\(\\)\\.map\\(\\|name\\|\\s+match\\s+name\\.as_str\\(\\)\\s+\\{\\s+KEY_PREFIX\\s+=>\\s+Value::Binary\\(row\\.key\\.prefix\\.clone\\(\\)\\),\\s+name\\s+=>\\s+row\\.columns\\.get\\(name\\)\\.cloned\\(\\)\\.unwrap_or\\(Value::Null\\),\\s+\\}\\)\\.collect\\(\\).*?Some\\(Self\\s+\\{\\s+table:\\s+table\\.clone\\(\\),\\s+index:\\s+index\\.to_owned\\(\\),\\s+scope:\\s+scope_bytes\\(&scope_values\\(bound,\\s+row\\)\\)\\?\\s+\\}\\).*?scope::bytes\\(values,\\s+&\\|value:\\s+&rtdb_schema::model::F64\\|\\s+value\\.0\\.to_bits\\(\\)\\)"
       }
     },
     {

@@ -681,8 +681,8 @@ class ReadShellTests(ShellCase):
             ("self, positioned, receipt, admission,", "self, positioned, true, admission,"),
             ("self, positioned, receipt, admission,", "self, positioned, receipt, false,"),
             ("place.len(), id.len(), before,", "id.len(), place.len(), before,"),
-            ("id.len(), before, crate::model::MAX_KEY_BYTES,", "id.len(), 0, crate::model::MAX_KEY_BYTES,"),
-            ("id.len(), before, crate::model::MAX_KEY_BYTES,", "id.len(), before, usize::MAX,"),
+            ("id.len(), before, rtdb_schema::model::MAX_KEY_BYTES,", "id.len(), 0, rtdb_schema::model::MAX_KEY_BYTES,"),
+            ("id.len(), before, rtdb_schema::model::MAX_KEY_BYTES,", "id.len(), before, usize::MAX,"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (mutant,))
 
@@ -1104,7 +1104,7 @@ class ReadShellTests(ShellCase):
             ("a protected body is stored only with its units: the page store takes them with every payload it holds the key of (SHARD-v2 R53, R37) (body)",
              "if let Some(protected) = ProtectedUnits::new(units) {", ("if !units.is_empty() {",)),
             ("a protected body is stored only with its units: the page store takes them with every payload it holds the key of (SHARD-v2 R53, R37) (port)",
-             "async fn put_staged_payload(\n        &self, page: PageDescriptor, bytes: Bytes, units: &rtdb_value::key_id::ProtectedUnits,",
+             "async fn put_staged_payload(\n        &self, page: PageDescriptor, bytes: Bytes, units: &rtdb_storage_encoding::key_id::ProtectedUnits,",
              ("async fn put_staged_payload(\n        &self, page: PageDescriptor, bytes: Bytes,",)),
             ("a departed family member discharges only after exact disposal and regional lease expiry",
              "receipt.lease_deadline.judge(now) == DeadlineVerdict::Past", ("receipt.lease_deadline.judge(now) != DeadlineVerdict::NotYet",)),

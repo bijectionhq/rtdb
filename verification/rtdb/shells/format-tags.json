@@ -49,8 +49,8 @@
         "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
-        "an erase entry is decoded only behind its tag": "rtdb_value::cbor_record::decode\\(tagged\\(ENTRY, bytes\\)\\?\\)",
-        "a page of erased subjects is decoded only behind its tag": "rtdb_value::cbor_record::decode\\(tagged\\(PAGE, bytes\\)\\?\\)"
+        "an erase entry is decoded only behind its tag": "rtdb_storage_encoding::cbor_record::decode\\(tagged\\(ENTRY, bytes\\)\\?\\)",
+        "a page of erased subjects is decoded only behind its tag": "rtdb_storage_encoding::cbor_record::decode\\(tagged\\(PAGE, bytes\\)\\?\\)"
       }
     },
     {
@@ -76,7 +76,7 @@
         "rust/crates/erasure/src/progress.rs"
       ],
       "require": {
-        "a progress record is decoded only behind its tag": "let bytes = rtdb_value::format_tag::body\\(PROGRESS, bytes\\)[\\s\\S]*?\\?;\\s*rtdb_value::cbor_record::decode\\(bytes\\)"
+        "a progress record is decoded only behind its tag": "let bytes = rtdb_storage_encoding::format_tag::body\\(PROGRESS, bytes\\)[\\s\\S]*?\\?;\\s*rtdb_storage_encoding::cbor_record::decode\\(bytes\\)"
       }
     },
     {
@@ -84,7 +84,7 @@
         "rust/crates/erasure/src/passes/erasure/patch.rs"
       ],
       "require": {
-        "a metadata patch is decoded only behind its tag": "let bytes = rtdb_value::format_tag::body\\(METADATA_PATCH, bytes\\)[\\s\\S]*?\\?;\\s*let MetadataPatch \\{ file, overlay \\} = rtdb_value::cbor_record::decode\\(bytes\\)"
+        "a metadata patch is decoded only behind its tag": "let bytes = rtdb_storage_encoding::format_tag::body\\(METADATA_PATCH, bytes\\)[\\s\\S]*?\\?;\\s*let MetadataPatch \\{ file, overlay \\} = rtdb_storage_encoding::cbor_record::decode\\(bytes\\)"
       }
     },
     {
@@ -116,7 +116,7 @@
         "rust/crates/query-scan/src/fragment.rs"
       ],
       "require": {
-        "a scan fragment is decoded only behind its tag": "let bytes = format_tag::body\\(FRAGMENT, bytes\\)[^;]*\\?;\\s*let fragment: Self = rtdb_value::cbor_record::decode\\(bytes\\)"
+        "a scan fragment is decoded only behind its tag": "let bytes = format_tag::body\\(FRAGMENT, bytes\\)[^;]*\\?;\\s*let fragment: Self = rtdb_storage_encoding::cbor_record::decode\\(bytes\\)"
       }
     },
     {

@@ -386,7 +386,7 @@ class ReclamationShellTests(ShellCase):
             ("an exhausted purge register never acknowledges another owed root",
              "owing(held, late)", "owing(None, late)"),
             ("the late sweep forgets each staged payload only after its own successful cut",
-             "end.judge(now) == rtdb_log::DeadlineVerdict::Past", "true"),
+             "end.judge(now) == crate::deadline::Verdict::Past", "true"),
             ("the late sweep forgets each staged payload only after its own successful cut",
              "if record_cut(&object, cut, &mut damaged, &mut failed) {", "if true {"),
             ("the late sweep uses one listing before the erase mark",

@@ -36,7 +36,7 @@
         "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
-        "takeover propagates a digest conflict before advancing": "let\\s+packet\\s+=\\s+seat\\.log\\.retained_frame_batch\\(segment,\\s+at,\\s+Some\\(end\\)\\)\\.await\\?\\s+\\.into_option_or_loss\\(\\)\\?\\.ok_or_else\\(\\|\\|\\s+log_error\\(Cause::Busy\\)\\)\\?;\\s+self\\.core\\.seat\\.phase\\.ready_mut\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?\\.index_retained_batch\\(\\&packet,\\s+at,\\s+through\\)\\?\\s*\\}"
+        "takeover propagates a digest conflict before advancing": "let\\s+packet\\s+=\\s+seat\\.log\\.retained_frame_batch\\(segment,\\s+at,\\s+Some\\(end\\)\\)\\.await\\?\\s+\\.into_option_or_loss\\(\\)\\?\\.ok_or_else\\(\\|\\|\\s+log_error\\(Cause::Busy\\)\\)\\?;\\s+self\\.core\\.seat\\.phase\\.ready_mut\\(\\)\\.ok_or_else\\(rtdb_log::errors::no_writer\\)\\?\\.index_retained_batch\\(\\&packet,\\s+at,\\s+through\\)\\?\\s*\\}"
       }
     },
     {

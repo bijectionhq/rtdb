@@ -173,7 +173,7 @@
         "rust/crates/adapter-services/src/protocol/fields.rs"
       ],
       "require": {
-        "the exact seal's batch holds the requested cut, every seal's span is valid, and the covering seal reaches at least it": "let\\s+exact\\s+=\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Exact;\\s+let\\s+valid\\s+=\\s+match\\s+seal\\s+\\{\\s+Some\\(seal\\)\\s+if\\s+VerifiedSeal::verify\\(&genesis, &seal\\)\\.is_err\\(\\)\\s+=>\\s+false,\\s+Some\\(seal\\)\\s+if\\s+exact\\s+=>\\s+seal\\.holds\\(rtdb_log::physical::Lsn\\(covers\\)\\),\\s+Some\\(seal\\)\\s+=>\\s+seal\\.last\\.0\\s+>=\\s+covers,\\s+None\\s+=>\\s+!exact\\s+\\&\\&\\s+genesis\\.predecessor_end\\(\\)\\.0\\s+>=\\s+covers,\\s+\\};",
+        "the exact seal's batch holds the requested cut, every seal's span is valid, and the covering seal reaches at least it": "let\\s+exact\\s+=\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Exact;\\s+let\\s+valid\\s+=\\s+match\\s+seal\\s+\\{\\s+Some\\(seal\\)\\s+if\\s+VerifiedSeal::verify\\(&genesis, &seal\\)\\.is_err\\(\\)\\s+=>\\s+false,\\s+Some\\(seal\\)\\s+if\\s+exact\\s+=>\\s+seal\\.holds\\(rtdb_storage_encoding::coord::Lsn\\(covers\\)\\),\\s+Some\\(seal\\)\\s+=>\\s+seal\\.last\\.0\\s+>=\\s+covers,\\s+None\\s+=>\\s+!exact\\s+\\&\\&\\s+genesis\\.predecessor_end\\(\\)\\.0\\s+>=\\s+covers,\\s+\\};",
         "an exact request requires an inline genesis with an exact seal": "let\\s+wants_exact\\s+=\\s+match\\s+asked\\s+\\{\\s+proto::SealKind::Exact\\s+=>\\s+true,\\s+proto::SealKind::Covering\\s+=>\\s+false,\\s+\\};\\s+let\\s+form\\s+=\\s+match\\s+sealed\\s+\\{\\s+None\\s+=>\\s+step::SealForm::Absent,\\s+Some\\(seal\\)\\s+=>\\s+match\\s+seal\\.kind\\(\\)\\s+\\{\\s+proto::SealKind::Exact\\s+=>\\s+step::SealForm::Exact\\(seal\\.genesis\\.len\\(\\)\\),\\s+proto::SealKind::Covering\\s+=>\\s+step::SealForm::Covering,\\s+\\},\\s+\\};\\s+match\\s+step::seal_kind_admitted\\(wants_exact,\\s+form\\)",
         "the shared exact seal verifier authenticates an inline exact seal": "fn verified_exact_seal\\(sealed: &proto::SealEvidence\\) -> Result<\\(WriterSeal, VerifiedSeal\\), Status> \\{\\s*seal_kind\\(Some\\(sealed\\), proto::SealKind::Exact\\)\\?;\\s*let invalid = [^\\n]*;\\s*let \\(genesis, seal\\) = seal_evidence::decode\\(sealed, None\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*let seal = seal\\.ok_or_else\\(invalid\\)\\?;\\s*let verified = VerifiedSeal::verify\\(&genesis, &seal\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*Ok\\(\\(WriterSeal \\{ genesis, seal: Some\\(seal\\) \\}, verified\\)\\)\\s*\\}"
       }
@@ -313,7 +313,7 @@
         "rust/crates/reclaim-ledger/src/receipt_seals.rs"
       ],
       "require": {
-        "a restore retry receipt remains create only": "keep\\(store,\\s*restore_key\\(domain,\\s*database,\\s*retry\\)\\?,\\s*receipt\\)\\.await[\\s\\S]*?let name = rtdb_unit_store::unit_name::UnitName::new\\(key\\)\\?;\\s*sealing\\.put_unit\\(&name, &rtdb_value::page_layout::FIXED, bytes\\)\\.await\\?;\\s*Ok\\(\\(\\)\\)"
+        "a restore retry receipt remains create only": "keep\\(store,\\s*restore_key\\(domain,\\s*database,\\s*retry\\)\\?,\\s*receipt\\)\\.await[\\s\\S]*?let name = rtdb_unit_store::unit_name::UnitName::new\\(key\\)\\?;\\s*sealing\\.put_unit\\(&name, &rtdb_storage_encoding::page_layout::FIXED, bytes\\)\\.await\\?;\\s*Ok\\(\\(\\)\\)"
       }
     },
     {
@@ -763,7 +763,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "the reader preserves the declared writer and segment before deriving the recorded cut": "(?s)fn open_reader\\(.*?Head::Open\\s*\\{ segment: id, writer, genesis \\} => \\{\\s+if writer != genesis\\.writer \\{ return Err\\(rtdb_log::no_writer\\(\\)\\); \\}\\s+let segment = rtdb_log::physical::SegmentRef \\{ id, genesis \\};\\s+let \\(root, tail\\) = match read_head \\{\\s+ReadHead::Recorded => walk_recorded\\(&log, store, &segment\\)\\.await\\?,\\s+ReadHead::Latest => walk_for_read\\(&log, store, &segment\\)\\.await\\?,\\s+\\};\\s+let recorded = segment\\.genesis\\.predecessor_end\\(\\);"
+        "the reader preserves the declared writer and segment before deriving the recorded cut": "(?s)fn open_reader\\(.*?Head::Open\\s*\\{ segment: id, writer, genesis \\} => \\{\\s+if writer != genesis\\.writer \\{ return Err\\(rtdb_log::errors::no_writer\\(\\)\\); \\}\\s+let segment = rtdb_log::physical::SegmentRef \\{ id, genesis \\};\\s+let \\(root, tail\\) = match read_head \\{\\s+ReadHead::Recorded => walk_recorded\\(&log, store, &segment\\)\\.await\\?,\\s+ReadHead::Latest => walk_for_read\\(&log, store, &segment\\)\\.await\\?,\\s+\\};\\s+let recorded = segment\\.genesis\\.predecessor_end\\(\\);"
       }
     },
     {
@@ -790,7 +790,7 @@
         "rust/crates/adapter-services/src/protocol/fields.rs"
       ],
       "require": {
-        "a stated version is compared with the version its frame states, never with a log position": "let at = cut\\.told\\(\\)[^;]*\\?\\.position;[\\s\\S]*?seal_evidence::exact_version_frame\\(&cut\\.database_id, rtdb_value::coord::Version\\(at\\), evidence, frame, facts\\)"
+        "a stated version is compared with the version its frame states, never with a log position": "let at = cut\\.told\\(\\)[^;]*\\?\\.position;[\\s\\S]*?seal_evidence::exact_version_frame\\(&cut\\.database_id, rtdb_storage_encoding::coord::Version\\(at\\), evidence, frame, facts\\)"
       }
     },
     {

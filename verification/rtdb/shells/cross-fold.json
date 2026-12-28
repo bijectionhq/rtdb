@@ -23,7 +23,7 @@
         "rust/crates/tx/src/transact/entry.rs"
       ],
       "require": {
-        "the decoder of a carried payload refuses an invalid one with share-invalid": "let Self::Tx\\(mut tx\\) = Self::decode\\(carried\\.payload\\)\\.map_err\\(\\|error\\| \\{\\s*entry_step::carried_error\\(error\\.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED, error\\)\\s*\\.unwrap_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::CARRIED_INVALID, \"A carried payload must be one resolved transaction\"\\)\\)\\s*\\}\\)\\?;"
+        "the decoder of a carried payload refuses an invalid one with share-invalid": "let Self::Tx\\(mut tx\\) = Self::decode\\(carried\\.payload\\)\\.map_err\\(\\|error\\| \\{\\s*entry_step::carried_error\\(error\\.code == rtdb_format_keys::errors::RECORD_EXTENSION_UNSUPPORTED, error\\)\\s*\\.unwrap_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::CARRIED_INVALID, \"A carried payload must be one resolved transaction\"\\)\\)\\s*\\}\\)\\?;"
       }
     },
     {

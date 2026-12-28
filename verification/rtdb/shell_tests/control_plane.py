@@ -4760,7 +4760,7 @@ class ControlPlaneShellTests(ShellCase):
              "if version == expected_version => Ok(self.seats.park(db).await?.head.version.0),",
              ("if version == expected_version => Ok(version),",)),
             ("a quarantined Drop preserves its observed revision and ordinary local writers park",
-             "self.seats.park_selected(db, rtdb_log::physical::HeadVersion(expected_version), &standing).await\n"
+             "self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await\n"
              "                .map(|parked| parked.head.version.0)",
              ("Ok(expected_version)",)),
             ("a Drop ends a Hot head directly only where no writer can park it and never over a writer that can still park",

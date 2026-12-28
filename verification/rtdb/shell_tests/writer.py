@@ -1502,7 +1502,7 @@ class WriterShellTests(ShellCase):
             ("a fork that names a valid time is refused",
              "if valid_time_micros.is_some() {", "if false {"),
             ("the point of a fork at the head is the frontier of a reader there",
-             "Ok(Some(self.heads.restore_frontier(db, rtdb_log::physical::HeadVersion(head.version)).await?.version))", "Ok(Some(Version(head.position.0)))"),
+             "Ok(Some(self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(head.version)).await?.version))", "Ok(Some(Version(head.position.0)))"),
             ("a fork is cut at a version, which the log position of a head is not",
              "    pub position: Lsn,", "    pub position: u64,"),
         ):
@@ -1668,7 +1668,7 @@ class WriterShellTests(ShellCase):
             ("a new or recovered ledger entry publishes keys before raising and reading its mark",
              "publish_entry_keys(&self.units, &self.domain, self.database, position, issued).await?;", ""),
             ("a lost mark goes back only from the owner of the head, after its incident and with the owed erase",
-             "if seat.epoch != epoch.epoch || !seat.matches_observed(&observed) { return Err(rtdb_log::no_writer()); }", ""),
+             "if seat.epoch != epoch.epoch || !seat.matches_observed(&observed) { return Err(rtdb_log::errors::no_writer()); }", ""),
             ("a lost mark goes back only from the owner of the head, after its incident and with the owed erase",
              "}.record(store).await?;", "};"),
             ("a lost mark goes back only from the owner of the head, after its incident and with the owed erase",
@@ -2777,7 +2777,7 @@ class WriterShellTests(ShellCase):
             ('the checkpoint preserves the exact footprint of each live dedicated grant',
              'let footprint = Footprint::decode_all(&live.footprint)', ('let footprint = Footprint::decode_all(&[])',)),
             ('dedicated turn edits have their own continuing section and retain transaction co-ordering (P11)',
-             'rtdb_value::schema::Framed::encode(edit)?', ('rtdb_value::schema::Framed::encode(record)?',)),
+             'rtdb_storage_encoding::schema::Framed::encode(edit)?', ('rtdb_storage_encoding::schema::Framed::encode(record)?',)),
             ('dedicated turn edits have their own continuing section and retain transaction co-ordering (P11)',
              'if matches!(edit.event, ReservationEvent::Ended)', ('if true',)),
         ):
@@ -2986,7 +2986,7 @@ class WriterShellTests(ShellCase):
         replay = "a fork child's replay fixes its line at the start of its own log from the cut that its birth took (SHARD-v2 R60 P1 §4)"
         for law, original, replacement in (
             (line, "line_start(first.0, capped.map(|cap| cap.0))", "line_start(first.0, None)"),
-            (replay, "head.meta.fork_line_start(rtdb_value::coord::Lsn(floor.0))?",
+            (replay, "head.meta.fork_line_start(rtdb_storage_encoding::coord::Lsn(floor.0))?",
              "Version(floor.0)"),
         ):
             self.check_rejected_replacements("r60-birth", law, original, (replacement,))

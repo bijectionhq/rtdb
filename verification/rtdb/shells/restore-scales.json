@@ -84,7 +84,7 @@
       ],
       "require": {
         "the lifecycle restore crosses its storage port as a version": "Restore \\{\\s+expected_version: u64,\\s+target_position: Version,",
-        "the recorded restore frontier is typed separately from the head CAS generation": "async fn restore_frontier\\(&self, db: Db, expected: rtdb_log::physical::HeadVersion\\) -> Result<RestoreFrontier>;"
+        "the recorded restore frontier is typed separately from the head CAS generation": "async fn restore_frontier\\(&self, db: Db, expected: logkeeper_contract::HeadVersion\\) -> Result<RestoreFrontier>;"
       }
     },
     {
@@ -101,7 +101,7 @@
         "rust/crates/cell/src/lifecycle/acts/reads.rs"
       ],
       "require": {
-        "the point of a fork at the head is the frontier of a reader there": "Ok\\(Some\\(self\\.heads\\.restore_frontier\\(db, rtdb_log::physical::HeadVersion\\(head\\.version\\)\\)\\.await\\?\\.version\\)\\)"
+        "the point of a fork at the head is the frontier of a reader there": "Ok\\(Some\\(self\\.heads\\.restore_frontier\\(db, logkeeper_contract::HeadVersion\\(head\\.version\\)\\)\\.await\\?\\.version\\)\\)"
       }
     },
     {
