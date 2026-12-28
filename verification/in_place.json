@@ -35951,9 +35951,12 @@
         "rtdb_fold_persisted::live::state::table_step::block_pages_reuse_sources": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::live::state::table_step::block_pages_use_recency": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::live::state::table_step::copy_error_fallback": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+        "rtdb_fold_persisted::live::state::table_step::iid_lookup_step": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+        "rtdb_fold_persisted::live::state::table_step::iid_span_step": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::live::state::table_step::located_row_bytes_total": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::live::state::table_step::mask_carries_payload": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::live::state::table_step::mask_clears_retry_horizon": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+        "rtdb_fold_persisted::live::state::table_step::merge_time_step": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::live::state::table_step::put_leg_copy_blocked": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::live::state::table_step::row_in_table_bounds": "rust/crates/fold-persisted/src/live/state/table_step.rs",
         "rtdb_fold_persisted::live::state::table_step::system_time_nondecreasing": "rust/crates/fold-persisted/src/live/state/table_step.rs",
@@ -36760,6 +36763,55 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "iid_lookup_bypasses_prepaid": {
+          "function": "rtdb_fold_persisted::live::state::table_step::iid_lookup_step",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "(Some(found), Some(budget)) => IidLookup::Prepaid(found, budget),",
+          "replace": "(Some(found), Some(_)) => IidLookup::Shared(found),",
+          "defect": "Spends shared memory despite a prepaid lookup."
+        },
+        "iid_lookup_drops_shared_leaf": {
+          "function": "rtdb_fold_persisted::live::state::table_step::iid_lookup_step",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "(Some(found), None) => IidLookup::Shared(found),",
+          "replace": "(Some(_), None) => IidLookup::Absent,",
+          "defect": "Treats a leaf without a prepaid budget as missing."
+        },
+        "iid_span_loses_offset": {
+          "function": "rtdb_fold_persisted::live::state::table_step::iid_span_step",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "Some((first, first + equal))",
+          "replace": "Some((first, equal))",
+          "defect": "Uses the matching count as the end of a suffix starting after earlier rows."
+        },
+        "iid_span_refuses_final_row": {
+          "function": "rtdb_fold_persisted::live::state::table_step::iid_span_step",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "equal > total - first",
+          "replace": "equal >= total - first",
+          "defect": "Rejects a range ending exactly at the end of the leaf."
+        },
+        "iid_span_loses_empty_range": {
+          "function": "rtdb_fold_persisted::live::state::table_step::iid_span_step",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "counts else { return Some((0, 0)) };",
+          "replace": "counts else { return None };",
+          "defect": "Refuses the empty range of an absent leaf."
+        },
+        "merge_time_hides_newer": {
+          "function": "rtdb_fold_persisted::live::state::table_step::merge_time_step",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "(_, Some(time)) => time,",
+          "replace": "(_, Some(_)) => minimum,",
+          "defect": "Ignores the newer table time before the append ordering check."
+        },
+        "merge_time_loses_prior": {
+          "function": "rtdb_fold_persisted::live::state::table_step::merge_time_step",
+          "file": "rust/crates/fold-persisted/src/live/state/table_step.rs",
+          "find": "(Some(previous), None) => previous,",
+          "replace": "(Some(_), None) => minimum,",
+          "defect": "Discards the previous table time when the new table has none."
+        },
         "a batch probe passes the requested position": {
           "function": "rtdb_fold_persisted::persisted::read_set::prefetch_step::within_cut",
           "file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",

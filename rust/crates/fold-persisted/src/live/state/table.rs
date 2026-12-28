@@ -278,6 +278,7 @@ impl LiveTable {
     }
 
     pub fn iid_rows(&self, iid: Iid, prepaid: Option<&Arc<MemoryBudget>>) -> Result<(Option<Arc<LocatedRows>>, std::ops::Range<usize>)> {
+        use table_step::IidLookup;
         let mut node = self.trie.root().as_ref();
         let leaf = loop {
             match node {
@@ -290,22 +291,20 @@ impl LiveTable {
                 }
             }
         };
-        let rows = match leaf {
-            None => None,
-            Some(leaf) => match prepaid {
-                Some(memory) => Some(self.located_rows_in(leaf, memory)?),
-                // A snapshot that hasn't located the leaf yet, usually one a write just made, locates only this IID's rows.
-                None => match self.cached_located_rows(leaf)? {
-                    Some(rows) => Some(rows),
-                    None => self.locate_single_iid_rows(leaf, iid, self.shared_located_budget())?,
-                },
+        let rows = match table_step::iid_lookup_step(leaf, prepaid) {
+            IidLookup::Absent => None,
+            IidLookup::Prepaid(leaf, memory) => Some(self.located_rows_in(leaf, memory)?),
+            IidLookup::Shared(leaf) => match self.cached_located_rows(leaf)? {
+                Some(rows) => Some(rows),
+                None => self.locate_single_iid_rows(leaf, iid, self.shared_located_budget())?,
             },
         };
-        let (first, end) = rows.as_ref().map_or((0, 0), |rows| {
+        let counts = rows.as_ref().map(|rows| {
             let first = rows.headers.partition_point(|header| header.iid < iid);
-            let end = first + rows.headers.split_at(first).1.partition_point(|header| header.iid == iid);
-            (first, end)
+            let equal = rows.headers.split_at(first).1.partition_point(|header| header.iid == iid);
+            (rows.headers.len(), first, equal)
         });
+        let (first, end) = table_step::iid_span_step(counts).ok_or_else(|| invalid("IID range exceeds the located rows"))?;
         Ok((rows, first..end))
     }
 
@@ -470,7 +469,7 @@ impl LiveTable {
 
     /// This table followed by every batch of `newer`, a later segment's rows of the same table, in apply order.
     pub(super) fn merged_with(&self, newer: &LiveTable) -> Result<Self> {
-        let system_time = newer.last_system_time.or(self.last_system_time).unwrap_or(Timestamp::MIN);
+        let system_time = table_step::merge_time_step(self.last_system_time, newer.last_system_time, Timestamp::MIN);
         let mut next = self.with_appended_schema(&newer.column_types, system_time)?;
         if !newer.declared_columns.is_empty() {
             rtdb_schema_vocab::relation_types::add_declarations(Arc::make_mut(&mut next.declared_columns), &newer.declared_columns);

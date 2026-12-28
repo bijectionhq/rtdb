@@ -57,6 +57,58 @@ pub fn row_in_table_bounds(row: u32, row_count: u32) -> bool {
     row < row_count
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum IidLookup<L, M> {
+    Absent,
+    Prepaid(L, M),
+    Shared(L),
+}
+
+/// A prepaid lookup loads the whole leaf directly.
+/// A shared lookup locates only the requested IID on a cache miss.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Absent <==> leaf is None,
+    out is Prepaid <==> (leaf is Some && prepaid is Some),
+    out matches IidLookup::Prepaid(found, budget) ==> leaf == Some(found) && prepaid == Some(budget),
+    out matches IidLookup::Shared(found) ==> leaf == Some(found) && prepaid is None,
+))]
+pub(super) fn iid_lookup_step<L, M>(leaf: Option<L>, prepaid: Option<M>) -> IidLookup<L, M> {
+    match (leaf, prepaid) {
+        (None, _) => IidLookup::Absent,
+        (Some(found), Some(budget)) => IidLookup::Prepaid(found, budget),
+        (Some(found), None) => IidLookup::Shared(found),
+    }
+}
+
+/// The first partition counts earlier IIDs, the second counts equal ones in the suffix.
+/// A leaf with no matching rows still gives the insertion point.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    counts is None ==> out == Some((0usize, 0usize)),
+    counts matches Some((total, first, equal)) ==> {
+        &&& (out is Some <==> first + equal <= total)
+        &&& (out matches Some((lo, hi)) ==> lo == first && hi == first + equal)
+    },
+))]
+pub(super) fn iid_span_step(counts: Option<(usize, usize, usize)>) -> Option<(usize, usize)> {
+    let Some((total, first, equal)) = counts else { return Some((0, 0)) };
+    if first > total || equal > total - first { return None; }
+    Some((first, first + equal))
+}
+
+/// Use the newer table's time even if it regresses, so the subsequent ordering check can refuse it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    newer matches Some(time) ==> out == time,
+    newer is None && older is Some ==> Some(out) == older,
+    newer is None && older is None ==> out == minimum,
+))]
+pub(super) fn merge_time_step<T>(older: Option<T>, newer: Option<T>, minimum: T) -> T {
+    match (older, newer) {
+        (_, Some(time)) => time,
+        (Some(previous), None) => previous,
+        (None, None) => minimum,
+    }
+}
+
 /// Byte reservation for `count` located rows of size `entry_bytes` plus 256 bytes overhead.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
