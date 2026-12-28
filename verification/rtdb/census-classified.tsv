@@ -4348,7 +4348,6 @@ rust/crates/cell-membership/src/membership/population.rs	from	shell	names each r
 rust/crates/cell-membership/src/membership/population.rs	of	shell	standing decides; the rest is copied from the record
 rust/crates/cell-membership/src/membership/population.rs	population	shell	the name of the pool chooses the roster or the census
 rust/crates/cell-membership/src/membership/population.rs	settle_ended	shell	Asks the member register to settle the instance and passes its record and the sampled wall time to AdvertisedMember::of.
-rust/crates/cell-membership/src/membership/rounds.rs	step	shell	Hands the state of the proved turn and the effects of rounds_step::started to the loop. Verus checks its body against the inherited contract of ActorCore::step.
 rust/crates/cell-membership/src/peer_protocol.rs	encode	shell	serialises the body and states the length that framed_bytes allows
 rust/crates/cell-membership/src/peer_protocol.rs	frame_size	shell	names the code of a frame that is too long
 rust/crates/cell-membership/src/peer_protocol.rs	io_error	shell	names the code of a stream failure
