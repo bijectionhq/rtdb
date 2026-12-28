@@ -1141,7 +1141,7 @@ class TrustShellTests(ShellCase):
         places = 'a unit page reads the entries of its selected places alone, in the order of their keys'
         for law, original, mutant in (
             ('a unit page seeks after the last entry it read and ends only at a window that came short',
-             'let exhausted = keys.len() < wanted;', 'let exhausted = keys.len() <= wanted;'),
+             'let exhausted = bound_step::unit_exhausted(keys.len(), wanted);', 'let exhausted = bound_step::unit_exhausted(keys.len(), wanted + 1);'),
             ('a unit page seeks after the last entry it read and ends only at a window that came short',
              '*range = key_walk::after(false, std::mem::take(range), &cursor, false);', '*range = key_walk::after(false, std::mem::take(range), &cursor, true);'),
             ('a unit page seeks after the last entry it read and ends only at a window that came short',

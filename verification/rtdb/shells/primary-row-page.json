@@ -49,15 +49,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs",
-        "rust/crates/query/src/sections/read.rs"
-      ],
-      "require": {
-        "ordinary Rows selects a bounded row plan before the scalar read ranges": "(?s)PageOperator::select\\(query, def, visibility, access, units\\.get\\(&number\\)\\).*?if matches!\\(operators\\[number\\], PageOperator::PrimaryRows\\) \\{.*?primary::answer\\(.*?continue;\\s*\\}.*?let selected = selected\\.into_iter\\(\\)\\.filter\\(\\|\\(number, _\\)\\| \\{\\s*matches!\\(operators\\[\\*number\\], PageOperator::Scalar\\).*?let seek = captured\\.rows.*?Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\} => Self::PrimaryRows,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed-model/src/query_witness.rs",
         "rust/crates/query/src/sections/query_witness.rs"
       ],
@@ -71,8 +62,8 @@
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
-        "a unit page reads the entries of its selected places alone, in the order of their keys": "async fn unit_ranges<[\\s\\S]*?\\(Some\\(places\\), _\\) => places,\\s*\\(None, PartitionSelection::Every\\) => return Ok\\(vec!\\[unit\\.entries\\(\\)\\]\\),\\s*\\(None, PartitionSelection::Listed\\(places\\)\\) => places\\.all\\(\\),\\s*\\(None, PartitionSelection::Prefixes \\{ listed, families \\}\\) => \\{\\s*let members = families\\.all\\(\\)\\.iter\\(\\)\\.map\\(\\|family\\| (?:\\w+::)*prefix_entries\\(family\\)\\)\\.collect\\(\\);\\s*let entries = source\\.keys\\(KeyIndex::Places, &predicate\\.table, members, None, budget\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|place\\| predicate\\.admits_place\\(place\\)\\);\\s*found = listed\\.iter\\(\\)\\.cloned\\(\\)\\.chain\\(members\\)\\.collect\\(\\);\\s*&found\\s*\\}[\\s\\S]*?unit\\.entries_at\\(places\\)\\.ok_or_else",
-        "a unit page seeks after the last entry it read and ends only at a window that came short": "let mut ranges = unit_ranges\\(source, &query\\.predicate, unit, destinations, budget\\)\\.await\\?;\\s*if let Some\\(after\\) = after\\.as_ref\\(\\)\\.and_then\\((?:\\w+::)*unit_page_key\\) \\{\\s*let cursor = unit\\.entry\\(after\\);\\s*for range in &mut ranges \\{ \\*range = (?:\\w+::)*after\\(false, (?:\\w+::)*take\\(range\\), &cursor, false\\); \\}\\s*ranges\\.retain\\(\\|range\\| (?:\\w+::)*open\\(&range\\.0, &range\\.1\\)\\);\\s*\\}[\\s\\S]*?for mut unread in ranges \\{\\s*loop \\{\\s*let\\ entries\\ =\\ source\\.keys\\(KeyIndex::Units,\\ \\&query\\.predicate\\.table,\\ vec!\\[unread\\.clone\\(\\)\\],\\ Some\\(wanted\\),\\ budget\\)\\.await\\?;\\s*let\\ keys:\\ BTreeSet<_>\\ =\\ entries\\.iter\\(\\)\\.filter_map\\(\\|entry\\|\\ (?:\\w+::)*unit_row\\(entry\\)\\)\\.collect\\(\\);\\s*let\\ exhausted\\ =\\ keys\\.len\\(\\)\\ <\\ wanted;\\s*let\\ keys:\\ BTreeSet<_>\\ =\\ keys\\.into_iter\\(\\)\\.take\\(wanted\\)\\.collect\\(\\);\\s*let\\ Some\\(next\\)\\ =\\ keys\\.last\\(\\)\\ else\\ \\{\\ break;\\ \\};\\s*unread\\ =\\ (?:\\w+::)*after\\(false,\\ unread,\\ \\&unit\\.entry\\(next\\),\\ false\\);[\\s\\S]*?if\\ exhausted\\ \\{\\ break;\\ \\}\\s*\\}\\s*\\}\\s*Ok\\(Answer::Rows\\ \\{\\ rows:\\ page,\\ resume:\\ None\\ \\}\\)"
+        "a unit page reads the entries of its selected places alone, in the order of their keys": "async fn unit_ranges<[\\s\\S]*?\\(Some\\(places\\), _\\) => places,\\s*\\(None, PartitionSelection::Every\\) => return Ok\\(vec!\\[unit\\.entries\\(\\)\\]\\),\\s*\\(None, PartitionSelection::Listed\\(places\\)\\) => places\\.all\\(\\),\\s*\\(None, PartitionSelection::Prefixes \\{ listed, prefixes \\}\\) => \\{\\s*let members = prefixes\\.all\\(\\)\\.iter\\(\\)\\.map\\(\\|family\\| (?:\\w+::)*prefix_entries\\(family\\)\\)\\.collect\\(\\);\\s*let entries = source\\.keys\\(KeyIndex::Places, &predicate\\.table, members, None, budget\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|place\\| predicate\\.admits_place\\(place\\)\\);\\s*found = listed\\.iter\\(\\)\\.cloned\\(\\)\\.chain\\(members\\)\\.collect\\(\\);\\s*&found\\s*\\}\\s*\\(None, PartitionSelection::Members\\) =>\\s*return Err\\(invalid_predicate\\([^\\n]+[\\s\\S]*?unit\\.entries_at\\(places\\)\\.ok_or_else",
+        "a unit page seeks after the last entry it read and ends only at a window that came short": "(?s)async fn unit_page<.*?let wanted = read_w29_step::page_lookahead\\(limit\\);.*?let mut ranges = unit_ranges\\(source, \\&query\\.predicate, unit, destinations, budget\\)\\.await\\?;\\s*resume_unit_ranges\\(\\&mut ranges, unit, after\\.as_ref\\(\\)\\);.*?for mut unread in ranges \\{\\s*loop \\{\\s*let entries = source\\.keys\\(KeyIndex::Units, \\&query\\.predicate\\.table, vec!\\[unread\\.clone\\(\\)\\], Some\\(wanted\\), budget\\)\\.await\\?;\\s*let keys: BTreeSet<_> = entries\\.iter\\(\\)\\.filter_map\\(\\|entry\\| rtdb_typed_model::seek::unit_row\\(entry\\)\\)\\.collect\\(\\);\\s*let exhausted = bound_step::unit_exhausted\\(keys\\.len\\(\\), wanted\\);\\s*let keys: BTreeSet<_> = keys\\.into_iter\\(\\)\\.take\\(wanted\\)\\.collect\\(\\);\\s*let Some\\(next\\) = keys\\.last\\(\\) else \\{ break; \\};\\s*unread = key_walk::after\\(false, unread, \\&unit\\.entry\\(next\\), false\\);\\s*let hydrated = unit_point_rows\\(source, defined, \\&query\\.predicate, keys, destinations, budget\\)\\.await\\?;\\s*if !page\\.append\\(hydrated, \\&tests, project, limit, work\\.as_deref_mut\\(\\)\\)\\? \\{\\s*return Ok\\(Answer::Rows \\{ rows: page\\.rows, resume: page\\.last \\}\\);\\s*\\}\\s*if exhausted \\{ break; \\}\\s*\\}\\s*\\}\\s*Ok\\(Answer::Rows \\{ rows: page\\.rows, resume: None \\}\\).*?fn resume_unit_ranges\\(.*?if let Some\\(after\\) = after\\.and_then\\(rtdb_typed_model::query::unit_page_key\\) \\{\\s*let cursor = unit\\.entry\\(after\\);\\s*for range in ranges\\.iter_mut\\(\\) \\{ \\*range = key_walk::after\\(false, std::mem::take\\(range\\), \\&cursor, false\\); \\}\\s*ranges\\.retain\\(\\|range\\| key_walk::open\\(\\&range\\.0, \\&range\\.1\\)\\);"
       }
     },
     {
@@ -98,6 +89,22 @@
       "require": {
         "a series probe seeks the gap before the staged start": "let\\ gap\\ =\\ step::gap\\(staged\\.map\\(\\|\\(_,\\ row\\)\\|\\ row\\.at_micros\\),\\ lo,\\ hi,\\ reverse\\);\\s*if\\ let\\ \\(Some\\(source\\),\\ Some\\(\\(start,\\ end\\)\\)\\)\\ =\\ \\(source,\\ gap\\)\\ \\{\\s*return\\ Ok\\(source\\.seek\\(overlay,\\ start,\\ end,\\ reverse,\\ scratch,\\ budget\\)\\?\\.or\\(staged\\)\\);",
         "a series probe goes on right after the start it took": "while\\ lo\\ <=\\ hi\\ \\{\\s*let\\ Some\\(\\(version,\\ sample\\)\\)\\ =\\ candidate\\(source\\.as_mut\\(\\),\\ overlay,\\ lo,\\ hi,\\ reverse,\\ \\&mut\\ self\\.scratch,\\ budget\\)\\?\\ else\\ \\{\\ break\\ \\};[\\s\\S]*?let\\ Some\\(rest\\)\\ =\\ step::rest\\(lo,\\ hi,\\ at,\\ reverse\\)\\ else\\ \\{\\ break\\ \\};\\s*\\(lo,\\ hi\\)\\ =\\ rest;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/plan/src/sections.rs"
+      ],
+      "require": {
+        "the batch lowers ordinary rows to primary rows when no ordered plan applies": "(?s)pub fn lower\\(.*?if let Some\\(plan\\) = ordered\\(\\) \\{ return Ok\\(Self::Ordered\\(plan\\)\\); \\}.*?Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\} => Self::PrimaryRows,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/sections/read/answers.rs"
+      ],
+      "require": {
+        "ordinary Rows selects a bounded row plan before the scalar read ranges": "(?s)PageOperator::lower\\(query, unit, spatial, \\|\\| OrderedQuery::plan\\(query, \\&defined\\.def, access, unit\\)\\).*?read\\.execute\\(source, budget, \\&self\\.operators\\[number\\], self\\.clock, self\\.work\\.get_mut\\(number\\), \\&mut self\\.slots\\[number\\]\\)\\.await\\?;.*?selected\\.retain\\(\\|\\(number, _\\)\\| matches!\\(self\\.operators\\[\\*number\\], PageOperator::Scalar\\)\\);.*?let rows = table\\.fetch\\(.*?let seek = source\\.rows\\(self\\.defined, row_ranges, RowTime::Cut, budget\\)\\.await\\?;.*?PageOperator::PrimaryRows => \\{.*?let page = self\\.primary\\(source, budget, families\\.as_ref\\(\\), work\\.as_deref_mut\\(\\), slot\\)\\.await;.*?slot\\.page = Some\\(page\\?\\);.*?async fn primary<.*?let \\(answer, expiry, erasure\\) = primary::answer\\("
       }
     }
   ]
