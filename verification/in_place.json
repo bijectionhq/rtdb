@@ -41941,6 +41941,10 @@
         "rtdb_erasure::passes::collection::collection_w50_step::separate_batch": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::warn_custody": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w50_step::sweep_phase": "rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs",
+        "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::is_asked": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
+        "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::past_retired": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
+        "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::retired_prefix": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
+        "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::tail_opens": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
         "rtdb_erasure::passes::collection::erase_retirement::erase_retirement_w50_step::check_unit_survival": "rust/crates/erasure/src/passes/collection/erase_retirement/erase_retirement_w50_step.rs",
         "rtdb_erasure::passes::collection::erase_retirement::erase_retirement_w50_step::reviews_named_departure": "rust/crates/erasure/src/passes/collection/erase_retirement/erase_retirement_w50_step.rs",
         "rtdb_erasure::passes::collection::root_objects::root_objects_w50_step::is_fenced": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w50_step.rs",
@@ -44019,6 +44023,34 @@
           "file": "rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs",
           "find": "    if patch { SweptWith::Ledger } else if progress { SweptWith::Progress } else { SweptWith::Objects }\n",
           "replace": "    if patch { SweptWith::Progress } else if progress { SweptWith::Progress } else { SweptWith::Objects }\n"
+        },
+        "w50-a01-uncertified-is-asked": {
+          "function": "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::is_asked",
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
+          "find": "    every || through == end\n",
+          "replace": "    every\n",
+          "defect": "Leaves the range that ends the log unread."
+        },
+        "w50-a01-uncertified-past-retired": {
+          "function": "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::past_retired",
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
+          "find": "(retired, Some(retired + 1))",
+          "replace": "(retired, Some(retired))",
+          "defect": "Reads the last retired position again as if it still stood."
+        },
+        "w50-a01-uncertified-retired-prefix": {
+          "function": "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::retired_prefix",
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
+          "find": "Some(through) if at <= through => Some(through),",
+          "replace": "Some(through) => Some(through),",
+          "defect": "Takes a position above the durable root for a retired one."
+        },
+        "w50-a01-uncertified-tail-opens": {
+          "function": "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::tail_opens",
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
+          "find": "    opens || (through == end && !gone)\n",
+          "replace": "    opens || through == end\n",
+          "defect": "Counts the tail of a log as opened though the log retired some of it."
         },
         "w50-a01-warn-custody": {
           "function": "rtdb_erasure::passes::collection::collection_w50_step::warn_custody",

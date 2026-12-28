@@ -11,6 +11,9 @@ use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
 use rtdb_unit_store::lineage::unread::{UnreadableProof, UnreadableRange};
 use rtdb_value::error::Result;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod uncertified_step;
+
 /// Which of the uncertified positions the log is asked for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::passes) enum Asked {
@@ -52,7 +55,7 @@ pub(in crate::passes) async fn account(
     let last_masking = ended.last_masking().0;
     let mut history = UnreadHistory::default();
     for &(from, through) in ranges.iter().filter(|(from, through)| from <= through) {
-        if asked == Asked::Tail && through != end {
+        if !uncertified_step::is_asked(asked == Asked::Every, through, end) {
             history.not_asked.push((from, through));
             continue;
         }
@@ -61,7 +64,7 @@ pub(in crate::passes) async fn account(
         }).await?;
         match read {
             Read::Whole { gone } => {
-                history.tail_opens |= through == end && gone.is_none();
+                history.tail_opens = uncertified_step::tail_opens(history.tail_opens, through, end, gone.is_some());
                 history.unreadable.extend(gone);
             }
             Read::Stopped(undecided) => return Ok(Accounting::Undecided(undecided)),
@@ -93,36 +96,49 @@ enum Read {
 }
 
 async fn read_range(
-    log: &dyn RtdbLog, ended: EndedDatabase, from: u64, through: u64, mut opened: impl FnMut(u64, u64),
+    log: &dyn RtdbLog, ended: EndedDatabase, from: u64, through: u64, opened: impl FnMut(u64, u64),
 ) -> Result<Read> {
     let database = DatabaseId::from(ended.database());
+    let (gone, rest) = retired_part(log, database, from, through).await?;
+    let Some(next) = rest else { return Ok(Read::Whole { gone }) };
+    Ok(match first_refused(log, database, next, through, opened).await {
+        Some(undecided) => Read::Stopped(undecided),
+        None => Read::Whole { gone },
+    })
+}
+
+/// The part of the range that the log retired, and the first position that is left to read.
+async fn retired_part(
+    log: &dyn RtdbLog, database: DatabaseId, from: u64, through: u64,
+) -> Result<(Option<UnreadableRange>, Option<u64>)> {
+    let Some(retired) = retired_through(log, database, from).await? else { return Ok((None, Some(from))) };
+    let (last, rest) = uncertified_step::past_retired(through, retired);
+    let at_ms = u64::try_from(log.time_window().await?.lower().timestamp().0 / 1000).unwrap_or_default();
+    Ok((Some(UnreadableRange { from, through: last, proof: UnreadableProof::Attested { at_ms } }), rest))
+}
+
+/// Tells `opened` of each record from `next` through `through`, up to the first position that does not open.
+async fn first_refused(
+    log: &dyn RtdbLog, database: DatabaseId, mut next: u64, through: u64, mut opened: impl FnMut(u64, u64),
+) -> Option<Undecided> {
     let stopped = |from, refusal: StorageRefusal| {
-        Read::Stopped(Undecided { from, through, code: refusal.anomaly().code.name.to_string() })
+        Some(Undecided { from, through, code: refusal.anomaly().code.name.to_string() })
     };
-    let mut gone = None;
-    let mut next = from;
-    if let Some(retired) = retired_through(log, database, from).await? {
-        let last = retired.min(through);
-        let at_ms = u64::try_from(log.time_window().await?.lower().timestamp().0 / 1000).unwrap_or_default();
-        gone = Some(UnreadableRange { from, through: last, proof: UnreadableProof::Attested { at_ms } });
-        if last == through { return Ok(Read::Whole { gone }); }
-        next = last + 1;
-    }
     let mut frames = match log.read(database, Lsn(next), Lsn(through)) {
         Ok(frames) => frames,
-        Err(refusal) => return Ok(stopped(next, refusal)),
+        Err(refusal) => return stopped(next, refusal),
     };
     while next <= through {
         match frames.next().await {
             Some(Ok((at, frame))) if at.0 == next => opened(at.0, frame.cut.version().0),
-            Some(Err(refusal)) => return Ok(stopped(next, refusal)),
+            Some(Err(refusal)) => return stopped(next, refusal),
             // The log promises the range in order and without a gap.
-            Some(Ok(_)) | None => return Ok(stopped(next, StorageRefusal::IntegrityFault)),
+            Some(Ok(_)) | None => return stopped(next, StorageRefusal::IntegrityFault),
         }
         let Some(after) = next.checked_add(1) else { break };
         next = after;
     }
-    Ok(Read::Whole { gone })
+    None
 }
 
 /// The end of the prefix that the log retired, if `at` lies in it. The log retires only what its durable root covers, and says at
@@ -134,5 +150,5 @@ async fn retired_through(log: &dyn RtdbLog, database: DatabaseId, at: u64) -> Re
     };
     if !gone { return Ok(None); }
     let root = log.durable_root(database).await.map_err(StorageRefusal::anomaly)?;
-    Ok(root.map(|root| root.cursor().through().0).filter(|&through| at <= through))
+    Ok(uncertified_step::retired_prefix(root.map(|root| root.cursor().through().0), at))
 }
