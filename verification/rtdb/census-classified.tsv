@@ -1632,7 +1632,7 @@ rust/crates/adapter-server/src/dispatch.rs	server_streaming	shell	forwards the c
 rust/crates/adapter-server/src/dispatch.rs	streaming	shell	takes the passing decode charge from the streaming request extensions
 rust/crates/adapter-server/src/dispatch.rs	take	shell	consumes the one-shot handler under the tonic single invocation contract
 rust/crates/adapter-server/src/dispatch.rs	unary	shell	forwards the call extensions to DecodeMemory::of
-rust/crates/adapter-server/src/lib.rs	register	shell	registers the five admitted services on the shared router
+rust/crates/adapter-server/src/lib.rs	register	shell	Registers the admitted RTDB, peer directory and admin services on the shared router.
 rust/crates/adapter-services/src/admin/cell_operator.rs	not_applied	shell	words the status of an anomaly whose effect was not applied
 rust/crates/adapter-services/src/admin/cell_operator.rs	told	shell	runs the read of a request and marks its refusal
 rust/crates/adapter-services/src/admin/commands.rs	account	shell	Copies account name, revision and state into the wire record.
