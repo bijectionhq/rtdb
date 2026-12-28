@@ -65696,6 +65696,83 @@
         "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs"
       },
       "controls": {
+        "like_skips_two_starts": {
+          "function": "rtdb_lang::like_runs::skipped_one_more",
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "ensures skipped(run, s, at + 1),",
+          "replace": "ensures skipped(run, s, at + 2),",
+          "defect": "Rules out a match at the next character after one failed prefix."
+        },
+        "like_hit_forgets_offset": {
+          "function": "rtdb_lang::like_runs::hit_after_prefix",
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "ensures first_fit(run, s, rest, at, at + width),",
+          "replace": "ensures first_fit(run, s, rest, at, width),",
+          "defect": "Uses a relative run width as the absolute end of a match."
+        },
+        "like_repeats_first_run": {
+          "function": "rtdb_lang::like_runs::first_fit_is_enough",
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "inside(rest, 0, rest.len() as int, runs.drop_first()),",
+          "replace": "inside(rest, 0, rest.len() as int, runs),",
+          "defect": "Requires the first run to match a second time in the remaining text."
+        },
+        "like_middle_reuses_prefix": {
+          "function": "rtdb_lang::like_runs::the_ends_are_fixed",
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "Some((middle, last))) == inside(s, n, m, middle),",
+          "replace": "Some((middle, last))) == inside(s, 0, m, middle),",
+          "defect": "Allows the middle runs to overlap the already consumed prefix."
+        },
+        "binary_like_needs_both_starts": {
+          "function": "rtdb_lang::regex_step::split_starts",
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "(matches_from(input, pattern, at, next) || starts_from(input, pattern, at + 1, next)),",
+          "replace": "(matches_from(input, pattern, at, next) && starts_from(input, pattern, at + 1, next)),",
+          "defect": "Requires a second match even when the current suffix matches."
+        },
+        "binary_like_retry_skips_byte": {
+          "function": "rtdb_lang::regex_step::later_match",
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "!percent_spec(pattern[next]) ==> starts_from(input, pattern, at + 2, next + 1),",
+          "replace": "!percent_spec(pattern[next]) ==> starts_from(input, pattern, at + 3, next + 1),",
+          "defect": "Advances past the first possible suffix after a one-byte retry."
+        },
+        "binary_like_requires_retry": {
+          "function": "rtdb_lang::regex_step::search_agrees",
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "(matches_from(input, pattern, at as int, next as int) || remaining(input, pattern, open)),",
+          "replace": "(matches_from(input, pattern, at as int, next as int) && remaining(input, pattern, open)),",
+          "defect": "Refuses direct matches without a successful percent retry."
+        },
+        "interval_prefix_recovers": {
+          "function": "rtdb_lang::interval_fields::refused_prefix",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "ensures !(0 <= padded(text, places) <= i32::MAX),",
+          "replace": "ensures 0 <= padded(text, places) <= i32::MAX,",
+          "defect": "Claims padding turns a refused prefix into a valid field."
+        },
+        "second_counts_microseconds_as_nanos": {
+          "function": "rtdb_lang::operator_row::the_steps_between_units",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "steps_of(TimeUnit::Second, TimeUnit::Nanosecond) == 1_000_000_000,",
+          "replace": "steps_of(TimeUnit::Second, TimeUnit::Nanosecond) == 1_000_000,",
+          "defect": "Counts a second in microseconds when nanoseconds were requested."
+        },
+        "precision_follows_left": {
+          "function": "rtdb_lang::operator_type::the_finer_unit_is_one",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "ensures finer(left, right) == finer(right, left),",
+          "replace": "ensures finer(left, right) == left,",
+          "defect": "Drops precision when the right operand has a finer unit."
+        },
+        "read_only_grants_changes": {
+          "function": "rtdb_lang::privilege_words::without_a_write_only_reading_is_held",
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "find": "reads(asked.privilege->Some_0) && !changes(asked.privilege->Some_0),",
+          "replace": "reads(asked.privilege->Some_0) && changes(asked.privilege->Some_0),",
+          "defect": "Treats a held read privilege as a modification privilege."
+        },
         "ordinate_copies_longitude": {
           "function": "rtdb_lang::functions::spatial::spatial_step::ordinate",
           "file": "rust/crates/lang/src/functions/spatial_step.rs",

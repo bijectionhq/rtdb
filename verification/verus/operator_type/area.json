@@ -27,6 +27,23 @@
     "proof::operator_type::scaled": "rust/crates/lang/src/operator_type.rs"
   },
   "controls": {
+    "precision_follows_left": {
+      "defect": "Drops precision when the right operand has a finer unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "ensures finer(left, right) == finer(right, left),",
+          "replace": "ensures finer(left, right) == left,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "function": "the_finer_unit_is_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_moved_timestamp_keeps_its_coarse_unit": {
       "defect": "A timestamp in seconds beside a duration in milliseconds is planned in seconds, and the fraction is lost.",
       "mutate": [

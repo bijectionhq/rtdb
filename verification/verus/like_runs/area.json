@@ -24,6 +24,74 @@
     "proof::like_runs::the_ends_are_fixed": "rust/crates/lang/src/like_runs.rs"
   },
   "controls": {
+    "like_skips_two_starts": {
+      "defect": "Rules out a match at the next character after one failed prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "ensures skipped(run, s, at + 1),",
+          "replace": "ensures skipped(run, s, at + 2),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "function": "skipped_one_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "like_hit_forgets_offset": {
+      "defect": "Uses a relative run width as the absolute end of a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "ensures first_fit(run, s, rest, at, at + width),",
+          "replace": "ensures first_fit(run, s, rest, at, width),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "function": "hit_after_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "like_repeats_first_run": {
+      "defect": "Requires the first run to match a second time in the remaining text.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "inside(rest, 0, rest.len() as int, runs.drop_first()),",
+          "replace": "inside(rest, 0, rest.len() as int, runs),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "function": "first_fit_is_enough",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "like_middle_reuses_prefix": {
+      "defect": "Allows the middle runs to overlap the already consumed prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "find": "Some((middle, last))) == inside(s, n, m, middle),",
+          "replace": "Some((middle, last))) == inside(s, 0, m, middle),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/like_runs.rs",
+          "function": "the_ends_are_fixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "like_exhaustion_invents_a_fit": {
       "defect": "A failed prefix on the empty suffix is accepted as an occurrence.",
       "mutate": [{"file":"rust/crates/lang/src/like_runs.rs","find":"if next.is_none() { return None; }","replace":"if next.is_none() { return Some(rest); }"}],

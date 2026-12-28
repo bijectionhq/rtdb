@@ -14,6 +14,23 @@
     "proof::privilege_words::without_a_write_only_reading_is_held": "rust/crates/lang/src/privilege_words.rs"
   },
   "controls": {
+    "read_only_grants_changes": {
+      "defect": "Treats a held read privilege as a modification privilege.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "find": "reads(asked.privilege->Some_0) && !changes(asked.privilege->Some_0),",
+          "replace": "reads(asked.privilege->Some_0) && changes(asked.privilege->Some_0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "function": "without_a_write_only_reading_is_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_reader_may_insert": {
       "defect": "A connection that only reads is told that it may write.",
       "mutate": [

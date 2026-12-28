@@ -93,6 +93,57 @@
     "proof::count_contributors_step::selected_commit": "rust/crates/typed-model/src/count_contributors_step.rs"
   },
   "controls": {
+    "binary_like_needs_both_starts": {
+      "defect": "Requires a second match even when the current suffix matches.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "(matches_from(input, pattern, at, next) || starts_from(input, pattern, at + 1, next)),",
+          "replace": "(matches_from(input, pattern, at, next) && starts_from(input, pattern, at + 1, next)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "function": "split_starts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "binary_like_retry_skips_byte": {
+      "defect": "Advances past the first possible suffix after a one-byte retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "!percent_spec(pattern[next]) ==> starts_from(input, pattern, at + 2, next + 1),",
+          "replace": "!percent_spec(pattern[next]) ==> starts_from(input, pattern, at + 3, next + 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "function": "later_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "binary_like_requires_retry": {
+      "defect": "Refuses direct matches without a successful percent retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "(matches_from(input, pattern, at as int, next as int) || remaining(input, pattern, open)),",
+          "replace": "(matches_from(input, pattern, at as int, next as int) && remaining(input, pattern, open)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "function": "search_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "replacement_capture_span": {
       "defect": "Drop the matched bytes of a participating replacement capture.",
       "mutate": [

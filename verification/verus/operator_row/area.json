@@ -43,6 +43,23 @@
     "proof::laws::storing_refuses_exactly_a_widened_integer": "verification/verus/operator_row/laws.rs"
   },
   "controls": {
+    "second_counts_microseconds_as_nanos": {
+      "defect": "Counts a second in microseconds when nanoseconds were requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "steps_of(TimeUnit::Second, TimeUnit::Nanosecond) == 1_000_000_000,",
+          "replace": "steps_of(TimeUnit::Second, TimeUnit::Nanosecond) == 1_000_000,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "the_steps_between_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "different_collection_kind": {
       "defect": "Select a mismatched list kind for an integer rewrite.",
       "mutate": [
