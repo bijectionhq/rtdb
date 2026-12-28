@@ -258,7 +258,9 @@
       ],
       "require": {
         "a pool key is wrapped for its purpose and its path": "\\[self\\.purpose\\.context, path\\.as_bytes\\(\\)\\]\\.concat\\(\\)",
-        "only the key home writes a pool key, and its primary decides": "(?s)match home\\.standing\\(&path\\)\\.await\\? \\{.*?home\\.storage\\(\\)\\.commit\\(&path, Change::Create\\(&wrapped\\)\\)\\.await\\?;\\s*if let Some\\(key\\) = pool_keys_step::own_key\\(settled\\.won, key\\)"
+        "the primary answer retains its state and live envelope": "match held \\{\\s*Held::Live\\(stored\\) => Slot::Live\\(stored\\),\\s*Held::Retired => Slot::Retired,\\s*Held::Absent => Slot::Absent,\\s*\\}",
+        "only a draw request reaches entropy and a create uses the same generation": "(?s)match pool_keys_step::prepare\\(slot\\(home\\.standing\\(&path\\)\\.await\\?\\)\\) \\{\\s*Prepare::Open\\(stored\\) => return self\\.unwrap\\(&path, stored\\.payload\\(\\)\\)\\.await,\\s*Prepare::Punctured => return Err\\(Error::Punctured\\),\\s*Prepare::Draw => \\{\\}\\s*\\}\\s*let key = self\\.runtime\\.entropy\\.as_ref\\(\\)\\.draw_key\\(\\).*?let ciphertext = self\\.kms\\.wrap\\(&self\\.context\\(&path\\), &key\\)\\.await\\?;\\s*let wrapped = pool_keys_step::envelope\\(self\\.purpose\\.format, &ciphertext\\);\\s*let settled = home\\.storage\\(\\)\\.commit\\(&path, Change::Create\\(&wrapped\\)\\)\\.await\\?;",
+        "the primary decides whose key to return and both refusals survive": "match pool_keys_step::resolve\\(settled\\.won, key, slot\\(settled\\.held\\)\\) \\{\\s*Resolution::Drawn\\(key\\) => Ok\\(key\\),\\s*Resolution::Open\\(stored\\) => self\\.unwrap\\(&path, stored\\.payload\\(\\)\\)\\.await,\\s*Resolution::Punctured => Err\\(Error::Punctured\\),\\s*Resolution::Missing => Err\\(self\\.missing\\(\\)\\),\\s*\\}"
       }
     },
     {

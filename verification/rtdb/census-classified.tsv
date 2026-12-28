@@ -21813,8 +21813,8 @@ rust/crates/keys/src/database_keys.rs	destroy_series_in	shell	passes service ide
 rust/crates/keys/src/database_keys.rs	state	shell	passes the named generation to the service; open callees: state (keys/src/bucket.rs or dr-recovery/src/family_head/recovery/family_state.rs or keys/src/memory.rs)
 rust/crates/keys/src/database_keys.rs	unordered	shell	constructs KEY_OBJECT for a mismatched generation-series reply
 rust/crates/keys/src/due_signing.rs	new	shell	gives the due-signing purpose to the pool keys
-rust/crates/keys/src/due_signing.rs	open	shell	opens the key and builds its signer
-rust/crates/keys/src/due_signing.rs	stage	shell	stages the key and builds its signer; open callees: stage (keys/src/pool_keys.rs)
+rust/crates/keys/src/due_signing.rs	open	shell	Forwards the requested generation to PoolKeys::open and returns its key or error.
+rust/crates/keys/src/due_signing.rs	stage	shell	Forwards the requested generation to PoolKeys::stage and returns its key or error.
 rust/crates/keys/src/family_secrets.rs	adopt	shell	passes the key to the key home and translates its error; open callees: founder (this file), key_home_error (this file)
 rust/crates/keys/src/family_secrets.rs	destroy	shell	evicts destroyed founder entries before key-home deletion
 rust/crates/keys/src/family_secrets.rs	destroyed	shell	passes the founder to the key home and translates its error; open callees: key_home_error (this file)
@@ -22091,10 +22091,11 @@ rust/crates/keys/src/memory.rs	with_key	shell	runs the operation on a live key u
 rust/crates/keys/src/memory.rs	with_retirement	shell	hands destroy_key to the retirement as its action
 rust/crates/keys/src/memory.rs	wrap	shell	passes the held key to wrap_with_key; open callees: with_key (this file)
 rust/crates/keys/src/pool_keys.rs	context	shell	joins the wrapping context and the whole object path
-rust/crates/keys/src/pool_keys.rs	home	shell	opens the key home of the domain once
-rust/crates/keys/src/pool_keys.rs	new	shell	keeps the clients and the directory of the pool
-rust/crates/keys/src/pool_keys.rs	open	shell	reads the key home; nothing there is a missing key
-rust/crates/keys/src/pool_keys.rs	stage	shell	keeps or creates the generation through the key home; pool_keys_step::own_key decides whose key it is
+rust/crates/keys/src/pool_keys.rs	home	shell	Shares the first successful key home open under the mutex and propagates an open failure without caching it.
+rust/crates/keys/src/pool_keys.rs	new	shell	Stores the clients, domain, purpose and pool directory with an empty key home cache.
+rust/crates/keys/src/pool_keys.rs	open	shell	Reads one generation without creating it, translates absence to missing and forwards the stored envelope to unwrap.
+rust/crates/keys/src/pool_keys.rs	slot	shell	Translates all three key home states and moves the live stored key unchanged.
+rust/crates/keys/src/pool_keys.rs	stage	shell	Executes prepare and resolve for one path, passing the create result and its exact primary envelope to resolve.
 rust/crates/keys/src/pool_keys.rs	unwrap	shell	asks the KMS for the key; pool_keys_step::key_start decides where it begins
 rust/crates/keys/src/pool_lineage.rs	answer	shell	dispatches each kek_run request to its port operation
 rust/crates/keys/src/pool_lineage.rs	context	shell	encodes the domain and path into the wrapping context
@@ -22128,8 +22129,8 @@ rust/crates/keys/src/service.rs	record_key_failure	shell	names an erased generat
 rust/crates/keys/src/service.rs	unwrap_wrapped_key	shell	opens the envelope, and data_key takes only a whole key
 rust/crates/keys/src/service.rs	wrap_with_key	shell	one Record::seal call
 rust/crates/keys/src/session_state.rs	new	shell	passes the purpose, the names and the buckets to the pool keys
-rust/crates/keys/src/session_state.rs	open	shell	passes the id to the pool keys
-rust/crates/keys/src/session_state.rs	stage	shell	passes the id to the pool keys; open callees: stage (keys/src/pool_keys.rs)
+rust/crates/keys/src/session_state.rs	open	shell	Widens the session generation losslessly and forwards it to PoolKeys::open.
+rust/crates/keys/src/session_state.rs	stage	shell	Widens the session generation losslessly and forwards it to PoolKeys::stage.
 rust/crates/lang/src/aggregate.rs	avg_or_stat_output	shell	constructs the fixed floating result type
 rust/crates/lang/src/aggregate.rs	avg_output	shell	maps average to a retained duration, float or typed refusal
 rust/crates/lang/src/aggregate.rs	bool_agg_output	shell	constructs a boolean answer after checking the input legs

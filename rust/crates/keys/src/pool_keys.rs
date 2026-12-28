@@ -16,6 +16,15 @@ use futures::lock::Mutex;
 use {keyhome::{Change, Error, Held, KeyRuntime, Kms, Result}, logkeeper_primitives::Key32, bijection_object_store::Bucket};
 use rtdb_domain::names::{CellName, DomainName, PoolName};
 use crate::keyrings::PublicationKeyHome;
+use pool_keys_step::{Prepare, Resolution, Slot};
+
+fn slot(held: Held<'_>) -> Slot<keyhome::StoredKey<'_>> {
+    match held {
+        Held::Live(stored) => Slot::Live(stored),
+        Held::Retired => Slot::Retired,
+        Held::Absent => Slot::Absent,
+    }
+}
 
 /// What a pool key is for: its path segment under the domain's keys, its envelope format and its wrapping context.
 pub struct PoolKeyPurpose {
@@ -81,20 +90,20 @@ impl PoolKeys {
     /// or is owed it.
     pub(crate) async fn stage(&self, version: u64) -> Result<Key32> {
         let (home, path) = (self.home().await?, self.path(version));
-        match home.standing(&path).await? {
-            Held::Live(stored) => return self.unwrap(&path, stored.payload()).await,
-            Held::Retired => return Err(Error::Punctured),
-            Held::Absent => {}
+        match pool_keys_step::prepare(slot(home.standing(&path).await?)) {
+            Prepare::Open(stored) => return self.unwrap(&path, stored.payload()).await,
+            Prepare::Punctured => return Err(Error::Punctured),
+            Prepare::Draw => {}
         }
         let key = self.runtime.entropy.as_ref().draw_key().map_err(|_| keyhome::Error::Unavailable("key entropy unavailable".into()))?;
         let ciphertext = self.kms.wrap(&self.context(&path), &key).await?;
         let wrapped = pool_keys_step::envelope(self.purpose.format, &ciphertext);
         let settled = home.storage().commit(&path, Change::Create(&wrapped)).await?;
-        if let Some(key) = pool_keys_step::own_key(settled.won, key) { return Ok(key); }
-        match settled.held {
-            Held::Live(stored) => self.unwrap(&path, stored.payload()).await,
-            Held::Retired => Err(Error::Punctured),
-            Held::Absent => Err(self.missing()),
+        match pool_keys_step::resolve(settled.won, key, slot(settled.held)) {
+            Resolution::Drawn(key) => Ok(key),
+            Resolution::Open(stored) => self.unwrap(&path, stored.payload()).await,
+            Resolution::Punctured => Err(Error::Punctured),
+            Resolution::Missing => Err(self.missing()),
         }
     }
 

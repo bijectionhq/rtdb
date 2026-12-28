@@ -63,10 +63,70 @@ pub(super) fn envelope(format: &[u8], ciphertext: &[u8]) -> Vec<u8> {
     wrapped
 }
 
-/// The drawn key, if the key home took it and not the key of another node.
+/// The primary's answer, retaining the exact stored envelope when live.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Slot<T> {
+    Live(T),
+    Retired,
+    Absent,
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Prepare<T> {
+    Open(T),
+    Punctured,
+    Draw,
+}
+
+/// Only an absence before the create permits a draw.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (if won { Some(drawn) } else { None }),
+    ensures
+        out is Draw <==> held is Absent,
+        out is Punctured <==> held is Retired,
+        held matches Slot::Live(stored) ==> out == Prepare::Open(stored),
 ))]
-pub(super) fn own_key<K>(won: bool, drawn: K) -> Option<K> {
-    if won { Some(drawn) } else { None }
+pub(super) fn prepare<T>(held: Slot<T>) -> Prepare<T> {
+    match held {
+        Slot::Live(stored) => Prepare::Open(stored),
+        Slot::Retired => Prepare::Punctured,
+        Slot::Absent => Prepare::Draw,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Resolution<K, T> {
+    Drawn(K),
+    Open(T),
+    Punctured,
+    Missing,
+}
+
+/// A lost create can only open the primary's winner or fail.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Drawn <==> won,
+        won ==> out == Resolution::Drawn(drawn),
+        out is Punctured <==> !won && held is Retired,
+        out is Missing <==> !won && held is Absent,
+        held matches Slot::Live(stored) ==> (!won ==> out == Resolution::Open(stored)),
+))]
+pub(super) fn resolve<K, T>(won: bool, drawn: K, held: Slot<T>) -> Resolution<K, T> {
+    if won { return Resolution::Drawn(drawn); }
+    match held {
+        Slot::Live(stored) => Resolution::Open(stored),
+        Slot::Retired => Resolution::Punctured,
+        Slot::Absent => Resolution::Missing,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_initial_absence_draws_and_only_a_winning_create_keeps_the_draw() {
+    assert!(matches!(prepare(Slot::Live(7)), Prepare::Open(7)));
+    assert!(matches!(prepare(Slot::<u8>::Retired), Prepare::Punctured));
+    assert!(matches!(prepare(Slot::<u8>::Absent), Prepare::Draw));
+    assert!(matches!(resolve(true, 3, Slot::Live(7)), Resolution::Drawn(3)));
+    assert!(matches!(resolve(false, 3, Slot::Live(7)), Resolution::Open(7)));
+    assert!(matches!(resolve(false, 3, Slot::<u8>::Retired), Resolution::Punctured));
+    assert!(matches!(resolve(false, 3, Slot::<u8>::Absent), Resolution::Missing));
 }
