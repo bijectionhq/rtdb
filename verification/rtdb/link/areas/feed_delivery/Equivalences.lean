@@ -146,6 +146,12 @@ theorem link_closed_prefix (through : Nat) (omitted : Option Nat) (last : Nat) :
     closed_prefix through omitted last = FeedPage.Assembly.coverageEnd through omitted last := by
   cases omitted <;> simp [closed_prefix, FeedPage.Assembly.coverageEnd]
 
+theorem link_covered_commit (commit through : Nat) :
+    covered_commit commit through ↔ FeedPage.Assembly.coveredCommit commit through := by
+  simp [covered_commit, FeedPage.Assembly.coveredCommit]
+
+#print axioms link_covered_commit
+#print axioms FeedPage.Assembly.shared_commit
 #print axioms link_common_bound
 #print axioms link_closed_prefix
 #print axioms FeedPage.Assembly.source_intersection

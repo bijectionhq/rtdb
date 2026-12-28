@@ -3,10 +3,14 @@ use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_client_api::{
-    Anomaly, CursorEnd, Feed, Follow, InterestEvent, InterestPage, InterestSource, InterestStream, Notice, Version,
+    Anomaly, ChangePage, CursorEnd, Cut, Feed, Follow, InterestEvent, InterestPage, InterestSource, InterestStream, Notice, Version,
     changes::ChangeGroup, interest::Selection,
 };
+use rtdb_typed_model::changes::delivery;
 use tokio::sync::watch;
+
+mod interest_step;
+use interest_step::{Contribution, Next};
 
 use super::{EmbeddedDatabase, first_page, storage, unavailable};
 use crate::Standalone;
@@ -30,37 +34,55 @@ struct LocalFeed {
     replies: VecDeque<Notice>,
 }
 
+/// A page under construction belongs to one snapshot and is discarded on any early return.
+struct SharedPage {
+    through: Cut,
+    commits: BTreeMap<Version, Vec<InterestEvent>>,
+}
+
+impl SharedPage {
+    fn merge(&mut self, id: u64, page: ChangePage) {
+        if delivery::shortens(Some(self.through.basis.version().0), page.through.basis.version().0) {
+            self.through = page.through;
+        }
+        for group in page.commits {
+            if !interest_step::includes(group.at.0, self.through.basis.version().0) { break; }
+            self.commits.entry(group.at).or_default().extend(
+                group.events.into_iter().map(|event| InterestEvent { interest: id, event }),
+            );
+        }
+    }
+
+    fn finish(self) -> InterestPage {
+        // A later selection can shorten the prefix of a page already gathered.
+        let end = self.through.basis.version().0;
+        let commits = self.commits.into_iter().take_while(|(at, _)| interest_step::includes(at.0, end))
+            .map(|(at, events)| ChangeGroup { at, events }).collect();
+        InterestPage { through: self.through, commits }
+    }
+}
+
 impl LocalFeed {
     fn page(&mut self) -> Result<Option<Notice>, Anomaly> {
-        if self.selections.is_empty() { return Ok(None); }
         let snapshot = self.database.held(Standalone::snapshot).map_err(storage)?;
-        let mut through = rtdb_client_api::Cut::from(snapshot.cut());
-        let mut commits = BTreeMap::<Version, Vec<InterestEvent>>::new();
+        let mut shared = SharedPage { through: snapshot.cut().into(), commits: BTreeMap::new() };
         for (&id, selection) in &self.selections {
             let follow = Follow { selection: selection.clone(), after: self.after, limit_commits: 0 };
-            let page = match first_page(&snapshot, &follow, self.database.scope()) {
-                Ok(Some(Feed::Page(page))) => page,
-                Ok(Some(Feed::Restored(marker))) => return Ok(Some(Notice::Ended(CursorEnd::Restored(marker)))),
-                Ok(Some(Feed::Expired(rebuild))) => return Ok(Some(Notice::Ended(CursorEnd::Expired(rebuild)))),
-                Ok(None) => return Ok(None),
-                Err(anomaly) => {
+            let read = first_page(&snapshot, &follow, self.database.scope());
+            match interest_step::contribution(id, read) {
+                Contribution::Ready(Feed::Page(page)) => shared.merge(id, page),
+                Contribution::Ready(Feed::Restored(marker)) => return Ok(Some(Notice::Ended(CursorEnd::Restored(marker)))),
+                Contribution::Ready(Feed::Expired(rebuild)) => return Ok(Some(Notice::Ended(CursorEnd::Expired(rebuild)))),
+                Contribution::Wait => return Ok(None),
+                Contribution::Drop { id, anomaly } => {
                     self.selections.remove(&id);
                     return Ok(Some(Notice::Dropped { id, anomaly }));
                 }
-            };
-            // A dense selection can hit its byte limit before any other selection.
-            if page.through.basis.version() < through.basis.version() {
-                through = page.through;
-            }
-            for group in page.commits {
-                if group.at > through.basis.version() { break; }
-                commits.entry(group.at).or_default().extend(group.events.into_iter().map(|event| InterestEvent { interest: id, event }));
             }
         }
-        self.after = through.basis.version();
-        let commits = commits.into_iter().take_while(|(at, _)| *at <= self.after)
-            .map(|(at, events)| ChangeGroup { at, events }).collect();
-        Ok(Some(Notice::Page(InterestPage { through, commits })))
+        let page = shared.finish();
+        self.after = page.through.basis.version();
+        Ok(Some(Notice::Page(page)))
     }
 }
 
@@ -77,15 +99,55 @@ impl InterestStream for LocalFeed {
     }
 
     async fn next(&mut self) -> Notice {
-        if let Some(reply) = self.replies.pop_front() { return reply; }
+        let read = match interest_step::next_notice(self.replies.pop_front(), self.selections.len()) {
+            Next::Reply(reply) => return reply,
+            Next::Read => true,
+            Next::Wait => false,
+        };
         loop {
             self.turned.mark_unchanged();
-            match self.page() {
-                Ok(Some(notice)) => return notice,
-                Err(error) => return Notice::Broken(error),
-                Ok(None) => {}
+            if read {
+                match self.page() {
+                    Ok(Some(notice)) => return notice,
+                    Err(error) => return Notice::Broken(error),
+                    Ok(None) => {}
+                }
             }
             if self.turned.changed().await.is_err() { return Notice::Failed(unavailable("The database was closed")); }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_client_api::ChangeEvent;
+    use rtdb_storage_encoding::coord;
+    use rtdb_typed_model::model::TableName;
+    use rtdb_value::timestamp::Timestamp;
+
+    #[test]
+    fn a_quiet_selection_caps_earlier_and_later_events_inclusively() {
+        let cut = |version| Cut { basis: coord::Cut::new([1; 16], version), timestamp: Timestamp(version as i64) };
+        let event = ChangeEvent::Unnamed { table: TableName::new("app", "notes").unwrap() };
+        let group = |at| ChangeGroup { at: Version(at), events: vec![event.clone()] };
+        let long = ChangePage { after: Version(1), through: cut(3), commits: vec![group(2), group(3)] };
+        let quiet = ChangePage { after: Version(1), through: cut(2), commits: vec![] };
+        for selections in [[(7, long.clone()), (8, quiet.clone())], [(8, quiet), (7, long)]] {
+            let mut shared = SharedPage { through: cut(4), commits: BTreeMap::new() };
+            for (id, page) in selections { shared.merge(id, page); }
+            let page = shared.finish();
+            assert_eq!(page.through, cut(2));
+            assert_eq!(page.commits, [ChangeGroup {
+                at: Version(2), events: vec![InterestEvent { interest: 7, event: event.clone() }],
+            }]);
+        }
+    }
+
+    #[test]
+    fn only_a_failed_selection_is_dropped() {
+        let failed: Result<Option<u8>, u8> = Err(17);
+        assert!(matches!(interest_step::contribution(42, failed), Contribution::Drop { id: 42, anomaly: 17 }));
+        assert!(matches!(interest_step::contribution::<u8, u8>(42, Ok(None)), Contribution::Wait));
     }
 }

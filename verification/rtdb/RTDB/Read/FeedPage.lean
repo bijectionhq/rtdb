@@ -365,6 +365,15 @@ theorem source_intersection (sources : List Nat) (opened p : Nat) :
       split <;> omega
     rw [bound, and_assoc]
 
+/-- At a whole-commit cursor the last complete commit is included. -/
+def coveredCommit (commit through : Nat) : Prop := commit ≤ through
+
+/-- A late, quiet selection still limits every earlier selection's buffered commits. -/
+theorem shared_commit (sources : List Nat) (opened commit : Nat) :
+    coveredCommit commit (sources.foldl intersectSource opened) ↔
+      coveredCommit commit opened ∧ ∀ s ∈ sources, coveredCommit commit s :=
+  source_intersection sources opened commit
+
 /-- Each admitted page gives the pieces to append and the number now
 belonging to complete commits. Only the unfinished suffix carries over. -/
 def assemble {α : Type} (held : List α) : List (List α × Nat) → List α × List α

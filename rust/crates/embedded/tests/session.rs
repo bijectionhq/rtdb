@@ -456,7 +456,7 @@ fn shared_interests_filter_one_embedded_snapshot_and_unregister_independently() 
     let mut feed = session.clone().open(at);
     let all = follow(at, 0).selection;
     let mut elsewhere = all.clone();
-    elsewhere.places.insert(b"elsewhere".to_vec());
+    elsewhere.partition_in.insert(b"elsewhere".to_vec());
     feed.register(10, &all);
     feed.register(20, &elsewhere);
     for id in [10, 20] { assert_eq!(wait(feed.next()), Notice::Registered { id, after: at }); }
@@ -470,6 +470,27 @@ fn shared_interests_filter_one_embedded_snapshot_and_unregister_independently() 
     let Notice::Page(page) = wait(feed.next()) else { panic!("missing quiet page") };
     assert_eq!(page.through.basis.version(), head);
     assert!(page.commits.is_empty());
+}
+
+#[test]
+fn cancelling_an_idle_interest_wait_preserves_the_cursor_and_reply_order() {
+    use rtdb_client_api::{InterestSource, Notice};
+    let (_parent, session) = open();
+    let session = Arc::new(session);
+    let at = commit(&session, 1, vec![define()]);
+    let mut feed = session.clone().open(at);
+    let all = follow(at, 0).selection;
+    feed.register(10, &all);
+    feed.unregister(10);
+    let head = commit(&session, 2, vec![put(1, "a")]);
+    assert_eq!(wait(feed.next()), Notice::Registered { id: 10, after: at });
+    assert_eq!(wait(feed.next()), Notice::Unregistered { id: 10 });
+    assert!(feed.next().as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    feed.register(20, &all);
+    assert_eq!(wait(feed.next()), Notice::Registered { id: 20, after: at });
+    let Notice::Page(page) = wait(feed.next()) else { panic!("missing page") };
+    assert_eq!(page.through.basis.version(), head);
+    assert_eq!(page.commits[0].events[0].interest, 20);
 }
 
 #[test]

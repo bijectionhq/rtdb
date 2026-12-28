@@ -1,5 +1,12 @@
 [
   {
+    "name": "embedded_omits_last_commit",
+    "file": "rust/crates/embedded/src/session/interests/interest_step.rs",
+    "find": "    commit <= through",
+    "replace": "    commit < through",
+    "theorem": "link_covered_commit"
+  },
+  {
     "name": "schema_precedes_a_tied_key",
     "file": "rust/crates/typed-memory/src/memory/memory_w50_step.rs",
     "find": "schema < key || (schema == key && schema_index < key_index)",
