@@ -17,6 +17,12 @@ rust/crates/fold-core/src/erasure/missed_step.rs	*	write_touch::iids_are_ordered
 rust/crates/keys/src/keyrings/edit_step.rs	ordinal_among	keyring_edit::ordinals_are_ordered	u32
 rust/crates/log/src/seat/claims.rs	*	seat_custody::claim_fields_are_exact	SegmentId; u64; [u8; 32]; Option<i64>
 rust/crates/scalar/src/lookup.rs	at	lawful_keys::tables_are_ordered, named_keys::the_judge_asks_with_lawful_keys	TableRef; TableName
+rust/crates/storage-encoding/src/keyed.rs	*	write_touch::iids_are_ordered, bound_account::numbers_are_orderly, keyed_index::database_numbers_are_ordered	Iid; u64; u128
+rust/crates/storage-encoding/src/keyed_step.rs	*	named_keys::times_are_ordered, bound_erases::erased_versions_are_ordered	Timestamp; (Iid, EraseMark)
+rust/crates/storage-encoding/src/page.rs	open	paging::cursor_questions_obey_eq	(&str, &str); &[u8]; Vec<u8>
+rust/crates/storage-encoding/src/rows.rs	push_under	write_touch::iids_are_ordered, chosen_rows::bytes_are_keys	Iid; u8
+rust/crates/storage-encoding/src/tally.rs	*	lawful_keys::databases_are_ordered, rust/crates/typed-model::actors_are_ordered, bound_account::numbers_are_orderly	DatabaseId; FenceActor; u64
+rust/crates/storage-encoding/src/tighter_limit.rs	tighter_limit	named_keys::times_are_ordered, tighter_limit::integer_limits_are_ordered, seat_custody::segments_are_ordered	Timestamp; i64; u64; SegmentId
 rust/crates/typed-engine/src/judge/bounds/charges.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/typed-engine/src/judge/bounds/rows.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/typed-engine/src/judge/bounds/shifts.rs	*	named_keys::instants_are_ordered	At
@@ -30,9 +36,3 @@ rust/crates/typed-model/src/planning/join_runs.rs	*	join_key::keys_are_ordered	J
 rust/crates/typed-model/src/operators/query/join_frontier.rs	*	join_key::keys_are_ordered	JoinKey
 rust/crates/typed-model/src/seen.rs	*	byte_keys::byte_strings_are_ordered	&[u8]
 rust/crates/typed-engine/src/submit/distinct.rs	*	named_keys::bounds_are_ordered	BoundKey
-rust/crates/value/src/keyed.rs	*	write_touch::iids_are_ordered, bound_account::numbers_are_orderly, keyed_index::database_numbers_are_ordered	Iid; u64; u128
-rust/crates/value/src/keyed_step.rs	*	named_keys::times_are_ordered, bound_erases::erased_versions_are_ordered	Timestamp; (Iid, EraseMark)
-rust/crates/value/src/page.rs	open	paging::cursor_questions_obey_eq	(&str, &str); &[u8]; Vec<u8>
-rust/crates/value/src/rows.rs	push_under	write_touch::iids_are_ordered, chosen_rows::bytes_are_keys	Iid; u8
-rust/crates/value/src/tally.rs	*	lawful_keys::databases_are_ordered, rust/crates/typed-model::actors_are_ordered, bound_account::numbers_are_orderly	DatabaseId; FenceActor; u64
-rust/crates/value/src/tighter_limit.rs	tighter_limit	named_keys::times_are_ordered, tighter_limit::integer_limits_are_ordered, seat_custody::segments_are_ordered	Timestamp; i64; u64; SegmentId
