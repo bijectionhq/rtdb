@@ -39,12 +39,18 @@ pub mod encounters;
 mod exact;
 pub mod extent;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod extent_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod float;
 pub mod generator;
 #[allow(clippy::indexing_slicing, reason = "Each series reads its constant table at offsets that its order fixes.")]
 pub mod geodesy;
 mod hull;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod hull_step;
 mod linear;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod line_step;
 #[allow(clippy::indexing_slicing, reason = "`windows(2)` gives slices of two, and a vertex index is taken modulo the length of its ring.")]
 pub mod measure;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -56,6 +62,8 @@ pub mod operations;
 mod overlay;
 #[allow(clippy::indexing_slicing, reason = "Edges, rings and pieces are named by positions in the lists that they index, and a kept piece has two or more vertices.")]
 pub mod planar;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pattern_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod planar_step;
 use bounds_generated as bounds;
@@ -78,6 +86,8 @@ pub(crate) mod spatial_tree;
 mod sphere;
 mod standardize;
 mod surface;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod surface_step;
 #[allow(clippy::indexing_slicing, reason = "Edges, rings and polygons are named by positions in the lists that they index, and matrix cells by a location below three.")]
 mod topology;
 pub use space::{

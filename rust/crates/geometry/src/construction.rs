@@ -27,23 +27,7 @@ pub fn destination(
     distance_m: f64,
     work: &mut GeometryWork,
 ) -> Result<Geometry, GeometryRefusal> {
-    value.space.validate_kernel()?;
-    if value.space.frame != crate::CoordinateFrame::Wgs84 || !value.space.is_ground() {
-        return Err(crate::unsupported_space(
-            "A spherical destination requires a WGS84 XY frame",
-        ));
-    }
-    if !bearing_degrees.is_finite() {
-        return Err(crate::invalid("Destination bearing must be finite degrees"));
-    }
-    if !distance_m.is_finite()
-        || distance_m < 0.0
-        || distance_m > crate::predicates::MAX_POINT_DISTANCE_METRES
-    {
-        return Err(crate::invalid(
-            "Destination distance is zero to half a meridian",
-        ));
-    }
+    admit_destination(&value.space, bearing_degrees, distance_m)?;
     work.charge(1)?;
     match form::course_of(value.kind == Kind::Point, step::stays(value.is_empty(), distance_m)) {
         Course::Refused => return Err(crate::invalid("Destination requires a Point")),
@@ -71,6 +55,27 @@ pub fn destination(
         ]),
         value.space,
     ))
+}
+
+fn admit_destination(space: &GeometrySpace, bearing_degrees: f64, distance_m: f64) -> Result<(), GeometryRefusal> {
+    space.validate_kernel()?;
+    if space.frame != crate::CoordinateFrame::Wgs84 || !space.is_ground() {
+        return Err(crate::unsupported_space(
+            "A spherical destination requires a WGS84 XY frame",
+        ));
+    }
+    if !bearing_degrees.is_finite() {
+        return Err(crate::invalid("Destination bearing must be finite degrees"));
+    }
+    if !distance_m.is_finite()
+        || distance_m < 0.0
+        || distance_m > crate::predicates::MAX_POINT_DISTANCE_METRES
+    {
+        return Err(crate::invalid(
+            "Destination distance is zero to half a meridian",
+        ));
+    }
+    Ok(())
 }
 
 /// Initial geodesic azimuth in degrees clockwise from true north, in

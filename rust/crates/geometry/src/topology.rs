@@ -565,6 +565,52 @@ fn disconnected(
     Ok(false)
 }
 
+/// The edges of all rings, each as its two vertices and the ring that it is on.
+fn ring_edges(
+    rings: &[Ring], work: &mut GeometryWork,
+) -> Result<Vec<(arcs::Vector, arcs::Vector, usize)>, GeometryRefusal> {
+    let mut edges = Vec::new();
+    for (r, ring) in rings.iter().enumerate() {
+        let vertices = ring.vertices();
+        let n = vertices.len();
+        work.allocate(n.saturating_mul(80))?;
+        edges.extend((0..n).map(|i| (vertices[i], vertices[topology_step::next_vertex(i, n)], r)));
+    }
+    Ok(edges)
+}
+
+/// Where rings meet: the pairs that share more than a vertex, and the rings at each shared vertex.
+#[derive(Default)]
+struct Incidence {
+    conflicts: BTreeSet<(usize, usize)>,
+    contacts: BTreeSet<([u64; 3], usize)>,
+}
+
+impl Incidence {
+    fn is_new(&self, a: usize, b: usize) -> bool {
+        topology_step::new_contact(a, b, self.conflicts.contains(&topology_step::ring_pair(a, b)))
+    }
+
+    fn record(&mut self, a: usize, b: usize, met: &[Point], work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
+        let vertex = match met {
+            [] => return Ok(()),
+            [point] => point.as_vertex(),
+            _ => None,
+        };
+        let Some(vertex) = vertex else {
+            work.allocate(64)?;
+            self.conflicts.insert(topology_step::ring_pair(a, b));
+            return Ok(());
+        };
+        for ring in [a, b] {
+            if self.contacts.insert((arcs::vertex_key(vertex), ring)) {
+                work.allocate(64)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Collect every incidence, including a vertex on the interior of an edge.
 /// A proper crossing is a constructed point, a shared arc has two ends.
 /// Neither can be an isolated tangency.
@@ -573,52 +619,23 @@ fn meeting_rings(
     rings: &[Ring],
     work: &mut GeometryWork,
 ) -> Result<Option<BTreeSet<(usize, usize)>>, GeometryRefusal> {
-    let mut edges = Vec::new();
-    let mut owners = Vec::new();
-    for (r, ring) in rings.iter().enumerate() {
-        let vertices = ring.vertices();
-        let n = vertices.len();
-        work.allocate(n.saturating_mul(80))?;
-        for i in 0..n {
-            edges.push((vertices[i], vertices[topology_step::next_vertex(i, n)]));
-            owners.push(r);
-        }
-    }
-    let boxes: Vec<_> = edges
-        .iter()
-        .map(|(a, b)| arcs::arc_box(geographic, *a, *b))
-        .collect();
+    let edges = ring_edges(rings, work)?;
+    let boxes: Vec<_> = edges.iter().map(|(a, b, _)| arcs::arc_box(geographic, *a, *b)).collect();
     let index = ArcIndex::new(geographic, &boxes, work)?;
-    let mut conflicts = BTreeSet::new();
-    let mut contacts = BTreeSet::new();
+    let mut incidence = Incidence::default();
     index.pairs(
         &mut |i, j, work| {
-            let (a, b) = (owners[i], owners[j]);
-            let pair = topology_step::ring_pair(a, b);
-            if !topology_step::new_contact(a, b, conflicts.contains(&pair)) {
-                return Ok(false);
-            }
-            let p = Point::vertex;
-            let met = arcs::meet(&p(edges[i].0), &p(edges[i].1), &p(edges[j].0), &p(edges[j].1), work)?;
-            if met.is_empty() {
-                return Ok(false);
-            }
-            if let [point] = met.as_slice()
-                && let Some(vertex) = point.as_vertex()
-            {
-                for ring in [a, b] {
-                    if contacts.insert((arcs::vertex_key(vertex), ring)) {
-                        work.allocate(64)?;
-                    }
-                }
-            } else {
-                work.allocate(64)?;
-                conflicts.insert(pair);
+            let ((a0, a1, a), (b0, b1, b)) = (edges[i], edges[j]);
+            if incidence.is_new(a, b) {
+                let p = Point::vertex;
+                let met = arcs::meet(&p(a0), &p(a1), &p(b0), &p(b1), work)?;
+                incidence.record(a, b, &met, work)?;
             }
             Ok(false)
         },
         work,
     )?;
+    let Incidence { conflicts, contacts } = incidence;
     if conflicts.is_empty() && disconnected(rings.len(), contacts, work)? {
         return Ok(None);
     }

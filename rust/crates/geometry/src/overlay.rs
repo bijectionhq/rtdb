@@ -62,6 +62,11 @@ pub(crate) struct Piece {
 }
 
 impl Piece {
+    /// Whether rounding moved an end of the piece.
+    fn is_rounded(&self) -> bool {
+        self.start_error_m > 0.0 || self.end_error_m > 0.0
+    }
+
     /// The piece with the interior on its left.
     pub(crate) fn oriented(self, interior_left: bool) -> Self {
         if interior_left {
@@ -499,17 +504,24 @@ fn lasting(
         }
         kept
     });
-    if !pieces.iter().any(|p| p.start_error_m > 0.0 || p.end_error_m > 0.0) {
+    if !pieces.iter().any(Piece::is_rounded) {
         return Ok(pieces);
     }
+    let gone = cancelled(frame, &pieces, deviation, work)?;
+    Ok(pieces.into_iter().zip(gone).filter_map(|(p, gone)| (!gone).then_some(p)).collect())
+}
+
+/// The pieces that an opposite one cancels, of which at least one was rounded.
+fn cancelled(
+    frame: &CoordinateFrame, pieces: &[Piece], deviation: &mut f64, work: &mut GeometryWork,
+) -> Result<Vec<bool>, GeometryRefusal> {
     work.charge(pieces.len())?;
     work.allocate(pieces.len().saturating_mul(160))?;
     let mut pending: BTreeMap<_, Vec<usize>> = BTreeMap::new();
     let mut cancelled = vec![false; pieces.len()];
     for rounded_pass in [true, false] {
         for (i, piece) in pieces.iter().enumerate() {
-            let rounded = piece.start_error_m > 0.0 || piece.end_error_m > 0.0;
-            if rounded != rounded_pass {
+            if piece.is_rounded() != rounded_pass {
                 continue;
             }
             let (a, b) = (key(frame, piece.start), key(frame, piece.end));
@@ -523,17 +535,23 @@ fn lasting(
             }
         }
     }
-    Ok(pieces.into_iter().zip(cancelled).filter_map(|(p, gone)| (!gone).then_some(p)).collect())
+    Ok(cancelled)
+}
+
+/// The pieces that start at each position.
+fn leaving(frame: &CoordinateFrame, pieces: &[Piece]) -> BTreeMap<[u64; 3], Vec<usize>> {
+    let mut outgoing: BTreeMap<_, Vec<usize>> = BTreeMap::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        outgoing.entry(key(frame, piece.start)).or_default().push(i);
+    }
+    outgoing
 }
 
 /// The piece that follows each piece on its ring.
 fn successors(frame: &CoordinateFrame, pieces: &[Piece], work: &mut GeometryWork) -> Result<Vec<usize>, GeometryRefusal> {
     work.charge(pieces.len().saturating_mul(4))?;
     work.allocate(pieces.len().saturating_mul(64))?;
-    let mut outgoing: BTreeMap<[u64; 3], Vec<usize>> = BTreeMap::new();
-    for (i, piece) in pieces.iter().enumerate() {
-        outgoing.entry(key(frame, piece.start)).or_default().push(i);
-    }
+    let outgoing = leaving(frame, pieces);
     let mut next = Vec::with_capacity(pieces.len());
     let mut taken = vec![false; pieces.len()];
     for piece in pieces {

@@ -193,11 +193,14 @@ fn stadium(space: &GeometrySpace, piece: (Pos, Pos), radius: f64, turn: usize, s
     if !ring.iter().flatten().all(|x| x.is_finite()) {
         return Err(refused("a buffer leaves the numerical domain"));
     }
-    ring.dedup_by(|x, y| overlay::key(&space.frame, *x) == overlay::key(&space.frame, *y));
-    while ring.len() > 1
-        && ring.first().zip(ring.last()).is_some_and(|(first, last)| {
-            overlay::key(&space.frame, *first) == overlay::key(&space.frame, *last)
-        })
+    closed_ring(&space.frame, ring)
+}
+
+/// A ring that ends where it starts, without repeated positions.
+fn closed_ring(frame: &CoordinateFrame, mut ring: Vec<Pos>) -> Result<Vec<Pos>, GeometryRefusal> {
+    ring.dedup_by(|x, y| overlay::key(frame, *x) == overlay::key(frame, *y));
+    while let [first, .., last] = ring.as_slice()
+        && overlay::key(frame, *first) == overlay::key(frame, *last)
     {
         ring.pop();
     }
@@ -298,6 +301,35 @@ fn buffer_pieces(
     Ok(endpoints)
 }
 
+/// The distance that no buffer of a space reaches, if it has one. A distance at or past it is refused, and so is a
+/// bound that no curve meets.
+fn curved_limit(space: &GeometrySpace, metres: f64, budget: f64) -> Result<Option<f64>, GeometryRefusal> {
+    if !space.is_ground() {
+        return Err(crate::unsupported_space("a buffer is defined on XY positions"));
+    }
+    if bounds::allows_none(budget) {
+        return Err(bound_refusal("a buffer of a positive distance is curved; it needs a positive deviation bound"));
+    }
+    let limit = match &space.frame {
+        CoordinateFrame::Wgs84 => Some(crate::predicates::MAX_POINT_DISTANCE_METRES),
+        CoordinateFrame::Wgs84Sphere { radius_m } => Some(core::f64::consts::PI * radius_m.get()),
+        CoordinateFrame::Cartesian { .. } => None,
+    };
+    if limit.is_some_and(|max| metres >= max) {
+        return Err(refused("the buffer covers the whole earth, which has no boundary, so no polygon writes it"));
+    }
+    Ok(limit)
+}
+
+/// A stadium that is no valid polygon has collapsed.
+fn collapsed(refusal: GeometryRefusal) -> GeometryRefusal {
+    if refusal.code == GeometryRefusalCode::InvalidGeometry {
+        bound_refusal("a buffer stadium collapses below coordinate resolution")
+    } else {
+        refusal
+    }
+}
+
 /// `{p : sep(p, of) <= metres}` within `budget` metres on `side`: the
 /// admitted value, the Hausdorff bound it meets and what it created. The
 /// exact buffer and the realized one differ only near the stadia's chords
@@ -313,20 +345,7 @@ pub(crate) fn buffer(space: &GeometrySpace, of: &Geometry, metres: f64, budget: 
         work.allocate(of.retained_bytes())?;
         return Ok((of.clone(), 0.0, overlay::Created::default()));
     }
-    if !space.is_ground() {
-        return Err(crate::unsupported_space("a buffer is defined on XY positions"));
-    }
-    if bounds::allows_none(budget) {
-        return Err(bound_refusal("a buffer of a positive distance is curved; it needs a positive deviation bound"));
-    }
-    let limit = match &space.frame {
-        CoordinateFrame::Wgs84 => Some(crate::predicates::MAX_POINT_DISTANCE_METRES),
-        CoordinateFrame::Wgs84Sphere { radius_m } => Some(core::f64::consts::PI * radius_m.get()),
-        CoordinateFrame::Cartesian { .. } => None,
-    };
-    if limit.is_some_and(|max| metres >= max) {
-        return Err(refused("the buffer covers the whole earth, which has no boundary, so no polygon writes it"));
-    }
+    let limit = curved_limit(space, metres, budget)?;
     let sampling = Sampling::new(space, metres, budget, side, limit)?;
     let mut components = Vec::new();
     let mut deviation = 0.0_f64;
@@ -337,13 +356,7 @@ pub(crate) fn buffer(space: &GeometrySpace, of: &Geometry, metres: f64, budget: 
         work.allocate(ring.len().saturating_mul(std::mem::size_of::<(Pos, Pos)>()))?;
         created.pieces.extend(ring.windows(2).map(|w| (w[0], w[1])));
         let stadium = overlay::construct(space, json!({ "type": "Polygon", "coordinates": [ring] }), work)
-            .map_err(|err| {
-                if err.code == GeometryRefusalCode::InvalidGeometry {
-                    bound_refusal("a buffer stadium collapses below coordinate resolution")
-                } else {
-                    err
-                }
-            })?;
+            .map_err(collapsed)?;
         components.push(stadium);
     }
     for polygon in of.polygons() {
@@ -401,21 +414,30 @@ impl Sampling {
         Ok(Self { earth, sag, base, margin, side, metres, budget, turn, limit, edge_caustic })
     }
 
+    /// Whether a trial can have this radius. An edge at its caustic has no offset curve at all.
+    fn reaches(&self, radius: f64, is_edge: bool) -> Result<bool, GeometryRefusal> {
+        if !radius.is_finite() || self.limit.is_some_and(|max| radius >= max) {
+            return Ok(false);
+        }
+        if is_edge && self.edge_caustic.is_some_and(|caustic| radius >= caustic) {
+            return Err(bound_refusal(format!(
+                "a buffer of {} m reaches the geographic edge caustic",
+                self.metres
+            )));
+        }
+        Ok(true)
+    }
+
     fn settle(&self, space: &GeometrySpace, piece: (Pos, Pos), work: &mut GeometryWork) -> Result<(Vec<Pos>, f64), GeometryRefusal> {
-        let Self { earth, sag, base, metres, budget, turn, limit, edge_caustic, .. } = *self;
+        let Self { earth, sag, base, metres, budget, turn, .. } = *self;
         let is_edge = overlay::key(&space.frame, piece.0) != overlay::key(&space.frame, piece.1);
         let (length, ..) = towards(space, piece.0, piece.1);
         let reach = earth * libm::sqrt(8.0 * sag / base.max(sag));
         let mut stations = offset_step::station_count((length / reach).ceil() as usize);
         let mut radius = base;
         for _ in 0..8 {
-            if !radius.is_finite() || limit.is_some_and(|max| radius >= max) {
+            if !self.reaches(radius, is_edge)? {
                 break;
-            }
-            if is_edge && edge_caustic.is_some_and(|caustic| radius >= caustic) {
-                return Err(bound_refusal(format!(
-                    "a buffer of {metres} m reaches the geographic edge caustic"
-                )));
             }
             let ring = stadium(space, piece, radius, turn, stations, work)?;
             let (least, most) = measure(space, &ring, piece, work)?;

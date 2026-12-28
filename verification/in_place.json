@@ -62443,7 +62443,28 @@
         "rtdb_geometry::wkb::wkb_step::run_bytes": "rust/crates/geometry/src/wkb_step.rs",
         "rtdb_geometry::wkb::wkb_step::shown_axes": "rust/crates/geometry/src/wkb_step.rs",
         "rtdb_geometry::wkb::wkb_step::too_long": "rust/crates/geometry/src/wkb_step.rs",
-        "rtdb_geometry::wkb::wkb_step::wire_code": "rust/crates/geometry/src/wkb_step.rs"
+        "rtdb_geometry::wkb::wkb_step::wire_code": "rust/crates/geometry/src/wkb_step.rs",
+        "rtdb_geometry::hull_step::support": "rust/crates/geometry/src/hull_step.rs",
+        "rtdb_geometry::hull_step::keeps_middle": "rust/crates/geometry/src/hull_step.rs",
+        "rtdb_geometry::hull_step::is_in_front": "rust/crates/geometry/src/hull_step.rs",
+        "rtdb_geometry::extent_step::merge": "rust/crates/geometry/src/extent_step.rs",
+        "rtdb_geometry::extent_step::longitudes": "rust/crates/geometry/src/extent_step.rs",
+        "rtdb_geometry::extent_step::widens": "rust/crates/geometry/src/extent_step.rs",
+        "rtdb_geometry::extent_step::names_pole": "rust/crates/geometry/src/extent_step.rs",
+        "rtdb_geometry::extent_step::still_holds": "rust/crates/geometry/src/extent_step.rs",
+        "rtdb_geometry::extent_step::way_on": "rust/crates/geometry/src/extent_step.rs",
+        "rtdb_geometry::extent_step::is_globe": "rust/crates/geometry/src/extent_step.rs",
+        "rtdb_geometry::line_step::is_fraction": "rust/crates/geometry/src/line_step.rs",
+        "rtdb_geometry::line_step::end_of": "rust/crates/geometry/src/line_step.rs",
+        "rtdb_geometry::line_step::lies_on": "rust/crates/geometry/src/line_step.rs",
+        "rtdb_geometry::line_step::nearer": "rust/crates/geometry/src/line_step.rs",
+        "rtdb_geometry::line_step::foot_counts": "rust/crates/geometry/src/line_step.rs",
+        "rtdb_geometry::surface_step::crossing": "rust/crates/geometry/src/surface_step.rs",
+        "rtdb_geometry::surface_step::is_widest": "rust/crates/geometry/src/surface_step.rs",
+        "rtdb_geometry::surface_step::is_place": "rust/crates/geometry/src/surface_step.rs",
+        "rtdb_geometry::surface_step::neighbours": "rust/crates/geometry/src/surface_step.rs",
+        "rtdb_geometry::pattern_step::is_symbol": "rust/crates/geometry/src/pattern_step.rs",
+        "rtdb_geometry::pattern_step::takes": "rust/crates/geometry/src/pattern_step.rs"
       },
       "controls": {
         "edge_polar_half_turn": {
@@ -65827,6 +65848,153 @@
           "find": "{ limit - used } else { 0 }",
           "replace": "{ limit - used } else { limit }",
           "defect": "Returns the whole limit once more than the limit is used."
+        },
+        "two_corners_of_an_area_span_it": {
+          "function": "rtdb_geometry::hull_step::support",
+          "file": "rust/crates/geometry/src/hull_step.rs",
+          "find": "2 if !area =>",
+          "replace": "2 =>",
+          "defect": "An area with two corners has a line as its hull."
+        },
+        "a_hull_keeps_straight_corners": {
+          "function": "rtdb_geometry::hull_step::keeps_middle",
+          "file": "rust/crates/geometry/src/hull_step.rs",
+          "find": "{ turn > 0 }",
+          "replace": "{ turn >= 0 }",
+          "defect": "A position on an edge stays as a corner."
+        },
+        "a_direction_behind_the_plane_is_projected": {
+          "function": "rtdb_geometry::hull_step::is_in_front",
+          "file": "rust/crates/geometry/src/hull_step.rs",
+          "find": "{ finite && !behind }",
+          "replace": "{ finite }",
+          "defect": "A direction behind the plane projects to the other side."
+        },
+        "an_empty_extent_takes_the_place": {
+          "function": "rtdb_geometry::extent_step::merge",
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "if other_empty {\n        Merge::Keep",
+          "replace": "if other_empty {\n        Merge::Take",
+          "defect": "An empty extent erases what was added."
+        },
+        "a_pole_has_every_longitude": {
+          "function": "rtdb_geometry::extent_step::longitudes",
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "spans == 0 {\n        Longitudes::Pole",
+          "replace": "spans == 0 {\n        Longitudes::Every",
+          "defect": "The extent of a pole is a band."
+        },
+        "a_pole_widens_the_longitudes": {
+          "function": "rtdb_geometry::extent_step::widens",
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "{ !pole && !full_turn }",
+          "replace": "{ !full_turn }",
+          "defect": "The longitude that a pole is written with widens the extent."
+        },
+        "the_last_longitude_tells_the_pole": {
+          "function": "rtdb_geometry::extent_step::names_pole",
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "{ pole && !told }",
+          "replace": "{ pole }",
+          "defect": "The answer depends on the order of the members."
+        },
+        "one_ring_is_enough_to_hold_a_pole": {
+          "function": "rtdb_geometry::extent_step::still_holds",
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "{ held && left }",
+          "replace": "{ held || left }",
+          "defect": "A pole in a hole counts as inside."
+        },
+        "a_ring_turns_round": {
+          "function": "rtdb_geometry::extent_step::way_on",
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "(Some(Way::West), true) | (Some(Way::East), false) => None",
+          "replace": "(Some(Way::West), true) => None",
+          "defect": "A ring that goes east and comes back reads as a turn."
+        },
+        "two_caps_of_one_side_are_a_globe": {
+          "function": "rtdb_geometry::extent_step::is_globe",
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "(Way::East, Way::West) | (Way::West, Way::East) => true",
+          "replace": "(Way::East, Way::West) | (Way::West, Way::East) | (Way::East, Way::East) => true",
+          "defect": "One half given twice is the whole earth."
+        },
+        "a_fraction_below_zero": {
+          "function": "rtdb_geometry::line_step::is_fraction",
+          "file": "rust/crates/geometry/src/line_step.rs",
+          "find": "at_most(0.0, x) && at_most(x, 1.0)",
+          "replace": "at_most(x, 1.0)",
+          "defect": "A place before the start is asked for."
+        },
+        "the_last_end_is_never_reached": {
+          "function": "rtdb_geometry::line_step::end_of",
+          "file": "rust/crates/geometry/src/line_step.rs",
+          "find": "if at_most(1.0, t) { End::Last }",
+          "replace": "if is_above(t, 1.0) { End::Last }",
+          "defect": "The whole length is walked for the last end."
+        },
+        "a_segment_without_length_holds_a_place": {
+          "function": "rtdb_geometry::line_step::lies_on",
+          "file": "rust/crates/geometry/src/line_step.rs",
+          "find": "at_most(target, next) && is_above(length, 0.0)",
+          "replace": "at_most(target, next)",
+          "defect": "A place is divided by a length of zero."
+        },
+        "the_farther_place_is_kept": {
+          "function": "rtdb_geometry::line_step::nearer",
+          "file": "rust/crates/geometry/src/line_step.rs",
+          "find": "if is_above(held.0, next.0) { next }",
+          "replace": "if is_above(next.0, held.0) { next }",
+          "defect": "The farthest place is taken for the closest."
+        },
+        "a_foot_past_the_end_counts": {
+          "function": "rtdb_geometry::line_step::foot_counts",
+          "file": "rust/crates/geometry/src/line_step.rs",
+          "find": "{ exists && past_start && before_end }",
+          "replace": "{ exists && past_start }",
+          "defect": "The distance to the great circle is taken for the distance to the arc."
+        },
+        "a_level_through_a_corner_crosses_twice": {
+          "function": "rtdb_geometry::surface_step::crossing",
+          "file": "rust/crates/geometry/src/surface_step.rs",
+          "find": "at_most(end, level) && is_above(start, level)",
+          "replace": "at_most(end, level) && at_most(level, start)",
+          "defect": "A corner on the level is counted for both edges."
+        },
+        "the_narrowest_gap_is_probed": {
+          "function": "rtdb_geometry::surface_step::is_widest",
+          "file": "rust/crates/geometry/src/surface_step.rs",
+          "find": "Some(best) => is_above(width, best)",
+          "replace": "Some(best) => is_above(best, width)",
+          "defect": "The first probe lies in the narrowest gap."
+        },
+        "a_place_off_the_earth": {
+          "function": "rtdb_geometry::surface_step::is_place",
+          "file": "rust/crates/geometry/src/surface_step.rs",
+          "find": "(!geographic || on_earth)",
+          "replace": "(!geographic || !on_earth)",
+          "defect": "A latitude beyond the pole is probed."
+        },
+        "the_last_corner_follows_itself": {
+          "function": "rtdb_geometry::surface_step::neighbours",
+          "file": "rust/crates/geometry/src/surface_step.rs",
+          "find": "if at == count - 1 { 0 }",
+          "replace": "if at == count - 1 { at }",
+          "defect": "The last corner is its own neighbour."
+        },
+        "a_third_dimension_in_a_pattern": {
+          "function": "rtdb_geometry::pattern_step::is_symbol",
+          "file": "rust/crates/geometry/src/pattern_step.rs",
+          "find": "b'0' | b'1' | b'2')",
+          "replace": "b'0' | b'1' | b'2' | b'3')",
+          "defect": "A pattern asks for a dimension that no matrix has."
+        },
+        "true_takes_no_intersection": {
+          "function": "rtdb_geometry::pattern_step::takes",
+          "file": "rust/crates/geometry/src/pattern_step.rs",
+          "find": "b'T' | b't' => held != b'F'",
+          "replace": "b'T' | b't' => held == b'F'",
+          "defect": "A pattern takes geometries that do not meet."
         }
       }
     },

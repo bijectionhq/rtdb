@@ -3,6 +3,7 @@
 //! sphere) ground `LineString` geometries.
 use crate::{
     arcs,
+    line_step::{self, End},
     measure,
     predicates,
     sphere,
@@ -57,161 +58,138 @@ pub fn line_interpolate_point(
     if line.kind != Kind::LineString {
         return Err(crate::invalid("Line interpolation requires a LineString"));
     }
-    if !fraction.is_finite() || !(0.0..=1.0).contains(&fraction) {
+    if !line_step::is_fraction(fraction) {
         return Err(crate::invalid(
             "Line interpolation fraction must be between 0 and 1",
         ));
     }
     work.scoped(|work| {
         work.charge(1)?;
-        if line.is_empty() {
-            return Ok(Geometry::new(Kind::Point, Coords::Empty, line.space.clone()));
-        }
-        let Coords::Points(points) = &line.coords else {
-            return Ok(Geometry::new(Kind::Point, Coords::Empty, line.space.clone()));
-        };
-        let (Some(&first), Some(&last)) = (points.first(), points.last()) else {
-            return Ok(Geometry::new(Kind::Point, Coords::Empty, line.space.clone()));
-        };
-        if fraction == 0.0 {
-            work.allocate(std::mem::size_of::<Geometry>())?;
-            return Ok(Geometry::new(
-                Kind::Point,
-                Coords::Point(normalize_pos(first)),
-                line.space.clone(),
-            ));
-        }
-        if fraction == 1.0 {
-            work.allocate(std::mem::size_of::<Geometry>())?;
-            return Ok(Geometry::new(
-                Kind::Point,
-                Coords::Point(normalize_pos(last)),
-                line.space.clone(),
-            ));
-        }
-        let segments = points.len().saturating_sub(1);
-        work.allocate(segments.saturating_mul(std::mem::size_of::<f64>()))?;
-        let mut lengths = Vec::with_capacity(segments);
-        let mut total = 0.0_f64;
-        for pair in points.windows(2) {
-            if let [a, b] = pair {
-                let len = measure::edge_length(*a, *b, line, work)?;
-                lengths.push(len);
-                total += len;
-            }
-        }
-        if !total.is_finite() {
-            return Err(crate::invalid("Line length exceeds finite binary64"));
-        }
-        if total == 0.0 {
-            work.allocate(std::mem::size_of::<Geometry>())?;
-            return Ok(Geometry::new(
-                Kind::Point,
-                Coords::Point(normalize_pos(first)),
-                line.space.clone(),
-            ));
-        }
-        let target = fraction * total;
-        let mut accumulated = 0.0_f64;
-        for (pair, &seg_len) in points.windows(2).zip(&lengths) {
-            let next = accumulated + seg_len;
-            if target <= next && seg_len > 0.0
-                && let [a, b] = pair
-            {
-                let local_t = ((target - accumulated) / seg_len).clamp(0.0, 1.0);
-                let pos = interpolate_segment(&line.space, *a, *b, local_t);
+        match place_at(line, fraction, work)? {
+            Some(place) => {
                 work.allocate(std::mem::size_of::<Geometry>())?;
-                return Ok(Geometry::new(
-                    Kind::Point,
-                    Coords::Point(pos),
-                    line.space.clone(),
-                ));
-            }
-            accumulated = next;
+                Ok(Geometry::new(Kind::Point, Coords::Point(normalize_pos(place)), line.space.clone()))
+            },
+            None => Ok(Geometry::new(Kind::Point, Coords::Empty, line.space.clone())),
         }
-        work.allocate(std::mem::size_of::<Geometry>())?;
-        Ok(Geometry::new(
-            Kind::Point,
-            Coords::Point(normalize_pos(last)),
-            line.space.clone(),
-        ))
     })
+}
+
+/// The place at a fraction of a line's length, unless the line is empty.
+fn place_at(line: &Geometry, fraction: f64, work: &mut GeometryWork) -> Result<Option<Pos>, GeometryRefusal> {
+    let Coords::Points(points) = &line.coords else { return Ok(None) };
+    let (Some(&first), Some(&last)) = (points.first(), points.last()) else { return Ok(None) };
+    match line_step::end_of(fraction) {
+        End::First => Ok(Some(first)),
+        End::Last => Ok(Some(last)),
+        End::Between => place_between(line, points, (first, last), fraction, work).map(Some),
+    }
+}
+
+/// The place at a fraction of a line's length. All places of a line without a length are its first one.
+fn place_between(
+    line: &Geometry,
+    points: &[Pos],
+    (first, last): (Pos, Pos),
+    fraction: f64,
+    work: &mut GeometryWork,
+) -> Result<Pos, GeometryRefusal> {
+    let segments = points.len().saturating_sub(1);
+    work.allocate(segments.saturating_mul(std::mem::size_of::<f64>()))?;
+    let mut lengths = Vec::with_capacity(segments);
+    let mut total = 0.0_f64;
+    for (a, b) in points.iter().zip(points.iter().skip(1)) {
+        let length = measure::edge_length(*a, *b, line, work)?;
+        lengths.push(length);
+        total += length;
+    }
+    if !total.is_finite() {
+        return Err(crate::invalid("Line length exceeds finite binary64"));
+    }
+    if total == 0.0 {
+        return Ok(first);
+    }
+    Ok(place_along(&line.space, points, &lengths, fraction * total).unwrap_or(last))
+}
+
+/// The place at a length along a line, unless rounding puts it past the end.
+fn place_along(space: &GeometrySpace, points: &[Pos], lengths: &[f64], target: f64) -> Option<Pos> {
+    let mut accumulated = 0.0_f64;
+    for ((a, b), &length) in points.iter().zip(points.iter().skip(1)).zip(lengths) {
+        let next = accumulated + length;
+        if line_step::lies_on(target, next, length) {
+            let local_t = ((target - accumulated) / length).clamp(0.0, 1.0);
+            return Some(interpolate_segment(space, *a, *b, local_t));
+        }
+        accumulated = next;
+    }
+    None
 }
 
 /// Returns the distance and local parameter `t ∈ [0.0, 1.0]` of the closest
 /// point on segment `(a, b)` to `target`.
 fn closest_on_segment(space: &GeometrySpace, target: Pos, a: Pos, b: Pos) -> (f64, f64) {
     match &space.frame {
-        CoordinateFrame::Cartesian { .. } => {
-            let dx = b[0] - a[0];
-            let dy = b[1] - a[1];
-            let seg_norm = libm::hypot(dx, dy);
-            if seg_norm == 0.0 {
-                return (libm::hypot(target[0] - a[0], target[1] - a[1]), 0.0);
-            }
-            let ux = dx / seg_norm;
-            let uy = dy / seg_norm;
-            let proj = ((target[0] - a[0]) * ux + (target[1] - a[1]) * uy).clamp(0.0, seg_norm);
-            let local_t = (proj / seg_norm).clamp(0.0, 1.0);
-            let foot = [a[0] + proj * ux, a[1] + proj * uy];
-            (libm::hypot(target[0] - foot[0], target[1] - foot[1]), local_t)
-        },
-        CoordinateFrame::Wgs84 => {
-            let (pt_dir, a_dir, b_dir) = (
-                arcs::direction(target),
-                arcs::direction(a),
-                arcs::direction(b),
-            );
-            let (_, local_t) = arcs::nearest_on_arc(pt_dir, a_dir, b_dir);
-            let foot = if local_t <= 0.0 {
-                a
-            } else if local_t >= 1.0 {
-                b
-            } else {
-                arcs::position(arcs::interpolate(a_dir, b_dir, local_t))
-            };
-            let mut best_dist = predicates::point_distance(target, foot);
-            let mut best_t = local_t.clamp(0.0, 1.0);
-            let da = predicates::point_distance(target, a);
-            if da < best_dist {
-                best_dist = da;
-                best_t = 0.0;
-            }
-            let db = predicates::point_distance(target, b);
-            if db < best_dist {
-                best_dist = db;
-                best_t = 1.0;
-            }
-            (best_dist, best_t)
-        },
-        CoordinateFrame::Wgs84Sphere { .. } => {
-            let (pv, av, bv) = (sphere::unit(target), sphere::unit(a), sphere::unit(b));
-            let da = sphere::angle_between(pv, av);
-            let db = sphere::angle_between(pv, bv);
-            let (mut best_dist, mut best_t) = if da <= db { (da, 0.0) } else { (db, 1.0) };
-            let n = vector::cross(av, bv);
-            let n_len = libm::sqrt(vector::dot(n, n));
-            let omega = sphere::angle_between(av, bv);
-            if n_len > 0.0 && omega > 0.0 {
-                let n = [n[0] / n_len, n[1] / n_len, n[2] / n_len];
-                let d_n = vector::dot(pv, n);
-                let foot = [pv[0] - d_n * n[0], pv[1] - d_n * n[1], pv[2] - d_n * n[2]];
-                let foot_len = libm::sqrt(vector::dot(foot, foot));
-                if foot_len > 0.0
-                    && vector::dot(vector::cross(av, foot), n) >= 0.0
-                    && vector::dot(vector::cross(foot, bv), n) >= 0.0
-                {
-                    let foot_unit = [foot[0] / foot_len, foot[1] / foot_len, foot[2] / foot_len];
-                    let off = libm::asin(d_n.abs().min(1.0));
-                    if off < best_dist {
-                        best_dist = off;
-                        best_t = (sphere::angle_between(av, foot_unit) / omega).clamp(0.0, 1.0);
-                    }
-                }
-            }
-            (best_dist, best_t)
-        },
+        CoordinateFrame::Cartesian { .. } => closest_on_plane(target, a, b),
+        CoordinateFrame::Wgs84 => closest_on_ellipsoid(target, a, b),
+        CoordinateFrame::Wgs84Sphere { .. } => closest_on_sphere(target, a, b),
     }
+}
+
+fn closest_on_plane(target: Pos, a: Pos, b: Pos) -> (f64, f64) {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let seg_norm = libm::hypot(dx, dy);
+    if seg_norm == 0.0 {
+        return (libm::hypot(target[0] - a[0], target[1] - a[1]), 0.0);
+    }
+    let (ux, uy) = (dx / seg_norm, dy / seg_norm);
+    let proj = ((target[0] - a[0]) * ux + (target[1] - a[1]) * uy).clamp(0.0, seg_norm);
+    let local_t = (proj / seg_norm).clamp(0.0, 1.0);
+    let foot = [a[0] + proj * ux, a[1] + proj * uy];
+    (libm::hypot(target[0] - foot[0], target[1] - foot[1]), local_t)
+}
+
+fn closest_on_ellipsoid(target: Pos, a: Pos, b: Pos) -> (f64, f64) {
+    let (a_dir, b_dir) = (arcs::direction(a), arcs::direction(b));
+    let (_, local_t) = arcs::nearest_on_arc(arcs::direction(target), a_dir, b_dir);
+    let foot = match line_step::end_of(local_t) {
+        End::First => a,
+        End::Last => b,
+        End::Between => arcs::position(arcs::interpolate(a_dir, b_dir, local_t)),
+    };
+    let at_foot = (predicates::point_distance(target, foot), local_t.clamp(0.0, 1.0));
+    let at_start = (predicates::point_distance(target, a), 0.0);
+    let at_end = (predicates::point_distance(target, b), 1.0);
+    line_step::nearer(line_step::nearer(at_foot, at_start), at_end)
+}
+
+fn closest_on_sphere(target: Pos, a: Pos, b: Pos) -> (f64, f64) {
+    let (pv, av, bv) = (sphere::unit(target), sphere::unit(a), sphere::unit(b));
+    let ends = line_step::nearer((sphere::angle_between(pv, av), 0.0), (sphere::angle_between(pv, bv), 1.0));
+    match foot_on_arc(pv, av, bv) {
+        Some(foot) => line_step::nearer(ends, foot),
+        None => ends,
+    }
+}
+
+/// The angle from `p` to its foot on the great circle of an arc, and where on the arc the foot lies, if it does.
+fn foot_on_arc(p: arcs::Vector, a: arcs::Vector, b: arcs::Vector) -> Option<(f64, f64)> {
+    let n = vector::cross(a, b);
+    let n_len = libm::sqrt(vector::dot(n, n));
+    let omega = sphere::angle_between(a, b);
+    if !(n_len > 0.0 && omega > 0.0) {
+        return None;
+    }
+    let n = n.map(|v| v / n_len);
+    let d_n = vector::dot(p, n);
+    let foot = [p[0] - d_n * n[0], p[1] - d_n * n[1], p[2] - d_n * n[2]];
+    let foot_len = libm::sqrt(vector::dot(foot, foot));
+    let past_start = vector::dot(vector::cross(a, foot), n) >= 0.0;
+    let before_end = vector::dot(vector::cross(foot, b), n) >= 0.0;
+    line_step::foot_counts(foot_len > 0.0, past_start, before_end).then(|| {
+        let along = sphere::angle_between(a, foot.map(|v| v / foot_len));
+        (libm::asin(d_n.abs().min(1.0)), (along / omega).clamp(0.0, 1.0))
+    })
 }
 
 /// Returns the fraction in `[0.0, 1.0]` along `line` of the point closest to
@@ -236,38 +214,37 @@ pub fn line_locate_point(
     }
     work.scoped(|work| {
         work.charge(1)?;
-        if line.is_empty() || point.is_empty() {
-            return Ok(None);
+        match (&line.coords, &point.coords) {
+            (Coords::Points(points), Coords::Point(target)) if !points.is_empty() => {
+                locate(line, points, *target, work).map(Some)
+            },
+            _ => Ok(None),
         }
-        let (Coords::Points(points), Coords::Point(target)) = (&line.coords, &point.coords) else {
-            return Ok(None);
-        };
-        if points.len() < 2 {
-            return Ok(Some(0.0));
-        }
-        let mut accumulated = 0.0_f64;
-        let mut best_dist = f64::INFINITY;
-        let mut best_along = 0.0_f64;
-        for pair in points.windows(2) {
-            if let [a, b] = pair {
-                work.charge(2)?;
-                let seg_len = measure::edge_length(*a, *b, line, work)?;
-                let (dist, local_t) = closest_on_segment(&line.space, *target, *a, *b);
-                if dist < best_dist {
-                    best_dist = dist;
-                    best_along = accumulated + local_t * seg_len;
-                }
-                accumulated += seg_len;
-            }
-        }
-        if !accumulated.is_finite() {
-            return Err(crate::invalid("Line length exceeds finite binary64"));
-        }
-        if accumulated == 0.0 {
-            return Ok(Some(0.0));
-        }
-        Ok(Some(normalize_zero((best_along / accumulated).clamp(0.0, 1.0))))
     })
+}
+
+fn locate(
+    line: &Geometry,
+    points: &[Pos],
+    target: Pos,
+    work: &mut GeometryWork,
+) -> Result<f64, GeometryRefusal> {
+    let mut accumulated = 0.0_f64;
+    let mut best = (f64::INFINITY, 0.0_f64);
+    for (a, b) in points.iter().zip(points.iter().skip(1)) {
+        work.charge(2)?;
+        let length = measure::edge_length(*a, *b, line, work)?;
+        let (distance, local_t) = closest_on_segment(&line.space, target, *a, *b);
+        best = line_step::nearer(best, (distance, accumulated + local_t * length));
+        accumulated += length;
+    }
+    if !accumulated.is_finite() {
+        return Err(crate::invalid("Line length exceeds finite binary64"));
+    }
+    if accumulated == 0.0 {
+        return Ok(0.0);
+    }
+    Ok(normalize_zero((best.1 / accumulated).clamp(0.0, 1.0)))
 }
 
 #[cfg(test)]

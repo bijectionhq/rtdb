@@ -4597,6 +4597,7 @@ rust/crates/geometry/src/affine.rs	w27_c05_steps	verus	keep	r-w1-core	W27-C05: P
 rust/crates/geometry/src/affine_step.rs	w27_c05_steps	verus	keep	r-w1-core	W27-C05: Pure decisions for derived files, affine maps, awaited births and the buckets of the point index. (w27_c05_steps)	design	active
 rust/crates/geometry/src/arcs.rs	arc_signs	verus	keep	r-w4-query	Two arcs cross only where the ends of each lie on different sides of the other (arc_signs)	inferred	active
 rust/crates/geometry/src/arcs.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
+rust/crates/geometry/src/arcs.rs	ground_shapes	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
 rust/crates/geometry/src/arcs.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
 rust/crates/geometry/src/arcs.rs	w25_c08_steps	verus	keep	r-w1-core	Arc filters use cyclic cross products and a left-associated scalar product (w25_c08_steps)	inferred	active
 rust/crates/geometry/src/arcs.rs	w7_geometry_steps	verus	keep	r-w4-query	Pure verified admission, work-budget, WKB sizing, JSON sizing, and arc/ring step decisions for geometry (w7_geometry_steps)	inferred	active
@@ -4669,12 +4670,15 @@ rust/crates/geometry/src/encounters/time_step.rs	w20_c09_steps	verus	keep	r-w1-c
 rust/crates/geometry/src/encounters/time_step.rs	w7_geometry_steps	verus	keep	r-w4-query	Pure verified admission, work-budget, WKB sizing, JSON sizing, and arc/ring step decisions for geometry (w7_geometry_steps)	design	active
 rust/crates/geometry/src/exact.rs	w26_c12_steps	verus	keep	r-w1-core	W26-C12: Exact numeric and geometry scales, authority and split-history identities, text record sizes and logical answer charges. (w26_c12_steps)	inferred	active
 rust/crates/geometry/src/exact_step.rs	w26_c12_steps	verus	keep	r-w1-core	W26-C12: Exact numeric and geometry scales, authority and split-history identities, text record sizes and logical answer charges. (w26_c12_steps)	design	active
+rust/crates/geometry/src/extent.rs	ground_shapes	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
+rust/crates/geometry/src/extent_step.rs	ground_shapes	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
 rust/crates/geometry/src/float.rs	box_latitudes	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active
 rust/crates/geometry/src/float.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
 rust/crates/geometry/src/float.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 rust/crates/geometry/src/float.rs	cell_faces	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	design	active
 rust/crates/geometry/src/float.rs	cover_reach	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	design	active
 rust/crates/geometry/src/float.rs	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
+rust/crates/geometry/src/float.rs	ground_shapes	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
 rust/crates/geometry/src/float.rs	pole_angles	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	design	active
 rust/crates/geometry/src/float.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
 rust/crates/geometry/src/float.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
@@ -4701,10 +4705,14 @@ rust/crates/geometry/src/generator.rs	w19_c19_steps	verus	keep	r-w1-core	W19-C19
 rust/crates/geometry/src/generator/generator_step.rs	w14_c04_steps	verus	keep	r-w1-core	W14-C04: chart, buffer and boundary rules of the geometry generators, query boxes, undone intervals of a hold, configuration bounds, row deadline copies and append shapes (w14_c04_steps)	design	active
 rust/crates/geometry/src/geodesy.rs	w14_c08_steps	verus	keep	r-w1-core	Pure decisions for geodesic cases, head annex records, the decoded page cache, transaction outcomes, merged page layouts and spatial claims. (w14_c08_steps)	inferred	active
 rust/crates/geometry/src/geodesy/geodesy_step.rs	w14_c08_steps	verus	keep	r-w1-core	Pure decisions for geodesic cases, head annex records, the decoded page cache, transaction outcomes, merged page layouts and spatial claims. (w14_c08_steps)	design	active
+rust/crates/geometry/src/hull.rs	ground_shapes	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
+rust/crates/geometry/src/hull_step.rs	ground_shapes	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
 rust/crates/geometry/src/lib.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
 rust/crates/geometry/src/lib.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	inferred	active
 rust/crates/geometry/src/lib.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
 rust/crates/geometry/src/lib.rs	w7_geometry_steps	verus	keep	r-w4-query	Pure verified admission, work-budget, WKB sizing, JSON sizing, and arc/ring step decisions for geometry (w7_geometry_steps)	inferred	active
+rust/crates/geometry/src/line_step.rs	ground_shapes	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
+rust/crates/geometry/src/linear.rs	ground_shapes	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
 rust/crates/geometry/src/measure.rs	pole_angles	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	inferred	active
 rust/crates/geometry/src/measure.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
 rust/crates/geometry/src/measure.rs	w19_c19_steps	verus	keep	r-w1-core	W19-C19: Keeper release, declared loss, geometry measurements, gRPC status, seal history and pre-warmed handoff decisions. (w19_c19_steps)	inferred	active
@@ -4729,6 +4737,7 @@ rust/crates/geometry/src/operations_step.rs	w21_c10_steps	verus	keep	r-w1-core	W
 rust/crates/geometry/src/operations_w29_step.rs	w29_c08_steps	verus	keep	r-w1-core	W29-C08: The key of a family snapshot, reserved positions and open valid times, space refusals of geometry operations and the parts of a decimal spelling. (w29_c08_steps)	design	active
 rust/crates/geometry/src/overlay.rs	w18_c04_steps	verus	keep	r-w1-core	W18-C04: Pure decisions for maintained text lists, revocation news, patched pages, facts of refusals, node pacing and overlays. (w18_c04_steps)	inferred	active
 rust/crates/geometry/src/overlay/overlay_step.rs	w18_c04_steps	verus	keep	r-w1-core	W18-C04: Pure decisions for maintained text lists, revocation news, patched pages, facts of refusals, node pacing and overlays. (w18_c04_steps)	design	active
+rust/crates/geometry/src/pattern_step.rs	ground_shapes	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
 rust/crates/geometry/src/planar.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
 rust/crates/geometry/src/planar.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
 rust/crates/geometry/src/planar.rs	w12_aigabw_steps	verus	keep	r-w1-core	W12E-AIGABW-1..9: pure Verus state machines for adapter-api (recovery_certificate), auth (oidc), identity (subject), geometry (relation, planar), blob (memory), (fired_dues), keys (recovery), and writer (directory) (w12_aigabw_steps)	inferred	active
@@ -4736,6 +4745,7 @@ rust/crates/geometry/src/planar.rs	w25_c08_steps	verus	keep	r-w1-core	Seam turns
 rust/crates/geometry/src/planar_step.rs	w12_aigabw_steps	verus	keep	r-w1-core	W12E-AIGABW-1..9: pure Verus state machines for adapter-api (recovery_certificate), auth (oidc), identity (subject), geometry (relation, planar), blob (memory), (fired_dues), keys (recovery), and writer (directory) (w12_aigabw_steps)	design	active
 rust/crates/geometry/src/predicates.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
 rust/crates/geometry/src/predicates.rs	cover_reach	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	inferred	active
+rust/crates/geometry/src/predicates.rs	ground_shapes	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
 rust/crates/geometry/src/predicates.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	inferred	active
 rust/crates/geometry/src/predicates.rs	w14_c04_steps	verus	keep	r-w1-core	W14-C04: chart, buffer and boundary rules of the geometry generators, query boxes, undone intervals of a hold, configuration bounds, row deadline copies and append shapes (w14_c04_steps)	inferred	active
 rust/crates/geometry/src/predicates.rs	w35_c05_steps	verus	keep	r-w1-core	W35-C05: Pure decisions for lower bounds of a distance and the walk over ended bounds. (w35_c05_steps)	inferred	active
@@ -4835,6 +4845,8 @@ rust/crates/geometry/src/standardize.rs	w20_c12_steps	verus	keep	r-w1-core	W20-C
 rust/crates/geometry/src/standardize.rs	w29_c09_steps	verus	keep	r-w1-core	W29-C09: Pure decisions for the canonical order of coordinates, the start of a ring, and the leaves that a union keeps and gives back. (w29_c09_steps)	inferred	active
 rust/crates/geometry/src/standardize_step.rs	w20_c12_steps	verus	keep	r-w1-core	W20-C12: Definition cuts, tally changes, system column policies, ranked framing, geometry normalization and job renewal. (w20_c12_steps)	design	active
 rust/crates/geometry/src/standardize_w29_step.rs	w29_c09_steps	verus	keep	r-w1-core	W29-C09: Pure decisions for the canonical order of coordinates, the start of a ring, and the leaves that a union keeps and gives back. (w29_c09_steps)	design	active
+rust/crates/geometry/src/surface.rs	ground_shapes	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
+rust/crates/geometry/src/surface_step.rs	ground_shapes	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
 rust/crates/geometry/src/topology.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
 rust/crates/geometry/src/topology.rs	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	inferred	active
 rust/crates/geometry/src/topology.rs	pole_angles	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	inferred	active
@@ -15701,6 +15713,12 @@ verification/verus/grant_step/laws.rs	-	verus	keep	r-w6-tenure	RTDB.System.Multi
 verification/verus/grant_step/laws.rs	grant_step	verus	keep	r-w6-tenure	RTDB.System.Multi.ServingAuthority.grant: an ended or quarantined database has no seat and a suspended one only an erasing seat [spec/writer.allium; rtdb-cell]	design	active
 verification/verus/grant_step/proof.rs	-	verus	keep	r-w6-tenure	RTDB.System.Multi.ServingAuthority.grant: an ended or quarantined database has no seat and a suspended one only an erasing seat [spec/writer.allium; rtdb-cell]	design	active
 verification/verus/grant_step/proof.rs	grant_step	verus	keep	r-w6-tenure	RTDB.System.Multi.ServingAuthority.grant: an ended or quarantined database has no seat and a suspended one only an erasing seat [spec/writer.allium; rtdb-cell]	design	active
+verification/verus/ground_shapes/area.json	-	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
+verification/verus/ground_shapes/area.json	ground_shapes	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
+verification/verus/ground_shapes/laws.rs	-	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
+verification/verus/ground_shapes/laws.rs	ground_shapes	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
+verification/verus/ground_shapes/proof.rs	-	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
+verification/verus/ground_shapes/proof.rs	ground_shapes	verus	keep	r-w4-query	How the shapes made from ground geometries are decided (ground_shapes)	design	active
 verification/verus/group_admission/area.json	-	verus	keep	r-w4-query	All rows of a group key are held in memory or go to disk together (group_admission).	design	active
 verification/verus/group_admission/area.json	group_admission	verus	keep	r-w4-query	All rows of a group key are held in memory or go to disk together (group_admission).	design	active
 verification/verus/group_admission/laws.rs	-	verus	keep	r-w4-query	All rows of a group key are held in memory or go to disk together (group_admission).	design	active

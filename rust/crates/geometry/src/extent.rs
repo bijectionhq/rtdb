@@ -3,7 +3,8 @@
 //! (WGS84 ellipsoid and sphere) accumulate normalized longitude spans with
 //! periodic compaction, held-pole detection, and band fixed-point preservation.
 use crate::{
-    arcs::{self, Ring},
+    arcs,
+    extent_step::{self, Longitudes, Merge, Way},
     predicates::BoxRegion,
     Coords,
     Geometry,
@@ -93,7 +94,7 @@ impl State {
     /// Merge another extent state in the same coordinate space.
     pub fn merge(
         &mut self,
-        mut other: Self,
+        other: Self,
         work: &mut GeometryWork,
     ) -> Result<(), GeometryRefusal> {
         if self.space != other.space {
@@ -102,36 +103,36 @@ impl State {
             ));
         }
         work.charge(1)?;
-        if other.is_empty() {
-            return Ok(());
+        let geographic = self.space.frame.is_geographic();
+        match extent_step::merge(self.is_empty(), other.is_empty(), geographic, self.holds_band_of(&other)) {
+            Merge::Keep => Ok(()),
+            Merge::Take => {
+                *self = other;
+                Ok(())
+            },
+            Merge::Boxes => {
+                if let Some(bounds) = other.cartesian {
+                    self.widen_box(bounds);
+                }
+                Ok(())
+            },
+            Merge::Spans => self.merge_spans(other, work),
         }
-        if self.is_empty() {
-            *self = other;
-            return Ok(());
+    }
+
+    /// Whether both states hold nothing but the same band.
+    fn holds_band_of(&self, other: &Self) -> bool {
+        match (&self.held_band, &other.held_band) {
+            (Some((band, ..)), Some((other, ..))) => band == other,
+            _ => false,
         }
-        if !self.space.frame.is_geographic() {
-            if let (Some(a), Some(b)) = (self.cartesian, other.cartesian) {
-                self.cartesian = Some([
-                    a[0].min(b[0]),
-                    a[1].min(b[1]),
-                    a[2].max(b[2]),
-                    a[3].max(b[3]),
-                ]);
-            }
-            return Ok(());
-        }
-        if let (Some((a, _, _)), Some((b, _, _))) = (&self.held_band, &other.held_band)
-            && a == b
-        {
-            return Ok(());
-        }
+    }
+
+    fn merge_spans(&mut self, mut other: Self, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
         self.fold_held_band();
         other.fold_held_band();
-        self.south = self.south.min(other.south);
-        self.north = self.north.max(other.north);
-        if self.pole_lon.is_none() {
-            self.pole_lon = other.pole_lon;
-        }
+        self.widen_latitudes(other.south, other.north);
+        self.pole_lon = self.pole_lon.or(other.pole_lon);
         if self.full_turn || other.full_turn {
             self.set_full_turn();
             return Ok(());
@@ -151,18 +152,15 @@ impl State {
         if let Some((_, south, north)) = &self.held_band {
             return Ok(Some([-180.0, *south, 180.0, *north]));
         }
-        if self.south > self.north {
-            return Ok(None);
-        }
-        if self.full_turn {
-            return Ok(Some([-180.0, self.south, 180.0, self.north]));
-        }
-        if self.spans.is_empty() {
-            let lon = self.pole_lon.unwrap_or(0.0);
-            return Ok(Some([lon, self.south, lon, self.north]));
-        }
-        work.charge(self.spans.len())?;
-        let (west, east) = arcs::covering(self.spans.iter().copied());
+        let (west, east) = match extent_step::longitudes(self.south > self.north, self.full_turn, self.spans.len()) {
+            Longitudes::None => return Ok(None),
+            Longitudes::Every => (-180.0, 180.0),
+            Longitudes::Pole => self.pole_lon.map_or((0.0, 0.0), |lon| (lon, lon)),
+            Longitudes::Spans => {
+                work.charge(self.spans.len())?;
+                arcs::covering(self.spans.iter().copied())
+            },
+        };
         Ok(Some([west, self.south, east, self.north]))
     }
 
@@ -191,12 +189,19 @@ impl State {
     }
 
     fn add_cartesian(&mut self, geometry: &Geometry) {
-        geometry.for_each(|p| {
-            self.cartesian = Some(match self.cartesian {
-                None => [p[0], p[1], p[0], p[1]],
-                Some(b) => [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])],
-            });
+        geometry.for_each(|p| self.widen_box([p[0], p[1], p[0], p[1]]));
+    }
+
+    fn widen_box(&mut self, [west, south, east, north]: [f64; 4]) {
+        self.cartesian = Some(match self.cartesian {
+            None => [west, south, east, north],
+            Some(b) => [b[0].min(west), b[1].min(south), b[2].max(east), b[3].max(north)],
         });
+    }
+
+    fn widen_latitudes(&mut self, south: f64, north: f64) {
+        self.south = self.south.min(south);
+        self.north = self.north.max(north);
     }
 
     fn fold_held_band(&mut self) {
@@ -253,69 +258,54 @@ impl State {
             }
             return Ok(());
         }
+        self.extend_part(geometry, work)
+    }
+
+    fn extend_part(&mut self, geometry: &Geometry, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
         work.charge(geometry.position_count().saturating_add(1))?;
-        self.record_ring_poles(geometry, work)?;
-        geometry.for_each(|&p| {
-            self.south = self.south.min(p[1]);
-            self.north = self.north.max(p[1]);
-            if p[1].abs() >= 90.0 {
-                if self.pole_lon.is_none() {
-                    self.pole_lon = Some(if p[0] == 180.0 { -180.0 } else { p[0] });
-                }
-            } else if !self.full_turn {
-                self.push_interval(p[0], p[0]);
-            }
-        });
+        for polygon in geometry.polygons() {
+            let [north, south] = arcs::poles_within(polygon, work)?;
+            self.hold_poles(north, south);
+        }
+        geometry.for_each(|&p| self.hold_position(p));
         let rings = geometry.polygons().into_iter().flatten();
         for path in geometry.lines().into_iter().chain(rings) {
             work.charge(path.len())?;
-            for pair in path.windows(2) {
-                if let [a, b] = pair {
-                    let [west, bottom, east, top] = arcs::arc_bounds(*a, *b);
-                    self.south = self.south.min(bottom);
-                    self.north = self.north.max(top);
-                    if !self.full_turn {
-                        self.push_interval(west, east);
-                    }
-                }
+            for (a, b) in path.iter().zip(path.iter().skip(1)) {
+                self.hold_edge(*a, *b);
             }
         }
         self.maybe_compact(work)
     }
 
-    fn record_ring_poles(
-        &mut self,
-        geometry: &Geometry,
-        work: &mut GeometryWork,
-    ) -> Result<(), GeometryRefusal> {
-        for polygon in geometry.polygons() {
-            let Some((shell, holes)) = polygon.split_first() else {
-                continue;
-            };
-            let Some(shell_ring) = work.scoped(|work| Ring::of_positions(true, shell, work))? else {
-                continue;
-            };
-            let mut poles = [shell_ring.left_contains(0), shell_ring.left_contains(1)];
-            for hole in holes {
-                if !poles[0] && !poles[1] {
-                    break;
-                }
-                let Some(ring) = work.scoped(|work| Ring::of_positions(true, hole, work))? else {
-                    continue;
-                };
-                poles[0] &= ring.left_contains(0);
-                poles[1] &= ring.left_contains(1);
-            }
-            if poles[0] {
-                self.north = 90.0;
-                self.set_full_turn();
-            }
-            if poles[1] {
-                self.south = -90.0;
-                self.set_full_turn();
-            }
+    fn hold_poles(&mut self, north: bool, south: bool) {
+        if north {
+            self.north = 90.0;
+            self.set_full_turn();
         }
-        Ok(())
+        if south {
+            self.south = -90.0;
+            self.set_full_turn();
+        }
+    }
+
+    fn hold_position(&mut self, p: Pos) {
+        self.widen_latitudes(p[1], p[1]);
+        let pole = p[1].abs() >= 90.0;
+        if extent_step::names_pole(pole, self.pole_lon.is_some()) {
+            self.pole_lon = Some(if p[0] == 180.0 { -180.0 } else { p[0] });
+        }
+        if extent_step::widens(pole, self.full_turn) {
+            self.push_interval(p[0], p[0]);
+        }
+    }
+
+    fn hold_edge(&mut self, a: Pos, b: Pos) {
+        let [west, south, east, north] = arcs::arc_bounds(a, b);
+        self.widen_latitudes(south, north);
+        if extent_step::widens(false, self.full_turn) {
+            self.push_interval(west, east);
+        }
     }
 
     fn push_interval(&mut self, west: f64, east: f64) {
@@ -435,39 +425,36 @@ fn with_space(mut geometry: Geometry, space: &GeometrySpace) -> Geometry {
 }
 
 /// Recognizes a closed full-turn parallel ring at constant latitude `lat` (`|lat| < 90`),
-/// returning `(lat, eastward)` where `eastward == true` encloses the North Pole and
-/// `eastward == false` encloses the South Pole.
-fn parallel_ring(ring: &[Pos]) -> Option<(f64, bool)> {
-    if ring.len() < 4 || ring.first() != ring.last() {
-        return None;
-    }
+/// returning `(lat, way)`: eastward it encloses the North Pole and westward the South Pole.
+fn parallel_ring(ring: &[Pos]) -> Option<(f64, Way)> {
     let &[_, lat] = ring.first()?;
-    if lat.abs() >= 90.0 {
+    if ring.len() < 4 || ring.first() != ring.last() || lat.abs() >= 90.0 {
         return None;
     }
-    let mut eastward: Option<bool> = None;
+    let mut way = None;
     let mut sweep = 0.0_f64;
-    for pair in ring.windows(2) {
-        let [a, b] = pair else { return None };
-        if a[1] != lat || b[1] != lat {
-            return None;
-        }
-        let step = (b[0] - a[0]).rem_euclid(360.0);
-        if step == 0.0 || step == 180.0 {
-            return None;
-        }
-        let dir = step < 180.0;
-        match eastward {
-            None => eastward = Some(dir),
-            Some(prev) if prev != dir => return None,
-            Some(_) => {},
-        }
-        sweep += if dir { step } else { 360.0 - step };
+    for (a, b) in ring.iter().zip(ring.iter().skip(1)) {
+        let (taken, turn) = parallel_step(way, lat, *a, *b)?;
+        way = Some(taken);
+        sweep += turn;
     }
     if (sweep - 360.0).abs() > 1e-6 {
         return None;
     }
-    eastward.map(|dir| (lat, dir))
+    way.map(|way| (lat, way))
+}
+
+/// The way that an edge goes on along the parallel `lat`, and its turn in degrees.
+fn parallel_step(before: Option<Way>, lat: f64, a: Pos, b: Pos) -> Option<(Way, f64)> {
+    if a[1] != lat || b[1] != lat {
+        return None;
+    }
+    let step = (b[0] - a[0]).rem_euclid(360.0);
+    let way = extent_step::way_on(before, step == 0.0 || step == 180.0, step < 180.0)?;
+    Some((way, match way {
+        Way::East => step,
+        Way::West => 360.0 - step,
+    }))
 }
 
 /// If `geometry` is a latitude band (`Band::Between`, polar cap, or full globe),
@@ -481,16 +468,20 @@ fn band_latitudes(geometry: &Geometry) -> Option<(f64, f64)> {
         },
         Coords::Collection(members) => {
             let [first, second] = members.as_slice() else { return None };
-            let (first_lat, first_east) = single_polygon_parallel(first)?;
-            let (second_lat, second_east) = single_polygon_parallel(second)?;
-            (first_lat == 0.0 && second_lat == 0.0 && first_east != second_east)
-                .then_some((-90.0, 90.0))
+            globe_latitudes(first, second)
         },
         _ => None,
     }
 }
 
-fn single_polygon_parallel(geometry: &Geometry) -> Option<(f64, bool)> {
+/// The latitudes of the globe, where two members are the caps on the two sides of the equator.
+fn globe_latitudes(first: &Geometry, second: &Geometry) -> Option<(f64, f64)> {
+    let (first_lat, first_way) = single_polygon_parallel(first)?;
+    let (second_lat, second_way) = single_polygon_parallel(second)?;
+    extent_step::is_globe(first_lat == 0.0, second_lat == 0.0, first_way, second_way).then_some((-90.0, 90.0))
+}
+
+fn single_polygon_parallel(geometry: &Geometry) -> Option<(f64, Way)> {
     let Coords::Lines(rings) = &geometry.coords else { return None };
     if geometry.kind != Kind::Polygon {
         return None;
@@ -501,14 +492,13 @@ fn single_polygon_parallel(geometry: &Geometry) -> Option<(f64, bool)> {
 
 fn rings_band_latitudes(rings: &[Vec<Pos>]) -> Option<(f64, f64)> {
     match rings {
-        [only] => {
-            let (lat, east) = parallel_ring(only)?;
-            Some(if east { (lat, 90.0) } else { (-90.0, lat) })
-        },
-        [shell, hole] => {
-            let (south, shell_east) = parallel_ring(shell)?;
-            let (north, hole_east) = parallel_ring(hole)?;
-            (shell_east && !hole_east && south < north).then_some((south, north))
+        [only] => Some(match parallel_ring(only)? {
+            (lat, Way::East) => (lat, 90.0),
+            (lat, Way::West) => (-90.0, lat),
+        }),
+        [shell, hole] => match (parallel_ring(shell)?, parallel_ring(hole)?) {
+            ((south, Way::East), (north, Way::West)) if south < north => Some((south, north)),
+            _ => None,
         },
         _ => None,
     }

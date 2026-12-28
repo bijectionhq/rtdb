@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 use crate::{
     arcs::{self, Vector},
     construction::{bounding_cap, BoundingCap},
+    hull_step::{self, Support},
     predicates,
     vector,
     Coords,
@@ -70,51 +71,52 @@ fn cartesian_hull(value: &Geometry, work: &mut GeometryWork) -> Result<Geometry,
     work.allocate(count.saturating_mul(std::mem::size_of::<Pos>()))?;
     let mut points = Vec::with_capacity(count);
     value.for_each(|p| points.push(normalize_pos(*p)));
-    let log = (usize::BITS - points.len().leading_zeros()) as usize;
-    work.charge(points.len().saturating_mul(log.max(1)))?;
+    work.charge(sort_work(points.len()))?;
     points.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]).then_with(|| a[1].total_cmp(&b[1])));
     points.dedup();
 
     if points.len() <= 1 {
         return hull_geometry(&points, value.space.clone(), work);
     }
+    let plane = |p: Pos| [p[0], p[1], 1.0];
+    let ring = rounded_hull(&points, work, |a, b, c, work| arcs::exact_sign(plane(a), plane(b), plane(c), work))?;
+    hull_geometry(&ring, value.space.clone(), work)
+}
 
-    let mut lower: Vec<Pos> = Vec::with_capacity(points.len());
-    for &p in &points {
-        while lower.len() >= 2 {
-            let n = lower.len();
-            if let (Some(&o), Some(&a)) = (lower.get(n - 2), lower.get(n - 1))
-                && arcs::exact_sign([o[0], o[1], 1.0], [a[0], a[1], 1.0], [p[0], p[1], 1.0], work)?
-                    <= 0
-            {
-                lower.pop();
-                continue;
-            }
-            break;
+/// The work to sort so many points.
+fn sort_work(count: usize) -> usize {
+    let log = (usize::BITS - count.leading_zeros()) as usize;
+    count.saturating_mul(log.max(1))
+}
+
+/// The hull of points that a sweep has sorted, counterclockwise and open: the chain below them, then the one above.
+fn rounded_hull<T: Copy>(
+    sorted: &[T],
+    work: &mut GeometryWork,
+    turn: impl Fn(T, T, T, &mut GeometryWork) -> Result<i8, GeometryRefusal>,
+) -> Result<Vec<T>, GeometryRefusal> {
+    let mut ring = half_hull(sorted.iter().copied(), work, &turn)?;
+    ring.extend(half_hull(sorted.iter().rev().copied(), work, &turn)?);
+    Ok(ring)
+}
+
+/// One chain of a hull, without its last point: the other chain starts there.
+fn half_hull<T: Copy>(
+    points: impl ExactSizeIterator<Item = T>,
+    work: &mut GeometryWork,
+    turn: impl Fn(T, T, T, &mut GeometryWork) -> Result<i8, GeometryRefusal>,
+) -> Result<Vec<T>, GeometryRefusal> {
+    let mut chain = Vec::with_capacity(points.len());
+    for point in points {
+        while let [.., from, middle] = chain.as_slice()
+            && !hull_step::keeps_middle(turn(*from, *middle, point, work)?)
+        {
+            chain.pop();
         }
-        lower.push(p);
+        chain.push(point);
     }
-
-    let mut upper: Vec<Pos> = Vec::with_capacity(points.len());
-    for &p in points.iter().rev() {
-        while upper.len() >= 2 {
-            let n = upper.len();
-            if let (Some(&o), Some(&a)) = (upper.get(n - 2), upper.get(n - 1))
-                && arcs::exact_sign([o[0], o[1], 1.0], [a[0], a[1], 1.0], [p[0], p[1], 1.0], work)?
-                    <= 0
-            {
-                upper.pop();
-                continue;
-            }
-            break;
-        }
-        upper.push(p);
-    }
-
-    lower.pop();
-    upper.pop();
-    lower.extend(upper);
-    hull_geometry(&lower, value.space.clone(), work)
+    chain.pop();
+    Ok(chain)
 }
 
 #[derive(Clone, Copy)]
@@ -129,11 +131,12 @@ fn non_hemispherical() -> GeometryRefusal {
     crate::invalid("Spherical convex hull requires a geometry contained in an open hemisphere")
 }
 
-fn spherical_hull(value: &Geometry, work: &mut GeometryWork) -> Result<Geometry, GeometryRefusal> {
+/// The distinct vertices of a geometry in the order that it holds them. Two names of one place are one vertex.
+fn distinct_vertices(value: &Geometry, work: &mut GeometryWork) -> Result<Vec<(Pos, Vector)>, GeometryRefusal> {
     let count = value.position_count();
     work.allocate(count.saturating_mul(std::mem::size_of::<(Pos, Vector)>() + 32))?;
     let mut seen: BTreeSet<[u64; 3]> = BTreeSet::new();
-    let mut unique: Vec<(Pos, Vector)> = Vec::new();
+    let mut unique = Vec::new();
     value.for_each(|p| {
         let pos = normalize_pos(*p);
         let dir = arcs::direction(pos);
@@ -141,109 +144,95 @@ fn spherical_hull(value: &Geometry, work: &mut GeometryWork) -> Result<Geometry,
             unique.push((pos, dir));
         }
     });
+    Ok(unique)
+}
 
-    if unique.is_empty() {
-        return Ok(Geometry::new(
-            Kind::GeometryCollection,
-            Coords::Empty,
-            value.space.clone(),
-        ));
+fn spherical_hull(value: &Geometry, work: &mut GeometryWork) -> Result<Geometry, GeometryRefusal> {
+    let unique = distinct_vertices(value, work)?;
+    match (hull_step::support(unique.len(), predicates::is_area(value)), unique.as_slice()) {
+        (Support::Segment, [first, second]) => segment_hull(value, *first, *second, work),
+        (Support::Cap, _) => capped_hull(value, unique, work),
+        (Support::Nothing | Support::Point | Support::Segment, _) => single_hull(value, &unique, work),
     }
-    if unique.len() == 1
-        && let Some(&(pos, _)) = unique.first()
-    {
-        return hull_geometry(&[pos], value.space.clone(), work);
-    }
-    if unique.len() == 2
-        && !predicates::is_area(value)
-        && let [first, second] = unique.as_slice()
-    {
-        if arcs::antipodal_vertices(first.1, second.1, work)? {
-            return Err(non_hemispherical());
-        }
-        return hull_geometry(&[first.0, second.0], value.space.clone(), work);
-    }
+}
 
+/// The hull of vertices that are all one place.
+fn single_hull(
+    value: &Geometry,
+    unique: &[(Pos, Vector)],
+    work: &mut GeometryWork,
+) -> Result<Geometry, GeometryRefusal> {
+    match unique.first() {
+        Some(&(pos, _)) => hull_geometry(&[pos], value.space.clone(), work),
+        None => Ok(Geometry::new(Kind::GeometryCollection, Coords::Empty, value.space.clone())),
+    }
+}
+
+fn segment_hull(
+    value: &Geometry,
+    first: (Pos, Vector),
+    second: (Pos, Vector),
+    work: &mut GeometryWork,
+) -> Result<Geometry, GeometryRefusal> {
+    if arcs::antipodal_vertices(first.1, second.1, work)? {
+        return Err(non_hemispherical());
+    }
+    hull_geometry(&[first.0, second.0], value.space.clone(), work)
+}
+
+fn capped_hull(
+    value: &Geometry,
+    unique: Vec<(Pos, Vector)>,
+    work: &mut GeometryWork,
+) -> Result<Geometry, GeometryRefusal> {
     let centre = match bounding_cap(value, work)? {
-        BoundingCap::Degenerate => {
-            if let Some(&(pos, _)) = unique.first() {
-                return hull_geometry(&[pos], value.space.clone(), work);
-            }
-            return Ok(Geometry::new(
-                Kind::GeometryCollection,
-                Coords::Empty,
-                value.space.clone(),
-            ));
-        },
+        BoundingCap::Degenerate => return single_hull(value, &unique, work),
         BoundingCap::Extent => return Err(non_hemispherical()),
         BoundingCap::Cap { centre, .. } => centre,
     };
-
-    // Build a right-handed orthonormal basis (e1, e2, c) with e1 × e2 = c.
-    let c = arcs::unit(arcs::direction(centre));
-    let ref_axis = if c[2].abs() < 0.9 {
-        [0.0, 0.0, 1.0]
-    } else {
-        [1.0, 0.0, 0.0]
-    };
-    let e1 = arcs::unit(vector::cross(ref_axis, c));
-    let e2 = vector::cross(c, e1);
-
+    let plane = TangentPlane::at(centre);
     let mut projected = Vec::with_capacity(unique.len());
     for (pos, dir) in unique {
         work.charge(1)?;
-        let unit = arcs::unit(dir);
-        let denom = vector::dot(unit, c);
-        if !denom.is_finite() || denom <= 1e-6 {
-            return Err(non_hemispherical());
-        }
-        let gx = vector::dot(unit, e1) / denom;
-        let gy = vector::dot(unit, e2) / denom;
-        if !gx.is_finite() || !gy.is_finite() {
-            return Err(non_hemispherical());
-        }
+        let [gx, gy] = plane.project(dir).ok_or_else(non_hemispherical)?;
         projected.push(SphericalVertex { pos, dir, gx, gy });
     }
-
-    let log = (usize::BITS - projected.len().leading_zeros()) as usize;
-    work.charge(projected.len().saturating_mul(log.max(1)))?;
+    work.charge(sort_work(projected.len()))?;
     projected.sort_unstable_by(|a, b| a.gx.total_cmp(&b.gx).then_with(|| a.gy.total_cmp(&b.gy)));
-
-    let mut lower: Vec<SphericalVertex> = Vec::with_capacity(projected.len());
-    for &p in &projected {
-        while lower.len() >= 2 {
-            let n = lower.len();
-            if let (Some(&o), Some(&a)) = (lower.get(n - 2), lower.get(n - 1))
-                && arcs::exact_sign(o.dir, a.dir, p.dir, work)? <= 0
-            {
-                lower.pop();
-                continue;
-            }
-            break;
-        }
-        lower.push(p);
-    }
-
-    let mut upper: Vec<SphericalVertex> = Vec::with_capacity(projected.len());
-    for &p in projected.iter().rev() {
-        while upper.len() >= 2 {
-            let n = upper.len();
-            if let (Some(&o), Some(&a)) = (upper.get(n - 2), upper.get(n - 1))
-                && arcs::exact_sign(o.dir, a.dir, p.dir, work)? <= 0
-            {
-                upper.pop();
-                continue;
-            }
-            break;
-        }
-        upper.push(p);
-    }
-
-    lower.pop();
-    upper.pop();
-    lower.extend(upper);
-    let ring: Vec<Pos> = lower.into_iter().map(|v| v.pos).collect();
+    let ring = rounded_hull(&projected, work, |a, b, c, work| arcs::exact_sign(a.dir, b.dir, c.dir, work))?;
+    let ring: Vec<Pos> = ring.into_iter().map(|v| v.pos).collect();
     hull_geometry(&ring, value.space.clone(), work)
+}
+
+/// The plane that touches the unit sphere at `normal`, with `east × north = normal`.
+struct TangentPlane {
+    east: Vector,
+    north: Vector,
+    normal: Vector,
+}
+
+impl TangentPlane {
+    fn at(centre: Pos) -> Self {
+        let normal = arcs::unit(arcs::direction(centre));
+        let axis = if normal[2].abs() < 0.9 {
+            [0.0, 0.0, 1.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        };
+        let east = arcs::unit(vector::cross(axis, normal));
+        Self { east, north: vector::cross(normal, east), normal }
+    }
+
+    /// The gnomonic projection of a direction, unless it lies on or behind the horizon.
+    fn project(&self, dir: Vector) -> Option<[f64; 2]> {
+        let unit = arcs::unit(dir);
+        let height = vector::dot(unit, self.normal);
+        if !hull_step::is_in_front(height.is_finite(), height <= 1e-6) {
+            return None;
+        }
+        let at = [vector::dot(unit, self.east) / height, vector::dot(unit, self.north) / height];
+        at.iter().all(|ordinate| ordinate.is_finite()).then_some(at)
+    }
 }
 
 fn hull_geometry(

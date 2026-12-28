@@ -14,6 +14,7 @@ use crate::{
     boxes::on_earth,
     centroid,
     generator,
+    surface_step,
     topology::relation::PreparedTopology,
     Coords,
     Geometry,
@@ -111,53 +112,55 @@ fn first_point(geometry: &Geometry) -> Option<Pos> {
 fn point_on_lines(value: &Geometry, work: &mut GeometryWork) -> Result<Pos, GeometryRefusal> {
     let topology = PreparedTopology::new(value, work)?;
     let lines = value.lines();
-    let mut fallback: Option<Pos> = None;
     for line in &lines {
-        if fallback.is_none()
-            && let Some(&first) = line.first()
-        {
-            fallback = Some(first);
-        }
-        // Prefer an exact interior vertex on lines with >= 3 vertices.
-        if line.len() >= 3
-            && let Some(&mid_vertex) = line.get(line.len() / 2)
-            && topology.relation(mid_vertex, work)? == Rel::Inside
-        {
-            return Ok(mid_vertex);
-        }
-        // Try the midpoint of each non-degenerate segment, verifying exact interiority.
-        for pair in line.windows(2) {
-            if let [a, b] = pair {
-                work.charge(1)?;
-                let mid = generator::along(&value.space, (*a, *b), 0.5);
-                if topology.relation(mid, work)? == Rel::Inside {
-                    return Ok(mid);
-                }
-            }
-        }
-        for &vertex in line.iter() {
-            work.charge(1)?;
-            if topology.relation(vertex, work)? == Rel::Inside {
-                return Ok(vertex);
-            }
+        if let Some(point) = point_on_line(value, line, &topology, work)? {
+            return Ok(point);
         }
     }
-    fallback.ok_or_else(|| crate::invalid("Line geometry has no vertices"))
+    let fallback = lines.iter().find_map(|line| line.first());
+    fallback.copied().ok_or_else(|| crate::invalid("Line geometry has no vertices"))
 }
 
-fn is_strictly_inside(
+/// An interior position of one line: the middle vertex of three or more, the middle of a segment, or any vertex.
+fn point_on_line(
+    value: &Geometry,
+    line: &[Pos],
+    topology: &PreparedTopology,
+    work: &mut GeometryWork,
+) -> Result<Option<Pos>, GeometryRefusal> {
+    if line.len() >= 3
+        && let Some(&middle) = line.get(line.len() / 2)
+        && topology.relation(middle, work)? == Rel::Inside
+    {
+        return Ok(Some(middle));
+    }
+    let segments = line.iter().zip(line.iter().skip(1));
+    let middles = segments.map(|(a, b)| generator::along(&value.space, (*a, *b), 0.5));
+    for candidate in middles.chain(line.iter().copied()) {
+        work.charge(1)?;
+        if topology.relation(candidate, work)? == Rel::Inside {
+            return Ok(Some(candidate));
+        }
+    }
+    Ok(None)
+}
+
+/// The first of the candidates that lies strictly inside.
+fn first_inside(
     topology: &PreparedTopology,
     geographic: bool,
-    point: Pos,
+    candidates: impl IntoIterator<Item = Pos>,
     work: &mut GeometryWork,
-) -> Result<bool, GeometryRefusal> {
-    if !point[0].is_finite() || !point[1].is_finite() {
-        return Ok(false);
+) -> Result<Option<Pos>, GeometryRefusal> {
+    for point in candidates {
+        let finite = point[0].is_finite() && point[1].is_finite();
+        if surface_step::is_place(finite, geographic, on_earth(point[0], point[1]))
+            && topology.relation(point, work)? == Rel::Inside
+        {
+            return Ok(Some(point));
+        }
     }
-    if geographic && !on_earth(point[0], point[1]) {
-        return Ok(false);
-    }
-    Ok(topology.relation(point, work)? == Rel::Inside)
+    Ok(None)
 }
 
 fn point_in_areas(value: &Geometry, work: &mut GeometryWork) -> Result<Pos, GeometryRefusal> {
@@ -167,37 +170,35 @@ fn point_in_areas(value: &Geometry, work: &mut GeometryWork) -> Result<Pos, Geom
     // Fast path: centroid works immediately for convex and most simple polygons.
     if let Ok(center) = centroid::centroid(value, work)
         && let Coords::Point(point) = center.coords
-        && is_strictly_inside(&topology, geographic, point, work)?
+        && let Some(point) = first_inside(&topology, geographic, [point], work)?
     {
         return Ok(point);
     }
-
-    if geographic {
-        for probe in [[0.0, 90.0], [0.0, -90.0], [0.0, 0.0], [180.0, 0.0]] {
-            if is_strictly_inside(&topology, true, probe, work)? {
-                return Ok(probe);
-            }
-        }
-        if let Some(point) = geographic_scanline_point(value, &topology, work)? {
-            return Ok(point);
-        }
-    } else if let Some(point) = cartesian_scanline_point(value, &topology, work)? {
+    if let Some(point) = scanline_point(value, &topology, geographic, work)? {
         return Ok(point);
     }
-
     if let Some(point) = corner_bisector_point(value, &topology, geographic, work)? {
         return Ok(point);
     }
-
     // Sub-ULP sliver fallback: return a vertex guaranteed on the surface.
-    for polygon in value.polygons() {
-        if let Some(ring) = polygon.first()
-            && let Some(&vertex) = ring.first()
-        {
-            return Ok(vertex);
-        }
+    let vertex = value.polygons().into_iter().find_map(|polygon| polygon.first()?.first().copied());
+    vertex.ok_or_else(|| crate::invalid("Area geometry has no vertices"))
+}
+
+fn scanline_point(
+    value: &Geometry,
+    topology: &PreparedTopology,
+    geographic: bool,
+    work: &mut GeometryWork,
+) -> Result<Option<Pos>, GeometryRefusal> {
+    if !geographic {
+        return cartesian_scanline_point(value, topology, work);
     }
-    Err(crate::invalid("Area geometry has no vertices"))
+    let probes = [[0.0, 90.0], [0.0, -90.0], [0.0, 0.0], [180.0, 0.0]];
+    match first_inside(topology, true, probes, work)? {
+        Some(point) => Ok(Some(point)),
+        None => geographic_scanline_point(value, topology, work),
+    }
 }
 
 fn sorted_unique_ys(value: &Geometry, work: &mut GeometryWork) -> Result<Vec<f64>, GeometryRefusal> {
@@ -237,61 +238,59 @@ fn median_outward_order(count: usize) -> Vec<usize> {
     order
 }
 
+/// The levels midway between neighbouring vertex heights, from the median outward.
+fn levels(value: &Geometry, work: &mut GeometryWork) -> Result<Vec<f64>, GeometryRefusal> {
+    let ys = sorted_unique_ys(value, work)?;
+    let gaps: Vec<f64> = ys.iter().zip(ys.iter().skip(1)).map(|(low, high)| low + (high - low) * 0.5).collect();
+    Ok(median_outward_order(gaps.len()).into_iter().filter_map(|at| gaps.get(at).copied()).collect())
+}
+
+/// Where the edges of the areas cross a level, in ascending order.
+fn crossings(
+    value: &Geometry,
+    level: f64,
+    cross: impl Fn(Pos, Pos, f64) -> Option<f64>,
+    work: &mut GeometryWork,
+) -> Result<Vec<f64>, GeometryRefusal> {
+    let mut found = Vec::new();
+    for ring in value.polygons().into_iter().flatten() {
+        for (a, b) in ring.iter().zip(ring.iter().skip(1)) {
+            work.charge(1)?;
+            found.extend(cross(*a, *b, level));
+        }
+    }
+    found.sort_unstable_by(f64::total_cmp);
+    Ok(found)
+}
+
+/// Where a straight edge crosses the level `y`.
+fn edge_crossing(a: Pos, b: Pos, y: f64) -> Option<f64> {
+    surface_step::crossing(a[1], b[1], y)?;
+    let t = (y - a[1]) / (b[1] - a[1]);
+    Some(a[0] + t * (b[0] - a[0]))
+}
+
+/// The gap from one crossing to the next, as its width and its middle, unless it has no width.
+fn gap(from: f64, to: f64) -> Option<(f64, f64)> {
+    let width = to - from;
+    surface_step::is_widest(width, None).then_some((width, from + width * 0.5))
+}
+
 fn cartesian_scanline_point(
     value: &Geometry,
     topology: &PreparedTopology,
     work: &mut GeometryWork,
 ) -> Result<Option<Pos>, GeometryRefusal> {
-    let ys = sorted_unique_ys(value, work)?;
-    if ys.len() < 2 {
-        return Ok(None);
-    }
-    let polygons = value.polygons();
-    let intervals = ys.len() - 1;
-    let mut crossings = Vec::new();
-    for idx in median_outward_order(intervals) {
-        let (Some(&y0), Some(&y1)) = (ys.get(idx), ys.get(idx + 1)) else {
-            continue;
-        };
-        let y = y0 + (y1 - y0) * 0.5;
-        crossings.clear();
-        for polygon in &polygons {
-            for ring in *polygon {
-                for pair in ring.windows(2) {
-                    work.charge(1)?;
-                    let [a, b] = pair else { continue };
-                    let straddles = (a[1] <= y && b[1] > y) || (b[1] <= y && a[1] > y);
-                    if straddles {
-                        let t = (y - a[1]) / (b[1] - a[1]);
-                        crossings.push(a[0] + t * (b[0] - a[0]));
-                    }
-                }
-            }
-        }
-        crossings.sort_unstable_by(f64::total_cmp);
-        let mut best_span: Option<(f64, f64)> = None;
-        for pair in crossings.chunks_exact(2) {
-            if let [x0, x1] = pair {
-                let width = *x1 - *x0;
-                if width > 0.0 && best_span.is_none_or(|(best_w, _)| width > best_w) {
-                    best_span = Some((width, *x0 + width * 0.5));
-                }
-            }
-        }
-        if let Some((_, x)) = best_span
-            && is_strictly_inside(topology, false, [x, y], work)?
-        {
-            return Ok(Some([x, y]));
-        }
-        for pair in crossings.chunks_exact(2) {
-            if let [x0, x1] = pair
-                && *x1 > *x0
-            {
-                let x = *x0 + (*x1 - *x0) * 0.5;
-                if is_strictly_inside(topology, false, [x, y], work)? {
-                    return Ok(Some([x, y]));
-                }
-            }
+    for y in levels(value, work)? {
+        let crossings = crossings(value, y, edge_crossing, work)?;
+        let (pairs, _) = crossings.as_chunks();
+        let spans: Vec<(f64, f64)> = pairs.iter().filter_map(|&[from, to]| gap(from, to)).collect();
+        let widest = spans.iter().fold(None, |best: Option<(f64, f64)>, span| {
+            if surface_step::is_widest(span.0, best.map(|(width, _)| width)) { Some(*span) } else { best }
+        });
+        let candidates = widest.iter().chain(&spans).map(|&(_, x)| [x, y]);
+        if let Some(point) = first_inside(topology, false, candidates, work)? {
+            return Ok(Some(point));
         }
     }
     Ok(None)
@@ -300,11 +299,7 @@ fn cartesian_scanline_point(
 /// Binary-search the parameter `t ∈ [0, 1]` where the geographic arc `(a, b)`
 /// crosses parallel `lat`, returning its normalized longitude in `[-180, 180)`.
 fn arc_parallel_crossing_lon(a: Pos, b: Pos, lat: f64) -> Option<f64> {
-    let climbing = a[1] <= lat && b[1] > lat;
-    let falling = b[1] <= lat && a[1] > lat;
-    if !climbing && !falling {
-        return None;
-    }
+    let climbing = surface_step::crossing(a[1], b[1], lat)?;
     let (da, db) = (arcs::direction(a), arcs::direction(b));
     let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
     for _ in 0..28 {
@@ -329,67 +324,30 @@ fn wrap_lon(lon: f64) -> f64 {
     x
 }
 
+/// The middles of the gaps between crossings, round the earth and widest first. A parallel that no edge crosses is one
+/// gap, and any longitude stands for it.
+fn open_longitudes(mut crossings: Vec<f64>) -> Vec<f64> {
+    crossings.dedup();
+    let (Some(&first), Some(&last)) = (crossings.first(), crossings.last()) else {
+        return vec![0.0];
+    };
+    let between = crossings.iter().zip(crossings.iter().skip(1)).filter_map(|(from, to)| gap(*from, *to));
+    let around = gap(last, first + 360.0).map(|(width, middle)| (width, wrap_lon(middle)));
+    let mut gaps: Vec<(f64, f64)> = between.chain(around).collect();
+    gaps.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+    gaps.into_iter().map(|(_, middle)| middle).collect()
+}
+
 fn geographic_scanline_point(
     value: &Geometry,
     topology: &PreparedTopology,
     work: &mut GeometryWork,
 ) -> Result<Option<Pos>, GeometryRefusal> {
-    let ys = sorted_unique_ys(value, work)?;
-    if ys.len() < 2 {
-        return Ok(None);
-    }
-    let polygons = value.polygons();
-    let intervals = ys.len() - 1;
-    let mut lons = Vec::new();
-    let mut gaps: Vec<(f64, f64)> = Vec::new();
-    for idx in median_outward_order(intervals) {
-        let (Some(&y0), Some(&y1)) = (ys.get(idx), ys.get(idx + 1)) else {
-            continue;
-        };
-        let lat = y0 + (y1 - y0) * 0.5;
-        lons.clear();
-        for polygon in &polygons {
-            for ring in *polygon {
-                for pair in ring.windows(2) {
-                    work.charge(1)?;
-                    if let [a, b] = pair
-                        && let Some(lon) = arc_parallel_crossing_lon(*a, *b, lat)
-                    {
-                        lons.push(lon);
-                    }
-                }
-            }
-        }
-        if lons.is_empty() {
-            // A band covering all longitudes at `lat` has no crossings.
-            if is_strictly_inside(topology, true, [0.0, lat], work)? {
-                return Ok(Some([0.0, lat]));
-            }
-            continue;
-        }
-        lons.sort_unstable_by(f64::total_cmp);
-        lons.dedup();
-        gaps.clear();
-        for pair in lons.windows(2) {
-            if let [l0, l1] = pair {
-                let width = *l1 - *l0;
-                if width > 0.0 {
-                    gaps.push((width, *l0 + width * 0.5));
-                }
-            }
-        }
-        if let (Some(&first), Some(&last)) = (lons.first(), lons.last()) {
-            let wrap_width = (first + 360.0) - last;
-            if wrap_width > 0.0 {
-                gaps.push((wrap_width, wrap_lon(last + wrap_width * 0.5)));
-            }
-        }
-        // Test widest longitude gaps first so interior midpoints are well-centered.
-        gaps.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
-        for &(_, mid_lon) in &gaps {
-            if is_strictly_inside(topology, true, [mid_lon, lat], work)? {
-                return Ok(Some([mid_lon, lat]));
-            }
+    for lat in levels(value, work)? {
+        let crossings = crossings(value, lat, arc_parallel_crossing_lon, work)?;
+        let candidates = open_longitudes(crossings).into_iter().map(|lon| [lon, lat]);
+        if let Some(point) = first_inside(topology, true, candidates, work)? {
+            return Ok(Some(point));
         }
     }
     Ok(None)
@@ -401,31 +359,30 @@ fn corner_bisector_point(
     geographic: bool,
     work: &mut GeometryWork,
 ) -> Result<Option<Pos>, GeometryRefusal> {
-    for polygon in value.polygons() {
-        for ring in polygon {
-            let n = ring.len().saturating_sub(1);
-            if n < 3 {
+    for ring in value.polygons().into_iter().flatten() {
+        let count = ring.len().saturating_sub(1);
+        if count < 3 {
+            continue;
+        }
+        for at in 0..count {
+            work.charge(1)?;
+            let (before, after) = surface_step::neighbours(at, count);
+            let (Some(&before), Some(&corner), Some(&after)) = (ring.get(before), ring.get(at), ring.get(after)) else {
                 continue;
-            }
-            for i in 0..n {
-                work.charge(1)?;
-                let prev = ring.get(if i == 0 { n - 1 } else { i - 1 });
-                let curr = ring.get(i);
-                let next = ring.get(if i + 1 == n { 0 } else { i + 1 });
-                let (Some(&prev), Some(&curr), Some(&next)) = (prev, curr, next) else {
-                    continue;
-                };
-                let chord_mid = generator::along(&value.space, (prev, next), 0.5);
-                for frac in [0.5, 0.25, 0.1, 1e-3, 1e-6] {
-                    let probe = generator::along(&value.space, (curr, chord_mid), frac);
-                    if is_strictly_inside(topology, geographic, probe, work)? {
-                        return Ok(Some(probe));
-                    }
-                }
+            };
+            let probes = bisector_probes(value, corner, (before, after));
+            if let Some(point) = first_inside(topology, geographic, probes, work)? {
+                return Ok(Some(point));
             }
         }
     }
     Ok(None)
+}
+
+/// Positions from a corner toward the middle between its neighbours, ever nearer to the corner.
+fn bisector_probes(value: &Geometry, corner: Pos, neighbours: (Pos, Pos)) -> impl Iterator<Item = Pos> {
+    let middle = generator::along(&value.space, neighbours, 0.5);
+    [0.5, 0.25, 0.1, 1e-3, 1e-6].into_iter().map(move |part| generator::along(&value.space, (corner, middle), part))
 }
 
 #[cfg(test)]

@@ -42,6 +42,7 @@ use crate::{
         self,
         Rational,
     },
+    extent_step,
     geodesy,
     spatial_tree::PackedBoxes,
     vector::{cross, dot},
@@ -1642,33 +1643,42 @@ fn cartesian_bounds(geometries: &[crate::Geometry]) -> Option<[f64; 4]> {
     bounds
 }
 
+/// The north and the south pole, where a ring has it on its left. A ring without a turn has no left.
+fn poles_on_left(ring: &[Pos], work: &mut GeometryWork) -> Result<Option<[bool; 2]>, GeometryRefusal> {
+    let ring = work.scoped(|work| Ring::of_positions(true, ring, work))?;
+    Ok(ring.map(|ring| [ring.left_contains(0), ring.left_contains(1)]))
+}
+
+/// The north and the south pole, where a polygon holds it.
+/// Every geographic ring puts polygon material on its left, so a pole lies in
+/// the polygon only when the shell and every hole keep it left.
+pub(crate) fn poles_within(polygon: &[Vec<Pos>], work: &mut GeometryWork) -> Result<[bool; 2], GeometryRefusal> {
+    let Some((shell, holes)) = polygon.split_first() else {
+        return Ok([false; 2]);
+    };
+    let Some(mut held) = poles_on_left(shell, work)? else {
+        return Ok([false; 2]);
+    };
+    for hole in holes {
+        if held == [false; 2] {
+            break;
+        }
+        if let Some(left) = poles_on_left(hole, work)? {
+            held = [extent_step::still_holds(held[0], left[0]), extent_step::still_holds(held[1], left[1])];
+        }
+    }
+    Ok(held)
+}
+
 fn collect_ring_poles(
     geometry: &crate::Geometry,
     boxes: &mut Vec<[f64; 4]>,
     work: &mut GeometryWork,
 ) -> Result<(), GeometryRefusal> {
     for polygon in geometry.polygons() {
-        let Some((shell, holes)) = polygon.split_first() else {
-            continue;
-        };
-        let Some(shell) = work.scoped(|work| Ring::of_positions(true, shell, work))? else {
-            continue;
-        };
-        // Every geographic ring puts polygon material on its left, so a pole
-        // lies in the polygon only when the shell and every hole keep it left.
-        let mut poles = [shell.left_contains(0), shell.left_contains(1)];
-        for hole in holes {
-            if !poles[0] && !poles[1] {
-                break;
-            }
-            let Some(ring) = work.scoped(|work| Ring::of_positions(true, hole, work))? else {
-                continue;
-            };
-            poles[0] &= ring.left_contains(0);
-            poles[1] &= ring.left_contains(1);
-        }
-        for (k, pole) in [(0, 90.0), (1, -90.0)] {
-            if poles[k] {
+        let poles = poles_within(polygon, work)?;
+        for (held, pole) in poles.into_iter().zip([90.0, -90.0]) {
+            if held {
                 boxes.push([-180.0, pole, 180.0, pole]);
             }
         }

@@ -118,47 +118,57 @@ fn direction(point: Pos, spherical: bool) -> [f64; 3] {
 }
 
 fn boundary_mass(value: &Geometry, weighing: Weighing, work: &mut GeometryWork) -> Result<Mass, GeometryRefusal> {
-    let mut origin: Option<Pos> = None;
-    let mut mass = Mass::default();
-    let mut sectors = SectorMass::new();
-    let mut segments = SegmentMass::new();
-    let mut planar = PlanarMass::new();
+    let mut pieces = Pieces::of(weighing);
     let domain = if centroid_step::is_linear(weighing) {
         BoundaryDomain::Lines
     } else {
         BoundaryDomain::Areas
     };
     visit_boundary(value, &[value], domain, work, &mut |piece, work| {
-        match weighing {
-            Weighing::Arc => mass.add_arc(piece.start, piece.end, work)?,
-            Weighing::Sector => sectors.add_edge(piece.start, piece.end, piece.interior_left, work)?,
-            Weighing::Segment => segments.add_edge(piece.start, piece.end, work)?,
-            Weighing::Triangle => planar.add_edge(piece.start, piece.end, piece.interior_left, work)?,
-        }
+        pieces.add(piece.start, piece.end, piece.interior_left, work)?;
         Ok(false)
     })?;
-    match weighing {
-        Weighing::Arc => {},
-        Weighing::Sector => sectors.finish(&mut mass, work)?,
-        Weighing::Segment => {
-            if let Some((anchor, offset, total)) = segments.finish() {
-                origin = Some(anchor);
-                mass.add([offset[0], offset[1], 0.0], total);
-            }
-        },
-        Weighing::Triangle => {
-            if let Some((anchor, offset, total)) = planar.finish(work)? {
-                origin = Some(anchor);
-                mass.add([offset[0], offset[1], 0.0], total);
-            }
-        },
+    pieces.finish(work)
+}
+
+/// The pieces of a boundary as they are weighed.
+enum Pieces {
+    Arc(Mass),
+    Sector(Walks<[u64; 3], [f64; 3]>),
+    Segment(SegmentMass),
+    Triangle(Walks<[u64; 2], Pos>),
+}
+
+impl Pieces {
+    fn of(weighing: Weighing) -> Self {
+        match weighing {
+            Weighing::Arc => Self::Arc(Mass::default()),
+            Weighing::Sector => Self::Sector(Walks::new()),
+            Weighing::Segment => Self::Segment(SegmentMass::new()),
+            Weighing::Triangle => Self::Triangle(Walks::new()),
+        }
     }
-    if centroid_step::returns_to_origin(weighing, mass.total == 0.0)
-        && let Some(anchor) = origin
-    {
-        mass.origin = anchor;
+
+    fn add(
+        &mut self, start: Pos, end: Pos, interior_left: bool, work: &mut GeometryWork,
+    ) -> Result<(), GeometryRefusal> {
+        let (from, to) = if interior_left { (start, end) } else { (end, start) };
+        match self {
+            Self::Arc(mass) => mass.add_arc(start, end, work),
+            Self::Sector(walks) => walks.add(sector_vertex(from), sector_vertex(to), work),
+            Self::Segment(segments) => segments.add_edge(start, end, work),
+            Self::Triangle(walks) => walks.add((planar_key(from), from), (planar_key(to), to), work),
+        }
     }
-    Ok(mass)
+
+    fn finish(self, work: &mut GeometryWork) -> Result<Mass, GeometryRefusal> {
+        match self {
+            Self::Arc(mass) => Ok(mass),
+            Self::Sector(walks) => sector_mass(walks, work),
+            Self::Segment(segments) => Ok(Mass::about(Weighing::Segment, segments.finish())),
+            Self::Triangle(walks) => Ok(Mass::about(Weighing::Triangle, planar_mass(walks, work)?)),
+        }
+    }
 }
 
 fn from(origin: Pos, point: Pos) -> Pos {
@@ -234,236 +244,184 @@ fn sector_term(
     Ok(vec_scale(vec_add(du_x_dv, curved), 0.5))
 }
 
-struct SectorEdge {
-    start_key: [u64; 3],
-    end_key: [u64; 3],
-    start_vec: [f64; 3],
-    end_vec: [f64; 3],
+/// The exact name of a vertex on the sphere, and its direction.
+fn sector_vertex(point: Pos) -> ([u64; 3], [f64; 3]) {
+    let direction = crate::arcs::direction(point);
+    (crate::arcs::vertex_key(direction), crate::arcs::unit(direction))
 }
 
-/// Accumulates spherical area moments by stitching exposed boundary pieces into
-/// Eulerian loops so every connected boundary component is anchored locally at
-/// one of its own vertices, independent of member order.
-struct SectorMass {
-    outgoing: BTreeMap<[u64; 3], Vec<SectorEdge>>,
+/// An edge between two vertices, each known by an exact name.
+struct Edge<K, P> {
+    start_key: K,
+    end_key: K,
+    start: P,
+    end: P,
 }
 
-impl SectorMass {
+/// The exposed edges of a boundary by the vertex that each one leaves. They are taken back as Eulerian walks, so that
+/// each connected part is measured from one of its own vertices, whatever the order of the members.
+struct Walks<K, P> {
+    outgoing: BTreeMap<K, Vec<Edge<K, P>>>,
+}
+
+impl<K: Ord + Copy, P> Walks<K, P> {
     fn new() -> Self {
         Self { outgoing: BTreeMap::new() }
     }
 
-    fn add_edge(
-        &mut self, start: Pos, end: Pos, interior_left: bool, work: &mut GeometryWork,
-    ) -> Result<(), GeometryRefusal> {
+    fn add(&mut self, from: (K, P), to: (K, P), work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
         work.charge(1)?;
-        let (from_pos, to_pos) = if interior_left { (start, end) } else { (end, start) };
-        let start_dir = crate::arcs::direction(from_pos);
-        let end_dir = crate::arcs::direction(to_pos);
-        let start_key = crate::arcs::vertex_key(start_dir);
-        let end_key = crate::arcs::vertex_key(end_dir);
+        let ((start_key, start), (end_key, end)) = (from, to);
         if start_key == end_key {
             return Ok(());
         }
-        work.allocate(std::mem::size_of::<SectorEdge>() + 32)?;
-        self.outgoing.entry(start_key).or_default().push(SectorEdge {
-            start_key,
-            end_key,
-            start_vec: crate::arcs::unit(start_dir),
-            end_vec: crate::arcs::unit(end_dir),
-        });
+        work.allocate(std::mem::size_of::<Edge<K, P>>() + 32)?;
+        self.outgoing.entry(start_key).or_default().push(Edge { start_key, end_key, start, end });
         Ok(())
     }
 
-    fn pop_edge(&mut self, key: &[u64; 3]) -> Option<SectorEdge> {
+    fn pop_edge(&mut self, key: &K) -> Option<Edge<K, P>> {
         let edges = self.outgoing.get_mut(key)?;
         let edge = edges.pop();
-        let empty = edges.is_empty();
-        if empty {
+        if edges.is_empty() {
             self.outgoing.remove(key);
         }
         edge
     }
 
-    fn finish(mut self, mass: &mut Mass, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
-        let mut stack: Vec<SectorEdge> = Vec::new();
-        let mut circuit: Vec<SectorEdge> = Vec::new();
-        while let Some(start_key) = self.outgoing.keys().next().copied() {
-            stack.clear();
-            circuit.clear();
-            let mut cur = start_key;
-            loop {
-                work.charge(1)?;
-                if let Some(edge) = self.pop_edge(&cur) {
-                    cur = edge.end_key;
-                    stack.push(edge);
-                } else if let Some(edge) = stack.pop() {
-                    cur = edge.start_key;
-                    circuit.push(edge);
-                } else {
-                    break;
-                }
-            }
-            circuit.reverse();
-            let (Some(first), Some(last)) = (circuit.first(), circuit.last()) else {
-                continue;
-            };
-            let closed = first.start_key == last.end_key
-                && circuit.windows(2).all(|pair| match pair {
-                    [a, b] => a.end_key == b.start_key,
-                    _ => false,
-                });
-            if closed {
-                let anchor = first.start_vec;
-                let mut loop_moment = [0.0; 3];
-                let mut loop_total = 0.0;
-                for edge in &circuit {
-                    let term = sector_term(anchor, edge.start_vec, edge.end_vec)?;
-                    loop_moment = vec_add(loop_moment, term);
-                    loop_total += vec_norm(term);
-                }
-                mass.add(loop_moment, loop_total);
-            } else {
-                let mut trail_moment = [0.0; 3];
-                for edge in &circuit {
-                    let term = sector_term([0.0; 3], edge.start_vec, edge.end_vec)?;
-                    trail_moment = vec_add(trail_moment, term);
-                }
-                mass.add(trail_moment, vec_norm(trail_moment));
-            }
-        }
-        Ok(())
-    }
-}
-
-struct PlanarEdge {
-    start_key: [u64; 2],
-    end_key: [u64; 2],
-    start: Pos,
-    end: Pos,
-}
-
-/// Accumulates Cartesian area moments by stitching exposed boundary pieces into
-/// Eulerian loops, computing each loop's area and centroid locally with scale
-/// normalization to prevent UTM-scale cancellation and extreme-scale overflow.
-struct PlanarMass {
-    outgoing: BTreeMap<[u64; 2], Vec<PlanarEdge>>,
-}
-
-impl PlanarMass {
-    fn new() -> Self {
-        Self { outgoing: BTreeMap::new() }
-    }
-
-    fn add_edge(
-        &mut self, start: Pos, end: Pos, interior_left: bool, work: &mut GeometryWork,
-    ) -> Result<(), GeometryRefusal> {
-        work.charge(1)?;
-        let (from_pos, to_pos) = if interior_left { (start, end) } else { (end, start) };
-        let (start_key, end_key) = (planar_key(from_pos), planar_key(to_pos));
-        if start_key == end_key {
-            return Ok(());
-        }
-        work.allocate(std::mem::size_of::<PlanarEdge>() + 32)?;
-        self.outgoing.entry(start_key).or_default().push(PlanarEdge {
-            start_key,
-            end_key,
-            start: from_pos,
-            end: to_pos,
-        });
-        Ok(())
-    }
-
-    fn pop_edge(&mut self, key: &[u64; 2]) -> Option<PlanarEdge> {
-        let edges = self.outgoing.get_mut(key)?;
-        let edge = edges.pop();
-        let empty = edges.is_empty();
-        if empty {
-            self.outgoing.remove(key);
-        }
-        edge
-    }
-
-    fn finish(mut self, work: &mut GeometryWork) -> Result<Option<(Pos, [f64; 2], f64)>, GeometryRefusal> {
-        let mut stack: Vec<PlanarEdge> = Vec::new();
-        let mut circuit: Vec<PlanarEdge> = Vec::new();
-        let mut loops: Vec<(f64, f64, Pos)> = Vec::new();
-        while let Some(start_key) = self.outgoing.keys().next().copied() {
-            stack.clear();
-            circuit.clear();
-            let mut cur = start_key;
-            loop {
-                work.charge(1)?;
-                if let Some(edge) = self.pop_edge(&cur) {
-                    cur = edge.end_key;
-                    stack.push(edge);
-                } else if let Some(edge) = stack.pop() {
-                    cur = edge.start_key;
-                    circuit.push(edge);
-                } else {
-                    break;
-                }
-            }
-            circuit.reverse();
-            let (Some(first), Some(last)) = (circuit.first(), circuit.last()) else {
-                continue;
-            };
-            let closed = first.start_key == last.end_key
-                && circuit.windows(2).all(|pair| match pair {
-                    [a, b] => a.end_key == b.start_key,
-                    _ => false,
-                });
-            let origin = if closed { first.start } else { [0.0, 0.0] };
-            let scale = circuit.iter().fold(0.0_f64, |m, e| {
-                let a = from(origin, e.start);
-                let b = from(origin, e.end);
-                m.max(a[0].abs()).max(a[1].abs()).max(b[0].abs()).max(b[1].abs())
-            });
-            if scale == 0.0 || !scale.is_finite() {
-                continue;
-            }
-            let mut norm_twice_area = 0.0;
-            let mut norm_mx = 0.0;
-            let mut norm_my = 0.0;
-            for edge in &circuit {
-                let a = [(edge.start[0] - origin[0]) / scale, (edge.start[1] - origin[1]) / scale];
-                let b = [(edge.end[0] - origin[0]) / scale, (edge.end[1] - origin[1]) / scale];
-                let cross = a[0] * b[1] - b[0] * a[1];
-                norm_twice_area += cross;
-                norm_mx += (a[0] + b[0]) * cross;
-                norm_my += (a[1] + b[1]) * cross;
-            }
-            if norm_twice_area != 0.0 {
-                let denom = 3.0 * norm_twice_area;
-                let centroid = [
-                    origin[0] + scale * (norm_mx / denom),
-                    origin[1] + scale * (norm_my / denom),
-                ];
-                work.allocate(std::mem::size_of::<(f64, f64, Pos)>())?;
-                loops.push((norm_twice_area, scale, centroid));
-            }
-        }
-        let Some(&(_, _, base)) = loops.first() else {
+    /// The walk from the first vertex that an edge still leaves.
+    fn next(&mut self, work: &mut GeometryWork) -> Result<Option<Vec<Edge<K, P>>>, GeometryRefusal> {
+        let Some(mut at) = self.outgoing.keys().next().copied() else {
             return Ok(None);
         };
-        let max_scale = loops.iter().map(|(_, s, _)| *s).fold(0.0_f64, f64::max);
-        let mut total_r = 0.0;
-        for &(norm_twice_area, scale, _) in &loops {
-            let ratio = scale / max_scale;
-            total_r += norm_twice_area * ratio * ratio;
+        let (mut trail, mut walk) = (Vec::new(), Vec::new());
+        loop {
+            work.charge(1)?;
+            if let Some(edge) = self.pop_edge(&at) {
+                at = edge.end_key;
+                trail.push(edge);
+            } else if let Some(edge) = trail.pop() {
+                at = edge.start_key;
+                walk.push(edge);
+            } else {
+                break;
+            }
         }
-        if total_r == 0.0 || !total_r.is_finite() {
-            return Ok(None);
-        }
-        let mut offset = [0.0, 0.0];
-        for &(norm_twice_area, scale, center) in &loops {
-            let ratio = scale / max_scale;
-            let weight = (norm_twice_area * ratio * ratio) / total_r;
-            offset[0] += weight * (center[0] - base[0]);
-            offset[1] += weight * (center[1] - base[1]);
-        }
-        Ok(Some((base, offset, 1.0)))
+        walk.reverse();
+        Ok(Some(walk))
     }
+}
+
+/// Where a walk is measured from: the vertex that it starts from and comes back to. An open one has no such vertex.
+fn anchor<K: Eq, P: Copy>(walk: &[Edge<K, P>]) -> Option<P> {
+    let (first, last) = (walk.first()?, walk.last()?);
+    let joined = walk.iter().zip(walk.iter().skip(1)).all(|(edge, next)| edge.end_key == next.start_key);
+    (joined && first.start_key == last.end_key).then_some(first.start)
+}
+
+/// The moment of an area on the sphere.
+fn sector_mass(
+    mut walks: Walks<[u64; 3], [f64; 3]>, work: &mut GeometryWork,
+) -> Result<Mass, GeometryRefusal> {
+    let mut mass = Mass::default();
+    while let Some(walk) = walks.next(work)? {
+        match anchor(&walk) {
+            Some(anchor) => {
+                let (moment, length) = sector_sum(anchor, &walk)?;
+                mass.add(moment, length);
+            },
+            None => {
+                let (moment, _) = sector_sum([0.0; 3], &walk)?;
+                mass.add(moment, vec_norm(moment));
+            },
+        }
+    }
+    Ok(mass)
+}
+
+/// The sum of what the edges of a walk add, and of the lengths of it.
+fn sector_sum(
+    anchor: [f64; 3], walk: &[Edge<[u64; 3], [f64; 3]>],
+) -> Result<([f64; 3], f64), GeometryRefusal> {
+    let (mut moment, mut length) = ([0.0; 3], 0.0);
+    for edge in walk {
+        let term = sector_term(anchor, edge.start, edge.end)?;
+        moment = vec_add(moment, term);
+        length += vec_norm(term);
+    }
+    Ok((moment, length))
+}
+
+/// A walk on the plane, measured in units of its own size to prevent cancellation far from the origin and overflow.
+struct PlanarLoop {
+    twice_area: f64,
+    scale: f64,
+    centre: Pos,
+}
+
+impl PlanarLoop {
+    /// The area and centre of a walk, unless it holds no area.
+    fn of(walk: &[Edge<[u64; 2], Pos>]) -> Option<Self> {
+        let origin = anchor(walk).unwrap_or([0.0, 0.0]);
+        let scale = walk
+            .iter()
+            .flat_map(|edge| [from(origin, edge.start), from(origin, edge.end)])
+            .fold(0.0_f64, |most, at| most.max(at[0].abs()).max(at[1].abs()));
+        if centroid_step::cancels(scale.is_finite(), scale == 0.0) {
+            return None;
+        }
+        let (mut twice_area, mut moment) = (0.0, [0.0, 0.0]);
+        for edge in walk {
+            let [a, b] = [from(origin, edge.start), from(origin, edge.end)].map(|at| at.map(|v| v / scale));
+            let cross = a[0] * b[1] - b[0] * a[1];
+            twice_area += cross;
+            moment[0] += (a[0] + b[0]) * cross;
+            moment[1] += (a[1] + b[1]) * cross;
+        }
+        if twice_area == 0.0 {
+            return None;
+        }
+        let denom = 3.0 * twice_area;
+        let centre = [origin[0] + scale * (moment[0] / denom), origin[1] + scale * (moment[1] / denom)];
+        Some(Self { twice_area, scale, centre })
+    }
+
+    /// Twice the area in units of `scale`.
+    fn area_at(&self, scale: f64) -> f64 {
+        let ratio = self.scale / scale;
+        self.twice_area * ratio * ratio
+    }
+}
+
+/// The centre of an area on the plane, as an offset from a position near it.
+fn planar_mass(
+    mut walks: Walks<[u64; 2], Pos>, work: &mut GeometryWork,
+) -> Result<Option<(Pos, [f64; 2])>, GeometryRefusal> {
+    let mut loops: Vec<PlanarLoop> = Vec::new();
+    while let Some(walk) = walks.next(work)? {
+        if let Some(part) = PlanarLoop::of(&walk) {
+            work.allocate(std::mem::size_of::<PlanarLoop>())?;
+            loops.push(part);
+        }
+    }
+    Ok(loops.first().and_then(|first| Some((first.centre, mean_offset(&loops, first.centre)?))))
+}
+
+/// Where the areas balance, from `base`, unless they cancel.
+fn mean_offset(loops: &[PlanarLoop], base: Pos) -> Option<[f64; 2]> {
+    let scale = loops.iter().map(|part| part.scale).fold(0.0_f64, f64::max);
+    let total = loops.iter().fold(0.0, |sum, part| sum + part.area_at(scale));
+    if centroid_step::cancels(total.is_finite(), total == 0.0) {
+        return None;
+    }
+    let mut offset = [0.0, 0.0];
+    for part in loops {
+        let weight = part.area_at(scale) / total;
+        let away = from(base, part.centre);
+        offset[0] += weight * away[0];
+        offset[1] += weight * away[1];
+    }
+    Some(offset)
 }
 
 /// Accumulates Cartesian linear centroids with normalized segment weights so
@@ -485,7 +443,7 @@ impl SegmentMass {
         Ok(())
     }
 
-    fn finish(self) -> Option<(Pos, [f64; 2], f64)> {
+    fn finish(self) -> Option<(Pos, [f64; 2])> {
         let &(anchor, _) = self.segments.first()?;
         let max_weight = self
             .segments
@@ -510,7 +468,7 @@ impl SegmentMass {
             offset[0] += (a[0] * 0.5 + b[0] * 0.5) * weight;
             offset[1] += (a[1] * 0.5 + b[1] * 0.5) * weight;
         }
-        Some((anchor, offset, 1.0))
+        Some((anchor, offset))
     }
 }
 
@@ -523,6 +481,18 @@ struct Mass {
 }
 
 impl Mass {
+    /// One mass at an offset from an anchor, or none.
+    fn about(weighing: Weighing, centre: Option<(Pos, [f64; 2])>) -> Self {
+        let mut mass = Self::default();
+        if let Some((anchor, offset)) = centre {
+            mass.add([offset[0], offset[1], 0.0], 1.0);
+            if centroid_step::returns_to_origin(weighing, mass.total == 0.0) {
+                mass.origin = anchor;
+            }
+        }
+        mass
+    }
+
     fn add(&mut self, moment: [f64; 3], mass: f64) {
         for (sum, part) in self.moment.iter_mut().zip(moment) {
             *sum += part;

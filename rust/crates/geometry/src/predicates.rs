@@ -60,26 +60,13 @@ pub fn relate_pattern(
     work: &mut GeometryWork,
 ) -> Result<bool, GeometryRefusal> {
     let expected = pattern.as_bytes();
-    if expected.len() != 9
-        || !expected
-            .iter()
-            .all(|byte| matches!(byte.to_ascii_uppercase(), b'T' | b'F' | b'*' | b'0' | b'1' | b'2'))
-    {
+    if expected.len() != 9 || !expected.iter().all(|symbol| pattern_step::is_symbol(*symbol)) {
         return Err(crate::invalid(
             "DE-9IM pattern must be 9 characters from T, F, *, 0, 1, 2",
         ));
     }
     let matrix = relate(a, b, work)?;
-    Ok(matrix
-        .as_bytes()
-        .iter()
-        .zip(expected)
-        .all(|(&actual, &pat)| match pat.to_ascii_uppercase() {
-            b'*' => true,
-            b'T' => actual != b'F',
-            b'F' => actual == b'F',
-            digit => actual == digit,
-        }))
+    Ok(matrix.bytes().zip(expected).all(|(held, symbol)| pattern_step::takes(*symbol, held)))
 }
 use segment_distance::{
     LOWER_SCALE,
@@ -87,6 +74,7 @@ use segment_distance::{
 };
 
 use crate::{
+    pattern_step,
     Coords,
     Geometry,
     GeometryRefusal,
