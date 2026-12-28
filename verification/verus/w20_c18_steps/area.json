@@ -284,13 +284,13 @@
         }
       ]
     },
-    "extent_keeps_empty": {
-      "defect": "Drops a retained member and keeps an empty extent.",
+    "member_skips_full": {
+      "defect": "Appends to a full collection without reserving space.",
       "mutate": [
         {
           "file": "rust/crates/lang/src/functions/spatial_step.rs",
-          "find": "if empty_extent { return Member::Release; }",
-          "replace": "if !empty_extent { return Member::Release; }"
+          "find": "if count == capacity { Some(if",
+          "replace": "if count != capacity { Some(if"
         }
       ],
       "expect": [
@@ -302,12 +302,12 @@
       ]
     },
     "member_zero_growth": {
-      "defect": "Reserves no space for the first member.",
+      "defect": "Reserves no space for the first collection member.",
       "mutate": [
         {
           "file": "rust/crates/lang/src/functions/spatial_step.rs",
-          "find": "Member::Reserve(if count == 0 { 1 } else { count })",
-          "replace": "Member::Reserve(count)"
+          "find": "Some(if count == 0 { 1 } else { count })",
+          "replace": "Some(count)"
         }
       ],
       "expect": [

@@ -1,5 +1,5 @@
 {
-  "summary": "SQL syntax selects the designated aggregate or percentile operator. Its catalog identity determines the displayed symbol and DISTINCT support. Spatial aggregates retain typed empties only in collections and preserve singleton extents. Each built-in window spelling has one identity and signature. Session values, period predicates, SQL overrides, bitwise operators and session-sensitive comparisons bind by scalar identity.",
+  "summary": "SQL syntax selects the designated aggregate or percentile operator. Its catalog identity determines the displayed symbol and DISTINCT support. Spatial aggregates start the selected stream, preserve typed empties in collections and avoid expanding repeated envelope bands. Each built-in window spelling has one identity and signature. Session values, period predicates, SQL overrides, bitwise operators and session-sensitive comparisons bind by scalar identity.",
   "caller_sources": [
     "rust/crates/plan/src/relation.rs",
     "rust/crates/lang/src/aggregate.rs",
@@ -22,6 +22,8 @@
     "proof::spatial::SpatialAggregate::id": "rust/crates/lang/src/aggregate/spatial.rs",
     "proof::spatial::SpatialAggregate::release_empty": "rust/crates/lang/src/aggregate/spatial.rs",
     "proof::spatial::SpatialAggregate::reduction": "rust/crates/lang/src/aggregate/spatial.rs",
+    "proof::spatial::SpatialAggregate::catalog_name": "rust/crates/lang/src/aggregate/spatial.rs",
+    "proof::spatial::band_step": "rust/crates/lang/src/aggregate/spatial.rs",
     "proof::call_id::window_signatures": "rust/crates/lang/src/call_id.rs",
     "proof::call_step::user_column": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::builtin_form": "rust/crates/sql/src/expression/call_step.rs",
@@ -65,20 +67,35 @@
       "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "Self::Collect => false,", "replace": "Self::Collect => true,"}],
       "expect": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "function": "release_empty", "category": "postcondition not satisfied"}]
     },
-    "spatial_missing_group_is_empty": {
-      "defect": "Conflates a group with no geometry and a present empty extent.",
-      "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "return Reduction::Absent", "replace": "return Reduction::Extent(Vec::new())"}],
+    "spatial_union_steals_scalar": {
+      "defect": "Registers the grouped union under the scalar name.",
+      "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "Self::Union => None,", "replace": "Self::Union => Some(self.name()),"}],
+      "expect": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "function": "catalog_name", "category": "postcondition not satisfied"}]
+    },
+    "spatial_union_accumulates_list": {
+      "defect": "Retains an ordered list instead of starting the union fold.",
+      "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "Self::Union => Reduction::Union(UnionState::Empty),", "replace": "Self::Union => Reduction::Collect(Vec::new()),"}],
       "expect": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "function": "reduction", "category": "postcondition not satisfied"}]
     },
-    "spatial_rewraps_single_extent": {
-      "defect": "Wraps a singleton extent and loses the second member of a pair.",
-      "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "Self::Extent if items.len() == 1", "replace": "Self::Extent if items.len() == 2"}],
+    "spatial_collect_dissolves": {
+      "defect": "Dissolves collection members instead of retaining them.",
+      "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "Self::Collect => Reduction::Collect(Vec::new()),", "replace": "Self::Collect => Reduction::Union(UnionState::Empty),"}],
       "expect": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "function": "reduction", "category": "postcondition not satisfied"}]
     },
-    "spatial_collect_envelopes_members": {
-      "defect": "Computes an envelope instead of retaining the ordered collection.",
-      "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "Self::Collect => Reduction::Collection(items),", "replace": "Self::Collect => Reduction::Extent(items),"}],
-      "expect": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "function": "reduction", "category": "postcondition not satisfied"}]
+    "spatial_bow_repeated_band": {
+      "defect": "Expands duplicate bands a second time.",
+      "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "Some(true) => Band::Repeat,", "replace": "Some(true) => Band::Fold,"}],
+      "expect": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "function": "band_step", "category": "postcondition not satisfied"}]
+    },
+    "spatial_holds_non_band": {
+      "defect": "Holds a non-band as an already completed extent.",
+      "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "if pristine && complete()", "replace": "if pristine && !complete()"}],
+      "expect": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "function": "band_step", "category": "postcondition not satisfied"}]
+    },
+    "spatial_union_keeps_empty": {
+      "defect": "Folds an empty union member into the overlay.",
+      "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "Self::Extent | Self::Union => empty(),", "replace": "Self::Extent => empty(), Self::Union => false,"}],
+      "expect": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "function": "release_empty", "category": "postcondition not satisfied"}]
     },
     "user_ignores_matching_column": {
       "defect": "The session value hides a bound USER column or a resolution refusal.",

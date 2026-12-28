@@ -37780,7 +37780,8 @@ rust/crates/lang/src/functions/session_info/execution.rs	session_path	shell	hand
 rust/crates/lang/src/functions/session_info/execution.rs	setting_value	shell	reads each known setting from its owner
 rust/crates/lang/src/functions/session_info/execution.rs	small_integer	shell	reads one integer; session_info_step::narrowed decides whether it fits
 rust/crates/lang/src/functions/session_info/execution.rs	writes_relation	shell	resolves one relation and asks the names whether it is written
-rust/crates/lang/src/functions/spatial/execution.rs	add_member	shell	Folds one decoded geometry into the running extent state or appends it to the collection using member_step.
+rust/crates/lang/src/functions/spatial/execution.rs	add_extent	shell	Executes the hold, duplicate release or arc fold selected by band_step.
+rust/crates/lang/src/functions/spatial/execution.rs	add_member	shell	Routes each retained member to the extent fold, the charged collection append or the union overlay.
 rust/crates/lang/src/functions/spatial/execution.rs	band_parallel	shell	checks each expected position after the contracted parallel length check
 rust/crates/lang/src/functions/spatial/execution.rs	bound	shell	converts an optional number and reports a failed valid_bound check
 rust/crates/lang/src/functions/spatial/execution.rs	bounds	shell	computes the minimal circular longitude cover and latitude bounds from accumulated spans
@@ -37818,7 +37819,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	eval_st_within	shell	binds t
 rust/crates/lang/src/functions/spatial/execution.rs	evaluate_region	shell	reserves work, evaluates the decoded geometry and filters by past_lower_bound
 rust/crates/lang/src/functions/spatial/execution.rs	extend	shell	folds one geometry's positions, arcs, poles and parallel samples into the streaming extent state
 rust/crates/lang/src/functions/spatial/execution.rs	extend_arcs	shell	Accumulates arc bounds and keeps the full interval when polar_arc_step detects a pole.
-rust/crates/lang/src/functions/spatial/execution.rs	finish	shell	completes a streaming spatial reduction into its canonical geometry
+rust/crates/lang/src/functions/spatial/execution.rs	finish	shell	Encodes the retained band, extent, ordered collection or union, dissolving a solitary geometry collection once.
 rust/crates/lang/src/functions/spatial/execution.rs	finish_extent	shell	builds and validates the canonical envelope geometry from accumulated extent state
 rust/crates/lang/src/functions/spatial/execution.rs	full_band	shell	constructs bounding parallels or complementary hemispheres for a complete turn
 rust/crates/lang/src/functions/spatial/execution.rs	geometry_part	shell	extracts a 0-based top-level geometry member as a standalone Geometry value
@@ -37832,7 +37833,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	new	shell	initializes an emp
 rust/crates/lang/src/functions/spatial/execution.rs	num_geometries	shell	counts top-level geometry parts for ST_NumGeometries
 rust/crates/lang/src/functions/spatial/execution.rs	parallel_samples	shell	Orders longitudes cyclically, using merge_seam_step before removing duplicate endpoints.
 rust/crates/lang/src/functions/spatial/execution.rs	polygon_poles	shell	checks whether each pole remains inside every ring under the geometry work budget
-rust/crates/lang/src/functions/spatial/execution.rs	reduce	shell	Acquires the work lease, skips empty extents via release_empty, streams each member into the reduction and formats the canonical geometry.
+rust/crates/lang/src/functions/spatial/execution.rs	reduce	shell	Starts the selected reduction on the first decoded geometry before release_empty can discard it, and returns NULL for absent groups.
 rust/crates/lang/src/functions/spatial/execution.rs	reserve_batch	shell	compacts and charges incremental buffer growth under the geometry work budget
 rust/crates/lang/src/functions/spatial/execution.rs	spatial_predicate	shell	translates operation names and reported_center into geometry predicates
 rust/crates/lang/src/functions/spatial/execution.rs	tagged	shell	tags a validated geometry as a SQL binary SpatialValue

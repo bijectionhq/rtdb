@@ -65661,6 +65661,8 @@
         "rtdb_lang::aggregate::spatial::SpatialAggregate::id": "rust/crates/lang/src/aggregate/spatial.rs",
         "rtdb_lang::aggregate::spatial::SpatialAggregate::release_empty": "rust/crates/lang/src/aggregate/spatial.rs",
         "rtdb_lang::aggregate::spatial::SpatialAggregate::reduction": "rust/crates/lang/src/aggregate/spatial.rs",
+        "rtdb_lang::aggregate::spatial::SpatialAggregate::catalog_name": "rust/crates/lang/src/aggregate/spatial.rs",
+        "rtdb_lang::aggregate::spatial::band_step": "rust/crates/lang/src/aggregate/spatial.rs",
         "rtdb_lang::aggregate_absence::may_be_null": "rust/crates/lang/src/aggregate_absence.rs",
         "rtdb_lang::aggregate_inputs::mixes_clocks": "rust/crates/lang/src/aggregate_inputs.rs",
         "rtdb_lang::aggregate_inputs::sum_digits": "rust/crates/lang/src/aggregate_inputs.rs",
@@ -66248,19 +66250,19 @@
           "replace": "parts - 1 < limit - positions",
           "defect": "Rejects a split exactly at the coordinate limit."
         },
-        "extent_keeps_empty": {
+        "member_skips_full": {
           "function": "rtdb_lang::functions::spatial::spatial_step::member_step",
           "file": "rust/crates/lang/src/functions/spatial_step.rs",
-          "find": "if empty_extent { return Member::Release; }",
-          "replace": "if !empty_extent { return Member::Release; }",
-          "defect": "Drops a retained member and keeps an empty extent."
+          "find": "if count == capacity { Some(if",
+          "replace": "if count != capacity { Some(if",
+          "defect": "Appends to a full collection without reserving space."
         },
         "member_zero_growth": {
           "function": "rtdb_lang::functions::spatial::spatial_step::member_step",
           "file": "rust/crates/lang/src/functions/spatial_step.rs",
-          "find": "Member::Reserve(if count == 0 { 1 } else { count })",
-          "replace": "Member::Reserve(count)",
-          "defect": "Reserves no space for the first member."
+          "find": "Some(if count == 0 { 1 } else { count })",
+          "replace": "Some(count)",
+          "defect": "Reserves no space for the first collection member."
         },
         "envelope_full_turn": {
           "function": "rtdb_lang::functions::spatial::spatial_step::envelope_step",
@@ -67211,26 +67213,47 @@
           "replace": "Self::Collect => true,",
           "defect": "Drops every collection member."
         },
-        "spatial_missing_group_is_empty": {
-          "function": "rtdb_lang::aggregate::spatial::SpatialAggregate::reduction",
+        "spatial_union_steals_scalar": {
+          "function": "rtdb_lang::aggregate::spatial::SpatialAggregate::catalog_name",
           "file": "rust/crates/lang/src/aggregate/spatial.rs",
-          "find": "return Reduction::Absent",
-          "replace": "return Reduction::Extent(Vec::new())",
-          "defect": "Conflates a group with no geometry and a present empty extent."
+          "find": "Self::Union => None,",
+          "replace": "Self::Union => Some(self.name()),",
+          "defect": "Registers the grouped union under the scalar name."
         },
-        "spatial_rewraps_single_extent": {
+        "spatial_union_accumulates_list": {
           "function": "rtdb_lang::aggregate::spatial::SpatialAggregate::reduction",
           "file": "rust/crates/lang/src/aggregate/spatial.rs",
-          "find": "Self::Extent if items.len() == 1",
-          "replace": "Self::Extent if items.len() == 2",
-          "defect": "Wraps a singleton extent and loses the second member of a pair."
+          "find": "Self::Union => Reduction::Union(UnionState::Empty),",
+          "replace": "Self::Union => Reduction::Collect(Vec::new()),",
+          "defect": "Retains an ordered list instead of starting the union fold."
         },
-        "spatial_collect_envelopes_members": {
+        "spatial_collect_dissolves": {
           "function": "rtdb_lang::aggregate::spatial::SpatialAggregate::reduction",
           "file": "rust/crates/lang/src/aggregate/spatial.rs",
-          "find": "Self::Collect => Reduction::Collection(items),",
-          "replace": "Self::Collect => Reduction::Extent(items),",
-          "defect": "Computes an envelope instead of retaining the ordered collection."
+          "find": "Self::Collect => Reduction::Collect(Vec::new()),",
+          "replace": "Self::Collect => Reduction::Union(UnionState::Empty),",
+          "defect": "Dissolves collection members instead of retaining them."
+        },
+        "spatial_bow_repeated_band": {
+          "function": "rtdb_lang::aggregate::spatial::band_step",
+          "file": "rust/crates/lang/src/aggregate/spatial.rs",
+          "find": "Some(true) => Band::Repeat,",
+          "replace": "Some(true) => Band::Fold,",
+          "defect": "Expands duplicate bands a second time."
+        },
+        "spatial_holds_non_band": {
+          "function": "rtdb_lang::aggregate::spatial::band_step",
+          "file": "rust/crates/lang/src/aggregate/spatial.rs",
+          "find": "if pristine && complete()",
+          "replace": "if pristine && !complete()",
+          "defect": "Holds a non-band as an already completed extent."
+        },
+        "spatial_union_keeps_empty": {
+          "function": "rtdb_lang::aggregate::spatial::SpatialAggregate::release_empty",
+          "file": "rust/crates/lang/src/aggregate/spatial.rs",
+          "find": "Self::Extent | Self::Union => empty(),",
+          "replace": "Self::Extent => empty(), Self::Union => false,",
+          "defect": "Folds an empty union member into the overlay."
         },
         "sql_calls_window_dense_spelling": {
           "function": "rtdb_lang::call_id::window_signatures",

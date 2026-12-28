@@ -82,23 +82,13 @@ pub(super) fn split_fits_step(positions: usize, parts: usize, limit: usize) -> b
     parts > 0 && positions <= limit && parts - 1 <= limit - positions
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Member {
-    Release,
-    Append,
-    Reserve(usize),
-}
-
-/// Only extents drop empty inputs. Account for vector growth before appending.
+/// Only a full collection needs another reservation before appending.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Release <==> empty_extent,
-    out is Append <==> (!empty_extent && count != capacity),
-    out is Reserve <==> (!empty_extent && count == capacity),
-    out matches Member::Reserve(extra) ==> extra == if count == 0 { 1usize } else { count },
+    out is Some <==> count == capacity,
+    out matches Some(extra) ==> extra == if count == 0 { 1usize } else { count },
 ))]
-pub(super) fn member_step(empty_extent: bool, count: usize, capacity: usize) -> Member {
-    if empty_extent { return Member::Release; }
-    if count == capacity { Member::Reserve(if count == 0 { 1 } else { count }) } else { Member::Append }
+pub(super) fn member_step(count: usize, capacity: usize) -> Option<usize> {
+    if count == capacity { Some(if count == 0 { 1 } else { count }) } else { None }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -108,10 +98,9 @@ fn shared_endpoints_and_initial_member_growth_are_charged() {
     assert!(merge_seam_step(true, true, false) && !merge_seam_step(true, true, true));
     assert!(split_fits_step(7, 3, 9) && !split_fits_step(7, 3, 8));
     assert!(!split_fits_step(usize::MAX, 2, usize::MAX));
-    assert!(matches!(member_step(true, 0, 0), Member::Release));
-    assert!(matches!(member_step(false, 0, 0), Member::Reserve(1)));
-    assert!(matches!(member_step(false, 2, 2), Member::Reserve(2)));
-    assert!(matches!(member_step(false, 2, 3), Member::Append));
+    assert_eq!(member_step(0, 0), Some(1));
+    assert_eq!(member_step(2, 2), Some(2));
+    assert_eq!(member_step(2, 3), None);
 }
 
 pub enum Region { Decode, Absent, Invalid }

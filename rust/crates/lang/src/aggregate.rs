@@ -199,11 +199,7 @@ pub fn builtin_aggregates() -> Vec<AggregateDef> {
         AggregateDef { id, names, output_type, leaves }
     };
     let spatial = |operation: SpatialAggregate| {
-        // Two-argument ST_Union owns the scalar catalog spelling; one-argument ST_Union is selected by SQL arity.
-        let names = match operation {
-            SpatialAggregate::Union => Nameable::SyntaxOnly,
-            SpatialAggregate::Extent | SpatialAggregate::Collect => Nameable::named(operation.name()),
-        };
+        let names = operation.catalog_name().map_or(Nameable::SyntaxOnly, Nameable::named);
         definition(operation.id(), names, spatial_output, Leaves::Null)
     };
     vec![

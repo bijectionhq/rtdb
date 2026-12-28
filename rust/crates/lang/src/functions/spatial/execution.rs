@@ -14,7 +14,7 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     value::Value,
 }};
 
-use crate::aggregate::SpatialAggregate;
+use crate::aggregate::{SpatialAggregate, spatial::{Band, Reduction, UnionState, band_step}};
 use crate::catalog::ScalarId;
 use crate::context::EvalContext;
 
@@ -592,64 +592,54 @@ fn finish_extent(mut state: ExtentState, space: GeometrySpace, work: &mut Geomet
     wkb::decode_with_work(&result.wkb(), &result.space, &LARGE, work).map_err(geometry_error)
 }
 
-enum SpatialReduction {
-    Extent { state: ExtentState, band: Option<Geometry> },
-    Collect(Vec<Geometry>),
-    Union { acc: Option<Geometry>, dissolved: bool },
+impl ExtentState {
+    fn add_extent(&mut self, band: &mut Option<Geometry>, geometry: Geometry, work: &mut GeometryWork) -> Result<()> {
+        let duplicate = band.as_ref().map(|first| first == &geometry);
+        match band_step(duplicate, self.south > self.north, || is_envelope_band(&geometry)) {
+            Band::Hold => *band = Some(geometry),
+            Band::Repeat => work.release(geometry.retained_bytes()),
+            Band::Fold => {
+                if let Some(first) = band.take() {
+                    self.extend(&first, work)?;
+                    work.release(first.retained_bytes());
+                }
+                self.extend(&geometry, work)?;
+                work.release(geometry.retained_bytes());
+            }
+        }
+        Ok(())
+    }
 }
 
-impl SpatialReduction {
+impl Reduction<ExtentState, Geometry> {
     fn add_member(&mut self, geometry: Geometry, work: &mut GeometryWork) -> Result<()> {
         match self {
-            Self::Extent { state, band } => {
-                let bytes = geometry.retained_bytes();
-                // Hold a completed band until a different nonempty member
-                // requires its actual arc extrema. Duplicates add no bow.
-                if let Some(first) = band.take() {
-                    if first == geometry {
-                        *band = Some(first);
-                        work.release(bytes);
-                        return Ok(());
-                    }
-                    state.extend(&first, work)?;
-                    work.release(first.retained_bytes());
-                } else if state.south > state.north && is_envelope_band(&geometry) {
-                    *band = Some(geometry);
-                    return Ok(());
-                }
-                state.extend(&geometry, work)?;
-                work.release(bytes);
-            }
+            Self::Extent { state, band } => state.add_extent(band, geometry, work)?,
             Self::Collect(members) => {
-                if let spatial_step::Member::Reserve(more) = spatial_step::member_step(false, members.len(), members.capacity()) {
+                if let Some(more) = spatial_step::member_step(members.len(), members.capacity()) {
                     work.allocate(more * size_of::<Geometry>()).map_err(geometry_error)?;
                     members.reserve_exact(more);
                 }
                 members.push(geometry);
             }
-            Self::Union { acc, dissolved } => {
-                let bytes = geometry.retained_bytes();
-                if geometry.is_empty() {
-                    work.release(bytes);
-                    return Ok(());
-                }
-                match acc.take() {
-                    None => *acc = Some(geometry),
-                    Some(current) => {
-                        let current_bytes = current.retained_bytes();
+            Self::Union(acc) => {
+                *acc = match std::mem::replace(acc, UnionState::Empty) {
+                    UnionState::Empty => UnionState::Single(geometry),
+                    UnionState::Single(current) | UnionState::Dissolved(current) => {
                         let merged = work.scoped(|work| {
                             rtdb_geometry::operations::overlay(&current, &geometry, Overlay::Union, work)
                                 .map_err(geometry_error)
                         })?;
+                        let current_bytes = current.retained_bytes();
+                        let bytes = geometry.retained_bytes();
                         drop(current);
                         drop(geometry);
                         work.release(current_bytes);
                         work.release(bytes);
                         work.allocate(merged.retained_bytes()).map_err(geometry_error)?;
-                        *acc = Some(merged);
-                        *dissolved = true;
+                        UnionState::Dissolved(merged)
                     }
-                }
+                };
             }
         }
         Ok(())
@@ -665,17 +655,15 @@ impl SpatialReduction {
                 work.allocate(collection.wkb_len()).map_err(geometry_error)?;
                 wkb::decode_with_work(&collection.wkb(), &collection.space, &LARGE, work).map_err(geometry_error)
             }
-            Self::Union { acc: None, .. } => Ok(Geometry::new(Kind::GeometryCollection, Coords::Empty, space)),
-            Self::Union { acc: Some(geometry), dissolved } => {
-                if !dissolved && geometry.kind == Kind::GeometryCollection {
-                    let empty = Geometry::new(Kind::GeometryCollection, Coords::Empty, space);
-                    return work.scoped(|work| {
-                        rtdb_geometry::operations::overlay(&geometry, &empty, Overlay::Union, work)
-                            .map_err(geometry_error)
-                    });
-                }
-                Ok(geometry)
+            Self::Union(UnionState::Empty) => Ok(Geometry::new(Kind::GeometryCollection, Coords::Empty, space)),
+            Self::Union(UnionState::Single(geometry)) if geometry.kind == Kind::GeometryCollection => {
+                let empty = Geometry::new(Kind::GeometryCollection, Coords::Empty, space);
+                work.scoped(|work| {
+                    rtdb_geometry::operations::overlay(&geometry, &empty, Overlay::Union, work)
+                        .map_err(geometry_error)
+                })
             }
+            Self::Union(UnionState::Single(geometry) | UnionState::Dissolved(geometry)) => Ok(geometry),
         }
     }
 }
@@ -690,25 +678,20 @@ impl SpatialAggregate {
         let _lease = budget.reserve(WORK_BYTES)?;
         let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
         let result = work.scoped(|work| -> Result<Option<Geometry>> {
-            let mut reduction = match self {
-                Self::Extent => SpatialReduction::Extent { state: ExtentState::new(true), band: None },
-                Self::Collect => SpatialReduction::Collect(Vec::new()),
-                Self::Union => SpatialReduction::Union { acc: None, dissolved: false },
-            };
-            let mut present = false;
+            let mut group: Option<Reduction<ExtentState, Geometry>> = None;
             for row in rows {
                 let row = row?;
                 if is_null(row.as_ref()) { continue; }
                 let Value::Binary(bytes) = row.as_ref() else { return Err(invalid("Expected binary geometry")); };
                 let geometry = decode_geometry(bytes, work)?;
-                present = true;
+                let reduction = group.get_or_insert_with(|| self.reduction(|| ExtentState::new(true)));
                 if self.release_empty(|| geometry.is_empty()) {
                     work.release(geometry.retained_bytes());
                     continue;
                 }
                 reduction.add_member(geometry, work)?;
             }
-            present.then(|| reduction.finish(work)).transpose()
+            group.map(|reduction| reduction.finish(work)).transpose()
         })?;
         result.map_or(Ok(Value::Null), |geometry| tagged_result(geometry, &mut work))
     }

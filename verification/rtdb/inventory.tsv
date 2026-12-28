@@ -5618,7 +5618,7 @@ rust/crates/keys/src/service_step.rs	w22_c04_steps	verus	keep	r-w1-core	W22-C04:
 rust/crates/lang/src/aggregate.rs	aggregate_absence	verus	keep	r-w4-query	The type of an aggregate says that it can be NULL exactly where some rows make it answer NULL (aggregate_absence).	design	active
 rust/crates/lang/src/aggregate.rs	sql_calls	verus	keep	r-w4-query	Spatial definitions register the name and identity of the same reduction (sql_calls).	design	active
 rust/crates/lang/src/aggregate.rs	w20_c17_steps	verus	keep	r-w1-core	W20-C17: Cold Parquet policy, candidate lookup, aggregate typing, removal evidence, process key encoding and pool lineage decisions. (w20_c17_steps)	inferred	active
-rust/crates/lang/src/aggregate/spatial.rs	sql_calls	verus	keep	r-w4-query	ST_Extent and ST_Collect select their own identities, SQL spellings, empty member policy and group results (sql_calls).	design	active
+rust/crates/lang/src/aggregate/spatial.rs	sql_calls	verus	keep	r-w4-query	ST_Extent, ST_Collect and ST_Union select their catalog identities, empty member policy and streaming state (sql_calls).	design	active
 rust/crates/lang/src/aggregate_absence.rs	aggregate_absence	verus	keep	r-w4-query	The type of an aggregate says that it can be NULL exactly where some rows make it answer NULL (aggregate_absence).	design	active
 rust/crates/lang/src/aggregate_inputs.rs	aggregate_inputs	verus	keep	r-w4-query	A decimal SUM has every digit that its width holds, and MIN and MAX compare one kind of time (aggregate_inputs).	design	active
 rust/crates/lang/src/aggregate_step.rs	w20_c17_steps	verus	keep	r-w1-core	W20-C17: Cold Parquet policy, candidate lookup, aggregate typing, removal evidence, process key encoding and pool lineage decisions. (w20_c17_steps)	design	active

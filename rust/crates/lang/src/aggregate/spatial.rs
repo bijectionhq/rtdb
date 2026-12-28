@@ -11,17 +11,16 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SpatialAggregate { Extent, Collect, Union }
 
-/// An absent group has no non-null input.
-/// An extent or union can retain zero members from present inputs.
-#[cfg_attr(not(verus_keep_ghost), allow(dead_code))]
+/// Created on the first present input, even if the operation then releases it.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Reduction<T> {
-    Absent,
-    Single(T),
-    Extent(Vec<T>),
-    Collection(Vec<T>),
-    Union(Vec<T>),
+pub(crate) enum Reduction<S, T> {
+    Extent { state: S, band: Option<T> },
+    Collect(Vec<T>),
+    Union(UnionState<T>),
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum UnionState<T> { Empty, Single(T), Dissolved(T) }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SpatialAggregate {
@@ -63,49 +62,75 @@ impl SpatialAggregate {
         }
     }
 
-    /// A single retained extent member goes directly to ST_Envelope to preserve an existing band.
+    /// The two-argument scalar owns the ST_Union catalog spelling.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        match members {
-            None => out is Absent,
-            Some(items) => match self {
-                Self::Collect => out == Reduction::Collection(items),
-                Self::Union => out == Reduction::Union(items),
-                Self::Extent => if items@.len() == 1 {
-                    out == Reduction::Single(items@[0])
-                } else {
-                    out == Reduction::Extent(items)
-                },
-            },
+        out is None <==> self is Union,
+        self is Extent ==> (out matches Some(name) && name@ == "st_extent"@),
+        self is Collect ==> (out matches Some(name) && name@ == "st_collect"@),
+    ))]
+    pub(crate) fn catalog_name(self) -> Option<&'static str> {
+        match self {
+            Self::Union => None,
+            Self::Extent | Self::Collect => Some(self.name()),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self is Extent ==> call_requires(init, ()),
+        ensures match self {
+            Self::Extent => out matches Reduction::Extent { state, band }
+                && band is None && call_ensures(init, (), state),
+            Self::Collect => out matches Reduction::Collect(items) && items@.len() == 0,
+            Self::Union => out == Reduction::Union(UnionState::Empty),
         },
     ))]
-    #[cfg_attr(not(verus_keep_ghost), allow(dead_code))]
-    pub(crate) fn reduction<T>(self, members: Option<Vec<T>>) -> Reduction<T> {
-        let Some(mut items) = members else { return Reduction::Absent };
+    pub(crate) fn reduction<S, T, F: FnOnce() -> S>(self, init: F) -> Reduction<S, T> {
         match self {
-            Self::Collect => Reduction::Collection(items),
-            Self::Union => Reduction::Union(items),
-            Self::Extent if items.len() == 1 => Reduction::Single(items.remove(0)),
-            Self::Extent => Reduction::Extent(items),
+            Self::Extent => Reduction::Extent { state: init(), band: None },
+            Self::Collect => Reduction::Collect(Vec::new()),
+            Self::Union => Reduction::Union(UnionState::Empty),
         }
+    }
+}
+
+/// A completed band remains exact while all nonempty inputs repeat it.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Band { Hold, Repeat, Fold }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires duplicate is None && pristine ==> call_requires(complete, ()),
+    ensures
+        out is Repeat <==> duplicate == Some(true),
+        (duplicate is Some || !pristine) ==> !(out is Hold),
+        duplicate is None && pristine ==> call_ensures(complete, (), out is Hold),
+))]
+pub(crate) fn band_step<F: FnOnce() -> bool>(duplicate: Option<bool>, pristine: bool, complete: F) -> Band {
+    match duplicate {
+        Some(true) => Band::Repeat,
+        Some(false) => Band::Fold,
+        None => if pristine && complete() { Band::Hold } else { Band::Fold },
     }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
-fn spatial_groups_preserve_presence_order_and_singleton_extents() {
+fn the_first_present_member_starts_the_selected_stream() {
     use SpatialAggregate::{Collect, Extent, Union};
+    assert_eq!(Union.catalog_name(), None);
+    assert_eq!(Extent.catalog_name(), Some("st_extent"));
+    assert_eq!(Collect.catalog_name(), Some("st_collect"));
     assert!(!Collect.release_empty(|| panic!("collection inspected a member")));
-    assert!(Extent.release_empty(|| true));
-    assert!(!Extent.release_empty(|| false));
-    assert!(Union.release_empty(|| true));
-    assert!(!Union.release_empty(|| false));
-    for operation in [Extent, Collect, Union] {
-        assert!(matches!(operation.reduction::<u8>(None), Reduction::Absent));
+    for operation in [Extent, Union] {
+        assert!(operation.release_empty(|| true));
+        assert!(!operation.release_empty(|| false));
     }
-    assert!(matches!(Extent.reduction(Some(Vec::<u8>::new())), Reduction::Extent(v) if v.is_empty()));
-    assert!(matches!(Extent.reduction(Some(vec![7])), Reduction::Single(7)));
-    assert!(matches!(Extent.reduction(Some(vec![3, 5])), Reduction::Extent(v) if v == [3, 5]));
-    assert!(matches!(Collect.reduction(Some(vec![7])), Reduction::Collection(v) if v == [7]));
-    assert!(matches!(Collect.reduction(Some(vec![5, 3, 5])), Reduction::Collection(v) if v == [5, 3, 5]));
-    assert!(matches!(Union.reduction(Some(vec![3, 5])), Reduction::Union(v) if v == [3, 5]));
+    let start = |op: SpatialAggregate| -> Reduction<usize, u8> { op.reduction(|| 7) };
+    assert!(matches!(start(Extent), Reduction::Extent { state: 7, band: None }));
+    assert!(matches!(start(Collect), Reduction::Collect(items) if items.is_empty()));
+    assert!(matches!(start(Union), Reduction::Union(UnionState::Empty)));
+    assert!(matches!(band_step(None, true, || true), Band::Hold));
+    assert!(matches!(band_step(None, true, || false), Band::Fold));
+    assert!(matches!(band_step(None, false, || true), Band::Fold));
+    assert!(matches!(band_step(Some(true), true, || false), Band::Repeat));
+    assert!(matches!(band_step(Some(false), true, || true), Band::Fold));
 }
