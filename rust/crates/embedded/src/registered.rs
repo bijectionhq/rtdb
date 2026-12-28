@@ -2,8 +2,9 @@
 use std::{collections::BTreeMap, io, num::NonZeroU64, sync::Arc, time::Duration};
 
 use rtdb_domain::lapse::WitnessedLower;
-use rtdb_journal::{CommitError, Expectation, Journal, JournalDirectory, Kind};
-use rtdb_local_log::Directory;
+use rtdb_journal::{CommitError, Expectation, Journal};
+use rtdb_local_log::site::Kind;
+use std::path::PathBuf;
 use rtdb_storage_encoding::coord::{TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -18,7 +19,7 @@ mod registered_w46_step;
 type Id = [u8; 16];
 
 struct Site {
-    directory: Directory,
+    directory: PathBuf,
     id: [u8; 16],
     key: Zeroizing<[u8; 32]>,
 }
@@ -59,7 +60,7 @@ pub enum RegisteredOpening<'a> {
 
 impl Site {
     fn open(&self, kind: Kind, pending: &mut Option<Expectation>) -> io::Result<Box<dyn Journal>> {
-        let journal = self.directory.clone().open(kind, self.id, *self.key)?;
+        let journal = crate::journal::open(&self.directory, kind, self.id, *self.key)?;
         if let Some(expected) = *pending {
             journal.settle(expected)?;
             *pending = None;
@@ -165,11 +166,11 @@ impl<P: HostProjection> Registered<P> {
         directory: impl AsRef<std::path::Path>, id: Id, wrapping: [u8; 32], opening: RegisteredOpening<'_>,
         _now: impl Fn() -> Timestamp + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        let site = Site { directory: Directory::new(directory), id, key: Zeroizing::new(wrapping) };
+        let site = Site { directory: directory.as_ref().to_owned(), id, key: Zeroizing::new(wrapping) };
         let journal = match opening {
             RegisteredOpening::Create { token_key, metadata } => {
                 let image = Image { token: token_key, metadata: metadata.to_vec(), sequence: 0, lower: None };
-                site.directory.clone().create(Kind::Installation, id, wrapping, &encode(&image)?)?
+                crate::journal::create(&site.directory, Kind::Installation, id, wrapping, &encode(&image)?)?
             }
             RegisteredOpening::Open => site.open(Kind::Installation, &mut None)?,
         };
@@ -263,16 +264,16 @@ impl Linked {
         directory: impl AsRef<std::path::Path>, scope: Id, key: [u8; 32], roots: BTreeMap<Id, [u8; 32]>, metadata: Vec<u8>,
         _now: impl Fn() -> Timestamp + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        let site = Site { directory: Directory::new(directory), id: scope, key: Zeroizing::new(key) };
+        let site = Site { directory: directory.as_ref().to_owned(), id: scope, key: Zeroizing::new(key) };
         let roster = Roster { roots, metadata, evidence: BTreeMap::new() };
-        let journal = site.directory.clone().create(Kind::Family, scope, key, &encode(&roster)?)?;
+        let journal = crate::journal::create(&site.directory, Kind::Family, scope, key, &encode(&roster)?)?;
         Ok(Self { site, writer: Writer::Live(Family::recover(journal)?) })
     }
 
     pub fn open(
         directory: impl AsRef<std::path::Path>, scope: Id, key: [u8; 32], _now: impl Fn() -> Timestamp + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        let site = Site { directory: Directory::new(directory), id: scope, key: Zeroizing::new(key) };
+        let site = Site { directory: directory.as_ref().to_owned(), id: scope, key: Zeroizing::new(key) };
         let family = Family::recover(site.open(Kind::Family, &mut None)?)?;
         Ok(Self { site, writer: Writer::Live(family) })
     }

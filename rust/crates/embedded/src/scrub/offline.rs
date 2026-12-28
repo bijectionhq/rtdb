@@ -334,8 +334,7 @@ fn image_entry(name: &str) -> Option<(&str, ImageEntry)> {
 mod tests {
     use std::{collections::BTreeMap, fs, io, path::{Path, PathBuf}};
 
-    use rtdb_journal::{JournalDirectory, Kind};
-    use rtdb_local_log::Directory;
+    use rtdb_local_log::site::Kind;
     use sha2::{Digest as _, Sha256};
 
     use crate::{EmbeddedConfig, ScrubIssue, ScrubReport, ScrubSeverity, Standalone, is_store_directory, scrub_directory};
@@ -496,7 +495,7 @@ mod tests {
         for kind in [Kind::Family, Kind::Installation, Kind::Attachment] {
             let slot = tempfile::tempdir_in(home.path())?;
             let path = slot.path().join("db");
-            drop(Directory::new(&path).create(kind, [1; 16], [2; 32], b"first")?);
+            drop(crate::journal::create(&path, kind, [1; 16], [2; 32], b"first")?);
             let report = inspect(&path)?;
             assert!(report.is_ok(), "{report:?}");
             let journal = path.join("journal");
@@ -518,7 +517,7 @@ mod tests {
         use std::os::unix::fs::symlink;
         let home = tempfile::tempdir()?;
         let path = home.path().join("db");
-        drop(Directory::new(&path).create(Kind::Attachment, [1; 16], [2; 32], b"first")?);
+        drop(crate::journal::create(&path, Kind::Attachment, [1; 16], [2; 32], b"first")?);
         let link = home.path().join("link");
         symlink(&path, &link)?;
         assert!(!is_store_directory(&link));

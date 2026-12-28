@@ -231,7 +231,7 @@ async fn take_over(log: &LocalLog, log_ref: &LogRef, version: HeadVersion, effec
 }
 
 /// Why the root was not replaced, or the key.
-pub(crate) enum Unfinished {
+pub enum Unfinished {
     /// Nothing changed.
     Refused(io::Error),
     /// The writer stopped. The next opening tells which one is in force.
@@ -400,7 +400,7 @@ impl ReplayLog for Prepared {
 }
 
 impl Replayed {
-    pub(crate) fn finish(self) -> io::Result<(EmbeddedLog, Site)> {
+    pub fn finish(self) -> io::Result<(EmbeddedLog, Site)> {
         let Self { writer, mut log, basis, covered, site } = self;
         let base = writer.segment().genesis.base;
         log.tenure = Some(log.begin(writer, base)?);
@@ -578,7 +578,7 @@ impl EmbeddedLog {
     }
 
     /// Makes `image` the root at the current tip, and erases everything that it replaces.
-    pub(crate) fn replace_root(&mut self, image: &[u8]) -> Result<(), Unfinished> {
+    pub fn replace_root(&mut self, image: &[u8]) -> Result<(), Unfinished> {
         let staged = self.stage_root(image).map_err(Unfinished::Refused)?;
         let tenure = self.tenure.take().ok_or_else(|| Unfinished::Refused(Self::stopped()))?;
         self.install_root(tenure, staged, image).map_err(Unfinished::Unknown)
@@ -618,10 +618,10 @@ impl EmbeddedLog {
     }
 
     /// Replaces the key that opens the directory. After a failure either key may open it, so the writer stops.
-    pub(crate) fn rekey(&mut self, key: Key32) -> Result<(), Unfinished> {
+    pub fn rekey(&mut self, key: [u8; 32]) -> Result<(), Unfinished> {
         let _turn = self.images.lock().map_err(Unfinished::Refused)?;
         self.require_current().map_err(Unfinished::Refused)?;
-        let replaced = self.client.run(move |log| async move { log.rekey(key).await })
+        let replaced = self.client.run(move |log| async move { log.rekey(Key32::new(key)).await })
             .and_then(|replaced| replaced.map_err(io::Error::other));
         if let Err(error) = replaced {
             self.tenure = None;

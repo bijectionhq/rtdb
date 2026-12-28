@@ -8,13 +8,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// What a journal is registered as. Each of them derives its installations in a domain of its own.
-#[derive(Clone, Copy)]
-pub(super) enum Registration {
-    Family,
-    Installation,
-    Attachment,
-}
+use rtdb_local_log::site::Kind;
 
 /// How an expected write stands in the generation that was recovered.
 pub(super) enum Standing {
@@ -27,11 +21,11 @@ pub(super) enum Standing {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn domain_of(registration: Registration) -> int {
+pub(super) open spec fn domain_of(registration: Kind) -> int {
     match registration {
-        Registration::Family => 2,
-        Registration::Installation => 3,
-        Registration::Attachment => 4,
+        Kind::Family => 2,
+        Kind::Installation => 3,
+        Kind::Attachment => 4,
     }
 }
 
@@ -50,22 +44,11 @@ pub(super) open spec fn checkpoint_stands(at: u64, through: u64, same_image: boo
 
 /// The byte that keeps the installations of one registration apart from those of every other.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out as int == domain_of(registration)))]
-pub(super) fn domain(registration: Registration) -> u8 {
+pub(super) fn domain(registration: Kind) -> u8 {
     match registration {
-        Registration::Family => 2,
-        Registration::Installation => 3,
-        Registration::Attachment => 4,
-    }
-}
-
-/// Whether a journal keeps competing caches of its installation out by a lock file.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> registration is Family,
-))]
-pub(super) fn excludes_caches(registration: Registration) -> bool {
-    match registration {
-        Registration::Installation | Registration::Attachment => true,
-        Registration::Family => false,
+        Kind::Family => 2,
+        Kind::Installation => 3,
+        Kind::Attachment => 4,
     }
 }
 

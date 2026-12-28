@@ -62,7 +62,7 @@ EMBEDDED_USES = {
 }
 # The store of an embedded database: Logkeeper's local log, and the values and ports that it keeps.
 LOCAL_LOG_USES = {
-    'rtdb-effects', 'rtdb-frame-evidence', 'rtdb-journal', 'rtdb-log', 'rtdb-storage-encoding', 'rtdb-value',
+    'rtdb-effects', 'rtdb-frame-evidence', 'rtdb-log', 'rtdb-storage-encoding', 'rtdb-value',
     'bijection-effects',
 }
 # What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the engine,

@@ -28,6 +28,7 @@ pub mod reference;
 mod inline;
 mod maintenance;
 mod registered;
+mod journal;
 pub mod replica;
 mod scrub;
 mod session;

@@ -14,14 +14,6 @@ use rtdb_value::timestamp::Timestamp;
 #[path = "journal_step.rs"]
 mod journal_step;
 
-#[derive(Clone, Copy)]
-pub enum Kind { Family, Installation, Attachment }
-
-pub trait JournalDirectory {
-    fn create(self, kind: Kind, id: [u8; 16], key: [u8; 32], image: &[u8]) -> io::Result<Box<dyn Journal>>;
-    fn open(self, kind: Kind, id: [u8; 16], key: [u8; 32]) -> io::Result<Box<dyn Journal>>;
-}
-
 pub type Replay<'a> = dyn FnMut(u64, &[u8]) -> io::Result<()> + 'a;
 
 /// Keeps a validated local generation live through the last copy of an

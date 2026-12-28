@@ -1,6 +1,6 @@
-//! Where one database of a process keeps itself: its directory, its log, its images and its opaque journals.
+//! Where one database of a process keeps itself: its directory, its log, its images and its session.
 //!
-//! [`Directory`] and `Simulation` give a passive writer the ports [`CreateLog`], [`OpenLog`] and [`JournalDirectory`] over
+//! [`Directory`] and `Simulation` give a passive writer the ports [`CreateLog`] and [`OpenLog`] over
 //! Logkeeper's local log. This crate knows no table, no judge and no authority: `rtdb-embedded` composes it with the typed writer.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
@@ -14,7 +14,6 @@
 
 mod client;
 mod images;
-mod journal;
 pub mod log;
 mod record;
 #[cfg(feature = "sim")]
@@ -28,7 +27,6 @@ pub use logkeeper::NodePorts;
 #[cfg(feature = "sim")]
 pub use logkeeper_local::{DiskFaults, FaultDisk, SimDisk};
 pub use logkeeper_local::InstallationId;
-use rtdb_journal::JournalDirectory;
 use rtdb_frame_evidence::decision_log::{CreateLog, DecisionLog, OpenLog, ReplayLog, Tip};
 #[cfg(feature = "sim")]
 pub use simulation::{Idle, Simulation};

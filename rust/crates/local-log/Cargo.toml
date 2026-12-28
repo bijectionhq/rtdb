@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "The directory, log, images and opaque journals of one database in a process, over Logkeeper's local log"
+description = "The directory, log and images of one database in a process, over Logkeeper's local log"
 
 [features]
 # The same store over Logkeeper's simulated disk.
@@ -14,7 +14,6 @@ sim = ["logkeeper-local/sim"]
 [dependencies]
 logkeeper-proto.workspace = true
 logkeeper-primitives.workspace = true
-rtdb-journal.workspace = true
 rtdb-log = { workspace = true, features = ["local"] }
 bytes.workspace = true
 logkeeper.workspace = true

@@ -5786,7 +5786,6 @@ dependencies = [
  "parking_lot",
  "rtdb-effects",
  "rtdb-frame-evidence",
- "rtdb-journal",
  "rtdb-log",
  "rtdb-storage-encoding",
  "rtdb-value",

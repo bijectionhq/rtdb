@@ -12833,3 +12833,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Retarget CI, release manifests, pin checks, topology and telemetry linters, storage-rights checks, verification queue, certified-zone and head-domain proofs, specs and inventories from the deleted fork and log template to the pinned exports.
     Check topology external_contracts, run the upstream cluster and host tests, and recheck shell, mutation and formal obligations.
     Verify the Prometheus rules digest, cluster labels, remote write, monitoring module and Compose mount with matching and mismatched checkouts, then run Prometheus rule checks.
+
+- [ ] Embedded ownership of registered projections (source inspection only).
+  Replay construction races, incompatible directory markers, partial decisions, checkpoint suffixes, rekey, clock confirmation, power loss and settlement on both storage media.
+  Remount the relocated journal steps for w32_c05_steps and w34_c07_steps, and check registration exclusion with the site proof.
+  Reconcile the verification census and embedded dependency closure.

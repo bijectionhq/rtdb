@@ -20,7 +20,23 @@ use std::{fmt, fs::{self, DirBuilder, DirEntry, File, OpenOptions, TryLockError}
 use logkeeper_durable::{Disk, SyncPolicy, sync_directory};
 #[cfg(feature = "sim")]
 use logkeeper_local::LocalMemory;
-use rtdb_journal::Kind;
+
+/// The cache and directory ownership of a registered store.
+#[derive(Clone, Copy)]
+pub enum Kind {
+    Family,
+    Installation,
+    Attachment,
+}
+
+impl Kind {
+    fn exclusive(self) -> bool {
+        match self {
+            Self::Family => false,
+            Self::Installation | Self::Attachment => true,
+        }
+    }
+}
 
 mod site_step;
 use site_step::Part;
@@ -272,7 +288,8 @@ pub fn create(path: &Path) -> io::Result<Site> {
 }
 
 /// The same for an opaque journal. An `exclusive` one keeps the lock of its creation for as long as it is open.
-pub(crate) fn create_journal(path: &Path, kind: Kind, exclusive: bool) -> io::Result<Site> {
+pub fn create_registered(path: &Path, kind: Kind) -> io::Result<Site> {
+    let exclusive = kind.exclusive();
     let claim = Claim::acquire(path, kind.into())?;
     let session: Session = if exclusive { Arc::new(claim.cache.try_clone()?) } else { Arc::new(()) };
     begin(claim, session)
@@ -295,7 +312,8 @@ pub fn open(path: &Path) -> io::Result<Site> {
 }
 
 /// Family opens exclude creators only while they open. The head register of the log decides their takeover.
-pub(crate) fn open_journal(path: &Path, kind: Kind, exclusive: bool) -> io::Result<Site> {
+pub fn open_registered(path: &Path, kind: Kind) -> io::Result<Site> {
+    let exclusive = kind.exclusive();
     let path = published(path, kind.into())?;
     let cache = OpenOptions::new().read(true).write(true).open(path.join(CACHE_LOCK))?;
     let locked = if exclusive { cache.try_lock() } else { cache.try_lock_shared() };

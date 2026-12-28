@@ -65,6 +65,14 @@ impl Simulation {
     /// Holds the published site of a standalone database for one session.
     pub fn open(&self) -> io::Result<Site> { self.open_as(Profile::Standalone) }
 
+    pub fn create_registered(&self, kind: crate::site::Kind) -> io::Result<Site> {
+        self.create_as(kind.into())
+    }
+
+    pub fn open_registered(&self, kind: crate::site::Kind) -> io::Result<Site> {
+        self.open_as(kind.into())
+    }
+
     pub(crate) fn create_as(&self, profile: Profile) -> io::Result<Site> {
         let (creating, ready) = markers(profile);
         let session = self.disk().try_lock(APP).ok_or(AlreadyOpen)?;
