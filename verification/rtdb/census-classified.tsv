@@ -20292,7 +20292,7 @@ rust/crates/iam/src/key_home.rs	use_key	shell	allows the given uses of the KMS k
 rust/crates/iam/src/key_home.rs	worker_objects	shell	lists the fixed statements of a worker on key objects
 rust/crates/iam/src/lib.rs	allow	shell	puts its arguments in the fields of an allowing statement
 rust/crates/iam/src/lib.rs	arn	shell	gives the fact that names the callers
-rust/crates/iam/src/lib.rs	arns	shell	puts the ARN of the bucket in front of each path
+rust/crates/iam/src/lib.rs	arns	shell	Renders bucket and object ARNs, delegates key-home resources to Place and reads caller ARNs from deployment facts.
 rust/crates/iam/src/lib.rs	bucket_profile	shell	makes one constant statement
 rust/crates/iam/src/lib.rs	bucket_statements	shell	lists the constant statements of the bucket policy
 rust/crates/iam/src/lib.rs	callers	shell	names the test of the callers in each condition
@@ -20305,11 +20305,7 @@ rust/crates/iam/src/lib.rs	deny	shell	puts its arguments in the fields of a deny
 rust/crates/iam/src/lib.rs	deny_insecure_transport	shell	makes one constant statement
 rust/crates/iam/src/lib.rs	destroyed_stores	shell	Appends the destroyed-store path to the domain's head annex prefix.
 rust/crates/iam/src/lib.rs	every_head	shell	Formats the wildcard under Logkeeper's head root.
-rust/crates/iam/src/lib.rs	head_create	shell	makes one constant statement
-rust/crates/iam/src/lib.rs	head_swap	shell	makes one constant statement
 rust/crates/iam/src/lib.rs	hosted_statements	shell	takes_control decides; adds the statements of the control role
-rust/crates/iam/src/lib.rs	keeper_expression	shell	writes the paths of what a keeper writes as an expression
-rust/crates/iam/src/lib.rs	keeper_paths	shell	writes the path of each object of Logkeeper with the facts of a deployment
 rust/crates/iam/src/lib.rs	keeper_sidecars_path	shell	writes the constant directory in front of a path
 rust/crates/iam/src/lib.rs	list_expression	shell	stands_alone decides; joins the expressions of the resources
 rust/crates/iam/src/lib.rs	literal	shell	escapes the interpolation of Terraform
@@ -20319,7 +20315,7 @@ rust/crates/iam/src/lib.rs	member_prefixes	shell	may_list decides the classes; l
 rust/crates/iam/src/lib.rs	new	shell	scope_of decides the scope of the locator
 rust/crates/iam/src/lib.rs	node_protected	shell	Renders the class descendants at each reach selected by protected_reach.
 rust/crates/iam/src/lib.rs	of	shell	names the root of each role
-rust/crates/iam/src/lib.rs	parse	shell	finds the root of a name
+rust/crates/iam/src/lib.rs	parse	shell	Looks up the declared root by name or the policy by root and name.
 rust/crates/iam/src/lib.rs	path	shell	writes the parts of a register path in their order
 rust/crates/iam/src/lib.rs	paths	shell	writes the paths of a resource with the facts of a deployment
 rust/crates/iam/src/lib.rs	prefixes	shell	gives the prefixes of a condition that has them
@@ -20329,12 +20325,11 @@ rust/crates/iam/src/lib.rs	request	shell	names the constant tests of the request
 rust/crates/iam/src/lib.rs	resource_expression	shell	writes the expression of a resource
 rust/crates/iam/src/lib.rs	role_statements	shell	head_right, reads_heads and lists_bucket decide; puts the statements of a role in order
 rust/crates/iam/src/lib.rs	root	shell	Returns the declared policy root, with the log policy owned by the cell.
-rust/crates/iam/src/lib.rs	sections	shell	hosts_role decides the roles; puts the sections of a root in order
 rust/crates/iam/src/lib.rs	store	shell	names the bucket of each resource
 rust/crates/iam/src/lib.rs	template	shell	writes a statement or a condition as a line of the template
 rust/crates/iam/src/lib.rs	template_binding	shell	names the variable of each scope
 rust/crates/iam/src/lib.rs	template_path	shell	renders the object path for resources inside a store, separating bucket and key-home expressions
-rust/crates/iam/src/lib.rs	terraform_template	shell	joins the lines of each section
+rust/crates/iam/src/lib.rs	terraform_template	shell	Dispatches to the log and witness renderers or joins the statements in each register or key-home section.
 rust/crates/iam/src/lib.rs	typed_registers_path	shell	writes the constant pattern of the typed registers
 rust/crates/iam/src/lib.rs	wrapping	shell	gives the wrapping of a condition that has one
 rust/crates/iam/src/lib.rs	write_form	shell	names the form of each write
@@ -20349,7 +20344,6 @@ rust/crates/iam/src/register_access.rs	cell_control_only_denials	shell	Emits the
 rust/crates/iam/src/register_access.rs	control	shell	Emits the fixed Control role grants and prefix conditions.
 rust/crates/iam/src/register_access.rs	family_sid_stem	shell	Applies the SID character steps with Unicode uppercase expansion.
 rust/crates/iam/src/register_access.rs	issuer	shell	Emits point reads of the two issuer registers.
-rust/crates/iam/src/register_access.rs	keeper	shell	constructs the keeper list and point-read grants for pool bindings
 rust/crates/iam/src/register_access.rs	resource	shell	Projects the register family, reach and selection into a policy resource.
 rust/crates/iam/src/register_access.rs	worker	shell	Builds the worker read statement for its pool and domain media.
 rust/crates/iam/src/witness.rs	alphabet	shell	Builds the Terraform lookup from bytes accepted by CellName and encoded by ordered_hex::hex_bytes.
