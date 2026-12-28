@@ -64357,6 +64357,7 @@
         "rust/crates/keys/src/keyrings/ggm/tiles.rs": 1
       },
       "required": {
+        "rtdb_keys::bucket::bucket_step::opening_evidence": "rust/crates/keys/src/bucket/bucket_step.rs",
         "rtdb_keys::bucket::bucket_step::is_in_step": "rust/crates/keys/src/bucket/bucket_step.rs",
         "rtdb_keys::bucket::end_runs::EndRun::step": "rust/crates/keys/src/bucket/end_runs.rs",
         "rtdb_keys::bucket::end_runs::StateRun::step": "rust/crates/keys/src/bucket/end_runs.rs",
@@ -64546,6 +64547,12 @@
         "rtdb_keys::service::service_step::same_service": "rust/crates/keys/src/service_step.rs"
       },
       "controls": {
+        "keys_open_despite_refusal": {
+          "function": "rtdb_keys::bucket::bucket_step::opening_evidence",
+          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "find": "Err(Unfit::Refused(error)) => Err(error),",
+          "replace": "Err(Unfit::Refused(_)) => Ok(None),"
+        },
         "home_integrity_protocol": {
           "function": "rtdb_keys::keyrings::keyrings_step::home_error_class",
           "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",

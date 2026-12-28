@@ -5,7 +5,8 @@
     "rust/crates/database/src/adapter.rs",
     "rust/crates/typed-model/src/instant.rs",
     "rust/crates/geometry/src/cells.rs",
-    "rust/crates/keys/src/bucket.rs"
+    "rust/crates/keys/src/bucket.rs",
+    "rust/crates/keys/src/keyrings/lineage_secrets.rs"
   ],
   "flags": [
     "--edition",
@@ -69,7 +70,8 @@
     "proof::laws::opposite_faces_exchange_their_sides": "verification/verus/w17_c09_steps/laws.rs",
     "proof::laws::a_side_changes_one_coordinate": "verification/verus/w17_c09_steps/laws.rs",
     "proof::laws::a_domain_name_is_one_part_of_a_path": "verification/verus/w17_c09_steps/laws.rs",
-    "proof::laws::a_shorter_name_stands_too": "verification/verus/w17_c09_steps/laws.rs"
+    "proof::laws::a_shorter_name_stands_too": "verification/verus/w17_c09_steps/laws.rs",
+    "proof::bucket_step::opening_evidence": "rust/crates/keys/src/bucket/bucket_step.rs"
   },
   "controls": {
     "w17_c09_origin_word_round_trip": {
@@ -833,6 +835,23 @@
         {
           "file": "rust/crates/database/src/adapter/adapter_step.rs",
           "function": "collection_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keys_open_despite_refusal": {
+      "defect": "Opens without evidence after a definite refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "find": "Err(Unfit::Refused(error)) => Err(error),",
+          "replace": "Err(Unfit::Refused(_)) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/bucket/bucket_step.rs",
+          "function": "opening_evidence",
           "category": "postcondition not satisfied"
         }
       ]

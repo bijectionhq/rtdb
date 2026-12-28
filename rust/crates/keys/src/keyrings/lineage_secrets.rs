@@ -54,20 +54,16 @@ impl HomeMedium {
     async fn opening_assurance(
         &self, named: &Named, clock: &dyn bijection_effects::Monotonic,
     ) -> Result<OnceCell<Option<ErasureAssurance>>> {
-        let assurance = OnceCell::new();
-        match self.assurance(named, clock).await {
-            Ok(stated) => drop(assurance.set(stated)),
-            Err(Unfit::Unanswered(_)) => {}
-            Err(Unfit::Refused(error)) => return Err(Error::Invalid(error.to_string())),
-        }
-        Ok(assurance)
+        bucket::opening_evidence(self.assurance(named, clock).await)
+            .map(OnceCell::new_with)
+            .map_err(|error| Error::Invalid(error.to_string()))
     }
 
     /// The class of assurance that this medium supports. The two-bucket checks stay here, and only their verdict leaves.
     /// The primary is judged first and alone, so an outage of the recovery region hides no drift of it.
     async fn assurance(
         &self, named: &Named, clock: &dyn bijection_effects::Monotonic,
-    ) -> std::result::Result<Option<ErasureAssurance>, Unfit> {
+    ) -> std::result::Result<Option<ErasureAssurance>, Unfit<Anomaly>> {
         let (primary, replica) = match self {
             Self::Unstated => return Ok(None),
             Self::LocalFiles => return Ok(Some(ErasureAssurance::Local)),
@@ -83,7 +79,7 @@ impl HomeMedium {
 }
 
 /// Whether settings with these drifts, of the home's own buckets or not, are attested.
-fn judged(mut drift: Vec<String>, own: bool) -> std::result::Result<(), Unfit> {
+fn judged(mut drift: Vec<String>, own: bool) -> std::result::Result<(), Unfit<Anomaly>> {
     if step::is_attested(step::drifts_with(drift.len(), own)) { return Ok(()); }
     if !own { drift.push("the settings are not those of the key home's two buckets".to_owned()); }
     Err(Unfit::Refused(Anomaly::from_code(crate::errors::KEY_MEDIA_DRIFT, drift.join("; "))))

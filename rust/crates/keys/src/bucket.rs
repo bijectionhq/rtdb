@@ -62,6 +62,7 @@ mod memory;
 mod stored_key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bucket_step;
+pub(crate) use bucket_step::{Unfit, opening_evidence};
 
 pub use memory::{MemoryBucket, MemoryKeystore};
 
@@ -124,7 +125,7 @@ fn key_drift(role: &str, key: &KeyPosture, bucket: &BucketPosture) -> Vec<String
     drift
 }
 
-fn settled(drift: Vec<String>) -> std::result::Result<(), Unfit> {
+fn settled(drift: Vec<String>) -> std::result::Result<(), Unfit<Anomaly>> {
     if drift.is_empty() { return Ok(()); }
     Err(Unfit::Refused(Anomaly::from_code(crate::errors::KEY_MEDIA_DRIFT, drift.join("; "))))
 }
@@ -166,16 +167,8 @@ pub struct Medium {
 /// How long the settings of the recovery region are waited for. It is then out of reach, as after a refusal that a retry may end.
 const RECOVERY_LIMIT: Duration = Duration::from_secs(5);
 
-/// Why the settings of the media do not admit a change of a key.
-pub(crate) enum Unfit {
-    /// The recovery region did not answer, which says nothing of its settings.
-    Unanswered(Anomaly),
-    /// A drift, or a refusal that a retry does not end.
-    Refused(Anomaly),
-}
-
-impl From<Unfit> for Anomaly {
-    fn from(unfit: Unfit) -> Self {
+impl From<Unfit<Anomaly>> for Anomaly {
+    fn from(unfit: Unfit<Anomaly>) -> Self {
         match unfit {
             Unfit::Unanswered(error) | Unfit::Refused(error) => error,
         }
@@ -183,7 +176,7 @@ impl From<Unfit> for Anomaly {
 }
 
 /// `read` of the recovery region's settings, for at most [`RECOVERY_LIMIT`].
-pub(crate) async fn of_recovery<T>(clock: &dyn Monotonic, read: impl Future<Output = Result<T>>) -> std::result::Result<T, Unfit> {
+pub(crate) async fn of_recovery<T>(clock: &dyn Monotonic, read: impl Future<Output = Result<T>>) -> std::result::Result<T, Unfit<Anomaly>> {
     tokio::select! {
         biased;
         read = read => read.map_err(|error| match error.retry() {
@@ -253,10 +246,7 @@ impl BucketKeyService {
             drifted: Mutex::new(true),
             masters: Leases::new(crate::keyrings::key_lease_time(&crate::keyrings::key_runtime(effects)), effects.monotonic().clone()),
         };
-        match service.requalify().await {
-            Ok(()) | Err(Unfit::Unanswered(_)) => Ok(service),
-            Err(Unfit::Refused(error)) => Err(error),
-        }
+        opening_evidence(service.requalify().await).map(|_| service)
     }
 
     pub fn domain(&self) -> &StorageDomain {
@@ -264,7 +254,7 @@ impl BucketKeyService {
     }
 
     /// Reads both media, and holds what they show until the next read.
-    async fn requalify(&self) -> std::result::Result<(), Unfit> {
+    async fn requalify(&self) -> std::result::Result<(), Unfit<Anomaly>> {
         let checked = self.check().await;
         *self.drifted.lock() = checked.is_err();
         checked
@@ -277,7 +267,7 @@ impl BucketKeyService {
     }
 
     /// The primary is judged first and alone, so an outage of the recovery region hides no drift of it.
-    async fn check(&self) -> std::result::Result<(), Unfit> {
+    async fn check(&self) -> std::result::Result<(), Unfit<Anomaly>> {
         let serving = async { Ok::<_, Anomaly>((self.primary.bucket.posture().await?, self.primary.keystore.posture().await?)) };
         let (primary, primary_key) = serving.await.map_err(Unfit::Refused)?;
         settled(alone_drift(&primary).into_iter().chain(key_drift("primary", &primary_key, &primary)).collect())?;

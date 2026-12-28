@@ -21469,7 +21469,7 @@ rust/crates/keys/src/bucket.rs	object_name	shell	formats the name of one key obj
 rust/crates/keys/src/bucket.rs	of_recovery	shell	one read of the recovery region against a time limit; the class of its error names the refusal
 rust/crates/keys/src/bucket.rs	open	shell	passes its arguments to a constructor, or asks the keystore for one stored master
 rust/crates/keys/src/bucket.rs	open_local	shell	opens both local media with the single-host qualification ceiling
-rust/crates/keys/src/bucket.rs	open_with_ceiling	shell	builds the service as drifted and requalifies it
+rust/crates/keys/src/bucket.rs	open_with_ceiling	shell	Builds the service as drifted and passes its initial qualification to opening_evidence before returning it.
 rust/crates/keys/src/bucket.rs	pair_drift	shell	words the drift that media_step::drift finds
 rust/crates/keys/src/bucket.rs	qualification	shell	reads the drift under its lock; bucket_step::is_in_step decides
 rust/crates/keys/src/bucket.rs	read	shell	passes the call to read_stored
@@ -21698,6 +21698,7 @@ rust/crates/keys/src/keyrings/lineage_secrets.rs	adopt	shell	keeps a given key f
 rust/crates/keys/src/keyrings/lineage_secrets.rs	adopt_recovered	shell	passes the founder and the key to adopt; open callees: adopt (this file)
 rust/crates/keys/src/keyrings/lineage_secrets.rs	answer	shell	does the one step of the key home that the verified run asks for
 rust/crates/keys/src/keyrings/lineage_secrets.rs	assurance	shell	reads the settings of both buckets and passes them to the steps that attest
+rust/crates/keys/src/keyrings/lineage_secrets.rs	check_open	shell	Copies both bucket names into the opening assessment and discards the cache after propagating the outcome.
 rust/crates/keys/src/keyrings/lineage_secrets.rs	create	shell	keeps a new key of a family
 rust/crates/keys/src/keyrings/lineage_secrets.rs	create_custody	shell	keeps a new key of a custody group
 rust/crates/keys/src/keyrings/lineage_secrets.rs	custody_key	shell	opens the custody key that the key home holds
@@ -21715,18 +21716,18 @@ rust/crates/keys/src/keyrings/lineage_secrets.rs	lineage_secret	shell	derives th
 rust/crates/keys/src/keyrings/lineage_secrets.rs	new	shell	holds the parts of the keyring
 rust/crates/keys/src/keyrings/lineage_secrets.rs	not_kept	shell	puts the refusal of a keep into words
 rust/crates/keys/src/keyrings/lineage_secrets.rs	not_leased	shell	words each refusal of a lease
-rust/crates/keys/src/keyrings/lineage_secrets.rs	open	shell	opens the reader of the primary region and the key home
+rust/crates/keys/src/keyrings/lineage_secrets.rs	open	shell	Opens the default publication home or recovery reader, or unwraps a stored lineage key and returns its lease bound.
 rust/crates/keys/src/keyrings/lineage_secrets.rs	open_in_memory	shell	opens over two buckets in memory under the synchronous policy
 rust/crates/keys/src/keyrings/lineage_secrets.rs	open_on	shell	opens the key home over two buckets
 rust/crates/keys/src/keyrings/lineage_secrets.rs	open_under	shell	reads the settings of both buckets and opens the key home under the given policy
 rust/crates/keys/src/keyrings/lineage_secrets.rs	opened_for_recovery	shell	names the opened key by its founder
+rust/crates/keys/src/keyrings/lineage_secrets.rs	opening_assurance	shell	Initializes the cell from opening_evidence and maps a definite refusal to the key home error.
 rust/crates/keys/src/keyrings/lineage_secrets.rs	opening_key	shell	gives the leased key of a family
 rust/crates/keys/src/keyrings/lineage_secrets.rs	read	shell	reads the entry of a family and names its state
 rust/crates/keys/src/keyrings/lineage_secrets.rs	retired	shell	asks the key home whether the family is retired
 rust/crates/keys/src/keyrings/lineage_secrets.rs	revoke_custody	shell	passes one retirement to the key home; open callees: commit (dr-recovery/src/family_head.rs), hex (keys/src/bucket.rs)
 rust/crates/keys/src/keyrings/lineage_secrets.rs	secondary_failure	shell	projects lookup errors into lineage_secrets_w49_step::resolve with the primary absence
 rust/crates/keys/src/keyrings/lineage_secrets.rs	standing	shell	reads the primary, and asks the secondary with a time limit where the primary has no key
-rust/crates/keys/src/keyrings/lineage_secrets.rs	storage	shell	borrows the key home held by the segment key store
 rust/crates/keys/src/keyrings/lineage_secrets.rs	unordered	shell	names the refusal of an unordered answer
 rust/crates/keys/src/keyrings/lineage_secrets.rs	with_clock	shell	makes a keyring with a given clock
 rust/crates/keys/src/keyrings/lineage_secrets.rs	wrapped	shell	wraps a key for its family
