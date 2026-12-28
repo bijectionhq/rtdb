@@ -33741,6 +33741,426 @@
           "find": "    Some(start..end)\n",
           "replace": "    Some(start..held)\n",
           "defect": "Reads the children of later rows as those of this one."
+        },
+        "a_row_before_a_run_is_past_it": {
+          "function": "rtdb_columnar::row_runs::offset",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "if row <= first { return 0; }",
+          "replace": "if row <= first { return length; }",
+          "defect": "Places a row in front of a run behind its last row."
+        },
+        "no_runs_have_a_row": {
+          "function": "rtdb_columnar::row_runs::RowRuns::rows",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "if count == 0 { 0 } else { self.runs[count - 1].end }",
+          "replace": "if count == 0 { 1 } else { self.runs[count - 1].end }",
+          "defect": "Counts one row where there is no run."
+        },
+        "the_first_run_starts_at_row_one": {
+          "function": "rtdb_columnar::row_runs::RowRuns::start",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "if run == 0 { 0 } else { self.runs[run - 1].end }",
+          "replace": "if run == 0 { 1 } else { self.runs[run - 1].end }",
+          "defect": "Starts the first run behind the first row."
+        },
+        "a_run_ends_at_its_own_number": {
+          "function": "rtdb_columnar::row_runs::RowRuns::end",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "pub fn end(&self, run: usize) -> usize { self.runs[run].end }",
+          "replace": "pub fn end(&self, run: usize) -> usize { run }",
+          "defect": "Gives the number of a run as the row that it ends at."
+        },
+        "a_run_is_as_long_as_the_rows_before_it": {
+          "function": "rtdb_columnar::row_runs::RowRuns::length",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "        self.runs[run].end - start\n",
+          "replace": "        start\n",
+          "defect": "Gives the rows before a run as its length."
+        },
+        "each_run_has_the_last_item": {
+          "function": "rtdb_columnar::row_runs::RowRuns::item",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "{ &self.runs[run].item }",
+          "replace": "{ &self.runs[self.runs.len() - 1].item }",
+          "defect": "Gives the item of the last run for every run."
+        },
+        "a_run_does_not_reach_its_own_end": {
+          "function": "rtdb_columnar::row_runs::RowRuns::reaches",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "run < self.runs.len() && end <= self.runs[run].end",
+          "replace": "run < self.runs.len() && end < self.runs[run].end",
+          "defect": "Denies that a run reaches the row that it ends at."
+        },
+        "a_part_goes_on_to_the_end_of_its_run": {
+          "function": "rtdb_columnar::row_runs::RowRuns::part",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "(offset(start, first, length), offset(end, first, length))",
+          "replace": "(offset(start, first, length), length)",
+          "defect": "Takes the rows of a run behind the end of the part as well."
+        },
+        "the_first_row_lies_in_an_empty_run": {
+          "function": "rtdb_columnar::row_runs::RowRuns::at",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "    pub fn at(&self, row: usize) -> usize {\n",
+          "replace": "    pub fn at(&self, row: usize) -> usize {\n        if row == 0 { return 0; }\n",
+          "defect": "Places the first row in the first run, which may be empty."
+        },
+        "each_row_opens_its_run": {
+          "function": "rtdb_columnar::row_runs::RowRuns::place",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "(run, row - self.start(run))",
+          "replace": "(run, 0)",
+          "defect": "Places every row at the start of its run."
+        },
+        "rows_in_step_have_no_place": {
+          "function": "rtdb_columnar::row_runs::RowRuns::stepping",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "            Some(to) => Some(from..to),\n",
+          "replace": "            Some(_) => Some(from..from),\n",
+          "defect": "Gives no place for rows that lie one after another."
+        },
+        "no_run_is_lengthened": {
+          "function": "rtdb_columnar::row_runs::RowRuns::lengthen",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "let Some(last) = self.runs.pop() else { return false };",
+          "replace": "let Some(last) = self.runs.pop() else { return true };",
+          "defect": "Says that a run was lengthened where there is none."
+        },
+        "a_piece_without_a_child_never_fits": {
+          "function": "rtdb_columnar::unnest_runs::UnnestPiece::fits",
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "                None => true,\n",
+          "replace": "                None => false,\n",
+          "defect": "Refuses each piece that reads no element."
+        },
+        "the_only_run_is_not_the_last": {
+          "function": "rtdb_columnar::unnest_runs::UnnestRuns::last",
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "if count == 0 { None } else {",
+          "replace": "if count <= 1 { None } else {",
+          "defect": "Hides the last run where it is the only one."
+        },
+        "a_run_of_elements_ends_where_it_starts": {
+          "function": "rtdb_columnar::unnest_runs::UnnestRuns::end",
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "pub fn end(&self, run: usize) -> usize { self.groups.end(run) }",
+          "replace": "pub fn end(&self, run: usize) -> usize { self.groups.start(run) }",
+          "defect": "Gives the first row of a run as the row past its last one."
+        },
+        "each_row_is_a_run_of_its_own": {
+          "function": "rtdb_columnar::unnest_runs::UnnestRuns::at",
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "pub fn at(&self, row: usize) -> usize { self.groups.at(row) }",
+          "replace": "pub fn at(&self, row: usize) -> usize { row }",
+          "defect": "Gives the number of a row as that of its run."
+        },
+        "a_cut_counts_the_rows_before_it": {
+          "function": "rtdb_columnar::unnest_runs::UnnestRuns::cut",
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "        (piece, past - first)\n",
+          "replace": "        (piece, past)\n",
+          "defect": "Counts the rows of the run in front of the cut as rows of the cut."
+        },
+        "a_piece_goes_on_from_no_run": {
+          "function": "rtdb_columnar::unnest_runs::UnnestRuns::goes_on",
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "let Some(last) = self.last() else { return false };",
+          "replace": "let Some(last) = self.last() else { return true };",
+          "defect": "Lets a piece go on from a last run that does not exist."
+        },
+        "adjacent_elements_are_none": {
+          "function": "rtdb_columnar::unnest_runs::UnnestRuns::elements",
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "            Some(to) => Some((source, from..to)),\n",
+          "replace": "            Some(_) => Some((source, from..from)),\n",
+          "defect": "Gives no element for rows whose elements lie one after another."
+        },
+        "only_the_rows_before_the_runs_count": {
+          "function": "rtdb_columnar::probe_rows::ProbeRows::rows",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "pub fn rows(&self) -> usize { self.identity + self.runs.rows() }",
+          "replace": "pub fn rows(&self) -> usize { self.identity }",
+          "defect": "Leaves the rows of the runs out of the count."
+        },
+        "a_row_without_output_asks_for_a_run": {
+          "function": "rtdb_columnar::probe_rows::ProbeRows::end_row",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "if count == 0 { return None; }",
+          "replace": "if count == 0 { return Some(count); }",
+          "defect": "Asks for a run of no rows where a probe row wrote nothing."
+        },
+        "a_search_finds_the_first_run": {
+          "function": "rtdb_columnar::probe_rows::ProbeRows::run_at",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "        self.runs.at(tail)\n",
+          "replace": "        self.runs.at(0)\n",
+          "defect": "Finds the run of the first row for every row."
+        },
+        "an_identical_row_is_the_first_probe_row": {
+          "function": "rtdb_columnar::probe_rows::ProbeRows::placed",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "{ return (output, output); }",
+          "replace": "{ return (output, 0); }",
+          "defect": "Reads the first probe row for each output row that has its number."
+        },
+        "each_output_row_is_its_probe_row": {
+          "function": "rtdb_columnar::probe_rows::ProbeRows::input_row",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "{ self.placed(output).1 }",
+          "replace": "{ output }",
+          "defect": "Gives the number of an output row as that of its probe row."
+        },
+        "rows_apart_are_contiguous": {
+          "function": "rtdb_columnar::probe_rows::ProbeRows::contiguous",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "        adjacent\n    }\n",
+          "replace": "        !adjacent\n    }\n",
+          "defect": "Says that rows lie one after another exactly where that is not known."
+        },
+        "each_span_starts_in_the_first_run": {
+          "function": "rtdb_columnar::probe_rows::ProbeRows::first_run",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "if start == end || end <= self.identity { return 0; }",
+          "replace": "if start <= end || end <= self.identity { return 0; }",
+          "defect": "Starts to read every span in the first run."
+        },
+        "an_identical_row_wrote_nothing": {
+          "function": "rtdb_columnar::probe_rows::ProbeRows::span",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "{ return (start, 1, run); }",
+          "replace": "{ return (start, 0, run); }",
+          "defect": "Gives a span of no rows, so that a reader does not advance."
+        },
+        "unlike_ranges_join": {
+          "function": "rtdb_columnar::cell_ranges::joined",
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "find": "        _ => None,\n",
+          "replace": "        _ => Some(last),\n",
+          "defect": "Joins cells and nulls, and drops the later ones."
+        },
+        "cells_past_the_last_number_are_lost": {
+          "function": "rtdb_columnar::cell_ranges::CellRanges::push",
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "find": "if count > usize::MAX - self.len { return false; }",
+          "replace": "if count > usize::MAX - self.len { return true; }",
+          "defect": "Says that cells were added where their count no longer fits."
+        },
+        "a_row_that_joins_opens_a_run": {
+          "function": "rtdb_columnar::run_ends::RunEnds::row",
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "        opens\n    }\n",
+          "replace": "        !opens\n    }\n",
+          "defect": "Says that a run opened exactly where none did."
+        },
+        "no_run_has_an_end": {
+          "function": "rtdb_columnar::run_ends::RunEnds::ends",
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "        ends\n    }\n",
+          "replace": "        Vec::new()\n    }\n",
+          "defect": "Gives no end for the runs of a column."
+        },
+        "a_filling_adds_no_bits": {
+          "function": "rtdb_columnar::bit_run::Filled::after",
+          "file": "rust/crates/columnar/src/bit_run.rs",
+          "find": "Ok(Self { len: self.len + bits, clear: self.clear + clear })",
+          "replace": "Ok(Self { len: self.len, clear: self.clear + clear })",
+          "defect": "Leaves the added bits out of the length."
+        },
+        "the_first_bit_is_never_set": {
+          "function": "rtdb_columnar::bit_run::set",
+          "file": "rust/crates/columnar/src/bit_run.rs",
+          "find": "pub fn set(bytes: &mut [u8], at: usize) {\n",
+          "replace": "pub fn set(bytes: &mut [u8], at: usize) {\n    if at == 0 { return; }\n",
+          "defect": "Leaves the first bit as it was."
+        },
+        "a_run_of_one_bit_is_not_set": {
+          "function": "rtdb_columnar::bit_run::set_run",
+          "file": "rust/crates/columnar/src/bit_run.rs",
+          "find": "pub fn set_run(bytes: &mut [u8], from: usize, to: usize) {\n",
+          "replace": "pub fn set_run(bytes: &mut [u8], from: usize, to: usize) {\n    if to - from == 1 { return; }\n",
+          "defect": "Leaves the bit of a run of one bit as it was."
+        },
+        "eight_flags_have_no_clear_one": {
+          "function": "rtdb_columnar::bit_run::packed",
+          "file": "rust/crates/columnar/src/bit_run.rs",
+          "find": "    (byte, clear)\n",
+          "replace": "    (byte, 0)\n",
+          "defect": "Counts no clear flag among the eight that it packs."
+        },
+        "each_flag_counts_as_clear": {
+          "function": "rtdb_columnar::bit_run::set_flags",
+          "file": "rust/crates/columnar/src/bit_run.rs",
+          "find": "    clear\n}\n",
+          "replace": "    done\n}\n",
+          "defect": "Counts the flags that are set among the clear ones."
+        },
+        "a_new_column_has_no_room": {
+          "function": "rtdb_columnar::one_type::OneType::new",
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "find": "Self { ty: None, nullable: false, room: MOST_BYTES }",
+          "replace": "Self { ty: None, nullable: false, room: 0 }",
+          "defect": "Starts a column that has no room for a byte."
+        },
+        "a_cell_beyond_the_room_is_taken": {
+          "function": "rtdb_columnar::one_type::OneType::take",
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "find": "            return false;\n        }\n        let fits",
+          "replace": "            return true;\n        }\n        let fits",
+          "defect": "Takes a cell whose bytes the column has no room for."
+        },
+        "a_row_outside_the_span_has_a_place": {
+          "function": "rtdb_columnar::row_window::row_below",
+          "file": "rust/crates/columnar/src/row_window.rs",
+          "find": "row >= span.end - span.start { return None; }",
+          "replace": "row >= span.end - span.start { return Some(row); }",
+          "defect": "Gives a place to a row that the span does not have."
+        },
+        "no_rows_have_no_place": {
+          "function": "rtdb_columnar::row_window::rows_below",
+          "file": "rust/crates/columnar/src/row_window.rs",
+          "find": "if rows.start > rows.end || span.start > span.end",
+          "replace": "if rows.start >= rows.end || span.start > span.end",
+          "defect": "Refuses an empty range of rows inside the span."
+        },
+        "rows_up_to_the_last_one_are_cut": {
+          "function": "rtdb_columnar::row_window::repeated_rows",
+          "file": "rust/crates/columnar/src/row_window.rs",
+          "find": "if count > width - start { return None; }",
+          "replace": "if count >= width - start { return None; }",
+          "defect": "Refuses rows that end with the last row of the page."
+        },
+        "a_whole_block_is_not_aligned": {
+          "function": "rtdb_columnar::charge_step::aligned",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "matches!(align, 1 | 2 | 4 | 8 | 16 | 32 | 64)",
+          "replace": "matches!(align, 1 | 2 | 4 | 8 | 16 | 32)",
+          "defect": "Denies the alignment that every block has."
+        },
+        "a_part_of_a_block_takes_two": {
+          "function": "rtdb_columnar::charge_step::blocks_for",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "else { bytes / BLOCK + 1 }",
+          "replace": "else { bytes / BLOCK + 2 }",
+          "defect": "Takes one block more than the bytes fill."
+        },
+        "a_part_of_the_body_keeps_itself": {
+          "function": "rtdb_columnar::charge_step::keeper",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "else if body { Keeper::Body }",
+          "replace": "else if body { Keeper::Own }",
+          "defect": "Charges a part of the message body as an allocation of its own."
+        },
+        "an_allocation_covers_what_lies_before_it": {
+          "function": "rtdb_columnar::charge_step::covers",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "if view_at < held_at { return false; }",
+          "replace": "if view_at < held_at { return true; }",
+          "defect": "Says that an allocation covers bytes in front of it."
+        },
+        "no_owner_is_new": {
+          "function": "rtdb_columnar::charge_step::is_new",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "        at += 1;\n    }\n    true\n}\n",
+          "replace": "        at += 1;\n    }\n    false\n}\n",
+          "defect": "Leaves an owner that was not seen without a charge."
+        },
+        "a_settled_charge_leaves_out_its_own_block": {
+          "function": "rtdb_columnar::charge_step::settled",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "    Some(sum + 256)\n",
+          "replace": "    Some(sum)\n",
+          "defect": "Leaves the fixed bytes out of the charge."
+        },
+        "a_run_inside_the_slice_ends_with_it": {
+          "function": "rtdb_columnar::run_slice::run_end_within",
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "find": "if run_end < end { run_end - start }",
+          "replace": "if run_end < end { end - start }",
+          "defect": "Lets a run that ends inside the slice go on to its end."
+        },
+        "no_rows_are_refused": {
+          "function": "rtdb_columnar::run_slice::runs_of_rows",
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "find": "if start >= end { return Some(0..0); }",
+          "replace": "if start >= end { return None; }",
+          "defect": "Refuses a slice without rows, which has no run."
+        },
+        "a_refused_end_cuts_the_runs": {
+          "function": "rtdb_columnar::run_slice::run_ends_within",
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "find": "                return None;\n",
+          "replace": "                return Some(own);\n",
+          "defect": "Gives the runs before one that has no form as if they were all."
+        },
+        "no_indices_fit": {
+          "function": "rtdb_columnar::selection_step::indices_fit",
+          "file": "rust/crates/columnar/src/selection_step.rs",
+          "find": "        at += 1;\n    }\n    true\n}\n",
+          "replace": "        at += 1;\n    }\n    false\n}\n",
+          "defect": "Refuses indices that all name a row."
+        },
+        "one_span_selects_no_row": {
+          "function": "rtdb_columnar::selection_step::single_span",
+          "file": "rust/crates/columnar/src/selection_step.rs",
+          "find": "{ Some(start..end) }",
+          "replace": "{ Some(start..start) }",
+          "defect": "Gives an empty span for the rows that are selected."
+        },
+        "whole_bytes_take_one_more": {
+          "function": "rtdb_columnar::selection_step::bitmap_bound",
+          "file": "rust/crates/columnar/src/selection_step.rs",
+          "find": "if bits % 8 == 0 { bytes + 256 }",
+          "replace": "if bits % 8 == 0 { bytes + 257 }",
+          "defect": "Adds a byte to bits that fill whole bytes."
+        },
+        "one_doubt_is_read_plainly": {
+          "function": "rtdb_columnar::read_rules::reading",
+          "file": "rust/crates/columnar/src/read_rules.rs",
+          "find": "if unsure || periods {",
+          "replace": "if unsure && periods {",
+          "defect": "Reads a column plainly where only one thing speaks against it."
+        },
+        "a_nullable_null_is_bottom": {
+          "function": "rtdb_columnar::read_rules::is_bottom",
+          "file": "rust/crates/columnar/src/read_rules.rs",
+          "find": "{ null && !nullable && !under_struct }",
+          "replace": "{ null && !under_struct }",
+          "defect": "Takes a nullable column of nulls for one that no row can have."
+        },
+        "three_stamps_are_bounds": {
+          "function": "rtdb_columnar::read_rules::reads_as",
+          "file": "rust/crates/columnar/src/read_rules.rs",
+          "find": "        Shape::Entries => entries,\n        Shape::Bounds => count == 2 && stamps,\n    }\n}",
+          "replace": "        Shape::Entries => entries,\n        Shape::Bounds => count >= 2 && stamps,\n    }\n}",
+          "defect": "Reads more than two time stamps as the bounds of a period."
+        },
+        "a_full_column_takes_no_empty_row": {
+          "function": "rtdb_columnar::builders::row_ends::grown",
+          "file": "rust/crates/columnar/src/builders/row_ends.rs",
+          "find": "if before > most ||",
+          "replace": "if before >= most ||",
+          "defect": "Refuses an empty row where the column is full."
+        },
+        "children_are_counted_from_none": {
+          "function": "rtdb_columnar::builders::row_ends::reached",
+          "file": "rust/crates/columnar/src/builders/row_ends.rs",
+          "find": "grown(before, children - before, most)",
+          "replace": "grown(0, children - before, most)",
+          "defect": "Ends a row at the number of its own children."
+        },
+        "a_frame_states_no_padding": {
+          "function": "rtdb_columnar::ipc::message_frame::MessageFrame::of",
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "find": "padding: framed - unpadded })",
+          "replace": "padding: 0 })",
+          "defect": "States no zeros behind metadata that needs them."
+        },
+        "a_buffer_beyond_the_field_is_placed": {
+          "function": "rtdb_columnar::ipc::message_frame::placed_buffer",
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "find": "if taken as u64 > i64::MAX as u64 { return None; }",
+          "replace": "if taken as u64 > i64::MAX as u64 { return Some((at, at)); }",
+          "defect": "Gives a place to a buffer that no field can state."
         }
       }
     },
