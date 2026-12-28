@@ -19,6 +19,11 @@ use rtdb_wire::status::Status;
 use super::{invalid, proto};
 use work_step::TagFault;
 
+const _: () = {
+    assert!(proto::query_work::AccessPath::Spatial as i32 == work_step::SPATIAL);
+    assert!(proto::query_work::Executor::TypedPages as i32 == work_step::TYPED_PAGES);
+};
+
 pub fn plan_receipt_to_wire(receipt: &PlanReceipt) -> proto::PlanReceipt {
     proto::PlanReceipt {
         domain: plan_domain_to_wire(receipt.domain) as i32,
@@ -107,7 +112,7 @@ pub fn validate_wire_read_query_work(
 ) -> Result<Option<PlanReceipt>, Status> {
     let (access, executor, exact_fallback) = read_execution(work)?;
     let join = work.join.as_ref().map(|join| work_step::Join {
-        spatial: access == AccessPath::Spatial, typed: executor == Some(Executor::TypedPages),
+        access: work.access, executor: work.executor,
         left: join.left_rows_examined, right: join.right_rows_examined,
         total: work.rows_examined, probes: join.right_probes,
     });
@@ -532,11 +537,28 @@ mod tests {
     }
 
     #[test]
+    fn only_a_spatial_typed_read_can_report_a_join() {
+        use proto::query_work::{AccessPath as Path, Executor as Method};
+        for (access, executor, expected) in [
+            (Path::Spatial, Method::TypedPages, "completed read query work is missing its plan receipt"),
+            (Path::Spatial, Method::Unspecified, "query work join breakdown is inconsistent"),
+            (Path::VectorExact, Method::TypedPages, "query work join breakdown is inconsistent"),
+        ] {
+            let work = proto::QueryWork {
+                access: access as i32, executor: executor as i32, exact: true,
+                join: Some(Default::default()), ..Default::default()
+            };
+            assert_eq!(validate_wire_read_query_work(&work, true).unwrap_err().message(), expected);
+        }
+    }
+
+    #[test]
     fn join_totals_never_wrap_and_rows_need_a_probe() {
-        assert!(super::work_step::joined(true, true, u64::MAX, 0, u64::MAX, 0));
-        assert!(!super::work_step::joined(true, true, u64::MAX, 1, 0, 1));
-        assert!(!super::work_step::joined(true, true, 4, 1, 5, 0));
-        assert!(super::work_step::joined(true, true, 4, 1, 5, 1));
+        use work_step::{SPATIAL, TYPED_PAGES, joined_step};
+        assert!(joined_step(SPATIAL, TYPED_PAGES, u64::MAX, 0, u64::MAX, 0));
+        assert!(!joined_step(SPATIAL, TYPED_PAGES, u64::MAX, 1, 0, 1));
+        assert!(!joined_step(SPATIAL, TYPED_PAGES, 4, 1, 5, 0));
+        assert!(joined_step(SPATIAL, TYPED_PAGES, 4, 1, 5, 1));
     }
 
     #[test]

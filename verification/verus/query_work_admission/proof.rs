@@ -36,14 +36,15 @@ fn grouped_read_has_no_row_plan(choice: work_step::Choice) {
 
 /// Even a well-formed plan cannot excuse a wrapped row total, an unprobed right side or a fallback on an approximate read.
 fn completed_join_requires_accounting(
-    submit: bool, access: i32, executor: i32, exact: bool, fallback: bool, join: work_step::Join,
+    submit: bool, exact: bool, fallback: bool, join: work_step::Join,
 ) {
-    let tags = work_step::read_tags(submit, access, executor);
+    let tags = work_step::read_tags(submit, join.access, join.executor);
     let checked = work_step::completion(exact, fallback, Some(join));
     if let Some((path, method)) = tags {
-        assert(!submit && path == access && method == executor);
+        assert(!submit && path == join.access && method == join.executor);
         if checked.is_ok() {
-            assert(join.spatial && join.typed && join.total >= join.left && join.total >= join.right);
+            assert(path == work_step::SPATIAL && method == work_step::TYPED_PAGES);
+            assert(join.total >= join.left && join.total >= join.right);
             assert(join.probes == 0 ==> join.total == join.left && join.right == 0);
             assert(fallback ==> exact);
         }

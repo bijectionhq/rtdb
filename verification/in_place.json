@@ -436,7 +436,7 @@
         "rtdb_adapter_api::typed::work::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::completed_receipt": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::completion": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-        "rtdb_adapter_api::typed::work::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::joined_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::executor_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::permits_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -1029,8 +1029,15 @@
           "find": "(true, None) => Receipt::Missing,",
           "replace": "(true, None) => Receipt::Described,"
         },
+        "query_work_omitted_join_executor": {
+          "function": "rtdb_adapter_api::typed::work::work_step::joined_step",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "access == SPATIAL && executor == TYPED_PAGES",
+          "replace": "access == SPATIAL && executor <= TYPED_PAGES",
+          "defect": "Admit a join without an explicit typed executor."
+        },
         "query_work_missing_total": {
-          "function": "rtdb_adapter_api::typed::work::work_step::joined",
+          "function": "rtdb_adapter_api::typed::work::work_step::joined_step",
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": " && left.checked_add(right) == Some(total)",
           "replace": ""
@@ -1051,8 +1058,8 @@
         "query_work_probe_left": {
           "function": "rtdb_adapter_api::typed::work::work_step::completion",
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-          "find": "joined(j.spatial, j.typed, j.left, j.right, j.total, j.probes)",
-          "replace": "joined(j.spatial, j.typed, j.right, j.left, j.total, j.probes)"
+          "find": "joined_step(j.access, j.executor, j.left, j.right, j.total, j.probes)",
+          "replace": "joined_step(j.access, j.executor, j.right, j.left, j.total, j.probes)"
         },
         "query_work_reports_tail": {
           "function": "rtdb_adapter_api::typed::work::work_step::reported",
@@ -1124,7 +1131,7 @@
           "replace": "Err(_) => Err(TagFault::Unspecified),"
         },
         "query_work_unprobed": {
-          "function": "rtdb_adapter_api::typed::work::work_step::joined",
+          "function": "rtdb_adapter_api::typed::work::work_step::joined_step",
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": " && (probes != 0 || right == 0)",
           "replace": ""

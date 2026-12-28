@@ -66,7 +66,7 @@
     "proof::refused_open_step::warns_of_loss": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
     "proof::work_step::strategy_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::access_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-    "proof::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::joined_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::permits_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -155,7 +155,7 @@
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-          "function": "joined",
+          "function": "joined_step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -172,7 +172,7 @@
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-          "function": "joined",
+          "function": "joined_step",
           "category": "postcondition not satisfied"
         }
       ]

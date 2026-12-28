@@ -36,12 +36,12 @@ fn only_mixed_rankings_go_both_ways(join: bool, distance: bool, fused: bool, app
 }
 
 fn rows_add_up(left: u64, right: u64, total: u64, probes: u64) {
-    let valid = work_step::joined(true, true, left, right, total, probes);
+    let valid = work_step::joined_step(work_step::SPATIAL, work_step::TYPED_PAGES, left, right, total, probes);
     assert(valid ==> left + right == total && total >= left && total >= right);
 }
 
 fn rows_were_probed(left: u64, right: u64, total: u64) {
-    let valid = work_step::joined(true, true, left, right, total, 0);
+    let valid = work_step::joined_step(work_step::SPATIAL, work_step::TYPED_PAGES, left, right, total, 0);
     assert(valid == (right == 0 && total == left));
 }
 

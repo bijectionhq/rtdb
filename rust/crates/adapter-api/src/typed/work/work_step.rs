@@ -81,18 +81,24 @@ pub(super) fn receipt<T>(expect_plan: bool, plan: Option<T>) -> Receipt<T> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const SPATIAL: i32 = 9;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const TYPED_PAGES: i32 = 1;
+
+/// A join requires an explicit typed executor even though a standalone read may omit it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (spatial && typed && left + right == total && (right > 0 ==> probes > 0)),
+    ensures out <==> (access == 9 && executor == 1 && left + right == total && (right > 0 ==> probes > 0)),
 ))]
-pub(super) fn joined(spatial: bool, typed: bool, left: u64, right: u64, total: u64, probes: u64) -> bool {
-    spatial && typed && left.checked_add(right) == Some(total) && (probes != 0 || right == 0)
+pub(super) fn joined_step(access: i32, executor: i32, left: u64, right: u64, total: u64, probes: u64) -> bool {
+    access == SPATIAL && executor == TYPED_PAGES && left.checked_add(right) == Some(total) && (probes != 0 || right == 0)
 }
 
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Join {
-    pub spatial: bool,
-    pub typed: bool,
+    pub access: i32,
+    pub executor: i32,
     pub left: u64,
     pub right: u64,
     pub total: u64,
@@ -110,7 +116,8 @@ verus! {
 pub(super) open spec fn accounts_for_rows(join: Option<Join>) -> bool {
     match join {
         None => true,
-        Some(j) => j.spatial && j.typed && j.left + j.right == j.total && (j.right == 0 || j.probes > 0),
+        Some(j) => j.access == SPATIAL && j.executor == TYPED_PAGES
+            && j.left + j.right == j.total && (j.right == 0 || j.probes > 0),
     }
 }
 }
@@ -124,7 +131,7 @@ pub(super) open spec fn accounts_for_rows(join: Option<Join>) -> bool {
 pub(super) fn completion(exact: bool, fallback: bool, join: Option<Join>) -> Result<(), CompletionFault> {
     if !reason_fits(exact, fallback) { return Err(CompletionFault::Fallback); }
     if let Some(j) = join {
-        if !joined(j.spatial, j.typed, j.left, j.right, j.total, j.probes) { return Err(CompletionFault::Join); }
+        if !joined_step(j.access, j.executor, j.left, j.right, j.total, j.probes) { return Err(CompletionFault::Join); }
     }
     Ok(())
 }

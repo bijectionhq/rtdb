@@ -267,6 +267,7 @@ class ProtocolsShellTests(ShellCase):
             (requirement, "Executor::StrictScan => Requirement::Scan", "Executor::StrictScan => Requirement::Any"),
             (tags, "read_tags(work.submit.is_some(),", "read_tags(false,"),
             (tags, "executor_access(tag, executor.map(requirement))", "executor_access(tag, None)"),
+            (counts, "access: work.access, executor: work.executor,", "access: work.access, executor: 1,"),
             (counts, "right: join.right_rows_examined", "right: join.left_rows_examined"),
             (counts, "total: work.rows_examined", "total: work.rows_returned"),
             (counts, "probes: join.right_probes", "probes: 1"),

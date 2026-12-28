@@ -19,7 +19,7 @@
     "proof::work_step::reported": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::rejection_window_preserves_admitted_evidence": "verification/verus/query_work_admission/proof.rs",
-    "proof::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::joined_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::executor_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -76,9 +76,14 @@
       "mutate": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","find":"if submit { None } else { Some((access, executor)) }","replace":"if submit { None } else { Some((executor, access)) }"}],
       "expect": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","function":"read_tags","category":"postcondition not satisfied"}]
     },
+    "query_work_omitted_join_executor": {
+      "defect": "Admit a join without an explicit typed executor.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","find":"access == SPATIAL && executor == TYPED_PAGES","replace":"access == SPATIAL && executor <= TYPED_PAGES"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","function":"joined_step","category":"postcondition not satisfied"}]
+    },
     "query_work_probe_left": {
       "defect": "Require probes for left rows instead of right rows.",
-      "mutate": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","find":"joined(j.spatial, j.typed, j.left, j.right, j.total, j.probes)","replace":"joined(j.spatial, j.typed, j.right, j.left, j.total, j.probes)"}],
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","find":"joined_step(j.access, j.executor, j.left, j.right, j.total, j.probes)","replace":"joined_step(j.access, j.executor, j.right, j.left, j.total, j.probes)"}],
       "expect": [{"file":"rust/crates/adapter-api/src/typed/work/work_step.rs","function":"completion","category":"postcondition not satisfied"}]
     },
     "query_work_unknown_tag": {
@@ -132,7 +137,7 @@
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-          "function": "joined",
+          "function": "joined_step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -149,7 +154,7 @@
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-          "function": "joined",
+          "function": "joined_step",
           "category": "postcondition not satisfied"
         }
       ]
