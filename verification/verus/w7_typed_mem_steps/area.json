@@ -21,6 +21,7 @@
     "proof::model_step::instant_series_schema_valid": "rust/crates/schema/src/model/model_step.rs",
     "proof::model_step::table_bounds_within_limits": "rust/crates/schema/src/model/model_step.rs",
     "proof::model_step::total_index_policy_verdict": "rust/crates/schema/src/model/model_step.rs",
+    "proof::model_step::bound_begins": "rust/crates/schema/src/model/model_step.rs",
     "proof::model_step::column_predates_version": "rust/crates/schema/src/model/model_step.rs",
     "proof::model_step::row_key_sizes_valid": "rust/crates/schema/src/model/model_step.rs",
     "proof::model_step::row_unit_count_valid": "rust/crates/schema/src/model/model_step.rs",
@@ -52,6 +53,23 @@
     "proof::model_step::primary_suffix_step": "rust/crates/schema/src/model/model_step.rs"
   },
   "controls": {
+    "w7_model_standing_bound_begins": {
+      "defect": "Begins again a bound that already stands, so its ledger starts anew.",
+      "mutate": [
+        {
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "    bounds_next && !bounded_before\n",
+          "replace": "    bounds_next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "function": "bound_begins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "primary_key_wrong_sentinel": {
       "defect": "Changes the id of a key without any trailing fields.",
       "mutate": [

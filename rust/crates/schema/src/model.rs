@@ -466,8 +466,9 @@ pub fn bounded(def: &TableDef) -> impl Iterator<Item = (&str, &TotalBound)> {
 
 /// The indexes of `next` that bound a total `current` does not.
 pub fn beginning<'d>(next: &'d TableDef, current: &TableDef) -> impl Iterator<Item = (&'d IndexDef, &'d TotalBound)> {
-    next.indexes.iter().filter_map(|index| index.bound().map(|bound| (index, bound)))
-        .filter(move |(index, _)| !bounded(current).any(|(held, _)| held == index.name))
+    next.indexes.iter()
+        .filter(move |index| model_step::bound_begins(index.bound().is_some(), bounded(current).any(|(held, _)| held == index.name)))
+        .filter_map(|index| Some((index, index.bound()?)))
 }
 
 impl TableDef {

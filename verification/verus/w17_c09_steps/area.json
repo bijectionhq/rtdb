@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/wire_ipc.rs",
     "rust/crates/database/src/adapter.rs",
+    "rust/crates/schema/src/instant.rs",
     "rust/crates/series/src/instant.rs",
     "rust/crates/geometry/src/cells.rs",
     "rust/crates/keys/src/bucket.rs",
@@ -40,7 +41,7 @@
     "proof::adapter_step::is_recorded": "rust/crates/database/src/adapter/adapter_step.rs",
     "proof::adapter_step::teller": "rust/crates/database/src/adapter/adapter_step.rs",
     "proof::instant_step::reaches": "rust/crates/series/src/instant/instant_step.rs",
-    "proof::instant_step::next_instant": "rust/crates/series/src/instant/instant_step.rs",
+    "proof::sample_step::sample_end": "rust/crates/schema/src/instant/sample_step.rs",
     "proof::instant_step::expiry_at": "rust/crates/series/src/instant/instant_step.rs",
     "proof::instant_step::committed_expiry": "rust/crates/series/src/instant/instant_step.rs",
     "proof::instant_step::key_fits": "rust/crates/series/src/instant/instant_step.rs",
@@ -448,19 +449,19 @@
         }
       ]
     },
-    "w17_c09_instant_next_instant": {
+    "w17_c09_sample_end": {
       "defect": "Ends a sample at its own instant.",
       "mutate": [
         {
-          "file": "rust/crates/series/src/instant/instant_step.rs",
+          "file": "rust/crates/schema/src/instant/sample_step.rs",
           "find": "{ Some(at + 1) } else { None }",
           "replace": "{ Some(at) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/series/src/instant/instant_step.rs",
-          "function": "next_instant",
+          "file": "rust/crates/schema/src/instant/sample_step.rs",
+          "function": "sample_end",
           "category": "postcondition not satisfied"
         }
       ]
@@ -589,7 +590,7 @@
       "mutate": [
         {
           "file": "rust/crates/series/src/instant/instant_step.rs",
-          "find": "Kept::Span(first, next_instant(last))",
+          "find": "Kept::Span(first, sample_end(last))",
           "replace": "Kept::Span(first, Some(last))"
         }
       ],

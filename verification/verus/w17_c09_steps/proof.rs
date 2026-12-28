@@ -1,5 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_schema;
+#[path = "../../../rust/crates/schema/src/instant/sample_step.rs"]
+mod sample_step;
+pub mod instant { pub use crate::sample_step::sample_end; }
+
 #[path = "../../../rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs"]
 mod wire_ipc_step;
 #[path = "../../../rust/crates/database/src/adapter/adapter_step.rs"]

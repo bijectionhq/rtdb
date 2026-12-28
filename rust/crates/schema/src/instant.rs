@@ -3,6 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sample_step;
+pub use sample_step::sample_end;
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Sample {
     pub at_micros: i64,
@@ -19,7 +23,7 @@ impl Sample {
         use crate::model::{Row, ValidTime, Value};
         Row {
             key: crate::model::PrimaryKey { prefix: place, suffix: id }, units: self.units,
-            valid: ValidTime { from: self.at_micros, to: self.at_micros.checked_add(1) }, expires: self.expires_micros,
+            valid: ValidTime { from: self.at_micros, to: sample_end(self.at_micros) }, expires: self.expires_micros,
             columns: BTreeMap::from([
                 ("accepted_micros".into(), self.accepted_micros.map_or(Value::Null, Value::Int64)),
                 ("value".into(), Value::Binary(self.value)),

@@ -1,8 +1,9 @@
-//! Which instants an edit of a series reaches, when a sample ends, and which edits stand.
+//! Which instants an edit of a series reaches, and which edits stand.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use rtdb_schema::instant::sample_end;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -39,14 +40,6 @@ pub(super) fn reaches(extent: Option<(i64, i64)>, at: i64) -> bool {
         Some((first, last)) => first <= at && at <= last,
         None => false,
     }
-}
-
-/// The instant after `at`. The last instant has none.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out matches Some(next) ==> next == at + 1, out is None <==> at == i64::MAX,
-))]
-pub(super) fn next_instant(at: i64) -> Option<i64> {
-    if at < i64::MAX { Some(at + 1) } else { None }
 }
 
 /// The instant that lies `after` behind `time`, or `None` where there is no such instant.
@@ -116,5 +109,5 @@ pub(super) fn put_stands(same_label: bool, after: Option<i64>, by: Option<i64>) 
         first <= last ==> forall|at: i64| #[trigger] keeps(out, at) == (first <= at <= last),
 ))]
 pub(super) fn kept_extent(first: i64, last: i64) -> Kept {
-    if first == last { Kept::Instant(first) } else { Kept::Span(first, next_instant(last)) }
+    if first == last { Kept::Instant(first) } else { Kept::Span(first, sample_end(last)) }
 }

@@ -15,9 +15,6 @@ use masks::Start;
 mod instant_step;
 use instant_step::Kept;
 
-/// The final representable instant has no finite exclusive upper endpoint.
-pub fn sample_end(at: i64) -> Option<i64> { instant_step::next_instant(at) }
-
 use rtdb_schema::model::{MAX_KEY_BYTES, TableName, admitted_row_units};
 
 /// Default admission budget for a database's series index, retained feed and value directory.

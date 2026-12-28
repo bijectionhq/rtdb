@@ -36163,7 +36163,6 @@ rust/crates/typed-plan/src/algebra.rs	fmt	shell	writes the message of the refusa
 rust/crates/typed-plan/src/algebra.rs	index_scan	shell	fills the properties of an index scan from `clock_bound`, `read_paging` and its arguments
 rust/crates/typed-plan/src/algebra.rs	ranked	shell	refuses a read of closed fields and what `pages_approximately` names, and fills the properties from `read_paging` and its arguments
 rust/crates/typed-plan/src/algebra.rs	temporal_timeline	shell	fills the properties of a timeline from `clock_bound` and its arguments
-rust/crates/bounds/src/bound.rs	beginning	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	block_bound	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	block_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	block_owner	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
@@ -36172,7 +36171,6 @@ rust/crates/bounds/src/bound.rs	bound_blocks_table	shell	thin bound-ledger shell
 rust/crates/bounds/src/bound.rs	bound_ends_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	bound_seeds_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	bound_times_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/bounds/src/bound.rs	bounded	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	bounds_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	canonical_bytes	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
 rust/crates/bounds/src/bound.rs	column	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
@@ -36531,12 +36529,16 @@ rust/crates/typed-model/src/maintained.rs	fmt	shell	group admission and publicat
 rust/crates/typed-model/src/maintained.rs	live_cell	shell	accumulator variant dispatch over checked numeric and bag operations
 rust/crates/typed-model/src/maintained.rs	shown	shell	Uses unscaled_at and Value::decimal to narrow the exact total at the group scale.
 rust/crates/typed-model/src/maintained/coverage.rs	patch_counts	shell	Requires complete evidence, applies count_patch edits to a private map and passes the observation of that map to install_patch.
+rust/crates/schema/src/instant.rs	into_row	shell	moves the fields of a sample into the cells of its row; sample_step::sample_end decides where the row ends
+rust/crates/schema/src/instant.rs	is_erased	shell	asks the caller about the key id of each unit of the sample and stops at the first closed one
 rust/crates/schema/src/model.rs	activated_definition	shell	Apply staged indexes at their declared ordinals and validate the resulting definition.
 rust/crates/schema/src/model.rs	activation	shell	Encode the staged index with its table and bind its activation stamp to those bytes.
 rust/crates/schema/src/model.rs	admits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/schema/src/model.rs	admits_decimal	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/schema/src/model.rs	admitted_row_units	shell	Pass the distinct unit count from the row set to model_step::row_unit_count_valid.
+rust/crates/schema/src/model.rs	beginning	shell	gives each index of the next definition with its bound; model_step::bound_begins decides which of them begin
 rust/crates/schema/src/model.rs	bound	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/schema/src/model.rs	bounded	shell	pairs the name of each index with the bound that it has, and leaves out an index without one
 rust/crates/schema/src/model.rs	canonical_geometry	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/schema/src/model.rs	charged_bytes	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/schema/src/model.rs	check_added_columns	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
@@ -36548,7 +36550,6 @@ rust/crates/schema/src/model.rs	check_row_identity	shell	thin typed-model shell 
 rust/crates/schema/src/model.rs	check_row_times	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/schema/src/model.rs	column	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/schema/src/model.rs	column_fits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/schema/src/model.rs	column_fits_dyn	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/schema/src/model.rs	conforms	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/schema/src/model.rs	declared_column	shell	Passes the full byte count, ordinary and underscore-stripped identifier checks and storage reservation to model_step::column_name_admitted.
 rust/crates/schema/src/model.rs	digest	shell	hashes the encoded definition behind its domain

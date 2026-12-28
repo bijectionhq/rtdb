@@ -350,6 +350,14 @@ pub fn total_index_policy_verdict(
     }
 }
 
+/// Checks whether a definition begins the bound of an index: it bounds the index, and the definition before it did not.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (bounds_next && !bounded_before),
+))]
+pub(super) fn bound_begins(bounds_next: bool, bounded_before: bool) -> bool {
+    bounds_next && !bounded_before
+}
+
 /// Checks whether a row version written at `written` predates a column added at `added_at`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

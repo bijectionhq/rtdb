@@ -102721,6 +102721,7 @@
     },
     "rust/crates/schema": {
       "required": {
+        "rtdb_schema::instant::sample_step::sample_end": "rust/crates/schema/src/instant/sample_step.rs",
         "rtdb_schema::model::model_step::column_name_admitted": "rust/crates/schema/src/model/model_step.rs",
         "rtdb_schema::model::primary_key::PrimaryKey::encoded": "rust/crates/schema/src/model/primary_key.rs",
         "rtdb_schema::model::primary_key::PrimaryKey::decode": "rust/crates/schema/src/model/primary_key.rs",
@@ -102731,6 +102732,7 @@
         "rtdb_schema::model::charge::row": "rust/crates/schema/src/model/charge.rs",
         "rtdb_schema::model::charge::same_bytes": "rust/crates/schema/src/model/charge.rs",
         "rtdb_schema::model::model_step::added_column_evolution_ok": "rust/crates/schema/src/model/model_step.rs",
+        "rtdb_schema::model::model_step::bound_begins": "rust/crates/schema/src/model/model_step.rs",
         "rtdb_schema::model::model_step::column_has_stored_label_key": "rust/crates/schema/src/model/model_step.rs",
         "rtdb_schema::model::model_step::column_predates_version": "rust/crates/schema/src/model/model_step.rs",
         "rtdb_schema::model::model_step::geometry_bytes_within_limit": "rust/crates/schema/src/model/model_step.rs",
@@ -102765,6 +102767,13 @@
         "rust/crates/schema/src/model/index_value.rs"
       ],
       "controls": {
+        "w17_c09_sample_end": {
+          "function": "rtdb_schema::instant::sample_step::sample_end",
+          "file": "rust/crates/schema/src/instant/sample_step.rs",
+          "find": "{ Some(at + 1) } else { None }",
+          "replace": "{ Some(at) } else { None }",
+          "defect": "Ends a sample at its own instant."
+        },
         "met_key_is_not_kept": {
           "function": "rtdb_schema::seen::Seen::enter",
           "file": "rust/crates/schema/src/seen.rs",
@@ -102987,6 +102996,13 @@
           "file": "rust/crates/schema/src/model/model_step.rs",
           "find": "pub fn row_unit_len_valid(len: usize) -> bool {\n    len > 0 && len <= MAX_KEY_BYTES\n}",
           "replace": "pub fn row_unit_len_valid(len: usize) -> bool {\n    len <= MAX_KEY_BYTES\n}"
+        },
+        "w7_model_standing_bound_begins": {
+          "function": "rtdb_schema::model::model_step::bound_begins",
+          "file": "rust/crates/schema/src/model/model_step.rs",
+          "find": "    bounds_next && !bounded_before\n",
+          "replace": "    bounds_next\n",
+          "defect": "Begins again a bound that already stands, so its ledger starts anew."
         },
         "w7_model_struct_field_allows_explicit_null": {
           "function": "rtdb_schema::model::model_step::struct_field_fits",
@@ -103419,7 +103435,6 @@
         "rtdb_series::instant::instant_step::kept_extent": "rust/crates/series/src/instant/instant_step.rs",
         "rtdb_series::instant::instant_step::key_fits": "rust/crates/series/src/instant/instant_step.rs",
         "rtdb_series::instant::instant_step::key_is_lost": "rust/crates/series/src/instant/instant_step.rs",
-        "rtdb_series::instant::instant_step::next_instant": "rust/crates/series/src/instant/instant_step.rs",
         "rtdb_series::instant::instant_step::put_stands": "rust/crates/series/src/instant/instant_step.rs",
         "rtdb_series::instant::instant_step::reaches": "rust/crates/series/src/instant/instant_step.rs",
         "rtdb_series::instant::instant_step::span_stands": "rust/crates/series/src/instant/instant_step.rs",
@@ -103639,7 +103654,7 @@
         "w17_c09_instant_kept_extent": {
           "function": "rtdb_series::instant::instant_step::kept_extent",
           "file": "rust/crates/series/src/instant/instant_step.rs",
-          "find": "Kept::Span(first, next_instant(last))",
+          "find": "Kept::Span(first, sample_end(last))",
           "replace": "Kept::Span(first, Some(last))"
         },
         "w17_c09_instant_key_fits": {
@@ -103653,12 +103668,6 @@
           "file": "rust/crates/series/src/instant/instant_step.rs",
           "find": "    nameless || (reached && empty)\n",
           "replace": "    nameless || empty\n"
-        },
-        "w17_c09_instant_next_instant": {
-          "function": "rtdb_series::instant::instant_step::next_instant",
-          "file": "rust/crates/series/src/instant/instant_step.rs",
-          "find": "{ Some(at + 1) } else { None }",
-          "replace": "{ Some(at) } else { None }"
         },
         "w17_c09_instant_put_stands": {
           "function": "rtdb_series::instant::instant_step::put_stands",
