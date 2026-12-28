@@ -379,19 +379,21 @@ fn reserve_batch<T>(
     values: &mut Vec<T>, charged_bytes: &mut usize, count: usize, work: &mut GeometryWork,
     compact: impl FnOnce(&mut Vec<T>),
 ) -> Result<()> {
+    use spatial_step::Batch;
     let capacity = values.capacity();
-    if values.len().checked_add(count).is_some_and(|needed| needed <= capacity) {
+    if spatial_step::batch_fits(values.len(), count, capacity) {
         return Ok(());
     }
     work.charge(values.len()).map_err(geometry_error)?;
     compact(values);
-    let needed = values.len().checked_add(count).ok_or_else(|| invalid("Spatial extent batch size overflow"))?;
-    if needed <= capacity && values.len() <= capacity / 2 {
-        return Ok(());
-    }
-    let target = needed.max(capacity.saturating_mul(2)).max(16);
-    let target_bytes = target.checked_mul(size_of::<T>()).ok_or_else(|| invalid("Spatial extent allocation overflow"))?;
-    if let Some(delta) = target_bytes.checked_sub(*charged_bytes) && delta > 0 {
+    let target = match spatial_step::compacted_batch(values.len(), count, capacity) {
+        Batch::Overflow => return Err(invalid("Spatial extent batch size overflow")),
+        Batch::Reuse => return Ok(()),
+        Batch::Reserve(target) => target,
+    };
+    let (target_bytes, delta) = spatial_step::batch_charge(target, size_of::<T>(), *charged_bytes)
+        .ok_or_else(|| invalid("Spatial extent allocation overflow"))?;
+    if delta > 0 {
         work.allocate(delta).map_err(geometry_error)?;
         *charged_bytes = target_bytes;
     }
@@ -438,10 +440,9 @@ impl ExtentState {
         let polygons = geometry.polygons();
         self.full_turn |= include_poles(&polygons, &mut self.south, &mut self.north, work)?;
         let paths = geometry.lines().into_iter().chain(polygons.into_iter().flatten());
-        // One singleton per vertex and up to two intervals per edge.
         let edges: usize = paths.clone().map(|path| path.len().saturating_sub(1)).sum();
         if !self.full_turn {
-            let batch = count.saturating_add(edges.saturating_mul(2));
+            let batch = spatial_step::span_batch(count, edges);
             reserve_batch(&mut self.spans, &mut self.spans_bytes, batch, work, merge_spans)?;
         }
         geometry.for_each(|&point| self.record_vertex(point));

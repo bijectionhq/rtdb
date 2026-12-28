@@ -37826,7 +37826,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	eval_st_topology	shell	check
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_unary	shell	evaluates unary ST_* accessors and conversions
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_within	shell	binds the within predicate
 rust/crates/lang/src/functions/spatial/execution.rs	evaluate_region	shell	reserves work, evaluates the decoded geometry and filters by past_lower_bound
-rust/crates/lang/src/functions/spatial/execution.rs	extend	shell	Charges and folds vertices and arcs, releasing full-turn spans and retaining parallel samples only when keep_samples selects them.
+rust/crates/lang/src/functions/spatial/execution.rs	extend	shell	Reserves span_batch slots for vertices and edges, folds their extrema, releases full-turn spans and forwards requested samples to update_samples.
 rust/crates/lang/src/functions/spatial/execution.rs	extend_arcs	shell	Accumulates bounds for bounded_arc edges and keeps the full interval when polar_arc_step detects a pole.
 rust/crates/lang/src/functions/spatial/execution.rs	finish	shell	Encodes the retained band, extent, ordered collection or union, dissolving a solitary geometry collection once.
 rust/crates/lang/src/functions/spatial/execution.rs	finish_extent	shell	builds and validates the canonical envelope geometry from accumulated extent state
@@ -37845,7 +37845,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	polygon_poles	shell	checks w
 rust/crates/lang/src/functions/spatial/execution.rs	record_vertex	shell	Updates latitude extrema and applies the pole, covered or singleton longitude selected by vertex_step.
 rust/crates/lang/src/functions/spatial/execution.rs	reduce	shell	Starts the selected reduction on the first decoded geometry before release_empty can discard it, and returns NULL for absent groups.
 rust/crates/lang/src/functions/spatial/execution.rs	update_samples	shell	Reserves and appends the current longitudes or releases the sample buffer according to keep_samples.
-rust/crates/lang/src/functions/spatial/execution.rs	reserve_batch	shell	compacts and charges incremental buffer growth under the geometry work budget
+rust/crates/lang/src/functions/spatial/execution.rs	reserve_batch	shell	Compacts only when batch_fits fails and applies the reservation and incremental charge selected by compacted_batch and batch_charge.
 rust/crates/lang/src/functions/spatial/execution.rs	spatial_predicate	shell	translates operation names and reported_center into geometry predicates
 rust/crates/lang/src/functions/spatial/execution.rs	tagged	shell	tags a validated geometry as a SQL binary SpatialValue
 rust/crates/lang/src/functions/spatial/execution.rs	tagged_result	shell	charges retained geometry and both WKB buffers before encoding

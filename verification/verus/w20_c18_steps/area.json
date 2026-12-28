@@ -41,6 +41,10 @@
     "proof::vectorized_join_step::boolean_word": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::vectorized_join_step::probe_kind": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::vectorized_join_step::word_matches": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::spatial_step::span_batch": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::batch_fits": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::compacted_batch": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::batch_charge": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::bounded_arc": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::vertex_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::keep_samples": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -320,6 +324,91 @@
         {
           "file": "rust/crates/lang/src/functions/spatial_step.rs",
           "function": "member_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_omit_split_span": {
+      "defect": "Reserves only one interval for an edge crossing the antimeridian.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "vertices.saturating_add(edges.saturating_mul(2))",
+          "replace": "vertices.saturating_add(edges)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "span_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_reject_exact_fit": {
+      "defect": "Compacts a batch that fits exactly.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "used <= capacity && count <= capacity - used",
+          "replace": "used <= capacity && count < capacity - used"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "batch_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_reuse_dense_batch": {
+      "defect": "Reuses a buffer still more than half full after compaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if needed <= capacity && used <= capacity / 2",
+          "replace": "if needed <= capacity"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "compacted_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_ignore_batch_size": {
+      "defect": "Undersizes a batch larger than twice the old capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if needed > doubled { needed } else { doubled }",
+          "replace": "doubled"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "compacted_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_recharge_retained_bytes": {
+      "defect": "Charges the entire new buffer again instead of its growth.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "total.saturating_sub(charged)",
+          "replace": "total"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "batch_charge",
           "category": "postcondition not satisfied"
         }
       ]

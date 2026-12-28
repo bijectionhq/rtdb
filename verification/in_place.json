@@ -66063,6 +66063,10 @@
         "rtdb_lang::functions::session_info::session_info_step::relation": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
         "rtdb_lang::functions::session_info::session_info_step::setting": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
         "rtdb_lang::functions::session_info::session_info_step::visible": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::span_batch": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::batch_fits": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::compacted_batch": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::batch_charge": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::bounded_arc": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::vertex_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::keep_samples": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -66480,6 +66484,41 @@
           "find": "Some(if count == 0 { 1 } else { count })",
           "replace": "Some(count)",
           "defect": "Reserves no space for the first collection member."
+        },
+        "spatial_omit_split_span": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::span_batch",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "vertices.saturating_add(edges.saturating_mul(2))",
+          "replace": "vertices.saturating_add(edges)",
+          "defect": "Reserves only one interval for an edge crossing the antimeridian."
+        },
+        "spatial_reject_exact_fit": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::batch_fits",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "used <= capacity && count <= capacity - used",
+          "replace": "used <= capacity && count < capacity - used",
+          "defect": "Compacts a batch that fits exactly."
+        },
+        "spatial_reuse_dense_batch": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::compacted_batch",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if needed <= capacity && used <= capacity / 2",
+          "replace": "if needed <= capacity",
+          "defect": "Reuses a buffer still more than half full after compaction."
+        },
+        "spatial_ignore_batch_size": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::compacted_batch",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if needed > doubled { needed } else { doubled }",
+          "replace": "doubled",
+          "defect": "Undersizes a batch larger than twice the old capacity."
+        },
+        "spatial_recharge_retained_bytes": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::batch_charge",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "total.saturating_sub(charged)",
+          "replace": "total",
+          "defect": "Charges the entire new buffer again instead of its growth."
         },
         "spatial_pole_edge": {
           "function": "rtdb_lang::functions::spatial::spatial_step::bounded_arc",

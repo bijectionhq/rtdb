@@ -36,6 +36,74 @@ pub(super) fn region_and_operation<T>(distance: bool, within_first: bool, second
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Envelope { Point, Meridian, Parallel, Area }
 
+/// Each vertex can contribute a singleton and each edge can cross the seam once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if vertices + 2 * edges > usize::MAX { usize::MAX as int } else { vertices + 2 * edges },
+))]
+pub(super) fn span_batch(vertices: usize, edges: usize) -> usize {
+    vertices.saturating_add(edges.saturating_mul(2))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> used + count <= capacity,
+))]
+pub(super) fn batch_fits(used: usize, count: usize, capacity: usize) -> bool {
+    used <= capacity && count <= capacity - used
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Batch { Overflow, Reuse, Reserve(usize) }
+
+/// Reuse after compaction requires room for the incoming batch and at most half the slots retained.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Overflow <==> used + count > usize::MAX,
+    out is Reuse <==> (used + count <= capacity && 2 * used <= capacity),
+    out matches Batch::Reserve(target) ==> {
+        let doubled = if 2 * capacity > usize::MAX { usize::MAX as int } else { 2 * capacity };
+        target >= 16 && target >= used + count && target >= doubled
+            && (target == 16 || target == used + count || target == doubled)
+    },
+))]
+pub(super) fn compacted_batch(used: usize, count: usize, capacity: usize) -> Batch {
+    let Some(needed) = used.checked_add(count) else { return Batch::Overflow; };
+    if needed <= capacity && used <= capacity / 2 { return Batch::Reuse; }
+    let doubled = capacity.saturating_mul(2);
+    let target = if needed > doubled { needed } else { doubled };
+    Batch::Reserve(if target < 16 { 16 } else { target })
+}
+
+/// Growth charges only the bytes above the existing reservation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> slots * width > usize::MAX,
+    out matches Some((total, delta)) ==> total == slots * width
+        && (if total > charged { delta + charged == total } else { delta == 0 }),
+))]
+pub(super) fn batch_charge(slots: usize, width: usize, charged: usize) -> Option<(usize, usize)> {
+    let total = slots.checked_mul(width)?;
+    Some((total, total.saturating_sub(charged)))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn extent_batches_compact_before_growth_and_charge_only_new_bytes() {
+    assert_eq!(span_batch(3, 2), 7);
+    assert_eq!(span_batch(1, usize::MAX), usize::MAX);
+    assert_eq!(span_batch(usize::MAX, 1), usize::MAX);
+    assert!(batch_fits(5, 3, 8));
+    assert!(!batch_fits(usize::MAX, 1, usize::MAX));
+    assert!(matches!(compacted_batch(4, 4, 8), Batch::Reuse));
+    assert!(matches!(compacted_batch(5, 3, 8), Batch::Reserve(16)));
+    assert!(matches!(compacted_batch(0, 1, 0), Batch::Reserve(16)));
+    assert!(matches!(compacted_batch(8, 9, 16), Batch::Reserve(32)));
+    assert!(matches!(compacted_batch(8, 25, 16), Batch::Reserve(33)));
+    assert!(matches!(compacted_batch(usize::MAX, 0, usize::MAX), Batch::Reserve(usize::MAX)));
+    assert!(matches!(compacted_batch(usize::MAX, 1, usize::MAX), Batch::Overflow));
+    assert_eq!(batch_charge(32, 8, 128), Some((256, 128)));
+    assert_eq!(batch_charge(16, 8, 128), Some((128, 0)));
+    assert_eq!(batch_charge(16, 8, 256), Some((128, 0)));
+    assert_eq!(batch_charge(usize::MAX, 2, 0), None);
+}
+
 /// A path ending at a pole only occupies the longitude of its other vertex.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (first_interior && last_interior),
