@@ -126,7 +126,7 @@ class StorageShellTests(ShellCase):
         check = "every missed census time is checked against the cut of the same database"
         lookup = "the census lookup uses the requested database for both the missed entry and the cut"
         for law, original, mutant in (
-            (check, "time.map(|at| at.0)", "None"),
+            (check, "step::retention_matches(time.map(|at| at.0),", "step::retention_matches(None,"),
             (check, "self.cut_of(*database).is_some()", "true"),
             (check, "ordered, kept,", "ordered, true,"),
             (lookup, "self.behind.get(&database).map", "self.behind.get(&Uuid::nil()).map"),
