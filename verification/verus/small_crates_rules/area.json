@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decision steps carved from the six small RTDB crates: log archive coverage, head-look birth and end reporting, delivery deadline/handoff guards, seal frame and record header bounds, crypto key/envelope validation, and pool-feed classification, verifier, and time-scan rules.",
+  "summary": "Pure decision steps carved from the six small RTDB crates: log archive coverage, head-look register reads and birth reporting, delivery deadline/handoff guards, seal frame and record header bounds, crypto key/envelope validation, and pool-feed classification, verifier, and time-scan rules.",
   "caller_sources": [
     "rust/crates/log/src/release_evidence/account.rs",
     "rust/crates/head-look/src/lib.rs",
@@ -24,7 +24,6 @@
     "proof::look_step::birth_fallback_resolution": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::birth_names_other": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::annex_required_ok": "rust/crates/head-look/src/look_step.rs",
-    "proof::look_step::reported_kind_tag": "rust/crates/head-look/src/look_step.rs",
     "proof::frame_step::column_code": "rust/crates/seal/src/frame_step.rs",
     "proof::frame_step::code_is_page": "rust/crates/seal/src/frame_step.rs",
     "proof::frame_step::counts_valid": "rust/crates/seal/src/frame_step.rs",
@@ -247,23 +246,6 @@
         {
           "file": "rust/crates/head-look/src/look_step.rs",
           "function": "annex_required_ok",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "reported_kind_confuses_dropped_with_ended": {
-      "defect": "A dropped end is reported as ended.",
-      "mutate": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "EndKindTag::Dropped => ReportKindTag::Dropped,",
-          "replace": "EndKindTag::Dropped => ReportKindTag::Ended,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "function": "reported_kind_tag",
           "category": "postcondition not satisfied"
         }
       ]

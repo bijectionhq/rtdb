@@ -90,29 +90,6 @@ pub(crate) enum BirthFallback<E> {
     HeadError(E),
 }
 
-/// Pure tag mirror of [`crate::told_end::EndRead`] for report-kind projection.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum EndKindTag {
-    Silent,
-    Dropped,
-    Ended,
-    Lost,
-    Unexplained,
-}
-
-/// Pure tag mirror of [`crate::ReportedKind`].
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum ReportKindTag {
-    Dropped,
-    Ended,
-    Lost,
-    NotStated,
-}
-
 /// Exit code for a birth lookup. Zero stands only for a signed birth.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == 0 <==> kind is Signed,
@@ -186,20 +163,4 @@ pub(crate) fn birth_names_other(created: Option<u128>, asked: u128) -> bool {
 ))]
 pub(crate) fn annex_required_ok(settled: bool, annex_ok: bool) -> bool {
     !settled || annex_ok
-}
-
-/// Projects an [`EndKindTag`] into its external report kind.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Dropped <==> end is Dropped,
-    out is Ended <==> end is Ended,
-    out is Lost <==> end is Lost,
-    out is NotStated <==> (end is Unexplained || end is Silent),
-))]
-pub(crate) fn reported_kind_tag(end: EndKindTag) -> ReportKindTag {
-    match end {
-        EndKindTag::Dropped => ReportKindTag::Dropped,
-        EndKindTag::Ended => ReportKindTag::Ended,
-        EndKindTag::Lost => ReportKindTag::Lost,
-        EndKindTag::Unexplained | EndKindTag::Silent => ReportKindTag::NotStated,
-    }
 }

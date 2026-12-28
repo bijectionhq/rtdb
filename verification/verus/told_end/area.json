@@ -10,6 +10,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::told_end::reported_kind": "rust/crates/head-look/src/told_end.rs",
     "proof::told_end::read_end": "rust/crates/head-look/src/told_end.rs",
     "proof::told_end::told_end": "rust/crates/head-look/src/told_end.rs",
     "proof::laws::a_drop_needs_its_proof": "verification/verus/told_end/laws.rs",
@@ -34,6 +35,23 @@
     "proof::laws::a_stated_place_is_found": "verification/verus/told_end/laws.rs"
   },
   "controls": {
+    "reported_kind_confuses_dropped_with_ended": {
+      "defect": "A dropped end is reported as ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "EndRead::Dropped => ReportedKind::Dropped,",
+          "replace": "EndRead::Dropped => ReportedKind::Ended,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "function": "reported_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_name_without_a_birth_is_a_drop": {
       "defect": "A name that no birth has bound yet tells of a drop.",
       "mutate": [

@@ -43,6 +43,21 @@ pub enum EndRead {
     Unexplained,
 }
 
+/// The kind of an end as the head alone tells it.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "snake_case"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ReportedKind {
+    /// Dropped, discarded or expired. The head does not say when. An ordered drop shows which order it was.
+    Dropped,
+    /// Other databases carry the data on.
+    Ended,
+    Lost,
+    /// The End names no kind.
+    NotStated,
+}
+
 /// The record of a declared loss.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -229,6 +244,22 @@ pub fn read_end(kind: EndKind) -> EndRead {
         EndKind::Terminal { named: true } | EndKind::Split => EndRead::Ended,
         EndKind::Lost { succeeded: true } => EndRead::Lost,
         EndKind::Lost { succeeded: false } => EndRead::Unexplained,
+    }
+}
+
+/// Only a recorded drop can be reported as dropped.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Dropped <==> end is Dropped,
+    out is Ended <==> end is Ended,
+    out is Lost <==> end is Lost,
+    out is NotStated <==> (end is Unexplained || end is Silent),
+))]
+pub(crate) fn reported_kind(end: EndRead) -> ReportedKind {
+    match end {
+        EndRead::Dropped => ReportedKind::Dropped,
+        EndRead::Ended => ReportedKind::Ended,
+        EndRead::Lost => ReportedKind::Lost,
+        EndRead::Unexplained | EndRead::Silent => ReportedKind::NotStated,
     }
 }
 

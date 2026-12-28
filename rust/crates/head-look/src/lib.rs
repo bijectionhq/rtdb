@@ -25,8 +25,9 @@ use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use look_step::{BirthKind, EndKindTag, ReportKindTag};
-use told_end::{EndKind, EndPlace, EndRead, HeadLook, NamedPlace, OwnLook, exit_code, own_look, read_end};
+use look_step::BirthKind;
+pub use told_end::ReportedKind;
+use told_end::{EndKind, EndPlace, EndRead, HeadLook, NamedPlace, OwnLook, exit_code, own_look, read_end, reported_kind};
 
 /// How a database ended, as its classified End says.
 pub fn read_head_end(end: &HeadEnd) -> EndRead {
@@ -82,19 +83,6 @@ pub enum HeadReport {
     NeverBorn,
     /// Nothing is known, and least of all an end.
     Unreadable { because: String },
-}
-
-/// The kind of an end as the head alone tells it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ReportedKind {
-    /// Dropped, discarded or expired. The head does not say when. An ordered drop shows which order it was.
-    Dropped,
-    /// Other databases carry the data on.
-    Ended,
-    Lost,
-    /// The End names no kind.
-    NotStated,
 }
 
 /// A report and the exit code of a program that prints it. Zero stands only for an End at the named place.
@@ -161,22 +149,6 @@ fn head_look_and_place(shown: &std::result::Result<DurableRoot, String>) -> (Hea
     }
 }
 
-fn reported_kind(end: EndRead) -> ReportedKind {
-    let tag = match end {
-        EndRead::Silent => EndKindTag::Silent,
-        EndRead::Dropped => EndKindTag::Dropped,
-        EndRead::Ended => EndKindTag::Ended,
-        EndRead::Lost => EndKindTag::Lost,
-        EndRead::Unexplained => EndKindTag::Unexplained,
-    };
-    match look_step::reported_kind_tag(tag) {
-        ReportKindTag::Dropped => ReportedKind::Dropped,
-        ReportKindTag::Ended => ReportedKind::Ended,
-        ReportKindTag::Lost => ReportedKind::Lost,
-        ReportKindTag::NotStated => ReportedKind::NotStated,
-    }
-}
-
 fn ended_report(kind: EndRead, shown: std::result::Result<DurableRoot, String>, at: EndPlace, as_named: bool) -> HeadReport {
     let (successor, order) = match shown {
         Ok(DurableRoot::Settled { end: Some(HeadEnd::Lost { successor }), order, .. }) => (successor.map(|successor| successor.db), order),
@@ -222,6 +194,13 @@ mod tests {
 
     fn settled(end: HeadEnd) -> std::result::Result<DurableRoot, String> {
         Ok(DurableRoot::Settled { at: EndPlace { head_version: 4, position: 9 }, end: Some(end), order: None })
+    }
+
+    #[test]
+    fn only_a_recorded_drop_is_printed_as_dropped() {
+        let kinds = [EndRead::Dropped, EndRead::Ended, EndRead::Lost, EndRead::Unexplained, EndRead::Silent];
+        assert_eq!(serde_json::to_value(kinds.map(reported_kind)).unwrap(),
+            serde_json::json!(["dropped", "ended", "lost", "not_stated", "not_stated"]));
     }
 
     #[test]

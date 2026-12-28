@@ -56748,11 +56748,11 @@
         "rtdb_head_look::look_step::birth_exit_code": "rust/crates/head-look/src/look_step.rs",
         "rtdb_head_look::look_step::birth_fallback_resolution": "rust/crates/head-look/src/look_step.rs",
         "rtdb_head_look::look_step::birth_names_other": "rust/crates/head-look/src/look_step.rs",
-        "rtdb_head_look::look_step::reported_kind_tag": "rust/crates/head-look/src/look_step.rs",
         "rtdb_head_look::told_end::exit_code": "rust/crates/head-look/src/told_end.rs",
         "rtdb_head_look::told_end::hears_end": "rust/crates/head-look/src/told_end.rs",
         "rtdb_head_look::told_end::own_look": "rust/crates/head-look/src/told_end.rs",
         "rtdb_head_look::told_end::read_end": "rust/crates/head-look/src/told_end.rs",
+        "rtdb_head_look::told_end::reported_kind": "rust/crates/head-look/src/told_end.rs",
         "rtdb_head_look::told_end::same_end": "rust/crates/head-look/src/told_end.rs",
         "rtdb_head_look::told_end::state_end": "rust/crates/head-look/src/told_end.rs",
         "rtdb_head_look::told_end::told_end": "rust/crates/head-look/src/told_end.rs"
@@ -56839,10 +56839,10 @@
           "replace": "EndKind::Terminal { named: true } | EndKind::Split => EndRead::Dropped,"
         },
         "reported_kind_confuses_dropped_with_ended": {
-          "function": "rtdb_head_look::look_step::reported_kind_tag",
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "EndKindTag::Dropped => ReportKindTag::Dropped,",
-          "replace": "EndKindTag::Dropped => ReportKindTag::Ended,",
+          "function": "rtdb_head_look::told_end::reported_kind",
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "EndRead::Dropped => ReportedKind::Dropped,",
+          "replace": "EndRead::Dropped => ReportedKind::Ended,",
           "defect": "A dropped end is reported as ended."
         },
         "the_birth_key_admits": {

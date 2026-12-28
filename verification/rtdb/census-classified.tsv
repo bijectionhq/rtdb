@@ -19671,7 +19671,6 @@ rust/crates/head-look/src/lib.rs	look_at_birth	shell	Forwards the requested data
 rust/crates/head-look/src/lib.rs	new	shell	Builds the database reference with validated cell and domain names and a placeholder pool.
 rust/crates/head-look/src/lib.rs	read_head_end	shell	Projects HeadEnd and successor presence into EndKind for told_end::read_end.
 rust/crates/head-look/src/lib.rs	report	shell	Renders told_end::own_look and pairs it with told_end::exit_code for the same answer.
-rust/crates/head-look/src/lib.rs	reported_kind	shell	Converts between the report enums and the tags consumed and returned by look_step::reported_kind_tag.
 rust/crates/head-look/src/registers.rs	birth	shell	Awaits the register read and passes the bytes to read_birth or carries its read error into BirthLook.
 rust/crates/head-look/src/registers.rs	decode_birth_step	shell	Adapts the log decoder and refusal text to BirthDecode, passing creation identity and witness selection to look_step.
 rust/crates/head-look/src/registers.rs	read_birth	shell	Renders birth_decode_immediate and consults read_head only for InspectHead, passing its result to birth_fallback_resolution.
