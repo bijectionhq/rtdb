@@ -181,7 +181,8 @@ pub(super) fn field_bytes(field: usize, usage: FieldUse) -> Option<usize> {
 }
 
 /// A size ceiling is useful only for a row of the declared physical type.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> row < rows && same_type))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (row < rows && same_type)))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.entryPresent
 pub(super) fn plain_row(row: usize, rows: usize, same_type: bool) -> bool {
     row < rows && same_type
 }
@@ -227,9 +228,23 @@ pub(super) fn may_pack(extension: bool, numeric: bool) -> bool {
     !extension && numeric
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.listSlots
+pub open spec fn padding_count_spec(width: Option<usize>) -> usize {
+    match width {
+        Some(n) => n,
+        None => 0,
+    }
+}
+}
+
 /// A masked list occupies its full fixed width, or no places for variable offsets.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures width is None ==> out == 0, width matches Some(n) ==> out == n,
+    ensures
+        out == padding_count_spec(width),
+        width is None ==> out == 0,
+        width matches Some(n) ==> out == n,
 ))]
 pub(super) fn padding_count(width: Option<usize>) -> usize {
     match width {

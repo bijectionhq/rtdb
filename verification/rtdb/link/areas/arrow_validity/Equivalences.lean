@@ -174,4 +174,24 @@ theorem aligned_picks_cover_every_cell {picks cells : Nat} (allPicked : covers_c
 #print axioms link_takes_absent
 #print axioms aligned_picks_cover_every_cell
 
+/-- A matching physical type still needs a row inside the source. -/
+theorem link_plain_row (row rows : Nat) (sameType : Bool) :
+    plain_row row rows sameType ↔ entryPresent row rows ∧ sameType = true := by
+  cases sameType <;> simp [plain_row, entryPresent_iff]
+
+/-- Masked list positions agree with the writer's absent-row rule. -/
+theorem link_padding_count_spec (width : Option Nat) :
+    padding_count_spec width = listSlots none width := by
+  cases width <;> rfl
+
+theorem masked_list_offset_fits (before width limit : Nat) :
+    before + padding_count_spec (some width) ≤ limit ↔
+      before + listSlots (some 0) (some width) + width ≤ limit := by
+  rw [link_padding_count_spec]
+  exact list_slots_fit before width limit
+
+#print axioms link_plain_row
+#print axioms link_padding_count_spec
+#print axioms masked_list_offset_fits
+
 end RTDB.Link.arrow_validity

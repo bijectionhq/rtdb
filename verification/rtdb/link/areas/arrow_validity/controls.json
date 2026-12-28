@@ -103,5 +103,19 @@
     "find": "out == (expected == 0)",
     "replace": "out == (expected <= 1)",
     "theorem": "link_omitted"
+  },
+  {
+    "name": "a_plain_row_can_exceed_the_array",
+    "file": "rust/crates/format/src/batch/selected_step.rs",
+    "find": "out == (row < rows && same_type)",
+    "replace": "out == (row <= rows && same_type)",
+    "theorem": "link_plain_row"
+  },
+  {
+    "name": "a_masked_list_takes_no_places",
+    "file": "rust/crates/format/src/batch/selected_step.rs",
+    "find": "        Some(n) => n,",
+    "replace": "        Some(n) => 0,",
+    "theorem": "link_padding_count_spec"
   }
 ]

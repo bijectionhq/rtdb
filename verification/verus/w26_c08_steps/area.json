@@ -4,6 +4,7 @@
     "rust/crates/text/src/score/mod.rs",
     "rust/crates/erasure/src/passes/erasure/retractions.rs",
     "rust/crates/format/src/batch/columns.rs",
+    "rust/crates/format/src/batch/selected.rs",
     "rust/crates/maintenance/src/driver.rs",
     "rust/crates/session/src/sql_preparation.rs",
     "rust/crates/typed-model/src/submit/decision/leaf.rs"
