@@ -19,12 +19,12 @@
   },
   "controls": {
     "control_erases": {
-      "defect": "Control with write access brings Erase, which nobody wrote.",
+      "defect": "Control with write access grants erase without an explicit request.",
       "mutate": [
         {
           "file": "rust/crates/host/src/config/stated_grant.rs",
-          "find": "        erase: stated.erase,\n",
-          "replace": "        erase: stated.erase || (stated.control && write),\n"
+          "find": "erase: stated.erase || matches!(stated.access, Access::Erase),",
+          "replace": "erase: stated.erase || matches!(stated.access, Access::Erase) || (stated.control && write),"
         }
       ],
       "expect": [
@@ -69,13 +69,13 @@
         }
       ]
     },
-    "an_erase_of_some_labels_is_accepted": {
-      "defect": "A grant that can never erase is accepted.",
+    "erase_access_is_ignored": {
+      "defect": "ERASE access loses its right unless the separate flag is set.",
       "mutate": [
         {
           "file": "rust/crates/host/src/config/stated_grant.rs",
-          "find": "if stated.erase && !stated.all_labels {",
-          "replace": "if stated.erase && !stated.all_labels && !write {"
+          "find": "erase: stated.erase || matches!(stated.access, Access::Erase),",
+          "replace": "erase: stated.erase,"
         }
       ],
       "expect": [
@@ -87,12 +87,12 @@
       ]
     },
     "a_denied_account_erases": {
-      "defect": "DENY beside erase is accepted.",
+      "defect": "Control overrides the contradiction between DENY and an explicit erase request.",
       "mutate": [
         {
           "file": "rust/crates/host/src/config/stated_grant.rs",
-          "find": "if stated.erase && !read {",
-          "replace": "if stated.erase && !read && !stated.control {"
+          "find": "if stated.erase && matches!(stated.access, Access::Deny) {",
+          "replace": "if stated.erase && matches!(stated.access, Access::Deny) && !stated.control {"
         }
       ],
       "expect": [
@@ -103,13 +103,13 @@
         }
       ]
     },
-    "unwritten_labels_are_accepted": {
-      "defect": "A list of labels to write is accepted from a reader.",
+    "a_reader_writes": {
+      "defect": "READ also grants write access.",
       "mutate": [
         {
           "file": "rust/crates/host/src/config/stated_grant.rs",
-          "find": "if stated.write_labels && !write {",
-          "replace": "if stated.write_labels && !read {"
+          "find": "Access::Read => (true, false, false),",
+          "replace": "Access::Read => (true, true, false),"
         }
       ],
       "expect": [
@@ -120,13 +120,13 @@
         }
       ]
     },
-    "unread_labels_are_accepted": {
-      "defect": "A list of labels to read is accepted beside DENY.",
+    "erase_access_reads": {
+      "defect": "ERASE also grants read access.",
       "mutate": [
         {
           "file": "rust/crates/host/src/config/stated_grant.rs",
-          "find": "if stated.read_labels && !read {",
-          "replace": "if stated.read_labels && !read && stated.write_labels {"
+          "find": "Access::Deny | Access::Erase => (false, false, false),",
+          "replace": "Access::Deny => (false, false, false),\n        Access::Erase => (true, false, false),"
         }
       ],
       "expect": [
@@ -137,13 +137,13 @@
         }
       ]
     },
-    "control_of_some_labels_is_accepted": {
-      "defect": "Control is given over a part of a database.",
+    "admin_loses_write": {
+      "defect": "ADMIN loses the write right granted to READ_WRITE.",
       "mutate": [
         {
           "file": "rust/crates/host/src/config/stated_grant.rs",
-          "find": "if stated.control && !stated.all_labels {",
-          "replace": "if stated.control && !stated.all_labels && !stated.read_labels {"
+          "find": "Access::ReadWrite | Access::Admin => (true, true, false),",
+          "replace": "Access::ReadWrite => (true, true, false),\n        Access::Admin => (true, false, false),"
         }
       ],
       "expect": [
@@ -154,13 +154,13 @@
         }
       ]
     },
-    "unlabelled_readers_see_labelled_rows": {
-      "defect": "An account without any label reads protected rows.",
+    "handoff_is_lost": {
+      "defect": "READ_AND_HANDOFF_WRITER loses its handoff right.",
       "mutate": [
         {
           "file": "rust/crates/host/src/config/stated_grant.rs",
-          "find": "protected: read && (stated.all_labels || stated.read_labels)",
-          "replace": "protected: read"
+          "find": "Access::ReadAndHandoffWriter => (true, false, true),",
+          "replace": "Access::ReadAndHandoffWriter => (true, false, false),"
         }
       ],
       "expect": [
@@ -189,18 +189,52 @@
       ]
     },
     "a_plain_grant_is_refused": {
-      "defect": "A grant without a contradiction is refused.",
+      "defect": "A consistent grant is refused.",
       "mutate": [
         {
           "file": "verification/verus/stated_grant/laws.rs",
-          "find": "        }\n    }\n    out\n}",
-          "replace": "        }\n    }\n    Err(Contradiction::EraseDenied)\n}"
+          "find": "    give(stated)\n}",
+          "replace": "    Err(Contradiction::EraseDenied)\n}"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/stated_grant/laws.rs",
           "function": "a_plain_grant_is_taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "operator_and_reader_are_reversed": {
+      "defect": "The footprint read goes to the plain reader instead of the operator.",
+      "mutate": [
+        {
+          "file": "verification/verus/stated_grant/laws.rs",
+          "find": "    (plain, operator)\n}",
+          "replace": "    (operator, plain)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stated_grant/laws.rs",
+          "function": "control_adds_the_footprint_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_denial_always_contradicts": {
+      "defect": "DENY is refused even when erase was never requested.",
+      "mutate": [
+        {
+          "file": "verification/verus/stated_grant/laws.rs",
+          "find": "    denied\n}",
+          "replace": "    Err(Contradiction::EraseDenied)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stated_grant/laws.rs",
+          "function": "a_denial_gives_nothing",
           "category": "postcondition not satisfied"
         }
       ]

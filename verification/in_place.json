@@ -58720,8 +58720,8 @@
         "a_denied_account_erases": {
           "function": "rtdb_host::config::stated_grant::give",
           "file": "rust/crates/host/src/config/stated_grant.rs",
-          "find": "if stated.erase && !read {",
-          "replace": "if stated.erase && !read && !stated.control {"
+          "find": "if stated.erase && matches!(stated.access, Access::Deny) {",
+          "replace": "if stated.erase && matches!(stated.access, Access::Deny) && !stated.control {"
         },
         "a_denied_operator_reads_footprints": {
           "function": "rtdb_host::config::stated_grant::give",
@@ -58765,11 +58765,11 @@
           "find": "        if !stated.reader {\n",
           "replace": "        if false {\n"
         },
-        "an_erase_of_some_labels_is_accepted": {
+        "erase_access_is_ignored": {
           "function": "rtdb_host::config::stated_grant::give",
           "file": "rust/crates/host/src/config/stated_grant.rs",
-          "find": "if stated.erase && !stated.all_labels {",
-          "replace": "if stated.erase && !stated.all_labels && !write {"
+          "find": "erase: stated.erase || matches!(stated.access, Access::Erase),",
+          "replace": "erase: stated.erase,"
         },
         "an_exact_limit_is_short": {
           "function": "rtdb_host::config::setting_step::missing_bytes",
@@ -58780,8 +58780,8 @@
         "control_erases": {
           "function": "rtdb_host::config::stated_grant::give",
           "file": "rust/crates/host/src/config/stated_grant.rs",
-          "find": "        erase: stated.erase,\n",
-          "replace": "        erase: stated.erase || (stated.control && write),\n"
+          "find": "erase: stated.erase || matches!(stated.access, Access::Erase),",
+          "replace": "erase: stated.erase || matches!(stated.access, Access::Erase) || (stated.control && write),"
         },
         "control_hands_off": {
           "function": "rtdb_host::config::stated_grant::give",
@@ -58789,11 +58789,11 @@
           "find": "        handoff,\n        footprint",
           "replace": "        handoff: handoff || (stated.control && write),\n        footprint"
         },
-        "control_of_some_labels_is_accepted": {
+        "admin_loses_write": {
           "function": "rtdb_host::config::stated_grant::give",
           "file": "rust/crates/host/src/config/stated_grant.rs",
-          "find": "if stated.control && !stated.all_labels {",
-          "replace": "if stated.control && !stated.all_labels && !stated.read_labels {"
+          "find": "Access::ReadWrite | Access::Admin => (true, true, false),",
+          "replace": "Access::ReadWrite => (true, true, false),\n        Access::Admin => (true, false, false),"
         },
         "execution_gets_the_whole_limit": {
           "function": "rtdb_host::config::setting_step::execution_share",
@@ -58801,23 +58801,23 @@
           "find": "        Ok(limit - cache)\n",
           "replace": "        Ok(limit)\n"
         },
-        "unlabelled_readers_see_labelled_rows": {
+        "handoff_is_lost": {
           "function": "rtdb_host::config::stated_grant::give",
           "file": "rust/crates/host/src/config/stated_grant.rs",
-          "find": "protected: read && (stated.all_labels || stated.read_labels)",
-          "replace": "protected: read"
+          "find": "Access::ReadAndHandoffWriter => (true, false, true),",
+          "replace": "Access::ReadAndHandoffWriter => (true, false, false),"
         },
-        "unread_labels_are_accepted": {
+        "erase_access_reads": {
           "function": "rtdb_host::config::stated_grant::give",
           "file": "rust/crates/host/src/config/stated_grant.rs",
-          "find": "if stated.read_labels && !read {",
-          "replace": "if stated.read_labels && !read && stated.write_labels {"
+          "find": "Access::Deny | Access::Erase => (false, false, false),",
+          "replace": "Access::Deny => (false, false, false),\n        Access::Erase => (true, false, false),"
         },
-        "unwritten_labels_are_accepted": {
+        "a_reader_writes": {
           "function": "rtdb_host::config::stated_grant::give",
           "file": "rust/crates/host/src/config/stated_grant.rs",
-          "find": "if stated.write_labels && !write {",
-          "replace": "if stated.write_labels && !read {"
+          "find": "Access::Read => (true, false, false),",
+          "replace": "Access::Read => (true, true, false),"
         },
         "w11_cfg_ca_bundle_allows_oversize": {
           "function": "rtdb_host::config::config_step::ca_bundle_size_valid",
