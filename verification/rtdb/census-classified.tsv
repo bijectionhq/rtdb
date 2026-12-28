@@ -23436,6 +23436,7 @@ rust/crates/log/src/database_scope.rs	uncommitted_read	shell	Checks boundary_ste
 rust/crates/log/src/database_scope.rs	under	shell	thin log engine shell
 rust/crates/log/src/database_scope.rs	undescribed	shell	names the causes that say that no keeper describes a segment
 rust/crates/log/src/database_scope.rs	update_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	wall_rate	shell	Forwards this handle's configured bounds to PoolClocks::wall_rate, which takes the retained rate under the pool lock.
 rust/crates/log/src/database_scope.rs	widen_policy_floor	shell	Runs ClockEnvelope::widen under the pool clock lock and returns its floor.
 rust/crates/log/src/database_scope.rs	withdraw_unmarked_restores	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope/head_acts.rs	after	shell	Projects each Next variant to the matching After tag checked by seal-evidence.

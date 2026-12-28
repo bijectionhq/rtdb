@@ -3528,8 +3528,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "an unborn retirement answers only with the receipt of its own order, created or found whole",
-            "Some(held) if held == receipt => Ok(RetireUnbornOutcome::RetiredUnborn(receipt)),",
-            ("Some(held) => Ok(RetireUnbornOutcome::RetiredUnborn(held)),",),
+            "UnbornFenceReceipt::decode(&read.head).map(|held| held == receipt)",
+            ("UnbornFenceReceipt::decode(&read.head).map(|_| true)",),
         )
         self.check_rejected_replacements(
             shell, "the unsealed fork witness requires a checked drop before the first record of the child log",
@@ -4289,8 +4289,8 @@ class ControlPlaneShellTests(ShellCase):
              "RetireUnbornOutcome::RetiredUnborn(receipt) => Ok(RetireOutcome::Unborn(receipt.bytes())),",
              "RetireUnbornOutcome::RetiredUnborn(_) => Ok(RetireOutcome::Unborn(order.bytes())),"),
             ("a retirement of an unborn child answers its own receipt only where the slot holds exactly that receipt",
-             "Some(held) if held == receipt => Ok(RetireUnbornOutcome::RetiredUnborn(receipt)),",
-             "Some(_) => Ok(RetireUnbornOutcome::RetiredUnborn(receipt)),"),
+             "UnbornFenceReceipt::decode(&read.head).map(|held| held == receipt)",
+             "UnbornFenceReceipt::decode(&read.head).map(|held| held.decision == receipt.decision)"),
             ("the retirement names the child, its reserved feed key and the order's reservation and decision",
              "feed_key, reservation: order.reservation, decision: order.decision,",
              "feed_key, reservation: order.decision, decision: order.decision,"),
