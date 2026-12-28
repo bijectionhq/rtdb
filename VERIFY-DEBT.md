@@ -12930,3 +12930,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - fix(embedded): zeroize registered token and roster keys (unverified)
   Run `cargo test --locked -p rtdb-embedded registered::tests` and review serialization, replay and key clearing on failed opens and rotation.
   Include registered recovery and secret lifetime obligations in the final formal pass.
+
+- tidy(dev): track embedded receipt verification and retire stale vocabulary rows (unverified)
+  Run `python3 dev/lint-signing-domains.py --selftest` during final qualification and check the vocabulary baseline again on the final tree.
+  Only comments changed in Rust.

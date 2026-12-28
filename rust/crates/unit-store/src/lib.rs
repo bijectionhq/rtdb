@@ -1,4 +1,4 @@
-//! Admitted storage I/O, byte custody and read caching.
+//! Admitted storage I/O, byte retention and read caching.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![deny(unsafe_code)]

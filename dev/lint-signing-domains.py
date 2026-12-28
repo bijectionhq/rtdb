@@ -41,7 +41,7 @@ REGISTRY = "rust/crates/crypto/src/signing_domain.rs"
 # Each file that checks a signature outside `Signed::verify`. The recovery certificate is under a context of Logkeeper.
 RAW_CHECKS = (
     "rust/crates/cell-registers/src/records/founder_authority.rs",
-    "rust/crates/typed-memory/src/memory/local_receipt.rs",
+    "rust/crates/embedded/src/engine.rs",
 )
 # The primitives themselves.
 PRIMITIVES = "rust/crates/crypto/src/"

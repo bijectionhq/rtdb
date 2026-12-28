@@ -2,7 +2,7 @@
 //!
 //! A publication's parts are released once, and the release is kept with the bytes that it gave back. So a run looks first for a
 //! release of the key and gives that answer again. It releases parts only of a key that no Publish and no discard has ended.
-//! The answer waits until the payload keys that no root holds are gone from custody. A caller hears of a failure after the
+//! The answer waits for retirement of every payload key that no root holds. A caller hears of a failure after the
 //! release as open, never as if nothing had happened. A run that is dropped leaves uploaded pages that no root names, or a release
 //! that the next run finds. `verification/verus/abandon_run` mounts this file.
 
@@ -79,7 +79,7 @@ pub uninterp spec fn elsewhere() -> bool;
 pub uninterp spec fn used() -> bool;
 /// The release of this run was applied.
 pub uninterp spec fn applied() -> bool;
-/// Custody holds no payload key that the root let go.
+/// Every payload key that the root released has been retired.
 pub uninterp spec fn retired() -> bool;
 
 pub open spec fn answered<E>(ask: Ask, told: Told<E>) -> bool {
