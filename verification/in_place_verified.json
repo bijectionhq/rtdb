@@ -1188,7 +1188,7 @@
       }
     },
     "rust/crates/changes": {
-      "source": "76f715bdeee70171ae96f87d278741829795b4c12810652158dc3b3d32eebee1",
+      "source": "fec3bb9453316dee7386b22181b98d8ae757f88b9cb822829a96efeef044ce5a",
       "functions": {
         "rust/crates/changes/src/changes/after_erase.rs": {
           "20": "rtdb_changes::changes::after_erase::after_erase"
@@ -1325,7 +1325,7 @@
           "70": "rtdb_changes::changes::told::told_of_put",
           "81": "rtdb_changes::changes::told::told_of_end",
           "87": "rtdb_changes::changes::told::names_series",
-          "121": "rtdb_changes::changes::told::edit_keeps"
+          "120": "rtdb_changes::changes::told::edit_keeps"
         },
         "rust/crates/changes/src/changes/transition_step.rs": {
           "29": "rtdb_changes::changes::transition::transition_step::stable_number",
@@ -2325,7 +2325,7 @@
       }
     },
     "rust/crates/domain": {
-      "source": "04f8dca6a040cf4edf7c663414b62991a2e5de22bc15479c150fe45d37d8ded8",
+      "source": "c1555af973e916345dd36108b24f0ba699d4b60668314ed522ef06e6f5421f35",
       "functions": {
         "rust/crates/domain/src/audience_step.rs": {
           "46": "rtdb_domain::audience_step::admits"
@@ -4919,7 +4919,7 @@
       }
     },
     "rust/crates/geometry": {
-      "source": "5e03b9e0164be3887a69b2a23f44bf5ab760b47dda4d3e5794721b859233a423",
+      "source": "73f34e8d661940971d242aba0583a690aac5a968f996715ad0b16d60b6ee22b5",
       "functions": {
         "rust/crates/geometry/src/admission_step.rs": {
           "26": "rtdb_geometry::admission_step::resource_char",
@@ -6567,7 +6567,7 @@
       }
     },
     "rust/crates/identity": {
-      "source": "c158e306f6b7a9062d1a120906c479e73cacdff0602da4e9a32b9ba1ea980cd6",
+      "source": "99aad26e553c315adecf1689cce1043766fe3102c18f413183dff4234ee4b261",
       "functions": {
         "rust/crates/identity/src/cell_authority/cell_authority_step.rs": {
           "26": "rtdb_identity::cell_authority::cell_authority_step::forgets",
@@ -10638,7 +10638,7 @@
       }
     },
     "rust/crates/register-schema": {
-      "source": "805097e579ae223796f5eda7df97cb6c40d31d2d86726844a28f89c8b55c8dda",
+      "source": "921cb4f86444cfecc4f95ca67a57342d85b5c1ed57185a8336d293534da67f0a",
       "functions": {
         "rust/crates/register-schema/src/register/family.rs": {
           "25": "rtdb_register_schema::register::family::Owner::__from_macro_segment",
@@ -10646,24 +10646,31 @@
           "47": "rtdb_register_schema::register::family::ScopeKind::as_str",
           "88": "rtdb_register_schema::register::family::GrantClass::scope_kind",
           "98": "rtdb_register_schema::register::family::GrantClass::as_str",
-          "205": "rtdb_register_schema::register::family::RegisterFamily::new",
-          "216": "rtdb_register_schema::register::family::RegisterFamily::scope_kind",
-          "218": "rtdb_register_schema::register::family::RegisterFamily::grant_class",
-          "220": "rtdb_register_schema::register::family::RegisterFamily::write_discipline",
-          "222": "rtdb_register_schema::register::family::RegisterFamily::owner",
-          "224": "rtdb_register_schema::register::family::RegisterFamily::family",
-          "226": "rtdb_register_schema::register::family::RegisterFamily::format"
+          "214": "rtdb_register_schema::register::family::RegisterFamily::new",
+          "225": "rtdb_register_schema::register::family::RegisterFamily::scope_kind",
+          "227": "rtdb_register_schema::register::family::RegisterFamily::grant_class",
+          "229": "rtdb_register_schema::register::family::RegisterFamily::write_discipline",
+          "231": "rtdb_register_schema::register::family::RegisterFamily::owner",
+          "233": "rtdb_register_schema::register::family::RegisterFamily::family",
+          "235": "rtdb_register_schema::register::family::RegisterFamily::format",
+          "246": "rtdb_register_schema::register::family::RegisterNamespace::scope_kind",
+          "260": "rtdb_register_schema::register::family::RegisterNamespace::grant_class",
+          "273": "rtdb_register_schema::register::family::RegisterNamespace::family"
         },
         "rust/crates/register-schema/src/register/key_step.rs": {
-          "48": "rtdb_register_schema::register::key_step::is_plain",
-          "65": "rtdb_register_schema::register::key_step::fits",
-          "72": "rtdb_register_schema::register::key_step::has_at",
-          "100": "rtdb_register_schema::register::key_step::scope_end",
-          "127": "rtdb_register_schema::register::key_step::same_bytes",
-          "156": "rtdb_register_schema::register::key_step::continuation_advances",
-          "166": "rtdb_register_schema::register::key_step::has_proper_prefix",
-          "173": "rtdb_register_schema::register::key_step::has_trailing_slash",
-          "187": "rtdb_register_schema::register::key_step::is_reserved_rtdb_root"
+          "70": "rtdb_register_schema::register::key_step::is_plain",
+          "88": "rtdb_register_schema::register::key_step::is_component",
+          "93": "rtdb_register_schema::register::key_step::is_address",
+          "120": "rtdb_register_schema::register::key_step::admitted",
+          "124": "rtdb_register_schema::register::key_step::fits",
+          "131": "rtdb_register_schema::register::key_step::has_at",
+          "159": "rtdb_register_schema::register::key_step::scope_end",
+          "187": "rtdb_register_schema::register::key_step::lies_in_family",
+          "208": "rtdb_register_schema::register::key_step::same_bytes",
+          "237": "rtdb_register_schema::register::key_step::continuation_advances",
+          "247": "rtdb_register_schema::register::key_step::has_proper_prefix",
+          "254": "rtdb_register_schema::register::key_step::has_trailing_slash",
+          "268": "rtdb_register_schema::register::key_step::is_reserved_rtdb_root"
         },
         "rust/crates/register-schema/src/register/write_discipline.rs": {
           "26": "rtdb_register_schema::register::write_discipline::WriteDiscipline::allows_replace",
@@ -11098,8 +11105,11 @@
       }
     },
     "rust/crates/schema": {
-      "source": "03483c6c6ea6f8bcb3cff33a625d4903b721f1002d529580bc0b63df2a58f0ed",
+      "source": "c0be61cf42f362dbc1a6c45398fa65f9e7b99f796904826ff1f61a4f0c810cd4",
       "functions": {
+        "rust/crates/schema/src/instant/sample_step.rs": {
+          "24": "rtdb_schema::instant::sample_step::sample_end"
+        },
         "rust/crates/schema/src/model/charge.rs": {
           "40": "rtdb_schema::model::charge::prefix",
           "76": "rtdb_schema::model::charge::row",
@@ -11126,12 +11136,13 @@
           "292": "rtdb_schema::model::model_step::instant_series_schema_valid",
           "307": "rtdb_schema::model::model_step::table_bounds_within_limits",
           "336": "rtdb_schema::model::model_step::total_index_policy_verdict",
-          "364": "rtdb_schema::model::model_step::column_predates_version",
-          "382": "rtdb_schema::model::model_step::row_key_sizes_valid",
-          "388": "rtdb_schema::model::model_step::row_unit_count_valid",
-          "396": "rtdb_schema::model::model_step::row_unit_len_valid",
-          "417": "rtdb_schema::model::model_step::row_column_admission_verdict",
-          "443": "rtdb_schema::model::model_step::struct_field_fits"
+          "357": "rtdb_schema::model::model_step::bound_begins",
+          "372": "rtdb_schema::model::model_step::column_predates_version",
+          "390": "rtdb_schema::model::model_step::row_key_sizes_valid",
+          "396": "rtdb_schema::model::model_step::row_unit_count_valid",
+          "404": "rtdb_schema::model::model_step::row_unit_len_valid",
+          "425": "rtdb_schema::model::model_step::row_column_admission_verdict",
+          "451": "rtdb_schema::model::model_step::struct_field_fits"
         },
         "rust/crates/schema/src/model/model_w41_step.rs": {
           "19": "rtdb_schema::model::model_w41_step::row_bytes"
@@ -15936,7 +15947,7 @@
       }
     },
     "rust/crates/wire": {
-      "source": "3c5b0a3926b84244871cbd08a4159c68166c6749bc35a65e9d03fb606d50a960",
+      "source": "edbfd82340dc05c2a27255b06dcc04434f954f43c9b160322c98e6a98de8431a",
       "functions": {
         "rust/crates/wire/src/admission_rule.rs": {
           "39": "rtdb_wire::admission_rule::identifier_bytes",
@@ -16008,6 +16019,10 @@
           "273": "rtdb_wire::fields_rule::nested_frame",
           "289": "rtdb_wire::fields_rule::admission_input",
           "313": "rtdb_wire::fields_rule::field_route"
+        },
+        "rust/crates/wire/src/grpc/timeout_step.rs": {
+          "79": "rtdb_wire::grpc::timeout_step::timeout_parts",
+          "101": "rtdb_wire::grpc::timeout_step::unit_letter"
         },
         "rust/crates/wire/src/pool_relay/pool_relay_w44_step.rs": {
           "24": "rtdb_wire::pool_relay::pool_relay_w44_step::in_directory"
