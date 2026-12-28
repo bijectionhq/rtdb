@@ -4,6 +4,7 @@ package rtdb.v1.tables;
 
 import "v1/evidence.proto";
 import "v1/read.proto";
+import "v1/submit.proto";
 import "v1/erasure_and_retention.proto";
 import "v1/outcome.proto";
 import "v1/types.proto";
