@@ -1056,6 +1056,23 @@
         }
       ]
     },
+    "written_fork_skips_coverage": {
+      "defect": "A fork with records after its birth is admitted as unwritten.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "EndingStep::UnsealedFork { end_position, inherited_cut } => end_position == inherited_cut,",
+          "replace": "EndingStep::UnsealedFork { end_position, inherited_cut } => end_position >= inherited_cut,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "skips_coverage_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "drop_skips_coverage": {
       "defect": "A dropped database skips coverage.",
       "mutate": [

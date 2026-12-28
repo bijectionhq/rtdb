@@ -58,6 +58,15 @@ pub(super) fn ends_before(owned: bool, through: u64, at: u64) -> bool {
     owned && through < at
 }
 
+/// Whether any higher epoch exists determines whether the sealed epoch itself fits below the fence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    epoch < u64::MAX ==> out as int == epoch + 1,
+    epoch == u64::MAX ==> out == u64::MAX,
+))]
+pub(super) fn parked_below(epoch: u64) -> u64 {
+    epoch.saturating_add(1)
+}
+
 /// Whether anything beside the database still needs its lineage.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (live_children || open_edges || pending_edit || owes_beside_loss),

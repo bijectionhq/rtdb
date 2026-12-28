@@ -29541,8 +29541,7 @@ rust/crates/reclaim/src/due.rs	due_items	shell	collects the items; due_step::und
 rust/crates/reclaim/src/due.rs	push_disposal	shell	copies the retention time of a dropped ending into the item
 rust/crates/reclaim/src/due.rs	push_erases	shell	keeps the least deadline of each issuer in an ordered map and pushes one erase for each
 rust/crates/reclaim/src/evidence.rs	holds_before	shell	ends_before decides for each live root
-rust/crates/reclaim/src/evidence.rs	parked	shell	sets the fence to the saturating successor of the last sealed writer epoch
-rust/crates/reclaim/src/evidence.rs	unsealed_fork	shell	compares the end with the inherited cut, which the shell law disposal-tombstone fixes
+rust/crates/reclaim/src/evidence.rs	unsealed_fork	shell	Passes the child's end and log birth position to skips_coverage_step and constructs the checked fork only on acceptance.
 rust/crates/reclaim/src/history.rs	check_history_floor	shell	below_history_floor and greatest_refused decide; looks up the floor of each table and refuses tables without a map
 rust/crates/reclaim/src/outside.rs	decide	shell	Words the verified cut of an object as its puncture plan.
 rust/crates/reclaim/src/outside.rs	follow	shell	Records the reading of a visited database, or its relisted births, in the readings.

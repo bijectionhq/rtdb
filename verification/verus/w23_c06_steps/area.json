@@ -83,6 +83,7 @@
     "proof::evidence_step::published_at": "rust/crates/reclaim/src/evidence_step.rs",
     "proof::evidence_step::root_coordinate": "rust/crates/reclaim/src/evidence_step.rs",
     "proof::evidence_step::ends_before": "rust/crates/reclaim/src/evidence_step.rs",
+    "proof::evidence_step::parked_below": "rust/crates/reclaim/src/evidence_step.rs",
     "proof::evidence_step::holds_lineage": "rust/crates/reclaim/src/evidence_step.rs",
     "proof::evidence_step::coverage_of": "rust/crates/reclaim/src/evidence_step.rs",
     "proof::evidence_step::excused": "rust/crates/reclaim/src/evidence_step.rs",
@@ -824,6 +825,23 @@
         {
           "file": "rust/crates/reclaim/src/evidence_step.rs",
           "function": "ends_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_evidence_parked_below": {
+      "defect": "The last sealed writer wraps the fence to zero and loses every earlier epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/evidence_step.rs",
+          "find": "epoch.saturating_add(1)",
+          "replace": "if epoch == u64::MAX { 0 } else { epoch + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/evidence_step.rs",
+          "function": "parked_below",
           "category": "postcondition not satisfied"
         }
       ]

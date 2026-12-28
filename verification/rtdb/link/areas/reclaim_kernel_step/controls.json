@@ -28,6 +28,13 @@
     "replace": "    else { kind == 0 }"
   },
   {
+    "name": "written_fork_skips_coverage",
+    "theorem": "link_skips_code",
+    "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
+    "find": "else if kind == 3 { end_position == inherited_cut }",
+    "replace": "else if kind == 3 { end_position >= inherited_cut }"
+  },
+  {
     "name": "loss_names_a_successor_it_was_not_given",
     "theorem": "link_lost_code",
     "file": "verification/verus/reclaim_kernel_step/link_projection.rs",

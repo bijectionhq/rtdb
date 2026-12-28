@@ -1058,6 +1058,9 @@ mod tests {
         assert!(!claim_collectable(&claim(5, Some(WriterFence::installed(5))), &roots, &claims, false), "it is the installed one");
         assert!(claim_collectable(&claim(5, Some(WriterFence::installed(6))), &roots, &claims, false), "a successor is installed");
         assert!(claim_collectable(&claim(5, parked), &roots, &claims, false), "its log is sealed");
+        let last = Some(WriterFence::parked(u64::MAX));
+        assert!(claim_collectable(&claim(u64::MAX - 1, last), &roots, &claims, false));
+        assert!(!claim_collectable(&claim(u64::MAX, last), &roots, &claims, false));
         assert!(claim_collectable(&claim(4, None), &roots, &claims, false), "a later writer registered its roots");
         assert!(claim_collectable(&claim(0, None), &roots, &claims, false));
         let unrooted_fork = RootSet { registered_epoch: 1, live: BTreeSet::from([(DB, 7, [1; 32])]), ..RootSet::default() };

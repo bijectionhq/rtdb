@@ -18,8 +18,9 @@ in `reclaim/src/kernel_step.rs` over integers and booleans (`removal_step`,
 bind those bodies, and `shells/reclaim-kernel-step.json` binds each function below delegating to its step:
 - `reclaim/src/evidence.rs`:
   - `EndingKind`, `CheckedEnding::{lost, unsealed_fork}` are `EndingKind`, `Ending.lost`, `Ending.unsealedFork`
-    (`shells/disposal-tombstone.json`, "only EndingKind::Dropped carries a retention hold and UnsealedFork requires end
-    == inherited cut", "a declared loss without a successor constructs no CheckedEnding").
+    (`shells/disposal-tombstone.json`, "only EndingKind::Dropped carries a retention hold and an UnsealedFork ends where its log is born",
+    "a declared loss without a successor constructs no CheckedEnding").
+    The child's own log starts at zero, even when it inherits a later position from its parent.
 - `reclaim/src/removal.rs`: `decide_object_removal`'s guards in order are `decideRemoval`
   (`shells/reverse-birth.json`, "decide_object_removal deletes only when no kept root reaches the object and aborts on
   missing evidence"). Its reachability answer (`reach(..)?`), its retirement guard (`roots.holds_before`) and its claim
@@ -695,6 +696,13 @@ theorem ending_skips_coverage_iff (ending : Ending) :
   | unsealedFork cut => simp [endingSkipsCoverage, hk]
   | dropped r => simp [endingSkipsCoverage, hk]
   | lost s => simp [endingSkipsCoverage, hk]
+
+/-- The constructor and disposal consult the same coverage decision at the child's log origin. -/
+theorem unsealed_fork_at_birth (database : Db) (endPosition : Nat) :
+    Ending.unsealedFork database endPosition 0 =
+      let fork : Ending := ⟨database, endPosition, .unsealedFork 0⟩
+      if endingSkipsCoverage fork then some fork else none := by
+  simp [Ending.unsealedFork, endingSkipsCoverage]
 
 theorem an_unsealed_fork_ends_at_its_inherited_cut {database : Db} {endPosition inheritedCut : Nat} {e : Ending}
     (h : Ending.unsealedFork database endPosition inheritedCut = some e) :

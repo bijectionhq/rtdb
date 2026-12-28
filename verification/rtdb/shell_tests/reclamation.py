@@ -2288,10 +2288,14 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "disposal-tombstone",
             "only EndingKind::Dropped carries a retention hold and an UnsealedFork ends where its log is born",
-            "if end_position != BIRTH_POSITION {\n"
-            "            return None;\n"
-            "        }",
-            ("if false {\n            return None;\n        }",),
+            "if !crate::kernel_step::skips_coverage_step(&fork) {",
+            ("if false {", "if crate::kernel_step::skips_coverage_step(&fork) {"),
+        )
+        self.check_rejected_replacements(
+            "disposal-tombstone",
+            "only EndingKind::Dropped carries a retention hold and an UnsealedFork ends where its log is born",
+            "inherited_cut: BIRTH_POSITION",
+            ("inherited_cut: end_position",),
         )
 
         # Law (7): RH hold is Dropped-only, judged on keeper-witnessed time, never defers erasure,

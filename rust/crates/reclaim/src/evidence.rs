@@ -68,7 +68,7 @@ impl WriterFence {
     pub fn installed(epoch: u64) -> Self { Self { below: epoch } }
 
     /// The head is sealed, and `epoch` was the last to write to it.
-    pub fn parked(epoch: u64) -> Self { Self { below: epoch.saturating_add(1) } }
+    pub fn parked(epoch: u64) -> Self { Self { below: evidence_step::parked_below(epoch) } }
 
     /// The first writer epoch that may still append.
     pub fn below(self) -> u64 { self.below }
@@ -190,12 +190,13 @@ impl CheckedEnding {
     }
 
     pub fn unborn(database: Uuid) -> Self {
-        Self { database, end_position: 0, kind: EndingKind::Unborn }
+        Self { database, end_position: BIRTH_POSITION, kind: EndingKind::Unborn }
     }
 
     /// `None` where the log of the child has a record, which only a drop accounts for.
     pub fn unsealed_fork(database: Uuid, end_position: u64) -> Option<Self> {
-        if end_position != BIRTH_POSITION {
+        let fork = crate::kernel_step::EndingStep::<()>::UnsealedFork { end_position, inherited_cut: BIRTH_POSITION };
+        if !crate::kernel_step::skips_coverage_step(&fork) {
             return None;
         }
         Some(Self { database, end_position, kind: EndingKind::UnsealedFork })

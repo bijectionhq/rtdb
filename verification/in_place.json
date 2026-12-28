@@ -86143,6 +86143,7 @@
         "rtdb_reclaim::evidence::evidence_step::ends_before": "rust/crates/reclaim/src/evidence_step.rs",
         "rtdb_reclaim::evidence::evidence_step::excused": "rust/crates/reclaim/src/evidence_step.rs",
         "rtdb_reclaim::evidence::evidence_step::holds_lineage": "rust/crates/reclaim/src/evidence_step.rs",
+        "rtdb_reclaim::evidence::evidence_step::parked_below": "rust/crates/reclaim/src/evidence_step.rs",
         "rtdb_reclaim::evidence::evidence_step::published_at": "rust/crates/reclaim/src/evidence_step.rs",
         "rtdb_reclaim::evidence::evidence_step::root_coordinate": "rust/crates/reclaim/src/evidence_step.rs",
         "rtdb_reclaim::family_end::CondemnedFamily::decide": "rust/crates/reclaim/src/family_end.rs",
@@ -86593,6 +86594,12 @@
           "file": "rust/crates/reclaim/src/evidence_step.rs",
           "find": "    live_children || open_edges || pending_edit || owes_beside_loss\n}",
           "replace": "    live_children || open_edges || pending_edit\n}"
+        },
+        "w23_c06_evidence_parked_below": {
+          "function": "rtdb_reclaim::evidence::evidence_step::parked_below",
+          "file": "rust/crates/reclaim/src/evidence_step.rs",
+          "find": "epoch.saturating_add(1)",
+          "replace": "epoch"
         },
         "w23_c06_evidence_published_at": {
           "function": "rtdb_reclaim::evidence::evidence_step::published_at",
