@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
@@ -15,7 +16,7 @@ pub mod lex;
 pub mod byte_order_keys;
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
-#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/index_key/ordered.rs"]
 pub mod index_key;
 
 #[path = "../../../rust/crates/typed-model/src/seen.rs"]

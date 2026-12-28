@@ -1,7 +1,7 @@
 //! The bytes of a live key and the tombstone are never the same.
 
 use crate::stored_key::{StoredKey, live, live_tag, read, tombstone_bytes};
-use rtdb_value::format_tag::terminated;
+use rtdb_storage_encoding::format_tag::terminated;
 use vstd::prelude::*;
 
 verus! {

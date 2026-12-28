@@ -1,8 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_value;
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_reclaim;
-#[path = "../../../rust/crates/value/src/time/event_op.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/time/event_op.rs"]
 pub mod event_op;
 pub mod time { pub use crate::event_op::EventOp; }
 #[path = "../../../rust/crates/reclaim/src/row_fate.rs"]
