@@ -78,21 +78,21 @@ pub fn http_status_ok(status: u16) -> bool {
         ok == (
             !client_id_empty
             && !secret_empty
-            && max_proof_age_secs >= MIN_PROOF_AGE_SECS
-            && max_proof_age_secs <= MAX_PROOF_AGE_SECS
+            && age_nanos >= MIN_PROOF_AGE_SECS as int * 1_000_000_000
+            && age_nanos <= MAX_PROOF_AGE_SECS as int * 1_000_000_000
             && !has_empty_accepted
         ),
 ))]
 pub fn config_bounds_valid(
     client_id_empty: bool,
     secret_empty: bool,
-    max_proof_age_secs: u64,
+    age_nanos: u128,
     has_empty_accepted: bool,
 ) -> bool {
     !client_id_empty
         && !secret_empty
-        && max_proof_age_secs >= MIN_PROOF_AGE_SECS
-        && max_proof_age_secs <= MAX_PROOF_AGE_SECS
+        && age_nanos >= MIN_PROOF_AGE_SECS as u128 * 1_000_000_000
+        && age_nanos <= MAX_PROOF_AGE_SECS as u128 * 1_000_000_000
         && !has_empty_accepted
 }
 
@@ -129,6 +129,19 @@ pub fn client_credentials_bytes(id_len: usize, secret_len: usize, struct_size: u
         Some(strings) => strings.checked_add(struct_size),
         None => None,
     }
+}
+
+/// All text retained while polling, including the peer address used for admission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_none() <==> url as int + code as int + user as int + peer as int + header as int > usize::MAX as int,
+        out matches Some(n) ==> n as int == url as int + code as int + user as int + peer as int + header as int,
+))]
+pub fn device_memory_bytes(url: usize, code: usize, user: usize, peer: usize, header: usize) -> Option<usize> {
+    let Some(fields) = url.checked_add(code) else { return None };
+    let Some(named) = fields.checked_add(user) else { return None };
+    let Some(addressed) = named.checked_add(peer) else { return None };
+    addressed.checked_add(header)
 }
 
 /// Accumulates one form field's unencoded size (`key + value + 2` for `=` and `&`).

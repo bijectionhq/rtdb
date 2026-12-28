@@ -338,20 +338,12 @@ impl Provider {
     }
 
     fn validate_open_config(config: &OidcConfig) -> Result<()> {
-        let max_proof_secs = if config.max_proof_age.subsec_nanos() == 0 {
-            config.max_proof_age.as_secs()
-        } else {
-            config.max_proof_age.as_secs().saturating_add(1)
-        };
-        let within_min = config.max_proof_age >= Duration::from_secs(oidc_step::MIN_PROOF_AGE_SECS);
-        let within_max = config.max_proof_age <= Duration::from_secs(oidc_step::MAX_PROOF_AGE_SECS);
-        let ok = oidc_step::config_bounds_valid(
+        if !oidc_step::config_bounds_valid(
             config.client_id.is_empty(),
             config.client_secret.expose().is_empty(),
-            max_proof_secs,
+            config.max_proof_age.as_nanos(),
             config.accepted_client_credentials.iter().any(|id| id.is_empty()),
-        );
-        if !(ok && within_min && within_max) {
+        ) {
             return Err(Anomaly::from_code(crate::errors::OIDC_CONFIGURATION, "OIDC requires a client and a bounded proof lifetime"));
         }
         Ok(())
@@ -618,11 +610,10 @@ impl Provider {
         let url = string(&response.body, "verification_uri_complete")?;
         let code = string(&response.body, "device_code")?;
         let expires_at = expires_at(&response.body, started_at)?;
-        let bytes = url.len()
-            .checked_add(code.len())
-            .and_then(|bytes| bytes.checked_add(user.len())?.checked_add(remote_address.map_or(0, str::len)))
-            .and_then(|bytes| bytes.checked_add(std::mem::size_of::<DeviceAuthorization>()))
-            .ok_or_else(|| invalid("Device authorization is too large"))?;
+        let bytes = oidc_step::device_memory_bytes(
+            url.len(), code.len(), user.len(), remote_address.map_or(0, str::len),
+            std::mem::size_of::<DeviceAuthorization>(),
+        ).ok_or_else(|| invalid("Device authorization is too large"))?;
         let reservation = self.memory.reserve(bytes)?;
         Ok(DeviceAuthorization {
             provider: Arc::clone(self),
@@ -837,6 +828,29 @@ mod issuer_exchange_tests {
             rules: Vec::new(),
             grants: Default::default(),
         }
+    }
+
+    #[test]
+    fn proof_age_includes_both_endpoints_without_rounding() {
+        let mut config = config();
+        for (age, accepted) in [
+            (Duration::from_nanos(999_999_999), false),
+            (Duration::from_secs(1), true),
+            (Duration::new(86_399, 999_999_999), true),
+            (Duration::from_secs(86_400), true),
+            (Duration::new(86_400, 1), false),
+        ] {
+            config.max_proof_age = age;
+            assert_eq!(Provider::validate_open_config(&config).is_ok(), accepted, "{age:?}");
+        }
+    }
+
+    #[test]
+    fn device_reservation_counts_the_peer_and_rejects_overflow() {
+        assert_eq!(oidc_step::device_memory_bytes(2, 3, 5, 7, 11), Some(28));
+        assert_eq!(oidc_step::device_memory_bytes(2, 3, 5, 7, usize::MAX - 17), Some(usize::MAX));
+        assert_eq!(oidc_step::device_memory_bytes(2, 3, 5, 7, usize::MAX - 16), None);
+        assert_eq!(oidc_step::device_memory_bytes(2, 3, 5, usize::MAX, 0), None);
     }
 
     async fn open(token_endpoint: &'static str) -> (Result<Arc<Provider>>, Vec<(String, bool)>) {

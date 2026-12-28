@@ -7565,6 +7565,7 @@
         "rtdb_auth::oidc::oidc_step::client_credentials_bytes": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::oidc::oidc_step::config_bounds_valid": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::oidc::oidc_step::device_interval_secs": "rust/crates/auth/src/oidc/oidc_step.rs",
+        "rtdb_auth::oidc::oidc_step::device_memory_bytes": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::oidc::oidc_step::device_slow_down_interval": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::oidc::oidc_step::device_step_action": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::oidc::oidc_step::form_capacity_step": "rust/crates/auth/src/oidc/oidc_step.rs",
@@ -7866,9 +7867,16 @@
         "w12_oidc_step_config_bounds_valid_drops_max_age": {
           "function": "rtdb_auth::oidc::oidc_step::config_bounds_valid",
           "file": "rust/crates/auth/src/oidc/oidc_step.rs",
-          "find": "        && max_proof_age_secs <= MAX_PROOF_AGE_SECS\n        && !has_empty_accepted",
+          "find": "        && age_nanos <= MAX_PROOF_AGE_SECS as u128 * 1_000_000_000\n        && !has_empty_accepted",
           "replace": "        && !has_empty_accepted",
-          "defect": "config_bounds_valid omits upper bound on max_proof_age_secs."
+          "defect": "Accepts a proof lifetime longer than 24 hours."
+        },
+        "oidc_device_omits_peer": {
+          "function": "rtdb_auth::oidc::oidc_step::device_memory_bytes",
+          "file": "rust/crates/auth/src/oidc/oidc_step.rs",
+          "find": "named.checked_add(peer)",
+          "replace": "named.checked_add(0)",
+          "defect": "Omits the retained peer address from the device reservation."
         },
         "w12_oidc_step_device_interval_secs_keeps_zero": {
           "function": "rtdb_auth::oidc::oidc_step::device_interval_secs",

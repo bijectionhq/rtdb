@@ -2986,7 +2986,7 @@ rust/crates/auth/src/oidc.rs	bind	shell	HTTP/TLS OIDC transport and discovery sh
 rust/crates/auth/src/oidc.rs	body_limit	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc.rs	client_for	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc.rs	configured_policy	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
-rust/crates/auth/src/oidc.rs	device	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
+rust/crates/auth/src/oidc.rs	device	shell	Posts the device request, parses the verification URL and reserves device_memory_bytes before storing the normalized polling interval.
 rust/crates/auth/src/oidc.rs	discover_endpoints	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc.rs	discovery_failed	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc.rs	discovery_url	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
@@ -3017,7 +3017,7 @@ rust/crates/auth/src/oidc.rs	token	shell	HTTP/TLS OIDC transport and discovery s
 rust/crates/auth/src/oidc.rs	token_time	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc.rs	unrefreshed	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc.rs	userinfo	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
-rust/crates/auth/src/oidc.rs	validate_open_config	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
+rust/crates/auth/src/oidc.rs	validate_open_config	shell	Passes credential emptiness and the exact proof lifetime in nanoseconds to config_bounds_valid and maps refusal to OIDC_CONFIGURATION.
 rust/crates/auth/src/oidc.rs	verify_userinfo	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc.rs	wait_for_poll	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc/jwt.rs	admits_header	shell	Projects the algorithm, both access media types, key name length and extension flags for jwt_step::header_admitted.
