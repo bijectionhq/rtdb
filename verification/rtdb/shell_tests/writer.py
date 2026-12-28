@@ -1123,9 +1123,9 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("append-witness", stages, original, (replacement,))
         self.check_rejected_replacements(
             "seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
-            "appended.verify(&sent_segment, &bound, verifier.as_ref())",
-            ("{ witnessed.committed(at, end); appended.verify(&sent_segment, &bound, verifier.as_ref()) }",
-             "{ log.observe_clock_bounds(bounds); appended.verify(&sent_segment, &bound, verifier.as_ref()) }"),
+            "pending.resolve_verified(&sent_segment, &bound, verifier.as_ref()).await",
+            ("{ witnessed.committed(at, end); pending.resolve_verified(&sent_segment, &bound, verifier.as_ref()).await }",
+             "{ log.observe_clock_bounds(bounds); pending.resolve_verified(&sent_segment, &bound, verifier.as_ref()).await }"),
         )
 
     def test_adapter_erase_admission(self):

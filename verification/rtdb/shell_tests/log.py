@@ -515,7 +515,11 @@ class LogShellTests(ShellCase):
     def test_control_writer_laws(self):
         for law, original, replacement in (
             ("An Unknown reseals the capability before a retry (R87 SL′)",
-             "match log.reseal(writer, None).await {", "match writer.append(from, Vec::new()).await {"),
+             "match exclusive.log.reseal(writer, None).await {", "match writer.append(from, Vec::new()).await {"),
+            ("the live round starts under the bound epoch and exclusive capability",
+             "let claims = stand.retained_claims();", "let claims = Vec::new();"),
+            ("writer recovery consumes each exclusive operation before asking for the next",
+             "Resolution::Reseal(round) => round.reseal().await?,", "Resolution::Reseal(_) => return Ok(None),"),
         ):
             self.check_rejected_replacements("control-writer", law, original, (replacement,))
 
@@ -1965,8 +1969,8 @@ class LogShellTests(ShellCase):
             ("a roll hands over no checkpoint but a published one",
              "seat.writer.roll_onward(segment.id, handover).await",
              ("seat.writer.roll_onward(segment.id, certified).await",)),
-            ("the seat makes no checkpoint for a reseal", "            match log.reseal(writer, None).await {",
-             ("            match log.reseal(writer, Some(own)).await {",)),
+            ("the seat makes no checkpoint for a reseal", "        match exclusive.log.reseal(writer, None).await {",
+             ("        match exclusive.log.reseal(writer, Some(own)).await {",)),
             ("three places make a compared end", "    pub fn end(&self) -> Lsn { self.end }",
              ("    pub fn trusted(&self) -> ComparedEnd { ComparedEnd { through: self.end, chain: self.chain } }",)),
             ("only a test names an end that was not compared",

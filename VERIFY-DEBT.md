@@ -897,6 +897,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] test(log): bind verification controls to verified replies and writer-driven recovery (unverified)
+  - [ ] Run the shell and mutation checks for append-witness, seat-roll, control-writer, checkpoint-made, frame-commitment and native-decisions.
+    Review the changed source census and complete deferred static, build, type, lint, generation and formal checks for these paths alongside the implementation checks below.
+
 - [ ] refactor(log): leave physical pipeline backpressure to Logkeeper (unverified)
   - [ ] Run `cargo test --locked -p rtdb-log append_capacity`, `cargo test --locked -p rtdb-log physical_busy`, `cargo test --locked -p rtdb-log seat` and `cargo test --locked -p rtdb-writer submission`.
     Check split batches, probe overlap, cancellation, delayed acknowledgements, budget equality and room waits during withdrawal.
