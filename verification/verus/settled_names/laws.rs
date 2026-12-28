@@ -34,11 +34,13 @@ fn an_answer_survives_a_loss_of_power<T, E>(shown: Unsettled<T>, flush: Flush<E>
 
 /// NAMES-2: a sync that fails after a change is never told as a refusal of the change.
 fn a_failed_sync_after_a_change_is_unknown<T, E>(shown: Unsettled<T>, error: E)
+    -> (out: Result<(T, bool), Refused<E>>)
     requires
         shown.during() is After,
+    ensures
+        out matches Err(refused) && refused.unknown && refused.error == error,
 {
-    let out = shown.settled(Flush::Ran(Err(error)));
-    assert(out is Err && out->Err_0.unknown);
+    shown.settled(Flush::Ran(Err(error)))
 }
 
 /// NAMES-3: a handle that takes the lock relies only on directories that are durable, whatever the others did since.
@@ -89,24 +91,32 @@ fn an_announced_change_misleads_nobody(
 /// NAMES-5: a directory that is synced under the lock may be remembered, and no other handle loses by it.
 proof fn a_synced_directory_is_remembered(
     count: u64, mine: Set<int>, other: u64, theirs: Set<int>, unsynced: Set<int>, directory: int,
-)
+) -> (remembered: Set<int>)
     requires
         holds(count, mine, count, unsynced),
         holds(other, theirs, count, unsynced),
     ensures
-        holds(count, mine.insert(directory), count, unsynced.remove(directory)),
+        remembered == mine.insert(directory),
+        holds(count, remembered, count, unsynced.remove(directory)),
         holds(other, theirs, count, unsynced.remove(directory)),
 {
+    mine.insert(directory)
 }
 
 /// NAMES-7: object metadata packs and unpacks losslessly without mutating generation or digest bytes.
-fn metadata_pack_unpack_roundtrips(generation: &[u8; 16], digest: &[u8; 32]) {
+fn metadata_pack_unpack_roundtrips(generation: &[u8; 16], digest: &[u8; 32])
+    -> (out: ([u8; 16], [u8; 32]))
+    ensures
+        out.0@ == generation@,
+        out.1@ == digest@,
+{
     let packed = pack_object_metadata(generation, digest);
+    let xattr_ok = is_xattr_length_valid(METADATA_BYTES as isize);
+    assert(xattr_ok);
     let (gen_out, dig_out) = unpack_object_metadata(&packed);
     assert(gen_out@ =~= generation@);
     assert(dig_out@ =~= digest@);
-    let xattr_ok = is_xattr_length_valid(METADATA_BYTES as isize);
-    assert(xattr_ok);
+    (gen_out, dig_out)
 }
 
 /// NAMES-8: byte-range checks prevent underflow and out-of-bounds reads, and durability/path/listing guards uphold
@@ -114,9 +124,12 @@ fn metadata_pack_unpack_roundtrips(generation: &[u8; 16], digest: &[u8; 32]) {
 fn fs_durability_and_path_guards(
     start: u64, end: u64, length: u64, raw_sync: Option<&[u8]>, count_bytes: &[u8],
     is_symlink: bool, is_dir: bool, is_file: bool, has_more: bool,
-    requested: usize, cap: usize, interrupted: bool, certified: bool,
+    requested: usize, cap: usize, prior_interruption: bool, missing_names: bool, certified: bool,
     expected_id: (u64, u64), observed_id: (u64, u64), name: &[u8], expected_len: Option<u64>,
-) {
+) -> (ended: bool)
+    ensures
+        ended <==> (certified && !prior_interruption && !missing_names),
+{
     if let Some(count) = checked_range_len(start, end, length) {
         assert(start <= end && end <= length && count == end - start);
     }
@@ -131,8 +144,7 @@ fn fs_durability_and_path_guards(
     assert(!has_more ==> istep is Found);
     let lim = child_page_limit(requested, cap);
     assert(lim <= cap);
-    let ended = child_listing_ended(interrupted, certified);
-    assert(ended ==> !interrupted && certified);
+    let interrupted = child_interrupted(prior_interruption, missing_names);
     let same_id = is_same_identity(expected_id, observed_id);
     assert(same_id <==> expected_id == observed_id);
     let dot = is_dot_entry(name);
@@ -145,10 +157,14 @@ fn fs_durability_and_path_guards(
     assert(hidden);
     let skip = should_skip_inventory_entry(false, is_dir, false);
     assert(!skip);
+    let visit = inventory_visit(requested, cap, true, true, true, false);
+    assert(requested < cap ==> visit is Directory);
+    assert(requested >= cap ==> visit is Stop);
     let cursor_ok = child_cursor_matches(true, true);
     assert(cursor_ok);
     let win_ok = is_plain_windows_entry(false, 0, 1);
     assert(!win_ok);
+    child_listing_ended(interrupted, certified)
 }
 
 }

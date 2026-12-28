@@ -879,6 +879,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "law_failed_sync_treated_as_absence": {
+      "defect": "A failed sync after a change is interpreted as evidence that the directory is absent.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "find": "    shown.settled(Flush::Ran(Err(error)))",
+          "replace": "    shown.settled(Flush::Nowhere(error))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "function": "a_failed_sync_after_a_change_is_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_sync_forgets_directory": {
+      "defect": "The handle omits the newly synced directory from the set it remembers.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "find": "    mine.insert(directory)\n}",
+          "replace": "    mine\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "function": "a_synced_directory_is_remembered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_metadata_loses_generation": {
+      "defect": "The returned metadata loses the generation despite retaining the digest.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "find": "    (gen_out, dig_out)\n}",
+          "replace": "    ([0u8; 16], dig_out)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "function": "metadata_pack_unpack_roundtrips",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_child_end_ignores_current_gap": {
+      "defect": "The directory certifies completion even after losing a name on its final page.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "find": "    let interrupted = child_interrupted(prior_interruption, missing_names);",
+          "replace": "    let interrupted = child_interrupted(prior_interruption, false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "function": "fs_durability_and_path_guards",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
