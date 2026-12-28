@@ -91,7 +91,9 @@
     "proof::laws::dues_follow_no_second_database": "verification/verus/w20_c03_steps/laws.rs",
     "proof::laws::a_wait_never_ends_before_it_began": "verification/verus/w20_c03_steps/laws.rs",
     "proof::laws::an_unheld_table_hides_no_version": "verification/verus/w20_c03_steps/laws.rs",
-    "proof::backfill_step::span_step": "rust/crates/plan/src/backfill/backfill_step.rs"
+    "proof::backfill_step::span_step": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::receipt_step::resumes": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::source_covers": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs"
   },
   "controls": {
     "restore_source_future_frame": {
@@ -99,7 +101,7 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "find": "same_digest && at <= through\n}",
+          "find": "same_digest && source_covers(at, through)\n}",
           "replace": "same_digest\n}"
         }
       ],
@@ -184,7 +186,7 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "find": "predecessor >= suspended && same_place",
+          "find": "predecessor >= suspended && matches!(placement, Some((true, true)))",
           "replace": "predecessor >= suspended"
         }
       ],
@@ -974,6 +976,57 @@
         {
           "file": "rust/crates/plan/src/backfill/backfill_step.rs",
           "function": "span_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_accepts_another_head": {
+      "defect": "Admit a different named cut after the fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "reaches_fence(at, fence) && same_cut",
+          "replace": "reaches_fence(at, fence)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "function": "resumes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_source_excludes_end": {
+      "defect": "Exclude a fork predecessor or opening exactly at the source end.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "    at <= through\n}",
+          "replace": "    at < through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "function": "source_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_moves_cell": {
+      "defect": "Permit a change of cell within the same pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "find": "matches!(placement, Some((true, true)))",
+          "replace": "matches!(placement, Some((true, _)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
+          "function": "restore_scope",
           "category": "postcondition not satisfied"
         }
       ]

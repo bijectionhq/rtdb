@@ -89,9 +89,10 @@ pub(crate) fn resumption_receipt(
     let successor = serving_scope_reply(receipt.successor.as_ref(), &scope.database_id)?;
     let expected = asked.expected_head.as_ref().ok_or_else(|| internal("adapter resume names no expected head"))?;
     let resumed = receipt.resumed_cut.as_ref();
-    if receipt.retry_key != asked.retry_key || !receipt_step::succeeds(successor.writer_epoch, scope.writer_epoch)
-        || !receipt_step::reaches_fence(resumed.and_then(|cut| cut.position), fence.0) || !names_cut(Some(expected), resumed)
-    {
+    if !receipt_step::resumes(
+        receipt.retry_key == asked.retry_key, successor.writer_epoch, scope.writer_epoch,
+        resumed.and_then(|cut| cut.position), fence.0, names_cut(Some(expected), resumed),
+    ) {
         return Err(internal("adapter resume answered another scope, key or cut"));
     }
     sealed_version(receipt.resumed_cut.as_ref(), receipt.sealed.as_ref(), receipt.resumed_frame.as_ref(), &scope.database_id, facts)
@@ -133,7 +134,7 @@ pub(crate) fn restore_done(
     let predecessor = serving_scope_reply(done.predecessor.as_ref(), &database)?;
     let successor = serving_scope_reply(done.successor.as_ref(), &database)?;
     let placement = done.predecessor.as_ref().zip(done.successor.as_ref())
-        .is_some_and(|(predecessor, successor)| predecessor.pool == successor.pool && predecessor.cell == successor.cell);
+        .map(|(before, after)| (before.pool == after.pool, before.cell == after.cell));
     let invalid = || internal("adapter restore returned invalid scopes or cut evidence");
     if !receipt_step::restore_scope(scope.writer_epoch, predecessor.writer_epoch, placement) {
         return Err(invalid());
@@ -202,7 +203,7 @@ fn restore_source(
         }
         (Some(Proof::ForkBirth(birth)), None) if fork_birth_proves(cut, birth) => {
             let (_, genesis) = seal_evidence::verify_fork_birth_with_genesis(birth).map_err(|_| invalid())?;
-            if genesis.predecessor_end() > source_through {
+            if !receipt_step::source_covers(genesis.predecessor_end().0, source_through.0) {
                 return Err(invalid());
             }
         }

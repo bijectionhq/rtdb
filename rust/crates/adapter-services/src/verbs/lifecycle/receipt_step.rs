@@ -109,6 +109,16 @@ pub(super) fn reaches_fence(at: Option<u64>, fence: u64) -> bool {
     }
 }
 
+/// The key, successor and named head must all answer the same resumption.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_key && suspended < successor && past(at, fence) && same_cut,
+))]
+pub(super) fn resumes(
+    same_key: bool, successor: u64, suspended: u64, at: Option<u64>, fence: u64, same_cut: bool,
+) -> bool {
+    same_key && succeeds(successor, suspended) && reaches_fence(at, fence) && same_cut
+}
+
 /// Whether a receipt holds the evidence that its version asks for.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> proved(version, sealed, framed)))]
 pub(super) fn proof_fits(version: u64, sealed: bool, framed: bool) -> bool {
@@ -117,10 +127,10 @@ pub(super) fn proof_fits(version: u64, sealed: bool, framed: bool) -> bool {
 
 /// An erase can advance the head during suspension.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> suspended <= predecessor && same_place,
+    out <==> suspended <= predecessor && placement == Some((true, true)),
 ))]
-pub(super) fn restore_scope(suspended: u64, predecessor: u64, same_place: bool) -> bool {
-    predecessor >= suspended && same_place
+pub(super) fn restore_scope(suspended: u64, predecessor: u64, placement: Option<(bool, bool)>) -> bool {
+    predecessor >= suspended && matches!(placement, Some((true, true)))
 }
 
 /// A specified time binds the target. An omitted time leaves the version binding intact.
@@ -194,10 +204,16 @@ pub(super) fn restore_proof<M, C, E>(
     }
 }
 
+/// Both an exact opening and the preceding end of a fork must fit the retained source.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> at <= through))]
+pub(super) fn source_covers(at: u64, through: u64) -> bool {
+    at <= through
+}
+
 /// The record must name this opening and the source must already include it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_digest && at <= through))]
 pub(super) fn source_frame(same_digest: bool, at: u64, through: u64) -> bool {
-    same_digest && at <= through
+    same_digest && source_covers(at, through)
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -228,10 +244,22 @@ mod tests {
 
     #[test]
     fn restore_requires_the_same_placement_and_a_current_epoch() {
-        assert!(restore_scope(5, 6, true));
-        assert!(restore_scope(5, 5, true));
-        assert!(!restore_scope(6, 5, true));
-        assert!(!restore_scope(5, 5, false));
+        assert!(restore_scope(5, 6, Some((true, true))));
+        assert!(restore_scope(5, 5, Some((true, true))));
+        assert!(!restore_scope(6, 5, Some((true, true))));
+        assert!(!restore_scope(5, 5, Some((true, false))));
+        assert!(!restore_scope(5, 5, Some((false, true))));
+        assert!(!restore_scope(5, 5, None));
+    }
+
+    #[test]
+    fn resumption_requires_the_key_and_cut_even_at_the_fence() {
+        assert!(resumes(true, 6, 5, Some(7), 7, true));
+        assert!(!resumes(false, 6, 5, Some(7), 7, true));
+        assert!(!resumes(true, 6, 5, Some(7), 7, false));
+        assert!(!resumes(true, 6, 5, None, 7, true));
+        assert!(!resumes(true, 5, 5, Some(8), 7, true));
+        assert!(!resumes(true, 6, 5, Some(6), 7, true));
     }
 
     #[test]

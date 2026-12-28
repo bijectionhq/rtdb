@@ -2906,12 +2906,13 @@ rust/crates/adapter-services/src/verbs/directory.rs	sealed_registry_changed	shel
 rust/crates/adapter-services/src/verbs/lifecycle.rs	cold_restore_marker	shell	Opens the surviving source, verifies custody of the signed marker and supplies physical and logical coordinates to marker_batch and marker_versions.
 rust/crates/adapter-services/src/verbs/lifecycle.rs	exact_custody_seal	shell	verifies an exact seal and asks it for its position
 rust/crates/adapter-services/src/verbs/lifecycle.rs	exact_restore_source	shell	Uses proof_fits to admit the anchor shape and checks the verified opening with source_frame or delegates to read_provenance.
+rust/crates/adapter-services/src/verbs/lifecycle.rs	invalid_restore_evidence	shell	Renders the shared internal status for an invalid restore marker or surviving cut.
 rust/crates/adapter-services/src/verbs/lifecycle.rs	is_anchored	shell	compares the frame digest of an anchor and asks receipt_step::anchor_fits
 rust/crates/adapter-services/src/verbs/lifecycle.rs	matching_scope	shell	compares the served scope with the one asked
 rust/crates/adapter-services/src/verbs/lifecycle.rs	names_cut	shell	hands the fields of two cuts to receipt_step::cut_matches
-rust/crates/adapter-services/src/verbs/lifecycle.rs	restore_done	shell	decodes both scopes for one database, projects placement and kept identity to restore_scope and passes restore_proof's cold evidence through restores_cut to cold_restore_marker
-rust/crates/adapter-services/src/verbs/lifecycle.rs	restore_source	shell	Opens the exact, declared-loss or fork evidence and returns the surviving version and retained log end.
-rust/crates/adapter-services/src/verbs/lifecycle.rs	resumption_receipt	shell	asks receipt_step::succeeds and reaches_fence and proves the cut through sealed_version
+rust/crates/adapter-services/src/verbs/lifecycle.rs	restore_done	shell	Projects pool and cell agreement to restore_scope and passes the evidence selected by restore_proof and restores_cut to cold_restore_marker.
+rust/crates/adapter-services/src/verbs/lifecycle.rs	restore_source	shell	Opens exact, declared-loss or fork evidence and checks the source through source_frame, loss_source or source_covers.
+rust/crates/adapter-services/src/verbs/lifecycle.rs	resumption_receipt	shell	Projects the key, writer epochs, fence and named cut into resumes before calling sealed_version.
 rust/crates/adapter-services/src/verbs/lifecycle.rs	sealed_version	shell	asks receipt_step::proof_fits and opens the frame under its exact seal
 rust/crates/adapter-services/src/verbs/lifecycle.rs	suspension_receipt	shell	asks receipt_step::key_answers and fence_stands and proves the fence through sealed_version
 rust/crates/adapter-services/src/verbs/submitted.rs	answer	shell	Projects each writer variant to its Answer tag and passes the original cut field to refusal_answer.
