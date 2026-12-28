@@ -11,6 +11,8 @@ use rtdb_index::{direction::Direction, projection::RouterScheme};
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
 
 use rtdb_storage_encoding::row_key::row_key;
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use {rtdb_storage_encoding::row_key::{one_row, row_key_spec}, vstd::prelude::*};
 use serde::{Deserialize, Serialize};
 
 use rtdb_index::total::Overflow;
@@ -42,9 +44,12 @@ pub const MAX_COLUMNS: usize = 1024;
 
 /// A top-level field can start with an underscore outside the system namespace.
 pub fn declared_column(name: &str) -> bool {
-    declared_identifier(name) || (name.len() <= MAX_NAME_BYTES && !rtdb_storage_encoding::id::reserved_column(name)
-        && name.strip_prefix('_').is_some_and(declared_identifier))
+    model_step::column_name_admitted(
+        name.len(), MAX_NAME_BYTES, declared_identifier(name),
+        name.strip_prefix('_').map(declared_identifier), rtdb_storage_encoding::id::reserved_column(name),
+    )
 }
+
 /// The most indexes one table declares.
 pub const MAX_INDEXES: usize = 64;
 /// The largest vector width a column declaration and its projection admit.
@@ -1082,13 +1087,43 @@ pub struct PrimaryKey {
     pub suffix: Vec<u8>,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
 impl PrimaryKey {
-    pub fn encoded(&self) -> Vec<u8> { row_key(&self.prefix, &self.suffix) }
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
+        ensures out@ == row_key_spec(self.prefix@, self.suffix@),
+    ))]
+    pub fn encoded(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        rtdb_storage_encoding::row_key::row_key_into(&self.prefix, &self.suffix, &mut bytes);
+        bytes
+    }
 
+    /// Each prefix byte can escape to two bytes, followed by the two-byte terminator and the raw suffix.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
+        ensures
+            out matches Some(key) ==> {
+                &&& bytes@ == row_key_spec(key.prefix@, key.suffix@)
+                &&& bytes@.len() <= 3 * MAX_KEY_BYTES + 2
+                &&& 0 < key.prefix@.len() <= MAX_KEY_BYTES
+                &&& 0 < key.suffix@.len() <= MAX_KEY_BYTES
+            },
+            out is None && bytes@.len() <= 3 * MAX_KEY_BYTES + 2 ==>
+                forall|p: Seq<u8>, s: Seq<u8>| 0 < p.len() <= MAX_KEY_BYTES && 0 < s.len() <= MAX_KEY_BYTES
+                    ==> bytes@ != #[trigger] row_key_spec(p, s),
+    ))]
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.len() > MAX_KEY_BYTES * 3 + 2 { return None; }
         let (prefix, suffix) = rtdb_storage_encoding::row_key::split_key(bytes)?;
-        if !model_step::row_key_sizes_valid(suffix.len(), prefix.len()) { return None; }
+        if !model_step::row_key_sizes_valid(suffix.len(), prefix.len()) {
+            #[cfg(all(verus_keep_ghost, feature = "verus"))]
+            proof! {
+                assert forall|p: Seq<u8>, s: Seq<u8>| 0 < p.len() <= MAX_KEY_BYTES && 0 < s.len() <= MAX_KEY_BYTES
+                    implies bytes@ != #[trigger] row_key_spec(p, s) by {
+                    if bytes@ == row_key_spec(p, s) { one_row(prefix@, suffix@, p, s); }
+                }
+            }
+            return None;
+        }
         Some(Self { prefix, suffix: suffix.to_vec() })
     }
 }
@@ -1265,10 +1300,37 @@ mod tests {
 
     #[test]
     fn a_table_declares_no_system_column() {
-        for name in ["_span", "_written", UNITS, KEY_PREFIX] {
+        for name in ["_id", "_rtdb_written_basis", UNITS, KEY_PREFIX] {
             let mut def = placed(None);
             def.columns.push(ColumnDef { name: name.into(), ty: ColumnType::Binary, nullable: true, backfill: None });
             assert!(def.validate().is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_private_column_counts_its_underscore_toward_the_name_limit() {
+        for name in ["_span", "_written", "amount"] {
+            assert!(declared_column(name));
+        }
+        for name in ["_", "__name", "_9", "_rtdb_private", "_valid_from"] {
+            assert!(!declared_column(name));
+        }
+        let longest = format!("_{}", "a".repeat(MAX_NAME_BYTES - 1));
+        assert!(declared_column(&longest));
+        assert!(!declared_column(&format!("{longest}a")));
+    }
+
+    #[test]
+    fn primary_key_decoding_bounds_the_unescaped_components() {
+        let key = PrimaryKey { prefix: vec![0; MAX_KEY_BYTES], suffix: vec![0xff; MAX_KEY_BYTES] };
+        let bytes = key.encoded();
+        assert_eq!(bytes.len(), 3 * MAX_KEY_BYTES + 2);
+        assert_eq!(PrimaryKey::decode(&bytes), Some(key));
+        assert_eq!(PrimaryKey::decode(&[0, 2, 1]), None);
+        for size in [0, MAX_KEY_BYTES + 1] {
+            let component = vec![1; size];
+            assert_eq!(PrimaryKey::decode(&row_key(&component, b"id")), None);
+            assert_eq!(PrimaryKey::decode(&row_key(b"place", &component)), None);
         }
     }
 

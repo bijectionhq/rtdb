@@ -132141,6 +132141,9 @@
         "rtdb_typed_model::maintained::shown::Shown::new": "rust/crates/typed-model/src/maintained/shown.rs",
         "rtdb_typed_model::maintained::shown::Shown::partial_cmp": "rust/crates/typed-model/src/maintained/shown.rs",
         "rtdb_typed_model::maintained::shown::shown_are_ordered": "rust/crates/typed-model/src/maintained/shown.rs",
+        "rtdb_typed_model::model::model_step::column_name_admitted": "rust/crates/typed-model/src/model/model_step.rs",
+        "rtdb_typed_model::model::PrimaryKey::encoded": "rust/crates/typed-model/src/model.rs",
+        "rtdb_typed_model::model::PrimaryKey::decode": "rust/crates/typed-model/src/model.rs",
         "rtdb_typed_model::model::charge::compared": "rust/crates/typed-model/src/model/charge.rs",
         "rtdb_typed_model::model::charge::distinct": "rust/crates/typed-model/src/model/charge.rs",
         "rtdb_typed_model::model::charge::named": "rust/crates/typed-model/src/model/charge.rs",
@@ -138369,6 +138372,41 @@
           "file": "rust/crates/typed-model/src/model/model_step.rs",
           "find": "        if nullable {\n            RowColumnVerdict::Ok\n        } else {\n            RowColumnVerdict::NullNotAllowed\n        }",
           "replace": "        if nullable {\n            RowColumnVerdict::Ok\n        } else {\n            RowColumnVerdict::Ok\n        }"
+        },
+        "column_accepts_reserved_name": {
+          "function": "rtdb_typed_model::model::model_step::column_name_admitted",
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "&& !reserved && length <= limit",
+          "replace": "&& length <= limit",
+          "defect": "Admits a system column with a valid identifier after its underscore."
+        },
+        "column_refuses_last_byte": {
+          "function": "rtdb_typed_model::model::model_step::column_name_admitted",
+          "file": "rust/crates/typed-model/src/model/model_step.rs",
+          "find": "&& !reserved && length <= limit",
+          "replace": "&& !reserved && length < limit",
+          "defect": "Refuses an application column exactly at the name limit."
+        },
+        "primary_key_reverses_parts": {
+          "function": "rtdb_typed_model::model::PrimaryKey::encoded",
+          "file": "rust/crates/typed-model/src/model.rs",
+          "find": "row_key_into(&self.prefix, &self.suffix, &mut bytes)",
+          "replace": "row_key_into(&self.suffix, &self.prefix, &mut bytes)",
+          "defect": "Routes by the suffix and stores the partition as the suffix."
+        },
+        "primary_key_excludes_maximum": {
+          "function": "rtdb_typed_model::model::PrimaryKey::decode",
+          "file": "rust/crates/typed-model/src/model.rs",
+          "find": "bytes.len() > MAX_KEY_BYTES * 3 + 2",
+          "replace": "bytes.len() >= MAX_KEY_BYTES * 3 + 2",
+          "defect": "Rejects a full-width key with a fully escaped prefix."
+        },
+        "primary_key_forgets_suffix": {
+          "function": "rtdb_typed_model::model::PrimaryKey::decode",
+          "file": "rust/crates/typed-model/src/model.rs",
+          "find": "Some(Self { prefix, suffix: suffix.to_vec() })",
+          "replace": "Some(Self { prefix, suffix: Vec::new() })",
+          "defect": "Drops the admitted suffix when reconstructing the primary key."
         },
         "primary_key_ignores_partition": {
           "function": "rtdb_typed_model::model::model_step::primary_shape_step",

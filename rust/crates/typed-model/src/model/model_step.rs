@@ -22,6 +22,17 @@ pub const MAX_ROW_UNITS: usize = 64;
 /// Maximum stored geometry WKB length in bytes (matches `model::MAX_GEOMETRY_BYTES`).
 pub const MAX_GEOMETRY_BYTES: usize = 1 << 20;
 
+/// A leading underscore is part of the length but outside the identifier grammar.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> ordinary || (length <= limit && !reserved && after_underscore == Some(true)),
+))]
+pub(super) fn column_name_admitted(
+    length: usize, limit: usize, ordinary: bool, after_underscore: Option<bool>, reserved: bool,
+) -> bool {
+    if ordinary { return true; }
+    matches!(after_underscore, Some(true)) && !reserved && length <= limit
+}
+
 pub(super) enum PrimaryShape {
     Misplaced,
     Implicit,

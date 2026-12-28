@@ -38979,6 +38979,7 @@ rust/crates/typed-model/src/model.rs	column	shell	thin typed-model shell delegat
 rust/crates/typed-model/src/model.rs	column_fits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	column_fits_dyn	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	conforms	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/typed-model/src/model.rs	declared_column	shell	Passes the full byte count, ordinary and underscore-stripped identifier checks and storage reservation to model_step::column_name_admitted.
 rust/crates/typed-model/src/model.rs	default	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	deserialize	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	digest	shell	hashes the encoded definition behind its domain
