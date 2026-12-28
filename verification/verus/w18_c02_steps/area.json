@@ -685,12 +685,12 @@
       ]
     },
     "w18_c02_restore_knows_format": {
-      "defect": "Does not know the word of a restore that was given up.",
+      "defect": "A restore that was given up has no recognized format.",
       "mutate": [
         {
           "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "rewind || stamp || given_up",
-          "replace": "rewind || stamp"
+          "find": "    rewind || given_up\n}",
+          "replace": "    rewind\n}"
         }
       ],
       "expect": [

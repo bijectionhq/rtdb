@@ -455,12 +455,12 @@
       ]
     },
     "w25_c03_admin_mutates": {
-      "defect": "Lets a reader send a request whose effect is not known.",
+      "defect": "A deciding request passes as a read.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/admin_step.rs",
-          "find": "        Effect::Observes => false,\n        Effect::Decides | Effect::Unknown => true,\n",
-          "replace": "        Effect::Observes | Effect::Unknown => false,\n        Effect::Decides => true,\n"
+          "find": "Effect::Observes => false,\n        Effect::Decides => true,",
+          "replace": "Effect::Observes => false,\n        Effect::Decides => false,"
         }
       ],
       "expect": [

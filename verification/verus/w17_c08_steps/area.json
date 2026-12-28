@@ -132,9 +132,9 @@
         }
       ]
     },
-    "fragment_changes_place": {
-      "defect": "A second fragment points to another place.",
-      "mutate": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","find":"(same_table && same_place && same_id)","replace":"(same_table && same_id)"}],
+    "fragment_changes_primary_key": {
+      "defect": "A second fragment changes the primary key.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","find":"(same_table && same_primary_key)","replace":"same_table"}],
       "expect": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","function":"fragment_address","category":"postcondition not satisfied"}]
     },
     "endpoint_ignores_clock": {

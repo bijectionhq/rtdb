@@ -2427,8 +2427,8 @@
         "w17_c08_changes_fragment_address": {
           "function": "rtdb_adapter_api::typed::changes::changes_step::fragment_address",
           "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
-          "find": "(same_table && same_place && same_id)",
-          "replace": "(same_table && same_id)"
+          "find": "(same_table && same_primary_key)",
+          "replace": "same_table"
         },
         "w17_c08_changes_image_place": {
           "function": "rtdb_adapter_api::typed::changes::changes_step::image_place",
@@ -4284,11 +4284,11 @@
           "find": "if ask.after >= through { return",
           "replace": "if ask.after > through { return"
         },
-        "a_fenced_receipt_validates": {
+        "another_log_validates": {
           "function": "rtdb_adapter_services::protocol::native::native_step::validates",
           "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
-          "find": "if fences || requested != actual",
-          "replace": "if requested != actual"
+          "find": "if requested != actual { return false; }",
+          "replace": "if requested != actual { return true; }"
         },
         "a_final_read_hop_discloses_the_origin_witness": {
           "function": "rtdb_adapter_services::data::service::service_step::stream_witness",
@@ -4584,11 +4584,11 @@
           "find": "CellRead::Envelope => true,",
           "replace": "CellRead::Envelope => false,"
         },
-        "erased_address_reveals_place": {
+        "erased_address_reveals_key": {
           "function": "rtdb_adapter_services::protocol::fields::fields_step::images_asked",
           "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
-          "find": "=> place == 0 && id == 0 && !before,\n",
-          "replace": "=> id == 0 && !before,\n"
+          "find": "Shown::ErasedAddress(key) => key == 0 && !before,",
+          "replace": "Shown::ErasedAddress(_) => !before,"
         },
         "every_refusal_is_promised_as_internal": {
           "function": "rtdb_adapter_services::protocol::status::class::told",
@@ -7019,14 +7019,14 @@
         "w45-a13-database-id": {
           "function": "rtdb_adapter_services::data::service::service_w45_step::database_id",
           "file": "rust/crates/adapter-services/src/data/service_w45_step.rs",
-          "find": "LookupResult::Indexed(database) => Some(database),",
-          "replace": "LookupResult::Indexed(_) => None,"
+          "find": "ensures out == identity(result),",
+          "replace": "ensures out != identity(result),"
         },
         "w45-a13-operational": {
           "function": "rtdb_adapter_services::data::service::service_w45_step::operational",
           "file": "rust/crates/adapter-services/src/data/service_w45_step.rs",
-          "find": "LookupResult::Indexed(_) | LookupResult::RecoveryCertificate => false,",
-          "replace": "LookupResult::Indexed(_) => false,\n        LookupResult::RecoveryCertificate => true,"
+          "find": "LookupResult::Indexed(_) => false,",
+          "replace": "LookupResult::Indexed(_) => true,"
         },
         "w45-c04-holds-prefix": {
           "function": "rtdb_adapter_services::data::service::feed_codec::feed_codec_w45_step::holds_prefix",
@@ -7064,8 +7064,8 @@
         "w50-a05-terminal": {
           "function": "rtdb_adapter_services::data::service::service_w50_step::receipt_parts",
           "file": "rust/crates/adapter-services/src/data/service_w50_step.rs",
-          "find": "    (Some(reply), publication)",
-          "replace": "    (None, publication)"
+          "find": "    (reply, publication)\n}",
+          "replace": "    (reply, None)\n}"
         },
         "w8_adapter_collect_witnesses_unwitnessed": {
           "function": "rtdb_adapter_services::data::adapter_step::should_collect_read_witnesses",
@@ -12449,8 +12449,8 @@
         "an_earlier_segment_is_forgotten": {
           "function": "rtdb_cell::lifecycle::drop_judge_step::may_precede_commits",
           "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",
-          "find": "read_holds && !suspended && (tail || rolled)\n}",
-          "replace": "read_holds && !suspended && tail\n}"
+          "find": "scoped && !suspended && (tail || rolled)\n}",
+          "replace": "scoped && !suspended && tail\n}"
         },
         "an_ended_parent_is_forked": {
           "function": "rtdb_cell::lifecycle::seats::fork_admission::parent_answer",
@@ -14141,11 +14141,11 @@
           "find": "    is_err && not_applied\n}",
           "replace": "    not_applied\n}"
         },
-        "w11_term_decl_ignores_holds": {
+        "w11_term_decl_ignores_evidence": {
           "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::declaration_matches_order",
           "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-          "find": "    same_name && same_succ_name && same_succ && same_window && same_edep && same_evidence && same_holds\n}",
-          "replace": "    same_name && same_succ_name && same_succ && same_window && same_edep && same_evidence\n}"
+          "find": "same_succ && same_window && same_evidence\n}",
+          "replace": "same_succ && same_window\n}"
         },
         "w11_term_drop_outcome_ignores_name": {
           "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::drop_outcome_valid",
@@ -17252,8 +17252,8 @@
         "w25_c03_admin_mutates": {
           "function": "rtdb_cell::admin::admin_step::mutates",
           "file": "rust/crates/cell/src/admin_step.rs",
-          "find": "        Effect::Observes => false,\n        Effect::Decides | Effect::Unknown => true,\n",
-          "replace": "        Effect::Observes | Effect::Unknown => false,\n        Effect::Decides => true,\n"
+          "find": "Effect::Observes => false,\n        Effect::Decides => true,",
+          "replace": "Effect::Observes => false,\n        Effect::Decides => false,"
         },
         "w25_c08_limits_are_ordered": {
           "function": "rtdb_cell::maintenance::due_runner::limits::limits_step::are_ordered",
@@ -91175,9 +91175,9 @@
         "w18_c02_restore_knows_format": {
           "function": "rtdb_restore_plan::restore_step::knows_format",
           "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "rewind || stamp || given_up",
-          "replace": "rewind || stamp",
-          "defect": "Does not know the word of a restore that was given up."
+          "find": "    rewind || given_up\n}",
+          "replace": "    rewind\n}",
+          "defect": "A restore that was given up has no recognized format."
         },
         "w18_c02_restore_leaves_nothing": {
           "function": "rtdb_restore_plan::restore_step::leaves_nothing",
