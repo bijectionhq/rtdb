@@ -34,6 +34,8 @@ pub mod point_ids;
 pub mod arrow_answer;
 #[cfg(feature = "arrow")]
 pub mod arrow_rows;
+#[cfg(feature = "arrow")]
+pub mod arrow_value;
 pub mod primary;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod reader_reach;

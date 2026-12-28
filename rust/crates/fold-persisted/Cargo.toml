@@ -92,7 +92,7 @@ rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 arrow-array.workspace = true
 arrow-schema.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "test-util"] }
 
 [lints]
 workspace = true

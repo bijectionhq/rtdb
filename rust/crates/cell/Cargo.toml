@@ -11,8 +11,15 @@ description = "RTDB cell lifecycle, control, residency and peer orchestration"
 verify = true
 
 [features]
-test-support = ["rtdb-cell-registers/test-fixtures", "rtdb-erasure/test-support", "rtdb-writer/test-support"]
-verus = ["rtdb-schema/verus", "rtdb-identity-records/verus",
+test-support = [
+    "dep:rtdb-schema",
+    "dep:rtdb-series",
+    "dep:rtdb-typed-model",
+    "rtdb-cell-registers/test-fixtures",
+    "rtdb-erasure/test-support",
+    "rtdb-writer/test-support",
+]
+verus = ["rtdb-schema?/verus", "rtdb-identity-records/verus",
     "rtdb-pool-feed/verus",
     "rtdb-dr-export/verus",
     "rtdb-cell-bridge/verus",
@@ -34,15 +41,15 @@ verus = ["rtdb-schema/verus", "rtdb-identity-records/verus",
     "rtdb-auth/verus",
     "rtdb-trust/verus",
     "rtdb-tx-contract/verus",
-    "rtdb-typed-model/verus", "rtdb-series/verus", "rtdb-submit/verus",
+    "rtdb-typed-model?/verus", "rtdb-series?/verus", "rtdb-submit/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
-rtdb-series.workspace = true
+rtdb-series = { workspace = true, optional = true }
 rtdb-submit.workspace = true
-rtdb-schema.workspace = true
+rtdb-schema = { workspace = true, optional = true }
 rtdb-identity-records.workspace = true
 rtdb-pool-feed.workspace = true
 rtdb-dr-export.workspace = true
@@ -66,7 +73,7 @@ rtdb-index.workspace = true
 rtdb-net.workspace = true
 rtdb-database.workspace = true
 rtdb-recovery-proof.workspace = true
-rtdb-typed-model.workspace = true
+rtdb-typed-model = { workspace = true, optional = true }
 rtdb-blob.workspace = true
 rtdb-read-tiers = { workspace = true, features = ["peer-server"] }
 rtdb-auth.workspace = true
@@ -98,7 +105,7 @@ parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 tokio-util.workspace = true
 tracing.workspace = true
@@ -125,7 +132,7 @@ rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
 rtdb-dr-recovery = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-fold-core.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "test-util", "time"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 tempfile.workspace = true
 

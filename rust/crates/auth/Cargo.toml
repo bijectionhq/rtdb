@@ -36,7 +36,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 subtle.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "sync"] }
 tokio-util.workspace = true
 tracing.workspace = true
 url = { workspace = true, optional = true }
@@ -46,7 +46,7 @@ zeroize.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-auth = { path = ".", features = ["test-support"] }
 aws-lc-rs = { version = "=1.19.0", features = ["ring-io"] }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "sync", "test-util", "time"] }
 rcgen = "=0.14.10"
 rtdb-net = { workspace = true, features = ["tls"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std"] }

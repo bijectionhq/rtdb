@@ -34,7 +34,7 @@ rtdb-value.workspace = true
 rustls = { optional = true, version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-pki-types = "1"
 socket2 = { version = "=0.6.5", features = ["all"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync"] }
 tokio-rustls = { optional = true, version = "=0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 tokio-util = { workspace = true, features = ["io"] }
 tracing.workspace = true
@@ -45,6 +45,7 @@ rtdb-net = { path = ".", features = ["tls"] }
 rtdb-buggify = { workspace = true, features = ["deterministic"] }
 rcgen = { version = "=0.14.10", features = ["aws_lc_rs"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 
 [lints]
 workspace = true

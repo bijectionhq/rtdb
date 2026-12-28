@@ -36,7 +36,7 @@ libc = "0.2"
 rtdb-buggify = { workspace = true, features = ["deterministic"] }
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

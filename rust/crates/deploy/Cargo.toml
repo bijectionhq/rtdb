@@ -48,7 +48,6 @@ bijection-object-store = { workspace = true, features = ["s3", "fs", "gcs", "azu
 rtdb-cell-custody = { workspace = true, features = ["keeper"] }
 rtdb-pool-feed.workspace = true
 rtdb-cell-ingress.workspace = true
-rtdb-cell-records.workspace = true
 rtdb-deploy-config.workspace = true
 rtdb-aws-dr.workspace = true
 rtdb-telemetry.workspace = true
@@ -59,7 +58,6 @@ rtdb-budget.workspace = true
 rtdb-dr-recovery = { workspace = true, features = ["key-home"] }
 rtdb-head-look.workspace = true
 rtdb-outbound = { workspace = true, features = ["aws"] }
-aws-config.workspace = true
 aws-credential-types = "=1.4.0"
 aws-sdk-dynamodb.workspace = true
 aws-sdk-kms.workspace = true
@@ -95,12 +93,14 @@ rtdb-wire.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt", "sync"] }
 tracing.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+aws-config.workspace = true
+rtdb-cell-records.workspace = true
 rtdb-outbound = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-store = { workspace = true, features = ["test-support"] }
@@ -108,7 +108,7 @@ aws-smithy-runtime-api = { version = "1", features = ["client"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-iam.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "rt-multi-thread", "time"] }
 
 [lints]
 workspace = true

@@ -65,7 +65,7 @@ rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-query = { workspace = true, features = ["test-support"] }
 rtdb-sql = { workspace = true, features = ["test-support"] }
 rtdb-tx = { workspace = true, features = ["test-support"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 rtdb-xtql.workspace = true
 rtdb-ipc.workspace = true
 

@@ -37,7 +37,7 @@ uuid.workspace = true
 [dev-dependencies]
 parking_lot.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "test-util", "time"] }
 
 [lints]
 workspace = true

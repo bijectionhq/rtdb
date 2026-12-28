@@ -53,13 +53,14 @@ rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["rt", "sync"] }
 zeroize.workspace = true
 
 [dev-dependencies]
 rtdb-guidance.workspace = true
 rtdb-conformance = { path = "../conformance" }
 arrow-array.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "time"] }
 
 [[test]]
 name = "commit_allocations"

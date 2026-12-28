@@ -52,7 +52,7 @@ serde.workspace = true
 prost.workspace = true
 sha2.workspace = true
 uuid.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "sync"] }
 tokio-util.workspace = true
 zeroize.workspace = true
 arrow-flight = { workspace = true, features = ["flight-sql"] }
@@ -69,7 +69,7 @@ rtdb-outbound = { workspace = true, features = ["http"] }
 rtdb-ipc = { workspace = true, features = ["lz4", "zstd"] }
 rtdb-arrow-ipc.workspace = true
 async-trait.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "test-util"] }
 
 [lints]
 workspace = true

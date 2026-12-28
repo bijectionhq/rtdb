@@ -12,14 +12,14 @@ verify = true
 [features]
 # Deterministic sweeps only: it stands behind the simulation guard of `test-support`, and so turns that on.
 dst-fast-crypto = ["test-support"]
-test-support = ["rtdb-buggify/deterministic"]
+test-support = ["dep:rtdb-buggify", "rtdb-buggify/deterministic"]
 verus = ["bijection-effects/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-scalar.workspace = true
 bijection-effects.workspace = true
 p256 = { version = "=0.14.0", default-features = false, features = ["alloc", "arithmetic", "pkcs8"] }
-rtdb-buggify.workspace = true
+rtdb-buggify = { workspace = true, optional = true }
 aes-siv = "0.7"
 aws-lc-rs = "=1.19.0"
 rtdb-storage-encoding.workspace = true
@@ -31,6 +31,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 minicbor = { version = "=2.3.1", features = ["alloc"] }
+rtdb-buggify.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]

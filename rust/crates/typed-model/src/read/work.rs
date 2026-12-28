@@ -27,16 +27,7 @@ pub enum Executor {
     StrictScan,
 }
 
-/// Why a ranking that allowed approximation was answered exactly. The reader that declined the approximate path names it,
-/// so a new reason must be added here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ExactFallback {
-    /// The reader's labels filter versions inside a place, where a router could count versions it may not see.
-    ReaderScope,
-    /// No router is active at any admitted place.
-    NoActiveRouter,
-}
+pub use rtdb_typed_plan::ExactFallback;
 
 /// What a client requires of a server that it asks for a read under [`AnswerWitness::Unasked`].
 pub const UNWITNESSED_READ_FEATURE: &str = "typed.unwitnessed-read";

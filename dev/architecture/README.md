@@ -112,7 +112,7 @@ A whole-table guard outside a writer epoch checks Write and unrestricted Read be
 
 ## 1. Foundation
 
-**Crates.** `rtdb-arrow-ipc`, `rtdb-bounds`, `rtdb-budget`, `rtdb-buggify`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-format-keys`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-guidance`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-journal`, `rtdb-observe`, `rtdb-read-token`, `rtdb-recovery-proof`, `rtdb-register-schema`, `rtdb-scalar`, `rtdb-schema`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-series`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-storage-encoding`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-value`, `rtdb-wire-build`.
+**Crates.** `rtdb-arrow-ipc`, `rtdb-bounds`, `rtdb-budget`, `rtdb-buggify`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-format-keys`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-guidance`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-journal`, `rtdb-observe`, `rtdb-read-token`, `rtdb-recovery-proof`, `rtdb-register-schema`, `rtdb-scalar`, `rtdb-schema`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-series`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-storage-encoding`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed-plan`, `rtdb-value`, `rtdb-wire-build`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-scalar` owns the pure order, number and byte-key primitives below every value and the row arithmetic of `LEAD`, `LAG` and `row_number` (`window_target`), which both engines share, and depends on no crate ([scalar.md](scalar.md)).
@@ -223,7 +223,7 @@ The others take Foundation only, plus `logkeeper-contract` for the frames that `
 
 ## 2. Data models and wire contracts
 
-**Crates.** `rtdb-changes`, `rtdb-client-api`, `rtdb-pg-codec`, `rtdb-submit`, `rtdb-tx-contract`, `rtdb-typed-model`, `rtdb-typed-plan`, `rtdb-wire`.
+**Crates.** `rtdb-changes`, `rtdb-client-api`, `rtdb-pg-codec`, `rtdb-submit`, `rtdb-tx-contract`, `rtdb-typed-model`, `rtdb-wire`.
 
 **Owns.** The passive contracts and codecs that several bands above speak, over the values of Foundation.
 `rtdb-history` owns what the control plane and the serving layer agree on about an attached database: whom its birth admits (`TenantAccess`, `AttachmentAccess`), the tenure it is of (`AttachmentGeneration`), which head or cut a read asks for (`ReadSelector`, `ReadConsistency`, `ReplicaRead`), what the database owes and how a report of it is ordered (`DueSet`, `ReportPosition`), and its refusal once the node lost it.
@@ -261,7 +261,6 @@ The table of codes, reasons and remedies is the module documentation of `rtdb-ad
 - `rtdb-client-api` takes `rtdb-schema` for table declarations, `rtdb-series` for instant series reductions, `rtdb-typed-model` for typed reads, `rtdb-changes` for change pages and interest selections, `rtdb-submit` for typed submissions and `rtdb-domain`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-index`, `rtdb-storage-encoding` and `rtdb-value` for their values and evidence.
 - `rtdb-changes -> rtdb-typed-model` for typed predicates, spatial tests and refusal codes.
 - `rtdb-submit -> rtdb-typed-model` for typed guards, query witnesses and Arrow metadata keys.
-- `rtdb-typed-plan -> rtdb-typed-model` for read exact-fallback reasons.
 - `rtdb-tx-contract -> rtdb-submit` and `rtdb-tx-contract -> rtdb-typed-model` for the typed request that a submission carries.
 
 No crate of Foundation takes one of these.
@@ -916,14 +915,19 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-pgwire` | `rtdb-tx` | The session provides the protocol translator's write ports. |
 | `rtdb-pgwire` | `rtdb-unit-store` | The database serving layer owns access to stored objects. |
 | `rtdb-pgwire` | `rtdb-writer` | The session provides the protocol translator's write ports. |
+| `rtdb-cell-records` | `rtdb-bounds` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
+| `rtdb-cell-records` | `rtdb-changes` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-database` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-erasure` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-fold-persisted` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-lineage` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-reclaim-ledger` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
+| `rtdb-cell-records` | `rtdb-series` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
+| `rtdb-cell-records` | `rtdb-submit` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-tx` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-query` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-typed-model` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
+| `rtdb-cell-records` | `rtdb-typed-plan` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-unit-store` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-writer` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `tokio` | Register schemas and records have no runtime. |

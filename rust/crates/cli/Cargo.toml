@@ -37,7 +37,7 @@ rtdb-iam.workspace = true
 rtdb-deploy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util.workspace = true
 mimalloc.workspace = true
 

@@ -5,10 +5,20 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::read::ExactFallback;
-
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// Why a ranking that allowed approximation was answered exactly. The reader that declined the approximate path names it,
+/// so a new reason must be added here.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ExactFallback {
+    /// The reader's labels filter versions inside a place, where a router could count versions it may not see.
+    ReaderScope,
+    /// No router is active at any admitted place.
+    NoActiveRouter,
+}
 
 /// One ordering key in a grouped or sorted output.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]

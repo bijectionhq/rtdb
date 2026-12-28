@@ -24,7 +24,7 @@ serde.workspace = true
 
 [dev-dependencies]
 rtdb-store = { workspace = true, features = ["test-support"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

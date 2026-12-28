@@ -27,7 +27,6 @@ rtdb-value.workspace = true
 rtdb-observe.workspace = true
 async-lock = "3.5"
 async-trait.workspace = true
-tokio.workspace = true
 tokio-util.workspace = true
 rtdb-scratch.workspace = true
 rtdb-arrow-ipc.workspace = true
@@ -46,6 +45,7 @@ serde_json.workspace = true
 [dev-dependencies]
 rtdb-keys.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
 
 [lints]
 workspace = true

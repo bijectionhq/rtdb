@@ -1,17 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_typed_model;
-
-/// Why an exact answer was served. `properties.rs` carries the reason and never reads it.
-pub mod read {
-    use vstd::prelude::*;
-
-    verus! {
-    #[derive(Clone, Copy)]
-    pub struct ExactFallback(pub u64);
-    }
-}
-
 #[path = "../../../rust/crates/typed-plan/src/algebra/properties.rs"]
 pub mod properties;
 

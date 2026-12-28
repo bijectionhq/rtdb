@@ -25,12 +25,13 @@ rtdb-columnar.workspace = true
 rtdb-ipc = { workspace = true, features = ["lz4", "zstd"] }
 rtdb-value.workspace = true
 rtdb-wire = { workspace = true, features = ["grpc"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 tonic = "=0.14.5"
 
 [dev-dependencies]
 arrow-ipc.workspace = true
 rtdb-tx-contract.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

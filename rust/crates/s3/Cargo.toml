@@ -38,7 +38,7 @@ aws-sdk-s3.workspace = true
 aws-credential-types = "=1.4.0"
 rtdb-s3 = { path = ".", features = ["provider"] }
 bytes.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "time"] }
 aws-smithy-runtime-api = { version = "1", features = ["client"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-outbound = { workspace = true, features = ["test-support"] }

@@ -37,7 +37,7 @@ rtdb-effects = { workspace = true, features = ["deterministic", "host"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-storage-encoding.workspace = true
 tempfile.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

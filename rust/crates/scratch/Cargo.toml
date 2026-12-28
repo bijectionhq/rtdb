@@ -20,7 +20,6 @@ verus = [
 [dependencies]
 bijection-effects.workspace = true
 # The page layout alone. A crate below the storage formats links no Parquet codec.
-bytes.workspace = true
 rtdb-seal.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true

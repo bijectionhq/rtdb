@@ -11,19 +11,29 @@ publish.workspace = true
 verify = true
 
 [features]
-keeper = ["dep:rtdb-identity"]
+keeper = [
+    "dep:rtdb-budget",
+    "dep:rtdb-cell-membership",
+    "dep:rtdb-domain",
+    "dep:rtdb-effects",
+    "dep:rtdb-observe",
+    "dep:rtdb-pool-feed",
+    "dep:rtdb-served",
+    "dep:rtdb-storage-encoding",
+    "dep:tokio-util",
+    "dep:tracing",
+]
 verus = ["bijection-object-store/verus",
-    "rtdb-pool-feed/verus",
+    "rtdb-pool-feed?/verus",
     "bijection-effects/verus",
-    "rtdb-budget/verus",
-    "rtdb-cell-membership/verus",
+    "rtdb-budget?/verus",
+    "rtdb-cell-membership?/verus",
     "rtdb-cell-registers/verus",
-    "rtdb-domain/verus",
-    "rtdb-effects/verus",
+    "rtdb-domain?/verus",
+    "rtdb-effects?/verus",
     "rtdb-erase-ledger/verus",
     "rtdb-erasure/verus",
     "rtdb-fold-persisted/verus",
-    "rtdb-identity?/verus",
     "rtdb-log/verus",
     "rtdb-store/verus",
     "rtdb-crypto/verus",
@@ -31,36 +41,34 @@ verus = ["bijection-object-store/verus",
 ]
 
 [dependencies]
-rtdb-storage-encoding.workspace = true
+rtdb-storage-encoding = { workspace = true, optional = true }
 bijection-object-store.workspace = true
-rtdb-pool-feed.workspace = true
+rtdb-pool-feed = { workspace = true, optional = true }
 async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
 bijection-effects.workspace = true
 parking_lot.workspace = true
-rtdb-budget.workspace = true
+rtdb-budget = { workspace = true, optional = true }
 rtdb-catalog.workspace = true
-rtdb-cell-membership.workspace = true
+rtdb-cell-membership = { workspace = true, optional = true }
 rtdb-cell-registers.workspace = true
-rtdb-domain.workspace = true
-rtdb-effects = { workspace = true, features = ["host"] }
+rtdb-domain = { workspace = true, optional = true }
+rtdb-effects = { workspace = true, features = ["host"], optional = true }
 rtdb-erase-ledger.workspace = true
 rtdb-erasure.workspace = true
 rtdb-fold-persisted.workspace = true
-rtdb-identity = { workspace = true, optional = true, features = ["issuance"] }
 rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-log.workspace = true
-rtdb-observe.workspace = true
-rtdb-served.workspace = true
+rtdb-observe = { workspace = true, optional = true }
+rtdb-served = { workspace = true, optional = true }
 rtdb-store.workspace = true
 rtdb-crypto.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-value.workspace = true
-serde_json.workspace = true
-tokio.workspace = true
-tokio-util.workspace = true
-tracing.workspace = true
+tokio = { workspace = true, features = ["macros"] }
+tokio-util = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }
 uuid.workspace = true
 
 [dev-dependencies]
@@ -74,7 +82,7 @@ rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-log = { workspace = true, features = ["stream"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 
 [lints]
 workspace = true

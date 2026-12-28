@@ -18,7 +18,7 @@ rtdb-host = { path = "../host", default-features = false, features = ["servers",
 rtdb-log.workspace = true
 rtdb-net = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["rt", "time"] }
 
 [dev-dependencies]
 logkeeper-testkit.workspace = true
@@ -26,6 +26,7 @@ rtdb-domain.workspace = true
 rtdb-storage-encoding.workspace = true
 futures.workspace = true
 rtdb-conformance = { path = "../conformance" }
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

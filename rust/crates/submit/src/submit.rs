@@ -1282,15 +1282,28 @@ pub struct ExpiredEvent {
     pub group: Option<rtdb_index::kept_total::KeptGroup>,
 }
 
+/// Writes a value of a type with optional fields as its self-describing bytes, inside a form that is not.
+mod self_describing {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::{DeserializeOwned, Error as _}, ser::Error as _};
+
+    pub(super) fn serialize<T: Serialize, S: Serializer>(value: &T, into: S) -> Result<S::Ok, S::Error> {
+        serde_json::to_vec(value).map_err(S::Error::custom)?.serialize(into)
+    }
+
+    pub(super) fn deserialize<'de, T: DeserializeOwned, D: Deserializer<'de>>(from: D) -> Result<T, D::Error> {
+        serde_json::from_slice(&Vec::<u8>::deserialize(from)?).map_err(D::Error::custom)
+    }
+}
+
 /// One typed write a decided batch makes.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Write {
     InstantSeries(rtdb_series::instant::Edit),
     /// Records the definition, with the table's [`Lineage`].
     Define {
-        #[serde(with = "crate::checkpoint::self_describing")]
+        #[serde(with = "self_describing")]
         def: TableDef,
-        #[serde(with = "crate::checkpoint::self_describing")]
+        #[serde(with = "self_describing")]
         lineage: Lineage,
         visibility: Option<rtdb_domain::scope::ScopeTagColumn>,
         uncovered_fields: BTreeSet<String>,

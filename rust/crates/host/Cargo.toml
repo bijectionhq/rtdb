@@ -34,7 +34,7 @@ dst-fast-crypto = ["rtdb-crypto/dst-fast-crypto", "rtdb-buggify/buggify"]
 cloudwatch = ["rtdb-telemetry/cloudwatch"]
 # Cell-less serving nodes, which only tests open: every production node is placed in a cell.
 # With `sim` it also adds the interruptions of a seated writer (`handle::physical`).
-test-support = ["memory", "rtdb-auth/test-support", "rtdb-cell/test-support", "rtdb-telemetry/test-support", "dep:rcgen", "dep:rtdb-submit", "dep:tempfile"]
+test-support = ["memory", "rtdb-auth/test-support", "rtdb-cell/test-support", "rtdb-telemetry/test-support", "dep:chrono", "dep:rcgen", "dep:rtdb-submit", "dep:tempfile"]
 # Memory media (`memory::MemoryMedia`): one ephemeral in-process cell. Only tests enable it.
 memory = []
 # `MemoryMedia::simulated`: virtual-clock keepers for deterministic simulation. No production build enables it.
@@ -145,7 +145,7 @@ rtdb-adapter-api = { workspace = true, features = ["grpc"], optional = true }
 rtdb-native-api = { workspace = true, optional = true }
 rtdb-observe.workspace = true
 async-trait.workspace = true
-chrono.workspace = true
+chrono = { workspace = true, optional = true }
 rtdb-outbound = { workspace = true, features = ["aws"] }
 rtdb-writer.workspace = true
 rtdb-erasure.workspace = true
@@ -168,7 +168,7 @@ http-body-util = { version = "=0.1.5", optional = true }
 hyper = { version = "=1.12.0", features = ["http1", "http2", "server"], optional = true }
 hyper-util = { version = "=0.1.22", features = ["tokio"], optional = true }
 tonic = { version = "=0.14.5", optional = true }
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
 tokio-util.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
@@ -223,6 +223,7 @@ arrow-flight = { workspace = true, features = ["flight-sql"] }
 arrow-ipc.workspace = true
 arrow-schema.workspace = true
 base64.workspace = true
+chrono.workspace = true
 rcgen = "=0.14.10"
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-blob = { workspace = true, features = ["test-support"] }
@@ -249,7 +250,7 @@ rtdb-value.workspace = true
 rtdb-wire.workspace = true
 rtdb-writer.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["process", "test-util"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "test-util", "time"] }
 tokio-postgres = "0.7"
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 tonic = "=0.14.5"

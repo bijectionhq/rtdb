@@ -10,14 +10,13 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["bijection-effects/verus", "rtdb-domain/verus", "rtdb-value/verus"]
+verus = ["rtdb-domain/verus", "rtdb-value/verus"]
 
 [dependencies]
 futures.workspace = true
 rtdb-log.workspace = true
 rtdb-storage-encoding.workspace = true
 bytes.workspace = true
-bijection-effects.workspace = true
 parking_lot.workspace = true
 rtdb-domain.workspace = true
 rtdb-value.workspace = true
@@ -28,7 +27,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 rtdb-effects = { workspace = true, features = ["host"] }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 
 [lints]
 workspace = true

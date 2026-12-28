@@ -87,7 +87,7 @@ fn write_batch(batch: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Resul
 }
 
 pub(super) fn value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<Value, Status> {
-    rtdb_submit::submit::columnar::arrow_value_at(ty, array, index).map_err(invalid)
+    rtdb_typed_model::read::arrow_value::arrow_value_at(ty, array, index).map_err(invalid)
 }
 
 fn micros(batch: &RecordBatch, name: &str, index: usize) -> Result<Option<i64>, Status> {
@@ -381,7 +381,7 @@ fn untyped_layout(bytes: &[u8]) -> Result<TableDef, Status> {
 }
 
 pub(super) fn column_type(field: &Field) -> Result<ColumnType, Status> {
-    rtdb_submit::submit::columnar::column_type_from_field(field).map_err(invalid)
+    rtdb_typed_model::read::arrow_value::column_type_from_field(field).map_err(invalid)
 }
 
 #[cfg(test)]

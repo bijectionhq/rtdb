@@ -48,7 +48,7 @@ rtdb-embedded = { workspace = true, features = ["test-support"] }
 rtdb-value.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
 uuid.workspace = true
 
 [lints]

@@ -31,7 +31,7 @@ verus = [
     "rtdb-tx-contract/verus",
     "rtdb-plan/verus",
     "rtdb-query/verus",
-    "rtdb-typed-model/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-typed-plan/verus",
+    "rtdb-typed-model/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-typed-plan/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-scalar/verus",
     "rtdb-value/verus",
@@ -40,7 +40,6 @@ verus = [
 [dependencies]
 rtdb-changes.workspace = true
 rtdb-series.workspace = true
-rtdb-submit = { workspace = true, features = ["arrow"] }
 rtdb-typed-plan.workspace = true
 rtdb-schema.workspace = true
 rtdb-scalar.workspace = true
@@ -82,7 +81,7 @@ rtdb-unit-store = { workspace = true, features = ["arrow"] }
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true
 rtdb-writer = { workspace = true, optional = true }
-tokio.workspace = true
+tokio = { workspace = true, features = ["time"] }
 tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
@@ -94,7 +93,7 @@ rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-writer = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 rtdb-ipc = { workspace = true, features = ["lz4", "zstd"] }
 
 [lints]

@@ -39,7 +39,7 @@ rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
 rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-effects = { workspace = true, features = ["host"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 tokio-util.workspace = true
 tower = { version = "=0.5.3", features = ["util"] }
 zeroize.workspace = true
@@ -51,7 +51,7 @@ tonic = "=0.14.5"
 bijection-sim-wire.workspace = true
 parking_lot.workspace = true
 rtdb-net = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "test-util", "time"] }
 tonic-prost = "=0.14.5"
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-auth = { workspace = true, features = ["test-support"] }

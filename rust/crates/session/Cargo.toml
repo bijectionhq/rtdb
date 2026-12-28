@@ -52,7 +52,7 @@ serde.workspace = true
 serde_json.workspace = true
 ciborium.workspace = true
 uuid.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
 tokio-util.workspace = true
 tracing.workspace = true
 
@@ -63,6 +63,7 @@ rtdb-database = { workspace = true, features = ["test-support"] }
 rtdb-unit-store.workspace = true
 bytes.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 
 [lints]
 workspace = true

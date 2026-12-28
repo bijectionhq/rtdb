@@ -44,7 +44,7 @@ uuid.workspace = true
 rtdb-reclaim-ledger = { path = ".", features = ["key-home"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 
 [lints]
 workspace = true

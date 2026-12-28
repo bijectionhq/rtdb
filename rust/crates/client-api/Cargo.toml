@@ -8,7 +8,7 @@ publish.workspace = true
 
 [features]
 default = []
-arrow = ["dep:arrow-array"]
+arrow = ["dep:arrow-array", "dep:futures"]
 
 [dependencies]
 rtdb-changes.workspace = true
@@ -17,7 +17,7 @@ rtdb-submit.workspace = true
 rtdb-schema.workspace = true
 arrow-array = { workspace = true, optional = true }
 async-trait.workspace = true
-futures.workspace = true
+futures = { workspace = true, optional = true }
 rtdb-domain.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
@@ -25,7 +25,6 @@ rtdb-index.workspace = true
 rtdb-typed-model.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
-serde.workspace = true
 
 [lints]
 workspace = true

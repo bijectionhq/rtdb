@@ -59,12 +59,13 @@ rtdb-typed-model.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 rtdb-wire = { workspace = true, features = ["grpc"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "sync"] }
 tonic = { version = "=0.14.5", default-features = false, features = ["channel"] }
 
 [dev-dependencies]
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rcgen = { version = "=0.14.10", default-features = false, features = ["aws_lc_rs", "pem"] }
+tokio = { workspace = true, features = ["macros", "rt", "test-util", "time"] }
 
 [lints]
 workspace = true

@@ -77,7 +77,7 @@ futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "sync"] }
 tokio-util.workspace = true
 uuid.workspace = true
 tracing.workspace = true
@@ -85,7 +85,7 @@ tracing.workspace = true
 [dev-dependencies]
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
 rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true

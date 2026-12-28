@@ -1,7 +1,7 @@
 //! The rules of a submitted Arrow batch: its rows, its system columns, and the widths and scales that its types may have.
 
 #![forbid(unsafe_code)]
-#![allow(unexpected_cfgs)]
+#![allow(unexpected_cfgs, dead_code)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

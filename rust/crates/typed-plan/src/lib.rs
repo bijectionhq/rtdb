@@ -8,3 +8,5 @@
 
 pub mod algebra;
 pub mod planning;
+
+pub use algebra::properties::ExactFallback;

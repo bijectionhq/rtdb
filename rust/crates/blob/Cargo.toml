@@ -42,7 +42,7 @@ rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
 bijection-object-store = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "test-util", "time"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]

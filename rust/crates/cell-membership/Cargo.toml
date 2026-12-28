@@ -11,7 +11,14 @@ publish.workspace = true
 verify = true
 
 [features]
-network = ["dep:rtdb-net", "dep:rtdb-identity"]
+network = [
+    "dep:async-trait",
+    "dep:bytes",
+    "dep:rtdb-identity",
+    "dep:rtdb-net",
+    "dep:serde_json",
+    "dep:tokio-util",
+]
 test-fixtures = []
 verus = [
     "rtdb-identity-records/verus",
@@ -33,8 +40,8 @@ verus = [
 rtdb-identity-records.workspace = true
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true
-async-trait.workspace = true
-bytes.workspace = true
+async-trait = { workspace = true, optional = true }
+bytes = { workspace = true, optional = true }
 futures.workspace = true
 libm = "=0.2.16"
 parking_lot.workspace = true
@@ -51,9 +58,9 @@ rtdb-store.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
-serde_json.workspace = true
-tokio.workspace = true
-tokio-util.workspace = true
+serde_json = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["io-util", "macros", "sync"] }
+tokio-util = { workspace = true, optional = true }
 tracing.workspace = true
 uuid.workspace = true
 
@@ -63,7 +70,7 @@ rtdb-store = { workspace = true, features = ["test-support"] }
 rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "test-util", "time"] }
 
 [lints]
 workspace = true

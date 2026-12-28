@@ -31,12 +31,13 @@ rtdb-identity = { workspace = true, features = ["issuance"] }
 rtdb-net.workspace = true
 rtdb-value.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util", "sync"] }
 tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 rtdb-effects = { workspace = true, features = ["host"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt"] }
 
 [lints]
 workspace = true

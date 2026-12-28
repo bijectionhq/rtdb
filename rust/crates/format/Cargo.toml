@@ -37,10 +37,8 @@ parquet = { workspace = true, optional = true }
 flatbuffers = "=25.12.19"
 bytes.workspace = true
 base64.workspace = true
-uuid.workspace = true
 zstd.workspace = true
 prost.workspace = true
-prost-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 roaring.workspace = true

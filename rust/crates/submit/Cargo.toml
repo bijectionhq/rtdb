@@ -11,7 +11,7 @@ verify = true
 
 [features]
 default = []
-arrow = ["rtdb-storage-encoding/arrow", "dep:arrow-array", "dep:arrow-schema", "dep:rtdb-columnar"]
+arrow = ["rtdb-storage-encoding/arrow", "rtdb-typed-model/arrow", "dep:arrow-array", "dep:arrow-schema", "dep:rtdb-columnar"]
 verus = [
     "rtdb-bounds/verus",
     "rtdb-columnar?/verus",

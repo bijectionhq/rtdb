@@ -38,7 +38,6 @@ aws-credential-types = "1"
 rtdb-blob.workspace = true
 aws-sdk-acmpca = { version = "1", default-features = false, features = ["rt-tokio"] }
 base64.workspace = true
-quick-xml = { version = "=0.39.4", features = ["serialize"] }
 rtdb-budget.workspace = true
 rtdb-identity = { workspace = true, features = ["issuance"] }
 rtdb-net = { workspace = true, features = ["tls"] }
@@ -46,14 +45,13 @@ rtdb-value.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["std"] }
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
-tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-store = { workspace = true, features = ["test-support"] }
 rcgen = "=0.14.10"
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "time"] }
 
 [lints]
 workspace = true

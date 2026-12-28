@@ -19,7 +19,7 @@ bijection-effects.workspace = true
 logkeeper-local.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time"] }
 zeroize.workspace = true
 
 [lints]

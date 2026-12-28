@@ -23,7 +23,6 @@ storage = [
     "dep:rtdb-format-keys",
     "dep:rtdb-history",
     "dep:rtdb-keys",
-    "dep:rtdb-log",
     "dep:rtdb-reclaim-ledger",
     "dep:rtdb-tx",
     "dep:rtdb-schema",
@@ -40,7 +39,6 @@ verus = [
     "rtdb-fold-persisted?/verus",
     "rtdb-format-keys?/verus",
     "rtdb-history?/verus",
-    "rtdb-log?/verus",
     "rtdb-reclaim-ledger?/verus",
     "rtdb-tx?/verus",
     "rtdb-schema?/verus",
@@ -61,7 +59,6 @@ rtdb-fold-persisted = { workspace = true, optional = true }
 rtdb-format-keys = { workspace = true, optional = true }
 rtdb-history = { workspace = true, optional = true }
 rtdb-keys = { workspace = true, optional = true }
-rtdb-log = { workspace = true, optional = true }
 rtdb-reclaim-ledger = { workspace = true, optional = true }
 rtdb-tx = { workspace = true, optional = true }
 rtdb-schema = { workspace = true, optional = true }
@@ -78,7 +75,7 @@ rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-tx = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

@@ -59,7 +59,6 @@ prost.workspace = true
 rtdb-columnar.workspace = true
 rtdb-ipc = { workspace = true, features = ["lz4", "zstd"] }
 sha2.workspace = true
-http.workspace = true
 tonic = "=0.14.5"
 uuid.workspace = true
 

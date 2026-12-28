@@ -62,7 +62,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 rtdb-store = { workspace = true, features = ["test-support"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-cow-tree.workspace = true

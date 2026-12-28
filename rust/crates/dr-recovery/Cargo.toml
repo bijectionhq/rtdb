@@ -11,7 +11,7 @@ verify = true
 
 [features]
 key-home = ["rtdb-keys/key-home"]
-test-support = ["key-home", "rtdb-keys/test-support", "rtdb-domain/test-support"]
+test-support = ["key-home", "dep:parking_lot", "rtdb-keys/test-support", "rtdb-domain/test-support"]
 verus = ["bijection-object-store/verus",
     "bijection-effects/verus",
     "rtdb-crypto/verus",
@@ -31,7 +31,7 @@ bijection-effects.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
-parking_lot.workspace = true
+parking_lot = { workspace = true, optional = true }
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
@@ -44,16 +44,17 @@ rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros"] }
 uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+parking_lot.workspace = true
 rtdb-dr-recovery = { path = ".", features = ["key-home"] }
 rtdb-domain = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 
 [lints]
 workspace = true

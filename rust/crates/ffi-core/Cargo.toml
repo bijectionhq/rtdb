@@ -41,7 +41,7 @@ arrow-buffer.workspace = true
 rtdb-arrow-ipc.workspace = true
 rtdb-blob.workspace = true
 parking_lot.workspace = true
-tokio = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["rt", "rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true, optional = true }
 zeroize.workspace = true
 

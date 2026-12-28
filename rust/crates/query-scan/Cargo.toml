@@ -62,7 +62,7 @@ rtdb-ipc.workspace = true
 [dev-dependencies]
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-keys.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

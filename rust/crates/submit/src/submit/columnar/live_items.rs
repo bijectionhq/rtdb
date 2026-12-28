@@ -1,7 +1,7 @@
 //! The items of a list or a vector that a row holds. No item of a live row may be null.
 //!
 //! The rows of a column are what `rtdb_columnar::page` proves of its [`Page`] and [`Texts`].
-#![allow(unexpected_cfgs)]
+#![allow(unexpected_cfgs, dead_code)]
 
 use rtdb_columnar::page::{Page, Texts};
 #[cfg(verus_keep_ghost)]

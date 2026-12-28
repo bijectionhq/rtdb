@@ -72,7 +72,7 @@ rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-format-keys.workspace = true
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

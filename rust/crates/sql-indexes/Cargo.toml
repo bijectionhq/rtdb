@@ -10,12 +10,12 @@ publish.workspace = true
 verify = true
 
 [features]
-eval = ["dep:rtdb-lang"]
+eval = ["dep:rtdb-buggify", "dep:rtdb-geometry", "dep:rtdb-lang"]
 sim = ["rtdb-index/sim"]
 verus = [
     "rtdb-budget/verus",
     "rtdb-format-keys/verus",
-    "rtdb-geometry/verus",
+    "rtdb-geometry?/verus",
     "rtdb-index/verus",
     "rtdb-lang?/verus",
     "rtdb-plan/verus",
@@ -28,12 +28,12 @@ verus = [
 
 [dependencies]
 rtdb-scalar.workspace = true
-rtdb-buggify.workspace = true
+rtdb-buggify = { workspace = true, optional = true }
 async-trait.workspace = true
 futures.workspace = true
 rtdb-budget.workspace = true
 rtdb-format-keys.workspace = true
-rtdb-geometry.workspace = true
+rtdb-geometry = { workspace = true, optional = true }
 rtdb-index.workspace = true
 rtdb-lang = { workspace = true, optional = true, features = ["eval"] }
 rtdb-plan.workspace = true

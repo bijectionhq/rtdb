@@ -35,7 +35,6 @@ futures.workspace = true
 http.workspace = true
 hyper = { version = "=1.12.0", features = ["http2", "server"] }
 hyper-util = { version = "=0.1.22", features = ["tokio"] }
-parking_lot.workspace = true
 prost.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-auth.workspace = true
@@ -66,7 +65,7 @@ serde_json.workspace = true
 sha2.workspace = true
 tokio-stream = { version = "=0.1.19", features = ["net"] }
 tokio-util.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "sync"] }
 tonic = "=0.14.5"
 tonic-prost = "=0.14.5"
 tower = { version = "=0.5.3", features = ["util"] }
@@ -74,6 +73,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+parking_lot.workspace = true
 rtdb-typed-plan.workspace = true
 rtdb-cell-membership = { workspace = true, features = ["network"] }
 bijection-object-store.workspace = true
@@ -99,7 +99,7 @@ rtdb-reclaim-ledger.workspace = true
 rtdb-store = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-writer.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "sync", "test-util", "time"] }
 
 [lints]
 workspace = true

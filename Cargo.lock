@@ -3726,7 +3726,6 @@ dependencies = [
  "rtdb-value",
  "rtdb-wire",
  "rtdb-wire-build",
- "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
@@ -3775,7 +3774,6 @@ dependencies = [
  "rtdb-schema-vocab",
  "rtdb-series",
  "rtdb-storage-encoding",
- "rtdb-submit",
  "rtdb-text-epochs",
  "rtdb-token-issuer",
  "rtdb-tx",
@@ -4179,7 +4177,6 @@ dependencies = [
  "rtdb-erase-ledger",
  "rtdb-erasure",
  "rtdb-fold-persisted",
- "rtdb-identity",
  "rtdb-identity-records",
  "rtdb-keys",
  "rtdb-log",
@@ -4190,7 +4187,6 @@ dependencies = [
  "rtdb-store",
  "rtdb-unit-store",
  "rtdb-value",
- "serde_json",
  "tokio",
  "tokio-util",
  "tracing",
@@ -4397,7 +4393,6 @@ dependencies = [
  "rtdb-submit",
  "rtdb-typed-model",
  "rtdb-value",
- "serde",
 ]
 
 [[package]]
@@ -4428,7 +4423,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "stacker",
- "uuid",
 ]
 
 [[package]]
@@ -4490,7 +4484,6 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bijection-effects",
- "bytes",
  "futures",
  "imbl",
  "parking_lot",
@@ -5194,7 +5187,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
- "uuid",
  "zstd 0.13.6",
 ]
 
@@ -5548,7 +5540,6 @@ dependencies = [
  "bijection-outbound",
  "bytes",
  "http",
- "quick-xml",
  "rcgen",
  "rtdb-blob",
  "rtdb-budget",
@@ -5563,7 +5554,6 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tokio",
  "url",
  "uuid",
@@ -5845,7 +5835,6 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures",
- "http",
  "prost",
  "rtdb-adapter-api",
  "rtdb-adapter-feeds",
@@ -6411,7 +6400,6 @@ name = "rtdb-scratch"
 version = "0.1.0"
 dependencies = [
  "bijection-effects",
- "bytes",
  "rtdb-effects",
  "rtdb-seal",
  "rtdb-storage-encoding",
@@ -6461,7 +6449,6 @@ dependencies = [
 name = "rtdb-served"
 version = "0.1.0"
 dependencies = [
- "bijection-effects",
  "bytes",
  "futures",
  "parking_lot",
@@ -6964,6 +6951,7 @@ dependencies = [
  "rtdb-storage-encoding",
  "rtdb-text",
  "rtdb-typed-model",
+ "rtdb-typed-plan",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -6973,9 +6961,6 @@ dependencies = [
 [[package]]
 name = "rtdb-typed-plan"
 version = "0.1.0"
-dependencies = [
- "rtdb-typed-model",
-]
 
 [[package]]
 name = "rtdb-unit-store"
@@ -7155,7 +7140,6 @@ dependencies = [
  "rtdb-format-keys",
  "rtdb-history",
  "rtdb-keys",
- "rtdb-log",
  "rtdb-reclaim-ledger",
  "rtdb-schema",
  "rtdb-storage-encoding",

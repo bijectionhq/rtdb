@@ -10,7 +10,7 @@ use rtdb_schema::model::{
         Value,
     };
 use rtdb_typed_model::read::{arrow_answer::SCORE, arrow_read_schema, ARROW_ORIGIN, ARROW_ORIGIN_DATABASE};
-use rtdb_submit::submit::columnar::{arrow_value_at, column_type_from_field, validate_column_array};
+use rtdb_typed_model::read::arrow_value::{arrow_value_at, column_type_from_field, validate_column_array};
 use arrow_array::{Array, BinaryArray, Float64Array, RecordBatch, TimestampMicrosecondArray};
 use arrow_schema::{DataType, Field, Schema};
 

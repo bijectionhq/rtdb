@@ -23,6 +23,7 @@ verus = [
     "rtdb-index/verus",
     "rtdb-series/verus",
     "rtdb-text/verus",
+    "rtdb-typed-plan/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-scalar/verus",
     "rtdb-value/verus",
@@ -43,14 +44,15 @@ rtdb-index-witness.workspace = true
 rtdb-index.workspace = true
 rtdb-series.workspace = true
 rtdb-text.workspace = true
+rtdb-typed-plan.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
 rtdb-typed-model = { path = ".", features = ["execution"] }
+serde_json.workspace = true
 
 [lints]
 workspace = true

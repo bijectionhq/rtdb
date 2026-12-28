@@ -41,7 +41,7 @@ use rtdb_typed_model::{
     read::{self, AdapterOrigin, AdapterRow, OwnerSectionSource, TypedAnswer},
 };
 use rtdb_changes::interest::IndexedSelection;
-use rtdb_submit::submit::columnar::arrow_value_at;
+use rtdb_typed_model::read::arrow_value::arrow_value_at;
 use rtdb_schema::model::{Defined, ID, Row, TableName, ValidTime};
 use rtdb_query::sections::read as engine_read;
 use rtdb_plan::sections::access::ShownReceipt;

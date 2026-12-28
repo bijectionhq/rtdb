@@ -11,10 +11,9 @@ verify = true
 
 [features]
 default = []
-verus = ["rtdb-typed-model/verus"]
+verus = []
 
 [dependencies]
-rtdb-typed-model.workspace = true
 
 [lints]
 workspace = true
