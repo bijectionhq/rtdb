@@ -56347,6 +56347,160 @@
           "find": "count.saturating_add(1)",
           "replace": "count.saturating_add(2)",
           "defect": "One page advances the pruning counter twice."
+        },
+        "a_lookahead_is_always_one_page": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::normalized_lookahead",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    if lookahead_pages >= 1 {\n        lookahead_pages\n",
+          "replace": "    if lookahead_pages >= 1 {\n        1\n",
+          "defect": "Reads one page ahead however many were asked for."
+        },
+        "an_arrow_trie_needs_both_signs": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::trie_inferred_arrow",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    !has_known_format && (level == 0 || has_run_index)\n}",
+          "replace": "    !has_known_format && (level == 0 && has_run_index)\n}",
+          "defect": "Does not infer Arrow for a run-indexed trie above level zero."
+        },
+        "four_bytes_are_too_short_for_magic": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::format_probe_action",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    } else if file_size < 4 {",
+          "replace": "    } else if file_size <= 4 {",
+          "defect": "Does not look at the magic of a file of four bytes."
+        },
+        "only_four_bytes_of_magic_are_read": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::magic_prefix_len",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "        file_size\n    } else {\n        6\n    }",
+          "replace": "        file_size\n    } else {\n        4\n    }",
+          "defect": "Reads too few bytes to tell the Arrow magic."
+        },
+        "an_open_parquet_file_is_detected_again": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::parquet_ensure_action",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    if has_parquet {\n        ParquetEnsureAction::AlreadyOpen",
+          "replace": "    if has_parquet {\n        ParquetEnsureAction::Detect",
+          "defect": "Detects the format of a file that is already open as Parquet."
+        },
+        "a_file_may_be_shorter_than_published": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::directory_length_valid",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "        Some(pub_sz) => pub_sz == file_size,",
+          "replace": "        Some(pub_sz) => pub_sz >= file_size,",
+          "defect": "Accepts a file that lost its end."
+        },
+        "one_digest_makes_a_page_reusable": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::page_cache_reusable",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    has_page_digest && has_published_digest\n}",
+          "replace": "    has_page_digest || has_published_digest\n}",
+          "defect": "Shares a page of which only one digest is known."
+        },
+        "a_lease_alone_copies_the_buffer": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::cache_owns_buffer",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    reusable && has_lease\n}",
+          "replace": "    reusable || has_lease\n}",
+          "defect": "Copies the bytes of a page that no cache will hold."
+        },
+        "a_lease_or_a_digest_admits_a_directory": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::point_cache_admitted",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    has_digest && has_lease && cache_limit > 0 && cache_bytes <= cache_limit\n}",
+          "replace": "    (has_digest || has_lease) && cache_limit > 0 && cache_bytes <= cache_limit\n}",
+          "defect": "Caches a point directory without its digest."
+        },
+        "metadata_that_fills_the_cache_is_refused": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::keyed_metadata_cacheable",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    cache_limit > 0 && length_bytes <= cache_limit\n}",
+          "replace": "    cache_limit > 0 && length_bytes < cache_limit\n}",
+          "defect": "Refuses the metadata that fits the cache exactly."
+        },
+        "metadata_is_charged_its_smaller_size": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::metadata_charge_bytes",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    let base = if decoded_bytes >= length_bytes {\n",
+          "replace": "    let base = if decoded_bytes <= length_bytes {\n",
+          "defect": "Charges the smaller of the decoded and the stored size."
+        },
+        "a_delete_of_an_erased_row_holds_nothing": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::erased_row_held",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "        EraseSlotKind::Erased => !op_is_erase,",
+          "replace": "        EraseSlotKind::Erased => !op_is_erase && !op_is_delete,",
+          "defect": "Overlooks a delete that an erase must remove."
+        },
+        "a_routed_file_is_read_whole": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::erased_route_mode",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    } else if routed {",
+          "replace": "    } else if !routed {",
+          "defect": "Asks the index of a file that has none and reads a routed file whole."
+        },
+        "a_units_index_is_read_by_columns": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::held_version_mode",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "        HeldVersionMode::PostingId\n    } else {",
+          "replace": "        HeldVersionMode::UnitColumns\n    } else {",
+          "defect": "Reads the unit columns of an index that has only posting ids."
+        },
+        "an_equal_time_of_another_row_drops_it": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::merge_row_taken",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    (same_iid && prev_erased) || (same_iid && prev_same_time) || valid_empty || at_max_time\n}",
+          "replace": "    (same_iid && prev_erased) || prev_same_time || valid_empty || at_max_time\n}",
+          "defect": "Drops a row because another row was written at the same time."
+        },
+        "a_dropped_row_is_inspected_above_level_zero": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::refused_row_skip",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    !indexed || cap_hides || below_drop || l0_taken || !mask_retains\n}",
+          "replace": "    !indexed || cap_hides || (below_drop && l0_taken) || !mask_retains\n}",
+          "defect": "Inspects a row below the drop that a merge would not index."
+        },
+        "any_selection_reads_membership": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::selection_uses_membership",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    is_point_selection && has_membership\n}",
+          "replace": "    is_point_selection || has_membership\n}",
+          "defect": "Consults membership blocks that the file does not have."
+        },
+        "a_page_may_lack_published_rows": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::routed_row_count_matches",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "        Some(expected) => expected == actual_rows,",
+          "replace": "        Some(expected) => expected >= actual_rows,",
+          "defect": "Accepts a page that lost rows."
+        },
+        "more_ids_than_times_are_puts_only": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::page_is_puts_only",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "        (Some(ids), Some(sys)) => ids == sys,\n        _ => false,\n    }\n}",
+          "replace": "        (Some(ids), Some(sys)) => ids >= sys,\n        _ => false,\n    }\n}",
+          "defect": "Says that a page holds only puts although its counts differ."
+        },
+        "an_exact_charge_is_rebound": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::projected_needs_rebind",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    is_put_columns && array_mem_bytes > charge_bytes\n}",
+          "replace": "    is_put_columns && array_mem_bytes >= charge_bytes\n}",
+          "defect": "Rebinds a batch that reports exactly what it was charged."
+        },
+        "a_longer_buffer_counts_its_capacity": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::unique_buffer_size",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    } else {\n        len\n    }\n}",
+          "replace": "    } else {\n        capacity\n    }\n}",
+          "defect": "Counts less than the length of a buffer."
+        },
+        "a_parquet_file_requires_a_directory": {
+          "function": "rtdb_fold_persisted::persisted::page_reader::reader_step::requires_page_directory",
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    has_metadata_size && !is_parquet\n}",
+          "replace": "    has_metadata_size || !is_parquet\n}",
+          "defect": "Asks for the page directory of a Parquet file."
         }
       }
     },
@@ -60091,6 +60245,146 @@
           "find": "{ Self { held: Vec::new() } }",
           "replace": "{ let mut held = Vec::new(); held.push([0; 32]); Self { held } }",
           "defect": "Starts a list of tags with one that nobody admitted."
+        },
+        "the_last_node_number_is_refused": {
+          "function": "rtdb_format::metadata::metadata_step::child_precedes_parent",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    child < parent && child <= i32::MAX as usize\n}",
+          "replace": "    child < parent && child < i32::MAX as usize\n}",
+          "defect": "Refuses the largest number that a child may have."
+        },
+        "a_branch_may_have_more_buckets": {
+          "function": "rtdb_format::metadata::metadata_step::iid_bucket_count_valid",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    len == 4\n}",
+          "replace": "    len >= 4\n}",
+          "defect": "Accepts an IID branch of more than four buckets."
+        },
+        "an_equal_ceiling_is_refused": {
+          "function": "rtdb_format::metadata::metadata_step::recency_ceiling_nondecreasing",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "        Some(prev) => prev <= upper,\n        None => true,",
+          "replace": "        Some(prev) => prev < upper,\n        None => true,",
+          "defect": "Refuses a ceiling equal to the one before it."
+        },
+        "recency_branches_are_allowed_where_disabled": {
+          "function": "rtdb_format::metadata::metadata_step::recency_branch_allowed",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "{\n    recency_branches\n}",
+          "replace": "{\n    !recency_branches\n}",
+          "defect": "Admits a recency branch only where they are disabled."
+        },
+        "a_leaf_may_lack_its_page": {
+          "function": "rtdb_format::metadata::metadata_step::leaf_counts_match",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    leaves == pages\n}",
+          "replace": "    leaves >= pages\n}",
+          "defect": "Accepts a leaf that has no page."
+        },
+        "a_leaf_may_count_more_rows": {
+          "function": "rtdb_format::metadata::metadata_step::leaf_row_count_matches",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "        Some(c) => c == expected_rows as i64,\n        None => false,\n",
+          "replace": "        Some(c) => c >= expected_rows as i64,\n        None => false,\n",
+          "defect": "Accepts a leaf that counts more rows than its route."
+        },
+        "statistics_may_lack_a_page": {
+          "function": "rtdb_format::metadata::metadata_step::run_statistics_header_valid",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    is_columns_name && null_count == 0 && batch_rows == page_count\n}",
+          "replace": "    is_columns_name && null_count == 0 && batch_rows <= page_count\n}",
+          "defect": "Accepts run statistics that miss a page."
+        },
+        "an_empty_prefix_does_not_fit": {
+          "function": "rtdb_format::metadata::metadata_step::point_prefix_fits_file",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    (prefix_length as u64) < file_length\n}",
+          "replace": "    prefix_length > 0 && (prefix_length as u64) < file_length\n}",
+          "defect": "Refuses an empty prefix in front of a suffix."
+        },
+        "an_unpublished_prefix_is_refused": {
+          "function": "rtdb_format::metadata::metadata_step::point_prefix_matches_publication",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "        Some(expected) => expected as usize == actual_prefix_len,\n        None => true,",
+          "replace": "        Some(expected) => expected as usize == actual_prefix_len,\n        None => false,",
+          "defect": "Refuses a prefix whose length was never published."
+        },
+        "a_file_without_a_batch_is_accepted": {
+          "function": "rtdb_format::metadata::metadata_step::single_batch_page_count",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    page_count == 1\n}",
+          "replace": "    page_count <= 1\n}",
+          "defect": "Accepts a file that has no record batch."
+        },
+        "a_grain_of_one_microsecond_is_refused": {
+          "function": "rtdb_format::metadata::metadata_step::valid_time_grain_positive",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    grain_micros > 0\n}",
+          "replace": "    grain_micros > 1\n}",
+          "defect": "Refuses the finest grain."
+        },
+        "page_metadata_reserves_a_small_base": {
+          "function": "rtdb_format::metadata::metadata_step::page_metadata_base_bytes",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    let b = a + 65_536;",
+          "replace": "    let b = a + 4_096;",
+          "defect": "Reserves less than the fixed cost of page metadata."
+        },
+        "an_array_that_fits_exactly_is_refused": {
+          "function": "rtdb_format::metadata::metadata_step::page_metadata_array_bytes",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    if with_rows > usize::MAX - 4096 {",
+          "replace": "    if with_rows >= usize::MAX - 4096 {",
+          "defect": "Refuses the largest reservation that is representable."
+        },
+        "a_sketch_that_fits_exactly_is_refused": {
+          "function": "rtdb_format::metadata::metadata_step::sketch_entry_bytes",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    if b > usize::MAX / 2 {",
+          "replace": "    if b >= usize::MAX / 2 {",
+          "defect": "Refuses the largest sketch reservation that is representable."
+        },
+        "a_sketch_is_serialized_three_times": {
+          "function": "rtdb_format::metadata::metadata_step::serialization_sketch_bytes",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    let b = a * 4;",
+          "replace": "    let b = a * 3;",
+          "defect": "Bounds a folded sketch by three times its bytes."
+        },
+        "the_last_row_count_is_refused": {
+          "function": "rtdb_format::metadata::metadata_step::append_leaf_counts",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    if row_count > i64::MAX - added_i64 {",
+          "replace": "    if row_count >= i64::MAX - added_i64 {",
+          "defect": "Refuses a leaf that brings the rows to the largest count."
+        },
+        "empty_sources_are_assembled_as_nulls": {
+          "function": "rtdb_format::metadata::metadata_step::statistics_assembly_mode",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    } else if total_len == 0 {\n        AssemblyMode::Empty",
+          "replace": "    } else if total_len == 0 {\n        AssemblyMode::AllNull",
+          "defect": "Assembles sources without a value as though there were no source."
+        },
+        "a_leaf_behind_its_place_joins_directly": {
+          "function": "rtdb_format::metadata::metadata_step::leaf_direct_span_eligible",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    leaf_base == place || !has_child_offsets\n}",
+          "replace": "    leaf_base <= place || !has_child_offsets\n}",
+          "defect": "Joins a leaf directly although its child offsets must be shifted."
+        },
+        "a_typed_layout_alone_is_scanned": {
+          "function": "rtdb_format::metadata::metadata_step::can_use_arrow_statistics",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    is_list_kind && types_match && typed_layout\n}",
+          "replace": "    is_list_kind && (types_match || typed_layout)\n}",
+          "defect": "Scans a leaf as another type than it has."
+        },
+        "a_count_is_a_kind_unless_redacted": {
+          "function": "rtdb_format::metadata::metadata_step::is_stat_metadata_field",
+          "file": "rust/crates/format/src/metadata/metadata_step.rs",
+          "find": "    is_col_name || is_root_col || is_count || is_redacted\n}",
+          "replace": "    is_col_name || is_root_col || (is_count && is_redacted)\n}",
+          "defect": "Takes the count of a column for one of its kinds."
         }
       },
       "features": [
@@ -77987,6 +78281,118 @@
           "find": "    if canonical_supported {\n        StreamWriterMode::Canonical",
           "replace": "    if canonical_supported {\n        StreamWriterMode::Standard",
           "defect": "Routes canonical schema to standard writer."
+        },
+        "a_short_block_slice_is_kept": {
+          "function": "rtdb_ipc::read_step::block_slice_accepted",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "    record && !range_empty && got_len == expected_len && align_offset == 0\n}",
+          "replace": "    record && !range_empty && got_len <= expected_len && align_offset == 0\n}",
+          "defect": "Returns retained bytes that are shorter than the block."
+        },
+        "one_sign_of_identity_is_enough": {
+          "function": "rtdb_ipc::read_step::projection_is_identity",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "    !has_output_columns && input_matches_range\n}",
+          "replace": "    !has_output_columns || input_matches_range\n}",
+          "defect": "Takes a projection that reorders its columns for the identity."
+        },
+        "a_native_version_needs_a_first_footer": {
+          "function": "rtdb_ipc::read_step::version_is_native",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "    message_matches_footer || footer_is_v1\n}",
+          "replace": "    message_matches_footer && footer_is_v1\n}",
+          "defect": "Refuses a message of the version that its footer names."
+        },
+        "an_absent_header_is_decoded_directly": {
+          "function": "rtdb_ipc::read_step::normalized_header_route",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "    if !has_normalized {\n        NormalizedHeaderRoute::UseOriginal",
+          "replace": "    if !has_normalized {\n        NormalizedHeaderRoute::DirectZeroCopy",
+          "defect": "Decodes a normalized header where there is none."
+        },
+        "a_message_may_declare_a_longer_body": {
+          "function": "rtdb_ipc::read_step::block_message_matches",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "    declared_body_len == actual_body_len && expected_header_present\n}",
+          "replace": "    declared_body_len >= actual_body_len && expected_header_present\n}",
+          "defect": "Accepts a message that declares more bytes than its block holds."
+        },
+        "a_body_off_by_four_is_borrowed": {
+          "function": "rtdb_ipc::read_step::stream_body_copy_action",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "    } else if align_offset == 0 {",
+          "replace": "    } else if align_offset <= 4 {",
+          "defect": "Borrows a body that is not aligned."
+        },
+        "either_reason_copies_a_buffer": {
+          "function": "rtdb_ipc::read_step::stream_source_needs_copy",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "        StreamSourceKind::Buffer => dense_unions && !align4_ok,\n    }\n}",
+          "replace": "        StreamSourceKind::Buffer => dense_unions || !align4_ok,\n    }\n}",
+          "defect": "Copies an aligned buffer because its schema has a dense union."
+        },
+        "narrow_streams_take_the_wide_alignment": {
+          "function": "rtdb_ipc::read_step::stream_alignment_for",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "    if has_wide_field { 16 } else { 8 }",
+          "replace": "    if has_wide_field { 8 } else { 16 }",
+          "defect": "Aligns wide fields to eight bytes and narrow ones to sixteen."
+        },
+        "a_buffer_that_may_decode_is_refused": {
+          "function": "rtdb_ipc::read_step::zstd_buffer_valid",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "    !(is_zstd && decompresses && !may_decode)\n}",
+          "replace": "    !(is_zstd && decompresses && may_decode)\n}",
+          "defect": "Refuses the lengths within the expansion bound and admits those beyond it."
+        },
+        "a_short_frame_ends_the_stream": {
+          "function": "rtdb_ipc::read_step::is_stream_end_marker",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "    (len == 4 && b0 == 0 && b1 == 0 && b2 == 0 && b3 == 0)\n        || (len == 8\n",
+          "replace": "    (len <= 4 && b0 == 0 && b1 == 0 && b2 == 0 && b3 == 0)\n        || (len == 8\n",
+          "defect": "Takes a frame of fewer than four bytes for the end of the stream."
+        },
+        "a_schemaless_frame_must_be_both_kinds": {
+          "function": "rtdb_ipc::read_step::schemaless_frame_allowed",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "    is_record_batch || is_dictionary_batch\n}",
+          "replace": "    is_record_batch && is_dictionary_batch\n}",
+          "defect": "Refuses every frame of a stream without a schema."
+        },
+        "an_equal_version_keeps_the_layout": {
+          "function": "rtdb_ipc::read_step::normalized_layout_preserved",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "    same_version\n        && same_header_type\n",
+          "replace": "    same_version\n        || same_header_type\n",
+          "defect": "Says that a layout was kept because its version was."
+        },
+        "a_flat_batch_may_lack_nodes": {
+          "function": "rtdb_ipc::read_step::flat_shape_matches",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "    nodes == columns && variadic == 0\n}",
+          "replace": "    nodes <= columns && variadic == 0\n}",
+          "defect": "Accepts a batch that has no node for its last column."
+        },
+        "a_field_may_be_shorter_than_its_batch": {
+          "function": "rtdb_ipc::read_step::flat_field_matches",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "    length == rows && (nulls == -1 ||",
+          "replace": "    length <= rows && (nulls == -1 ||",
+          "defect": "Accepts a field that covers only part of the batch."
+        },
+        "an_exact_bitmap_is_too_short": {
+          "function": "rtdb_ipc::read_step::flat_validity_fits",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "    nulls == 0 || bytes >= bitmap\n}",
+          "replace": "    nulls == 0 || bytes > bitmap\n}",
+          "defect": "Refuses a bitmap that covers every row exactly."
+        },
+        "a_null_column_may_count_fewer_nulls": {
+          "function": "rtdb_ipc::read_step::flat_nulls_match",
+          "file": "rust/crates/ipc/src/read_step.rs",
+          "find": "    nulls == -1 || nulls == length\n}",
+          "replace": "    nulls == -1 || nulls <= length\n}",
+          "defect": "Accepts a Null column that counts fewer nulls than rows."
         }
       }
     },
