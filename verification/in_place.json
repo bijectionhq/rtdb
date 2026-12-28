@@ -118193,6 +118193,8 @@
         "rtdb_value::model::ColumnType::decimal": "rust/crates/value/src/model.rs",
         "rtdb_value::model::Value::payload": "rust/crates/value/src/model.rs",
         "rtdb_value::model::entry_bytes": "rust/crates/value/src/model.rs",
+        "rtdb_value::model::typed_key_matches": "rust/crates/value/src/model.rs",
+        "rtdb_value::model::canonical_component": "rust/crates/value/src/model.rs",
         "rtdb_value::model::charge::named": "rust/crates/value/src/model/charge.rs",
         "rtdb_value::model::charge::plus": "rust/crates/value/src/model/charge.rs",
         "rtdb_value::model::charge::vector": "rust/crates/value/src/model/charge.rs",
@@ -119080,6 +119082,18 @@
           "file": "rust/crates/value/src/model.rs",
           "find": "3 * size_of::<(K, V)>()",
           "replace": "2 * size_of::<(K, V)>()"
+        },
+        "typed_key_ignores_negative_zero": {
+          "function": "rtdb_value::model::typed_key_matches",
+          "file": "rust/crates/value/src/model.rs",
+          "find": "key == crate::float_bits::key(widened_bits)",
+          "replace": "key == crate::float_bits::key(crate::float_bits::numeric(widened_bits))"
+        },
+        "component_canonicalizes_infinities": {
+          "function": "rtdb_value::model::canonical_component",
+          "file": "rust/crates/value/src/model.rs",
+          "find": "if bits & 0x7fff_ffff > 0x7f80_0000 { 0x7fc0_0000 }",
+          "replace": "if bits & 0x7fff_ffff >= 0x7f80_0000 { 0x7fc0_0000 }"
         },
         "column_charge_omits_its_name": {
           "function": "rtdb_value::model::charge::named",

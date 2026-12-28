@@ -38988,11 +38988,24 @@ rust/crates/value/src/error/storage.rs	storage_refusal	shell	names the reason of
 rust/crates/value/src/error/storage.rs	unapplied_class	shell	Passes the stored kind and detail to reason and gives a stated remedy precedence through stated_or.
 rust/crates/value/src/error/write_end.rs	from	shell	wraps the anomaly that MayStand already marked
 rust/crates/value/src/errors.rs	entropy_failed	shell	host-effects checks the error code and the entropy_message text source
+rust/crates/value/src/model.rs	bits	shell	Returns the native to_bits representation of the wrapped f32 or f64.
+rust/crates/value/src/model.rs	canonical	shell	Runs normalize_floats on the owned value and hands it back.
 rust/crates/value/src/model.rs	charged_bytes	shell	Reads the envelope count from payload or folds child charges with charge::plus and charge::named.
+rust/crates/value/src/model.rs	cmp	shell	Uses the unsigned comparison of the two order words.
+rust/crates/value/src/model.rs	deserialize	shell	Reads a native binary sample or passes text to parse_u64_hex16, converts the decoded word to the requested width and checks it with typed_key_matches.
+rust/crates/value/src/model.rs	eq	shell	Reads equality from the total comparison.
 rust/crates/value/src/model.rs	field_bytes	shell	Passes the entry size, UTF-8 name length and heap_bytes to charge::named.
 rust/crates/value/src/model.rs	fields_bytes	shell	Folds field_bytes over the map with charge::plus.
+rust/crates/value/src/model.rs	hash	shell	Forwards the order word to the supplied hasher.
 rust/crates/value/src/model.rs	heap_bytes	shell	Reads the heap count from payload or folds held list elements and named fields with charge::plus.
 rust/crates/value/src/model.rs	held_bytes	shell	Passes the slot size and heap_bytes to charge::plus.
+rust/crates/value/src/model.rs	normalize_f32s	shell	Passes each vector component through canonical_component and stores the returned bits.
+rust/crates/value/src/model.rs	normalize_f64	shell	Passes the native bits to float_bits::canonical and stores the returned bits.
+rust/crates/value/src/model.rs	normalize_floats	shell	Visits the floating samples in scalars, points, vectors, lists and struct values, leaving all other variants alone.
+rust/crates/value/src/model.rs	of_bits	shell	Wraps the native from_bits conversion at the requested width.
+rust/crates/value/src/model.rs	order_key	shell	Widens the native sample to f64 and passes it to float_order::f64_key.
+rust/crates/value/src/model.rs	partial_cmp	shell	Wraps the total comparison in Some.
+rust/crates/value/src/model.rs	serialize	shell	Writes the hexadecimal order word to human-readable serializers and forwards the native sample to binary serializers.
 rust/crates/value/src/time.rs	default	shell	temporal-adapters checks that the caller returns the all-time range.
 rust/crates/value/src/time.rs	try_from	shell	temporal-adapters checks that the caller forwards the stored endpoints to interval construction.
 rust/crates/value/src/valid_time.rs	default	shell	Returns the all-time interval ValidTime::ALWAYS unchanged.

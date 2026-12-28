@@ -10,6 +10,16 @@ pub mod charge;
 mod decimal_type;
 pub use decimal_type::{decimal_digits, decimal_scale, DECIMAL_END, MAX_DECIMAL_PRECISION};
 
+/// Narrowing to a vector component must preserve the order word, including the sign of zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (key as nat == crate::float_bits::word_of(widened_bits)),
+))]
+fn typed_key_matches(key: u64, widened_bits: u64) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! { crate::float_bits::arithmetic(widened_bits); }
+    key == crate::float_bits::key(widened_bits)
+}
+
 macro_rules! total_float {
     ($(#[$doc:meta])* $name:ident, $float:ty) => {
         $(#[$doc])*
@@ -41,13 +51,12 @@ macro_rules! total_float {
                     return <$float>::deserialize(decoder).map(Self);
                 }
                 let text = String::deserialize(decoder)?;
-                if text.len() != 16 || !text.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
+                let Some(key) = rtdb_scalar::ordered_hex::parse_u64_hex16(&text) else {
                     return Err(serde::de::Error::custom("expected a 16-digit lowercase float key"));
-                }
-                let key = u64::from_str_radix(&text, 16).map_err(serde::de::Error::custom)?;
+                };
                 #[allow(clippy::cast_possible_truncation)]
                 let value = Self(crate::float_order::f64_from_key(key) as $float);
-                if value.order_key() != key {
+                if !typed_key_matches(key, f64::from(value.0).to_bits()) {
                     return Err(serde::de::Error::custom("invalid typed float order key"));
                 }
                 Ok(value)
@@ -134,6 +143,23 @@ mod float_tests {
         assert!(serde_json::from_str::<F64>(r#""FFFFFFFFFFFFFFFF""#).is_err());
         assert!(serde_json::from_str::<F64>("null").is_err());
         assert!(serde_json::from_value::<F32>(serde_json::to_value(F64(1.0 + f64::EPSILON)).unwrap()).is_err());
+        for sample in [F32(-0.0), F32(0.0), F32(f32::INFINITY), F32(f32::NAN), F32::of_bits(1)] {
+            let key = serde_json::to_value(sample).unwrap();
+            assert_eq!(serde_json::from_value::<F32>(key).unwrap(), sample);
+        }
+    }
+
+    #[test]
+    fn canonical_nested_floats_only_replace_nan_bits() {
+        let value = Value::Struct(BTreeMap::from([("samples".into(), Value::List(vec![
+            Value::Point { lon: F64::of_bits(0xfff0_0000_0000_0001), lat: F64(-0.0) },
+            Value::Vector(vec![F32::of_bits(0xff80_0001), F32(-0.0), F32(f32::INFINITY), F32::of_bits(1)]),
+        ]))]));
+        let Value::Struct(fields) = value.canonical() else { panic!() };
+        let Value::List(list) = &fields["samples"] else { panic!() };
+        let [Value::Point { lon, lat }, Value::Vector(items)] = list.as_slice() else { panic!() };
+        assert_eq!((lon.bits(), lat.bits()), (0x7ff8_0000_0000_0000, (-0.0_f64).to_bits()));
+        assert_eq!(items.iter().map(|item| item.bits()).collect::<Vec<_>>(), [0x7fc0_0000, 0x8000_0000, 0x7f80_0000, 1]);
     }
 
     #[test]
@@ -208,7 +234,8 @@ impl Value {
             Self::Vector(values) => normalize_f32s(values),
             Self::List(values) => values.iter_mut().for_each(Self::normalize_floats),
             Self::Struct(fields) => fields.values_mut().for_each(Self::normalize_floats),
-            _ => {}
+            Self::Null | Self::Bool(_) | Self::Int64(_) | Self::Utf8(_) | Self::Binary(_) | Self::Timestamp(_)
+            | Self::Id(_) | Self::Decimal { .. } | Self::Geometry(_) => {}
         }
     }
 }
@@ -338,12 +365,19 @@ impl ColumnType {
 }
 
 fn normalize_f64(value: &mut F64) {
-    if value.0.is_nan() { value.0 = f64::NAN; }
+    *value = F64::of_bits(crate::float_bits::canonical(value.bits()));
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if bits & 0x7fff_ffff > 0x7f80_0000 { 0x7fc0_0000u32 } else { bits },
+))]
+fn canonical_component(bits: u32) -> u32 {
+    if bits & 0x7fff_ffff > 0x7f80_0000 { 0x7fc0_0000 } else { bits }
 }
 
 fn normalize_f32s(values: &mut [F32]) {
     for value in values {
-        if value.0.is_nan() { value.0 = f32::NAN; }
+        *value = F32::of_bits(canonical_component(value.bits()));
     }
 }
 
