@@ -12318,3 +12318,15 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] refactor(api): share transaction inputs and return the decision directly (unverified)
   - [ ] Regenerate v1 bindings and descriptor budgets, reconcile persisted names and review protocol diffs. Compile and lint adapter-api, adapter-services, native-api, client, conformance and host consumers.
   - [ ] Run targeted admission, unknown field, receipt, history pin, publication, relay, retry, erasure and native transaction tests, including malformed mixed requests. Recheck transaction shells and Verus told and service proofs. Review direct callers and the remaining separation between execution plans.
+
+- **refactor(tx) — retire the R84 tenure register (Wave 31, cut 91, 2026-12-28, unverified).**
+  Implementation used source inspection, diff review and symbol searches only.
+  This supersedes the open core-ledger item in the 2026-12-27 protocol removal.
+  The request, recorded decision, typed commitment, embedded decision and fold formats change directly.
+  Use fresh databases and snapshots for qualification.
+  - [ ] Regenerate and review transaction and fold protobufs, schema IDs, descriptor fixtures, persisted names, wire and decision vectors, verification census, inventory and generated documentation.
+  - [ ] Build and typecheck all affected targets and features, including typed model, engine and memory, transaction contract and execution, history, persisted fold, writer, database, adapters, client API and client, error codecs, host, embedded, FFI and conformance.
+    Run targeted tests for guarded row contention, restore incarnation mismatches and exact retries, staged publication, counter ownership and replay, snapshot reopening, frame evidence, refusal round trips, writer scheduling, simulation coverage and hosted versus embedded decisions.
+  - [ ] Run formatting, vocabulary, crate graph, static, lint, persisted format and Allium checks.
+    Reconcile retired register proof areas, source mounts, shell reviews, mutation anchors and link bindings with the changed Rust and specs.
+    Check decision encoding, counter actor order, submission identity, predecessor admission, replay, succession and writer turns with the affected Verus, Lean, Link and TLA+ suites.

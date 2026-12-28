@@ -364,7 +364,7 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
         head: tx::Head { cut: LogCut { log: LogId::of(database), through: cut.version() }, time: Some(Timestamp(2)) },
         batch_digest: [9; 32],
         adds: vec![tx::AddResult { mutation_ordinal: 0, effective_delta: 5 }],
-        erasures: vec![[6; 16]], fences: vec![],
+        erasures: vec![[6; 16]],
     };
     let signed = decision::commitment(
         &binding, &tx::receipt_key(&principal, &retry), &decision::Outcome::Applied { evidence: &evidence },

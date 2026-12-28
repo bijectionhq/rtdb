@@ -27,7 +27,6 @@ pub mod total_basis;
 pub mod read;
 pub mod recorded_answer;
 pub mod erase;
-pub mod fence;
 pub mod judge;
 pub mod submit;
 pub mod suspension;

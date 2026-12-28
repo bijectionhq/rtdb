@@ -203,7 +203,7 @@ macro_rules! writer_case_helpers {
             use rtdb_typed_model::submit as adapter;
             let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
             let submit = adapter::Submit {
-                fence_lineage: None, blinding: None,
+                blinding: None,
                 database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
                 guards: vec![],
@@ -246,9 +246,9 @@ macro_rules! erased_family_fixture {
 macro_rules! typed_submission_fixture {
     () => {
         const PRINCIPAL: [u8; 32] = [4; 32];
-        /// The fixture principal's authenticated stable fence actor, distinct from its receipt principal.
+        /// The fixture principal's authenticated stable counter actor, distinct from its receipt principal.
         #[allow(dead_code)]
-        const FENCE_ACTOR: rtdb_typed_model::fence::FenceActor = rtdb_typed_model::fence::FenceActor::new([5; 32]);
+        const COUNTER_ACTOR: rtdb_typed_model::owner_counter::CounterActor = rtdb_typed_model::owner_counter::CounterActor::new([5; 32]);
 
         /// The retry key the adapter table's definition is submitted under, apart from every test's own.
         const DEFINE_RETRY: u8 = 0xd0;
@@ -260,19 +260,9 @@ macro_rules! typed_submission_fixture {
             submission_with_current_clocks(writer, retry, guards, ops)
         }
 
-        /// The one lineage the fixture's stable fence actor fences under.
-        #[allow(dead_code)]
-        fn fence_namespace() -> rtdb_typed_model::fence::FenceNamespace {
-            rtdb_typed_model::fence::FenceNamespace::of_lineage(FENCE_ACTOR, &fence_lineage())
-        }
-
-        fn fence_lineage() -> rtdb_typed_model::fence::FenceLineageName {
-            rtdb_typed_model::fence::FenceLineageName::new("installation-a").unwrap()
-        }
-
         fn submission_with_current_clocks(writer: &WriterCore, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>) -> adapter::Submit {
             adapter::Submit {
-                fence_lineage: ops.iter().any(|op| matches!(op, adapter::Mutation::Fence(_))).then(fence_lineage), blinding: None,
+                blinding: None,
                 database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
                 guards,
@@ -358,7 +348,7 @@ macro_rules! typed_submission_fixture {
         }
 
         async fn submit(writer: &mut WriterCore, epoch: u64, submit: adapter::Submit) -> Receipt {
-            writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), submit, rtdb_domain::scope::DecisionScope::unrestricted())
+            writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(COUNTER_ACTOR), submit, rtdb_domain::scope::DecisionScope::unrestricted())
                 .await.unwrap()
         }
     };

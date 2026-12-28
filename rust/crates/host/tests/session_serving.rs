@@ -2038,7 +2038,7 @@ fn note_write(id: &[u8], text: Option<&str>) -> rtdb_typed_model::submit::Mutati
 
 fn typed_submit(database_id: [u8; 16], retry: u8, ops: Vec<rtdb_typed_model::submit::Mutation>) -> rtdb_typed_model::submit::Submit {
     rtdb_typed_model::submit::Submit {
-        fence_lineage: None, blinding: None,
+        blinding: None,
         database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(database_id)).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],

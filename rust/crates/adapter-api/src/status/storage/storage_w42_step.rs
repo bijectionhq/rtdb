@@ -29,7 +29,7 @@ pub(super) enum Cause {
  ClockExhausted, ConfigurationDrift, Conflict, ConstraintAboveWriter, CounterBound,
     CounterType, CursorExpired, CutRetired, CutUnsealable, DatabaseIdTaken, Duplicate, EraseRetired, EraseStagingHeld,
     Erased, ErasedAggregateField, ErasureBehind, ErasureFenced, ErasureIssuedByAncestor, Expired, FeedPinLapsed,
-    FenceEnrolledCellMove, Fenced, Forbidden, ForkIdSpent,
+    Fenced, Forbidden, ForkIdSpent,
     FounderAuthorityIntegrity, FounderUndeclared, FusionImageConflict, GenerationBelowFloor,
     GenerationEnded, Gone, GrantRootRotationNotAuthorized, HeadMoved, HistoryTruncated,
     IncarnationChanged, IncompatibleDefinition, IncompleteHistory, IndexBuilding, Internal, InvalidMutation,
@@ -69,7 +69,7 @@ pub(super) open spec fn outcome(reason: Cause) -> Outcome {
             Outcome::Refused(Class::QuotaExceeded),
         Cause::Unauthorized | Cause::Forbidden | Cause::Withheld
         | Cause::GrantRootRotationNotAuthorized | Cause::ProtectedRowUnreadable | Cause::ConstraintAboveWriter
-        | Cause::FenceEnrolledCellMove | Cause::NoStableActor | Cause::LifecycleCapabilityRequired
+        | Cause::NoStableActor | Cause::LifecycleCapabilityRequired
         | Cause::BirthPoolUncovered => Outcome::Refused(Class::ScopeDenied),
         Cause::Gone | Cause::UnknownTable | Cause::NoDecision | Cause::CutUnsealable
         | Cause::FounderUndeclared | Cause::FeedPinLapsed | Cause::ErasureIssuedByAncestor =>
@@ -119,7 +119,7 @@ pub(super) fn classify(reason: Cause) -> Outcome {
             Outcome::Refused(Class::QuotaExceeded),
         Cause::Unauthorized | Cause::Forbidden | Cause::Withheld
         | Cause::GrantRootRotationNotAuthorized | Cause::ProtectedRowUnreadable | Cause::ConstraintAboveWriter
-        | Cause::FenceEnrolledCellMove | Cause::NoStableActor | Cause::LifecycleCapabilityRequired
+        | Cause::NoStableActor | Cause::LifecycleCapabilityRequired
         | Cause::BirthPoolUncovered => Outcome::Refused(Class::ScopeDenied),
         Cause::Gone | Cause::UnknownTable | Cause::NoDecision | Cause::CutUnsealable
         | Cause::FounderUndeclared | Cause::FeedPinLapsed | Cause::ErasureIssuedByAncestor =>

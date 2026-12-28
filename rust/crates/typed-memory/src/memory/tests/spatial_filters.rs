@@ -330,7 +330,7 @@ fn an_absence_guard_cannot_treat_unreadable_geometry_as_a_miss() {
     apply(&mut db, 2, vec![put_scoped_vector(row.clone())]);
     damage_location(&mut db, &row);
     let request = Submit {
-        fence_lineage: None, blinding: None,
+        blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
         guards: vec![Guard::Absent { predicate: query(inside(), Shape::Count).predicate }],
         ops: Vec::new(), within: None,

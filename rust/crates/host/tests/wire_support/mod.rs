@@ -133,7 +133,7 @@ impl Running {
         let handle = self.seat.handle().as_ref();
         let epoch = handle.adapter_writer().await.unwrap().epoch;
         let submit = rtdb_typed_model::submit::Submit {
-            fence_lineage: None, blinding: None, guards: vec![], within: None, ops,
+            blinding: None, guards: vec![], within: None, ops,
             database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(DATABASE.into_bytes())).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         };

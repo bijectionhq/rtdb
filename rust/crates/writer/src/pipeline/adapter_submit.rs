@@ -148,12 +148,12 @@ impl Writes<'_> {
         self.adapter_submit_as(epoch, principal, None, submit, visibility).await
     }
 
-    /// [`Self::adapter_submit`] with the authenticated stable actor that owns the submission's named fence lineage.
+    /// [`Self::adapter_submit`] with the authenticated stable actor that owns the submission's counters.
     pub async fn adapter_submit_as(
-        &mut self, epoch: u64, principal: [u8; 32], fence_actor: Option<rtdb_typed_model::fence::FenceActor>, submit: adapter::Submit,
+        &mut self, epoch: u64, principal: [u8; 32], counter_actor: Option<rtdb_typed_model::owner_counter::CounterActor>, submit: adapter::Submit,
         visibility: rtdb_domain::scope::DecisionScope,
     ) -> Result<Receipt> {
-        let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_fence_actor(fence_actor);
+        let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_counter_actor(counter_actor);
         self.database.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, rtdb_tx_contract::premises::FreshPremises::NONE)
             .await.map(|resolved| resolved.into_receipt())
     }

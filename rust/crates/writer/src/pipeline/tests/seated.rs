@@ -5162,7 +5162,7 @@ async fn a_boundary_root_holds_a_table_no_flush_ever_wrote() {
     first.apply_transaction(&GuardedWrite::adapter([4; 32], Submit {
         database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
-        fence_lineage: None, blinding: None, guards: vec![], within: None,
+        blinding: None, guards: vec![], within: None,
         ops: vec![Mutation::Define(TableDef {
             table: defined.clone(),
             columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
@@ -7042,7 +7042,7 @@ async fn an_exact_retry_returns_the_whole_reply_after_its_segment_is_dropped_and
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     let request = adapter::Submit {
-        fence_lineage: None, blinding: None,
+        blinding: None,
         database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(),
         guards: vec![],
@@ -7085,7 +7085,7 @@ async fn an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizo
     let mut writer = wake(&cell, &handle, cold).await;
     let database_id = rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes();
     let request = |retry: u8, ops| adapter::Submit {
-        fence_lineage: None, blinding: None, database_id,
+        blinding: None, database_id,
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
         guards: vec![], ops, within: None,
     };

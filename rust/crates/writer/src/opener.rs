@@ -107,8 +107,6 @@ pub struct PoolPorts {
     pub census_fence_reader: Option<Arc<dyn CensusFenceReader>>,
     /// Control's live reservation charging limits, read when the writer admits a new grant.
     pub reservation_policy: ReservationPolicy,
-    /// The cell authority used by rare, home-ordered tenure fence writes.
-    pub fence_registers: Option<Arc<dyn crate::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn crate::PrincipalRevocationReader>>,
     /// Whether the roots that a write was admitted under still stand. A writer of no cell has none.
     /// Where a writer records an equivocation, and the quarantine it causes, before it answers the refused writes.
@@ -123,7 +121,6 @@ impl PoolPorts {
             masking_marks: None,
             census_fence_reader: None,
             reservation_policy: ReservationPolicy::Fixed(None),
-            fence_registers: None,
             principal_revocations: None,
             equivocations: None,
         }
@@ -394,7 +391,6 @@ impl DatabaseOpener {
             successors: Arc::clone(&self.reclaim) as Arc<dyn SuccessorSource>,
             masking_marks: self.ports.masking_marks.clone(),
             census_fence_reader: self.ports.census_fence_reader.clone(),
-            fence_registers: self.ports.fence_registers.clone(),
             principal_revocations: self.ports.principal_revocations.clone(),
             equivocations: self.ports.equivocations.clone(),
             incidents: Arc::clone(&self.incidents),

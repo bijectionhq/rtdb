@@ -250,7 +250,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         key[0] = 1;
         let request = Submit {
             database_id: seat.db_log.bytes(), retry_key: RetryIdentity::perpetual(key).unwrap(),
-            ops, guards, within: None, fence_lineage: None, blinding: None,
+            ops, guards, within: None, blinding: None,
         };
         let submitted = self.hosted.handle().adapter_submit(
             seat.epoch, [4; 32], request.clone(), None, visibility.clone(),
@@ -2063,7 +2063,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
             let seat = pair.hosted.handle().adapter_writer().await.unwrap();
             let request = Submit {
                 database_id: seat.db_log.bytes(), retry_key: RetryIdentity::perpetual([i as u8 + 1; 16]).unwrap(),
-                ops, guards: vec![], within: None, fence_lineage: None, blinding: None,
+                ops, guards: vec![], within: None, blinding: None,
             };
             let (receipt, _) = pair.hosted.handle().adapter_submit(
                 seat.epoch, [4; 32], request, None, DecisionScope::unrestricted(),

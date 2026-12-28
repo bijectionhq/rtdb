@@ -1,5 +1,5 @@
 use prost::Message;
-use rtdb_typed_model::{fence::FenceActor, owner_counter::Key};
+use rtdb_typed_model::owner_counter::{CounterActor, Key};
 use rtdb_storage_encoding::{coord::DatabaseId, schema::SchemaId};
 
 use super::*;
@@ -57,11 +57,11 @@ fn encode_address(address: &Address) -> rtdb_tx_contract::fold::CounterAddress {
     }
 }
 
-fn decode_actor(wire: Vec<u8>) -> Result<FenceActor> {
+fn decode_actor(wire: Vec<u8>) -> Result<CounterActor> {
     let digest = wire
         .try_into()
         .map_err(|_| invalid("An owner counter names its actor"))?;
-    Ok(FenceActor::new(digest))
+    Ok(CounterActor::new(digest))
 }
 
 fn decode_address(wire: Option<rtdb_tx_contract::fold::CounterAddress>) -> Result<Address> {

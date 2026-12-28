@@ -4290,7 +4290,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
     async fn submit(writer: &DatabaseHandle, retry: u8, ops: Vec<Mutation>) -> rtdb_storage_encoding::coord::Cut {
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         writer.adapter_submit(epoch, [7; 32], Submit {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, within: None,
         }, None, DecisionScope::unrestricted()).await.unwrap().0.basis
@@ -4428,7 +4428,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
         },
     });
     let (seeded, _) = writer.adapter_submit(writer_epoch, [7; 32], Submit {
-        fence_lineage: None, blinding: None,
+        blinding: None,
         database_id: LogId::of(db_id).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(), guards: vec![],
         ops: std::iter::once(define).chain(rows).collect(), within: None,
     }, None, DecisionScope::unrestricted()).await.unwrap();

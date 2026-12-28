@@ -1,7 +1,7 @@
 //! Pure verified decision steps for `replay.rs`.
 //!
 //! Covers replay error resume eligibility, deferred batch encoding, staged binding renewal,
-//! schema/fence/custody admission gates, publication folding/reuse, census transition dispatch,
+//! schema admission gates, publication folding/reuse, census transition dispatch,
 //! staged-group adoption prechecks, and standalone control-frame validation.
 //!
 //! `verification/verus/fold_tx_engine_steps` mounts this file.
@@ -87,20 +87,6 @@ pub(super) fn defer_record(eligible_bytes: Option<usize>) -> bool {
 ))]
 pub fn renews_staged_binding(receipt_preserved: bool, entry_matches: bool) -> bool {
     receipt_preserved && entry_matches
-}
-
-/// Validates a standalone `FencesEnrolled` Home frame against the entry's writer epoch.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> is_beacon && section_count == 1 && enrolled_epoch == entry_epoch,
-))]
-pub fn fence_enrollment_valid(
-    is_beacon: bool,
-    section_count: usize,
-    enrolled_epoch: u64,
-    entry_epoch: u64,
-) -> bool {
-    is_beacon && section_count == 1 && enrolled_epoch == entry_epoch
 }
 
 /// Whether a `RootPublish` is already folded into the opened root state.

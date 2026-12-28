@@ -56,7 +56,7 @@
 -- The recorded adapter head comes from the original receipt database, version and time for either outcome.
 -- The transaction carries the direct answer in its submit frame, whereas the retained body embeds adapter evidence.
 -- A retired-sources refusal is recognizable without a frame.
--- Adapter evidence, fence edits, global settings and owner counter edits require a submit frame.
+-- Adapter evidence, global settings and owner counter edits require a submit frame.
 -- A staging settlement also requires a frame unless it releases erasure staging.
 -- A comparable body needs its own fingerprint.
 -- A transaction record and a retained row start with the nonzero tag of their first field. A leading zero refuses.
@@ -101,21 +101,9 @@
 -- Timing events contain durations and counts without SQL, keys, values or caller identity.
 -- A session write on a live seated writer may resolve optimistically against its locally published durable head without a pre-write quorum round, refreshing family erasure masks whenever the database has ancestors.
 -- An unconfirmed optimistic session write re-resolves at a linearizable read before exposing rows, returning a resolution error, or settling an empty-effect transaction without a log append.
--- No request of the wire names a fence lineage, writes a fence or claims one, and no reply tells of one: a submit that holds one has no wire form.
--- A caller of a hosted database keeps its fence as a row and guards that row in the batch. The fence ledger of this section serves the core alone.
--- A fence issuer is ordered by store epoch and then by lineage generation.
--- A submit names a fence lineage exactly when its mutations include a fence write, and every fence write in it acts in the authenticated actor's lineage of that name.
--- A fence holds back the writes of others under every label, so every fence write needs Write over every label of its database.
--- A caller without it is refused Unauthorized before any fence, enrollment or register is read, so the refusal tells nothing of a fence.
--- Only the decision asks this, so a retained receipt answers its retry and a recorded fence write replays.
--- A claim of a write under a fence needs no more than the write itself.
--- A retry or replay of a fence submit derives the same lineage namespace from the receipt's principal and the submitted lineage name.
--- An issuer from an earlier edition of the same lineage is retryable so the caller can adopt the current edition.
--- An ordered ledger stamp can only name its own database as the ledger.
--- Fence writes carry the admitted lineage tag through the ordered fold, with the largest edition surviving a join.
--- A fence claim requires the current open's enrollment and a folded tag naming the exact lineage of its key.
--- Fence refusals retain their typed identity across wire hops.
--- Missing enrollment, a rebuilt or temporarily behind lineage register, and an unavailable fence register can be retried.
+-- A caller keeps its tenure in an ordinary table and guards that row in the same transaction as the protected writes.
+-- The guard observes the ordered predecessor, so a change of tenure invalidates a stale write.
+-- A restore takes the row back to its value at the restored cut.
 -- Reload of a committed Define requires an explicit known valid mode and a definition valid for that mode.
 -- A malformed Instant sample schema is an invalid family record, even when its mode tag is known.
 -- An instant-series recorded answer binds the full visible selection at the read cut before pagination in either direction.
@@ -151,15 +139,8 @@
 -- This exclusion never discharges erasure, selected corpus statistics, membership, clock or signed range dependencies.
 -- Merge complete signed commits and their kept counts only before that change, since a tie invalidates at the same position.
 -- Each reader still requires its own context, visibility, time and matching rule.
--- Public Submit binds claims and the expected incarnation in its canonical request, and Publish binds the claims in all joined parts.
--- Point-raise receipts expose their committed value and last-change version.
--- A fence-only no-op reports its committed cut without allocating or attesting a frame.
--- A fence-only no-op carries neither commit evidence nor a replay claim.
+-- Submit binds the expected database incarnation in its canonical request.
 -- A spatial test that refuses cannot clear a reservation conflict or exclude an admitted staged row from erasure and expiry dependencies.
--- R84 tenure claims in the batch use the ordered predecessor's register before any mutation in the batch.
--- A claim requires enrollment for this writer open, a confirmation in this incarnation, and the exact nonzero value it names.
--- A raise joins at the greater value and a sealed range dominates every slot of each lineage it contains.
--- A repeated raise or seal keeps the recorded change position.
 -- R79 Exact Applied opens the original committed frame under its owner's Exact seal.
 -- The returned header digest comes from that verified member, including at an interior batch position.
 -- A zero-query evidenced head read can refresh the roster and judge the retained acknowledgement.
@@ -183,24 +164,17 @@
 -- The selected operation list keeps the original turn's order and multiplicity within that position.
 -- A credential change leaves the canonical request unchanged.
 -- Plain retry hashes the anchored encoding unless a separate session intent supplied the base.
--- A retry binds the scoped key, intent, lineage, fence premises and custody.
+-- A retry binds the scoped key, intent, expected incarnation and custody.
 -- At a comparable occupied slot, agreement with symbolic retry requires separation only for the two different requests under comparison.
 -- Fingerprint equality alone never establishes the database, anchor, namespace or principal-scoped retry key.
--- Each part's claims enter the authenticated part body and apply to the whole batch of the assembled publication.
--- The ordered owner compares a keyed Submit's retained receipt before checking its current fence incarnation or enrollment.
+-- Publish requires all named incarnations in the authenticated parts to agree and applies that requirement to the assembled batch.
+-- The ordered owner compares a keyed Submit's retained receipt before checking its current database incarnation.
 -- The retained slot gives replay, conflict, expiration or unverifiability under the existing canonical comparison and witnessed retention rule.
--- On a miss, an obsolete incarnation or an enrollment that cannot admit the attempt leaves prior use of the key indeterminate.
+-- On a miss, an obsolete incarnation leaves prior use of the key indeterminate.
 -- A hosted simulation may inspect the retained adapter receipt under the authenticated
 -- namespace with the exact retry key and canonical adapter fingerprint before replay.
 -- A different body conflicts even on refusal. Unknown status cannot rule out order.
 -- The reply uses MAY_HAVE_APPLIED with the typed reason, and the caller can request read-only status under the same key.
--- A fence whose value differs or whose lineage is unconfirmed produces one refused receipt and no branch writes.
--- An owner without the current open's enrollment confirmation returns a retryable refusal without allocating a receipt.
--- The fence edit section folds an admitted mutation batch atomically at its ordered version.
--- Owners fold the same tenure fence edit at the home's version before later grants.
--- A fence edit cannot install a generation below the local stamp floor, even if its authorization read preceded a lineage swap.
--- A fence-only batch that changes nothing reads back its answer from the committed register and allocates no position.
--- If only a staged edit would make the batch a no-op, the writer returns a retryable pending result.
 -- Transaction subsystem: connection-level begin, buffer, commit, rollback, access mode,
 -- read basis, typed RowEffect and CatalogEffect write resolution, HistoryWindow checks,
 -- generic Guard::{Unchanged, Absent}, keyed retry receipts, and definite apply-status outcomes
@@ -317,8 +291,8 @@
 -- Only a refusal recorded under the key closes it for a caller that has an unanswered attempt (RTDB.System.NotTaken.refused_stays_refused).
 -- A process that repeats a durable key cannot know whether an earlier process has one, so it reads an unrecorded refusal the same way.
 -- It closes the key with a closing request: another body under the same key and principal whose window ends before any recorded time.
--- No record holds an unrecorded refusal, a validation or a fence raise that changed nothing, so the caller trusts RTDB for them (UnrecordedAnswer names each statement).
--- The writer compares the receipt first and judges the window before fences, guards and mutations, so a vacant key records OutsideWindow(Late).
+-- No record holds an unrecorded refusal, or a validation, so the caller trusts RTDB for them (UnrecordedAnswer names each statement).
+-- The writer compares the receipt first and judges the window before guards and mutations, so a vacant key records OutsideWindow(Late).
 -- A window's end is judged on the assigned time. No guarantee bounds how long after its assigned time a batch becomes final.
 -- No keeper judges the time of an append, and its writer can stand still between the time round and the append.
 -- The recovery of a later successor can complete a batch that one keeper took before its writer died.
@@ -659,7 +633,7 @@ rule CommitTransaction {
 -- Adoption and follower replay hold a refusal to ARefusalCarriesOnlyItsFramesExactTransitions.
 -- Exact credits pay parent debt before adding to free capacity.
 -- A credit leaving debt zero and more than one eighth of the maximum free reopens lending.
--- An exact authenticated receipt replays at its original cut before fresh fence and authority checks.
+-- An exact authenticated receipt replays at its original cut before fresh incarnation and authority checks.
 -- Native Transact and TxStatus use the principal's receipt namespace, its stable actor's (trust.allium), for every verb and under every grant and label coverage.
 -- Native Transact and TxStatus resolve a named anchor from the immutable lineage keys loaded when the database opened, without confirming a head.
 -- A key has the anchor of its first Transact. A Transact or a TxStatus that names another one is refused RetryAnotherPlace (163), MAY_HAVE_APPLIED, and is never answered as a key without a receipt.
@@ -698,7 +672,6 @@ rule CommitTransaction {
 -- An unreadable loss, an unreadable successor, or a receipt the successor cannot place on the lost history returns Unavailable with prior use unknown.
 -- An authorized exact retry can still obtain the original decision and its original outcome.
 -- A changed request under the same retained key conflicts.
--- A fresh R84 namespace act uses the deciding predecessor's terminal revocations for the acting principal.
 -- A decision records its receipt anchor in the receipt row identity.
 -- Typed Submit checks the retained identity under its retry key before classifying a fresh decision's route.
 -- After the Home lookup, each owner seeks only the range for that retry key in the receipt rows.
@@ -913,7 +886,7 @@ entity TypedRecord {
     -- The journal of an embedded engine installs a recorded decision in the same way.
     -- The v6 decided submission carries the native changes once. A host schema directory is never a second source of events.
     -- A record holds no predicate of a guard, only a commitment to it, so a predicate that admission refuses since changes no replay, and its retry key still answers.
-    -- The canonical fingerprint is the ordered submission fingerprint of what the record keeps of its request: the submit, manifest and intent, fence premises and client admission commitment.
+    -- The canonical fingerprint is the ordered submission fingerprint of what the record keeps of its request: the submit, manifest and intent, expected incarnation and client admission commitment.
     -- Separate commitments bind the guards and the ordered mutations.
     -- Replay uses the recorded verdict without judging guards at a later predecessor.
     -- The decision's read scope and write labels are request-local and enter neither the canonical request, its record nor the fingerprint.
@@ -989,7 +962,7 @@ rule ReplayRetainedReceiptBeforeFreshAdmission {
     -- A decoded ordered request needs no executable plan to compare against that image.
     -- Embedded and hosted retries compare an occupied slot before preparing a fresh predecessor or validating schema edits.
     -- Database identity, principal partition and erasure visibility still govern access to that receipt.
-    -- Fresh checks are the current fence incarnation and enrollment, serving scope, authority, generation and reservation ticket admission.
+    -- Fresh checks are the current database incarnation, serving scope, authority, generation and reservation ticket admission.
     when: KeyedAttemptOrdered(attempt)
     requires: attempt.reads_at_selected_cut and not attempt.horizon_reached and not attempt.adapter_lapsed and attempt.retained_receipt and attempt.comparable and attempt.retained_commitment == attempt.requested_commitment
     ensures:
@@ -1082,27 +1055,6 @@ invariant AForeignCutSettlesOnlyExpiry {
 invariant AReplayedAttemptSpendsNothing {
     for attempt in KeyedAttempt:
         attempt.replayed implies (not attempt.turn_spent and not attempt.position_assigned)
-}
-
----- Fences
-
-entity FenceOnlyBatch {
-    -- An admitted batch whose batch holds only fence operations, under no claims and no publication.
-    changes_register: Boolean
-    staged_edit_pending: Boolean
-    position_allocated: Boolean
-    frame_attested: Boolean
-    retryable_pending: Boolean
-}
-
-invariant AFenceOnlyNoOpAllocatesNoPosition {
-    for batch in FenceOnlyBatch:
-        not batch.changes_register implies (not batch.position_allocated and not batch.frame_attested)
-}
-
-invariant AFenceNoOpOnlyAStagedEditMakesIsPending {
-    for batch in FenceOnlyBatch:
-        (not batch.changes_register and batch.staged_edit_pending) implies batch.retryable_pending
 }
 
 ---- Staged publications
@@ -1572,7 +1524,7 @@ entity TypedSubmit {
 -- A retained Publish outcome takes precedence over a later staging release disposition.
 -- A fresh Publish whose exact held manifest carries a unit closed at the predecessor refuses with StagedErased before opening the protected body.
 -- An applied Publish with a terminal erase settles the publish and erase releases once at the same cut.
--- This includes effect-free success and recorded capacity, window and fence refusals.
+-- This includes effect-free success and recorded capacity and window refusals.
 -- A retained row without comparable intent still occupies its key.
 -- When no authenticated original intent can be opened, a retained retry without comparable intent returns RetryUnverifiable.
 -- Every retained-receipt answer (Native and adapter retry, publication retry, family erase resolution, router retry and TxStatus) applies the one receipt rule: a bounded key past its horizon refuses KeyExpired before its row is read (a TxStatus answers the same refusal), a perpetual adapter key whose retention lapsed refuses KeyExpired, a row without comparable body answers RetryUnverifiable at its position, a matching commitment answers the first recorded outcome and another conflicts.
@@ -2134,7 +2086,7 @@ rule RefuseIncompatibleDefinition {
 -- A checkpoint generation section in an ordered entry is invalid, even if it matches the selected raises.
 -- The recorded frame supplies erase ordinals and binds the whole request by fingerprint.
 -- Replay checks the entire derived map before folding, even when the predecessor already dominates every raise.
--- Replay recognizes a global or fence edit only with its transaction batch.
+-- Replay recognizes a global edit only with its transaction batch.
 -- A local marker requires an adapter frame and an inherited closure requires its own issuer, position and unit-bound resolution ticket.
 -- A family resolution carries no series edit even when it closes units.
 -- A staged SetGlobal must belong to a Home part and Stage does not install it.
@@ -2151,7 +2103,7 @@ rule RefuseIncompatibleDefinition {
 -- The batch's valid blind adds fold in the same ordered record as its row effects and retry receipt.
 -- The counter address is the logical database, deciding owner, writer tenure, stable actor, window end and opaque metering scope.
 -- The caller chooses the scope, and no erase reaches it. It must therefore hold no row key, no name and nothing else about a person, and no unkeyed hash of one. Nothing refuses such a scope.
--- The actor is the authenticated stable actor that also owns fence lineages, so it survives a rotated key and a narrower grant.
+-- The actor is the authenticated stable actor, so it survives a rotated key and a narrower grant.
 -- An add names no actor and takes its caller's, so nobody raises, closes or uses up the counter of another actor.
 -- A caller without a stable actor adds to no counter.
 -- Every delegate of one actor shares that actor's counters.

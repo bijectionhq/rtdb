@@ -29,7 +29,7 @@
 //! What the workloads write: [`WORKLOADS`] write batches of plain puts and deletes, a flush cut, catalog pages and roots.
 //! [`WIDER`] adds a typed definition, typed rows with their index entries, an add, a named global, an erase by unit and a
 //! restore.
-//! No workload writes yet: a row that expires with its sweep and its carried totals, a fence, an owner counter, a census, a
+//! No workload writes yet: a row that expires with its sweep and its carried totals, an owner counter, a census, a
 //! label, a hold or its copies, an instant series, a text index with its samples and corrections, a staged payload, a
 //! change interest, a pin or its release, a raised floor, a cold archive, a schema upgrade, a revocation, or anything of a fork.
 
@@ -206,7 +206,7 @@ fn submission(ops: &[Typed], index: usize) -> rtdb_typed_model::submit::Submit {
         Typed::Global(key) => Mutation::SetGlobal { key: key.as_bytes().to_vec(), value_digest: [8; 32] },
     }).collect();
     Submit {
-        fence_lineage: None, blinding: None,
+        blinding: None,
         database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(DATABASE.into_bytes())).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(index as u8).wrapping_add(1).max(1); 16]).unwrap(),
         guards: Vec::new(), ops, within: None,

@@ -163,8 +163,6 @@ fn all_reasons() -> Vec<Reason> {
             mutation_index: Some(1), standing: Some(refusal::conflict::Standing::Version(1)),
         }),
         Reason::IncarnationChanged(Empty {}),
-        Reason::Busy(rtdb_adapter_api::v1::tables::Busy { code: "rtdb/fence-registers-unavailable".into(), ..Default::default() }),
-        Reason::FenceEnrolledCellMove(Empty {}),
         Reason::Forbidden(Empty {}),
         Reason::DatabaseIdTaken(Empty {}),
         Reason::Unsupported(Unsupported {
@@ -551,9 +549,7 @@ fn busy_refusals_keep_their_code_or_dedicated_arm_in_hosted_replies_and_grpc() {
     ];
     for leaf in [
         public::BASIS_AHEAD, public::ERASURE_PENDING, public::FLUSH_PRESSURE, public::LOG_FULL,
-        public::NEED_READS, public::UNCERTIFIED_COVERAGE, public::PARK_UNSETTLED, public::FENCES_UNENROLLED,
-        public::FENCE_REGISTERS_UNAVAILABLE, public::FENCE_REGISTER_BEHIND, public::FENCE_REGISTER_REBUILT,
-        public::FENCE_CENSUS_UNSETTLED,
+        public::NEED_READS, public::UNCERTIFIED_COVERAGE, public::PARK_UNSETTLED,
     ] {
         cases.push(generic(leaf.code()));
     }

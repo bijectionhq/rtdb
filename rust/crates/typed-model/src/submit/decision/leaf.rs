@@ -8,8 +8,6 @@
 #[path = "leaf_step.rs"]
 mod leaf_step;
 
-use std::num::NonZeroU64;
-
 pub(super) type Text = String;
 
 pub(super) fn text(text: &Text) -> &[u8] { leaf_step::utf8(text.as_bytes()) }
@@ -17,5 +15,3 @@ pub(super) fn text(text: &Text) -> &[u8] { leaf_step::utf8(text.as_bytes()) }
 pub(super) fn row_key(key: &bytes::Bytes) -> &[u8] { leaf_step::row_bytes(key) }
 
 pub(super) fn event(id: &uuid::Uuid) -> &[u8; 16] { leaf_step::event_bytes(id.as_bytes()) }
-
-pub(super) fn raised(value: &NonZeroU64) -> u64 { leaf_step::raised_word(value.get()) }

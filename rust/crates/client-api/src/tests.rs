@@ -60,7 +60,7 @@ fn units() -> EraseUnits {
 fn request() -> Submit {
     Submit {
         database_id: LogId::of(ID).bytes(), retry_key: RetryIdentity::perpetual([3; 16]).unwrap(), guards: Vec::new(),
-        ops: vec![Mutation::Erase(units())], within: None, fence_lineage: None, blinding: None,
+        ops: vec![Mutation::Erase(units())], within: None, blinding: None,
     }
 }
 
@@ -68,7 +68,6 @@ pub(crate) fn applied() -> Evidence {
     Evidence::Applied {
         head: Head { cut: LogCut { log: LogId::of(ID), through: Version(4) }, time: Some(Timestamp(9)) },
         batch_digest: [2; 32], adds: vec![], erasures: vec![],
-        fences: vec![],
     }
 }
 

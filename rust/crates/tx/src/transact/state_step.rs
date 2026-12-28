@@ -80,18 +80,18 @@ pub(crate) fn bound_write<T>(key_matches: bool, write: T) -> Option<T> {
     if key_matches { Some(write) } else { None }
 }
 
-/// Whether an adapter submission carries no spans, fences, work counter, or publication state.
+/// Whether an adapter submission carries no spans, incarnation or counter binding, work counter, or publication state.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (no_span && no_fences && no_work && no_publication),
+        out == (no_span && no_bindings && no_work && no_publication),
 ))]
-pub fn plain_adapter_fences_and_pub(
+pub fn plain_adapter_options(
     no_span: bool,
-    no_fences: bool,
+    no_bindings: bool,
     no_work: bool,
     no_publication: bool,
 ) -> bool {
-    no_span && no_fences && no_work && no_publication
+    no_span && no_bindings && no_work && no_publication
 }
 
 /// Whether an adapter submission carries no staged guards, witnesses, turn/ancestor state, or holds.
@@ -215,18 +215,17 @@ pub fn adapter_tx_write_rebind_eligible(
     tx_plain && other_sections_default && write_plain
 }
 
-/// Checks that a typed submit carries no fence lineage, erasure, interest edit, global, or sweep operations.
+/// Checks that a typed submit carries no erasure, interest edit, global, or sweep operations.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (no_fence_lineage && no_erases_or_interests && no_fence_or_global && no_sweeps_or_reclaims),
+        out == (no_erases_or_interests && no_global && no_sweeps_or_reclaims),
 ))]
 pub fn adapter_submit_rebind_eligible(
-    no_fence_lineage: bool,
     no_erases_or_interests: bool,
-    no_fence_or_global: bool,
+    no_global: bool,
     no_sweeps_or_reclaims: bool,
 ) -> bool {
-    no_fence_lineage && no_erases_or_interests && no_fence_or_global && no_sweeps_or_reclaims
+    no_erases_or_interests && no_global && no_sweeps_or_reclaims
 }
 
 /// Checks that a typed table definition is non-temporal, non-expiring, unplaced and unstaged.

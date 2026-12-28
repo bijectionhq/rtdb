@@ -8,15 +8,6 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (no_claims && no_incarnation && no_gate && no_admission && no_read_count && no_actor),
-))]
-pub(super) fn plain_fences(
-    no_claims: bool, no_incarnation: bool, no_gate: bool, no_admission: bool, no_read_count: bool, no_actor: bool,
-) -> bool {
-    no_claims && no_incarnation && no_gate && no_admission && no_read_count && no_actor
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (no_manifest && no_intent && no_settlement && no_deadline),
 ))]
 pub(super) fn plain_publication(no_manifest: bool, no_intent: bool, no_settlement: bool, no_deadline: bool) -> bool {

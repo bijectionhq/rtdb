@@ -138,9 +138,9 @@ impl DatabaseHandle {
         &self, epoch: u64, principal: [u8; 32], submit: Submit,
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_typed_engine::submit::SubmitWork>, options: AdapterSubmitOptions,
-        fences: rtdb_tx_contract::premises::FencePremises,
+        expected_incarnation: Option<rtdb_typed_model::submit::DatabaseIncarnation>,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        let (receipt, seal) = self.writes.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, turn, work, options, fences).await?;
+        let (receipt, seal) = self.writes.adapter_submit_with_premises(epoch, principal, submit, grant, visibility, turn, work, options, expected_incarnation).await?;
         Ok((adapter_answer(receipt), seal))
     }
 

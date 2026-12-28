@@ -30,7 +30,7 @@ pub const fn sqlstate(code: &Code) -> SqlState {
         Some(public::DUPLICATE) => "23505",
         Some(public::CAPACITY_EXCEEDED | public::GENERATION_BELOW_FLOOR) => "23514",
         Some(public::PREPARED_QUERY_OUT_OF_DATE) => "0A000",
-        Some(public::FENCE_VALUE_CHANGED | public::FENCES_UNCONFIRMED | public::FENCE_LINEAGE_SUPERSEDED | public::GLOBAL_CHANGED | public::RETRY_BIRTH_REBOUND) => "55000",
+        Some(public::GLOBAL_CHANGED | public::RETRY_BIRTH_REBOUND) => "55000",
         Some(public::STAGING_EXHAUSTED | public::FLUSH_PRESSURE | public::LOG_FULL | public::ERASURE_BEHIND) => "53000",
         Some(public::SPAN_BUSY) => "55P03",
         _ => return kind_state(&code.kind),
@@ -70,7 +70,7 @@ const fn kind_state(kind: &Kind) -> SqlState {
 
 pub const fn is_uncaught(code: &Code) -> bool {
     match code.detail {
-        Some(public::FOUNDER_UNDECLARED | public::FENCE_REBUILD_UNKNOWN | public::TABLE | public::READ_RESTARTS_EXHAUSTED) => false,
+        Some(public::FOUNDER_UNDECLARED | public::TABLE | public::READ_RESTARTS_EXHAUSTED) => false,
         _ => matches!(code.kind, Kind::Fault(_)
             | Kind::Unavailable(UnavailableKind::Unavailable | UnavailableKind::Stopping | UnavailableKind::PeerIo
                 | UnavailableKind::TerminalUnsealed | UnavailableKind::KeyMissing | UnavailableKind::ReplicationDiffers)

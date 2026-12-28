@@ -7,7 +7,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_typed_model::{
-    fence::FenceIncarnation, submit::{Guard, HistoryWindow, Mutation, Submit},
+    submit::DatabaseIncarnation, submit::{Guard, HistoryWindow, Mutation, Submit},
 };
 use rtdb_typed_engine::judge::stage_rights::UnitWrite;
 use {rtdb_storage_encoding::{coord::LogId, hash::Digest, id::{KEY_PREFIX_COLUMN, PlacementClass}, key_id::KeyId}, rtdb_value::id::TableRef, rtdb_domain::retry_identity::RetryIdentity};
@@ -17,7 +17,7 @@ use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest as _, Sha256};
 
 use rtdb_tx_contract::proto;
-use crate::family::{array, fences, typed::{guard, guard_of, mutation, mutation_of}};
+use crate::family::{array, typed::{guard, guard_of, mutation, mutation_of}};
 
 /// Scope of a publication and its receipt key.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -63,8 +63,7 @@ impl PartCell {
 pub struct Part {
     pub(crate) guards: Vec<Guard>,
     pub(crate) primary: Vec<Mutation>,
-    fence_claims: Vec<rtdb_typed_model::fence::FenceClaim>,
-    expected_incarnation: Option<FenceIncarnation>,
+    expected_incarnation: Option<DatabaseIncarnation>,
     stage_lease: Option<StageLease>,
 }
 
@@ -105,7 +104,7 @@ impl StageUnits {
 fn is_writer_control(op: &Mutation) -> bool {
     publication_step::writer_control(
         matches!(op, Mutation::SweepExpired(_)), matches!(op, Mutation::ReclaimBounds(_)),
-        matches!(op, Mutation::SeedBound(_)), matches!(op, Mutation::ActivateIndexStage(_)), matches!(op, Mutation::Fence(_)),
+        matches!(op, Mutation::SeedBound(_)), matches!(op, Mutation::ActivateIndexStage(_)),
     )
 }
 
@@ -115,25 +114,16 @@ impl Part {
             return Err(PartError::WriterControl);
         }
         for guard in &mut guards { guard.resolve_literal_union(); }
-        Ok(Self { guards, primary, fence_claims: Vec::new(), expected_incarnation: None, stage_lease: None })
+        Ok(Self { guards, primary, expected_incarnation: None, stage_lease: None })
     }
 
-    pub fn with_fence_claims(mut self, claims: Vec<rtdb_typed_model::fence::FenceClaim>) -> Self {
-        self.fence_claims = claims;
-        self
-    }
-
-    pub fn fence_claims(&self) -> &[rtdb_typed_model::fence::FenceClaim] {
-        &self.fence_claims
-    }
-
-    pub fn with_expected_incarnation(mut self, incarnation: Option<FenceIncarnation>) -> Result<Self, PartError> {
+    pub fn with_expected_incarnation(mut self, incarnation: Option<DatabaseIncarnation>) -> Result<Self, PartError> {
         self.expected_incarnation = incarnation;
         self.require_expected_incarnation()?;
         Ok(self)
     }
 
-    pub fn expected_incarnation(&self) -> Option<FenceIncarnation> { self.expected_incarnation }
+    pub fn expected_incarnation(&self) -> Option<DatabaseIncarnation> { self.expected_incarnation }
 
     fn require_expected_incarnation(&self) -> Result<(), PartError> {
         if self.expected_incarnation.is_none() && self.guards.iter().any(|guard| matches!(guard, Guard::Global { .. })) {
@@ -317,7 +307,7 @@ pub fn join<'a>(
     let parts: Vec<&Part> = parts.into_iter().collect();
     for part in &parts { part.require_expected_incarnation()?; }
     Ok(Submit {
-        fence_lineage: None, blinding: None,
+        blinding: None,
         database_id: database.bytes(), retry_key, guards: gather(&parts, |part| part.guards.as_slice()),
         ops: gather(&parts, |part| part.primary.as_slice()), within,
     })
@@ -333,7 +323,6 @@ fn publication_part(part: &Part) -> proto::PublicationPart {
     proto::PublicationPart {
         guards: part.guards.iter().map(guard).collect(),
         ops: part.primary.iter().map(mutation).collect(),
-        fence_claims: part.fence_claims().iter().map(fences::claim).collect(),
         expected_incarnation: part.expected_incarnation().map(|incarnation| incarnation.bytes().to_vec()),
     }
 }
@@ -341,12 +330,10 @@ fn publication_part(part: &Part) -> proto::PublicationPart {
 fn publication_part_of(wire: proto::PublicationPart) -> Result<Part, PartError> {
     let guards = wire.guards.into_iter().map(guard_of).collect::<Result<_, _>>().map_err(|_| PartError::InvalidEncoding)?;
     let ops = wire.ops.into_iter().map(mutation_of).collect::<Result<_, _>>().map_err(|_| PartError::InvalidEncoding)?;
-    let fence_claims = wire.fence_claims.into_iter().map(fences::claim_of)
-        .collect::<Result<_, _>>().map_err(|_| PartError::InvalidEncoding)?;
     let incarnation = wire.expected_incarnation.map(|bytes| array(bytes, "publication incarnation")
-        .map(rtdb_typed_model::fence::FenceIncarnation::from_bytes)).transpose().map_err(|_| PartError::InvalidEncoding)?;
+        .map(rtdb_typed_model::submit::DatabaseIncarnation::from_bytes)).transpose().map_err(|_| PartError::InvalidEncoding)?;
     Part::new(guards, ops)?
-        .with_fence_claims(fence_claims).with_expected_incarnation(incarnation)
+        .with_expected_incarnation(incarnation)
 }
 
 #[cfg(test)]

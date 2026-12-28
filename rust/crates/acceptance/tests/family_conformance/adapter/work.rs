@@ -193,7 +193,7 @@ impl Adapter {
             let retry_key = rules::retry_key(self.scope.as_bytes(), retry);
             let retry_key = rtdb_client_api::RetryIdentity::perpetual(retry_key)?;
             let submit = Submit {
-                fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(), retry_key,
+                blinding: None, database_id: LogId::of(database).bytes(), retry_key,
                 guards: vec![Guard::Absent {
                     predicate: Predicate {
                         table: table.clone(), partition_in: [PLACE.to_vec()].into(), partition_prefixes: Default::default(),

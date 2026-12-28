@@ -156,7 +156,7 @@ causes! {
     plain {
         AppendEnvelopeExceeded, BirthEndedUnborn, BirthPoolUncovered, Cancelled, ConfigurationDrift,
         ConstraintAboveWriter, DatabaseIdTaken, EraseRetired, EraseStagingHeld, ErasedAggregateField,
-        ErasureBehind, ErasureFenced, FeedPinLapsed, FenceEnrolledCellMove, Forbidden, ForkIdSpent,
+        ErasureBehind, ErasureFenced, FeedPinLapsed, Forbidden, ForkIdSpent,
         FounderAuthorityIntegrity, FounderUndeclared, FusionImageConflict, GenerationEnded,
         GrantRootRotationNotAuthorized, IncarnationChanged, IncompleteHistory, Internal, KeyConflict,
         KeyExpired, KeyMissing, LeadsTooFar, LifecycleCapabilityRequired, MemberIpv4, NoBirthPool,

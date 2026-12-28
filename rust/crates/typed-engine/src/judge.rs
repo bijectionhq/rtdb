@@ -37,7 +37,6 @@ pub mod atomic_add;
 mod evidence;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod guard_reads;
-mod fence;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unique;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -55,7 +54,6 @@ mod sweep_page;
 mod replaced;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod stage_rights;
-pub use fence::judge_fence_claims;
 mod bounds;
 pub use bounds::{StoredRows, goes_uncounted, settle_erased, stays_charged};
 
@@ -1176,7 +1174,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
                     table: table.clone(), key: key.clone(), valid: DeleteValidTime::Interval(valid), units: units.clone(),
                 }));
             }
-            // Fences are judged before the arm, unique conditions against the final overlay.
+            // Unique conditions against the final overlay.
             _ => {}
         }
         Ok(())
@@ -1350,7 +1348,7 @@ fn emit_request<'v, V: Predecessor>(
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::InstantSeries(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::ActivateIndexStage(_)
         | Mutation::Put { .. } | Mutation::AtomicAdd(_) | Mutation::Delete { .. } | Mutation::Retract { .. }
-        | Mutation::RequireUnique(_) | Mutation::Fence(_) => return at.emit(op, effects, emitted),
+        | Mutation::RequireUnique(_) => return at.emit(op, effects, emitted),
     };
     if !valid { return Err(Refusal::InvalidMutation { mutation }); }
     Ok(())
@@ -1771,7 +1769,7 @@ impl SubmitJudge {
         assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
         work: Option<&SubmitWork>,
     ) -> Result<Resolution, Refusal> {
-        Self::judge_at_with_fences(view, visibility, client_write::admit(principal, submit)?, observed, fingerprint, assign_time, None, work, || Ok(()))
+        Self::judge_admitted(view, visibility, client_write::admit(principal, submit)?, observed, fingerprint, assign_time, None, work)
     }
 
     /// Classifies the scoped slot using the canonical request fingerprint when it is comparable.
@@ -1825,8 +1823,8 @@ impl SubmitJudge {
         Ok(granted)
     }
 
-    fn check_window_and_fences(
-        submit: &Submit, time: Timestamp, fences: impl FnOnce() -> Result<(), rtdb_typed_model::fence::FenceRefusal>,
+    fn check_window(
+        submit: &Submit, time: Timestamp,
     ) -> Result<(), Refusal> {
         if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(
             submit
@@ -1836,7 +1834,7 @@ impl SubmitJudge {
         ) {
             return Err(Refusal::OutsideWindow(side));
         }
-        fences().map_err(Refusal::Fence)
+        Ok(())
     }
 
     fn guarded_outcome<'v, V: Predecessor>(
@@ -1860,9 +1858,9 @@ impl SubmitJudge {
         mutation_policy::publication(empty, record)
     }
 
-    /// Judge an admitted submission: the common fence claims come before the row guards and mutations.
+    /// Judge an admitted submission against its ordered predecessor.
     /// A hosted grant can assign a position beyond the next local predecessor position.
-    pub fn judge_at_with_fences(
+    pub fn judge_admitted(
         view: &impl Predecessor,
         visibility: &DecisionScope,
         admitted: Admitted<'_>,
@@ -1871,7 +1869,6 @@ impl SubmitJudge {
         assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
         granted_position: Option<Version>,
         work: Option<&SubmitWork>,
-        fences: impl FnOnce() -> Result<(), rtdb_typed_model::fence::FenceRefusal>,
     ) -> Result<Resolution, Refusal> {
         let (principal, submit) = (admitted.principal(), admitted.submit());
         let head = view.head();
@@ -1886,7 +1883,7 @@ impl SubmitJudge {
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
         let judged = AtCommit { view, visibility, work, time: time.0 };
         let mut reclaims = bounds::Reclaims::default();
-        let outcome = match Self::check_window_and_fences(submit, time, fences) {
+        let outcome = match Self::check_window(submit, time) {
             Err(refusal) => BatchOutcome::Refused(refusal),
             Ok(()) => Self::guarded_outcome(&judged, head, submit, identity, &mut reclaims)?,
         };

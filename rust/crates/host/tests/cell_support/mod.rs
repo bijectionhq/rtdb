@@ -1624,7 +1624,7 @@ impl Node {
             },
         });
         let receipt = handle.adapter_submit(handle.adapter_writer().await?.epoch, [7; 32], Submit {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id: rtdb_storage_encoding::coord::LogId::of(db_id).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(), guards: vec![],
             ops: declaration.into_iter().chain(writes).collect(), within: None,
@@ -1635,14 +1635,14 @@ impl Node {
 
     /// Adds to one owner counter of `db`, whose window stays open for the whole test.
     pub async fn add_owner_counter(&self, db: Db) -> Result<()> {
-        use rtdb_typed_model::{fence::FenceActor, owner_counter::{Add, Key}, submit::{Evidence, Mutation, Submit}};
+        use rtdb_typed_model::{owner_counter::CounterActor, owner_counter::{Add, Key}, submit::{Evidence, Mutation, Submit}};
         let db_id = DatabaseId::from(db.0);
         let (verdict, hold) = self.agent.residency().wake(db_id, WakeKind::Demand).await?;
         let _hold = hold.ok_or_else(|| Anomaly::from_code(NOT_ACCEPTED, format!("{verdict:?}")))?;
         let seat = self.agent.seats().held(db).ok_or_else(|| Anomaly::from_code(NOT_LOCAL, "The counter fixture has no local writer"))?;
         let handle = seat.handle();
         let submit = Submit {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id: rtdb_storage_encoding::coord::LogId::of(db_id).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(), guards: vec![],
             ops: vec![Mutation::AddOwnerCounter(Add {
@@ -1650,7 +1650,7 @@ impl Node {
             })],
             within: None,
         };
-        let options = rtdb_tx_contract::adapter::AdapterSubmitOptions { fence_actor: Some(FenceActor::new([7; 32])), ..Default::default() };
+        let options = rtdb_tx_contract::adapter::AdapterSubmitOptions { counter_actor: Some(CounterActor::new([7; 32])), ..Default::default() };
         let receipt = handle.adapter_submit_ordered(
             handle.adapter_writer().await?.epoch, [7; 32], submit, None, rtdb_domain::scope::DecisionScope::unrestricted(),
             Default::default(), None, options, Default::default(), None,
@@ -1687,7 +1687,7 @@ impl Node {
         let bound = writer.adapter_submit_writer().await?;
         pass_writes().await;
         let (receipt, _) = writer.adapter_submit(bound.epoch, [7; 32], Submit {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id: rtdb_storage_encoding::coord::LogId::of(db_id).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(),
             guards: vec![],

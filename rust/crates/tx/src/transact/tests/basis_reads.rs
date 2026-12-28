@@ -102,7 +102,7 @@ fn unchanged(since: u64) -> Guard {
 
 fn request(key: u8, guards: Vec<Guard>, ops: Vec<Mutation>) -> GuardedWrite {
     GuardedWrite::adapter_admitted([8; 32], Submit {
-        fence_lineage: None, blinding: None, database_id: rtdb_storage_encoding::coord::LogId::of(BoundedSeats::DATABASE).bytes(),
+        blinding: None, database_id: rtdb_storage_encoding::coord::LogId::of(BoundedSeats::DATABASE).bytes(),
         retry_key: test_key(&[key; 16]), guards, ops, within: None,
     }, DecisionScope::unrestricted())
 }

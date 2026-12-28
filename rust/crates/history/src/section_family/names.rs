@@ -56,8 +56,6 @@ names! {
     TextSamplePublished => "rtdb.fold.TextSamplePublished",
     SetGlobals => "rtdb.fold.SetGlobals",
     OwnerCounterEdit => "rtdb.fold.OwnerCounterEdit",
-    FenceEdits => "rtdb.fold.FenceEdits",
-    FencesEnrolled => "rtdb.fold.FencesEnrolled",
     InstantSeriesDelta => "rtdb.fold.InstantSeriesDelta",
     LineageMask => "rtdb.fold.LineageMask",
 }

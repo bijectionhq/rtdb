@@ -534,7 +534,6 @@ impl CheckedEntry {
         if let Some(admission) = &admission {
             inventory.require_reads(admission)?;
         }
-        check_fence_enrollment(entry, predecessor)?;
         let batch = open_entry_batch(entry, predecessor)?;
         let batch = check_trust_batch(entry, batch, cell)?;
         Ok(Self { due, admission, batch, segment: FrameSegment::Unknown })
@@ -555,18 +554,6 @@ impl CheckedEntry {
         }
         Ok(next)
     }
-}
-
-fn check_fence_enrollment(entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>) -> Result<()> {
-    use rtdb_fold_persisted::history::FencesEnrolled;
-    let Some(enrollment) = entry.sections.decode_section::<FencesEnrolled>()? else { return Ok(()); };
-    predecessor.ok_or_else(no_retained_admission_basis)?.require::<FencesEnrolled>()?;
-    if !replay_step::fence_enrollment_valid(
-        matches!(entry.record, Record::Beacon), entry.sections.sections().len(), enrollment.open.get(), entry.epoch.0,
-    ) {
-        return Err(invalid("Fence enrollment requires the current writer epoch in a standalone Home frame"));
-    }
-    Ok(())
 }
 
 fn open_entry_batch(entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>) -> Result<Option<EntryBatch>> {
@@ -2484,14 +2471,14 @@ impl Committed {
         match family {
             Family::SchemaAdmitted | Family::StagingRootEdit | Family::ForkPinned | Family::ForkReleased | Family::ForkMaterialized | Family::HistoryPin
             | Family::HistoryPinReleased | Family::HistoryPinRequestRefused | Family::HistoryPinRejected | Family::HistoryWindow | Family::HistoryFloorRaised
-            | Family::TextSamplePublished | Family::FencesEnrolled => self.fold_schema_control(entry, section, family, admission, frame_version),
+            | Family::TextSamplePublished => self.fold_schema_control(entry, section, family, admission, frame_version),
             Family::Punctured | Family::CensusSnapshot | Family::LineageMask => self.fold_mask_section(entry, section, family, frame_version),
             Family::Restored => self.fold_restore(entry, section, lsn, frame_version).await,
             Family::CatalogPublish | Family::Removed | Family::SketchesDropped => self.fold_catalog_section(lsn, frame_version, section, family),
             Family::FlushCut => self.fold_flush_cut(lsn, frame_version, segment, section),
             Family::RootCovered | Family::RootPublish => self.fold_root_section(lsn, section, family, effects).await,
             Family::TxBatch => self.fold_tx_section(frame_version, batch, effects).await,
-            Family::TableDefinitions | Family::ScopedHoldEdit | Family::FenceEdits | Family::InstantSeriesDelta | Family::SetGlobals | Family::OwnerCounterEdit
+            Family::TableDefinitions | Family::ScopedHoldEdit | Family::InstantSeriesDelta | Family::SetGlobals | Family::OwnerCounterEdit
             | Family::DecisionBinding | Family::TextWriteUpdates | Family::RowAddresses | Family::TextEraseCorrections =>
                 self.fold_owner_section(entry, family),
         }
@@ -2781,7 +2768,7 @@ impl Committed {
         let carries = |family: SectionFamily| entry.sections.section(family.name()).is_some();
         match family {
             // Transaction owner sections are decoded and checked with their batch.
-            SectionFamily::TableDefinitions | SectionFamily::ScopedHoldEdit | SectionFamily::FenceEdits | SectionFamily::InstantSeriesDelta
+            SectionFamily::TableDefinitions | SectionFamily::ScopedHoldEdit | SectionFamily::InstantSeriesDelta
             | SectionFamily::SetGlobals
             | SectionFamily::OwnerCounterEdit
             | SectionFamily::DecisionBinding
@@ -3196,32 +3183,6 @@ mod schema_admission_tests {
         state.trim_to(Lsn(6));
         assert!(state.frame_digests(Lsn(5), Lsn(5)).is_none());
         assert_eq!(state.frame_digests(Lsn(6), Lsn(7)), Some([[6; 32], [7; 32]].concat()));
-        Ok(())
-    }
-
-    #[test]
-    fn fence_enrollment_cannot_name_another_writer_epoch() -> Result<()> {
-        use super::*;
-        use rtdb_fold_persisted::history::FencesEnrolled;
-        use rtdb_typed_model::fence::FenceIncarnation;
-        use rtdb_storage_encoding::schema::Schema;
-
-        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
-        let schemas = AdmittedSchemas::default().apply(
-            SchemaAdmitted::from_single(FencesEnrolled::NAME, FencesEnrolled::ID), &inventory,
-        )?;
-        let record = FencesEnrolled {
-            incarnation: FenceIncarnation { database: Uuid::from_u128(42).into(), marker: Version(0) },
-            open: std::num::NonZeroU64::MIN,
-            tags: Default::default(),
-        };
-        let mut entry = Entry {
-            record: Record::Beacon, epoch: WriterEpoch(2), coordinates: FrameCoordinates::aligned(17),
-            sections: rtdb_history::Entry::single(&record)?, fork: None, witnessed: Vec::new(),
-        };
-        assert!(CheckedEntry::check_sections(standing::Standing::opened(rtdb_storage_encoding::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, None).is_err());
-        entry.epoch = WriterEpoch(1);
-        CheckedEntry::check_sections(standing::Standing::opened(rtdb_storage_encoding::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, None)?;
         Ok(())
     }
 

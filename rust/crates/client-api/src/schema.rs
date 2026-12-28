@@ -289,7 +289,7 @@ async fn submit<D: Database + ?Sized>(
     let request = Submit {
         database_id: LogId::of(database.id()).bytes(),
         retry_key: RetryIdentity::from(BoundedIdentity::minted(Timestamp(schema_step::ends_at(now.0, KEY_MICROS)), host.draw()?)?),
-        guards: Vec::new(), ops: vec![step], within: None, fence_lineage: None, blinding: None,
+        guards: Vec::new(), ops: vec![step], within: None, blinding: None,
     };
     let mut key = RetryKey::new(request);
     let mut waits = Waits::new();

@@ -1032,9 +1032,7 @@ fn route_work(
 }
 
 fn can_bypass(work: &Work) -> bool {
-    let individual = intake_step::requires_individual(
-        work.request.publication_live_until().is_some(), work.request.fence_read_count().is_some(),
-    );
+    let individual = work.request.publication_live_until().is_some();
     intake_step::bypasses_refresh(work.preparation == Preparation::Pinned, individual, work.batchable())
 }
 
@@ -1206,9 +1204,7 @@ async fn stage_distinct_batch(
     database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, mut queued: Vec<Work>,
     deferred: &mut Deferred,
 ) {
-    if queued.iter().any(|work| intake_step::requires_individual(
-        work.request.publication_live_until().is_some(), work.request.fence_read_count().is_some(),
-    )) {
+    if queued.iter().any(|work| work.request.publication_live_until().is_some()) {
         Box::pin(stage_distinct_batch_individual(database, staged, joined, queued)).await;
         return;
     }
@@ -1742,7 +1738,7 @@ mod tests {
             add
         });
         let typed = |key, ops| GuardedWrite::adapter([4; 32], Submit {
-            fence_lineage: None, blinding: None, database_id: [1; 32],
+            blinding: None, database_id: [1; 32],
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
             guards: vec![], within: None, ops,
         });

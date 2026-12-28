@@ -156,7 +156,7 @@
 -- The basis at a segment boundary is a fact of the boundary, produced once by the claim whose seal installed the segment that continues it.
 -- A segment G that continues a sealed segment S (genesis predecessor Segment, ending at E = G.base - 1) opens with FlushCut{Boundary end = E} as its first record.
 -- A claim that owes a birth's still unwritten genesis append (opened from an Empty, Fork or Imported birth root) appends it first instead, and its birth root is the basis at E.
--- The boundary cut is appended after the writer is installed and before fence enrollment or any admitted write.
+-- The boundary cut is appended after the writer is installed and before any admitted write.
 -- A self-roll appends it as the first record on its fresh segment, ahead of any queued batch.
 -- A roll for space leaves its upload to the writer loop, which starts it next and serves writes meanwhile; the writer loop also starts any boundary cut left pending over a sealed segment.
 -- At the append site the current seat must still continue a sealed segment and its base must immediately follow the promised end.
@@ -461,16 +461,8 @@
 -- The internal seal reader accepts physical endpoints and authenticates their versions before judging an undone interval.
 -- For a nonzero genesis start, the first signed frame must open the named segment and its chain base, and its own version is judged for undo.
 -- An initial genesis at position zero opens the full physical prefix, including the records that establish the restore chain.
--- R84 fence floors are persisted with the head's registers only after a fence scope exists.
--- Restore keeps entries and seals from the head and clears all confirmations.
--- Birth joins the latest source listings independently of the data cut and clears confirmations and enrollment bits.
--- The fence incarnation identifies a database and its latest logical restore marker.
--- FencesEnrolled is a standalone Home control frame with a previously admitted schema and a writer epoch equal to the frame's authenticated epoch.
--- At the matching database incarnation it replaces the claim tags, so any omitted lineage becomes unenrolled.
--- The fence floor carries the highest applied issuer generation and its lineage per namespace.
--- The highest complete lineage stamp is retained independently of the floor.
--- Restores preserve them and births join them from the latest source listings.
--- Its undone interval uses versions at both ends.
+-- The database incarnation identifies a database and its latest logical restore marker.
+-- A restore’s undone interval uses versions at both ends.
 
 -- A frame of an embedded database has a header of its own arm. It states the segment, the decision kind or the opening of the segment, the signed distance from the log position to the version, the ordinal and the hiding digest.
 -- The distance can be negative, because decisions that leave the version unchanged also take a log position.
@@ -1533,7 +1525,7 @@ rule TransactionEntryLeadsWithItsMetadata {
     -- A canonical request is the same family's request message, its key the first field, with one encoding: its required features ascending and distinct and a row's cells in name order, and bytes that do not re-encode to themselves are refused.
     -- An anchored request's canonical bytes are the anchor tag and its place ahead of that message; the tag's first byte is one no protobuf key takes, so no home request's bytes begin with it.
     -- A record's admission opens the whole recorded request, refuses one whose bytes do not re-encode to themselves, and refuses a record whose receipt key is another.
-    -- A request's retry fingerprint digests its canonical bytes, and an adapter submission's digests its database, retry key, window, fence lineage and the commitments to its parts under the submission's domain tag.
+    -- A request's retry fingerprint digests its canonical bytes, and an adapter submission's digests its database, retry key, window and the commitments to its parts under the submission's domain tag.
     -- A submit frame is the same family's frame message with no version byte: its predecessor, position, times, principal, retry key and fingerprint, and either its applied writes with their recorded results or its time refusal; the applied batch's digest is the SHA-256 of the frame's bytes as the record carries them.
     -- A receipt row's body is the same family's stored receipt: the receipt with its adapter evidence, its fingerprint unless redacted, and its namespace.
     when: TransactionEntryFolded(fold, frame)
@@ -1577,7 +1569,7 @@ rule ControlEntryFoldsAtTheHead {
     -- A frame that carries no transaction folds at the head without advancing its cut: the head cut is the last transaction folded (Pass B §3.4 reading, bx-switch).
     -- Its keeper witness raises the head's witnessed lower bound, which never falls, and expires the pins it passes.
     -- Its control sections (fork pins, their release and materialization, history pins and their release, the history window) route through the index's one section routing, stamped at the frame's version, so a history pin records the version it was logged at and a renewal names an earlier one.
-    -- Staging root edits and fence enrollments also fold through that routing at the frame's version without moving the transaction cut.
+    -- Staging root edits also fold through that routing at the frame's version without moving the transaction cut.
     -- A control record that would move the transaction cut is refused.
     -- A writer checks a control record against its head by folding the very section it is about to log; a refusal leaves the head standing.
     when: ControlEntryFolded(fold, frame)

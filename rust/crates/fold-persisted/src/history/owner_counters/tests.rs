@@ -20,13 +20,13 @@ fn add(scope: u8, amount: u64) -> Add {
     }
 }
 
-const ACTOR: FenceActor = FenceActor::new([7; 32]);
+const ACTOR: CounterActor = CounterActor::new([7; 32]);
 
 fn adds(adds: Vec<Add>) -> OwnerCounterEdit {
     adds_of(ACTOR, adds)
 }
 
-fn adds_of(actor: FenceActor, adds: Vec<Add>) -> OwnerCounterEdit {
+fn adds_of(actor: CounterActor, adds: Vec<Add>) -> OwnerCounterEdit {
     OwnerCounterEdit {
         tenure: TENURE,
         decision: CounterDecision::Add { actor, adds },
@@ -211,7 +211,7 @@ fn pages_past_a_parked_counter_and_refuses_stale_settlement_independently() {
 
 #[test]
 fn an_actor_neither_raises_nor_blocks_the_counter_of_another() -> Result<()> {
-    let stranger = FenceActor::new([8; 32]);
+    let stranger = CounterActor::new([8; 32]);
     let other_close = Add {
         close_at_micros: 30,
         ..add(1, 100)
@@ -330,7 +330,7 @@ fn a_full_quota_refuses_a_new_counter_of_its_actor_alone() -> Result<()> {
     let refused = full.require_owner_counter_room(&adds(new.clone())).unwrap_err();
     assert!(refused.is(&Kind::Busy(BusyKind::Busy)));
     full.require_owner_counter_room(&adds(vec![scoped(0)]))?;
-    full.require_owner_counter_room(&adds_of(FenceActor::new([8; 32]), new.clone()))?;
+    full.require_owner_counter_room(&adds_of(CounterActor::new([8; 32]), new.clone()))?;
 
     let page = full.owner_counter_page(TENURE, Version(1), Timestamp(21), Timestamp(30), None);
     let first = &page.counters[0];

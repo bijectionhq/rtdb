@@ -36,7 +36,7 @@ impl Write {
             database_id: LogId::of(durable.id).bytes(),
             retry_key: typed::retry_key_from_wire(request.retry_key.as_ref()).map_err(malformed)?,
             guards: request.guards.iter().map(typed::guard).collect::<Result<_, _>>().map_err(malformed)?,
-            ops: Vec::new(), within: None, fence_lineage: None, blinding: None,
+            ops: Vec::new(), within: None, blinding: None,
         };
         Ok(Arc::new(Self { durable, draft: Mutex::new(Some(Draft { request, sealed: false, charge: vec![charge] })) }))
     }

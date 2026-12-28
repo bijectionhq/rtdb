@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use rtdb_typed_model::{
-    fence::FenceIncarnation,
+    submit::DatabaseIncarnation,
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
     submit::{EraseUnits, HistoryWindow, Instant, Mutation, PutRow, Submit, Term, UniqueCondition},
 };
@@ -14,9 +14,6 @@ use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, Speculative
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod submit_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod submit_w41_step;
-use submit_w41_step::{Binding, binding};
 
 /// Encodes a typed [`RetryIdentity`] into its protobuf wire form.
 pub fn retry_key_to_wire(key: &RetryIdentity) -> proto::RetryKey {
@@ -54,10 +51,8 @@ pub fn submit_to_wire(
     submit: &Submit, database: DatabaseId, name: &str, writer_epoch: Option<u64>,
     basis_generation: Option<SpeculativeGeneration>,
 ) -> Result<crate::v1::TransactRequest, Status> {
-    match binding(submit_step::same_log(&submit.database_id, &LogId::of(database).bytes()), submit.fence_lineage.is_some()) {
-        Binding::Carried => {}
-        Binding::Foreign => return Err(invalid("a typed submission must bind the routed database log")),
-        Binding::Fenced => return Err(invalid("the wire carries no fence")),
+    if !submit_step::same_log(&submit.database_id, &LogId::of(database).bytes()) {
+        return Err(invalid("a typed submission must bind the routed database log"));
     }
     let guards = submit.guards.iter().map(guard_to_wire).collect::<Result<Vec<_>, _>>()?;
     let mut puts = BTreeMap::new();
@@ -88,12 +83,12 @@ pub fn submit_to_wire(
 }
 
 /// The incarnation that a write names, from its bytes on the wire.
-pub fn incarnation(encoded: &[u8]) -> Result<FenceIncarnation, Status> {
-    encoded.try_into().map(FenceIncarnation::from_bytes).map_err(|_| invalid("an incarnation has 24 bytes"))
+pub fn incarnation(encoded: &[u8]) -> Result<DatabaseIncarnation, Status> {
+    encoded.try_into().map(DatabaseIncarnation::from_bytes).map_err(|_| invalid("an incarnation has 24 bytes"))
 }
 
 /// `request` for the incarnation that the caller observed. A restore since then refuses it.
-pub fn submit_for_incarnation(mut request: crate::v1::TransactRequest, expected: FenceIncarnation) -> crate::v1::TransactRequest {
+pub fn submit_for_incarnation(mut request: crate::v1::TransactRequest, expected: DatabaseIncarnation) -> crate::v1::TransactRequest {
     request.incarnation = Some(crate::v1::transact_request::Incarnation::of(Some(Bytes::copy_from_slice(&expected.bytes()))));
     request
 }
@@ -125,7 +120,7 @@ pub(super) fn mutation_to_wire<'a>(
         | Mutation::Retract { .. } => row_op(mutation),
         Mutation::RequireUnique(condition) => Some(proto::mutation::Op::RequireUnique(unique_to_wire(condition))),
         Mutation::Erase(_) => checked_op(mutation)?,
-        Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
+        Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ActivateIndexStage(_) => None,
     };
     let op = op.ok_or_else(|| unsent(mutation))?;
@@ -135,7 +130,6 @@ pub(super) fn mutation_to_wire<'a>(
 /// Why a mutation has no wire form.
 fn unsent(mutation: &Mutation) -> Status {
     invalid(match mutation {
-        Mutation::Fence(_) => "the wire carries no fence",
         Mutation::SetGlobal { .. } => "a typed global is written only by the embedded library",
         Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => "the wire carries no owner counter",
         _ => "a maintenance operation requires the writer's maintenance port",

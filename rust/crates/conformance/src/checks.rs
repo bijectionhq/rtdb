@@ -3,7 +3,7 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-use rtdb_client_api::{changes::ChangeAction, query::Shape, submit::{Mutation, Refusal}};
+use rtdb_client_api::{changes::ChangeAction, query::Shape, submit::Refusal};
 use crate::{Decision, ReadAnswer, Receipt};
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -30,32 +30,6 @@ pub(crate) fn refusal_payload(decision: &Decision) -> Option<&Refusal> {
         Decision::Refused(cause) => Some(cause),
         Decision::Applied(_) | Decision::Validated => None,
     }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (*op is Fence),
-))]
-pub(crate) fn writes_fence(op: &Mutation) -> bool {
-    matches!(op, Mutation::Fence(_))
-}
-
-#[allow(clippy::indexing_slicing, reason = "The loop condition bounds the index.")]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> exists|i: int| 0 <= i < ops@.len() && (#[trigger] ops@[i]) is Fence,
-))]
-pub(crate) fn has_fence(ops: &[Mutation]) -> bool {
-    let mut at = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            at <= ops@.len(),
-            forall|i: int| 0 <= i < at ==> !((#[trigger] ops@[i]) is Fence),
-        decreases ops@.len() - at,
-    ))]
-    while at < ops.len() {
-        if writes_fence(&ops[at]) { return true; }
-        at += 1;
-    }
-    false
 }
 
 /// All zeroes stand for the missing identity in an uncovered stage.

@@ -16,12 +16,6 @@ pub open spec fn accounted(writes_row: bool, tally: bool, checked: bool) -> bool
 }
 }
 
-/// Whether a submission that only moves fences has no write. Any other one may have some.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (fence_only && writes > 0)))]
-pub(super) fn fence_only_fits(fence_only: bool, writes: usize) -> bool {
-    !fence_only || writes == 0
-}
-
 /// Whether nothing in the check of a record accounts for an effect.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !accounted(writes_row, tally, checked)))]
 pub(super) fn is_stray(writes_row: bool, tally: bool, checked: bool) -> bool {

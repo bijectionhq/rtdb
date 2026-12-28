@@ -8,7 +8,7 @@ use std::{
 
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_typed_model::{
-    fence::FenceActor,
+    owner_counter::CounterActor,
     owner_counter::{Add, Address, MAX_ACTOR_COUNTERS, MAX_RETRY_DELAY_MICROS, Outcome, PAGE_SIZE, Settlement, Tenure},
 };
 use rtdb_storage_encoding::{coord::Version, keyed_index::{Noted, renote}, schema::Schema, tally};
@@ -30,7 +30,7 @@ pub use wire::{
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CounterDecision {
     Add {
-        actor: FenceActor,
+        actor: CounterActor,
         adds: Vec<Add>,
     },
     Settle {
@@ -113,7 +113,7 @@ struct Counters {
     histories: BTreeMap<Address, History>,
     pending: BTreeSet<(i64, Address)>,
     /// How many of the pending counters each actor holds.
-    held: BTreeMap<FenceActor, u64>,
+    held: BTreeMap<CounterActor, u64>,
     first_attempt: BTreeSet<Address>,
 }
 
@@ -163,7 +163,7 @@ impl OwnerCounterSnapshot {
         }
     }
 
-    fn plan_adds(&self, tenure: Tenure, actor: FenceActor, adds: &[Add], at: Timestamp) -> Result<BTreeMap<Address, (i64, Image)>> {
+    fn plan_adds(&self, tenure: Tenure, actor: CounterActor, adds: &[Add], at: Timestamp) -> Result<BTreeMap<Address, (i64, Image)>> {
         let mut planned: BTreeMap<Address, (i64, u128)> = BTreeMap::new();
         for add in adds {
             if !owner_counters_step::accepts_add(add.valid(), at.0, add.key.window_end_micros) {

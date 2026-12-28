@@ -15,7 +15,7 @@ pub(crate) enum Cause {
     BirthPoolUncovered, Busy, Cancelled, CapacityExceeded, CertificateRequired, ClockExhausted,
     ConfigurationDrift, Conflict, ConstraintAboveWriter, CounterBound, CounterType, CursorExpired, CutRetired,
     CutUnsealable, DatabaseIdTaken, Duplicate, EraseRetired, EraseStagingHeld, Erased, ErasedAggregateField,
-    ErasureBehind, ErasureFenced, ErasureIssuedByAncestor, Expired, FeedPinLapsed, FenceEnrolledCellMove,
+    ErasureBehind, ErasureFenced, ErasureIssuedByAncestor, Expired, FeedPinLapsed,
     Fenced, Forbidden, ForkIdSpent, FounderAuthorityIntegrity, FounderUndeclared, FusionImageConflict,
     GenerationBelowFloor, GenerationEnded, Gone, GrantRootRotationNotAuthorized, HeadMoved, HistoryTruncated,
     IncarnationChanged, IncompatibleDefinition, IncompleteHistory, IndexBuilding, Internal, InvalidMutation,
@@ -101,7 +101,6 @@ pub(super) open spec fn public_class(cause: Cause) -> Class {
         Cause::ErasureIssuedByAncestor => Class::Conflict,
         Cause::Expired => Class::Conflict,
         Cause::FeedPinLapsed => Class::CursorExpired,
-        Cause::FenceEnrolledCellMove => Class::Unauthorized,
         Cause::Fenced => Class::Unavailable,
         Cause::Forbidden => Class::Unauthorized,
         Cause::ForkIdSpent => Class::Conflict,
@@ -230,8 +229,7 @@ pub(super) fn classify(cause: Cause) -> Class {
         Cause::CursorExpired | Cause::FeedPinLapsed | Cause::RankedContinuationStale => Class::CursorExpired,
         Cause::Unauthorized | Cause::Forbidden | Cause::BirthPoolUncovered | Cause::ProtectedRowUnreadable
         | Cause::ConstraintAboveWriter | Cause::LifecycleCapabilityRequired
-        | Cause::GrantRootRotationNotAuthorized | Cause::NoStableActor | Cause::ConfigurationDrift
-        | Cause::FenceEnrolledCellMove => Class::Unauthorized,
+        | Cause::GrantRootRotationNotAuthorized | Cause::NoStableActor | Cause::ConfigurationDrift => Class::Unauthorized,
         Cause::Gone | Cause::Terminal | Cause::UnknownTable | Cause::FounderUndeclared => Class::NotFound,
         Cause::NameTaken | Cause::DatabaseIdTaken => Class::AlreadyExists,
         Cause::AppendEnvelopeExceeded | Cause::LimitExceeded | Cause::VectorWork | Cause::RowPageUnbounded => Class::LimitExceeded,

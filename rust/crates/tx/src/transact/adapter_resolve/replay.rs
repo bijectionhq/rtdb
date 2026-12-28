@@ -159,7 +159,7 @@ pub(in crate::transact) fn check_record(
 fn check_unframed(tx: &ResolvedTransact) -> Result<()> {
     if replay_w50_step::requires_frame(
         tx.receipt.adapter.is_some(), tx.staging_settlement().is_some(), tx.has_erasure_staging_release(),
-        tx.metadata.fence_edits().is_some(), tx.metadata.sets_globals(), tx.metadata.owner_counter_edit().is_some(),
+        tx.metadata.sets_globals(), tx.metadata.owner_counter_edit().is_some(),
     ) { return Err(invalid_record()); }
     Ok(())
 }
@@ -169,14 +169,11 @@ fn check_submission(
     frame_bytes: &[u8], order: crate::model::RecordOrder,
 ) -> Result<()> {
     let meta = &view.meta;
-    let principal = &adapter.principal;
-    // The record keeps the arm its own frame says was applied or full, and no other.
-    if adapter.answered != Answered::of(frame.outcome()) {
+    if adapter.expected_incarnation.is_some_and(|expected| expected != meta.database_incarnation()) {
         return Err(invalid_record());
     }
-    if matches!(tx.receipt.outcome, Outcome::Then)
-        && super::judgment::revoked_action(meta.principal_revocations(), principal, adapter.writes_fence(), &adapter.fences)
-    {
+    // The record keeps the arm its own frame says was applied or full, and no other.
+    if adapter.answered != Answered::of(frame.outcome()) {
         return Err(invalid_record());
     }
     check_receipt_image(tx, adapter, frame, frame_bytes, order)
@@ -281,7 +278,6 @@ fn check_applied(
         return Err(invalid_record());
     }
     let ops = adapter.applied_ops().ok_or_else(invalid_record)?;
-    check_recorded_fences(tx, view, adapter, frame, ops, writes)?;
     let unexplained = check_changes(
         adapter.sole(), ops, writes, receipt.system_time, occasion,
     )?;
@@ -294,37 +290,6 @@ fn check_applied(
     if let Some(reports) = reports {
         let unexplained = unexplained.into_iter().map(|(table, change)| (table.to_string(), kind_of(change))).collect();
         reports.report(receipt.basis.database_id(), receipt.basis.position(), &unexplained);
-    }
-    Ok(())
-}
-
-fn check_recorded_fences(
-    tx: &ResolvedTransact, view: &HeadState, adapter: &RecordedSubmission, frame: &SubmitFrame,
-    ops: &[adapter::Mutation], writes: &[adapter::Write],
-) -> Result<()> {
-    let meta = &view.meta;
-    let receipt = &tx.receipt;
-    let operations = super::super::fences::selected_fence_operations(ops);
-    let namespace = adapter.fence_namespace();
-    match (tx.metadata.fence_edits(), frame.fences()) {
-        (Some(edits), Some(states)) if !operations.is_empty()
-            && edits.operations() == operations.as_slice()
-            && Some(edits.namespace()) == namespace
-            && edits.incarnation() == meta.fence_incarnation() =>
-        {
-            let folded = edits.fold(meta.fence_floors(), receipt.basis.version())?;
-            check_fence_states(folded.states == states, adapter, writes)?;
-        }
-        (None, None) if operations.is_empty() => {}
-        _ => return Err(invalid_record()),
-    }
-    Ok(())
-}
-
-fn check_fence_states(agree: bool, adapter: &RecordedSubmission, writes: &[adapter::Write]) -> Result<()> {
-    if !agree { return Err(invalid_record()); }
-    if !replay_w31_step::fence_only_fits(adapter.sole().is_some_and(adapter::Submit::fence_only), writes.len()) {
-        return Err(invalid_record());
     }
     Ok(())
 }
@@ -358,7 +323,7 @@ fn check_counter(tx: &ResolvedTransact, view: &HeadState, adapter: &RecordedSubm
     let edit = tx.metadata.owner_counter_edit();
     if owner == HOME_OWNER {
         let lo = counter_lower(tx);
-        let expected = super::judgment::counter_decision(ops, adapter.fence_actor, lo)?;
+        let expected = super::judgment::counter_decision(ops, adapter.counter_actor, lo)?;
         if edit.map(|edit| &edit.decision) != expected.as_ref() {
             return Err(invalid_record());
         }
@@ -457,7 +422,6 @@ fn check_lowering(tx: &ResolvedTransact, view: &HeadState, ops: &[adapter::Mutat
     // Match deletes over their exact valid-time interval as well as their keys.
     let from_commit = rtdb_value::time::Interval::new(receipt.system_time, Timestamp::MAX)?;
     let closed = closed_units(ops);
-    check_fenced_puts(tx, writes, cut)?;
     let placed = |table: &TableRef| view.snapshot().placement(table).placed_by_key_place();
     let lowered = lower(writes, &closed, applied.cut.through.0, receipt.system_time, &placed)?;
     // Candidate::write may split a lowered put at the inherited table TTL.
@@ -476,18 +440,7 @@ fn check_lowering(tx: &ResolvedTransact, view: &HeadState, ops: &[adapter::Mutat
     check_applied_folds(tx, writes, &replay.declared)
 }
 
-fn check_fenced_puts(tx: &ResolvedTransact, writes: &[adapter::Write], cut: Cut) -> Result<()> {
-    if tx.metadata.fence_edits().is_some() {
-        for write in writes {
-            let adapter::Write::Put { table, row } = write else { continue; };
-            if !rtdb_typed_model::bound::is_bound_table(table) { continue; }
-            check_bound_put(table, row, cells::cells(row)?, &tx.effects, cut)?;
-        }
-    }
-    Ok(())
-}
-
-fn next_put(cut: Cut, actual: Option<&Effect>, table: &TableRef, id: &EntityId, valid: Interval, mut cells: StructFields<Value>) -> Result<()> {
+pub(super) fn next_put(cut: Cut, actual: Option<&Effect>, table: &TableRef, id: &EntityId, valid: Interval, mut cells: StructFields<Value>) -> Result<()> {
     cells.insert("_id".into(), id.as_value());
     cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
     match actual {
@@ -726,11 +679,6 @@ fn check_refused(tx: &ResolvedTransact, adapter: &RecordedSubmission, frame: &Su
     let receipt = &tx.receipt;
     let effects = reclaim_effects(frame.reclaimed_bounds(), receipt.timed_cut())?;
     if tx.effects != effects || !tx.metadata.is_empty()
-    {
-        return Err(invalid_record());
-    }
-    if let Refusal::Fence(cause) = cause
-        && !adapter.fences.claims.iter().any(|claim| claim.fence == cause.fence())
     {
         return Err(invalid_record());
     }
@@ -1219,23 +1167,6 @@ fn replay_interval(valid: Option<ValidTime>, from_commit: rtdb_value::time::Inte
         Some(ValidTime::Literal(interval)) => Ok(interval),
         None => Ok(from_commit),
         Some(_) => Err(invalid_record()),
-    }
-}
-
-/// Checks the payload of a frame put, which its record carries once.
-pub(super) fn check_bound_put(
-    table: &TableName, row: &typed::Row, mut expected: StructFields<Value>, effects: &[Effect], cut: Cut,
-) -> Result<()> {
-    let id = entity_id(&row.key()).as_value();
-    expected.insert("_id".to_owned(), id.clone());
-    expected.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
-    let table = table.table_ref();
-    let mut puts = effects.iter().filter(|effect| matches!(effect, Effect::Put { table: target, cells, .. }
-        if *target == table && cells.get("_id") == Some(&id)));
-    match (puts.next(), puts.next()) {
-        (Some(Effect::Put { valid, cells, .. }), None)
-            if record_step::spans(valid.lower().0, valid.upper().0, cut.system_time.0, Timestamp::MAX.0) && *cells == expected => Ok(()),
-        _ => Err(invalid_record()),
     }
 }
 

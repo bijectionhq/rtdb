@@ -34,7 +34,7 @@ fn seated_by(unit: &[u8]) -> MemoryDatabase {
 
 fn submission(ops: Vec<Mutation>) -> Submit {
     Submit {
-        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId([1; 16])).bytes(), retry_key: perpetual_key(3),
+        blinding: None, database_id: LogId::of(DatabaseId([1; 16])).bytes(), retry_key: perpetual_key(3),
         guards: Vec::new(), within: None, ops,
     }
 }
@@ -297,7 +297,7 @@ fn a_damaged_record_opens_nothing_and_a_foreign_one_installs_nothing() {
     other_form[0] ^= 1;
     assert!(DecidedSubmit::decode(&other_form).is_err());
     let mut older = bytes.clone();
-    older[FORM_VERSION] = b'6';
+    older[FORM_VERSION] = b'7';
     assert_eq!(DecidedSubmit::decode(&older).unwrap_err().code, rtdb_typed_model::errors::EMBEDDED_FORMAT);
     // The record names its request once, and the fingerprint is taken from what it names.
     let mut renamed = decided.clone();

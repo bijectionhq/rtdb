@@ -60,7 +60,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
  ClockExhausted, ConfigurationDrift, Conflict, ConstraintAboveWriter, CounterBound,
         CounterType, CursorExpired, CutRetired, CutUnsealable, DatabaseIdTaken, Duplicate, EraseRetired,
         EraseStagingHeld, Erased, ErasedAggregateField, ErasureBehind, ErasureFenced, ErasureIssuedByAncestor,
-        Expired, FeedPinLapsed, FenceEnrolledCellMove, Fenced, Forbidden,
+        Expired, FeedPinLapsed, Fenced, Forbidden,
         ForkIdSpent, FounderAuthorityIntegrity, FounderUndeclared, FusionImageConflict,
         GenerationBelowFloor, GenerationEnded, Gone, GrantRootRotationNotAuthorized, HeadMoved, HistoryTruncated,
         IncarnationChanged, IncompatibleDefinition, IncompleteHistory, IndexBuilding, Internal,

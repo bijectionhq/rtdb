@@ -34,7 +34,7 @@ The registered recovery rule belongs to Bijection `llm-wiki/wiki/kernel/writes.m
 `System.Multi.OrderedOutcome.guarded` starts with a selected occurrence in `Record.Valid`.
 The folded prefix supplies the last transaction for the read round, while the global predecessor counts intervening controls.
 The judgment supplies the original result, ordered attachment names, admission sample and request used to produce the section.
-For ordinary Submit, `Retained.submitFingerprint` takes the normalized Submit and lineage, then binds fence premises, custody stamp and client admission digest in that order.
+For ordinary Submit, `Retained.submitFingerprint` takes the normalized Submit, then binds the expected incarnation, custody stamp and client admission digest in that order.
 The scoped key is checked separately.
 The stamp used for comparison and the receipt units used for erasure are distinct.
 `installed` derives directory admission from the same resumed turn and carries the decoded row through a possibly masking suffix.
@@ -61,7 +61,7 @@ It makes no claim that the full guard evaluation is independent of the sample.
 
 The frame header of a recorded typed decision signs a commitment to its outcome (`HeaderCommitment::Decision`).
 The [commitment](../../rust/crates/typed-model/src/submit/decision.rs) covers the receipt key, the digest of the request and either the applied outcome or the class of the recorded refusal.
-An applied outcome covers the chosen arm, batch digest, add results, row deadlines, erasure ids, fences and write admission.
+An applied outcome covers the chosen arm, batch digest, add results, row deadlines, erasure ids and write admission.
 The cut and its time are header fields of their own.
 The header outlives an erasure, so the commitment is salted with 32 random bytes that the writer draws per submission.
 The salt lives only in the record's `DecisionBinding` section and the receipt row's `decision` column, and redacting the row removes it.
@@ -92,13 +92,12 @@ The commitment does not cover the details of a recorded refusal beyond its class
 A refusal whose evidence has retired with its cut is answered as one that may have applied, as an applied retry is.
 A decision of an in-process caller has no wire request, so it signs no commitment.
 
-RTDB writes no record for a refusal without a recorded cut, for `Validated` and for a raise of fences that already stand, so no signature can show them.
+RTDB writes no record for a refusal without a recorded cut or for `Validated`, so no signature can show them.
 `ReplyVerifier::unrecorded` returns each as an `UnrecordedAnswer` named for what RTDB says, and refuses a reply that names or carries part of a record.
 What a caller then trusts is one of these statements.
 - `RtdbSaysNotApplied`: the writer compared the key's receipt, found none, and refused on its current state.
 - `RtdbSaysNothingAppended`: this exchange sent no append of the request and none can follow.
 - `RtdbSaysValidatedAt`: every guard held at the stated position and the request had nothing to write there.
-- `RtdbSaysFencesStoodAt`: the fences the request raised already stood at the stated values at the stated position.
 
 None of them closes the key.
 A caller that needs evidence asks for a recorded decision.
@@ -131,7 +130,7 @@ Neither says that each operation led to its row change. That is the judge's work
 **The change feed** of typed tables shows the row changes, not the operations.
 Within its retained window and the scope of the reader, the events of a commit come in the order in which the writes were made.
 Two writes to one row in one commit are two events, and an add shows the resulting row.
-An operation that changed no row shows nothing, and neither does a deadline, a change interest or a fence.
+An operation that changed no row shows nothing, and neither does a deadline or a change interest.
 
 - Rows that RTDB wrote on its own account appear under its own tables.
 - An erase replaces the content of an earlier event with an erased event. A restore takes the undone interval out.
@@ -200,17 +199,9 @@ A remaining declaration, placement, put, delete or erase invalidates the record 
 A sweep may skip stale nominations, but a row deletion requires exactly the corresponding group of expiry ends.
 The one writer applies every record whole, so replay has no partial form.
 This comparison checks the judge's output against the record without rerunning the judge on prior rows.
-`rtdb_typed_model::fence::FenceRegister` is a passive fold value keyed by namespace, ledger lineage and slot.
-It shares unchanged ledgers with retained heads, joins durable values and receipt floors, and compacts entries covered by half-open seals.
-The tenure claim judge uses the ordered predecessor and requires open-time enrollment, current-incarnation confirmation and exact equality with the claimed nonzero value.
-The ordered request binds fence claims and the expected incarnation in its retry fingerprint.
-Staged part bytes bind their fence claims, which Publish joins into the common premises of its single decision.
-`rtdb.fold.FenceEdits` carries home's ordered edit to the durable fold and gates subsequent grants until the other owners have it.
-The edit installs issuer authority and the fence mutation in the same version.
-A fence-only no-op answers with the recorded states from the committed head.
-An uncommitted raise cannot supply its answer or `raised_at`.
-The native adapter binds fence premises in Submit and staged admission, and exposes each point raise's committed value and last-change version in `Applied.fences`.
-A fence-only no-op carries the committed cut and fence values without allocating a log position or providing a frame seal.
+An application can store its tenure in a row and guard the row in the same transaction as its writes.
+The expected database incarnation binds the retry fingerprint, and all staged parts that supply an incarnation must agree.
+
 The embedded database is a Passive Object that owns its current state, receipts, retained history, fork and restore state and family erase ledger.
 Its submit methods complete on the caller's task and use the caller's supplied time.
 
@@ -297,7 +288,7 @@ An unrecorded conflict answers only its own send.
 After a lost send, only a matching receipt or a definite key conflict resolved at the original anchor settles the operation.
 A new process that repeats a durable key has no memory of a lost send, so an unrecorded refusal does not settle the operation for it either.
 It settles the key with a closing request, a different body under the same key whose window ends before any recorded time.
-The receipt comparison runs first and the window is judged before every fence, guard and mutation, so a vacant key records the late refusal and an occupied key returns `KeyConflict`.
+The receipt comparison runs first and the window is judged before every guard and mutation, so a vacant key records the late refusal and an occupied key returns `KeyConflict`.
 An undecided end keeps `MAY_HAVE_APPLIED` through `CompletionUnknown` or the original diagnostic with `prior_use_unknown`, which pgwire reports as `40003`.
 Statement transactions and status lookups (`rtdb.v1.sql.RetryKey`), typed batches (`rtdb.v1.tables.RetryKey`), and portable session `ClientKey` (`horizon_micros`, `key_nonce`) carry the lifetime class explicitly on the wire and decode into `RetryIdentity` before routing or ordering.
 Native and session keys always carry a horizon. A native key without one is refused as incorrect.
@@ -997,7 +988,7 @@ The commit's footprint does not grow, so Bijection should read this row with `re
 `rtdb-tx` separates leaf transaction values, canonical request and refusal codecs, typed and SQL index settlement, and ordered decision and replay into an acyclic module graph aligned with `Resolve -> Log -> Apply`.
 
 - `record_effect`, `text_erase`, and `model` own independently constructible transaction values: row and catalog effects, admissions, window grants, guarded writes, and client-admission fingerprint bindings.
-- `family` owns canonical and recorded request, fence, typed-payload, and adapter-refusal encodings over `model` without importing `transact` or `adapter`.
+- `family` owns canonical and recorded request, typed-payload, and adapter-refusal encodings over `model` without importing `transact` or `adapter`.
 - `ledger`, `time_window`, and `typed` consume those leaf values and codecs without calling back into `transact` or `index_derive`.
 - `index_derive` derives SQL and text-epoch index updates using shared primitives from `typed::derive`, while `index_settlement` composes typed and SQL index derivation and erased-corpus republication over one ordered predecessor.
 - `publication`, `request`, and `adapter` encode and frame submissions strictly above `model`, `family`, `typed`, and `time_window`.
@@ -1096,7 +1087,7 @@ Its own tests inject a fault, have a second writer take the log over, and compar
 | Decoding, authorization, admission or routing refuses | This send reached no writer | Native: unknown, for nobody has looked the key up; `NOT_APPLIED` only of a request without a key. Adapter: unknown, with `appended_nothing` | `refusal` `native-api/src/grpc/request_codec.rs`, `unasked` `native-api/src/grpc/session_service.rs`, `transact` `session/src/admission.rs`, `submit` `adapter-services/src/data/service.rs`, `unappended_write_status` `adapter-services/src/protocol/status.rs` | `NeverReachedAWriter` |
 | The adapter cannot admit a decided submit | Nothing beyond what the writer was given | Unknown | `submit_decided` `adapter-services/src/data/adapter.rs`, `indeterminate_submit` `adapter-services/src/protocol/status.rs` | `AdapterCannotAdmit` |
 | The writer's queue is closed, or its reply is lost | Before the queue, that this send reached no log. After it, nothing | Unknown by its kind before the queue, and `CompletionUnknown` after it | `order` `writer/src/pipeline/writer.rs`, `interrupted` `writer/src/pipeline/writer.rs` | `WriterGone` |
-| A premise of the request is stale: an order, a reservation, a fence register that cannot be read, or an expired key | Nothing about an earlier send | Unknown | `require_fresh_transaction_order` `writer/src/pipeline/writer/decisions.rs`, `require_fresh_premises` `writer/src/pipeline/adapter_submit.rs`, `reservation_order_refusal` `tx/src/model.rs`, `tx/src/transact/fences.rs`, `expired_key` `tx/src/ledger.rs` | `StalePremise` |
+| A premise of the request is stale: an order, a reservation or an expired key | Nothing about an earlier send | Unknown | `require_fresh_transaction_order` `writer/src/pipeline/writer/decisions.rs`, `require_fresh_premises` `writer/src/pipeline/adapter_submit.rs`, `reservation_order_refusal` `tx/src/model.rs`, `expired_key` `tx/src/ledger.rs` | `StalePremise` |
 | The judge refuses and records nothing | The key is absent from the prefix that the judge read | `NOT_APPLIED` if that prefix is current evidence, unknown otherwise | `refused_after_miss` `writer/src/pipeline/replay.rs`, `open_judged` `writer/src/pipeline/replay.rs`, `resolve_missed_transaction` `writer/src/pipeline/writer/decisions.rs` | `RefusedUnrecorded` |
 | The decision makes a record that the log cannot hold or replay cannot read | The record was dropped before an append | `NOT_APPLIED` by its kind, under the evidence of the row above | `tx/src/transact/checked.rs`, `tx/src/index_settlement.rs` | `Unrecordable` |
 | The batch ends before it is sent, or the log is proven to hold none of it | No record of this send exists | The refusal's own kind, `NotSent`; a write that was withdrawn is `NOT_APPLIED` | `writer/src/pipeline/writer/recovery/failure.rs`, `withdrawn` `writer/src/pipeline/writer/submission.rs` | `BatchNotSent` |

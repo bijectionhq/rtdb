@@ -28,7 +28,6 @@ use rtdb_tx_contract::proto;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_step;
 pub(crate) mod request;
-pub(crate) mod fences;
 pub(crate) mod kept_fields;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod nesting;

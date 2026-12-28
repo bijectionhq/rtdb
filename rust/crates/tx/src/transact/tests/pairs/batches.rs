@@ -10,24 +10,18 @@ use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_typed_model::{
-    fence::{FenceActor, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite},
     instant,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, TableDef, TableName, TextAnalyzer, TotalBound, ValidMode, Value},
     owner_counter,
     submit::{EraseUnits, AtomicAdd, Key, Mutation, PutRow, Term},
 };
-use {rtdb_storage_encoding::{coord::{DatabaseId, HOME_OWNER}, row_key::row_key}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::ScopeTagColumn};
+use {rtdb_storage_encoding::{coord::HOME_OWNER, row_key::row_key}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::ScopeTagColumn};
 
 pub(super) const KEY_PREFIX: &[u8] = b"home";
 pub(super) const UNIT: &[u8] = b"unit/subject-of-the-pairs";
 /// The unit of the samples, which only [`Batch::EraseSamples`] closes.
 const SAMPLED: &[u8] = b"unit/samples-of-the-pairs";
-/// The fence that [`Batch::Fence`] raises, in the ledger that the harness enrolls.
-pub const FENCE: FenceKey = FenceKey { lineage: FenceLineage::first(DatabaseId([7; 16])), slot: 1 };
-/// The issuer of that fence, as the first installation of its lineage names it.
-pub(super) const ISSUER: FenceIssuer = FenceIssuer { store_epoch: 0, generation: std::num::NonZeroU64::MIN, lineage: FENCE.lineage };
-/// Who raises the fence and adds to the counter.
-pub const ACTOR: FenceActor = FenceActor::new([5; 32]);
+pub const ACTOR: owner_counter::CounterActor = owner_counter::CounterActor::new([5; 32]);
 /// What each [`Batch::Count`] adds.
 const COUNTED: u64 = 2;
 
@@ -77,16 +71,14 @@ pub enum Batch {
     /// Samples of a series and the removal of one, beside a row, and the erase of what stands.
     Samples,
     EraseSamples,
-    /// A raise of a fence, and an add to a counter of its actor. Each stands beside a row.
-    Fence,
     Count,
 }
 
 impl Batch {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 17] = [
         Self::Put, Self::PutTwice, Self::Delete, Self::DeleteThenPut, Self::Retract, Self::AtomicAdd, Self::Erase,
         Self::EraseThenPut, Self::Drop, Self::DropThenDefine, Self::EndBound, Self::StageBound, Self::StageText,
-        Self::Global, Self::Samples, Self::EraseSamples, Self::Fence, Self::Count,
+        Self::Global, Self::Samples, Self::EraseSamples, Self::Count,
     ];
 }
 
@@ -106,10 +98,6 @@ pub struct Batches {
     closed: bool,
     /// The same of the samples.
     samples_closed: bool,
-    /// Whether the harness has the cell's fence register, which confirms an issuer. Without it the ledger is enrolled already.
-    pub register: bool,
-    /// The value of the fence, the amount of the counter, and how many generations are closed.
-    raised: u64,
     counted: u64,
     drawn: Vec<Batch>,
 }
@@ -125,26 +113,15 @@ impl Batches {
     pub fn over(run: String, on: BTreeSet<Feature>, quarter: i64) -> Self {
         Self {
             run, on, now: 0, quarter, defined: false, expiries: BTreeSet::new(),
-            closed: false, samples_closed: false, register: false, raised: 0, counted: 0, drawn: Vec::new(),
+            closed: false, samples_closed: false, counted: 0, drawn: Vec::new(),
         }
     }
 
     pub(super) fn table() -> TableName { TableName::new("app", "pairs").unwrap() }
 
-    /// The lineage that a submit of `ops` names: that of the fence, where one of them writes it.
-    pub fn fence_lineage(ops: &[Mutation]) -> Option<FenceLineageName> {
-        ops.iter().any(|op| matches!(op, Mutation::Fence(_))).then(Self::lineage_name)
-    }
-
-    fn lineage_name() -> FenceLineageName { FenceLineageName::new("pairs").unwrap() }
-
-    pub fn fence_namespace() -> FenceNamespace { FenceNamespace::of_lineage(ACTOR, &Self::lineage_name()) }
-
-    /// `head` holds the fence and the counters of the actor as the applied batches left them. A counter belongs to the writer
+    /// `head` holds the counters of the actor as the applied batches left them. A counter belongs to the writer
     /// that counted it, so every restart begins another one.
     pub fn assert_owned(&self, head: &DbHead) {
-        let fence = head.fence_floors().get(FenceId { namespace: Self::fence_namespace(), key: FENCE });
-        assert_eq!(fence.map(|state| state.value), FenceValue::at(self.raised), "the fence after {:?}", self.drawn);
         let (cut, end) = (head.head().basis, Timestamp(i64::MAX));
         let serving = owner_counter::Tenure { database: cut.database, owner: HOME_OWNER, epoch: 0 };
         let page = head.owner_counter_page(serving, cut.version(), end, end, None);
@@ -267,7 +244,7 @@ impl Batches {
             Batch::StageText => self.has(Feature::Text),
             Batch::Put | Batch::PutTwice | Batch::Delete | Batch::DeleteThenPut | Batch::AtomicAdd | Batch::Erase
             | Batch::EraseThenPut | Batch::Drop | Batch::DropThenDefine
-            | Batch::Global | Batch::Samples | Batch::EraseSamples | Batch::Fence
+            | Batch::Global | Batch::Samples | Batch::EraseSamples
             | Batch::Count => true,
         }
     }
@@ -305,14 +282,6 @@ impl Batches {
                 self.sample(instant::Op::Span { from: self.now, to: Some(self.now + 1) }), self.put(2, 3, 3, false),
             ],
             Batch::EraseSamples => vec![Self::erase(SAMPLED.to_vec())],
-            Batch::Fence => vec![
-                // The first raise enrolls the ledger. Of the later ones each other one leaves its issuer out and relies on that.
-                Mutation::Fence(FenceWrite::Raise {
-                    key: FENCE, value: FenceValue::at(self.raised + 1).expect("a value above zero"),
-                    issued_under: (self.register && self.raised.is_multiple_of(2)).then_some(ISSUER),
-                }),
-                self.put(2, 3, 3, false),
-            ],
             Batch::Count => {
                 // The window ends after every run, so each add goes to one counter.
                 let window_end_micros = i64::MAX / 2;
@@ -329,7 +298,6 @@ impl Batches {
             Batch::Drop => self.defined = false,
             Batch::Erase | Batch::EraseThenPut => self.closed = true,
             Batch::EraseSamples => self.samples_closed = true,
-            Batch::Fence => self.raised += 1,
             Batch::Count => self.counted += COUNTED,
             Batch::Put | Batch::PutTwice | Batch::Delete | Batch::DeleteThenPut | Batch::Retract | Batch::AtomicAdd
             | Batch::DropThenDefine | Batch::EndBound | Batch::StageBound | Batch::StageText

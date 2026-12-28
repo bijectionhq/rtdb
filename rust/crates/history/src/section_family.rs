@@ -48,8 +48,6 @@ pub enum SectionFamily {
     TextSamplePublished,
     SetGlobals,
     OwnerCounterEdit,
-    FenceEdits,
-    FencesEnrolled,
     InstantSeriesDelta,
     LineageMask,
 }
@@ -85,7 +83,6 @@ pub open spec fn controls(family: SectionFamily) -> bool {
     family is ForkPinned || family is ForkReleased || family is ForkMaterialized || family is HistoryPin
         || family is HistoryPinReleased || family is HistoryPinRequestRefused || family is HistoryPinRejected || family is HistoryWindow
         || family is HistoryFloorRaised || family is StagingRootEdit || family is TextSamplePublished
-        || family is FencesEnrolled
 }
 
 pub open spec fn keeps(family: SectionFamily) -> bool {
@@ -108,7 +105,7 @@ pub open spec fn silent(family: SectionFamily) -> bool {
         || family is HistoryPin || family is HistoryPinReleased || family is HistoryPinRequestRefused || family is HistoryPinRejected
         || family is Punctured || family is CensusSnapshot || family is CatalogPublish || family is RootPublish
         || family is RootCovered || family is Removed || family is FlushCut || family is SketchesDropped
-        || family is StagingRootEdit || family is FencesEnrolled
+        || family is StagingRootEdit
 }
 
 /// A family that a record can carry without deciding a transaction or a restore. A record of such sections alone leaves
@@ -145,7 +142,7 @@ pub open spec fn owed(family: SectionFamily) -> LogWork {
 
 pub open spec fn typed_only(family: SectionFamily) -> bool {
     family is TxBatch || family is DecisionBinding || family is SetGlobals
-        || family is OwnerCounterEdit || family is FenceEdits || family is InstantSeriesDelta
+        || family is OwnerCounterEdit || family is InstantSeriesDelta
 }
 
 pub open spec fn rereads(family: SectionFamily) -> bool {
@@ -184,14 +181,13 @@ impl SectionFamily {
         match self {
             Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized | Self::HistoryPin
             | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::HistoryWindow
-            | Self::HistoryFloorRaised | Self::StagingRootEdit | Self::TextSamplePublished
-            | Self::FencesEnrolled => true,
+            | Self::HistoryFloorRaised | Self::StagingRootEdit | Self::TextSamplePublished => true,
             Self::SchemaAdmitted | Self::Restored | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TxBatch | Self::RowAddresses
             | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::SetGlobals
-            | Self::OwnerCounterEdit | Self::FenceEdits | Self::InstantSeriesDelta
+            | Self::OwnerCounterEdit | Self::InstantSeriesDelta
             | Self::LineageMask => false,
         }
     }
@@ -207,8 +203,8 @@ impl SectionFamily {
             | Self::HistoryWindow | Self::CensusSnapshot | Self::TxBatch
             | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::StagingRootEdit
-            | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
-            | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::LineageMask => false,
+            | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
+            | Self::InstantSeriesDelta | Self::LineageMask => false,
         }
     }
 
@@ -224,7 +220,7 @@ impl SectionFamily {
             | Self::SketchesDropped | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates
             | Self::TextEraseCorrections | Self::DecisionBinding
             | Self::TableDefinitions | Self::ScopedHoldEdit | Self::StagingRootEdit | Self::TextSamplePublished
-            | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits | Self::FencesEnrolled
+            | Self::SetGlobals | Self::OwnerCounterEdit
             | Self::InstantSeriesDelta => false,
         }
     }
@@ -241,7 +237,7 @@ impl SectionFamily {
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
             | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
-            | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta
+            | Self::InstantSeriesDelta
             | Self::LineageMask => false,
         }
     }
@@ -255,12 +251,11 @@ impl SectionFamily {
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
-            | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::StagingRootEdit
-            | Self::FencesEnrolled => false,
+            | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::StagingRootEdit => false,
             Self::Restored | Self::HistoryWindow | Self::HistoryFloorRaised
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
-            | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
+            | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
             | Self::InstantSeriesDelta | Self::LineageMask => true,
         }
     }
@@ -274,10 +269,10 @@ impl SectionFamily {
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TextEraseCorrections
-            | Self::StagingRootEdit | Self::TextSamplePublished | Self::FencesEnrolled | Self::LineageMask => true,
+            | Self::StagingRootEdit | Self::TextSamplePublished | Self::LineageMask => true,
             Self::Restored | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::SetGlobals
-            | Self::OwnerCounterEdit | Self::FenceEdits | Self::InstantSeriesDelta => false,
+            | Self::OwnerCounterEdit | Self::InstantSeriesDelta => false,
         }
     }
 
@@ -293,7 +288,7 @@ impl SectionFamily {
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
             | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
-            | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta
+            | Self::InstantSeriesDelta
             | Self::LineageMask => false,
         }
     }
@@ -310,7 +305,7 @@ impl SectionFamily {
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TxBatch | Self::RowAddresses
             | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::TableDefinitions
             | Self::ScopedHoldEdit | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals
-            | Self::OwnerCounterEdit | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta
+            | Self::OwnerCounterEdit | Self::InstantSeriesDelta
             | Self::LineageMask => false,
         }
     }
@@ -327,7 +322,7 @@ impl SectionFamily {
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
             | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
-            | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta
+            | Self::InstantSeriesDelta
             | Self::LineageMask => false,
         }
     }
@@ -345,8 +340,8 @@ impl SectionFamily {
             | Self::Punctured | Self::CensusSnapshot | Self::TxBatch | Self::RowAddresses
             | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::StagingRootEdit
-            | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
-            | Self::FencesEnrolled | Self::InstantSeriesDelta => LogWork::Control,
+            | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
+            | Self::InstantSeriesDelta => LogWork::Control,
         }
     }
 
@@ -355,14 +350,14 @@ impl SectionFamily {
     pub fn needs_transaction(self) -> bool {
         match self {
             Self::TxBatch | Self::DecisionBinding | Self::SetGlobals
-            | Self::OwnerCounterEdit | Self::FenceEdits | Self::InstantSeriesDelta => true,
+            | Self::OwnerCounterEdit | Self::InstantSeriesDelta => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::RowAddresses
             | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::TableDefinitions
-            | Self::ScopedHoldEdit | Self::StagingRootEdit | Self::TextSamplePublished | Self::FencesEnrolled
+            | Self::ScopedHoldEdit | Self::StagingRootEdit | Self::TextSamplePublished
             | Self::LineageMask => false,
         }
     }
@@ -379,7 +374,7 @@ impl SectionFamily {
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
             | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
-            | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta => false,
+            | Self::InstantSeriesDelta => false,
         }
     }
 
@@ -396,8 +391,8 @@ impl SectionFamily {
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TxBatch | Self::TextWriteUpdates
             | Self::TextEraseCorrections | Self::TableDefinitions | Self::ScopedHoldEdit
-            | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
-            | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::LineageMask => None,
+            | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
+            | Self::InstantSeriesDelta | Self::LineageMask => None,
         }
     }
 }

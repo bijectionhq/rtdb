@@ -75,7 +75,6 @@ pub fn pool_ports(
         )),
         census_fence_reader: Some(census_fence_reader(registers.control_records())),
         reservation_policy: rtdb_writer::ReservationPolicy::Controlled(Arc::new(WriterPorts::new(registers.control_records()))),
-        fence_registers: None,
         principal_revocations: Some(Arc::new(WriterPorts::new(registers.control_records()))),
         // The serving host injects the cell's grant-root observation (`rtdb_host::process::node_domain`).
         // The serving host injects the pool's recorder, which needs the pool's logs.

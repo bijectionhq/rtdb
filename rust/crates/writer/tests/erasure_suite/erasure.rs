@@ -2160,7 +2160,7 @@ async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, database: Uuid, u
         })],
 
         within: None,
-        fence_lineage: None, blinding: None,
+        blinding: None,
     };
     loop {
         match writer.adapter_submit(epoch, [4; 32], submit.clone(), None, rtdb_domain::scope::DecisionScope::unrestricted()).await {

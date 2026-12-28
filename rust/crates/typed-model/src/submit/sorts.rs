@@ -18,8 +18,6 @@ pub(crate) enum Sort {
     Erase,
     AddCounter,
     SettleCounter,
-    /// `issued` says that an issuer stands behind it.
-    Fence { issued: bool },
     Global,
     /// The pages of the writer's own upkeep.
     Sweep,
@@ -62,10 +60,8 @@ pub enum Ask {
     /// Must a record hold it, even where it changes no row?
     Append,
     Erase,
-    Fence,
-    IssuedFence,
     Global,
-    /// Does it write state that has no label, other than a fence?
+    /// Does it write state that has no label?
     Unlabelled,
     /// Does it write a counter that belongs to the caller?
     OwnCounter,
@@ -80,10 +76,8 @@ verus! {
 pub(crate) open spec fn answered(sort: Sort, ask: Ask) -> bool {
     match ask {
         Ask::Round => sort is Erase || sort is SettleCounter,
-        Ask::Append => sort is Series || sort is AddCounter || sort is SettleCounter || sort is Fence || sort is Global,
+        Ask::Append => sort is Series || sort is AddCounter || sort is SettleCounter || sort is Global,
         Ask::Erase => sort is Erase,
-        Ask::Fence => sort is Fence,
-        Ask::IssuedFence => sort == (Sort::Fence { issued: true }),
         Ask::Global => sort is Global,
         Ask::Unlabelled => sort is Global || sort is SettleCounter,
         Ask::OwnCounter => sort is AddCounter,
@@ -99,14 +93,13 @@ pub(crate) open spec fn is_upkeep(sort: Sort) -> bool {
     answered(sort, Ask::Sweep) || answered(sort, Ask::Reclaim) || answered(sort, Ask::Seed) || answered(sort, Ask::ActivateStage)
 }
 
-/// An erase waits for its round, what an issuer stands behind is a fence, all state without a label is recorded, and a page of the
+/// An erase waits for its round, all state without a label is recorded, and a page of the
 /// upkeep asks for none of these.
 pub(crate) proof fn sorts_agree(sort: Sort)
     ensures
         answered(sort, Ask::Erase) ==> answered(sort, Ask::Round),
-        answered(sort, Ask::IssuedFence) ==> answered(sort, Ask::Fence),
         answered(sort, Ask::Global) ==> answered(sort, Ask::Unlabelled),
-        answered(sort, Ask::Unlabelled) || answered(sort, Ask::Fence) || answered(sort, Ask::OwnCounter) ==> answered(sort, Ask::Append),
+        answered(sort, Ask::Unlabelled) || answered(sort, Ask::OwnCounter) ==> answered(sort, Ask::Append),
         is_upkeep(sort) ==> !answered(sort, Ask::Round) && !answered(sort, Ask::Append) && !answered(sort, Ask::Erase),
 {
 }
@@ -118,11 +111,9 @@ pub(crate) fn answers(sort: Sort, ask: Ask) -> bool {
     match ask {
         Ask::Round => matches!(sort, Sort::Erase | Sort::SettleCounter),
         Ask::Append => matches!(
-            sort, Sort::Series | Sort::AddCounter | Sort::SettleCounter | Sort::Fence { .. } | Sort::Global
+            sort, Sort::Series | Sort::AddCounter | Sort::SettleCounter | Sort::Global
         ),
         Ask::Erase => matches!(sort, Sort::Erase),
-        Ask::Fence => matches!(sort, Sort::Fence { .. }),
-        Ask::IssuedFence => matches!(sort, Sort::Fence { issued: true }),
         Ask::Global => matches!(sort, Sort::Global),
         Ask::Unlabelled => matches!(sort, Sort::Global | Sort::SettleCounter),
         Ask::OwnCounter => matches!(sort, Sort::AddCounter),
@@ -154,11 +145,8 @@ mod tests {
 
     #[test]
     fn an_erase_waits_for_a_round() {
-        for held in [false, true] {
-            let erase = Sort::Erase;
-            assert!(answers(erase, Ask::Erase) && answers(erase, Ask::Round) && !answers(erase, Ask::Append));
-            assert_eq!(answers(Sort::Fence { issued: held }, Ask::IssuedFence), held);
-        }
+        let erase = Sort::Erase;
+        assert!(answers(erase, Ask::Erase) && answers(erase, Ask::Round) && !answers(erase, Ask::Append));
         assert!(answers(Sort::SettleCounter, Ask::Unlabelled) && !answers(Sort::AddCounter, Ask::Unlabelled));
         assert!(!answers(Sort::Plain, Ask::Append) && !answers(Sort::Sweep, Ask::Append));
     }

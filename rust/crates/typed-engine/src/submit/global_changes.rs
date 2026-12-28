@@ -1,7 +1,7 @@
 //! An exclusive Home-order cursor and the bounded projection from a folded named-global register.
 
 use rtdb_value::error::public;
-use rtdb_typed_model::fence::FenceIncarnation;
+use rtdb_typed_model::submit::DatabaseIncarnation;
 use std::collections::BTreeSet;
 
 use {rtdb_storage_encoding::coord::Version, rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}, rtdb_domain::scope::ScopeFilter};
@@ -20,7 +20,7 @@ const VERSIONS_PER_PAGE: usize = 16;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Cursor {
     pub position: Version,
-    pub incarnation: FenceIncarnation,
+    pub incarnation: DatabaseIncarnation,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -103,7 +103,7 @@ mod tests {
     fn named_global_pages_keep_home_groups_whole_and_refuse_old_incarnations() {
         let head = Cursor {
             position: Version(21),
-            incarnation: FenceIncarnation { database: DatabaseId([1; 16]), marker: Version(0) },
+            incarnation: DatabaseIncarnation { database: DatabaseId([1; 16]), marker: Version(0) },
         };
         let keys = BTreeSet::from([vec![1], vec![2]]);
         let long: Vec<_> = (1..=20).map(Version).collect();
@@ -122,7 +122,7 @@ mod tests {
         let next = page(head, Version(0), Some(first.cursor), &keys, versions).unwrap();
         assert_eq!(next.cursor, head);
         assert_eq!(next.changes[0], Change { generation: Version(17), key: vec![1] });
-        let restored = Cursor { incarnation: FenceIncarnation { marker: Version(21), ..head.incarnation }, ..head };
+        let restored = Cursor { incarnation: DatabaseIncarnation { marker: Version(21), ..head.incarnation }, ..head };
         assert_eq!(page(restored, Version(0), Some(next.cursor), &keys, versions).unwrap_err().kind,
             Kind::Conflict(ConflictKind::IncarnationChanged));
     }

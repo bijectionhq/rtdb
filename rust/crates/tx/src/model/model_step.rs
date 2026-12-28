@@ -35,24 +35,6 @@ pub fn should_bind_fingerprint(has_input: bool) -> bool {
     has_input
 }
 
-/// Whether a supplied fence actor should be kept on an adapter submission.
-#[cfg_attr(verus_keep_ghost, verus_spec(keep =>
-    ensures
-        keep == (has_actor && needs_actor),
-))]
-pub fn retain_fence_actor(has_actor: bool, needs_actor: bool) -> bool {
-    has_actor && needs_actor
-}
-
-/// Whether a guarded write admits fence writes given whether an adapter is present and admits them.
-#[cfg_attr(verus_keep_ghost, verus_spec(admits =>
-    ensures
-        admits == (!has_adapter || adapter_admits),
-))]
-pub fn fence_writes_admitted(has_adapter: bool, adapter_admits: bool) -> bool {
-    !has_adapter || adapter_admits
-}
-
 /// Whether an adapter submission itself requires predecessor reads to decide unique constraints.
 #[cfg_attr(verus_keep_ghost, verus_spec(reads =>
     ensures

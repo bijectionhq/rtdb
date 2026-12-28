@@ -37,7 +37,7 @@ mod reading;
 mod same_kind;
 use same_kind::same_kind;
 use facts::ROOT_VERSION;
-pub use facts::{CurrentLineage, HeldScope, HeldSuspension, MovedHead, UndoneBy};
+pub use facts::{HeldScope, HeldSuspension, MovedHead, UndoneBy};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cure;
 mod remedy;

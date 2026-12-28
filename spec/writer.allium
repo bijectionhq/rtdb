@@ -47,7 +47,7 @@
 -- At an already replayed cover the accepted ballot requests ledger installation before the boundary send.
 -- WriterActivation.handoff keeps the journal, object map, other ledgers and reader duties while advancing the matching ledger version once.
 -- An installation competing on that spent version leaves the successor image unchanged.
--- On a newly claimed empty segment continuing a sealed segment, the first successful boundary cut owes completion after settlement and before fence enrollment.
+-- On a newly claimed empty segment continuing a sealed segment, the first successful boundary cut owes completion after settlement and before admitting writes.
 -- The two admitting keepers can commit that boundary before the writer counts it.
 -- Replay advances the local cursor through the counted frame before the readback acknowledges it.
 -- Counting the boundary does not settle another staged key or replace the configured duty report.
@@ -116,19 +116,6 @@
 -- Staging and wait shares use total observed burst time and the longest stage survives aggregation by maximum.
 -- A keeper acknowledgement establishes no physical sync count or duration.
 -- Fixed-table diagnostics use per-replica WAL counter deltas, dividing accepted seals by append-bearing syncs and elapsed sync time by all successful syncs.
--- The ordered home pre-enrolls a previously unseen ledger in the cell directory before it reads the current lineage for an issuer-carrying fence operation.
--- The home reads, enrolls and stamps under the lineage namespace derived from the authenticated principal and the submit's lineage name, never under a namespace the caller sent.
--- The first stamp in a ledger requires a CAS-confirmed namespace marker in that ledger's current head before the stamp append.
--- A fence raise whose ledger is already enrolled and carries no issuer uses only the ordered database predecessor.
--- Writer open starts fence enrollment without holding ordinary grants.
--- The open accepts no fence claim until its cell read and the matching directory enrollment have landed.
--- A fence claim refused for pending open enrollment leaves no retry receipt.
--- At the ordered predecessor that record can advance the edition of an existing lineage tag without changing its lineage.
--- Each open enrollment replaces all claim-admissible tags and leaves omitted scopes closed until a new ordered lineage mutation admits them.
--- The durable enrollment edition survives omission so recovery can still find the affected database.
--- Taking a namespace drain advances the writer's read counter and closes that namespace's claim gate before answering the settled prefix.
--- A fence approval captures that counter when the lineage read is issued, and a different counter invalidates the approval before append.
--- Resuming the namespace after recovery starts enrollment again without changing the state of other lineages, including other lineages of the same actor.
 -- Writer subsystem: admission, resolution, in-memory staging (abstract IID-order invariant),
 -- flush cut by bytes and max_age, generic guard admission at the order point, Fenced reaction,
 -- and derivation-work capacity under BoundedResources.
@@ -1173,7 +1160,7 @@ rule ReplayRecordedReceipt {
     -- A different body origin, even another valid predecessor under the same key and fingerprint, leaves prior use unknown.
     -- This comparison includes recorded firing refusals and survives repacking without retaining the old physical page.
     -- A matching retry key returns its durable recorded receipt without re-applying.
-    -- The writer compares retained Submit and terminal Publish receipts before fresh generation, serving scope, incarnation, enrollment or reservation admission applies.
+    -- The writer compares retained Submit and terminal Publish receipts before fresh generation, serving scope, incarnation or reservation admission applies.
     -- A stale order after a miss leaves prior use of the key indeterminate and keeps the original typed reason.
     -- The key matches only for the same request: the session's request digest is the SHA-256 of the buffered WriteIntent's canonical value under the domain tag rtdb.write-intent.v3, taken before resolution, so every re-resolution and resend of one request has one digest.
     -- The canonical value is the request as values (verb, table, valid-time bounds, documents, ids, SQL text with its search path and time zone, and argument rows), so row and Arrow documents with the same cells share it.
@@ -1323,7 +1310,7 @@ rule FlushOnBytesOrAge {
         writer.staged_age_micros = 0
 }
 
--- A claim opens its writer in this order: catch up to the boundary its segment continues, install the writer, append the boundary cut as the segment's first record, then open fence enrollment and admit writes.
+-- A claim opens its writer in this order: catch up to the boundary its segment continues, install the writer, append the boundary cut as the segment's first record, then admit writes.
 -- A segment with an applied record owes no opening.
 -- Inspection borrows one installed genesis and compares the applied prefix with its base.
 -- Below base, only base minus one is admissible, and cut execution samples the head again before append.
@@ -1507,20 +1494,6 @@ entity ClosedIntakeGrant {
     }
 }
 
-entity FenceClaimAdmission {
-    -- One custody claim the writer judges against a fence enrollment.
-    enrollment_folded: Boolean
-    home_ordered_open_enrollment: Boolean
-    drain_since_observation: Boolean
-    admitted: Boolean
-
-    invariant AClaimNeedsItsEnrollmentFoldedAndOrdered {
-        -- A claim stays Pending until the ordered fence update its enrollment names has folded and the Home ordered the replacement tags read for this open.
-        -- A drain closes custody and invalidates every observation issued before it.
-        admitted implies enrollment_folded and home_ordered_open_enrollment and not drain_since_observation
-    }
-}
-
 entity RowExpiryTurn {
     -- One automatic expiry turn of the single owner.
     nominated: Integer
@@ -1610,13 +1583,6 @@ invariant SpeculativeReadObservesDecided {
 -- Advancing the floor keeps every surviving digest at its original position.
 -- An ordered restore authenticates the signed predecessor and publishes its marker under the held family restore party.
 -- The restore opens the original marker batch after the keepers expose its commit.
--- The writer refreshes fence enrollments independently of live grants.
--- A fence-free open admits no enrollment schema and performs no fence register read.
--- A nonempty open or resumed drain admits custody only after the Home orders the replacement tags read for that open.
--- A drain closes custody immediately and invalidates every observation issued before it.
--- An unavailable fence register keeps custody retryable while ordinary grants continue.
--- A lineage mutation supplies fresh tags only through the durable fold of that mutation.
--- A custody claim can use an enrollment only after the ordered fence update that it names has folded.
 
 entity OpenDatabaseQuota {
     database: String

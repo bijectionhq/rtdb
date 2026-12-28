@@ -75,11 +75,3 @@ pub(super) fn expiry_explained(deadline: i64, time: i64, row_ended: bool, versio
 pub(super) fn answers_operation(ordinal: u32, at: usize) -> bool {
     ordinal as usize == at
 }
-
-/// Whether a stored interval is the one from `from` to `to`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (lower == from && upper == to),
-))]
-pub(super) fn spans(lower: i64, upper: i64, from: i64, to: i64) -> bool {
-    lower == from && upper == to
-}

@@ -52,7 +52,7 @@ fn guarded_insert_budget() {
         },
     };
     let request = |tag, guards, ops| Submit {
-        fence_lineage: None, blinding: None,
+        blinding: None,
         database_id: LogId::of(id).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([tag; 16]).unwrap(),
         guards,

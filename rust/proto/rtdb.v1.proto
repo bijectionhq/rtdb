@@ -203,7 +203,6 @@ message TransactRequest {
   reserved 19;
   reserved "standing";
   reserved 20;
-  reserved "fence_claims";
   // Required.
   oneof incarnation {
     // The database and restore marker that the caller observed. A write to another incarnation is refused.
@@ -221,7 +220,7 @@ message TransactRequest {
   reserved "dedicated_turn", "reserve_dedicated_turn_before_micros";
   reserved 33;
   reserved 34, 35;
-  reserved "fence_lineage", "expect_epochs";
+  reserved "expect_epochs";
   // Typed retry identity. Stable across sessions. The authenticated principal scopes this key.
   // Only a recorded decision uses the key up, applied or refused. After a reply of Validated the key is free, and the next
   // request under it is decided afresh, whether it is the same request or another.

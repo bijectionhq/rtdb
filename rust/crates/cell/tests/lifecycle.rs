@@ -918,7 +918,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
     let submit = async |retry: u8, ops: Vec<Mutation>| {
         let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
         let (receipt, _) = seat.handle().adapter_submit(epoch, [7; 32], Submit {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId::from(db.0)).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
             guards: vec![], ops, within: None,

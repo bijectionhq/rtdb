@@ -13,7 +13,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_tx_contract::proto;
 use crate::family::{request::RecordedSubmission, typed};
 use crate::model::AdapterSubmission;
-use rtdb_tx_contract::premises::FencePremises;
+use rtdb_typed_model::submit::DatabaseIncarnation;
 
 pub(crate) fn commitments(submit: &Submit) -> Commitments {
     let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
@@ -38,7 +38,7 @@ pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
     Ok(committed(submit, &commitments(submit)))
 }
 
-/// Reads only what a record keeps whole of `submit`: its database, retry key, window and fence lineage.
+/// Reads only what a record keeps whole of `submit`: its database, retry key, and window.
 fn committed(submit: &Submit, parts: &Commitments) -> Digest {
     let (database_id, retry_key) = step::identity_fields(&submit.database_id, submit.retry_key.as_bytes());
     let (premises, primary) = step::part_fields(parts.premises, parts.primary);
@@ -46,7 +46,6 @@ fn committed(submit: &Submit, parts: &Commitments) -> Digest {
         database_id,
         retry_key,
         within: submit.within.map(typed::history_window),
-        fence_lineage: submit.fence_lineage.as_ref().map(|name| name.as_str().to_owned()),
         premises,
         primary,
     };
@@ -73,27 +72,29 @@ pub(crate) fn recorded_fingerprint(submission: &RecordedSubmission) -> Checked<D
     let submit = &submission.submit;
     let base = committed(submit, &submission.commitments()?);
     let base = bind_publication(base, submission.publication_manifest, submission.publication_intent);
-    Ok(bind_fence_fingerprint(base, &submission.fences))
-}
-
-pub(crate) fn bind_fence_fingerprint(base: Digest, fences: &FencePremises) -> Digest {
-    match step::fence_input(base, crate::family::fences::premises(fences)) {
-        step::FenceInput::Unchanged(digest) => digest,
-        step::FenceInput::Bind(digest, premises) => Sha256::new_with_prefix(b"rtdb.data.v1/tenure-fences\0")
-            .chain_update(digest).chain_update(premises.encode_to_vec()).finalize().into(),
-    }
+    Ok(bind_submit_premises(base, submission.expected_incarnation))
 }
 
 pub(crate) fn ordered_fingerprint(
     submission: &AdapterSubmission, submit: &Submit,
 ) -> Result<Digest, Refusal> {
     let base = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)?;
-    Ok(bind_fence_fingerprint(base, &submission.fences))
+    Ok(bind_submit_premises(base, submission.expected_incarnation))
 }
 
 /// Computes the retained request fingerprint of an ordinary Submit for read-only recovery.
 pub fn submit_fingerprint(
-    submit: &Submit, fences: &FencePremises,
+    submit: &Submit, expected_incarnation: Option<DatabaseIncarnation>,
 ) -> Result<Digest, Refusal> {
-    Ok(bind_fence_fingerprint(fingerprint(submit)?, fences))
+    Ok(bind_submit_premises(fingerprint(submit)?, expected_incarnation))
+}
+
+fn bind_submit_premises(
+    base: Digest, expected_incarnation: Option<DatabaseIncarnation>,
+) -> Digest {
+    match expected_incarnation {
+        Some(incarnation) => Sha256::new_with_prefix(b"rtdb.data.v1/incarnation\0")
+            .chain_update(base).chain_update(incarnation.bytes()).finalize().into(),
+        None => base,
+    }
 }

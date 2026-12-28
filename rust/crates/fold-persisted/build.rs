@@ -58,9 +58,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("OWNER_COUNTER_EDIT", "owner_counters.proto", "OwnerCounterEdit"),
         ("OWNER_COUNTER_SNAPSHOT", "owner_counters.proto", "OwnerCounterSnapshot"),
         ("PRINCIPAL_REVOCATION_CHECKPOINT", "principal_revocations.proto", "PrincipalRevocationCheckpoint"),
-        ("FENCE_FLOORS", "fence_floors.proto", "FenceFloors"),
-        ("FENCE_EDITS", "fence_edits.proto", "FenceEdits"),
-        ("FENCES_ENROLLED", "fences_enrolled.proto", "FencesEnrolled"),
         ("TABLE_VERSIONS", "table_versions.proto", "TableVersionHistory"),
         ("DECIDED_THROUGH", "decided_through.proto", "DecidedThrough"),
         ("INDEX_ROWS", "index_rows.proto", "IndexRows"),
@@ -68,11 +65,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("INSTANT_SERIES_MANIFEST", "instant_series.proto", "InstantSeriesManifest"),
         ("INSTANT_SERIES_DELTA", "instant_series.proto", "InstantSeriesDelta"),
     ];
-    let paths = ["retention.proto", "pin_rejection.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "registers.proto", "dedicated_turns.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "global_generations.proto", "owner_counters.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto", "principal_revocations.proto", "table_versions.proto", "decided_through.proto", "index_rows.proto", "cold_archive.proto", "instant_series.proto"]
-        .map(|file| match file {
-            "fence_floors.proto" | "fence_edits.proto" => contract.join(file),
-            _ => PathBuf::from("proto").join(file),
-        });
+    let paths = ["retention.proto", "pin_rejection.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "registers.proto", "dedicated_turns.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "global_generations.proto", "owner_counters.proto", "principal_revocations.proto", "table_versions.proto", "decided_through.proto", "index_rows.proto", "cold_archive.proto", "instant_series.proto"]
+        .map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto".into(), contract, imported("rtdb-format")?, imported("rtdb-catalog")?])?;
     let mut schemas = String::new();
     for (symbol, path, message) in families {
@@ -91,7 +85,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `prost_build`'s message graph resolves every field type, and map tx-contract's shared
     // `rtdb.fold` declarations via `extern_path` so only fold-owned messages are emitted.
     for file in descriptors.file.iter().filter(|file| {
-        matches!(file.name(), "tx_fields.proto" | "fence_floors.proto" | "fence_edits.proto")
+        file.name() == "tx_fields.proto"
     }) {
         for message in &file.message_type {
             let name = message.name();

@@ -15,9 +15,9 @@ verus! {
 
 // lean-link: cut_action = RTDB.Writer.AppendWitness.mayProbe
 pub(super) open spec fn may_probe_spec(
-    ordinary: bool, publication: bool, fence: bool, raw_start: bool, raw_end: bool, effective_start: bool,
+    ordinary: bool, publication: bool, raw_start: bool, raw_end: bool, effective_start: bool,
 ) -> bool {
-    ordinary && !publication && !fence && !raw_start && !raw_end && !effective_start
+    ordinary && !publication && !raw_start && !raw_end && !effective_start
 }
 
 // lean-link: cut_action = RTDB.Writer.AppendWitness.receiptAbsent
@@ -33,12 +33,12 @@ pub(super) open spec fn receipt_absent_spec<T, E>(lookup: Result<Option<T>, E>) 
 
 /// Whether the round of a write may begin before the write is ordered. The grant judges an effective upper bound.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == may_probe_spec(ordinary, publication, fence, raw_start, raw_end, effective_start),
+    out == may_probe_spec(ordinary, publication, raw_start, raw_end, effective_start),
 ))]
 pub(super) fn may_probe(
-    ordinary: bool, publication: bool, fence: bool, raw_start: bool, raw_end: bool, effective_start: bool,
+    ordinary: bool, publication: bool, raw_start: bool, raw_end: bool, effective_start: bool,
 ) -> bool {
-    ordinary && !(publication || fence || raw_start || raw_end || effective_start)
+    ordinary && !(publication || raw_start || raw_end || effective_start)
 }
 
 /// A durable read still owed cannot stand in for the absence of a retry.
@@ -56,13 +56,12 @@ mod tests {
 
     #[test]
     fn an_open_time_needs_an_ordinary_order_and_a_complete_receipt_miss() {
-        assert!(may_probe(true, false, false, false, false, false));
-        assert!(!may_probe(false, false, false, false, false, false));
-        assert!(!may_probe(true, true, false, false, false, false));
-        assert!(!may_probe(true, false, true, false, false, false));
-        assert!(!may_probe(true, false, false, true, false, false));
-        assert!(!may_probe(true, false, false, false, true, false));
-        assert!(!may_probe(true, false, false, false, false, true));
+        assert!(may_probe(true, false, false, false, false));
+        assert!(!may_probe(false, false, false, false, false));
+        assert!(!may_probe(true, true, false, false, false));
+        assert!(!may_probe(true, false, true, false, false));
+        assert!(!may_probe(true, false, false, true, false));
+        assert!(!may_probe(true, false, false, false, true));
         assert!(receipt_absent::<u64, u8>(Ok(None)));
         assert!(!receipt_absent::<u64, u8>(Ok(Some(0))));
         assert!(!receipt_absent::<u64, u8>(Err(0)));

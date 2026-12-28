@@ -155,7 +155,7 @@ fn class(reason: &Reason) -> Class {
         Reason::NotWriter(_) | Reason::Redirect(_) => Class::NotTheWriter,
         Reason::AppendEnvelopeExceeded(_) => Class::TooLarge,
         Reason::Unauthorized(_) => Class::Unauthenticated,
-        Reason::FenceEnrolledCellMove(_) | Reason::NoStableActor(_)
+        Reason::NoStableActor(_)
         | Reason::LifecycleCapabilityRequired(_)
         | Reason::ConfigurationDrift(_) | Reason::Forbidden(_) | Reason::DatabaseIdTaken(_)
         | Reason::ConstraintAboveWriter(_) | Reason::GrantRootRotationNotAuthorized(_)

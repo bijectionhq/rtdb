@@ -17,7 +17,7 @@ use rtdb_fold_persisted::history::InstantSeriesDelta;
 use rtdb_typed_model::instant::Edit;
 use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
-    history::{Addresses, DbHead, FenceEdits, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
+    history::{Addresses, DbHead, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
     scoped_hold::{ExpiresAt, HoldFloor, HoldRequest, PublicationRow, WrittenAt, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
@@ -44,7 +44,6 @@ pub struct Metadata {
     defines: Vec<(TableRef, BranchTable)>,
     hold: Option<HoldStep>,
     staging: Option<StagingRootEdit>,
-    fence_edits: Option<FenceEdits>,
     set_globals: Option<SetGlobals>,
     instant_series: Option<InstantSeriesDelta>,
     owner_counter_edit: Option<OwnerCounterEdit>,
@@ -78,7 +77,6 @@ impl Metadata {
         entry_step::metadata_has_non_staging(
             self.defines.is_empty(),
             self.hold.is_some(),
-            self.fence_edits.is_some(),
             self.set_globals.is_some(),
             self.instant_series.is_some(),
             self.owner_counter_edit.is_some(),
@@ -132,13 +130,6 @@ impl Metadata {
         }
     }
 
-    pub fn fence_edits(&self) -> Option<&FenceEdits> { self.fence_edits.as_ref() }
-
-    pub fn with_fence_edits(mut self, edits: FenceEdits) -> Self {
-        self.fence_edits = Some(edits);
-        self
-    }
-
     pub(super) fn staging(&self) -> Option<&StagingRootEdit> { self.staging.as_ref() }
 
     pub(super) fn settle_staging(&mut self, edit: StagingRootEdit) { self.staging = Some(edit); }
@@ -162,10 +153,6 @@ impl Metadata {
         let mut head = head.with_table_definitions(&self.defines, floor)?;
         if let Some(HoldStep { command, observed_at, floor }) = &self.hold {
             head = head.hold(command.clone(), *observed_at, *floor, Some(addresses))?;
-        }
-        if let Some(edits) = self.fence_edits() {
-            let folded = edits.fold(head.fence_floors(), head.head().basis.version())?;
-            head = head.with_fence_floors(folded.register);
         }
         if let Some(delta) = &self.instant_series {
             delta.require_cut(head.head())?;
@@ -194,7 +181,6 @@ impl Metadata {
                 .map(|HoldStep { command, observed_at, floor }| ScopedHoldEdit::resolve(command, *observed_at, *floor, Some(addresses)))
                 .transpose()?,
             staging: self.staging.clone(),
-            fence_edits: self.fence_edits.clone(),
             set_globals: self.set_globals.clone(),
             instant_series: self.instant_series.clone(),
             owner_counter_edit: self.owner_counter_edit.clone(),
@@ -224,7 +210,6 @@ impl Metadata {
                 .transpose()?,
             hold: self.hold.as_ref().map(HoldStep::message),
             publication_staging_edit: self.staging.as_ref().map(owner_section).transpose()?,
-            fence_edits: self.fence_edits.as_ref().map(owner_section).transpose()?,
             set_globals: self.set_globals.as_ref().map(owner_section).transpose()?,
             instant_series: self.instant_series.as_ref().map(owner_section).transpose()?,
             owner_counter_edit: self.owner_counter_edit.as_ref().map(owner_section).transpose()?,
@@ -262,7 +247,6 @@ impl Metadata {
             defines,
             hold: message.hold.map(HoldStep::of_message).transpose()?,
             staging: message.publication_staging_edit.map(owner_section_of).transpose()?,
-            fence_edits: message.fence_edits.map(owner_section_of).transpose()?,
             set_globals: message.set_globals.map(owner_section_of).transpose()?,
             instant_series: message.instant_series.map(owner_section_of).transpose()?,
             owner_counter_edit: message.owner_counter_edit.map(owner_section_of).transpose()?,
@@ -345,7 +329,6 @@ pub struct MetadataSections {
     definitions: Option<TableDefinitions>,
     hold: Option<ScopedHoldEdit>,
     staging: Option<StagingRootEdit>,
-    fence_edits: Option<FenceEdits>,
     set_globals: Option<SetGlobals>,
     instant_series: Option<InstantSeriesDelta>,
     owner_counter_edit: Option<OwnerCounterEdit>,
@@ -373,7 +356,6 @@ impl MetadataSections {
             defines: self.definitions.iter().flat_map(|definitions| definitions.defines.iter().cloned()).collect(),
             hold: self.hold.as_ref().map(|edit| HoldStep { command: edit.command(), observed_at: edit.observed_at, floor: edit.floor }),
             staging: self.staging.clone(),
-            fence_edits: self.fence_edits.clone(),
             set_globals: self.set_globals.clone(),
             instant_series: self.instant_series.clone(),
             owner_counter_edit: self.owner_counter_edit.clone(),
@@ -384,7 +366,6 @@ impl MetadataSections {
         if let Some(definitions) = &self.definitions { sections.push(Framed::encode(definitions)?); }
         if let Some(hold) = &self.hold { sections.push(Framed::encode(hold)?); }
         if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?); }
-        if let Some(edits) = &self.fence_edits { sections.push(Framed::encode(edits)?); }
         if let Some(delta) = &self.instant_series { sections.push(Framed::encode(delta)?); }
         if let Some(changes) = &self.set_globals { sections.push(Framed::encode(changes)?); }
         Ok(())
@@ -410,7 +391,6 @@ impl MetadataSections {
             definitions: entry.decode_section()?,
             hold: entry.decode_section()?,
             staging: entry.decode_section()?,
-            fence_edits: entry.decode_section()?,
             set_globals: entry.decode_section()?,
             instant_series: entry.decode_section()?,
             owner_counter_edit: entry.decode_section()?,

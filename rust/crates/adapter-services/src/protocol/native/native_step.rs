@@ -111,10 +111,10 @@ pub(super) fn receipt<T>(named: [u8; 16], held: [u8; 16], evidence: Option<T>) -
     }
 }
 
-/// Whether a receipt without a record validates the request: it is of the requested log and carries no fences.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> requested == actual && !fences))]
-pub(super) fn validates(requested: [u8; 32], actual: [u8; 32], fences: bool) -> bool {
-    if fences || requested != actual { return false; }
+/// Whether a receipt without a record validates the request: it is of the requested log.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> requested == actual))]
+pub(super) fn validates(requested: [u8; 32], actual: [u8; 32]) -> bool {
+    if requested != actual { return false; }
     #[cfg(verus_keep_ghost)]
     proof! { assert(requested =~= actual); }
     true

@@ -11,7 +11,7 @@ pub use fingerprint::submit_fingerprint;
 #[cfg(test)]
 pub(crate) use fingerprint::fingerprint;
 #[cfg(test)]
-pub(crate) use fingerprint::{bind_fence_fingerprint, submission_fingerprint};
+pub(crate) use fingerprint::submission_fingerprint;
 pub(crate) use fingerprint::{arm_commitment, commitments, ordered_fingerprint, recorded_fingerprint};
 pub use frame::SubmitFrame;
 

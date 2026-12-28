@@ -3,7 +3,6 @@ syntax = "proto3";
 package rtdb.tx;
 
 import "tx_fields.proto";
-import "fence_edits.proto";
 
 // The tx outcome/retry family (Pass B §3.3, I04-05), owned by rtdb-tx-contract: a transaction's record as its entry's
 // `rtdb.fold.TxBatch` section embeds it and a cross-shard share carries it, and its receipt as the receipts table
@@ -416,9 +415,6 @@ enum RecordedRefusalCode {
   RECORDED_REFUSAL_CODE_PLACEMENT_IMMUTABLE = 32;
   RECORDED_REFUSAL_CODE_PLACEMENT_LOCALITY = 33;
   RECORDED_REFUSAL_CODE_RESERVED_FIELD = 34;
-  RECORDED_REFUSAL_CODE_FENCES_UNENROLLED = 35;
-  RECORDED_REFUSAL_CODE_FENCES_UNCONFIRMED = 36;
-  RECORDED_REFUSAL_CODE_FENCED = 37;
   RECORDED_REFUSAL_CODE_ERASED_UNIT = 38;
   RECORDED_REFUSAL_CODE_SCHEMA_KEY = 39;
   RECORDED_REFUSAL_CODE_SCHEMA_KEY_CHANGE = 40;
@@ -529,7 +525,6 @@ message AdapterRefusal {
     // Empty it was: an empty message decodes as the bound named by nothing, which no record holds.
     CapacityExceeded capacity_exceeded = 25;
     Duplicate duplicate = 26;
-    FenceRefusal fence = 28;
     uint64 zero_vector = 30;
   }
   reserved 23;
@@ -548,7 +543,6 @@ message AdapterEvidence {
     repeated bytes erasures = 5;
     reserved 7;
     reserved "condition_adds";
-    repeated FenceState fences = 9;
   }
   oneof kind {
     Applied applied = 1;
@@ -624,7 +618,6 @@ message TransactionMetadata {
   // The canonical request and applied branch already determine the raises.
   reserved 5;
   reserved "generation_floors";
-  optional OwnerSection fence_edits = 6;
   optional OwnerSection set_globals = 7;
   optional OwnerSection owner_counter_edit = 8;
   optional OwnerSection instant_series = 9;
@@ -1249,7 +1242,6 @@ message Mutation {
     SweepExpired sweep_expired = 8;
     Retract retract = 9;
     UniqueCondition require_unique = 12;
-    rtdb.fold.FenceEdits.Operation fence = 15;
     SetGlobal set_global = 17;
     ActivateIndexStage activate_index_stage = 20;
     rtdb.fold.OwnerCounterAdd add_owner_counter = 21;
@@ -1297,7 +1289,6 @@ message PublicationPart {
   reserved "reader_scope_token";
   reserved 5;
   reserved "standing";
-  repeated FenceClaim fence_claims = 6;
   optional bytes expected_incarnation = 7;
 }
 
@@ -1541,54 +1532,11 @@ message AdapterSubmission {
   optional bytes publication_intent = 4;
   reserved 5;
   reserved "reader_scope_token";
-  FencePremises fences = 6;
+  optional bytes expected_incarnation = 6;
+  optional bytes counter_actor = 7;
 }
 
-message FenceId {
-  optional bytes namespace = 1;
-  optional bytes key = 2;
-}
-
-message FenceClaim {
-  FenceId fence = 1;
-  uint64 value = 2;
-}
-
-message FenceState {
-  FenceId fence = 1;
-  oneof value {
-    uint64 at = 2;
-    Empty sealed = 3;
-  }
-  optional uint64 raised_at = 4;
-}
-
-message FenceOutcome {
-  repeated FenceState states = 1;
-}
-
-message FencePremises {
-  repeated FenceClaim claims = 1;
-  optional bytes expected_incarnation = 2;
-}
-
-message FenceRefusal {
-  message Fenced {
-    oneof current {
-      uint64 at = 1;
-      Empty sealed = 2;
-    }
-    optional uint64 raised_at = 3;
-  }
-  FenceId fence = 1;
-  oneof cause {
-    Fenced fenced = 2;
-    Empty unconfirmed = 3;
-    Empty unenrolled = 4;
-  }
-}
-
-// A transaction's request as its canonical bytes encode it (Pass E): its key first, then its required features
+// A canonical request starts with its key and required features
 // (ascending and distinct), window, guards, branches, requirements and adapter submission. An anchored request's
 // canonical bytes are the anchor tag and place ahead of this message (`transact.rs`); every message here has exactly
 // one encoding, and a decoder refuses bytes that do not re-encode to themselves.
@@ -1622,7 +1570,6 @@ message SubmitCommitments {
   optional bytes database_id = 1;
   optional bytes retry_key = 2;
   optional HistoryWindow within = 3;
-  optional string fence_lineage = 4;
   optional bytes premises = 5;
   optional bytes primary = 6;
   reserved 7;
@@ -1638,9 +1585,8 @@ message RecordedSubmission {
   optional bytes database_id = 2;
   optional bytes retry_key = 3;
   optional HistoryWindow within = 4;
-  optional bytes fence_actor = 5;
-  optional string fence_lineage = 6;
-  optional FencePremises fences = 7;
+  optional bytes counter_actor = 5;
+  optional bytes expected_incarnation = 7;
   optional bytes publication_manifest = 8;
   optional bytes publication_intent = 9;
   // Absent for a submission without guards.
@@ -1846,7 +1792,6 @@ message SubmitFrame {
   optional bytes retry_key = 8;
   optional bytes fingerprint = 9;
   optional bytes publication_manifest = 13;
-  FenceOutcome fences = 16;
   // Native bound reclaim effects ordered with a capacity refusal.
   repeated Write reclaimed_bounds = 17;
   // The canonical metadata applied beside this batch.
@@ -1859,7 +1804,6 @@ message SubmitFrame {
     Writes writes = 10;
     TimeRefusal refused = 11;
     AdapterRefusal capacity_refused = 14;
-    FenceRefusal fence_refused = 15;
   }
 }
 

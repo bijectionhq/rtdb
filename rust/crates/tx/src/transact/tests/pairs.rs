@@ -14,9 +14,8 @@
 //! The simulation of a whole cell takes the same batches (`rust/crates/host/tests/sim_model.rs`).
 
 use super::*;
-use crate::transact::batches::{self, ACTOR, Batch, Batches, FENCE, Feature, ISSUER, KEY_PREFIX, possible};
+use crate::transact::batches::{self, ACTOR, Batch, Batches, Feature, KEY_PREFIX, possible};
 use rtdb_typed_model::{
-    fence::FenceRegister,
     submit::{BoundSeedPage, Evidence, ExpiryEntry, LedgerRow, Lineage, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, Write},
 };
 use rtdb_fold_persisted::sections::{TextEraseCorrections, TextWriteUpdates};
@@ -29,7 +28,6 @@ fn followers(batch: Batch) -> &'static [Batch] {
     match batch {
         Batch::Samples => &[Batch::Samples, Batch::EraseSamples, Batch::Samples],
         Batch::Global => &[Batch::Global],
-        Batch::Fence => &[Batch::Fence],
         Batch::Count => &[Batch::Count],
         _ => &[],
     }
@@ -84,11 +82,11 @@ impl Pairs {
         self.requests += 1;
         let holds = ops.iter().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some()));
         let submit = Submit {
-            fence_lineage: Batches::fence_lineage(&ops), blinding: None,
+            blinding: None,
             database_id: rtdb_storage_encoding::coord::LogId::of(BoundedSeats::DATABASE).bytes(), retry_key: test_key(&[self.requests; 16]),
             guards: Vec::new(), ops, within: None,
         };
-        let request = GuardedWrite::adapter_admitted([8; 32], submit, DecisionScope::unrestricted()).with_fence_actor(Some(ACTOR));
+        let request = GuardedWrite::adapter_admitted([8; 32], submit, DecisionScope::unrestricted()).with_counter_actor(Some(ACTOR));
         // The writer captures the versions of the whole family, and this family has one member.
         if holds { request.with_hold_family(Vec::new()) } else { request }
     }
@@ -266,10 +264,6 @@ impl Pairs {
         let meta = DbHead::genesis(BoundedSeats::DATABASE.0)
             .admit_schemas(SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID), &inventory)?
             .admit_schemas(SchemaAdmitted::from_single(TextWriteUpdates::NAME, TextWriteUpdates::ID), &inventory)?;
-        let mut fences = FenceRegister::default();
-        fences.mark_enrolled(Batches::fence_namespace(), FENCE.lineage.ledger, ISSUER).unwrap();
-        fences.clear_claim_enrollments();
-        let meta = meta.with_fence_floors(fences);
         let seats = BoundedSeats::opened(meta, false).await?;
         let other = TransactState::new(seats.author.head().clone(), rtdb_budget::memory::MemoryBudget::new(4 << 20));
         let mut pairs = Self {

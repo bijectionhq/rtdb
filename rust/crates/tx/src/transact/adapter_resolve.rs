@@ -101,7 +101,7 @@ use predecessor::{ViewPredecessor, definitions_at};
 use predecessor_step::GuardSeek;
 
 #[cfg(test)]
-use {predecessor::change_keys, replay::check_bound_put};
+use predecessor::change_keys;
 #[cfg(test)]
 pub(crate) use replay::check_decision;
 

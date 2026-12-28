@@ -42,7 +42,7 @@ pub fn erase(unit: &[u8]) -> Mutation {
 pub async fn apply(writer: &mut WriterCore, database: Uuid, key: u8, op: Mutation) -> Receipt {
     let receipt = writer.apply_transaction(&GuardedWrite::adapter([4; 32], Submit {
         database_id: LogId::of(DatabaseId::from(database)).bytes(), retry_key: RetryIdentity::perpetual([key; 16]).unwrap(),
-        fence_lineage: None, blinding: None, guards: vec![], ops: vec![op], within: None,
+        blinding: None, guards: vec![], ops: vec![op], within: None,
     })).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "write {key}: {receipt:?}");
     receipt

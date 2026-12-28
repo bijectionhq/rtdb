@@ -191,12 +191,7 @@ A hold strictly inside a refused AsOf interval protects the cap carried by the r
 Restoring to the current head appends nothing and leaves its cut unchanged.
 A rewind writes one marker with the ordered cap.
 
-R84 stores tenure fences in the optional `rtdb.fold.FenceFloors` checkpoint section.
-In-place restore and replica restore retain the head's entries, seals and local enrollment bits and clear all confirmations.
-A new database joins fence floors from the latest source listings and owes enrollment for every inherited ledger.
-The fence admission token binds the database identity and the latest logical restore marker, including when a name resolves to a different database.
-The checkpoint carries the highest issued generation and lineage per namespace, plus the latest complete lineage stamp.
-These records survive confirmation reset and supply authority evidence to a cell rebuild.
+The database incarnation binds the database identity and the latest logical restore marker, including when a name resolves to a different database.
 
 Fold-Persisted shares the passive reads of original Home frames and archived birth evidence across Writer and Cell.
 The observed segment chain or retained archive locates the original proof.
@@ -410,7 +405,7 @@ A timed edit records either its strict cutoff or an explicit unbounded decision.
 Fork birth references exclude the parent's staging graph.
 When a checkpoint supersedes that graph, its retirement record compares the objects reachable from the two checkpoints.
 Its control edit compares the exact predecessor and advances the register without moving the visible row cut.
-That edit uses the same control fold as fork pins, retention and current-open fence enrollments.
+That edit uses the same control fold as fork pins and retention.
 Fork birth and restore start with an empty pending directory.
 
 

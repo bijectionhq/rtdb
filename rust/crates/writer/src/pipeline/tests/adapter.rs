@@ -58,156 +58,8 @@ fn expiring_put(place: &[u8], id: &[u8], expires: i64) -> adapter::Mutation {
     adapter::Mutation::Put { table, row }
 }
 
-struct FencePort {
-    current: rtdb_typed_model::fence::LineageStamp,
-    calls: std::sync::Mutex<Vec<&'static str>>,
-    unavailable: std::sync::atomic::AtomicBool,
-}
-
-#[async_trait::async_trait]
-impl crate::FenceRegisters for FencePort {
-    async fn enroll(
-        &self, _: &rtdb_store::register::Cell, _: rtdb_typed_model::fence::FenceNamespace, _: rtdb_storage_encoding::coord::DatabaseId, _: rtdb_storage_encoding::coord::DatabaseId,
-    ) -> rtdb_value::error::Result<()> {
-        self.calls.lock().unwrap().push("enroll");
-        Ok(())
-    }
-
-    async fn current_lineage(&self, _: &rtdb_store::register::Cell, _: rtdb_typed_model::fence::FenceNamespace) -> rtdb_value::error::Result<rtdb_typed_model::fence::LineageStamp> {
-        self.calls.lock().unwrap().push("read");
-        if self.unavailable.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(rtdb_value::error::Anomaly::from_code(rtdb_typed_model::errors::FENCE_REGISTERS_UNAVAILABLE,
-                "The fixture's fence registers are unavailable"));
-        }
-        Ok(self.current.clone())
-    }
-}
-
-/// A Cell register with one independent lineage per namespace, recording the namespace of every read.
-struct LineagesByNamespace {
-    lineages: std::collections::BTreeMap<rtdb_typed_model::fence::FenceNamespace, rtdb_typed_model::fence::LineageStamp>,
-    reads: std::sync::Mutex<Vec<rtdb_typed_model::fence::FenceNamespace>>,
-}
-
-#[async_trait::async_trait]
-impl crate::FenceRegisters for LineagesByNamespace {
-    async fn enroll(
-        &self, _: &rtdb_store::register::Cell, _: rtdb_typed_model::fence::FenceNamespace, _: rtdb_storage_encoding::coord::DatabaseId, _: rtdb_storage_encoding::coord::DatabaseId,
-    ) -> rtdb_value::error::Result<()> {
-        Ok(())
-    }
-
-    async fn current_lineage(&self, _: &rtdb_store::register::Cell, namespace: rtdb_typed_model::fence::FenceNamespace) -> rtdb_value::error::Result<rtdb_typed_model::fence::LineageStamp> {
-        self.reads.lock().unwrap().push(namespace);
-        self.lineages.get(&namespace).cloned().ok_or_else(|| rtdb_value::error::Anomaly::from_code(
-            rtdb_typed_model::errors::FENCE_REGISTERS_UNAVAILABLE, "The fixture holds no such lineage"))
-    }
-}
-
-#[tokio::test]
-async fn one_principal_fences_under_independent_named_lineages() {
-    use std::{collections::BTreeSet, num::NonZeroU64};
-    use rtdb_typed_model::fence::{
-        FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite,
-        LineageStamp,
-    };
-    use rtdb_storage_encoding::coord::DatabaseId;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let installation_b = FenceLineageName::new("installation-b").unwrap();
-    let (namespace_a, namespace_b) = (fence_namespace(), FenceNamespace::of_lineage(FENCE_ACTOR, &installation_b));
-    let (lineage_a, lineage_b) = (FenceLineage::first(DatabaseId::from_uuid(OTHER)), FenceLineage::first(DatabaseId([9; 16])));
-    let issuer = |lineage| FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
-    let port = Arc::new(LineagesByNamespace {
-        lineages: [
-            (namespace_a, LineageStamp::new(issuer(lineage_a), BTreeSet::new(), lineage_a).unwrap()),
-            (namespace_b, LineageStamp::new(issuer(lineage_b), BTreeSet::new(), lineage_b).unwrap()),
-        ].into(),
-        reads: Default::default(),
-    });
-    writer.options.fence_registers = Some(port.clone());
-    let raise = |lineage, value| adapter::Mutation::Fence(FenceWrite::Raise {
-        key: FenceKey { lineage, slot: 1 }, value: FenceValue::at(value).unwrap(), issued_under: Some(issuer(lineage)),
-    });
-
-    let under_a = submission(&cell, &writer, 1, vec![], vec![raise(lineage_a, 41)]);
-    assert!(matches!(submit(&mut writer, epoch, under_a).await.adapter, Some(Evidence::Applied { .. })));
-    let under_b = adapter::Submit {
-        fence_lineage: Some(installation_b.clone()), ..submission(&cell, &writer, 2, vec![], vec![raise(lineage_b, 7)])
-    };
-    assert!(matches!(submit(&mut writer, epoch, under_b).await.adapter, Some(Evidence::Applied { .. })));
-    let a_issuer_under_b = adapter::Submit {
-        fence_lineage: Some(installation_b), ..submission(&cell, &writer, 3, vec![], vec![raise(lineage_a, 42)])
-    };
-    let before_refusal = writer.state().head;
-    let refused = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), a_issuer_under_b, DecisionScope::unrestricted())
-        .await.unwrap_err();
-    assert_eq!(refused.code.detail, Some(public::FENCE_LINEAGE_SUPERSEDED));
-    assert_eq!(writer.state().head, before_refusal);
-
-    assert_eq!(*port.reads.lock().unwrap(), [namespace_a, namespace_b, namespace_b]);
-    let floors = writer.head().meta.fence_floors().clone();
-    let at = |namespace, lineage| floors.get(FenceId { namespace, key: FenceKey { lineage, slot: 1 } }).map(|state| state.value);
-    assert_eq!(at(namespace_a, lineage_a), FenceValue::at(41));
-    assert_eq!(at(namespace_b, lineage_b), FenceValue::at(7));
-    assert_eq!(at(namespace_b, lineage_a), None);
-}
-
-#[tokio::test]
-async fn a_fence_write_acts_in_its_bound_stable_actors_lineage_whatever_its_receipt_principal() {
-    use std::{collections::BTreeSet, num::NonZeroU64};
-    use rtdb_typed_model::fence::{
-        FenceActor, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceValue, FenceWrite, LineageStamp,
-    };
-    use rtdb_storage_encoding::coord::DatabaseId;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let lineage = FenceLineage::first(DatabaseId::from_uuid(OTHER));
-    let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
-    let port = Arc::new(LineagesByNamespace {
-        lineages: [(fence_namespace(), LineageStamp::new(issuer, BTreeSet::new(), lineage).unwrap())].into(),
-        reads: Default::default(),
-    });
-    writer.options.fence_registers = Some(port.clone());
-    let raise = |value| vec![adapter::Mutation::Fence(FenceWrite::Raise {
-        key: FenceKey { lineage, slot: 1 }, value: FenceValue::at(value).unwrap(), issued_under: Some(issuer),
-    })];
-    let (ledger_grant, data_grant) = ([21; 32], [22; 32]);
-    let visibility = DecisionScope::unrestricted;
-
-    let under_ledger_grant = submission(&cell, &writer, 1, vec![], raise(41));
-    let applied = writer.writes().adapter_submit_as(epoch, ledger_grant, Some(FENCE_ACTOR), under_ledger_grant, visibility()).await.unwrap();
-    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
-    let under_data_grant = submission(&cell, &writer, 2, vec![], raise(42));
-    let applied = writer.writes().adapter_submit_as(epoch, data_grant, Some(FENCE_ACTOR), under_data_grant, visibility()).await.unwrap();
-    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "a second grant of the same actor raises the same fence");
-    assert_eq!(*port.reads.lock().unwrap(), [fence_namespace(), fence_namespace()]);
-    let fence = FenceId { namespace: fence_namespace(), key: FenceKey { lineage, slot: 1 } };
-    assert_eq!(writer.head().meta.fence_floors().get(fence).map(|state| state.value), FenceValue::at(42));
-
-    let before = writer.state().head;
-    let unbound = submission(&cell, &writer, 3, vec![], raise(43));
-    assert!(writer.writes().adapter_submit_as(epoch, ledger_grant, None, unbound, visibility()).await.is_err(),
-        "a fence write without its authenticated actor has no lineage");
-    let stranger = submission(&cell, &writer, 4, vec![], raise(43));
-    assert!(writer.writes().adapter_submit_as(epoch, ledger_grant, Some(FenceActor::new([6; 32])), stranger, visibility()).await.is_err(),
-        "another actor holds no lineage of this name");
-    assert_eq!(writer.state().head, before);
-    assert_eq!(port.reads.lock().unwrap().len(), 3);
-}
-
 #[tokio::test]
 async fn a_follower_replays_home_transaction_metadata_with_its_batch() {
-    use std::{collections::BTreeSet, num::NonZeroU64, sync::Mutex};
-    use rtdb_typed_model::fence::{FenceId, FenceIssuer, FenceKey, FenceLineage, FenceValue, FenceWrite, LineageStamp};
-    use rtdb_storage_encoding::coord::DatabaseId;
-
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
@@ -218,27 +70,12 @@ async fn a_follower_replays_home_transaction_metadata_with_its_batch() {
     let global = submit(&mut writer, epoch, global).await;
     assert!(matches!(global.adapter, Some(Evidence::Applied { .. })));
 
-    let lineage = FenceLineage::first(DatabaseId::from_uuid(OTHER));
-    let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
-    writer.options.fence_registers = Some(Arc::new(FencePort {
-        current: LineageStamp::new(issuer, BTreeSet::new(), lineage).unwrap(),
-        calls: Mutex::new(Vec::new()),
-        unavailable: Default::default(),
-    }));
-    let fence = FenceId { namespace: fence_namespace(), key: FenceKey { lineage, slot: 1 } };
-    let value = FenceValue::at(41).unwrap();
-    let raise = submission(&cell, &writer, 2, vec![], vec![
-        adapter::Mutation::Fence(FenceWrite::Raise { key: fence.key, value, issued_under: Some(issuer) }),
-    ]);
-    assert!(matches!(submit(&mut writer, epoch, raise).await.adapter, Some(Evidence::Applied { .. })));
-
     let purge = submission(&cell, &writer, 3, vec![], vec![erase_unit(&[7, 0])]);
     assert!(matches!(submit(&mut writer, epoch, purge).await.adapter, Some(Evidence::Applied { .. })));
 
     let reader = cell.reader(DATABASE).await;
     let head = reader.head();
     assert_eq!(head.meta.named_generation(&key, head.cut().basis.version()), Some(global.basis.version()));
-    assert_eq!(head.meta.fence_floors().get(fence).unwrap().value, value);
 }
 
 #[tokio::test]
@@ -256,7 +93,7 @@ async fn an_owner_counter_add_replays_with_its_batch() {
     let visibility = DecisionScope::unrestricted;
     let anonymous = submission(&cell, &writer, 2, vec![], add.ops.clone());
     assert!(writer.writes().adapter_submit(epoch, PRINCIPAL, anonymous, visibility()).await.is_err(), "a counter belongs to an actor");
-    let applied = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), add, visibility()).await.unwrap();
+    let applied = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(COUNTER_ACTOR), add, visibility()).await.unwrap();
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
 
     let reader = cell.reader(DATABASE).await;
@@ -264,7 +101,7 @@ async fn an_owner_counter_add_replays_with_its_batch() {
     let serving = Tenure { database: DatabaseId::from_uuid(DATABASE), owner: HOME_OWNER, epoch: 1 };
     let end = Timestamp(i64::MAX);
     let page = head.meta.owner_counter_page(serving, head.cut().basis.version(), end, end, None);
-    assert_eq!(page.counters.iter().map(|counter| (counter.address.actor, counter.amount)).collect::<Vec<_>>(), [(FENCE_ACTOR, 7)]);
+    assert_eq!(page.counters.iter().map(|counter| (counter.address.actor, counter.amount)).collect::<Vec<_>>(), [(COUNTER_ACTOR, 7)]);
 }
 
 /// The receiver got 12 from the lost database before the loss, and gets the same address with 7 after it.
@@ -326,207 +163,9 @@ async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_n
     let retire = submission(&cell, &successor, 3, vec![], vec![adapter::Mutation::SettleOwnerCounter(Settlement {
         serving_owner: HOME_OWNER, address: taken[0].address.clone(), revision: taken[0].revision, outcome: Settled::Retire,
     })]);
-    let premises = rtdb_tx_contract::premises::FencePremises {
-        claims: Vec::new(), expected_incarnation: Some(successor.head().meta.fence_incarnation()),
-    };
-    let retire = GuardedWrite::adapter(PRINCIPAL, retire).with_fence_actor(Some(FENCE_ACTOR)).with_fence_premises(premises).unwrap();
+    let retire = GuardedWrite::adapter(PRINCIPAL, retire).with_expected_incarnation(Some(successor.head().meta.database_incarnation())).unwrap();
     assert!(matches!(successor.apply_transaction(&retire).await.unwrap().adapter, Some(Evidence::Applied { .. })));
     assert!(owed(CHILD, &successor.head().meta).is_empty());
-}
-
-#[tokio::test]
-async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store() {
-    use std::{collections::BTreeSet, num::NonZeroU64, sync::Mutex};
-    use rtdb_typed_model::fence::{
-        FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceRefusal, FenceValue, FenceWrite, LineageStamp,
-    };
-    use rtdb_storage_encoding::coord::DatabaseId;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let lineage = FenceLineage::first(DatabaseId::from_uuid(OTHER));
-    let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
-    let port = Arc::new(FencePort {
-        current: LineageStamp::new(issuer, BTreeSet::new(), lineage).unwrap(),
-        calls: Mutex::new(Vec::new()),
-        unavailable: Default::default(),
-    });
-    writer.options.fence_registers = Some(port.clone());
-    let key = FenceKey { lineage, slot: 1 };
-    let raise = |value, issued_under| adapter::Mutation::Fence(FenceWrite::Raise {
-        key, value: FenceValue::at(value).unwrap(), issued_under,
-    });
-    let first = submission(&cell, &writer, 1, vec![], vec![raise(41, Some(issuer))]);
-    let receipt = submit(&mut writer, epoch, first).await;
-    assert!(matches!(receipt.adapter, Some(Evidence::Applied { fences, .. }) if fences[0].value == FenceValue::at(41).unwrap()));
-    assert_eq!(*port.calls.lock().unwrap(), ["enroll", "read"]);
-
-    writer.options.fence_registers = None;
-    let next = submission(&cell, &writer, 2, vec![], vec![raise(42, None)]);
-    let receipt = submit(&mut writer, epoch, next).await;
-    assert!(matches!(receipt.adapter, Some(Evidence::Applied { fences, .. }) if fences[0].value == FenceValue::at(42).unwrap()));
-    assert_eq!(*port.calls.lock().unwrap(), ["enroll", "read"]);
-
-    writer.options.fence_registers = Some(port.clone());
-    let confirm = submission(&cell, &writer, 3, vec![], vec![
-        adapter::Mutation::Fence(FenceWrite::Confirm { lineage, issued_under: issuer }),
-    ]);
-    assert!(matches!(submit(&mut writer, epoch, confirm).await.adapter, Some(Evidence::Applied { .. })));
-    let fence = FenceId { namespace: fence_namespace(), key };
-    let claim = FenceClaim { fence, value: NonZeroU64::new(42).unwrap() };
-    let stale_claim = FenceClaim { value: NonZeroU64::new(41).unwrap(), ..claim };
-    let premises = rtdb_tx_contract::premises::FencePremises {
-        claims: vec![stale_claim], expected_incarnation: Some(writer.head().meta.fence_incarnation()),
-    };
-    let fenced = |writer: &WriterCore, retry, value| GuardedWrite::adapter(
-        PRINCIPAL, submission(&cell, writer, retry, vec![], vec![raise(value, None)]),
-    ).with_fence_actor(Some(FENCE_ACTOR)).with_fence_premises(premises.clone()).unwrap();
-    let original_request = fenced(&writer, 6, 44);
-    let original = writer.apply_transaction(&original_request).await.unwrap();
-    assert!(matches!(&original.adapter, Some(Evidence::Refused(Refusal::Fence(FenceRefusal::Fenced { .. })))));
-    let recover = |request: &GuardedWrite| {
-        let (_, submit) = request.adapter_submit().unwrap();
-        let fingerprint = rtdb_tx::adapter::submit_fingerprint(submit, &premises).unwrap();
-        rtdb_tx_contract::receipt::ReceiptMatch::AdapterFingerprint(fingerprint)
-    };
-    let anchor = rtdb_storage_encoding::id::Place::Home;
-    let retained = writer.writes().anchored_receipt(&original.key, None, anchor, recover(&original_request)).await.unwrap();
-    assert_eq!(retained.basis, original.basis);
-    assert_eq!(retained.adapter, original.adapter);
-    let changed_request = fenced(&writer, 6, 45);
-    let substituted = writer.writes().anchored_receipt(&original.key, None, anchor, recover(&changed_request)).await.unwrap_err();
-    assert_eq!(substituted.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
-    let read = submission(&cell, &writer, 4, vec![], vec![raise(43, None)]);
-    let write = GuardedWrite::adapter(PRINCIPAL, read).with_fence_actor(Some(FENCE_ACTOR))
-        .with_fence_premises(rtdb_tx_contract::premises::FencePremises { claims: vec![claim], expected_incarnation: None }).unwrap();
-    let read_count = writer.fence_drain_count(fence.namespace);
-    let through = writer.state().head;
-    let rebuild = Uuid::from_u128(65);
-    assert_eq!(writer.drain_fence_lineage(fence.namespace, rebuild).await.unwrap(), through);
-    assert_eq!(writer.fence_drain_count(fence.namespace), read_count + 1);
-    assert!(writer.require_fence_drain_count(fence.namespace, read_count).is_err());
-    let receipt = writer.apply_transaction(&write).await.unwrap();
-    assert_eq!(receipt.adapter, Some(Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))));
-    let replay = writer.apply_transaction(&original_request).await.unwrap();
-    assert!(replay.replayed);
-    assert_eq!(replay.basis, original.basis);
-    assert_eq!(replay.adapter, original.adapter);
-    let changed = fenced(&writer, 6, 45);
-    let conflict = writer.apply_transaction(&changed).await.unwrap();
-    assert_eq!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
-    let fresh = fenced(&writer, 7, 44);
-    let refused = writer.apply_transaction(&fresh).await.unwrap();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))));
-    assert_eq!(writer.state().head, through);
-    assert_eq!(*port.calls.lock().unwrap(), ["enroll", "read", "read"]);
-
-    writer.resume_fence_lineage(fence.namespace, rebuild).await.unwrap();
-    let mut poll = crate::pipeline::fences::FenceEnrollmentPoll::new(writer.monotonic().now());
-    let stale = poll.next(&writer).await;
-    let rebuild = Uuid::from_u128(66);
-    writer.drain_fence_lineage(fence.namespace, rebuild).await.unwrap();
-    writer.resume_fence_lineage(fence.namespace, rebuild).await.unwrap();
-    writer.order_fence_enrollment(stale).await.unwrap();
-    assert_eq!(writer.state().head, through);
-    assert_eq!(writer.apply_transaction(&write).await.unwrap().adapter,
-        Some(Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))));
-
-    port.unavailable.store(true, std::sync::atomic::Ordering::SeqCst);
-    let mut poll = crate::pipeline::fences::FenceEnrollmentPoll::new(writer.monotonic().now());
-    let unavailable = poll.next(&writer).await;
-    writer.order_fence_enrollment(unavailable).await.unwrap();
-    assert_eq!(writer.writes().adapter_writer().await.unwrap().epoch, epoch);
-    assert_eq!(writer.apply_transaction(&write).await.unwrap_err().code, rtdb_typed_model::errors::FENCE_REGISTERS_UNAVAILABLE);
-    assert_eq!(writer.state().head, through);
-    port.unavailable.store(false, std::sync::atomic::Ordering::SeqCst);
-
-    let mut poll = crate::pipeline::fences::FenceEnrollmentPoll::new(writer.monotonic().now());
-    let observed = poll.next(&writer).await;
-    let row_cut = writer.head().cut();
-    writer.order_fence_enrollment(observed).await.unwrap();
-    assert_eq!(writer.state().head, Lsn(through.0 + 2));
-    assert_eq!(writer.head().cut(), row_cut);
-    assert_eq!(writer.head().meta.fence_floors().claim_enrollment(fence.namespace, lineage.ledger), Some(issuer));
-    assert!(matches!(writer.apply_transaction(&write).await.unwrap().adapter, Some(Evidence::Applied { .. })));
-
-    use rtdb_domain::principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation};
-    let cell_name = writer.db_log.seat().unwrap().log.scope().cell.to_string();
-    let mut observation = PrincipalRevocations::empty(cell_name.clone());
-    let row = TerminalPrincipalRevocation::new(cell_name.clone(), PRINCIPAL, Uuid::from_u128(73)).unwrap();
-    observation.observe(row.clone()).unwrap();
-    let authority = writer.authority().unwrap();
-    use rtdb_fold_persisted::history::PrincipalRevocationCheckpoint;
-    use rtdb_storage_encoding::schema::Schema;
-    let admission = rtdb_history::admission::SchemaAdmitted::from_single(
-        PrincipalRevocationCheckpoint::NAME, PrincipalRevocationCheckpoint::ID,
-    );
-    writer.writes().append_sections(authority, rtdb_history::Entry::single(&admission).unwrap()).await.unwrap();
-    writer.ingest_principal_revocations(authority, &observation).await.unwrap();
-    let at = writer.head().meta.principal_revocations().receipt(&PRINCIPAL).unwrap().1;
-    let before_incomplete = writer.state().head;
-    let incomplete = PrincipalRevocations::empty(cell_name);
-    assert!(writer.ingest_principal_revocations(authority, &incomplete).await.is_err());
-    assert_eq!(writer.state().head, before_incomplete);
-    assert_eq!(writer.head().meta.principal_revocations().receipt(&PRINCIPAL), Some((&row, at)));
-    let replayed = writer.apply_transaction(&original_request).await.unwrap();
-    assert!(replayed.replayed);
-    assert_eq!(replayed.adapter, original.adapter);
-    let next = fenced(&writer, 8, 46);
-    let refused = writer.apply_transaction(&next).await.unwrap();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Unauthorized)));
-
-    writer.flush_writer().park().await.unwrap();
-    let reopened = cell.reader(DATABASE).await;
-    assert_eq!(reopened.head().meta.principal_revocations().receipt(&PRINCIPAL), Some((&row, at)));
-}
-
-#[tokio::test]
-async fn a_fence_write_needs_write_over_every_label() {
-    use std::{num::NonZeroU64, sync::Mutex};
-    use rtdb_typed_model::fence::{FenceIssuer, FenceKey, FenceLineage, FenceSpan, FenceValue, FenceWrite, LineageStamp};
-    use {rtdb_storage_encoding::coord::DatabaseId, rtdb_domain::scope::{ScopeFilter, WriteLabels}};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let lineage = FenceLineage::first(DatabaseId::from_uuid(OTHER));
-    let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
-    let stamp = LineageStamp::new(issuer, Default::default(), lineage).unwrap();
-    let port = Arc::new(FencePort { current: stamp.clone(), calls: Mutex::new(Vec::new()), unavailable: Default::default() });
-    writer.options.fence_registers = Some(port.clone());
-    let raise = |slot, issued_under| FenceWrite::Raise { key: FenceKey { lineage, slot }, value: FenceValue::at(41).unwrap(), issued_under };
-    let seal = || FenceWrite::Seal { span: FenceSpan::lineage(lineage), issued_under: issuer };
-    let fences = |writer: &WriterCore, retry, write| submission(&cell, writer, retry, vec![], vec![adapter::Mutation::Fence(write)]);
-    // Neither of the two reads a protected row: only the write labels differ.
-    let every = || ScopeFilter::PublicOnly.for_decision().with_write_labels(WriteLabels::All);
-    let team = || DecisionScope::unrestricted().with_write_labels(WriteLabels::Only([b"team".to_vec()].into()));
-
-    let first = fences(&writer, 1, raise(1, Some(issuer)));
-    let applied = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), first.clone(), every()).await.unwrap();
-    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
-    let (head, calls) = (writer.state().head, port.calls.lock().unwrap().clone());
-
-    let held_back = [
-        raise(1, Some(issuer)), raise(1, None), raise(2, Some(issuer)), raise(2, None), seal(),
-        FenceWrite::Confirm { lineage, issued_under: issuer }, FenceWrite::Stamp { stamp, ledger: false },
-    ];
-    for (retry, write) in (2..).zip(held_back) {
-        let request = fences(&writer, retry, write);
-        let refused = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), request, team()).await.unwrap();
-        assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Unauthorized)), "a raised fence and an unknown one answer alike");
-    }
-    let replayed = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), first, team()).await.unwrap();
-    assert!(replayed.replayed, "a retained receipt answers its retry under a narrower grant");
-    assert_eq!(replayed.adapter, applied.adapter);
-    assert_eq!(writer.state().head, head);
-    assert_eq!(*port.calls.lock().unwrap(), calls, "a refusal enrolls nothing and reads no register");
-
-    let sealed = fences(&writer, 20, seal());
-    let sealed = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), sealed, every()).await.unwrap();
-    assert!(matches!(sealed.adapter, Some(Evidence::Applied { .. })));
 }
 
 #[tokio::test]
@@ -543,7 +182,7 @@ async fn a_global_and_a_counter_settlement_need_read_and_write_over_every_label(
         serving_owner: HOME_OWNER,
         address: Address {
             tenure: Tenure { database: DatabaseId::from_uuid(DATABASE), owner: HOME_OWNER, epoch },
-            actor: FENCE_ACTOR, key: Key { window_end_micros: 10, scope: b"meter".to_vec() },
+            actor: COUNTER_ACTOR, key: Key { window_end_micros: 10, scope: b"meter".to_vec() },
         },
         revision: Version(1), outcome: Outcome::Retire,
     });
@@ -569,69 +208,6 @@ async fn a_global_and_a_counter_settlement_need_read_and_write_over_every_label(
     assert!(replayed.replayed, "a retained receipt answers its retry under a narrower grant");
     assert_eq!(replayed.adapter, applied.adapter);
     assert_eq!(writer.state().head, head);
-}
-
-#[tokio::test]
-async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
-    use std::{num::NonZeroU64, sync::Mutex};
-    use rtdb_writer_index::publication::PublicationAdmission;
-    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed_model::fence::{
-        FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceRefusal, FenceValue, FenceWrite, LineageStamp,
-    };
-    use rtdb_storage_encoding::coord::DatabaseId;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let lineage = FenceLineage::first(DatabaseId::from_uuid(DATABASE));
-    let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
-    writer.options.fence_registers = Some(Arc::new(FencePort {
-        current: LineageStamp::new(issuer, Default::default(), lineage).unwrap(),
-        calls: Mutex::new(Vec::new()),
-        unavailable: Default::default(),
-    }));
-    let binding = writer.writes().adapter_writer().await.unwrap();
-    let fence = FenceId {
-        namespace: fence_namespace(),
-        key: FenceKey { lineage, slot: 1 },
-    };
-    let raised = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Fence(FenceWrite::Raise {
-        key: fence.key, value: FenceValue::at(2).unwrap(), issued_under: Some(issuer),
-    })]);
-    assert!(matches!(submit(&mut writer, binding.epoch, raised).await.adapter, Some(Evidence::Applied { .. })));
-    let confirmed = submission(&cell, &writer, 2, vec![], vec![adapter::Mutation::Fence(FenceWrite::Confirm {
-        lineage, issued_under: issuer,
-    })]);
-    assert!(matches!(submit(&mut writer, binding.epoch, confirmed).await.adapter, Some(Evidence::Applied { .. })));
-
-    let admission = PublicationAdmission { writer: binding, grant: None, request: None };
-    let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
-    let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
-    let lease = rtdb_tx::publication::StageLease::Requested { until: writer.longest_lease().await };
-    let part = Part::new(Vec::new(), Vec::new()).unwrap().with_stage_lease(Some(lease));
-    let incarnation = writer.head().meta.fence_incarnation();
-    writer.options.staging_stock_bytes = 8192;
-    let writer = crate::pipeline::WriterHandle::new(writer);
-    let staged = writer.stage_publication_part(admission, id.clone(), key.clone(), None, part.clone(), DecisionScope::unrestricted()).await.unwrap();
-    let held = writer.applied_head().await.unwrap().meta.staging_root().clone();
-    let tail = part.clone().with_stage_lease(None).with_fence_claims(vec![FenceClaim { fence, value: NonZeroU64::MIN }])
-        .with_expected_incarnation(Some(incarnation)).unwrap();
-    let publish = || writer.publish_publication(admission, id.clone(), staged.manifest, Some(tail.clone()), None,
-        DecisionScope::unrestricted());
-    let original = publish().await.unwrap().0;
-    assert!(matches!(&original.adapter, Some(Evidence::Refused(Refusal::Fence(FenceRefusal::Fenced { .. })))));
-    assert_eq!(writer.applied_head().await.unwrap().meta.staging_root(), &held);
-    let error = writer.stage_publication_part(admission, id.clone(), key, Some(staged.part), part, DecisionScope::unrestricted()).await.unwrap_err();
-    assert_eq!(error.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
-    assert_eq!(writer.abandon_publication(admission, id.clone(), staged.manifest).await.unwrap(), held.charged_bytes());
-
-    let replayed = publish().await.unwrap().0;
-    assert!(replayed.replayed);
-    assert_eq!((replayed.basis, replayed.system_time, replayed.adapter), (original.basis, original.system_time, original.adapter));
-    let head = writer.applied_head().await.unwrap();
-    assert_eq!(head.cut().basis, original.basis);
-    assert_eq!(head.meta.staging_root().charged_bytes(), 0);
 }
 
 #[tokio::test]
@@ -3233,14 +2809,13 @@ async fn a_conflict_from_before_an_inherited_erase_redeems_for_a_turn_that_names
 
 #[tokio::test]
 async fn fenced_submit_replays_in_the_current_incarnation_or_leaves_prior_use_unknown() {
-    use rtdb_tx_contract::premises::FencePremises;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let incarnation = writer.head().meta.fence_incarnation();
+    let incarnation = writer.head().meta.database_incarnation();
     let fenced = |submit| GuardedWrite::adapter(PRINCIPAL, submit)
-        .with_fence_premises(FencePremises { claims: Vec::new(), expected_incarnation: Some(incarnation) }).unwrap();
+        .with_expected_incarnation(Some(incarnation)).unwrap();
     let request = fenced(submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"kept")]));
     let original = writer.apply_transaction(&request).await.unwrap();
     assert!(matches!(&original.adapter, Some(Evidence::Applied { .. })));
@@ -3250,7 +2825,7 @@ async fn fenced_submit_replays_in_the_current_incarnation_or_leaves_prior_use_un
     cell.reach(original.system_time.0 + 1_000);
     writer.forks().restore_to(original.system_time).await.unwrap();
     let before = writer.head().cut();
-    assert_ne!(writer.head().meta.fence_incarnation(), incarnation);
+    assert_ne!(writer.head().meta.database_incarnation(), incarnation);
 
     let replay = writer.apply_transaction(&request).await.unwrap();
     assert!(replay.replayed);
@@ -3299,7 +2874,7 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
         let before = writer.head().cut();
         for (request, recorded) in requests.iter().zip(&receipts).skip(1) {
             let wanted = rtdb_tx_contract::receipt::ReceiptMatch::AdapterFingerprint(
-                rtdb_tx::adapter::submit_fingerprint(request, &Default::default()).unwrap(),
+                rtdb_tx::adapter::submit_fingerprint(request, None).unwrap(),
             );
             let masked = writer.writes().anchored_receipt(
                 &recorded.key, None, rtdb_storage_encoding::id::Place::Home, wanted,
@@ -3960,7 +3535,7 @@ async fn checkpoint_inquiry_recovers_the_unanswered_member_and_rejects_reordered
     assert!(successor.seat_status().opened_checkpoint().unwrap().0 >= checkpoint.0);
     let successor = crate::WriterHandle::new(successor);
     let wanted = |submit: &adapter::Submit| ReceiptMatch::AdapterFingerprint(
-        rtdb_tx::adapter::submit_fingerprint(submit, &Default::default()).unwrap(),
+        rtdb_tx::adapter::submit_fingerprint(submit, None).unwrap(),
     );
     let retained = successor.anchored_receipt(&key, None, Place::Home, wanted(&request)).await.unwrap();
     assert!(retained.same_recorded_decision(&replay));
@@ -4233,7 +3808,7 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     if opened.0 == checkpoint.0 { assert_eq!(opened, checkpoint); }
     let before = successor.head().cut();
     let wanted = rtdb_tx_contract::receipt::ReceiptMatch::AdapterFingerprint(
-        rtdb_tx::adapter::submit_fingerprint(&request, &Default::default()).unwrap(),
+        rtdb_tx::adapter::submit_fingerprint(&request, None).unwrap(),
     );
     let recovered = successor.writes().anchored_receipt(
         &denial.key, None, rtdb_storage_encoding::id::Place::Home, wanted,
@@ -4573,7 +4148,7 @@ async fn successors_read_the_absorbed_original_before_retry() {
     let missing = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")]);
     let absent = GuardedWrite::adapter(PRINCIPAL, missing.clone()).key;
     let wanted = |submit| ReceiptMatch::AdapterFingerprint(
-        rtdb_tx::adapter::submit_fingerprint(submit, &Default::default()).unwrap(),
+        rtdb_tx::adapter::submit_fingerprint(submit, None).unwrap(),
     );
     let original = submit(&mut writer, epoch, first.clone()).await;
     assert!(matches!(&original.adapter, Some(Evidence::Applied { .. })));
@@ -6224,7 +5799,7 @@ async fn a_write_that_reads_more_than_the_unpublished_limit_is_refused_for_good_
     let limits = Limits { unpublished_bytes: 32 << 10, l0_files_per_table: 64 };
     let usual = std::mem::replace(&mut writer.write_state.unpublished, UnpublishedBudget::new(limits).unwrap());
     let refused = writer.writes().adapter_submit_as(
-        epoch, PRINCIPAL, Some(FENCE_ACTOR), small.clone(), rtdb_domain::scope::DecisionScope::unrestricted(),
+        epoch, PRINCIPAL, Some(COUNTER_ACTOR), small.clone(), rtdb_domain::scope::DecisionScope::unrestricted(),
     ).await.unwrap_err();
     assert_eq!(refused.code, rtdb_budget::errors::READ_OVER_MEMORY, "{refused:?}");
     assert!(refused.context.is_empty(), "the bytes also count rows that the caller may not see");

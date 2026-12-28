@@ -169,7 +169,7 @@ pub(super) enum ConflictLeaf<'a> {
         (ConflictKind::IncarnationChanged, _) => Some(ConflictLeaf::Query(QueryConflict::IncarnationChanged)),
         (ConflictKind::Conflict, Some(public::DUPLICATE)) => Some(ConflictLeaf::Query(QueryConflict::Duplicate)),
         (ConflictKind::Conflict, Some(public::CAPACITY_EXCEEDED)) => Some(ConflictLeaf::Query(QueryConflict::CapacityExceeded)),
-        (ConflictKind::PublicationMoved { .. }, _) | (ConflictKind::Conflict, Some(public::FENCE_LINEAGE_SUPERSEDED)) => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),
+        (ConflictKind::PublicationMoved { .. }, _) => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),
         (ConflictKind::PublicationAbandoned { position, .. }, _) | (ConflictKind::StagedErased { position, .. }, _) | (ConflictKind::StagedRestored { position, .. }, _) => Some(ConflictLeaf::Publication(PublicationConflict::EndedAt(*position))),
         (ConflictKind::RetryUnverifiable { position }, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryUnverifiable(*position))),
         (ConflictKind::Conflict, Some(public::RETRY_BIRTH_REBOUND)) => Some(ConflictLeaf::Publication(PublicationConflict::RetryBirthRebound)),
@@ -207,7 +207,7 @@ pub(super) fn conflict_leaf(kind: &ConflictKind, detail: Option<public::Detail>)
         (ConflictKind::IncarnationChanged, _) => Some(ConflictLeaf::Query(QueryConflict::IncarnationChanged)),
         (ConflictKind::Conflict, Some(public::DUPLICATE)) => Some(ConflictLeaf::Query(QueryConflict::Duplicate)),
         (ConflictKind::Conflict, Some(public::CAPACITY_EXCEEDED)) => Some(ConflictLeaf::Query(QueryConflict::CapacityExceeded)),
-        (ConflictKind::PublicationMoved { .. }, _) | (ConflictKind::Conflict, Some(public::FENCE_LINEAGE_SUPERSEDED)) => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),
+        (ConflictKind::PublicationMoved { .. }, _) => Some(ConflictLeaf::Publication(PublicationConflict::Unstated)),
         (ConflictKind::PublicationAbandoned { position, .. }, _) | (ConflictKind::StagedErased { position, .. }, _) | (ConflictKind::StagedRestored { position, .. }, _) => Some(ConflictLeaf::Publication(PublicationConflict::EndedAt(*position))),
         (ConflictKind::RetryUnverifiable { position }, _) => Some(ConflictLeaf::Publication(PublicationConflict::RetryUnverifiable(*position))),
         (ConflictKind::Conflict, Some(public::RETRY_BIRTH_REBOUND)) => Some(ConflictLeaf::Publication(PublicationConflict::RetryBirthRebound)),
@@ -407,14 +407,13 @@ pub(super) fn incorrect_leaf(detail: Option<public::Detail>) -> IncorrectLeaf {
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ForbiddenLeaf {
-    FenceEnrolledCellMove, NoStableActor, ConfigurationDrift, GrantRootRotationNotAuthorized,
+    NoStableActor, ConfigurationDrift, GrantRootRotationNotAuthorized,
     ProtectedRowUnreadable, ConstraintAboveWriter, Unauthorized, Forbidden,
 }
 
 /// Only an authentication or permission failure without a more specific cause can report grant roots.
 /// A claimed id is indistinguishable from an out-of-scope target.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == Some(ForbiddenLeaf::FenceEnrolledCellMove) <==> detail == Some(public::FENCE_ENROLLED_CELL_MOVE),
     out == Some(ForbiddenLeaf::NoStableActor) <==> detail == Some(public::NO_STABLE_ACTOR),
     out == Some(ForbiddenLeaf::ConfigurationDrift) <==> detail == Some(public::CONFIGURATION_DRIFT),
     out == Some(ForbiddenLeaf::GrantRootRotationNotAuthorized) <==> detail == Some(public::GRANT_ROOT_ROTATION_NOT_AUTHORIZED),
@@ -426,7 +425,6 @@ pub(super) enum ForbiddenLeaf {
 ))]
 pub(super) fn forbidden_leaf(kind: ForbiddenKind, detail: Option<public::Detail>) -> Option<ForbiddenLeaf> {
     Some(match detail {
-        Some(public::FENCE_ENROLLED_CELL_MOVE) => ForbiddenLeaf::FenceEnrolledCellMove,
         Some(public::NO_STABLE_ACTOR) => ForbiddenLeaf::NoStableActor,
         Some(public::CONFIGURATION_DRIFT) => ForbiddenLeaf::ConfigurationDrift,
         Some(public::GRANT_ROOT_ROTATION_NOT_AUTHORIZED) => ForbiddenLeaf::GrantRootRotationNotAuthorized,

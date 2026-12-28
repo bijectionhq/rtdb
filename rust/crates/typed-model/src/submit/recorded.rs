@@ -195,7 +195,7 @@ mod tests {
 
     fn submit(ops: Vec<Mutation>) -> Submit {
         Submit {
-            fence_lineage: None, blinding: None, database_id: [1; 32], retry_key: key(1), guards: Vec::new(), ops, within: None,
+            blinding: None, database_id: [1; 32], retry_key: key(1), guards: Vec::new(), ops, within: None,
         }
     }
 

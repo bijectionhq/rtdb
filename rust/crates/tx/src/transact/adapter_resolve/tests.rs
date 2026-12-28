@@ -2,7 +2,7 @@ use super::*;
 
 fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
 #[test]
-fn bound_put_checks_its_exact_payload_and_that_it_is_carried_once() -> Result<()> {
+fn bound_put_checks_its_exact_payload() -> Result<()> {
     use rtdb_typed_model::bound;
 
     let table = bound::bounds_table().table;
@@ -17,12 +17,11 @@ fn bound_put_checks_its_exact_payload_and_that_it_is_carried_once() -> Result<()
     stored.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
     let valid = rtdb_value::time::Interval::new(cut.system_time, Timestamp::MAX)?;
     let put = |cells| Effect::Put { table: table.table_ref(), valid, cells };
-    let exact = put(stored.clone());
-    assert!(check_bound_put(&table, &row, cells.clone(), std::slice::from_ref(&exact), cut).is_ok());
-    assert!(check_bound_put(&table, &row, cells.clone(), &[], cut).is_err());
+    let check = |effect: Option<&Effect>| replay::next_put(cut, effect, &table.table_ref(), &entity_id(&row.key()), valid, cells.clone());
+    assert!(check(Some(&put(stored.clone()))).is_ok());
+    assert!(check(None).is_err());
     stored.insert("free".to_owned(), Value::I64(3));
-    assert!(check_bound_put(&table, &row, cells.clone(), &[put(stored)], cut).is_err());
-    assert!(check_bound_put(&table, &row, cells, &[exact.clone(), exact], cut).is_err());
+    assert!(check(Some(&put(stored))).is_err());
     Ok(())
 }
 
@@ -577,7 +576,7 @@ fn a_guard_reads_only_its_places_and_never_a_whole_table() {
         valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
     };
     let submit = adapter::Submit {
-        fence_lineage: None, blinding: None,
+        blinding: None,
         database_id: [0; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), within: None,
         guards: vec![adapter::Guard::Absent { predicate: predicate.clone() }, adapter::Guard::Unchanged { predicate, since: 3 }],
     };
@@ -602,7 +601,7 @@ fn every_place(filter: Option<rtdb_typed_model::filter::Filter>) -> Predicate {
 }
 
 fn guarded(guards: Vec<adapter::Guard>) -> BTreeSet<ReadKey> {
-    let submit = adapter::Submit { fence_lineage: None, blinding: None, database_id: [0; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), within: None, guards };
+    let submit = adapter::Submit { blinding: None, database_id: [0; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), within: None, guards };
     let mut keys = BTreeSet::new();
     let request = GuardedWrite::adapter([1; 32], submit);
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
@@ -919,7 +918,7 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
     for (at, op) in [(1, define), (2, put(10, 40)), (3, put(50, 60))] {
         let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
             database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
-            guards: vec![], ops: vec![op], fence_lineage: None, blinding: None, within: None,
+            guards: vec![], ops: vec![op], blinding: None, within: None,
         }, DecisionScope::unrestricted());
         let append = crate::transact::tests::prepare_typed(&state, &buffers, &request, at, None).await?;
         assert_eq!(state.adopt_prepared(&append)?.outcome, Outcome::Then);
@@ -1018,7 +1017,7 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
     for (at, ops) in [(1, vec![define]), (2, rows), (3, vec![put(b"away", 2, LATER)])] {
         let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
             database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
-            guards: vec![], ops, fence_lineage: None, blinding: None, within: None,
+            guards: vec![], ops, blinding: None, within: None,
         }, DecisionScope::unrestricted());
         let append = crate::transact::tests::prepare_typed(&state, &buffers, &request, at, None).await?;
         assert_eq!(state.adopt_prepared(&append)?.outcome, Outcome::Then);
@@ -1115,7 +1114,7 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
         };
         let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
             database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
-            guards: vec![], ops: vec![op], fence_lineage: None, blinding: None, within: None,
+            guards: vec![], ops: vec![op], blinding: None, within: None,
         }, DecisionScope::unrestricted());
         let append = crate::transact::tests::prepare_typed(&state, &buffers, &request, at, None).await?;
         let TransactionRecord::Tx(tx) = append.record();

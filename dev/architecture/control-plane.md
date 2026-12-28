@@ -1800,10 +1800,6 @@ The guard and the row are in one log, so no second register has to agree with it
 A restore takes the row back with the database, and a fork starts with it.
 So a caller whose fence must never go back also keeps its highest value in a database that it does not restore, and raises the row again after a restore and in a fork before it goes on.
 
-The writer, the transaction core, the fold and the typed crates still hold the ledger of tenure fences: the port `rtdb_writer::FenceRegisters`, `rtdb_typed_model::fence` and the edits that a stored frame may carry.
-No hosted node implements the port and no request can carry an edit, so a hosted ledger stays empty.
-The ledger is part of the stored forms, so it leaves in a cut of its own that resets the databases.
-
 ## Database runtime services
 
 The ordinary hosted build keeps the common peer services and due operations, including the fork-family hold-fence firing.

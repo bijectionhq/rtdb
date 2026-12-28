@@ -859,7 +859,7 @@ mod tests {
     fn request() -> Submit {
         Submit {
             database_id: LogId::of(DatabaseId(ID)).bytes(), retry_key: retry_key(1),
-            guards: vec![], within: None, fence_lineage: None, blinding: None,
+            guards: vec![], within: None, blinding: None,
             ops: vec![Mutation::Define(TableDef {
                 table: TableName::new("app", "items").unwrap(),
                 columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],

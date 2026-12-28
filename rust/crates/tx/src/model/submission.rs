@@ -13,8 +13,8 @@ use {rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}, rtdb_st
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::model::{AnswerFloor, FenceAdmission, FenceGate, Guard, OpenedWitness, Window, effects::Effects};
-use rtdb_tx_contract::premises::FencePremises;
+use crate::model::{AnswerFloor, Guard, OpenedWitness, Window, effects::Effects};
+use rtdb_typed_model::submit::DatabaseIncarnation;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
@@ -35,14 +35,8 @@ pub struct AdapterSubmission {
     /// What the commitment this submission's recorded decision signs binds besides the outcome. The writer draws its salt and
     /// the request digest covers the wire request, so the canonical bytes and every comparison of two requests leave it out.
     pub(crate) decision: Option<rtdb_typed_model::submit::decision::Binding>,
-    pub(crate) fences: FencePremises,
-    /// Ordered enrollment evidence supplied by an owner of a placed database.
-    pub(crate) fence_gate: Option<FenceGate>,
-    pub(crate) fence_admission: Option<FenceAdmission>,
-    pub(crate) fence_read_count: Option<u64>,
-    /// The authenticated stable actor whose lineage `submit.fence_lineage` names, present exactly with that name.
-    /// It travels in the canonical request beside the name, never in the submitted message.
-    pub(crate) fence_actor: Option<rtdb_typed_model::fence::FenceActor>,
+    pub(crate) expected_incarnation: Option<DatabaseIncarnation>,
+    pub(crate) counter_actor: Option<rtdb_typed_model::owner_counter::CounterActor>,
     pub(crate) work: Option<rtdb_typed_engine::submit::SubmitWork>,
     pub(crate) append: rtdb_tx_contract::adapter::AppendMark,
     /// The exact ordered parts of a publication, when it is this submission's source.
@@ -128,13 +122,7 @@ impl AdapterSubmission {
     pub closed spec fn marked(self, append: rtdb_tx_contract::adapter::AppendMark) -> Self { Self { append, ..self } }
 
 
-    pub closed spec fn fenced(self, fences: FencePremises) -> Self { Self { fences, ..self } }
-
-    pub closed spec fn gated(self, gate: FenceGate) -> Self { Self { fence_gate: Some(gate), ..self } }
-
-    pub closed spec fn enrolled(self, admission: FenceAdmission) -> Self { Self { fence_admission: Some(admission), ..self } }
-
-    pub closed spec fn counted(self, count: u64) -> Self { Self { fence_read_count: Some(count), ..self } }
+    pub closed spec fn expecting(self, expected_incarnation: Option<DatabaseIncarnation>) -> Self { Self { expected_incarnation, ..self } }
 
     pub closed spec fn settling(self, edit: rtdb_fold_persisted::history::StagingRootEdit) -> Self {
         Self { publication_settlement: Some(edit), ..self }
@@ -148,8 +136,6 @@ impl AdapterSubmission {
     pub closed spec fn answered(self, own: Arc<rtdb_erase_ledger::looked_up::OwnAnswers>) -> Self { Self { looked_up: Some(own), ..self } }
 
     pub closed spec fn turned(self, turn: rtdb_typed_model::reservation::Turn) -> Self { Self { turn, ..self } }
-
-    pub closed spec fn premises(self) -> FencePremises { self.fences }
 
     pub closed spec fn live_until(self) -> Option<Timestamp> { self.publication_live_until }
 
@@ -177,14 +163,6 @@ impl GuardedWrite {
             None => None,
         };
         self
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match self.adapter { Some(held) => Some(&held.premises()), None => None }))]
-    pub fn fence_premises(&self) -> Option<&FencePremises> {
-        match &self.adapter {
-            Some(adapter) => Some(&adapter.fences),
-            None => None,
-        }
     }
 
     /// The principal and submission of an adapter transaction.
@@ -268,47 +246,11 @@ impl GuardedWrite {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Ok <==> self.adapter is Some,
-        out matches Ok(bound) ==> bound == self.submitting(Some(self.adapter->0.fenced(fences))),
+        out matches Ok(bound) ==> bound == self.submitting(Some(self.adapter->0.expecting(expected_incarnation))),
     ))]
-    pub fn with_fence_premises(mut self, fences: FencePremises) -> std::result::Result<Self, Untyped> {
+    pub fn with_expected_incarnation(mut self, expected_incarnation: Option<DatabaseIncarnation>) -> std::result::Result<Self, Untyped> {
         self.adapter = match self.adapter {
-            Some(held) => Some(AdapterSubmission { fences, ..held }),
-            None => return Err(Untyped),
-        };
-        Ok(self)
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Ok <==> self.adapter is Some,
-        out matches Ok(bound) ==> bound == self.submitting(Some(self.adapter->0.gated(gate))),
-    ))]
-    pub fn with_fence_gate(mut self, gate: FenceGate) -> std::result::Result<Self, Untyped> {
-        self.adapter = match self.adapter {
-            Some(held) => Some(AdapterSubmission { fence_gate: Some(gate), ..held }),
-            None => return Err(Untyped),
-        };
-        Ok(self)
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Ok <==> self.adapter is Some,
-        out matches Ok(bound) ==> bound == self.submitting(Some(self.adapter->0.enrolled(admission))),
-    ))]
-    pub fn with_fence_admission(mut self, admission: FenceAdmission) -> std::result::Result<Self, Untyped> {
-        self.adapter = match self.adapter {
-            Some(held) => Some(AdapterSubmission { fence_admission: Some(admission), ..held }),
-            None => return Err(Untyped),
-        };
-        Ok(self)
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Ok <==> self.adapter is Some,
-        out matches Ok(bound) ==> bound == self.submitting(Some(self.adapter->0.counted(count))),
-    ))]
-    pub fn with_fence_read_count(mut self, count: u64) -> std::result::Result<Self, Untyped> {
-        self.adapter = match self.adapter {
-            Some(held) => Some(AdapterSubmission { fence_read_count: Some(count), ..held }),
+            Some(held) => Some(AdapterSubmission { expected_incarnation, ..held }),
             None => return Err(Untyped),
         };
         Ok(self)

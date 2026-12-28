@@ -14,7 +14,6 @@ pub mod adapter;
 pub mod errors;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod identity;
-pub mod premises;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod receipt;
 pub mod receipt_status;

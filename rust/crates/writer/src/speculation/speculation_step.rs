@@ -95,7 +95,7 @@ pub fn parallel_window_and_context_ok(
 /// Second eligibility gate for `validate_preresolved_for_parallel` (placement, catalog, home, keys, room, erasure).
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
-        ok == (!placed && catalog_matches && all_home && all_keys_present && fits_room && !uses_erasure && !has_pub_or_fence),
+        ok == (!placed && catalog_matches && all_home && all_keys_present && fits_room && !uses_erasure && !has_publication),
 ))]
 pub fn parallel_placement_and_room_ok(
     placed: bool,
@@ -104,9 +104,9 @@ pub fn parallel_placement_and_room_ok(
     all_keys_present: bool,
     fits_room: bool,
     uses_erasure: bool,
-    has_pub_or_fence: bool,
+    has_publication: bool,
 ) -> bool {
-    !placed && catalog_matches && all_home && all_keys_present && fits_room && !uses_erasure && !has_pub_or_fence
+    !placed && catalog_matches && all_home && all_keys_present && fits_room && !uses_erasure && !has_publication
 }
 
 /// Whether `SpeculativeHead::read_head` reads the durable head instead of the speculative head.

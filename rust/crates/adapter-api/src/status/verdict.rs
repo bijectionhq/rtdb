@@ -39,8 +39,8 @@ pub fn judged_by_writer(reply: &Refusal) -> bool {
             | Reason::NotSeat(_) | Reason::Withdrawn(_) | Reason::Suspended(_) | Reason::Terminal(_) | Reason::Overloaded(_)
             | Reason::Busy(_) | Reason::SpanBusy(_) | Reason::StagingExhausted(_) | Reason::ErasureBehind(_)
             | Reason::EraseStagingHeld(_) | Reason::ErasureFenced(_) | Reason::ClockExhausted(_)
-            // Tenure fences and founders.
-            | Reason::IncarnationChanged(_) | Reason::FenceEnrolledCellMove(_) | Reason::NoStableActor(_)
+            // Database incarnations and founders.
+            | Reason::IncarnationChanged(_) | Reason::NoStableActor(_)
             | Reason::ConfigurationDrift(_)
             | Reason::FounderUndeclared(_) | Reason::FounderAuthorityIntegrity(_)
             | Reason::NotAFounder(_)

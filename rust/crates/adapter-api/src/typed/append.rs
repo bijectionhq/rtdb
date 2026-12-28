@@ -471,7 +471,7 @@ mod tests {
             database_id: LogId::of(database).bytes(),
             retry_key: RetryIdentity::perpetual([1; 16]).unwrap(),
             ops: (0..SUBMIT_ENVELOPE.max_mutations).map(erase).collect(),
-            guards: vec![], within: None, blinding: None, fence_lineage: None,
+            guards: vec![], within: None, blinding: None,
         };
         let meter = AppendMeter::new(0);
         let wire = |submit: &Submit| crate::typed::submit_to_wire(submit, database, "test", Some(7), None).unwrap();

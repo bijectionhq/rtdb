@@ -196,7 +196,6 @@ impl IndexHead {
             global_generations, // rewind
             owner_counters, // rewind
             revocations: _, // keep: terminal Control facts
-            fence_floors, // keep entries and seals; clear confirmations
             live: _, // keep: the marker's census section replaces it
             limits: _, // keep: configuration
             table_versions, // keep and advance every version: they never rewind, and the restored state differs from every observed one
@@ -215,7 +214,6 @@ impl IndexHead {
         text_epochs.rewind(rtdb_storage_encoding::coord::Version(position))?;
         row_addresses.rewind(rtdb_storage_encoding::coord::Version(position));
         *staging = staging.without_pending();
-        fence_floors.0.reset_confirmations();
         retention.end_undone_claims(database, position, cap);
         table_versions.advance_all(rtdb_storage_encoding::coord::Version(at));
         decided_through.decide(rtdb_storage_encoding::coord::Version(at));
@@ -390,6 +388,13 @@ impl DbHead {
 
     /// [`Lineage::newest_incarnation`].
     pub fn newest_incarnation(&self) -> u64 { self.index.lineage.newest_incarnation() }
+
+    pub fn database_incarnation(&self) -> rtdb_typed_model::submit::DatabaseIncarnation {
+        rtdb_typed_model::submit::DatabaseIncarnation {
+            database: self.index.cut.basis.database,
+            marker: rtdb_storage_encoding::coord::Version(self.newest_incarnation()),
+        }
+    }
 
     /// Whether a restore that this head folded, kept or evicted, has its marker above `position`.
     pub fn restored_after(&self, position: u64) -> bool { self.index.lineage.restored_after(position) }

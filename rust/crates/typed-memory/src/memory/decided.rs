@@ -12,7 +12,7 @@ use rtdb_domain::{retry_identity::RetryIdentity, table_versions::VersionMask};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decided_w29_step;
 
-const FORM: &[u8; 32] = b"rtdb.memory/decided-submit/v7\0\0\0";
+const FORM: &[u8; 32] = b"rtdb.memory/decided-submit/v8\0\0\0";
 /// What the names of all its forms begin with.
 const FORMS: &[u8] = b"rtdb.memory/decided-submit/v";
 
@@ -24,7 +24,6 @@ pub(super) struct Identity {
     database_id: [u8; 32],
     pub(super) retry_key: RetryIdentity,
     pub(super) within: Option<HistoryWindow>,
-    fence_lineage: Option<rtdb_typed_model::fence::FenceLineageName>,
     parts: Commitments,
 }
 
@@ -41,7 +40,6 @@ impl Identity {
             database_id: submit.database_id,
             retry_key: submit.retry_key.clone(),
             within: submit.within,
-            fence_lineage: submit.fence_lineage.clone(),
             parts: Commitments {
                 premises: (!submit.guards.is_empty()).then(|| commit(Part::Premises, &|into| {
                     bincode::serialize_into(into, &submit.guards)
@@ -54,7 +52,7 @@ impl Identity {
     /// The one composition of a fingerprint, for a live request, its resend and a record alike.
     pub(super) fn fingerprint(&self) -> Result<Digest, Refusal> {
         let mut writer = Sha256Writer::new(Sha256::new_with_prefix(b"rtdb.memory/typed-submit/v3\0"));
-        bincode::serialize_into(&mut writer, &(&self.database_id, &self.retry_key, &self.within, &self.fence_lineage, &self.parts))
+        bincode::serialize_into(&mut writer, &(&self.database_id, &self.retry_key, &self.within, &self.parts))
             .map_err(|_| Refusal::EvidenceUnavailable)?;
         Ok(writer.finalize())
     }
@@ -93,7 +91,6 @@ impl DecidedSubmit {
                 let arm = ArmEffects::of(ops);
                 (Recorded::Applied {
                     head, batch_digest: fingerprint, adds, erasures,
-                    fences: Vec::new(),
                 }, writes, arm)
             }
             BatchOutcome::Refused(cause) => (Recorded::Refused { head, cause }, reclaimed, ArmEffects::default()),
@@ -164,7 +161,7 @@ impl DecidedSubmit {
         let recorded = self.recorded.checkpoint_bytes().map_err(|_| invalid())?;
         snapshot_write!(&mut out, (
             self.predecessor.0, self.principal, self.request.database_id, self.request.retry_key.as_bytes(), window,
-            &self.request.fence_lineage, &self.request.parts, self.fingerprint,
+            &self.request.parts, self.fingerprint,
         ));
         snapshot_write!(&mut out, (recorded, &self.writes, &self.arm, &self.units, &self.folded.tables, self.folded.any, self.withheld));
         Ok(out)
@@ -176,18 +173,18 @@ impl DecidedSubmit {
         let (form, mut input) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
         if form != FORM {
             if !form.starts_with(FORMS) { return Err(invalid()); }
-            return Err(super::snapshot::other_format("another form of a decided submission", "form v7 of a decided submission"));
+            return Err(super::snapshot::other_format("another form of a decided submission", "form v8 of a decided submission"));
         }
         let input = &mut input;
-        let (predecessor, principal, database_id, retry_key, window, fence_lineage, parts, fingerprint):
-            (Digest, Digest, [u8; 32], Vec<u8>, Option<Window>, _, Commitments, Digest) = snapshot_read!(input);
+        let (predecessor, principal, database_id, retry_key, window, parts, fingerprint):
+            (Digest, Digest, [u8; 32], Vec<u8>, Option<Window>, Commitments, Digest) = snapshot_read!(input);
         let (recorded, writes, arm, units, tables, any, withheld):
             (Vec<u8>, Vec<Write>, ArmEffects, BTreeSet<KeyId>, BTreeSet<[u8; 16]>, bool, bool) = snapshot_read!(input);
         if !input.is_empty() { return Err(invalid()); }
         let within = window.map(window_of).transpose()?;
         let decided = Self {
             predecessor: Ancestry(predecessor), principal,
-            request: Identity { database_id, retry_key: RetryIdentity::decode_ledger_bytes(&retry_key)?, within, fence_lineage, parts },
+            request: Identity { database_id, retry_key: RetryIdentity::decode_ledger_bytes(&retry_key)?, within, parts },
             fingerprint,
             recorded: Recorded::from_checkpoint_bytes(&recorded).map_err(|_| invalid())?,
             writes, arm, units, folded: Folded { tables, any }, withheld,

@@ -107,7 +107,7 @@ refusal_writers! {
     }
     ; gaps: {
         InvalidKey => InvalidKey,
-        Fence => MissingEvidence, EvidenceUnavailable => MissingEvidence, BoundUnread => Bound, UniqueUnread => Unique,
+        EvidenceUnavailable => MissingEvidence, BoundUnread => Bound, UniqueUnread => Unique,
     }
 }
 

@@ -36,7 +36,6 @@ pub struct WriteContext<'a> {
     pub legal_erasure_bound: Duration,
     counter_epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
     answer_replays: Option<&'a crate::transact::answer_replay::AnswerReplays>,
-    committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
 }
 
 impl<'a> WriteContext<'a> {
@@ -54,7 +53,6 @@ impl<'a> WriteContext<'a> {
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             counter_epoch: None,
             answer_replays: None,
-            committed_fence_head: None,
         }
     }
 
@@ -85,11 +83,6 @@ pub struct DecisionContext<'a> {
 }
 
 impl<'a> DecisionContext<'a> {
-    pub fn with_committed_fence_head<'b>(self, head: &'b rtdb_fold_persisted::history::DbHead) -> DecisionContext<'b>
-    where 'a: 'b {
-        DecisionContext { write: WriteContext { committed_fence_head: Some(head), ..self.write }, ..self }
-    }
-
     pub fn for_write(frame: Frame, now: Timestamp, write: WriteContext<'a>) -> Self {
         Self {
             frame,
@@ -239,7 +232,6 @@ fn write_input<'a>(write: &'a crate::model::GuardedWrite, context: DecisionConte
         authority: context.write.authority,
         visibility: context.write.visibility,
         answer_replays: context.write.answer_replays,
-        committed_fence_head: context.write.committed_fence_head,
         counter_epoch: context.write.counter_epoch,
         legal_erasure_bound: context.write.legal_erasure_bound,
     }

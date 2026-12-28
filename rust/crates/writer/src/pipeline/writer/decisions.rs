@@ -370,8 +370,7 @@ impl DecisionInput<'_> {
         if !prepared.durable.contains(&receipt_key) { return None; }
         let resolved = prepared.resolved.as_ref()?;
         if !decisions_w30_step::joins_wave(resolved.mark == prepared.mark, resolved.is_parallel_adapter_eligible()) { return None; }
-        let fenced = request.fence_premises().is_some_and(|premises| !premises.claims.is_empty());
-        if decisions_w30_step::needs_rewrite(needs_erasure_admit(request), fenced) {
+        if needs_erasure_admit(request) {
             return None;
         }
         Some((prepared, resolved))
@@ -733,30 +732,12 @@ impl Writes<'_> {
     }
 
     async fn fresh_kernel(&mut self, request: &GuardedWrite) -> Result<Request> {
-        let mut write = if needs_erasure_admit(request) {
+        let write = if needs_erasure_admit(request) {
             Box::new(Box::pin(self.database.erasure().admit_erase_ancestry(request)).await?)
         } else {
             Box::new(request.clone())
         };
-        let head = self.fresh_fence_head()?;
-        if write.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
-            write = Box::new(Box::pin(self.database.authorize_fence_writes(*write, head)).await?);
-        }
-        if write.fence_premises().is_some_and(|premises| !premises.claims.is_empty()) {
-            let head = self.fresh_fence_head()?;
-            write = Box::new(self.database.with_local_fence_gate(*write, head)?);
-        }
-        if let Some((namespace, read_count)) = write.fence_read_count() {
-            self.database.require_fence_drain_count(namespace, read_count)?;
-        }
         Ok(Request::Write(write))
-    }
-
-    fn fresh_fence_head(&self) -> Result<&rtdb_fold_persisted::history::DbHead> {
-        Ok(match self.database.seat.phase.writer() {
-            Some(writer) => writer.pipeline.meta(),
-            None => self.database.durable_transactions()?.head().meta.as_ref(),
-        })
     }
 
     async fn fresh_census_moment(&mut self, request: &GuardedWrite, upper: Timestamp) -> Result<Timestamp> {
@@ -1175,32 +1156,8 @@ impl Writes<'_> {
 }
 
 async fn enrich_group_request(database: &WriterCore, request: &GuardedWrite) -> Result<Option<Request>> {
-    let needs_erasure = needs_erasure_admit(request);
-    let needs_fences = request.fence_premises().is_some_and(|premises| !premises.claims.is_empty());
-    if !decision_step::enrich_group_needed(needs_erasure, needs_fences) {
-        return Ok(None);
-    }
-    Box::pin(enrich_group_request_slow(database, request, needs_erasure, needs_fences)).await
-}
-
-#[cold]
-async fn enrich_group_request_slow(
-    database: &WriterCore,
-    request: &GuardedWrite,
-    needs_erasure: bool,
-    needs_fences: bool,
-) -> Result<Option<Request>> {
-    let admitted = if needs_erasure {
-        database.erasure().admit_erase_ancestry(request).await?
-    } else {
-        request.clone()
-    };
-    let admitted = if needs_fences {
-        let head = database.seat.phase.writer().ok_or_else(no_writer)?.pipeline.meta();
-        database.with_local_fence_gate(admitted, head)?
-    } else {
-        admitted
-    };
+    if !needs_erasure_admit(request) { return Ok(None); }
+    let admitted = Box::pin(database.erasure().admit_erase_ancestry(request)).await?;
     Ok(Some(Request::Write(Box::new(admitted))))
 }
 
@@ -2601,7 +2558,7 @@ pub(super) mod tests {
         database_id: [u8; 16], retry: u8, ops: Vec<rtdb_typed_model::submit::Mutation>, within: Option<rtdb_typed_model::submit::HistoryWindow>,
     ) -> rtdb_typed_model::submit::Submit {
         rtdb_typed_model::submit::Submit {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(database_id)).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
             guards: vec![],
@@ -2945,7 +2902,7 @@ pub(super) mod tests {
             rk[..8].copy_from_slice(&seq.to_be_bytes());
             let id = format!("k-{seq}");
             let submit = rtdb_typed_model::submit::Submit {
-                fence_lineage: None, blinding: None,
+                blinding: None,
                 database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(db_id)).bytes(),
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(rk).unwrap(),
                 guards: vec![],

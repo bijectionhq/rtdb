@@ -40,26 +40,6 @@ pub fn valid_seed_page(keys_len: usize, max_keys: usize, bounds_non_empty: bool,
     keys_len <= max_keys && bounds_non_empty && lies_between
 }
 
-/// Whether a fence lineage declaration matches the presence of fence writes in the submission.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (has_lineage == has_fence_writes),
-))]
-pub fn fence_lineage_matches(has_lineage: bool, has_fence_writes: bool) -> bool {
-    has_lineage == has_fence_writes
-}
-
-/// Whether a submission contains only fence writes with no guards.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (guards_len == 0 && ops_len > 0 && all_fence),
-))]
-pub fn is_fence_only(
-    guards_len: usize,
-    ops_len: usize,
-    all_fence: bool,
-) -> bool {
-    guards_len == 0 && ops_len > 0 && all_fence
-}
-
 /// Saturating scheduling record estimate across guards and operations.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -83,14 +63,6 @@ pub fn delete_coverage(valid_time: bool) -> DeleteCoverage {
     if valid_time { DeleteCoverage::FromCommit } else { DeleteCoverage::All }
 }
 
-/// Whether an actor identity is required for this submission.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (has_fence_lineage || adds_owner_counters),
-))]
-pub fn requires_actor(has_fence_lineage: bool, adds_owner_counters: bool) -> bool {
-    has_fence_lineage || adds_owner_counters
-}
-
 /// Whether a stage-expiry submission is alone and matches the perpetual retry key's stamp.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (alone && stamp_matches),
@@ -106,7 +78,6 @@ pub(super) enum EvidenceKind {
     Validated,
     Refused,
     IncarnationChanged,
-    FencesUnenrolled,
     OtherUnrecorded,
 }
 
@@ -117,7 +88,7 @@ pub(super) open spec fn applied(kind: EvidenceKind) -> bool {
 }
 
 pub(super) open spec fn uncertain(kind: EvidenceKind) -> bool {
-    kind is IncarnationChanged || kind is FencesUnenrolled
+    kind is IncarnationChanged
 }
 }
 
@@ -128,7 +99,7 @@ pub(super) fn is_applied(kind: EvidenceKind) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == uncertain(kind)))]
 pub(super) fn prior_use_unknown(kind: EvidenceKind) -> bool {
-    matches!(kind, EvidenceKind::IncarnationChanged | EvidenceKind::FencesUnenrolled)
+    matches!(kind, EvidenceKind::IncarnationChanged)
 }
 
 #[cfg(test)]
@@ -139,7 +110,7 @@ mod evidence_tests {
     fn application_and_prior_use_are_distinct() {
         for (kind, applied, unknown) in [
             (Applied, true, false), (Validated, false, false), (Refused, false, false),
-            (IncarnationChanged, false, true), (FencesUnenrolled, false, true), (OtherUnrecorded, false, false),
+            (IncarnationChanged, false, true), (OtherUnrecorded, false, false),
         ] {
             assert_eq!(is_applied(kind), applied);
             assert_eq!(prior_use_unknown(kind), unknown);

@@ -35,7 +35,6 @@ mod submit_w41_step;
 mod window;
 
 use row_support::{RestsOn, tells_of_rows};
-use scope_ceiling::Unlabelled;
 use sorts::{Ask, Sort};
 pub use envelope::{PreparedSubmission, SubmissionPlan, SubmitRecords};
 pub use ordinal::SubmissionOrdinals;
@@ -160,11 +159,34 @@ pub enum GlobalRef {
     Named(Vec<u8>),
 }
 
+/// Identifies the database incarnation even when a name has moved to a different history line.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+pub struct DatabaseIncarnation {
+    pub database: DatabaseId,
+    pub marker: Version,
+}
+
+impl DatabaseIncarnation {
+    pub fn from_bytes(bytes: [u8; 24]) -> Self {
+        let (mut database, mut marker) = ([0; 16], [0; 8]);
+        database.copy_from_slice(&bytes[..16]);
+        marker.copy_from_slice(&bytes[16..]);
+        Self { database: DatabaseId(database), marker: Version(u64::from_be_bytes(marker)) }
+    }
+
+    pub fn bytes(self) -> [u8; 24] {
+        let mut bytes = [0; 24];
+        bytes[..16].copy_from_slice(&self.database.0);
+        bytes[16..].copy_from_slice(&self.marker.0.to_be_bytes());
+        bytes
+    }
+}
+
 /// Generation observations together with the cut and incarnation they describe.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GlobalGenerationsAt {
     pub cut: TimedCut,
-    pub incarnation: crate::fence::FenceIncarnation,
+    pub incarnation: DatabaseIncarnation,
     pub entries: Vec<(GlobalRef, Option<Version>)>,
 }
 
@@ -339,7 +361,6 @@ pub enum Mutation {
     RequireUnique(UniqueCondition),
     /// Authorizes expiry summaries over the named uncovered fields at table creation.
     DefineWithCoverage { def: TableDef, visibility: Option<rtdb_domain::scope::ScopeTagColumn>, uncovered_fields: BTreeSet<String> },
-    Fence(crate::fence::FenceWrite),
     SetGlobal { key: Vec<u8>, value_digest: Digest },
     AddOwnerCounter(crate::owner_counter::Add),
     SettleOwnerCounter(crate::owner_counter::Settlement),
@@ -360,7 +381,7 @@ impl Mutation {
             | Self::ActivateIndexStage(_) | Self::DropTable { .. } | Self::Put { .. }
             | Self::Delete { .. } | Self::Retract { .. } | Self::Erase(_)
             | Self::SweepExpired(_) | Self::ReclaimBounds(_)
-            | Self::SeedBound(_) | Self::Fence(_)
+            | Self::SeedBound(_)
             | Self::SetGlobal { .. } | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) => RestsOn::Request,
         }
     }
@@ -377,7 +398,6 @@ impl Mutation {
             Self::Erase(_) => Sort::Erase,
             Self::AddOwnerCounter(_) => Sort::AddCounter,
             Self::SettleOwnerCounter(_) => Sort::SettleCounter,
-            Self::Fence(write) => Sort::Fence { issued: write.issuer().is_some() },
             Self::SetGlobal { .. } => Sort::Global,
             Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
@@ -396,7 +416,7 @@ impl Mutation {
             Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
             | Self::RequireUnique(_) | Self::AtomicAdd(_) | Self::InstantSeries(_) | Self::Erase(_)
-            | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) | Self::Fence(_) | Self::SetGlobal { .. } => None,
+            | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) | Self::SetGlobal { .. } => None,
         }
     }
 
@@ -412,7 +432,7 @@ impl Mutation {
             Self::ReclaimBounds(rows) => rows.iter().map(|row| (row.table.clone(), Some(row.key.clone()))).collect(),
             Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::ActivateIndexStage(_) | Self::Put { .. } | Self::AtomicAdd(_) | Self::Erase(_) | Self::InstantSeries(_)
-            | Self::SeedBound(_) | Self::RequireUnique(_) | Self::Fence(_) | Self::SetGlobal { .. }
+            | Self::SeedBound(_) | Self::RequireUnique(_) | Self::SetGlobal { .. }
             | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) => Vec::new(),
         }
     }
@@ -553,7 +573,7 @@ fn named_row(op: &Mutation) -> Option<(TableName, Vec<u8>)> {
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
         | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_)
-        | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
+        | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         => None,
     }
 }
@@ -571,7 +591,7 @@ fn add_rows(op: &Mutation, rows: &mut BTreeSet<(TableName, Vec<u8>)>) {
         | Mutation::AtomicAdd(_)
         | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_)
-        | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
+        | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         => {}
     }
 }
@@ -594,7 +614,7 @@ fn named_table(op: &Mutation) -> Option<&TableName> {
         Mutation::InstantSeries(edit) => Some(&edit.table),
         Mutation::ActivateIndexStage(expiry) => Some(&expiry.table),
         Mutation::RequireUnique(condition) => Some(&condition.table),
-        Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
+        Mutation::Erase(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
         | Mutation::SettleOwnerCounter(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_)
         | Mutation::SeedBound(_) => None,
     }
@@ -612,7 +632,7 @@ fn add_tables(op: &Mutation, tables: &mut BTreeSet<TableName>) {
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::DropTable { .. } | Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::AtomicAdd(_)
         | Mutation::InstantSeries(_) | Mutation::ActivateIndexStage(_) | Mutation::RequireUnique(_)
-        | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
+        | Mutation::Erase(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
         | Mutation::SettleOwnerCounter(_) => {}
     }
 }
@@ -628,7 +648,7 @@ pub fn new_units<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> BTreeSet<Ve
             Mutation::Erase(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
             | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. }
             | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
-            | Mutation::RequireUnique(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
+            | Mutation::RequireUnique(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
             | Mutation::SettleOwnerCounter(_) | Mutation::AtomicAdd(_) => {}
         }
     }
@@ -645,7 +665,7 @@ pub fn supplied_units(op: &Mutation) -> Option<&BTreeSet<Vec<u8>>> {
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::ActivateIndexStage(_) | Mutation::DropTable { .. }
         | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::RequireUnique(_)
-        | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
+        | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         | Mutation::AtomicAdd(_) => None,
     }
 }
@@ -657,8 +677,6 @@ pub struct Submit {
     pub guards: Vec<Guard>,
     pub ops: Vec<Mutation>,
     pub within: Option<HistoryWindow>,
-    /// The caller's lineage for every fence write, present exactly when the submit carries one.
-    pub fence_lineage: Option<crate::fence::FenceLineageName>,
     /// The requester's random value for this retry key. The commitments that outlive the submission hide its parts exactly
     /// when it has one. Another value, or none, under the same key is another submission.
     #[serde(skip)]
@@ -666,16 +684,6 @@ pub struct Submit {
 }
 
 impl Submit {
-    /// A fence write needs a lineage name, and a lineage name needs a fence write.
-    pub fn fence_lineage_matches_writes(&self) -> bool {
-        submit_step::fence_lineage_matches(self.fence_lineage.is_some(), self.has_fence_writes())
-    }
-
-    /// The lineage every fence write acts in, owned by the authenticated stable `actor`.
-    pub fn fence_namespace(&self, actor: crate::fence::FenceActor) -> Option<crate::fence::FenceNamespace> {
-        self.fence_lineage.as_ref().map(|name| crate::fence::FenceNamespace::of_lineage(actor, name))
-    }
-
     pub fn resolve_literal_unions(&mut self) {
         for guard in &mut self.guards { guard.resolve_literal_union(); }
     }
@@ -736,34 +744,10 @@ impl Submit {
     /// Whether the caller may set the named globals and settle the owner counters of the submission. Neither has a label, so
     /// both take Read and Write over every label.
     pub fn admits_unlabelled_writes(&self, visibility: &rtdb_domain::scope::DecisionScope) -> bool {
-        Self::admits_writes_to(Unlabelled::GlobalOrCounter, self.asks(Ask::Unlabelled), visibility)
-    }
-
-    pub fn has_fence_writes(&self) -> bool { self.asks(Ask::Fence) }
-
-    /// Whether the caller may make the fence writes of the submission. A fence holds back the writes of others under every
-    /// label, so it takes Write over every label.
-    pub fn admits_fence_writes(&self, visibility: &rtdb_domain::scope::DecisionScope) -> bool {
-        Self::admits_writes_to(Unlabelled::Fence, self.has_fence_writes(), visibility)
-    }
-
-    fn admits_writes_to(state: Unlabelled, writes: bool, visibility: &rtdb_domain::scope::DecisionScope) -> bool {
-        scope_ceiling::admits(state, writes, visibility.is_unrestricted(), visibility.writes_every_label())
+        scope_ceiling::admits(self.asks(Ask::Unlabelled), visibility.is_unrestricted(), visibility.writes_every_label())
     }
 
     pub fn adds_owner_counters(&self) -> bool { self.asks(Ask::OwnCounter) }
-
-    /// Whether the submission acts in state that belongs to its authenticated, stable actor: a fence lineage or a counter.
-    pub fn needs_actor(&self) -> bool { submit_step::requires_actor(self.fence_lineage.is_some(), self.adds_owner_counters()) }
-
-    pub fn has_issued_fence_writes(&self) -> bool { self.asks(Ask::IssuedFence) }
-
-    pub fn fence_only(&self) -> bool {
-        submit_step::is_fence_only(
-            self.guards.len(), self.ops.len(),
-            self.ops.iter().all(|op| op.answers(Ask::Fence)),
-        )
-    }
 
     /// The units the batch erases.
     pub fn erased_units(&self) -> BTreeSet<Vec<u8>> {
@@ -793,7 +777,7 @@ impl Submit {
         entries.sort();
         entries.dedup();
         Self {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id, retry_key,
             guards: Vec::new(),
             ops: vec![Mutation::SweepExpired(entries)], within: None,
@@ -820,7 +804,7 @@ impl Submit {
         rows.sort();
         rows.dedup();
         Self {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id, retry_key,
             guards: Vec::new(),
             ops: vec![Mutation::ReclaimBounds(rows)], within: None,
@@ -847,7 +831,7 @@ impl Submit {
     /// start, so a page ordered again under another key counts no row twice.
     pub fn seed_bound(database_id: [u8; 32], retry_key: RetryIdentity, page: BoundSeedPage) -> Self {
         Self {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id, retry_key,
             guards: Vec::new(),
             ops: vec![Mutation::SeedBound(page)], within: None,
@@ -873,7 +857,7 @@ impl Submit {
         #[allow(clippy::expect_used, reason = "The payload starts with a one, so it is not the zero payload that a perpetual key refuses.")]
         let retry_key = RetryIdentity::perpetual(payload).expect("index stage expiry payload is 63 non-zero bytes");
         Self {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id, retry_key, guards: Vec::new(), within: None,
             ops: vec![Mutation::ActivateIndexStage(expiry)],
         }
@@ -988,7 +972,6 @@ pub enum Refusal {
     /// The judge needs this exact signed-prefix count at the same predecessor.
     #[serde(skip)]
     UniqueUnread(BTreeSet<UniqueRead>),
-    Fence(crate::fence::FenceRefusal),
     #[serde(skip)]
     IncarnationChanged,
 }
@@ -1079,7 +1062,6 @@ pub enum Recorded {
         batch_digest: Digest,
         adds: Vec<AddResult>,
         erasures: Vec<[u8; 16]>,
-        fences: Vec<crate::fence::FenceState>,
     },
     Refused {
         head: Head,
@@ -1200,7 +1182,6 @@ impl Evidence {
             Self::Validated { .. } => EvidenceKind::Validated,
             Self::Refused(_) => EvidenceKind::Refused,
             Self::Unrecorded(Refusal::IncarnationChanged) => EvidenceKind::IncarnationChanged,
-            Self::Unrecorded(Refusal::Fence(crate::fence::FenceRefusal::FencesUnenrolled { .. })) => EvidenceKind::FencesUnenrolled,
             Self::Unrecorded(_) => EvidenceKind::OtherUnrecorded,
         }
     }
@@ -1245,11 +1226,10 @@ impl Evidence {
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
         let head = self.reply_cut(head)?;
         match self {
-            Self::Applied { head: _, batch_digest, adds, erasures, fences } => Some(Recorded::Applied {
+            Self::Applied { head: _, batch_digest, adds, erasures } => Some(Recorded::Applied {
                 head, batch_digest: *batch_digest, adds: adds.clone(),
 
                 erasures: erasures.clone(),
-                fences: fences.clone(),
             }),
             Self::Refused(cause) => Some(Recorded::Refused { head, cause: cause.clone() }),
             Self::Validated { .. } | Self::Unrecorded(_) => None,
@@ -1260,8 +1240,8 @@ impl Evidence {
 impl From<Recorded> for Evidence {
     fn from(recorded: Recorded) -> Self {
         match recorded {
-            Recorded::Applied { head, batch_digest, adds, erasures, fences } =>
-                Self::Applied { head, batch_digest, adds, erasures, fences },
+            Recorded::Applied { head, batch_digest, adds, erasures } =>
+                Self::Applied { head, batch_digest, adds, erasures },
             Recorded::Refused { cause, .. } => Self::Refused(cause),
         }
     }

@@ -53,7 +53,7 @@ fn session_resolution(request: &GuardedWrite) -> bool {
 }
 
 pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision<'v>> {
-    let Input { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, authority, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head, .. } = input;
+    let Input { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, authority, counter_epoch, legal_erasure_bound, answer_replays, .. } = input;
     // An adapter's receipt has no namespace, under any authority ([`adapter_resolve::resolve_adapter`]).
     let receipt_namespace = authority.filter(|_| request.adapter.is_none()).map(|authority| authority.receipt_namespace);
     // A typed submission on a table placed by its key's place is decided at the place's owner, and its receipt is anchored
@@ -71,7 +71,7 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
         return adapter_resolve::resolve_adapter(view, vacant, adapter_resolve::AdapterResolve {
             request, position, time, census_moment, witnessed_lower, witnessed_upper, now,
             canonical_request, counter_epoch, answer_replays,
-            committed_fence_head, legal_erasure_bound,
+            legal_erasure_bound,
         });
     }
     decide_plain(view, input, stored, receipt_namespace)

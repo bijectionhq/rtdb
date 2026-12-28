@@ -114,14 +114,6 @@ pub const ERASURE_BEHIND: Detail = Detail(138);
 pub const ERASE_STAGING_HELD: Detail = Detail(139);
 #[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const GENERATION_BELOW_FLOOR: Detail = Detail(142);
-pub const FENCE_VALUE_CHANGED: Detail = Detail(145);
-pub const FENCES_UNCONFIRMED: Detail = Detail(146);
-pub const FENCES_UNENROLLED: Detail = Detail(147);
-pub const FENCE_LINEAGE_SUPERSEDED: Detail = Detail(149);
-pub const FENCE_REGISTERS_UNAVAILABLE: Detail = Detail(150);
-pub const FENCE_REGISTER_BEHIND: Detail = Detail(151);
-pub const FENCE_REGISTER_REBUILT: Detail = Detail(152);
-pub const FENCE_ENROLLED_CELL_MOVE: Detail = Detail(153);
 pub const SPAN_BUSY: Detail = Detail(154);
 pub const RESERVATION_DISABLED: Detail = Detail(156);
 pub const ERASURE_FENCED: Detail = Detail(157);
@@ -140,9 +132,6 @@ pub const NOT_A_FOUNDER: Detail = Detail(186);
 pub const NO_STABLE_ACTOR: Detail = Detail(188);
 #[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const CONFIGURATION_DRIFT: Detail = Detail(189);
-pub const FENCE_CENSUS_UNSETTLED: Detail = Detail(190);
-pub const FENCE_REBUILD_UNKNOWN: Detail = Detail(191);
-pub const FENCE_REBUILD_CONFLICT: Detail = Detail(192);
 #[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const FORK_ID_SPENT: Detail = Detail(196);
 #[cfg_attr(verus_keep_ghost, verus_spec)]
@@ -267,14 +256,6 @@ spec fn wire_entry(number: u8) -> Option<(&'static str, Family)> {
         138 => Some(("rtdb.error/busy-erasure-behind", Family::Busy)),
         139 => Some(("rtdb.error/busy-erase-staging-held", Family::Busy)),
         142 => Some(("rtdb.error/conflict-generation-below-floor", Family::Conflict)),
-        145 => Some(("rtdb/fenced", Family::Conflict)),
-        146 => Some(("rtdb/fences-unconfirmed", Family::Conflict)),
-        147 => Some(("rtdb/fences-unenrolled", Family::Busy)),
-        149 => Some(("rtdb/fence-lineage-superseded", Family::Conflict)),
-        150 => Some(("rtdb/fence-registers-unavailable", Family::Busy)),
-        151 => Some(("rtdb/fence-register-behind", Family::Busy)),
-        152 => Some(("rtdb/fence-register-rebuilt", Family::Busy)),
-        153 => Some(("rtdb/fence-enrolled-cell-move", Family::Forbidden)),
         154 => Some(("rtdb.shard/span-busy", Family::Busy)),
         156 => Some(("rtdb.error/reservation-disabled", Family::Unsupported)),
         157 => Some(("rtdb.error/busy-erasure-fenced", Family::Busy)),
@@ -290,9 +271,6 @@ spec fn wire_entry(number: u8) -> Option<(&'static str, Family)> {
         186 => Some(("rtdb.error/incorrect-not-a-founder", Family::Incorrect)),
         188 => Some(("rtdb.auth/no-stable-actor", Family::Forbidden)),
         189 => Some(("rtdb.authz/configuration-drift", Family::Forbidden)),
-        190 => Some(("rtdb/fence-census-unsettled", Family::Busy)),
-        191 => Some(("rtdb/fence-rebuild-unknown", Family::NotFound)),
-        192 => Some(("rtdb/fence-rebuild-conflict", Family::Conflict)),
         196 => Some(("rtdb.error/conflict-fork-id-spent", Family::Conflict)),
         197 => Some(("rtdb.error/conflict-restore-given-up", Family::Conflict)),
         198 => Some(("rtdb.error/forbidden-id-taken", Family::Forbidden)),
@@ -417,14 +395,6 @@ const fn lookup(number: u8) -> Option<(&'static str, Family)> {
         ERASURE_BEHIND => ("rtdb.error/busy-erasure-behind", Family::Busy),
         ERASE_STAGING_HELD => ("rtdb.error/busy-erase-staging-held", Family::Busy),
         GENERATION_BELOW_FLOOR => ("rtdb.error/conflict-generation-below-floor", Family::Conflict),
-        FENCE_VALUE_CHANGED => ("rtdb/fenced", Family::Conflict),
-        FENCES_UNCONFIRMED => ("rtdb/fences-unconfirmed", Family::Conflict),
-        FENCES_UNENROLLED => ("rtdb/fences-unenrolled", Family::Busy),
-        FENCE_LINEAGE_SUPERSEDED => ("rtdb/fence-lineage-superseded", Family::Conflict),
-        FENCE_REGISTERS_UNAVAILABLE => ("rtdb/fence-registers-unavailable", Family::Busy),
-        FENCE_REGISTER_BEHIND => ("rtdb/fence-register-behind", Family::Busy),
-        FENCE_REGISTER_REBUILT => ("rtdb/fence-register-rebuilt", Family::Busy),
-        FENCE_ENROLLED_CELL_MOVE => ("rtdb/fence-enrolled-cell-move", Family::Forbidden),
         SPAN_BUSY => ("rtdb.shard/span-busy", Family::Busy),
         RESERVATION_DISABLED => ("rtdb.error/reservation-disabled", Family::Unsupported),
         ERASURE_FENCED => ("rtdb.error/busy-erasure-fenced", Family::Busy),
@@ -440,9 +410,6 @@ const fn lookup(number: u8) -> Option<(&'static str, Family)> {
         NOT_A_FOUNDER => ("rtdb.error/incorrect-not-a-founder", Family::Incorrect),
         NO_STABLE_ACTOR => ("rtdb.auth/no-stable-actor", Family::Forbidden),
         CONFIGURATION_DRIFT => ("rtdb.authz/configuration-drift", Family::Forbidden),
-        FENCE_CENSUS_UNSETTLED => ("rtdb/fence-census-unsettled", Family::Busy),
-        FENCE_REBUILD_UNKNOWN => ("rtdb/fence-rebuild-unknown", Family::NotFound),
-        FENCE_REBUILD_CONFLICT => ("rtdb/fence-rebuild-conflict", Family::Conflict),
         FORK_ID_SPENT => ("rtdb.error/conflict-fork-id-spent", Family::Conflict),
         RESTORE_GIVEN_UP => ("rtdb.error/conflict-restore-given-up", Family::Conflict),
         ID_TAKEN => ("rtdb.error/forbidden-id-taken", Family::Forbidden),

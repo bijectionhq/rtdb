@@ -249,7 +249,6 @@ pub const WORKER_UNREACHABLE: Code =
     Code::new("rtdb.jobs/worker-unreachable", Kind::Unavailable(UnavailableKind::Unavailable));
 /// No live entry of the pool's membership admits the process that sends a job, or the entry cannot be read. Nothing was built.
 pub const WRITER_UNSEEN: Code = Code::new("rtdb.jobs/writer-unseen", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const FENCE_ENROLLED_CELL_MOVE: Code = public::FENCE_ENROLLED_CELL_MOVE.named("rtdb/fence-enrolled-cell-move");
 
 pub const CELL: Code = Code::new("rtdb.multi/cell", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CERTIFICATE_ROLE: Code = Code::new("rtdb.host/certificate-role", Kind::Forbidden(ForbiddenKind::PermissionDenied));

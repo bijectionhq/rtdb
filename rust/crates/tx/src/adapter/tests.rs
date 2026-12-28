@@ -177,7 +177,7 @@ fn defined() -> View {
 }
 
 fn submit(ops: Vec<Mutation>) -> Submit {
-    Submit { fence_lineage: None, blinding: None, database_id: DATABASE_ID.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: Vec::new(), ops, within: None }
+    Submit { blinding: None, database_id: DATABASE_ID.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: Vec::new(), ops, within: None }
 }
 
 fn put(id: &[u8], owner: &str) -> Mutation {
@@ -1387,32 +1387,6 @@ fn a_delete_has_a_deterministic_decision_and_replay() {
     let frame = SubmitFrame::from_batch(first.at_log_position(Version(6)).unwrap()).encode().unwrap();
     let decoded = SubmitFrame::decode(&frame).unwrap();
     assert!(matches!(decoded.evidence(rtdb_typed_model::submit::batch_digest(&frame)), rtdb_typed_model::submit::Evidence::Applied { .. }));
-}
-
-#[test]
-fn a_fence_refusal_records_before_either_arm_and_replays_its_current_value() {
-    use rtdb_typed_model::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceRefusal, FenceState, FenceValue};
-    use rtdb_storage_encoding::coord::DatabaseId;
-
-    let fence = FenceId {
-        namespace: FenceNamespace(PRINCIPAL),
-        key: FenceKey { lineage: FenceLineage::first(DatabaseId([4; 16])), slot: 2 },
-    };
-    let cause = FenceRefusal::Fenced { fence, current: Some(FenceState {
-        fence, value: FenceValue::Sealed, raised_at: Version(4),
-    }) };
-    let request = submit(Vec::new());
-    let decide = |cause| SubmitJudge::judge_at_with_fences(
-        &View::default(), &DecisionScope::unrestricted(), rtdb_typed_engine::client_write::admit(PRINCIPAL, &request)?,
-        Timestamp(105), super::fingerprint, |_| Ok(Timestamp(105)), None, None, || Err(cause),
-    );
-    let Resolution::Append(batch) = decide(cause).unwrap() else { panic!("a definite refusal must be recorded") };
-    let frame = SubmitFrame::from_batch(batch).encode().unwrap();
-    let opened = SubmitFrame::decode(&frame).unwrap();
-    let expected = Refusal::Fence(cause);
-    assert!(matches!(opened.outcome(), BatchOutcome::Refused(cause) if *cause == expected));
-    assert_eq!(opened.evidence([9; 32]), rtdb_typed_model::submit::Evidence::Refused(expected));
-    assert!(matches!(decide(FenceRefusal::FencesUnenrolled { fence }), Ok(Resolution::Append(_))));
 }
 
 #[test]

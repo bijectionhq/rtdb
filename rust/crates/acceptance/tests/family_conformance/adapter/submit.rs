@@ -180,8 +180,7 @@ mod tests {
             let reason = typed::submit_refusal_to_wire(database, &refusal);
             match kind {
                 RefusalKind::StoredContradiction => assert!(matches!(reason, Reason::UnrecordableDecision(_))),
-                RefusalKind::InvalidKey | RefusalKind::EvidenceUnavailable
-                | RefusalKind::FenceFenced | RefusalKind::FencesUnconfirmed | RefusalKind::FencesUnenrolled => {
+                RefusalKind::InvalidKey | RefusalKind::EvidenceUnavailable => {
                     assert!(matches!(reason, Reason::IncompleteHistory(_)))
                 }
                 _ => {

@@ -43,12 +43,6 @@ pub(super) fn joins_wave(mark: bool, eligible: bool) -> bool {
     mark && eligible
 }
 
-/// Whether a request has to be rewritten at the head before it is decided, for an erase or for the claims of a fence.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !erases && !fenced))]
-pub(super) fn needs_rewrite(erases: bool, fenced: bool) -> bool {
-    erases || fenced
-}
-
 /// The room that staging has left after the charge of the evidence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

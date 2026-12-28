@@ -5,7 +5,7 @@ use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAME
 use prost::Message as _;
 
 use super::db_writer::{ReceiptRow, Version, visible};
-use crate::family::request::{ANCHOR_CANONICAL, FENCE_LINEAGE_CANONICAL};
+use crate::family::request::ANCHOR_CANONICAL;
 use crate::typed::derive::RowHistories;
 use rtdb_tx_contract::{receipt_status::optional_receipt, reservation::reservation_refused, valid_time::ValidTimeBound};
 
@@ -79,7 +79,7 @@ fn applied_row(key: &[u8]) -> StoredReceipt {
         head: super::outcome::evidence_head(row.receipt.timed_cut()),
         batch_digest: [3; 32],
         adds: Vec::new(),
-        erasures: Vec::new(), fences: Vec::new(),
+        erasures: Vec::new(),
     });
     row
 }
@@ -318,15 +318,6 @@ fn the_same_publish_conflict_can_leave_different_stock_obligations() {
     let undone = Retained::Redacted { position: 3, system_time: Timestamp(30) };
     assert_eq!(publication_step(Some(undone), intent), ReceiptStep::RetryUnverifiable { position: 3 });
     assert_eq!(publication_step(Some(Retained::Expired { horizon: Timestamp(130) }), intent), ReceiptStep::KeyExpired);
-}
-
-#[test]
-fn frozen_fence_families_keep_their_descriptor_ids() {
-    use rtdb_fold_persisted::history::{FenceEdits, FenceFloors};
-    use rtdb_storage_encoding::schema::Schema;
-
-    assert_eq!(FenceEdits::ID.0.as_slice(), hex_bytes("cfe47897661854eae22ed0dce43b35762bfbd6b87c50a3d63203eb7cacb95144"));
-    assert_eq!(FenceFloors::ID.0.as_slice(), hex_bytes("0b4c7c026411b7a1da853dfc79ecdec7e2e0ce16ee9a18ed5b480d990855d38e"));
 }
 
 #[test]
@@ -628,14 +619,14 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
         adapter: Some(AdapterSubmission { principal: [6; 32], span: None, decision: None, visibility: rtdb_domain::scope::DecisionScope::unrestricted(),
-            fences: FencePremises::default(), fence_gate: None, fence_fence_read_count: None, fence_actor: None,
+            expected_incarnation: None, counter_actor: None,
             work: None,
             append: Default::default(),
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
             staged_unchanged: Default::default(),
             staged_absent: Default::default(),
             witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(), turn: Default::default(), closed_ancestors: false, looked_up: None, submit: Submit {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id: [3; 32], retry_key: test_key(&[5; 16]), guards: Vec::new(),
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec(), units: Default::default() }],
             within: None,
@@ -657,67 +648,23 @@ fn a_canonical_request_decodes_to_the_request_it_encodes_and_has_one_encoding() 
 }
 
 #[test]
-fn a_fence_lineage_travels_in_the_canonical_request_with_its_bound_actor_and_scopes_the_fingerprint() -> Result<()> {
-    use rtdb_typed_model::fence::{
-        FenceActor, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite,
-    };
+fn a_counter_add_round_trips_only_with_its_authenticated_actor() -> Result<()> {
     use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
     let principal = [8; 32];
-    let actor = FenceActor::new([5; 32]);
-    let raise = rtdb_typed_model::submit::Mutation::Fence(FenceWrite::Raise {
-        key: FenceKey { lineage: FenceLineage::first(DatabaseId([2; 16])), slot: 1 },
-        value: FenceValue::at(3).unwrap(),
-        issued_under: None,
-    });
-    let named = |name| rtdb_typed_model::submit::Submit {
-        fence_lineage: Some(FenceLineageName::new(name).unwrap()), blinding: None,
-        database_id: LogId::of(DatabaseId([7; 16])).bytes(), retry_key: test_key(&[9; 16]), guards: Vec::new(),
-        ops: vec![raise.clone()], within: None,
-    };
-    let unbound = GuardedWrite::adapter(principal, named("installation-a"));
-    assert_eq!(unbound.fence_namespace(), None, "a submitted name without an authenticated actor names no lineage");
-    assert!(unbound.canonical_request().is_err(), "a fence lineage never orders without its authenticated actor");
-    let request = unbound.with_fence_actor(Some(actor));
-    let encoded = request.canonical_request()?;
-    let decoded = GuardedWrite::decode_canonical_request(encoded.as_bytes())?;
-    let (_, submit) = decoded.adapter_submit().unwrap();
-    assert_eq!(submit, &named("installation-a"));
-    let installation_a = FenceNamespace::of_lineage(actor, &FenceLineageName::new("installation-a").unwrap());
-    assert_eq!(decoded.fence_namespace(), Some(installation_a));
-    assert_eq!(request.fence_namespace(), Some(installation_a));
-    let regranted = GuardedWrite::adapter([9; 32], named("installation-a")).with_fence_actor(Some(actor));
-    assert_eq!(regranted.fence_namespace(), Some(installation_a), "another grant of the same actor names the same lineage");
-    let stranger = GuardedWrite::adapter(principal, named("installation-a")).with_fence_actor(Some(FenceActor::new([6; 32])));
-    assert_ne!(stranger.fence_namespace(), Some(installation_a));
-    let unnamed = rtdb_typed_model::submit::Submit { fence_lineage: None, ..named("installation-a") };
-    let payload = crate::family::request::guarded_write(&GuardedWrite::adapter(principal, unnamed)).encode_to_vec();
-    assert_eq!(encoded.as_bytes(), [FENCE_LINEAGE_CANONICAL, &[5; 32], &[14], b"installation-a", &payload].concat());
-    assert!(GuardedWrite::decode_canonical_request(&payload).is_err(), "a fence write without its lineage is refused");
-    let truncated = [FENCE_LINEAGE_CANONICAL, &[5; 31]].concat();
-    assert!(GuardedWrite::decode_canonical_request(&truncated).is_err(), "a lineage prefix carries its whole actor");
-    let unfenced = request_value(vec![4; 16]).with_fence_actor(Some(actor));
-    assert_eq!(unfenced.fence_namespace(), None);
-    assert_eq!(unfenced.canonical_request()?, request_value(vec![4; 16]).canonical_request()?, "an actor without a lineage name adds no bytes");
-
+    let actor = rtdb_typed_model::owner_counter::CounterActor::new([5; 32]);
     let counted = rtdb_typed_model::submit::Submit {
-        fence_lineage: None,
         ops: vec![rtdb_typed_model::submit::Mutation::AddOwnerCounter(rtdb_typed_model::owner_counter::Add {
             key: rtdb_typed_model::owner_counter::Key { window_end_micros: 10, scope: b"meter".to_vec() }, close_at_micros: 11, amount: 1,
         })],
-        ..named("installation-a")
+        database_id: LogId::of(DatabaseId([7; 16])).bytes(), retry_key: test_key(&[9; 16]),
+        guards: Vec::new(), within: None, blinding: None,
     };
     assert!(GuardedWrite::adapter(principal, counted.clone()).canonical_request().is_err(), "a counter never orders without its actor");
-    let counted = GuardedWrite::adapter(principal, counted).with_fence_actor(Some(actor));
+    let counted = GuardedWrite::adapter(principal, counted).with_counter_actor(Some(actor));
     let encoded = counted.canonical_request()?;
     let decoded = GuardedWrite::decode_canonical_request(encoded.as_bytes())?;
     assert_eq!(decoded.canonical_request()?, encoded, "a request restores the actor of its counter");
-    assert_eq!(decoded.fence_namespace(), None, "a counter names no lineage");
-
-    let ordinary = request_value(vec![4; 16]).canonical_request()?;
-    assert!(ordinary.as_bytes().windows(FENCE_LINEAGE_CANONICAL.len()).all(|window| window != FENCE_LINEAGE_CANONICAL),
-            "an unfenced request keeps its bytes");
-    assert_ne!(crate::adapter::fingerprint(&named("installation-a")).unwrap(), crate::adapter::fingerprint(&named("installation-b")).unwrap());
     Ok(())
 }
 
@@ -1080,7 +1027,7 @@ fn an_erase_only_submit_s_own_change_entries_leave_a_suspension_unbroken() {
     use rtdb_typed_model::{seek::Index, model::TableName};
     let notes = TableName { schema: "public".into(), name: "notes".into() };
     let typed = |ops: Vec<AdapterMutation>| GuardedWrite::adapter([4; 32], Submit {
-        fence_lineage: None, blinding: None,
+        blinding: None,
         database_id: [1; 32], retry_key: test_key(&[9; 16]), guards: Vec::new(), ops, within: None,
     });
     let erase = || AdapterMutation::Erase(EraseUnits {
@@ -1806,103 +1753,23 @@ fn a_restored_or_succeeded_reservation_refusal_names_its_marker_or_successor() {
 }
 
 #[test]
-fn fence_premises_round_trip_and_bind_the_retry_and_the_publication_part() {
-    use std::num::NonZeroU64;
-    use rtdb_typed_model::fence::{FenceClaim, FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace};
+fn the_expected_incarnation_binds_the_retry_and_the_publication_part() {
     use rtdb_storage_encoding::coord::{DatabaseId, Version};
     use crate::publication::{Part, publish_intent};
 
-    let claim = FenceClaim {
-        fence: FenceId { namespace: FenceNamespace([5; 32]),
-            key: FenceKey { lineage: FenceLineage::first(DatabaseId([6; 16])), slot: 9 } },
-        value: NonZeroU64::new(4).unwrap(),
-    };
     let empty = Part::new(Vec::new(), Vec::new()).unwrap();
-    let claimed = empty.clone().with_fence_claims(vec![claim]);
-    assert_ne!(publish_intent([1; 32], Some(&empty), None), publish_intent([1; 32], Some(&claimed), None));
-    let part = Part::decode(&claimed.encode()).unwrap();
-    let fences = FencePremises { claims: part.fence_claims().to_vec(), expected_incarnation: Some(FenceIncarnation {
+    let expected = Some(rtdb_typed_model::submit::DatabaseIncarnation {
         database: DatabaseId([6; 16]), marker: Version(10),
-    }) };
-    let request = request_value(vec![4; 16]).with_fence_premises(fences.clone()).unwrap();
+    });
+    let claimed = empty.clone().with_expected_incarnation(expected).unwrap();
+    assert_eq!(Part::decode(&claimed.encode()).unwrap().expected_incarnation(), expected);
+    let request = request_value(vec![4; 16]).with_expected_incarnation(expected).unwrap();
     let decoded = request.canonical_request().unwrap().decode().unwrap();
-    assert_eq!(decoded.fence_premises(), Some(&fences));
-    let retry = |fences: &FencePremises| crate::adapter::bind_fence_fingerprint([7; 32], fences);
-    assert_eq!(retry(&FencePremises::default()), [7; 32]);
-    assert_ne!(retry(&fences), retry(&FencePremises { expected_incarnation: None, ..fences.clone() }));
-    let other = FencePremises { claims: vec![FenceClaim { value: NonZeroU64::new(5).unwrap(), ..claim }], ..fences.clone() };
-    assert_ne!(retry(&fences), retry(&other));
-
-    let head = rtdb_fold_persisted::history::DbHead::genesis([6; 16]);
-    let gate = FenceGate::for_predecessor(&head, None);
-    assert_eq!(gate.require_incarnation(fences.expected_incarnation), Err(rtdb_typed_model::submit::Refusal::IncarnationChanged));
-    assert_eq!(gate.require_incarnation(Some(head.fence_incarnation())), Ok(()));
-}
-
-#[tokio::test]
-async fn an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt() -> Result<()> {
-    use std::num::NonZeroU64;
-    use rtdb_fold_persisted::{head::HeadState, history::DbHead, persisted::{ReadSet, prefetch, read_admission}};
-    use rtdb_typed_model::fence::{
-        FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceRegister, FenceValue,
-        FenceWrite,
-    };
-    use rtdb_storage_encoding::coord::{DatabaseId, LogId, TimedCut};
-
-    let database = DatabaseId([7; 16]);
-    let principal = [8; 32];
-    let actor = rtdb_typed_model::fence::FenceActor::new([5; 32]);
-    let lineage_name = FenceLineageName::new("installation-a").unwrap();
-    let namespace = FenceNamespace::of_lineage(actor, &lineage_name);
-    let lineage = FenceLineage::first(database);
-    let key = FenceKey { lineage, slot: 1 };
-    let fence = FenceId { namespace, key };
-    let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
-    let mut floors = FenceRegister::default();
-    floors.mark_enrolled(namespace, database, issuer).unwrap();
-    floors.raise(fence, FenceValue::At(NonZeroU64::MIN), rtdb_storage_encoding::coord::Version(0));
-    floors.clear_claim_enrollments();
-    let meta = DbHead::genesis(database.0).with_fence_floors(floors);
-    let incarnation = meta.fence_incarnation();
-    let store = rtdb_unit_store::memory::writer();
-    let memory = rtdb_budget::memory::MemoryBudget::new(4 << 20);
-    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
-    let head = HeadState::empty(rtdb_storage_encoding::coord::SpaceId([3; 32]), meta, &store,
-        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
-    let mut state = TransactState::new(head, memory);
-    let submit = rtdb_typed_model::submit::Submit {
-        fence_lineage: Some(lineage_name), blinding: None,
-        database_id: LogId::of(database).bytes(), retry_key: test_key(&[9; 16]), guards: Vec::new(),
-        ops: vec![rtdb_typed_model::submit::Mutation::Fence(FenceWrite::Raise { key, value: FenceValue::Sealed, issued_under: None })],
-        within: None,
-    };
-    let request = GuardedWrite::adapter(principal, submit.clone()).with_fence_actor(Some(actor));
-    let claims = rtdb_token_issuer::VerifiedClaims::default();
-    let predecessor = state.cut();
-    let mut reads = ReadSet::empty(predecessor);
-    let mut budget = read_admission(4 << 20)?;
-    let append = loop {
-        match state.resolve(&request, &reads, 1, Timestamp(20), &[], &claims)? {
-            Resolved::NeedReads(keys) => reads.merge(prefetch(state.head(), &buffers, &keys, predecessor, &mut budget).await?)?,
-            Resolved::Decided(append) => break append,
-            _ => panic!("the fence end orders a new floor"),
-        }
-    };
-    let record = append.into_record();
-    let TransactionRecord::Tx(tx) = &record;
-    let frame = crate::adapter::SubmitFrame::decode(tx.adapter_frame().unwrap())?;
-    let rtdb_typed_model::judge::BatchOutcome::Writes { writes, .. } = frame.outcome() else { panic!("the frame carries fence evidence") };
-    assert!(writes.is_empty());
-    let receipt = state.apply_prefetched(&buffers, 1, record).await?.unwrap();
-    let cut = TimedCut { basis: receipt.basis, system_time: receipt.system_time };
-    assert_eq!(state.head().meta.fence_floors().get(fence).unwrap().value, FenceValue::Sealed);
-    let retry_reads = prefetch(state.head(), &buffers, &state.read_keys(&request, None), cut, &mut budget).await?;
-    let Resolved::Answered(replayed) = state.resolve(&request, &retry_reads, 2, Timestamp(30), &[], &claims)?
-        else { panic!("a retained fence end answers before a fresh decision") };
-    assert!(replayed.replayed);
-    assert_eq!(replayed.basis, receipt.basis);
-
-    Ok(())
+    let adapter = decoded.adapter.as_ref().unwrap();
+    assert_eq!(adapter.expected_incarnation, expected);
+    let fingerprint = |value| crate::adapter::submit_fingerprint(&adapter.submit, value).unwrap();
+    assert_ne!(fingerprint(expected), fingerprint(None));
+    assert_ne!(publish_intent([1; 32], Some(&empty), None), publish_intent([1; 32], Some(&claimed), None));
 }
 
 pub(super) async fn prepare_typed(
@@ -2077,7 +1944,7 @@ impl BoundedSeats {
 
     fn request(key: u8, ops: Vec<rtdb_typed_model::submit::Mutation>, visibility: DecisionScope) -> GuardedWrite {
         GuardedWrite::adapter_admitted([8; 32], rtdb_typed_model::submit::Submit {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id: rtdb_storage_encoding::coord::LogId::of(Self::DATABASE).bytes(), retry_key: test_key(&[key.max(1); 16]), guards: Vec::new(),
             ops, within: None,
         }, visibility)
@@ -3394,7 +3261,7 @@ fn ordered_comparison_uses_current_submit_and_session_digest() -> Result<()> {
     adapter.submit.ops = vec![BoundedSeats::put(1, None, 2)];
     let after = crate::adapter::ordered_fingerprint(adapter, &adapter.submit).unwrap();
     assert_ne!(before, after);
-    assert_eq!(after, crate::adapter::submit_fingerprint(&adapter.submit, &adapter.fences).unwrap());
+    assert_eq!(after, crate::adapter::submit_fingerprint(&adapter.submit, adapter.expected_incarnation).unwrap());
 
     let mut session = native_request(&[5; 16]);
     session.request_digest = Some([7; 32]);

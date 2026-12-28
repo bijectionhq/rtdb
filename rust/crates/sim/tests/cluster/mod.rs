@@ -337,7 +337,6 @@ fn create_typed_shadow(seed: u64) -> Model {
     id[8..].copy_from_slice(&seed.to_be_bytes());
     let mut db = Model::create(id, [7; 32]);
     let req = Submit {
-        fence_lineage: None,
         blinding: None,
         database_id: LogId::of(DatabaseId(id)).bytes(),
         retry_key: shadow_retry_key(1),
@@ -368,7 +367,6 @@ fn create_typed_shadow(seed: u64) -> Model {
 fn shadow_put(db: &mut Model, seq: u64, key: i64, val: &str, unit_tag: &str, ts: i64) {
     let db_id = db.cut().basis.database_id();
     let req = Submit {
-        fence_lineage: None,
         blinding: None,
         database_id: LogId::of(DatabaseId(db_id)).bytes(),
         retry_key: shadow_retry_key(seq),
@@ -403,7 +401,6 @@ fn shadow_put(db: &mut Model, seq: u64, key: i64, val: &str, unit_tag: &str, ts:
 fn shadow_erase(db: &mut Model, seq: u64, unit_tag: &str, ts: i64) {
     let db_id = db.cut().basis.database_id();
     let req = Submit {
-        fence_lineage: None,
         blinding: None,
         database_id: LogId::of(DatabaseId(db_id)).bytes(),
         retry_key: shadow_retry_key(seq),

@@ -2683,7 +2683,7 @@ mod tests {
             last.expect("a final submit outcome")
         }
         let submit = |retry: u8, ops: Vec<Mutation>| Submit {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id: LogId::of(db_id).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards: vec![],
@@ -2966,7 +2966,7 @@ mod tests {
         let grants_table = TableName::new("app", "grants").unwrap();
         let missing_table = TableName::new("app", "never_opened").unwrap();
         let submit = |retry: u8, ops: Vec<Mutation>| Submit {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id: LogId::of(db_id).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards: vec![],
@@ -3236,7 +3236,7 @@ mod tests {
         const KEY_PREFIX: &[u8] = b"p";
         let items_table = TableName::new("app", "items").unwrap();
         let submit = |retry: u8, ops: Vec<Mutation>| Submit {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id: LogId::of(db_id).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards: vec![],

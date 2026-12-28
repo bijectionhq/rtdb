@@ -356,11 +356,6 @@ mod tests {
             (public::NEED_READS.code(), "rtdb/need-reads", "40001"),
             (public::UNCERTIFIED_COVERAGE.code(), "rtdb/uncertified-coverage", "55000"),
             (public::PARK_UNSETTLED.code(), "rtdb/park-unsettled", "55000"),
-            (public::FENCES_UNENROLLED.code(), "rtdb/fences-unenrolled", "55000"),
-            (public::FENCE_REGISTERS_UNAVAILABLE.code(), "rtdb/fence-registers-unavailable", "55000"),
-            (public::FENCE_REGISTER_BEHIND.code(), "rtdb/fence-register-behind", "55000"),
-            (public::FENCE_REGISTER_REBUILT.code(), "rtdb/fence-register-rebuilt", "55000"),
-            (public::FENCE_CENSUS_UNSETTLED.code(), "rtdb/fence-census-unsettled", "55000"),
             (public::SPAN_BUSY.code(), "rtdb/span-busy", "55P03"),
             (public::NO_BIRTH_POOL.code(), "rtdb.multi/no-birth-pool", "55000"),
         ] {

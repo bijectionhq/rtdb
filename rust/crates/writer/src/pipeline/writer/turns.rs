@@ -78,7 +78,6 @@ pub enum Turns {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum WriterSource {
     Revocations,
-    Fences,
     /// The age limit of an idle writer's unpublished bytes.
     IdleCut,
     Relief,
@@ -231,7 +230,6 @@ impl ExclusiveCore for Turns {
         let idle = matches!(gates.cut, CutBar::Idle);
         let (listens, place) = match source {
             WriterSource::Revocations => (true, 0),
-            WriterSource::Fences => (true, 1),
             WriterSource::IdleCut => (idle, 2),
             // Ahead of fresh writes: under pressure they would only be refused, and a due segment must end while there is
             // still room for the cut and root that release it.

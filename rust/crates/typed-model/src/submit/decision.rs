@@ -18,7 +18,7 @@ mod layout;
 mod leaf;
 pub use layout::{Binding, Outcome, RefusalClass};
 
-const DOMAIN: &[u8] = b"rtdb/decision/v1\0";
+const DOMAIN: &[u8] = b"rtdb/decision/v2\0";
 
 impl RefusalClass {
     /// `None` for a refusal the writer never records.
@@ -27,7 +27,6 @@ impl RefusalClass {
             Refusal::OutsideWindow(WindowSide::Early) => Some(Self::OutsideEarly),
             Refusal::OutsideWindow(WindowSide::Late) => Some(Self::OutsideLate),
             Refusal::ClockExhausted => Some(Self::ClockExhausted),
-            Refusal::Fence(_) => Some(Self::Fence),
             Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. } | Refusal::LeadsTooFar
             | Refusal::BasisRetired { .. } | Refusal::BasisAfterPredecessor { .. } | Refusal::AssertFailed { .. }
             | Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. } | Refusal::Expired { .. }
@@ -80,7 +79,7 @@ mod tests {
             },
             batch_digest: [2; 32],
             adds: vec![AddResult { mutation_ordinal: 0, effective_delta: 5 }],
-            erasures: vec![[4; 16]], fences: Vec::new(),
+            erasures: vec![[4; 16]],
         }
     }
 
@@ -107,7 +106,7 @@ mod tests {
         seen.push(commitment(&binding(5, 1), &key, &Outcome::Applied { evidence: &base }).unwrap());
         seen.push(commitment(&binding(6, 1), &RetryIdentity::perpetual([8; 16]).unwrap(), &Outcome::Applied { evidence: &base }).unwrap());
         for class in [RefusalClass::OutsideEarly, RefusalClass::OutsideLate, RefusalClass::ClockExhausted,
-            RefusalClass::Capacity, RefusalClass::Fence]
+            RefusalClass::Capacity]
         {
             seen.push(commitment(&binding(6, 1), &key, &Outcome::Refused(class)).unwrap());
         }

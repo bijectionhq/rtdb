@@ -29,9 +29,6 @@ const EPOCH: &str = "epoch";
 const TABLE: &str = "table";
 const MISSING_EVIDENCE: &str = "missing-evidence";
 pub(super) const ROOT_VERSION: &str = "current-root-version";
-const LINEAGE: &str = "fence-lineage";
-const LINEAGE_GENERATION: &str = "fence-generation";
-const LINEAGE_STORE_EPOCH: &str = "fence-store-epoch";
 const ANSWER_FLOOR: &str = "answer-floor";
 
 /// A writer epoch of a database, and the pool and the cell that hold it.
@@ -68,14 +65,6 @@ pub struct UndoneBy {
     pub marker: u64,
     pub cap: u64,
     pub cap_time_micros: Option<i64>,
-}
-
-/// The fence lineage that is in force.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CurrentLineage {
-    pub lineage: [u8; 28],
-    pub generation: u64,
-    pub store_epoch: u64,
 }
 
 impl Anomaly {
@@ -188,17 +177,6 @@ impl Anomaly {
 
     pub fn current_root_version(&self) -> Option<u64> { self.number(ROOT_VERSION) }
 
-    pub fn with_current_lineage(self, current: CurrentLineage) -> Self {
-        self.with_context(LINEAGE, hex_bytes(&current.lineage).into())
-            .with_context(LINEAGE_GENERATION, current.generation.into())
-            .with_context(LINEAGE_STORE_EPOCH, current.store_epoch.into())
-    }
-
-    pub fn current_lineage(&self) -> Option<CurrentLineage> {
-        facts_step::all_of_three(self.id(LINEAGE), self.number(LINEAGE_GENERATION), self.number(LINEAGE_STORE_EPOCH))
-            .map(|(lineage, generation, store_epoch)| CurrentLineage { lineage, generation, store_epoch })
-    }
-
     /// Adds the lowest position whose answers can still be held, where a held answer is refused because it is older. Only a
     /// handle whose seal was opened is told this, so a forged one learns nothing.
     pub fn with_answer_floor(self, position: u64) -> Self { self.with_context(ANSWER_FLOOR, position.into()) }
@@ -237,11 +215,9 @@ mod tests {
         }
         let undone = relayed(&Anomaly::cut_undone([7; 16], 12, 8, Some(40))).undone();
         assert_eq!(undone, Some(UndoneBy { database: [7; 16], marker: 12, cap: 8, cap_time_micros: Some(40) }));
-        let current = CurrentLineage { lineage: [5; 28], generation: 2, store_epoch: 3 };
         let bare = Anomaly::from_code(public::HEAD_MOVED.code(), "another seal won");
-        assert_eq!(relayed(&bare.clone().with_current_lineage(current)).current_lineage(), Some(current));
         assert_eq!(relayed(&bare.clone().with_answer_floor(41)).answer_floor(), Some(41));
         assert_eq!(bare.answer_floor(), None);
-        assert_eq!((bare.moved_head(), bare.held_scope(), bare.undone(), bare.current_lineage()), (None, None, None, None));
+        assert_eq!((bare.moved_head(), bare.held_scope(), bare.undone()), (None, None, None));
     }
 }

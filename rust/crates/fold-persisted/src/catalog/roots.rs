@@ -190,9 +190,6 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::history::DecidedThrough>().expect("unique schema family");
     inventory.add::<crate::history::IndexRows>().expect("unique schema family");
     inventory.add_lazy::<crate::history::PrincipalRevocationCheckpoint>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::FenceFloors>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::FenceEdits>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::FencesEnrolled>().expect("unique schema family");
     inventory.add_lazy::<crate::history::TableVersionHistory>().expect("unique schema family");
     inventory.add_lazy::<crate::history::ColdArchiveIndex>().expect("unique schema family");
     inventory.add_lazy::<crate::history::InstantSeriesManifest>().expect("unique schema family");

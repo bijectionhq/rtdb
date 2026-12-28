@@ -703,7 +703,6 @@ fn encode_control_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind>
     use proto::mutation::Kind;
     Some(match mutation {
         Mutation::SetGlobal { key, value_digest } => Kind::SetGlobal(proto::SetGlobal { key: Some(key.clone()), value_digest: Some(value_digest.to_vec()) }),
-        Mutation::Fence(operation) => Kind::Fence(rtdb_fold_persisted::history::encode_fence_operation(operation)),
         Mutation::Erase(erase) => Kind::Erase(encode_erase_units(erase)),
         Mutation::RequireUnique(condition) => Kind::RequireUnique(unique(condition)),
         _ => return None,
@@ -800,7 +799,6 @@ fn decode_control_mutation(kind: proto::mutation::Kind) -> Result<Mutation> {
             key: valid_global_key(required(wire.key, "a named global key")?)?,
             value_digest: array(required(wire.value_digest, "a named global value digest")?, "global value digest")?,
         },
-        Kind::Fence(operation) => Mutation::Fence(rtdb_fold_persisted::history::decode_fence_operation(operation)?),
         Kind::Erase(erase) => decode_erase_mutation(erase)?,
         Kind::RequireUnique(condition) => Mutation::RequireUnique(unique_of(condition)?),
         other => decode_maintenance_mutation(other)?,
@@ -888,7 +886,6 @@ pub(crate) fn submit_of(submit: Option<proto::Submit>) -> Result<Submit> {
     let submit = required(submit, "an adapter submission")?;
     // The lineage name travels in the canonical request's prefix, outside this frozen message.
     Ok(Submit {
-        fence_lineage: None,
         blinding: submit.blinding.map(|value| array(value, "a submission's blinding value").map(Blinding::new)).transpose()?,
         database_id: array(required(submit.database_id, "a submission's database")?, "submission database")?,
         retry_key: rtdb_domain::retry_identity::RetryIdentity::decode_ledger_bytes(&required(submit.retry_key, "a submission's retry key")?)
@@ -1371,7 +1368,7 @@ mod tests {
             primary_key: vec!["_id".into()], partition_by: Some("_id".to_owned()),
         };
         Submit {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id: [3; 32],
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(),
             guards: vec![

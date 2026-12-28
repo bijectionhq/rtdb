@@ -35,7 +35,7 @@ fn request(database: &SimHandle, tag: u8, ops: Vec<Mutation>) -> Submit {
     token[1] = tag;
     Submit {
         database_id: LogId::of(database.id()).bytes(), retry_key: RetryIdentity::perpetual(token).unwrap(),
-        guards: vec![], within: None, ops, fence_lineage: None, blinding: None,
+        guards: vec![], within: None, ops, blinding: None,
     }
 }
 

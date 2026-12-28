@@ -15,7 +15,7 @@ fn main() -> Result<(), Anomaly> {
     let write = |n: u8| Submit {
         database_id: LogId::of(DatabaseId(root)).bytes(),
         retry_key: RetryIdentity::perpetual([n; 16]).unwrap(),
-        fence_lineage: None, blinding: None, guards: vec![], within: None,
+        blinding: None, guards: vec![], within: None,
         ops: vec![Mutation::SetGlobal { key: b"current".to_vec(), value_digest: [n; 32] }],
     };
     let visibility = DecisionScope::unrestricted();

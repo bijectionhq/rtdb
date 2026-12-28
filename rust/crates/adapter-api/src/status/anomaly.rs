@@ -204,7 +204,6 @@ fn query_refusal(error: &Anomaly, kind: IncorrectKind) -> Reason {
 fn forbidden_refusal(error: &Anomaly, kind: ForbiddenKind) -> Option<Reason> {
     use refusal_step::ForbiddenLeaf;
     Some(match refusal_step::forbidden_leaf(kind, error.code.detail)? {
-        ForbiddenLeaf::FenceEnrolledCellMove => Reason::FenceEnrolledCellMove(Empty {}),
         ForbiddenLeaf::NoStableActor => Reason::NoStableActor(Empty {}),
         ForbiddenLeaf::ConfigurationDrift => Reason::ConfigurationDrift(Empty {}),
         ForbiddenLeaf::GrantRootRotationNotAuthorized => Reason::GrantRootRotationNotAuthorized(Empty {}),
@@ -572,7 +571,7 @@ mod tests {
         for kind in [Kind::NotFound(NotFoundKind::Database).code(), public::NO_HEAD.code()] {
             assert!(matches!(reason(kind.clone()), Reason::Gone(_)), "{kind:?}");
         }
-        for kind in [Kind::NotFound(NotFoundKind::NotFound).code(), public::FOUNDER_UNDECLARED.code(), public::FENCE_REBUILD_UNKNOWN.code(), public::TABLE.code(),
+        for kind in [Kind::NotFound(NotFoundKind::NotFound).code(), public::FOUNDER_UNDECLARED.code(), public::TABLE.code(),
             public::MISSING_OBJECT.code(), Kind::NotFound(NotFoundKind::KeyExpired).code(), public::CUT_RETIRED.code(), Kind::NotFound(NotFoundKind::NotRetained).code(),
             public::CUT_UNSEALABLE.code(), public::INCOMPLETE_HISTORY.code()] {
             assert!(!matches!(reason(kind.clone()), Reason::Gone(_)), "{kind:?}");

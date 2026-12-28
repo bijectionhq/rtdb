@@ -24,7 +24,14 @@ use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_tx::replay::Committed;
 
 mod admission;
-pub mod fences;
+/// The authenticated, complete Cell Control view used by the ordering task.
+#[async_trait::async_trait]
+pub trait PrincipalRevocationReader: Send + Sync {
+    async fn read_principal_revocations(
+        &self, cell: &rtdb_store::register::Cell,
+    ) -> rtdb_value::error::Result<Arc<rtdb_domain::principal_revocation::PrincipalRevocations>>;
+}
+
 mod flow;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod log_budget;
@@ -150,8 +157,7 @@ pub struct WriterOptions {
     pub masking_marks: Option<rtdb_erase_ledger::erase_ledger::MaskingMarks>,
     /// The database's census read fence, which the writer honours when attached.
     pub census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
-    pub fence_registers: Option<Arc<dyn fences::FenceRegisters>>,
-    pub principal_revocations: Option<Arc<dyn fences::PrincipalRevocationReader>>,
+    pub principal_revocations: Option<Arc<dyn PrincipalRevocationReader>>,
     /// Whether the roots that a write was admitted under still stand. A writer of no cell has none.
     /// Where the writer makes an equivocation durable before it answers. Without it the report waits for the acting cell.
     pub equivocations: Option<Arc<dyn EquivocationRecorder>>,

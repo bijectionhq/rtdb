@@ -32,7 +32,7 @@ fn main() -> io::Result<()> {
         token[1] = time;
         let request = Submit {
             database_id: LogId::of(DatabaseId(id)).bytes(), retry_key: RetryIdentity::perpetual(token).unwrap(),
-            guards: vec![], within: None, ops: vec![op], fence_lineage: None, blinding: None,
+            guards: vec![], within: None, ops: vec![op], blinding: None,
         };
         let decision = db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))?;
         if !matches!(decision, Ok(Evidence::Applied { .. })) {

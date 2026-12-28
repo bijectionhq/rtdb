@@ -10,7 +10,7 @@
 //! same position.
 
 use prost::Message as _;
-use rtdb_typed_model::fence::{FenceActor, FenceLineageName};
+use rtdb_typed_model::owner_counter::CounterActor;
 use rtdb_typed_model::judge::BatchOutcome;
 use rtdb_typed_model::submit::{Commitments, Mutation, PartBlinding, SWEEP_PRINCIPAL, Submit};
 use {rtdb_storage_encoding::{hash::Digest, id::Place}, rtdb_value::error::Result, rtdb_domain::retry_identity::RetryIdentity};
@@ -23,8 +23,8 @@ use super::{
 use crate::adapter::{arm_commitment, commitments};
 use crate::errors::invalid_record;
 use rtdb_tx_contract::proto;
-use crate::family::{array, fences, required, typed};
-use rtdb_tx_contract::premises::FencePremises;
+use crate::family::{array, required, typed};
+use rtdb_typed_model::submit::DatabaseIncarnation;
 use crate::model::GuardedWrite;
 
 pub use super::canonical::RecordedRequest;
@@ -63,8 +63,8 @@ enum Body {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecordedSubmission {
     pub(crate) principal: [u8; 32],
-    pub(crate) fences: FencePremises,
-    pub(crate) fence_actor: Option<FenceActor>,
+    pub(crate) expected_incarnation: Option<DatabaseIncarnation>,
+    pub(crate) counter_actor: Option<CounterActor>,
     pub(crate) publication_manifest: Option<Digest>,
     pub(crate) publication_intent: Option<Digest>,
     pub(crate) answered: Answered,
@@ -113,13 +113,6 @@ impl RecordedSubmission {
         })
     }
 
-    /// Whether the submission writes a fence. It names its lineage exactly then.
-    pub(crate) fn writes_fence(&self) -> bool { self.submit.fence_lineage.is_some() }
-
-    pub(crate) fn fence_namespace(&self) -> Option<rtdb_typed_model::fence::FenceNamespace> {
-        self.submit.fence_namespace(self.fence_actor?)
-    }
-
     /// Whether everything the submission applied is erasure ([`rtdb_typed_engine::submit::erases_only`]).
     pub(crate) fn erased_only(&self) -> bool {
         self.answered == Answered::Applied && rtdb_typed_engine::submit::erases_only(&self.submit.ops)
@@ -143,9 +136,8 @@ impl RecordedSubmission {
             database_id: Some(self.submit.database_id.to_vec()),
             retry_key: Some(self.submit.retry_key.as_bytes().to_vec()),
             within: self.submit.within.map(typed::history_window),
-            fence_actor: self.fence_actor.map(|actor| actor.digest().to_vec()),
-            fence_lineage: self.submit.fence_lineage.as_ref().map(|name| name.as_str().to_owned()),
-            fences: fences::premises(&self.fences),
+            counter_actor: self.counter_actor.map(|actor| actor.digest().to_vec()),
+            expected_incarnation: self.expected_incarnation.map(|value| value.bytes().to_vec()),
             publication_manifest: self.publication_manifest.map(|digest| digest.to_vec()),
             publication_intent: self.publication_intent.map(|digest| digest.to_vec()),
             premises: self.premises.map(|digest| digest.to_vec()),
@@ -160,16 +152,14 @@ impl RecordedSubmission {
         let retry_key = RetryIdentity::decode_ledger_bytes(&required(message.retry_key, "a submission's retry key")?)
             .map_err(|_| invalid_record())?;
         let (answered, arm) = answered_arm(message.kept);
-        let lineage = message.fence_lineage.map(|name| FenceLineageName::new(&name).ok_or_else(invalid_record)).transpose()?;
         let submission = Self {
             principal: array(required(message.principal, "a submission's principal")?, "principal")?,
-            fences: fences::premises_of(message.fences)?,
-            fence_actor: message.fence_actor.map(|actor| array(actor, "fence actor").map(FenceActor::new)).transpose()?,
+            expected_incarnation: message.expected_incarnation.map(|bytes| array(bytes, "database incarnation").map(DatabaseIncarnation::from_bytes)).transpose()?,
+            counter_actor: message.counter_actor.map(|actor| array(actor, "counter actor").map(CounterActor::new)).transpose()?,
             publication_manifest: digest(message.publication_manifest)?,
             publication_intent: digest(message.publication_intent)?,
             answered,
             submit: Submit {
-                fence_lineage: lineage,
                 blinding: None,
                 database_id: array(required(message.database_id, "a submission's database")?, "submission database")?,
                 retry_key,
@@ -182,22 +172,17 @@ impl RecordedSubmission {
             blinding: digest(message.blinding)?.map(PartBlinding::new),
         };
         let kept = answered.kept();
-        if !submission.fences_agree()
+        if !submission.bindings_agree()
             || !step::arm_fields(kept, submission.primary.is_some(), submission.blinding.is_some())
         {
-            return Err(invalid_record());
-        }
-        if kept && !submission.submit.fence_lineage_matches_writes() {
             return Err(invalid_record());
         }
         Ok(submission)
     }
 
-    /// Whether a record names the actor, the lineage and the manifest that its fences and its publication need.
-    fn fences_agree(&self) -> bool {
-        step::fences_named(
-            self.fence_actor.is_some(), self.submit.needs_actor(), self.submit.has_fence_writes(), self.submit.fence_lineage.is_some(),
-        ) && step::intent_stands(self.publication_intent.is_some(), self.publication_manifest.is_some())
+    fn bindings_agree(&self) -> bool {
+        self.counter_actor.is_some() == self.submit.adds_owner_counters()
+            && step::intent_stands(self.publication_intent.is_some(), self.publication_manifest.is_some())
     }
 
 }
@@ -241,19 +226,18 @@ impl Recorded {
             Some(adapter) => {
                 let submit = &adapter.submit;
                 let kept = answered.kept();
-                let commitments = fenced_commitments(submit)?;
+                let commitments = commitments(submit);
                 let ops = if kept { submit.ops.clone() } else { Vec::new() };
                 Body::Typed(Box::new(RecordedSubmission {
                     principal: adapter.principal,
-                    fences: adapter.fences.clone(),
-                    fence_actor: kept_actor(adapter.fence_actor, submit, &ops),
+                    expected_incarnation: adapter.expected_incarnation,
+                    counter_actor: kept_actor(adapter.counter_actor, &ops),
                     publication_manifest: adapter.publication_manifest, publication_intent: adapter.publication_intent,
                     answered,
                     premises: commitments.premises,
                     primary: (!kept).then_some(commitments.primary),
                     blinding: submit.blinding.filter(|_| kept).map(|value| value.of_part(rtdb_typed_model::submit::Part::Primary)),
                     submit: Submit {
-                        fence_lineage: submit.fence_lineage.clone(),
                         blinding: None,
                         database_id: submit.database_id,
                         retry_key: submit.retry_key.clone(),
@@ -298,16 +282,10 @@ impl Recorded {
     }
 }
 
-/// The commitments to the parts of a submission. Replay reads that an arm writes a fence from the lineage alone.
-fn fenced_commitments(submit: &Submit) -> Result<Commitments> {
-    if !submit.fence_lineage_matches_writes() { return Err(invalid_record()); }
-    Ok(commitments(submit))
-}
-
 /// The actor that a record keeps. The counters of a withheld arm took no add, so only the kept arm's need the actor.
-fn kept_actor(actor: Option<FenceActor>, submit: &Submit, ops: &[Mutation]) -> Option<FenceActor> {
+fn kept_actor(actor: Option<CounterActor>, ops: &[Mutation]) -> Option<CounterActor> {
     let counts = ops.iter().any(|op| matches!(op, Mutation::AddOwnerCounter(_)));
-    actor.filter(|_| step::keeps_actor(submit.fence_lineage.is_some(), counts))
+    actor.filter(|_| counts)
 }
 
 impl RecordedRequest {
@@ -359,7 +337,7 @@ mod tests {
         };
         let retry_key = RetryIdentity::perpetual([5; 16]).unwrap();
         GuardedWrite::adapter([2; 32], Submit {
-            fence_lineage: None, blinding: None, database_id: [1; 32], retry_key, guards: vec![global("guard-word")],
+            blinding: None, database_id: [1; 32], retry_key, guards: vec![global("guard-word")],
             ops: vec![delete("primary-word")],
             within: None,
         })
@@ -443,7 +421,7 @@ mod tests {
         assert!(edited(|_| ()).is_ok());
         assert!(edited(|submission| submission.primary = Some(vec![0; 32])).is_err(), "an arm is kept or committed to, never both");
         assert!(edited(|submission| submission.kept = None).is_err(), "nor neither");
-        assert!(edited(|submission| submission.fence_actor = Some(vec![3; 32])).is_err());
+        assert!(edited(|submission| submission.counter_actor = Some(vec![3; 32])).is_err());
         assert!(edited(|submission| submission.blinding = Some(vec![3; 31])).is_err());
         let refused = RecordedRequest::refused(&guarded_delete()).unwrap();
         let mut message = proto::RecordedRequest::decode(refused.as_bytes()).unwrap();

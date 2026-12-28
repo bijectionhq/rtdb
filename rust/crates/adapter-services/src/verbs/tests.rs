@@ -320,7 +320,6 @@ impl SealedSubmits {
             }
         };
         Ok(SubmitResult::Applied(proto::Applied {
-            fences: Vec::new(),
             cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: Some(last), time_micros: Some(time) }),
             batch_digest: Bytes::from_static(&[9; 32]),
             sealed: Some(sealed),
@@ -374,7 +373,6 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
     let (signer, genesis) = &segments.segments[0];
     let timed = |position: u64, time: i64| proto::Cut { time_micros: Some(time), ..cut(position) };
     let applied = |cut: proto::Cut, (sealed, frame): (proto::SealEvidence, proto::FrameEvidence)| proto::Applied {
-        fences: Vec::new(),
         cut: Some(cut),
         batch_digest: Bytes::from_static(&[9; 32]),
         sealed: Some(sealed),
@@ -799,7 +797,6 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
     let (signer, genesis) = &segments.segments[0];
     let (sealed, frame) = crate::protocol::seal_evidence::tests::sealed_frame(signer, genesis, 0, 1, 1, 0);
     let mut applied = proto::Applied {
-        fences: Vec::new(),
         cut: Some(proto::Cut { time_micros: Some(1), ..cut(1) }),
         batch_digest: Bytes::from_static(&[9; 32]),
         sealed: Some(sealed),
@@ -3261,37 +3258,19 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
 
 #[test]
 fn a_submit_carries_the_incarnation_that_its_caller_observed() {
-    use rtdb_typed_model::fence::FenceIncarnation;
+    use rtdb_typed_model::submit::DatabaseIncarnation;
     use rtdb_storage_encoding::coord::Version;
 
     let database = DatabaseId([6; 16]);
     let submit = tx::Submit {
-        fence_lineage: None, blinding: None,
+        blinding: None,
         database_id: LogId::of(database).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(),
         guards: vec![tx::Guard::Witnessed { sealed: vec![1; 32] }], ops: vec![], within: None,
     };
-    let incarnation = FenceIncarnation { database, marker: Version(2) };
+    let incarnation = DatabaseIncarnation { database, marker: Version(2) };
     let wire = typed_wire::submit_to_wire(&submit, database, "ledger-data", None, None).unwrap();
     let wire = typed_wire::submit_for_incarnation(wire, incarnation);
     let lowered = DecodedSubmit::decode(&wire, wire.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().order.unwrap().transaction.unwrap();
-    assert_eq!(lowered.fences.expected_incarnation, Some(incarnation));
-    assert!(lowered.fences.claims.is_empty());
+    assert_eq!(lowered.expected_incarnation, Some(incarnation));
 }
 
-#[test]
-fn a_write_of_a_fence_has_no_form_on_the_wire() {
-    use rtdb_typed_model::fence::{FenceKey, FenceLineage, FenceLineageName, FenceValue, FenceWrite};
-
-    let database = DatabaseId([6; 16]);
-    let raise = FenceWrite::Raise {
-        key: FenceKey { lineage: FenceLineage::first(database), slot: 2 }, value: FenceValue::at(9).unwrap(), issued_under: None,
-    };
-    let submit = |fence_lineage, ops| tx::Submit {
-        fence_lineage, blinding: None,
-        database_id: LogId::of(database).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(),
-        guards: vec![], ops, within: None,
-    };
-    let encoded = |submit: &tx::Submit| typed_wire::submit_to_wire(submit, database, "ledger-data", None, None);
-    assert!(encoded(&submit(None, vec![tx::Mutation::Fence(raise)])).is_err());
-    assert!(encoded(&submit(FenceLineageName::new("installation-a"), vec![])).is_err());
-}

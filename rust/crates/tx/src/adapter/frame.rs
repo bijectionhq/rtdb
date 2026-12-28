@@ -58,7 +58,6 @@ pub struct SubmitFrame {
     fingerprint: Digest,
     publication_manifest: Option<Digest>,
     metadata_digest: Option<Digest>,
-    fences: Option<Vec<rtdb_typed_model::fence::FenceState>>,
     outcome: BatchOutcome,
     reclaimed_bounds: Vec<Write>,
 }
@@ -77,7 +76,6 @@ impl SubmitFrame {
             fingerprint: *batch.fingerprint(),
             publication_manifest: None,
             metadata_digest: None,
-            fences: None,
             reclaimed_bounds: batch.reclaimed_bounds().to_vec(),
             outcome: batch.into_outcome(),
         }
@@ -86,10 +84,6 @@ impl SubmitFrame {
     pub(crate) fn with_publication_manifest(mut self, manifest: Option<Digest>) -> Self {
         self.publication_manifest = manifest;
         self
-    }
-
-    pub(crate) fn set_fences(&mut self, states: Vec<rtdb_typed_model::fence::FenceState>) {
-        self.fences = Some(states);
     }
 
     pub(crate) fn set_metadata_digest(&mut self, digest: Option<Digest>) {
@@ -102,7 +96,7 @@ impl SubmitFrame {
                 frame_step::is_effectless(writes.len(), adds.len(), erasures.len()),
             BatchOutcome::Refused(_) => false,
         };
-        frame_step::needs_order(effectless, self.publication_manifest.is_some(), self.metadata_digest.is_some(), self.fences.is_some())
+        frame_step::needs_order(effectless, self.publication_manifest.is_some(), self.metadata_digest.is_some())
     }
 
     pub(crate) fn set_time_assignment(&mut self, assigned: crate::model::AssignedTime) -> Result<()> {
@@ -116,10 +110,6 @@ impl SubmitFrame {
             return Err(invalid_frame());
         }
         Ok(())
-    }
-
-    pub(crate) fn fences(&self) -> Option<&[rtdb_typed_model::fence::FenceState]> {
-        self.fences.as_deref()
     }
 
     /// Records a publication whose selected branch validated without row effects.
@@ -139,7 +129,6 @@ impl SubmitFrame {
             principal: submission.principal, retry_key: submission.submit.retry_key.clone(),
             publication_manifest: submission.publication_manifest,
             metadata_digest: None,
-            fences: None,
             reclaimed_bounds: Vec::new(),
             fingerprint: super::fingerprint::ordered_fingerprint(submission, &submission.submit).map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
@@ -171,9 +160,6 @@ impl SubmitFrame {
             fingerprint: Some(self.fingerprint.to_vec()),
             publication_manifest: self.publication_manifest.map(|digest| digest.to_vec()),
             metadata_digest: self.metadata_digest.map(|digest| digest.to_vec()),
-            fences: self.fences.as_ref().map(|states| proto::FenceOutcome {
-                states: states.iter().map(crate::family::fences::state).collect(),
-            }),
             reclaimed_bounds: self.reclaimed_bounds.iter().map(typed::write).collect(),
             outcome: Some(self.wire_outcome()?),
             ..Default::default()
@@ -195,8 +181,7 @@ impl SubmitFrame {
         let metadata_digest = frame.metadata_digest.map(|binding| digest(Some(binding))).transpose()?;
         let log = LogId::from_bytes(digest(frame.database_id)?);
         let outcome = outcome_of(present(frame.outcome)?)?;
-        if !frame_step::companions_stand(metadata_digest.is_some(), None, is_applied(&outcome)) { return Err(invalid_frame()); }
-        let fences = frame.fences.map(|fences| fences_of(fences, is_applied(&outcome))).transpose()?;
+        if !frame_step::companions_stand(metadata_digest.is_some(), is_applied(&outcome)) { return Err(invalid_frame()); }
         let reclaimed_bounds = frame.reclaimed_bounds.into_iter().map(typed::write_of).collect::<Result<Vec<_>>>()?;
         if !frame_step::bounds_stand(reclaimed_bounds.len(), denies_bound(&outcome)) { return Err(invalid_frame()); }
         let opened = Self {
@@ -207,7 +192,6 @@ impl SubmitFrame {
             fingerprint: digest(frame.fingerprint)?,
             publication_manifest,
             metadata_digest,
-            fences,
             outcome,
             reclaimed_bounds,
         };
@@ -222,7 +206,7 @@ impl SubmitFrame {
 
 fn is_applied(outcome: &BatchOutcome) -> bool { matches!(outcome, BatchOutcome::Writes { .. }) }
 
-/// A refusal as its message states it. Only one of the time, of a bound or of a fence has a place in the order.
+/// A refusal as its message states it. Only one of the time or of a bound has a place in the order.
 fn wire_refusal(cause: &Refusal) -> Result<proto::submit_frame::Outcome> {
     use proto::submit_frame::Outcome;
     Ok(match cause {
@@ -230,7 +214,6 @@ fn wire_refusal(cause: &Refusal) -> Result<proto::submit_frame::Outcome> {
         Refusal::OutsideWindow(WindowSide::Late) => Outcome::Refused(proto::TimeRefusal::OutsideLate as i32),
         Refusal::ClockExhausted => Outcome::Refused(proto::TimeRefusal::ClockExhausted as i32),
         cause if cause.bound_denial().is_some() => Outcome::CapacityRefused(crate::family::refusal::adapter_refusal(cause)?),
-        Refusal::Fence(cause) => Outcome::FenceRefused(crate::family::fences::refusal(*cause)),
         _ => return Err(invalid_frame()),
     })
 }
@@ -248,7 +231,6 @@ fn outcome_of(wire: proto::submit_frame::Outcome) -> Result<BatchOutcome> {
         }
         Outcome::Refused(refusal) => time_refusal_of(refusal)?,
         Outcome::CapacityRefused(refusal) => capacity_refusal_of(refusal)?,
-        Outcome::FenceRefused(refusal) => Refusal::Fence(crate::family::fences::refusal_of(refusal)?),
     };
     Ok(BatchOutcome::Refused(refused))
 }
@@ -265,13 +247,6 @@ fn time_refusal_of(wire: i32) -> Result<Refusal> {
 fn capacity_refusal_of(wire: proto::AdapterRefusal) -> Result<Refusal> {
     let cause = crate::family::refusal::adapter_refusal_of(wire).map_err(|_| invalid_frame())?;
     if cause.bound_denial().is_some() { Ok(cause) } else { Err(invalid_frame()) }
-}
-
-/// The fences that an outcome was admitted under, each named once.
-fn fences_of(wire: proto::FenceOutcome, applied: bool) -> Result<Vec<rtdb_typed_model::fence::FenceState>> {
-    let states = wire.states.into_iter().map(crate::family::fences::state_of).collect::<Result<Vec<_>>>()?;
-    let sorted = states.is_sorted_by(|left, right| left.fence < right.fence);
-    if frame_step::companions_stand(false, Some(sorted), applied) { Ok(states) } else { Err(invalid_frame()) }
 }
 
 /// Each element of a list by `read`. What cannot be read makes the frame invalid.
@@ -341,7 +316,6 @@ impl SubmitFrame {
             BatchOutcome::Writes { adds, erasures, .. } => Evidence::Applied {
                 batch_digest: frame_digest, adds: adds.clone(),
                 erasures: erasures.clone(),
-                fences: self.fences.clone().unwrap_or_default(),
                 head: self.head(),
             },
             BatchOutcome::Refused(cause) => Evidence::Refused(cause.clone()),
@@ -416,7 +390,6 @@ mod tests {
             system_time_hint: None,
             system_time_lead: None,
             ordering_predecessor_time: None,
-            fences: None,
             reclaimed_bounds: Vec::new(),
             outcome: Some(proto::submit_frame::Outcome::Refused(proto::TimeRefusal::ClockExhausted as i32)),
         }

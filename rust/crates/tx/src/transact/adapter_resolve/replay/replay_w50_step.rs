@@ -7,8 +7,8 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn requires_frame_spec(receipt: bool, settlement: bool, release: bool, fences: bool, globals: bool, counter: bool) -> bool {
-    receipt || (settlement && !release) || fences || globals || counter
+pub(super) open spec fn requires_frame_spec(receipt: bool, settlement: bool, release: bool, globals: bool, counter: bool) -> bool {
+    receipt || (settlement && !release) || globals || counter
 }
 
 pub(super) open spec fn ordinals_complete_spec(extra_add: bool, remaining_erases: usize) -> bool {
@@ -18,10 +18,10 @@ pub(super) open spec fn ordinals_complete_spec(extra_add: bool, remaining_erases
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == requires_frame_spec(receipt, settlement, release, fences, globals, counter),
+    ensures out == requires_frame_spec(receipt, settlement, release, globals, counter),
 ))]
-pub(super) fn requires_frame(receipt: bool, settlement: bool, release: bool, fences: bool, globals: bool, counter: bool) -> bool {
-    receipt || fences || globals || counter || (settlement && !release)
+pub(super) fn requires_frame(receipt: bool, settlement: bool, release: bool, globals: bool, counter: bool) -> bool {
+    receipt || globals || counter || (settlement && !release)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -7,7 +7,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use proto::adapter_refusal::{CapacityExceeded, GuardVersion, IncompatibleDefinition, IndexBuilding, Kind};
 use rtdb_tx_contract::proto;
-use super::{array, fences, index, invalid, required, typed};
+use super::{array, index, invalid, required, typed};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -25,7 +25,7 @@ fn cause_kind(cause: &Refusal) -> Result<Kind> {
         Refusal::OutsideWindow(_) | Refusal::NotAfterPredecessor { .. } | Refusal::LeadsTooFar | Refusal::ClockExhausted
         | Refusal::RetryUnverifiable { .. } => clock_kind(cause),
         Refusal::BasisRetired { .. } | Refusal::BasisAfterPredecessor { .. } | Refusal::AssertFailed { .. }
-        | Refusal::Erased { .. } | Refusal::Fence(_) => barrier_kind(cause),
+        | Refusal::Erased { .. } => barrier_kind(cause),
         Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. } | Refusal::Expired { .. }
         | Refusal::InvalidMutation { .. } => mutation_kind(cause),
         Refusal::KeyConflict | Refusal::KeyExpired | Refusal::InvalidKey | Refusal::EvidenceUnavailable | Refusal::ReservationDeferred { .. } => key_kind(cause),
@@ -70,7 +70,6 @@ fn barrier_kind(cause: &Refusal) -> Result<Kind> {
         Refusal::BasisAfterPredecessor { guard, predecessor } => Kind::BasisAfterPredecessor(guard_version(guard, predecessor)),
         Refusal::AssertFailed { guard, .. } => Kind::AssertFailed(ordinal(guard)),
         Refusal::Erased { mutation, ref unit } => Kind::Erased(proto::adapter_refusal::Erased { mutation: Some(ordinal(mutation)), unit: Some(unit.clone()) }),
-        Refusal::Fence(cause) => Kind::Fence(fences::refusal(cause)),
         _ => return Err(unrecorded()),
     })
 }
@@ -145,7 +144,7 @@ fn cause_of(kind: Kind) -> Result<Refusal> {
     match kind {
         Kind::OutsideWindow(_) | Kind::NotAfterPredecessor(_) | Kind::LeadsTooFar(_) | Kind::ClockExhausted(_) | Kind::RetryUnverifiable(_) => clock_cause(kind),
         Kind::BasisRetired(_) | Kind::BasisAfterPredecessor(_) | Kind::AssertFailed(_)
-        | Kind::Erased(_) | Kind::Fence(_) => barrier_cause(kind),
+        | Kind::Erased(_) => barrier_cause(kind),
         Kind::CounterBound(_) | Kind::CounterType(_) | Kind::ZeroVector(_) | Kind::Expired(_)
         | Kind::InvalidMutation(_) => mutation_cause(kind),
         Kind::KeyConflict(_) | Kind::KeyExpired(_) | Kind::InvalidKey(_) | Kind::EvidenceUnavailable(_) => key_cause(kind),
@@ -190,7 +189,6 @@ fn barrier_cause(kind: Kind) -> Result<Refusal> {
             mutation: index(required(erased.mutation, "an erased unit's mutation")?, "refused mutation")?,
             unit: required(erased.unit, "an erased unit")?,
         },
-        Kind::Fence(cause) => Refusal::Fence(fences::refusal_of(cause)?),
         _ => return Err(misread()),
     })
 }

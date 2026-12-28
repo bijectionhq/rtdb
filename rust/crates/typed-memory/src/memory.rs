@@ -1408,7 +1408,7 @@ impl MemoryDatabase {
     pub fn global_generations_at(
         &self, cut: Cut, records: &[rtdb_typed_model::submit::GlobalRef], scope: &ScopeFilter,
     ) -> Result<rtdb_typed_model::submit::GlobalGenerationsAt> {
-        use rtdb_typed_model::{fence::FenceIncarnation, submit::GlobalGenerationsAt};
+        use rtdb_typed_model::{submit::DatabaseIncarnation, submit::GlobalGenerationsAt};
         self.require_ordinary_history()?;
         match memory_step::gate_global_generations(*scope == ScopeFilter::Unrestricted, cut.database_id() == self.id) {
             memory_step::GlobalGenGate::Allowed => {}
@@ -1427,7 +1427,7 @@ impl MemoryDatabase {
             .unwrap_or_default();
         Ok(GlobalGenerationsAt {
             cut: self.timed_cut(version, retained),
-            incarnation: FenceIncarnation { database: DatabaseId(self.id), marker },
+            incarnation: DatabaseIncarnation { database: DatabaseId(self.id), marker },
             entries: records.iter().map(|record| (record.clone(), retained.global_generation(record))).collect(),
         })
     }
@@ -1436,13 +1436,13 @@ impl MemoryDatabase {
     pub fn named_global_changes(
         &self, keys: &BTreeSet<Vec<u8>>, after: Option<rtdb_typed_engine::submit::global_changes::Cursor>, scope: &ScopeFilter,
     ) -> Result<rtdb_typed_engine::submit::global_changes::Page> {
-        use rtdb_typed_model::fence::FenceIncarnation;
+        use rtdb_typed_model::submit::DatabaseIncarnation;
         use rtdb_typed_engine::submit::global_changes::{page, require_scope, Cursor};
         self.require_ordinary_history()?;
         require_scope(scope)?;
         let head = Cursor {
             position: Version(self.head),
-            incarnation: FenceIncarnation {
+            incarnation: DatabaseIncarnation {
                 database: DatabaseId(self.id), marker: self.restores.last().map_or(Version(0), |link| link.marker),
             },
         };

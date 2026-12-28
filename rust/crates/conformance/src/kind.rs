@@ -1,9 +1,9 @@
-//! The catalogue groups unread evidence together and keeps each fence failure distinct.
+//! The catalogue groups unread evidence together.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-use rtdb_client_api::{fence::FenceRefusal, submit::Refusal};
+use rtdb_client_api::submit::Refusal;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, Ord, PartialEq, PartialOrd))]
@@ -41,9 +41,6 @@ pub enum RefusalKind {
     Unsupported,
     Duplicate,
     ConstraintAboveWriter,
-    FenceFenced,
-    FencesUnconfirmed,
-    FencesUnenrolled,
     IncarnationChanged,
     GlobalChanged,
 }
@@ -85,9 +82,6 @@ impl RefusalKind {
             Self::Unsupported => *refusal is Unsupported,
             Self::Duplicate => *refusal is Duplicate,
             Self::ConstraintAboveWriter => *refusal is ConstraintAboveWriter,
-            Self::FenceFenced => *refusal matches Refusal::Fence(FenceRefusal::Fenced { .. }),
-            Self::FencesUnconfirmed => *refusal matches Refusal::Fence(FenceRefusal::FencesUnconfirmed { .. }),
-            Self::FencesUnenrolled => *refusal matches Refusal::Fence(FenceRefusal::FencesUnenrolled { .. }),
             Self::IncarnationChanged => *refusal is IncarnationChanged,
             Self::GlobalChanged => (*refusal is GlobalChanged) || (*refusal is GlobalChangedAt),
         },
@@ -128,11 +122,6 @@ impl RefusalKind {
             Refusal::InvalidReadWitness { .. } => Self::InvalidReadWitness,
             Refusal::ErasedAggregateField => Self::ErasedAggregateField,
             Refusal::InvalidPredicate { .. } => Self::InvalidPredicate,
-            Refusal::Fence(cause) => match cause {
-                FenceRefusal::Fenced { .. } => Self::FenceFenced,
-                FenceRefusal::FencesUnconfirmed { .. } => Self::FencesUnconfirmed,
-                FenceRefusal::FencesUnenrolled { .. } => Self::FencesUnenrolled,
-            },
             Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } => Self::GlobalChanged,
             Refusal::IncarnationChanged => Self::IncarnationChanged,
         }

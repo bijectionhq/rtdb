@@ -31,7 +31,7 @@ pub(super) fn staged_row(units: BTreeSet<Vec<u8>>) -> adapter::Mutation {
 }
 fn submit(ops: Vec<adapter::Mutation>) -> GuardedWrite {
     GuardedWrite::adapter([4; 32], adapter::Submit {
-        fence_lineage: None, blinding: None,
+        blinding: None,
         database_id: [1; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: Vec::new(), ops, within: None,
     })
 }

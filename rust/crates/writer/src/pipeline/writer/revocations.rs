@@ -98,8 +98,7 @@ impl RevocationPoll {
             // The writer goes on: to refuse would stop sound work while the store of Control's registers is away.
             Err(error) => if let Some(unread) = self.unseen.as_mut().and_then(|unseen| unseen.tell(clock)) {
                 tracing::error!(target: "rtdb::incident", database = %database.options.database, code = error.code.name,
-                    seconds = unread.as_secs(), "The writer of this database can not read the recorded revocations. A principal \
-                     revoked since the last read can still write and claim fences here. The warnings before this line name the cause");
+                    seconds = unread.as_secs(), "The writer of this database can not read the recorded revocations. The local revocation view may be stale. The warnings before this line name the cause");
             },
         }
     }

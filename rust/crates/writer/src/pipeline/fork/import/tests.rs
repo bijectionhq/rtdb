@@ -449,7 +449,7 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
     let typed = |database: Uuid, key: u8, ops| GuardedWrite::adapter([4; 32], Submit {
         database_id: LogId::of(DatabaseId::from(database)).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
-        fence_lineage: None, blinding: None, guards: vec![], ops, within: None,
+        blinding: None, guards: vec![], ops, within: None,
     });
     let table = TableName::new("sys", "kernel_funded").unwrap();
     let source = Cell::new();
@@ -1036,7 +1036,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     let other = KeyId::of(&raw_units[1]).0;
     source_cell.reach(issuer.head().cut().system_time.0.max(0) + 1);
     let receipt = issuer.writes().adapter_submit(epoch, [4; 32], Submit {
-        fence_lineage: None, blinding: None, database_id: log.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
+        blinding: None, database_id: log.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
         ops: vec![Mutation::Erase(EraseUnits { units: raw_units.into(), permit: [7; 32], requested_at: None })],
         within: None,
     }, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
@@ -1132,7 +1132,7 @@ async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_repl
     let raw = [b"unit/unsealed".to_vec(), b"unit/unsealed-other".to_vec()];
     let units = raw.each_ref().map(|unit| KeyId::of(unit).0);
     let receipt = issuer.writes().adapter_submit(epoch, [4; 32], Submit {
-        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
+        blinding: None, database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
         ops: vec![Mutation::Erase(EraseUnits { units: raw.into(), permit: [7; 32], requested_at: None })],
         within: None,
@@ -1192,7 +1192,7 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
     let typed = |key: u8, op| GuardedWrite::adapter([4; 32], Submit {
         database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
-        fence_lineage: None, blinding: None, guards: vec![], ops: vec![op], within: None,
+        blinding: None, guards: vec![], ops: vec![op], within: None,
     });
     let definition = || Mutation::Define(TableDef {
         table: table.clone(),

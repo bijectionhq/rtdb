@@ -131,7 +131,7 @@ struct AdapterTableMeta {
 struct SplitSubmitFrame {
     /// Pre-encoded field 1 (`database_id`), immutable across order rebinding.
     field1: Vec<u8>,
-    /// Pre-encoded fields 7..=20 (principal, retry_key, fingerprint, outcome, fences, metadata_digest), immutable across order rebinding.
+    /// Pre-encoded fields 7..=20 (principal, retry_key, fingerprint, outcome, metadata_digest), immutable across order rebinding.
     middle: Vec<u8>,
 }
 
@@ -173,17 +173,6 @@ struct AdapterRebindable {
     lineage_keys: rtdb_keys::lineage::LineageKeys,
 }
 
-fn adapter_fences_plain(adapter: &AdapterSubmission) -> bool {
-    rebind_step::plain_fences(
-        adapter.fences.claims.is_empty(),
-        adapter.fences.expected_incarnation.is_none(),
-        adapter.fence_gate.is_none(),
-        adapter.fence_admission.is_none(),
-        adapter.fence_read_count.is_none(),
-        adapter.fence_actor.is_none(),
-    )
-}
-
 fn adapter_publication_plain(adapter: &AdapterSubmission) -> bool {
     rebind_step::plain_publication(
         adapter.publication_manifest.is_none(),
@@ -203,15 +192,15 @@ fn adapter_staged_and_witnesses_plain(adapter: &AdapterSubmission) -> bool {
 }
 
 fn is_plain_adapter_submission(adapter: &AdapterSubmission) -> bool {
-    let fences_pub = state_step::plain_adapter_fences_and_pub(
+    let plain = state_step::plain_adapter_options(
         adapter.span.is_none(),
-        adapter_fences_plain(adapter), adapter.work.is_none(), adapter_publication_plain(adapter),
+        adapter.expected_incarnation.is_none() && adapter.counter_actor.is_none(), adapter.work.is_none(), adapter_publication_plain(adapter),
     );
     let guards = state_step::plain_adapter_guards(
         adapter_staged_and_witnesses_plain(adapter),
         rebind_step::plain_turn(adapter.turn.attempt.is_none(), adapter.closed_ancestors),
     );
-    fences_pub && guards
+    plain && guards
 }
 
 fn same_guard(left: &Guard, right: &Guard) -> bool {
@@ -383,10 +372,9 @@ fn adapter_submit_before_bound(submit: &rtdb_typed_model::submit::Submit) -> Opt
         Some(HistoryWindow::Before(before)) => Some(before),
         Some(HistoryWindow::NotBefore(_) | HistoryWindow::Between { .. }) => return None,
     };
-    let no_fences_global = !submit.has_issued_fence_writes() && !submit.has_fence_writes() && !submit.sets_global();
     let no_sweeps = adapter_submit_no_sweeps(submit);
     let ok = state_step::adapter_submit_rebind_eligible(
-        submit.fence_lineage.is_none(), !submit.erases(), no_fences_global, no_sweeps,
+        !submit.erases(), !submit.sets_global(), no_sweeps,
     );
     ok.then_some(before)
 }
@@ -2036,7 +2024,7 @@ impl TransactState {
         let visibility = authority.and_then(|authority| authority.labels).map(|labels| rtdb_domain::scope::ScopeFilter::scoped(labels.clone()).for_decision());
         // `now` is the caller's keeper sample taken as a point witness: its upper bound is the ceiling an erase decided
         // here is stamped at, and its lower bound admits the binding of a new unit.
-        let input = Input { request, position, time: None, census_moment: None, witnessed_lower: Some(now), witnessed_upper: Some(now), now, features, claims, authority, visibility: visibility.as_ref(), counter_epoch: Some(rtdb_storage_encoding::coord::WriterEpoch(1)), legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta) };
+        let input = Input { request, position, time: None, census_moment: None, witnessed_lower: Some(now), witnessed_upper: Some(now), now, features, claims, authority, visibility: visibility.as_ref(), counter_epoch: Some(rtdb_storage_encoding::coord::WriterEpoch(1)), legal_erasure_bound: self.legal_erasure_bound, answer_replays: None };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
@@ -2371,7 +2359,6 @@ pub(crate) struct Input<'a> {
     pub(crate) authority: Option<WriteAuthority<'a>>,
     pub(crate) visibility: Option<&'a rtdb_domain::scope::DecisionScope>,
     pub(crate) answer_replays: Option<&'a super::answer_replay::AnswerReplays>,
-    pub(crate) committed_fence_head: Option<&'a DbHead>,
     pub(crate) counter_epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
     /// The bound an erase's receipt stamps its legal deadline with ([`TransactState::legal_erasure_bound`]).
     pub(crate) legal_erasure_bound: std::time::Duration,

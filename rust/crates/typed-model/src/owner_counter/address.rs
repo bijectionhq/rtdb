@@ -12,9 +12,9 @@ use rtdb_storage_encoding::coord::DatabaseId;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::Serialize;
 
-use crate::fence::FenceActor;
+use super::actor::CounterActor;
 #[cfg(verus_keep_ghost)]
-use crate::fence::actors_are_ordered;
+use super::actor::actors_are_ordered;
 #[cfg(verus_keep_ghost)]
 use {rtdb_storage_encoding::lawful_keys::databases_are_ordered, rtdb_value::{
     byte_order_keys::{byte_order, byte_strings_are_ordered, byte_strings_compare_lexicographically, two_byte_strings},
@@ -57,7 +57,7 @@ pub struct Tenure {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub struct Address {
     pub tenure: Tenure,
-    pub actor: FenceActor,
+    pub actor: CounterActor,
     pub key: Key,
 }
 
@@ -176,7 +176,7 @@ pub proof fn addresses_are_ordered()
     tenures_are_ordered();
     actors_are_ordered();
     keys_are_ordered();
-    assert(obeys_cmp::<(Tenure, FenceActor, Key)>());
+    assert(obeys_cmp::<(Tenure, CounterActor, Key)>());
     let parts = |address: Address| (address.tenure, address.actor, address.key);
     assert forall|a: Address, b: Address| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> one_address(a, b) by {
         assert((a.tenure.cmp_spec(&b.tenure) == Ordering::Equal) <==> a.tenure == b.tenure);
@@ -197,7 +197,7 @@ pub proof fn addresses_are_ordered()
         assert(x.tenure.cmp_spec(&y.tenure) == tenure_order(x.tenure, y.tenure));
         assert(x.key.cmp_spec(&y.key) == key_order(x.key, y.key));
     }
-    lawful_through::<Address, (Tenure, FenceActor, Key)>(parts);
+    lawful_through::<Address, (Tenure, CounterActor, Key)>(parts);
 }
 
 impl orders::PartialEqSpecImpl for Tenure {
@@ -367,7 +367,7 @@ mod tests {
     #[test]
     fn the_lowest_and_the_highest_counter_say_whether_all_are_of_one_tenure() {
         let tenure = |epoch| Tenure { database: DatabaseId([0; 16]), owner: 1, epoch };
-        let address = |epoch| Address { tenure: tenure(epoch), actor: FenceActor::new([0; 32]), key: Key { window_end_micros: 1, scope: vec![] } };
+        let address = |epoch| Address { tenure: tenure(epoch), actor: CounterActor::new([0; 32]), key: Key { window_end_micros: 1, scope: vec![] } };
         let (one, two) = (address(1), address(2));
         assert!(tenure(1).opened_all(None, None) && tenure(1).opened_all(Some(&one), Some(&one)));
         assert!(!tenure(1).opened_all(Some(&one), Some(&two)) && !tenure(2).opened_all(Some(&one), Some(&two)));
@@ -377,7 +377,7 @@ mod tests {
     fn an_address_compares_by_tenure_actor_window_and_scope() {
         let address = |(database, owner, epoch, actor, window_end_micros, scope): (u8, u32, u64, u8, i64, &[u8])| Address {
             tenure: Tenure { database: DatabaseId([database; 16]), owner, epoch },
-            actor: FenceActor::new([actor; 32]), key: Key { window_end_micros, scope: scope.into() },
+            actor: CounterActor::new([actor; 32]), key: Key { window_end_micros, scope: scope.into() },
         };
         let sorted = [
             (0, 1, 1, 0, 0, &b""[..]), (0, 1, 1, 0, 0, b"\0"), (0, 1, 1, 0, 0, b"\xff"), (0, 1, 1, 0, 1, b""), (0, 1, 1, 1, -1, b""),

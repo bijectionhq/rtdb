@@ -1,7 +1,6 @@
 //! What became of a submission.
 use rtdb_value::error::public;
 use rtdb_typed_model::{
-    fence::FenceState,
     submit::{
         AddResult, Evidence, Head, HistoryWindow, Refusal, Submit,
         WindowSide,
@@ -56,7 +55,7 @@ impl Rejection {
             Refusal::OutsideWindow(_) | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. }
             | Refusal::LeadsTooFar | Refusal::ClockExhausted | Refusal::BasisAfterPredecessor { .. }
             | Refusal::Expired { .. } | Refusal::IndexBuilding { .. } | Refusal::KeyConflict
-            | Refusal::Fence(_) | Refusal::IncarnationChanged => return ErrorClass::Conflict,
+            | Refusal::IncarnationChanged => return ErrorClass::Conflict,
         };
         decision_w50_step::report(failure, ErrorClass::UnknownOutcome, ErrorClass::Overloaded, ErrorClass::Unavailable)
     }
@@ -83,11 +82,9 @@ pub struct Applied {
     pub batch_digest: Digest,
     pub adds: Vec<AddResult>,
     pub erasures: Vec<[u8; 16]>,
-    pub fences: Vec<FenceState>,
     /// The batch erases and stands, but answers that were captured before it may still be on their way after the deadline.
     pub late: bool,
-    /// What the client has verified of the record of the batch. `None` if it verifies nothing, and where the batch only found
-    /// its fences standing, which records nothing.
+    /// What the client has verified of the record of the batch. `None` when unverified.
     pub receipt: Option<CommitReceipt>,
 }
 
@@ -155,9 +152,9 @@ impl Decision {
     pub fn of(outcome: Result<Evidence, Refusal>) -> Result<Self, SubmitError> {
         Ok(match outcome {
             Ok(Evidence::Applied {
-                head, batch_digest, adds, erasures, fences,
+                head, batch_digest, adds, erasures,
             }) => Self::Applied(Applied {
-                head, batch_digest, adds, erasures, fences, late: false,
+                head, batch_digest, adds, erasures, late: false,
                 receipt: None,
             }),
             Ok(Evidence::Validated { head, .. }) => Self::Validated { head },
@@ -253,7 +250,7 @@ fn passing(cause: &Refusal) -> Option<SubmitError> {
         | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField
         | Refusal::InvalidPredicate { .. } | Refusal::CapacityExceeded(_) | Refusal::Unauthorized
         | Refusal::Unsupported { .. } | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter
-        | Refusal::Fence(_) | Refusal::IncarnationChanged => None,
+        | Refusal::IncarnationChanged => None,
     }
 }
 

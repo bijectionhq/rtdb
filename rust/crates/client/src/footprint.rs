@@ -53,10 +53,6 @@ impl Footprint {
 
     pub fn of(request: &Submit) -> Self {
         let mut footprint = Self::new(request.retry_key.clone());
-        if request.fence_lineage.is_some() {
-            footprint.barrier();
-            return footprint;
-        }
         for guard in &request.guards { footprint.guard(guard); }
         for op in request.all_ops() { footprint.op(op); }
         footprint
@@ -116,7 +112,7 @@ impl Footprint {
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
             | Mutation::DropTable { .. } | Mutation::RequireUnique(_) | Mutation::Erase(_)
             | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ActivateIndexStage(_)
-            | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => self.wide_op(op),
+            | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => self.wide_op(op),
         }
     }
 
@@ -146,7 +142,7 @@ pub(crate) mod tests {
     pub(crate) fn request(guards: Vec<Guard>, ops: Vec<Mutation>) -> Submit {
         Submit {
             database_id: [1; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(), guards, ops, within: None,
-            fence_lineage: None, blinding: None,
+            blinding: None,
         }
     }
 
@@ -193,13 +189,6 @@ pub(crate) mod tests {
         assert!(!meet(request(vec![absent("a", Some(2))], vec![]), write()));
         assert!(meet(request(vec![absent("a", None)], vec![]), write()));
         assert!(!meet(request(vec![absent("b", None)], vec![]), write()));
-    }
-
-    #[test]
-    fn a_fence_lineage_orders_unrelated_rows() {
-        let mut fenced = request(vec![], vec![delete("a", 1)]);
-        fenced.fence_lineage = Some(rtdb_typed_model::fence::FenceLineageName::new("term").unwrap());
-        assert!(meet(fenced, request(vec![], vec![delete("b", 2)])));
     }
 
     #[test]

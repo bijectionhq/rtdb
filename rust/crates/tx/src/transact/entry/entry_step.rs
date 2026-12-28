@@ -32,17 +32,16 @@ pub fn metadata_has_stored_edits(
 /// Whether `Metadata` carries any stored non-staging edit.
 #[cfg_attr(verus_keep_ghost, verus_spec(has =>
     ensures
-        has == (!defines_empty || has_hold || has_fence || has_globals || has_series || has_counter),
+        has == (!defines_empty || has_hold || has_globals || has_series || has_counter),
 ))]
 pub fn metadata_has_non_staging(
     defines_empty: bool,
     has_hold: bool,
-    has_fence: bool,
     has_globals: bool,
     has_series: bool,
     has_counter: bool,
 ) -> bool {
-    !defines_empty || has_hold || has_fence || has_globals || has_series || has_counter
+    !defines_empty || has_hold || has_globals || has_series || has_counter
 }
 
 /// Whether `InstantSeriesDelta` is non-empty (has registrations or sample edits).

@@ -17,9 +17,9 @@ use {
 use rtdb_schema_vocab::SystemColumn;
 
 pub use crate::model::{AnswerFloor, AdapterSubmission, CatalogEffect, Cell, Decision, Declaration,
-    Effects, FenceAdmission, FenceEnrollment, FenceGate, Frame, GrantedTime, Guard, GuardedWrite,
+    Effects, Frame, GrantedTime, Guard, GuardedWrite,
     PlacedEntity, Row, RowEffect, SideIndexDeclaration, Version, When, Window};
-use rtdb_tx_contract::{premises::FencePremises, receipt::Receipt};
+use rtdb_tx_contract::receipt::Receipt;
 pub(crate) use crate::model::{AssignedTime, Ungranted};
 pub use crate::family::request::{CanonicalRequest, Recorded, RecordedRequest, RecordedSubmission, SubmissionKind};
 pub(crate) use crate::family::request::Answered;
@@ -48,13 +48,6 @@ mod candidate;
 pub(crate) mod candidate_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_step;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod fence_gate;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod fence_premise;
-pub use fence_premise::must_enroll;
-mod fences;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod failed_guards;
@@ -203,14 +196,13 @@ impl GuardedWrite {
         let adapter = self.adapter.as_mut().filter(|adapter| adapter.publication_manifest.is_some()).ok_or_else(invalid_record)?;
         for part in parts {
             if let Some(expected) = part.expected_incarnation() {
-                if adapter.fences.expected_incarnation.is_some_and(|existing| existing != expected) {
+                if adapter.expected_incarnation.is_some_and(|existing| existing != expected) {
                     return Err(rtdb_value::error::Anomaly::from_code(
                         rtdb_typed_model::errors::INCARNATION_CHANGED, "Publication parts name different database incarnations",
                     ));
                 }
-                adapter.fences.expected_incarnation = Some(expected);
+                adapter.expected_incarnation = Some(expected);
             }
-            adapter.fences.claims.extend_from_slice(part.fence_claims());
         }
         Ok(self)
     }
@@ -297,7 +289,7 @@ impl GuardedWrite {
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
                 principal, span: None, submit, decision: None, work: None, append: Default::default(), publication_manifest, publication_intent, publication_settlement: None,
-                fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, fence_actor: None,
+                expected_incarnation: None, counter_actor: None,
                 publication_live_until: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(),

@@ -112,7 +112,7 @@ mod tests {
         Submit {
             database_id: [4; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(),
             ops: Vec::new(), guards: Vec::new(), within: None,
-            blinding: None, fence_lineage: None,
+            blinding: None,
         }
     }
 

@@ -9,7 +9,6 @@ use rtdb_catalog::Limits;
 use rtdb_keys::{keyrings::UnitKeyrings, memory::{LocalKeyService, ManualLeaseClock}};
 use rtdb_log::CellLimits;
 use rtdb_store::register::Cell;
-use rtdb_typed_model::fence::{FenceIssuer, FenceLineage, FenceNamespace, LineageStamp};
 use {
     rtdb_domain::storage_domain::StorageDomain,
     rtdb_keys::keyrings::L_KEY, rtdb_unit_store::{cache::BufferPool, retirement::ObjectRetirement, unit_store::{PlaintextTier, UnitStore}},
@@ -40,24 +39,8 @@ pub struct HostedCell {
     leaf: Arc<MemoryBlobStore>,
     /// The clock the cell's keyrings and masking marks are leased on.
     lease: Arc<ManualLeaseClock>,
-    /// The fence lineages of its actors.
-    lineages: Arc<Lineages>,
     /// The erasure incidents the domain's collection and writers record.
     incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
-}
-
-/// The fence registers that the writers of a test cell ask. No hosted cell keeps any.
-#[derive(Default)]
-struct Lineages(parking_lot::Mutex<std::collections::BTreeMap<FenceNamespace, LineageStamp>>);
-
-#[async_trait::async_trait]
-impl rtdb_writer::FenceRegisters for Lineages {
-    async fn enroll(&self, _: &Cell, _: FenceNamespace, _: DatabaseId, _: DatabaseId) -> Result<()> { Ok(()) }
-
-    async fn current_lineage(&self, _: &Cell, namespace: FenceNamespace) -> Result<LineageStamp> {
-        self.0.lock().get(&namespace).cloned().ok_or_else(|| Anomaly::from_code(
-            rtdb_typed_model::errors::FENCE_REGISTERS_UNAVAILABLE, "The test cell holds no such lineage"))
-    }
 }
 
 /// What the keepers of a cell run on.
@@ -217,10 +200,8 @@ impl HostedCell {
             Arc::clone(units.keys().clock()),
         );
         let scope = CellLogs::scope();
-        let lineages = Arc::new(Lineages::default());
         let ports = PoolPorts {
             masking_marks: Some(masking_marks),
-            fence_registers: Some(Arc::clone(&lineages) as Arc<dyn rtdb_writer::FenceRegisters>),
             due_reporter: Some(rtdb_cell::maintenance::due_runner::CellDueReporter::new(
                 due_store,
                 Cell::new(scope.cell.as_str()),
@@ -256,7 +237,7 @@ impl HostedCell {
             Keepers::OnDisk => CellLogs::on_disk(opener, jobs, store),
         }.with_limits(limits);
         logs.set_keeper_interval(0, 1);
-        Self { memory, buffers: logs.storage().buffers(), logs, collection, leaf, lease, lineages, incidents: recorder }
+        Self { memory, buffers: logs.storage().buffers(), logs, collection, leaf, lease, incidents: recorder }
     }
 
     /// Creates and opens databases through the keeper's scoped head register.
@@ -277,15 +258,8 @@ impl HostedCell {
         let logs = self.logs.with_storage(self.logs.storage().clone().with_erase_inflight(erase_inflight));
         Self {
             memory: Arc::clone(&self.memory), buffers: Arc::clone(&self.buffers), logs, collection: Arc::clone(&self.collection), leaf: Arc::clone(&self.leaf),
-            lease: Arc::clone(&self.lease), lineages: Arc::clone(&self.lineages), incidents: Arc::clone(&self.incidents),
+            lease: Arc::clone(&self.lease), incidents: Arc::clone(&self.incidents),
         }
-    }
-
-    /// Installs `first` as the lineage of `namespace`, as the actor's own register does.
-    pub async fn install_fence_lineage(&self, namespace: FenceNamespace, first: FenceLineage) -> Result<()> {
-        let issuer = FenceIssuer { store_epoch: 0, generation: std::num::NonZeroU64::MIN, lineage: first };
-        self.lineages.0.lock().insert(namespace, LineageStamp::new(issuer, Default::default(), first).expect("a first lineage seals nothing"));
-        Ok(())
     }
 
     /// Lets time pass every write sent so far, so that an erase sent next has its stamp.

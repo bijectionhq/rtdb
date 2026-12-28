@@ -7,6 +7,9 @@ use crate::model::MAX_KEY_BYTES;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod actor;
+pub use actor::CounterActor;
 use admission::Terms;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -82,7 +85,7 @@ impl Settlement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fence::FenceActor;
+    use super::CounterActor;
     use rtdb_storage_encoding::coord::DatabaseId;
 
     #[test]
@@ -107,7 +110,7 @@ mod tests {
             serving_owner: 0,
             address: Address {
                 tenure: Tenure { database: DatabaseId([1; 16]), owner: 0, epoch: 1 },
-                actor: FenceActor::new([2; 32]),
+                actor: CounterActor::new([2; 32]),
                 key: Key { window_end_micros: 1, scope: vec![1] },
             },
             revision: Version(1),

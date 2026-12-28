@@ -28,7 +28,7 @@ mod view;
 
 use async_trait::async_trait;
 pub use rtdb_typed_model::{
-    fence, filter, instant, interest, model, submit,
+    filter, instant, interest, model, submit,
     read::{AdapterOrigin, AdapterRow, Described, ExactFallback},
     recorded_answer::AnswerObservation,
     view::{ViewContent, ViewDef, ViewKind},
@@ -186,7 +186,7 @@ pub trait Database: Send + Sync {
     async fn retire_scope(&self, retry_key: RetryIdentity, scope: EraseUnits) -> Result<Decision, SubmitError> {
         self.submit(&Submit {
             database_id: LogId::of(self.id()).bytes(), retry_key, guards: Vec::new(), ops: vec![Mutation::Erase(scope)],
-            within: None, fence_lineage: None, blinding: None,
+            within: None, blinding: None,
         }).await
     }
 }

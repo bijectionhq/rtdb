@@ -137,7 +137,7 @@ message Mutation {
   reserved 10;
   reserved 4, 13 to 17, 19, 20, 23, 24, 25, 27;
   reserved "delete", "raise_generation_floor", "escrow_tenure", "set_global", "set_tenancy", "add_owner_counter";
-  reserved "settle_owner_counter", "operator_seal_fence_range", "raise_fence", "seal_fence_range", "confirm_fences", "lineage_stamp";
+  reserved "settle_owner_counter";
   reserved "wakeup";
   oneof op {
     TableDef define = 1;
@@ -209,7 +209,6 @@ message Applied {
   reserved 11;
   reserved "fit_denials";
   reserved 12;
-  reserved "fences";
   reserved 13;
   reserved "escrow";
   reserved 14;

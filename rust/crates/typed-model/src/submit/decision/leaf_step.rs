@@ -20,11 +20,3 @@ pub(super) fn row_bytes(key: &[u8]) -> &[u8] {
 pub(super) fn event_bytes(id: &[u8; 16]) -> &[u8; 16] {
     id
 }
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires value != 0,
-    ensures out == value, out != 0,
-))]
-pub(super) fn raised_word(value: u64) -> u64 {
-    value
-}

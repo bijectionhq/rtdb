@@ -105,8 +105,6 @@ pub(super) struct WriterState {
     pub(super) segments_read: u64,
     /// Whether the log needs space, whichever writer this seat installs next ([`super::log_pressure`]).
     pub(super) log_pressure: super::log_pressure::LogPressure,
-    pub(super) fence_open: super::fences::FenceOpen,
-    pub(super) fence_drains: std::collections::BTreeMap<rtdb_typed_model::fence::FenceNamespace, super::fences::FenceDrain>,
 }
 
 impl WriterState {
@@ -126,14 +124,11 @@ impl WriterState {
             equivocation: Default::default(),
             segments_read: 0,
             log_pressure: Default::default(),
-            fence_open: Default::default(),
-            fence_drains: Default::default(),
         }
     }
 
-    /// Leaves the seat this database opened, withdrawing any writer on it and the fence enrollment its open ordered.
+    /// Leaves the seat this database opened, withdrawing any writer on it.
     pub(super) fn unseat(&mut self) {
-        self.fence_open = Default::default();
         self.log_pressure = Default::default();
         self.phase.unseat();
     }
@@ -864,7 +859,6 @@ impl SeatLifecycle<'_> {
             .and_then(|replayed| claim.opens(start)?.serving(replayed))
             .ok_or_else(rtdb_log::no_writer)?;
         self.database.start_writer(writer_epoch, serving, census_fence, first, birth_at).await?;
-        self.database.start_fence_open()?;
         let state = self.database.require_prefix()?;
         let version = state.stream.version(state.head)?;
         self.database.open_automatic_expiry().await?;

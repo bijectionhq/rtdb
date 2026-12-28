@@ -1,4 +1,4 @@
-//! Independently constructible transaction request, receipt, fence, and grant value types.
+//! Independently constructible transaction request, receipt and grant value types.
 //!
 //! This leaf layer sits below `family`, `ledger`, `time_window`, `publication`, `adapter`,
 //! `request`, and `transact` so codecs, ledger admission, window checks, and adapter framing
@@ -12,7 +12,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_domain::claim::evidence::Claim;
 use rtdb_typed_model::{
-    fence::{FenceId, FenceIncarnation, FenceNamespace, LineageStamp}, filter::WitnessSelection,
+    filter::WitnessSelection,
     summary_witness::SummaryWitness,
 };
 use {rtdb_storage_encoding::{coord::{Cut as Basis, DatabaseId, TimedCut as Cut, Version as LogVersion}, hash::Digest}, rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_domain::scope::ScopeTagColumn};
@@ -122,31 +122,6 @@ pub(crate) fn order_error(message: &str) -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, message)
 }
 
-/// The owner's application of the home enrollment gate at the ordered predecessor.
-#[derive(Clone, Copy, Debug)]
-pub struct FenceGate {
-    pub incarnation: FenceIncarnation,
-    pub enrollment: FenceEnrollment,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum FenceEnrollment {
-    Enrolled,
-    Unenrolled,
-    Pending(FenceId),
-    Unavailable,
-}
-
-/// A pre-append cell authorization, scoped to one database, namespace and incarnation.
-/// The object-store directory entries precede the linearizable lineage read.
-#[derive(Clone, Debug)]
-pub struct FenceAdmission {
-    pub incarnation: FenceIncarnation,
-    pub namespace: FenceNamespace,
-    pub enrolled: BTreeSet<DatabaseId>,
-    pub current_lineage: LineageStamp,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Window {
     pub not_before: Option<Timestamp>,
@@ -175,25 +150,11 @@ impl AnswerFloor {
 pub(crate) type OpenedWitness = rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>;
 
 impl GuardedWrite {
-
-    pub fn fence_read_count(&self) -> Option<(FenceNamespace, u64)> {
-        Some((self.fence_namespace()?, self.adapter.as_ref()?.fence_read_count?))
-    }
-
-    /// Binds the authenticated stable actor that owns the submission's named lineage and the counters it adds to. A
-    /// submission with neither keeps no actor, so its canonical bytes are unchanged.
-    pub fn with_fence_actor(mut self, actor: Option<rtdb_typed_model::fence::FenceActor>) -> Self {
+    pub fn with_counter_actor(mut self, actor: Option<rtdb_typed_model::owner_counter::CounterActor>) -> Self {
         if let Some(adapter) = &mut self.adapter {
-            adapter.fence_actor = actor.filter(|_| model_step::retain_fence_actor(true, adapter.submit.needs_actor()));
+            adapter.counter_actor = actor.filter(|_| adapter.submit.adds_owner_counters());
         }
         self
-    }
-
-    /// The lineage every fence write of the submission acts in: its bound actor's lineage of the submitted name.
-    /// A request supplies only the name; without a bound actor there is no lineage.
-    pub fn fence_namespace(&self) -> Option<FenceNamespace> {
-        let adapter = self.adapter.as_ref()?;
-        adapter.submit.fence_namespace(adapter.fence_actor?)
     }
 
     /// Whether deciding this request can record an erasure: an erase in the batch, or a typed submission that erases
@@ -219,14 +180,6 @@ impl GuardedWrite {
         if let Some(adapter) = &self.adapter {
             adapter.append.decide();
         }
-    }
-
-    /// Whether the caller may make the fence writes of the request ([`rtdb_typed_model::submit::Submit::admits_fence_writes`]).
-    pub fn admits_fence_writes(&self) -> bool {
-        model_step::fence_writes_admitted(
-            self.adapter.is_some(),
-            self.adapter.as_ref().is_some_and(|adapter| adapter.submit.admits_fence_writes(&adapter.visibility)),
-        )
     }
 
     /// The reader scope the request's decision reads under, `None` for a request with no adapter submission.

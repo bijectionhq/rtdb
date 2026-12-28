@@ -9,18 +9,16 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceState, FenceValue};
 use crate::submit::{
     AddResult, Evidence,
 };
-use rtdb_storage_encoding::{coord::{DatabaseId, Version}, hash::Digest, hashing::Hashing};
+use rtdb_storage_encoding::{hash::Digest, hashing::Hashing};
 use rtdb_value::framing::Framing;
-use super::leaf;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_storage_encoding::hashing::sha256;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::framing::{
-    all, count_layout, each, each_push, framed_layout, half, half_binds, joined_layout, many_layout, option_layout, tagged_layout,
+    all, count_layout, each, each_push, framed_layout, half, joined_layout, many_layout, option_layout, tagged_layout,
     word,
 };
 #[cfg(all(verus_keep_ghost, typed_area))]
@@ -35,7 +33,6 @@ pub enum RefusalClass {
     OutsideLate,
     ClockExhausted,
     Capacity,
-    Fence,
 }
 
 /// A recorded outcome, as its commitment binds it. The frame header beside the commitment signs the cut and its time.
@@ -60,10 +57,10 @@ verus! {
 // lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.applied
 pub open spec fn applied_layout(
     batch: Seq<u8>, adds: Seq<Seq<u8>>,
-    erasures: Seq<Seq<u8>>, fences: Seq<Seq<u8>>,
+    erasures: Seq<Seq<u8>>,
 ) -> Seq<u8> {
     tagged_layout(1u8, batch + many_layout(adds)
-        + many_layout(erasures) + many_layout(fences))
+        + many_layout(erasures))
 }
 
 // lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.outcome
@@ -84,7 +81,6 @@ pub open spec fn class_code(class: RefusalClass) -> u8 {
         RefusalClass::OutsideLate => 2u8,
         RefusalClass::ClockExhausted => 3u8,
         RefusalClass::Capacity => 4u8,
-        RefusalClass::Fence => 5u8,
     }
 }
 
@@ -96,20 +92,6 @@ pub open spec fn erasure_bytes() -> spec_fn([u8; 16]) -> Seq<u8> {
     |erasure: [u8; 16]| erasure@
 }
 
-pub open spec fn fence_value(value: FenceValue) -> u64 {
-    match value { FenceValue::At(at) => leaf::raised_value(at), FenceValue::Sealed => 0u64 }
-}
-
-/// A fence key's 32 bytes, those of `FenceKey::bytes`. Their number is fixed, so no length goes before them.
-pub open spec fn fence_key_bytes(key: FenceKey) -> Seq<u8> {
-    key.lineage.ledger.0@ + word(key.lineage.marker) + half(key.lineage.epoch) + half(key.slot)
-}
-
-pub open spec fn fence_bytes() -> spec_fn(FenceState) -> Seq<u8> {
-    |state: FenceState| state.fence.namespace.0@ + fence_key_bytes(state.fence.key) + word(fence_value(state.value))
-        + word(state.raised_at.0)
-}
-
 /// Whether the evidence is an applied batch's, the only evidence a commitment names.
 pub open spec fn is_recorded(outcome: Outcome<'_>) -> bool {
     match outcome { Outcome::Applied { evidence, .. } => *evidence is Applied, Outcome::Refused(_) => true }
@@ -119,11 +101,10 @@ pub open spec fn outcome_bytes(outcome: Outcome<'_>) -> Seq<u8> {
     match outcome {
         Outcome::Applied { evidence } => match *evidence {
             Evidence::Applied {
-                head: _, batch_digest, adds, erasures, fences,
+                head: _, batch_digest, adds, erasures,
             } => applied_layout(
                 batch_digest@, all(adds@, add_bytes()),
                 all(erasures@, erasure_bytes()),
-                all(fences@, fence_bytes()),
             ),
             _ => Seq::empty(),
         },
@@ -141,25 +122,6 @@ proof fn seq_assoc<T>(a: Seq<T>, b: Seq<T>, c: Seq<T>)
     assert((a + b) + c =~= a + (b + c));
 }
 
-/// Two fence keys of one encoding are one key, whatever follows them.
-pub proof fn fence_key_binds(a: FenceKey, b: FenceKey, x: Seq<u8>, y: Seq<u8>)
-    requires fence_key_bytes(a) + x == fence_key_bytes(b) + y,
-    ensures
-        a.lineage.ledger.0@ == b.lineage.ledger.0@, a.lineage.marker == b.lineage.marker,
-        a.lineage.epoch == b.lineage.epoch, a.slot == b.slot, x == y, fence_key_bytes(a).len() == 32,
-{
-    let left = fence_key_bytes(a) + x;
-    let right = fence_key_bytes(b) + y;
-    assert(left.take(16) =~= a.lineage.ledger.0@ && right.take(16) =~= b.lineage.ledger.0@);
-    assert(left.subrange(16, 24) =~= word(a.lineage.marker) && right.subrange(16, 24) =~= word(b.lineage.marker));
-    rtdb_value::big_endian::value_bytes(a.lineage.marker);
-    rtdb_value::big_endian::value_bytes(b.lineage.marker);
-    assert(left.subrange(24, 28) =~= half(a.lineage.epoch) && right.subrange(24, 28) =~= half(b.lineage.epoch));
-    half_binds(a.lineage.epoch, b.lineage.epoch);
-    assert(left.subrange(28, 32) =~= half(a.slot) && right.subrange(28, 32) =~= half(b.slot));
-    half_binds(a.slot, b.slot);
-    assert(left.skip(32) =~= x && right.skip(32) =~= y);
-}
 }
 
 impl RefusalClass {
@@ -170,7 +132,6 @@ impl RefusalClass {
             Self::OutsideLate => 2,
             Self::ClockExhausted => 3,
             Self::Capacity => 4,
-            Self::Fence => 5,
         }
     }
 }
@@ -227,40 +188,6 @@ fn put_erasures(to: &mut Framing, items: &[[u8; 16]]) {
     proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, erasure_bytes()))); }
 }
 
-#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, fence_bytes()))))]
-fn put_fences(to: &mut Framing, items: &[FenceState]) {
-    to.count(items.len());
-    let mut i = 0usize;
-    #[cfg(all(verus_keep_ghost, typed_area))]
-    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, fence_bytes(), 0))); }
-    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
-        invariant
-            i <= items@.len(),
-            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, fence_bytes(), i as nat)),
-        decreases items@.len() - i,
-    ))]
-    while i < items.len() {
-        let FenceState { fence, value, raised_at: Version(raised_at) } = &items[i];
-        let FenceId { namespace: FenceNamespace(namespace), key: FenceKey { lineage, slot } } = fence;
-        let FenceLineage { ledger: DatabaseId(ledger), marker, epoch } = lineage;
-        to.fixed(namespace);
-        to.fixed(ledger);
-        to.word(*marker);
-        to.half(*epoch);
-        to.half(*slot);
-        to.word(match value { FenceValue::At(at) => leaf::raised(at), FenceValue::Sealed => 0 });
-        to.word(*raised_at);
-        #[cfg(all(verus_keep_ghost, typed_area))]
-        proof! {
-            each_push(items@, fence_bytes(), i as nat);
-            assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, fence_bytes(), i as nat + 1)));
-        }
-        i += 1;
-    }
-    #[cfg(all(verus_keep_ghost, typed_area))]
-    proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, fence_bytes()))); }
-}
-
 /// The commitment itself. `None` where the evidence is not an applied batch's.
 #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures
@@ -301,7 +228,7 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
     match outcome {
         Outcome::Applied { evidence } => match *evidence {
             Evidence::Applied {
-                head: _, batch_digest, adds, erasures, fences,
+                head: _, batch_digest, adds, erasures,
             } => {
                 to.tag(1);
                 to.fixed(batch_digest);
@@ -326,14 +253,6 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
                 #[cfg(all(verus_keep_ghost, typed_area))]
                 proof! {
                     let part = many_layout(all(erasures@, erasure_bytes()));
-                    seq_assoc(tag_prefix, body, part);
-                    body = body + part;
-                    assert(to@ == tag_prefix + body);
-                }
-                put_fences(&mut to, fences.as_slice());
-                #[cfg(all(verus_keep_ghost, typed_area))]
-                proof! {
-                    let part = many_layout(all(fences@, fence_bytes()));
                     seq_assoc(tag_prefix, body, part);
                     body = body + part;
                     assert(to@ == tag_prefix + body);

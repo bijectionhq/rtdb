@@ -348,9 +348,6 @@ const REFUSAL_CODES: &[(i32, rtdb_value::error::Code)] = &[
     (proto::RecordedRefusalCode::PlacementImmutable as i32, rtdb_catalog::errors::PLACEMENT_IMMUTABLE),
     (proto::RecordedRefusalCode::PlacementLocality as i32, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY),
     (proto::RecordedRefusalCode::ReservedField as i32, rtdb_fold_persisted::errors::RESERVED_FIELD),
-    (proto::RecordedRefusalCode::FencesUnenrolled as i32, rtdb_typed_model::errors::FENCES_UNENROLLED),
-    (proto::RecordedRefusalCode::FencesUnconfirmed as i32, rtdb_typed_model::errors::FENCES_UNCONFIRMED),
-    (proto::RecordedRefusalCode::Fenced as i32, rtdb_typed_model::errors::FENCED),
     (proto::RecordedRefusalCode::SchemaKey as i32, rtdb_fold_persisted::errors::SCHEMA_KEY),
     (proto::RecordedRefusalCode::SchemaKeyChange as i32, rtdb_fold_persisted::errors::SCHEMA_KEY_CHANGE),
     (proto::RecordedRefusalCode::SchemaType as i32, rtdb_fold_persisted::errors::SCHEMA_TYPE),
@@ -432,11 +429,10 @@ fn outcome_of(outcome: answer::Decision<&[u8], Vec<usize>>) -> Result<Outcome> {
 fn adapter_message(evidence: &Evidence) -> Result<answer::Adapter<proto::adapter_evidence::Applied, proto::AdapterRefusal>> {
     use answer::Adapter as Kind;
     let kind = match evidence {
-        Evidence::Applied { batch_digest, adds, erasures, fences, .. } => Kind::Applied(proto::adapter_evidence::Applied {
+        Evidence::Applied { batch_digest, adds, erasures, .. } => Kind::Applied(proto::adapter_evidence::Applied {
             batch_digest: Some(batch_digest.to_vec()),
             adds: adds.iter().map(add_result).collect(),
             erasures: erasures.iter().map(|id| id.to_vec()).collect(),
-            fences: fences.iter().map(family::fences::state).collect(),
         }),
         Evidence::Refused(refusal) => Kind::Refused(adapter_refusal(refusal)?),
         Evidence::Validated { .. } | Evidence::Unrecorded(_) => {
@@ -474,7 +470,6 @@ fn evidence_of(evidence: answer::Adapter<&[u8]>, head: Head) -> Result<Evidence>
         batch_digest: array(required(applied.batch_digest, "an applied batch's digest")?, "batch digest")?,
         adds: applied.adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
         erasures: applied.erasures.into_iter().map(|id| array(id, "erasure id")).collect::<Result<_>>()?,
-        fences: applied.fences.into_iter().map(family::fences::state_of).collect::<Result<_>>()?,
     })
 }
 
@@ -795,19 +790,16 @@ mod tests {
     fn a_refusal_has_one_label_and_keeps_the_kind_bound_to_its_code() {
         use proto::RecordedRefusalCode as Wire;
 
-        // This declaration and the kind's own code coincide. The writer
-        // emits the declaration, so the generic label would be an alias.
-        let error = Anomaly::from_code(rtdb_typed_model::errors::FENCES_UNCONFIRMED, "confirm enrollment");
-        assert_eq!(error.code, error.code.public_code());
+        let error = Anomaly::from_code(crate::errors::CLOCK_REFUSED, "clock refused");
         let (tag, details) = encode_refusal(&error).unwrap();
-        assert_eq!(tag, Wire::FencesUnconfirmed as i32);
+        assert_eq!(tag, Wire::ClockRefused as i32);
         assert!(decode_refusal(Wire::Kind as i32, &details).is_err());
         assert!(decode_refusal(Wire::ErasedUnit as i32, &details).is_err());
         assert!(decode_refusal(0, &details).is_err());
         assert!(decode_refusal(i32::MAX, &details).is_err());
         assert_eq!(decode_refusal(tag, &details).unwrap(), error);
 
-        let same_family = Anomaly::from_code(rtdb_typed_model::errors::FENCED, "different refusal");
+        let same_family = Anomaly::from_code(rtdb_value::error::public::GLOBAL_CHANGED.code(), "different refusal");
         assert_eq!(same_family.kind, error.kind);
         assert!(decode_refusal(tag, &serde_json::to_vec(&same_family).unwrap()).is_err());
 
@@ -1278,13 +1270,11 @@ mod tests {
             batch_digest: [3; 32],
             adds: vec![AddResult { mutation_ordinal: 1, effective_delta: -4 }],
             erasures: vec![[1; 16]],
-            fences: Vec::new(),
         };
         let conditional_denial = Evidence::Applied {
             head: super::evidence_head(original.timed_cut()),
             batch_digest: [4; 32],
             adds: Vec::new(), erasures: Vec::new(),
-            fences: Vec::new(),
         };
         for adapter in [
             applied, conditional_denial,

@@ -38,9 +38,8 @@ pub struct AdapterSubmitOptions {
     pub require_dedicated_turn: bool,
     pub span: bool,
     pub basis_generation: Option<rtdb_storage_encoding::coord::SpeculativeGeneration>,
-    /// The authenticated stable actor that owns the submission's named fence lineage and the counters it adds to; never a
-    /// request field.
-    pub fence_actor: Option<rtdb_typed_model::fence::FenceActor>,
+    /// The authenticated stable actor that owns the counters this submission adds to.
+    pub counter_actor: Option<rtdb_typed_model::owner_counter::CounterActor>,
     pub decided: Option<DecidedHook>,
     /// The versions a fresh decision requires; an exact retry replays its retained receipt first.
     pub versions: Option<VersionExpectation>,

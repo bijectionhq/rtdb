@@ -43,10 +43,6 @@ pub open spec fn can_fill_spec(queued: usize, limit: usize, full: bool, barrier:
     queued < limit && !(full || barrier || priority)
 }
 
-// lean-link: writer_burst = RTDB.Writer.Burst.requiresIndividual
-pub open spec fn requires_individual_spec(publication: bool, fence: bool) -> bool {
-    !(!publication && !fence)
-}
 
 // lean-link: writer_burst = RTDB.Writer.Burst.bypassesRefresh
 pub open spec fn bypasses_refresh_spec(pinned: bool, individual: bool, batchable: bool) -> bool {
@@ -126,15 +122,6 @@ pub(super) fn intake_open(allows: bool, pending: bool, barrier: bool, held: bool
 ))]
 pub(super) fn can_fill(queued: usize, limit: usize, full: bool, barrier: bool, priority: bool) -> bool {
     queued < limit && !full && !barrier && !priority
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> requires_individual_spec(publication, fence),
-        out <==> !(!publication && !fence),
-))]
-pub(super) fn requires_individual(publication: bool, fence: bool) -> bool {
-    publication || fence
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

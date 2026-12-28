@@ -1,4 +1,4 @@
-//! Fields of one type that stand beside each other in the fence, settlement and held-copy records, taken under their own
+//! Fields of one type that stand beside each other in the settlement and held-copy records, taken under their own
 //! names.
 //!
 //! Each function takes the whole generated struct apart, without `..`, and builds the form in the same expression, as
@@ -12,7 +12,7 @@ use vstd::prelude::*;
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::contract as rtdb_tx_contract;
-use rtdb_tx_contract::fold::{fence_floors::Issuer, instant_series_edit::{span, Span}};
+use rtdb_tx_contract::fold::instant_series_edit::{span, Span};
 use crate::proto::{
     erasure_snapshot::SettledEvent,
     grouped_expiry_carries::Admission,
@@ -21,12 +21,6 @@ use crate::proto::{
 use crate::said_limits::{key_bound, key_bound_message, valid_at, valid_at_message, Ends, EndsTold};
 #[cfg(all(verus_keep_ghost, told_messages))]
 use crate::said_limits::{bound_says, time_says};
-
-#[derive(Clone, Copy)]
-pub(super) struct IssuerNumbers {
-    pub(super) generation: Option<u64>,
-    pub(super) store_epoch: Option<u64>,
-}
 
 /// The samples that a stored edit removes from a series, from `from` on and until `to`.
 #[derive(Clone, Copy)]
@@ -61,14 +55,6 @@ pub(super) open spec fn range_known(lower: bool, upper: bool, time: bool) -> boo
     lower && upper && time
 }
 
-}
-
-#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
-    out.generation == wire.generation, out.store_epoch == wire.store_epoch,
-))]
-pub(super) fn issuer_numbers(wire: &Issuer) -> IssuerNumbers {
-    let Issuer { generation, lineage: _, store_epoch } = wire;
-    IssuerNumbers { generation: *generation, store_epoch: *store_epoch }
 }
 
 #[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures

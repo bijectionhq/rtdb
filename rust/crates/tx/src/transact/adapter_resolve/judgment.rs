@@ -4,12 +4,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod judgment_step;
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod judgment_w50_step;
-
 use rtdb_typed_engine::client_write::{self, Admitted};
-use rtdb_fold_persisted::history::{FenceEdits, FoldedFences};
-use super::super::{AdapterSubmission, FenceGate};
+use super::super::AdapterSubmission;
 use rtdb_storage_encoding::coord::HOME_OWNER;
 use super::super::decide::author::Author;
 use super::{*, closing_step::{is_leg_live, runs_from}};
@@ -46,7 +42,6 @@ pub(in crate::transact) struct AdapterResolve<'a> {
     pub(in crate::transact) legal_erasure_bound: std::time::Duration,
     pub(in crate::transact) counter_epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
     pub(in crate::transact) answer_replays: Option<&'a super::super::answer_replay::AnswerReplays>,
-    pub(in crate::transact) committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
 }
 
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
@@ -54,29 +49,24 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'v>, input: AdapterResolve<'_>) -> Result<Decision<'v>> {
     let request = input.request;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
-    let (admitted, fence_gate) = match admit_adapter(view, &input, adapter)? {
+    let admitted = match admit_adapter(view, &input, adapter)? {
         Judged::Answer(receipt) => return Ok(Decision::Answer(receipt)),
         Judged::Continue(ready) => ready,
     };
-    let (mut predecessor, resolution, time) = match judge_adapter(view, &input, adapter, admitted, fence_gate)? {
+    let (mut predecessor, resolution, time) = match judge_adapter(view, &input, adapter, admitted)? {
         Judged::Answer(receipt) => return Ok(Decision::Answer(receipt)),
         Judged::Continue(ordered) => ordered,
     };
-    let mut batch = match ordered_frame(view, &input, adapter, resolution, time)? {
+    let batch = match ordered_frame(view, &input, adapter, resolution, time)? {
         Judged::Answer(receipt) => return Ok(Decision::Answer(receipt)),
         Judged::Continue(batch) => batch,
     };
-    let prepared = prepare_fences(view, &input, adapter, &batch)?;
-    let fence_edits = match bind_fences(&input, adapter, &mut batch, prepared)? {
-        Judged::Answer(receipt) => return Ok(Decision::Answer(receipt)),
-        Judged::Continue(edits) => edits,
-    };
-    append_adapter(view, vacant, &input, adapter, admitted, &mut predecessor, batch, time, fence_edits)
+    append_adapter(view, vacant, &input, adapter, admitted, &mut predecessor, batch, time)
 }
 
 fn admit_adapter<'a>(
     view: &View<'_>, input: &AdapterResolve<'_>, adapter: &'a AdapterSubmission,
-) -> Result<Judged<(Admitted<'a>, FenceGate)>> {
+) -> Result<Judged<Admitted<'a>>> {
     let (request, now) = (input.request, input.now);
     let principal = &adapter.principal;
     let submit = &adapter.submit;
@@ -94,36 +84,12 @@ fn admit_adapter<'a>(
         }
         Err(refusal) => return Err(refusal.into()),
     }
-    let fence_gate = match admit_fences(view, request, adapter)? {
-        Judged::Answer(receipt) => return Ok(Judged::Answer(receipt)),
-        Judged::Continue(gate) => gate,
-    };
+    if adapter.expected_incarnation.is_some_and(|expected| expected != view.meta().database_incarnation()) {
+        return Ok(Judged::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::IncarnationChanged))));
+    }
     check_publication(view, adapter, input.census_moment)?;
     if let Some(receipt) = refuse_unlabelled(view, request, adapter) { return Ok(Judged::Answer(receipt)); }
-    Ok(Judged::Continue((admitted, fence_gate)))
-}
-
-fn admit_fences(view: &View<'_>, request: &GuardedWrite, adapter: &AdapterSubmission) -> Result<Judged<FenceGate>> {
-    let principal = &adapter.principal;
-    let submit = &adapter.submit;
-    if revoked_action(view.meta().principal_revocations(), principal, submit.has_fence_writes(), &adapter.fences) {
-        return Ok(Judged::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(
-            Refusal::Unauthorized,
-        ))));
-    }
-    // The refusal comes before any fence is read, so it tells nothing of one.
-    if !submit.admits_fence_writes(&adapter.visibility) {
-        return Ok(Judged::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::Unauthorized))));
-    }
-    let fence_gate = super::super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
-    if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
-        return Ok(Judged::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
-    }
-    if let Some(fence) = fence_gate.unready(view.meta(), &adapter.fences.claims)? {
-        let refusal = Refusal::Fence(rtdb_typed_model::fence::FenceRefusal::FencesUnenrolled { fence });
-        return Ok(Judged::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
-    }
-    Ok(Judged::Continue(fence_gate))
+    Ok(Judged::Continue(admitted))
 }
 
 fn check_publication(view: &View<'_>, adapter: &AdapterSubmission, census_moment: Option<Timestamp>) -> Result<()> {
@@ -156,7 +122,7 @@ fn refuse_unlabelled(view: &View<'_>, request: &GuardedWrite, adapter: &AdapterS
         return Some(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::Unauthorized)));
     }
     if let Some(mutation) = submit.ops.iter().position(|op| matches!(op, adapter::Mutation::SettleOwnerCounter(_)))
-        && judgment_step::invalid_counter_context(adapter.publication_manifest.is_some(), adapter.fences.expected_incarnation.is_some())
+        && judgment_step::invalid_counter_context(adapter.publication_manifest.is_some(), adapter.expected_incarnation.is_some())
     {
         return Some(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::InvalidMutation { mutation })));
     }
@@ -164,7 +130,7 @@ fn refuse_unlabelled(view: &View<'_>, request: &GuardedWrite, adapter: &AdapterS
 }
 
 fn judge_adapter<'a, 'v>(
-    view: &'a View<'v>, input: &AdapterResolve<'_>, adapter: &AdapterSubmission, admitted: Admitted<'_>, fence_gate: FenceGate,
+    view: &'a View<'v>, input: &AdapterResolve<'_>, adapter: &AdapterSubmission, admitted: Admitted<'_>,
 ) -> Result<Judged<(ViewPredecessor<'a, 'v>, Resolution, AssignedTime)>> {
     let (request, position, now, time, answer_replays) = (input.request, input.position, input.now, input.time, input.answer_replays);
     let assignment = match GrantedTime::at_head(view.cut, now, time) {
@@ -178,7 +144,7 @@ fn judge_adapter<'a, 'v>(
         view, request.key.clone(), adapter, assigned, answer_replays, predecessor_through,
     )?;
     predecessor.global_through = Version(position.saturating_sub(1));
-    let resolved = resolve_reads(view, &mut predecessor, adapter, admitted, fence_gate, now, position, assignment)?;
+    let resolved = resolve_reads(view, &mut predecessor, adapter, admitted, now, position, assignment)?;
     let resolution = match resolved {
         Ok(resolution) => resolution,
         Err(refusal) => return Ok(Judged::Answer(refused_answer(view, &mut predecessor, request, &adapter.submit, refusal)?)),
@@ -189,7 +155,7 @@ fn judge_adapter<'a, 'v>(
 
 fn resolve_reads(
     view: &View<'_>, predecessor: &mut ViewPredecessor<'_, '_>, adapter: &AdapterSubmission, admitted: Admitted<'_>,
-    fence_gate: FenceGate, now: Timestamp, position: u64, assignment: std::result::Result<AssignedTime, crate::system_time::TimeRefusal>,
+    now: Timestamp, position: u64, assignment: std::result::Result<AssignedTime, crate::system_time::TimeRefusal>,
 ) -> Result<std::result::Result<Resolution, Refusal>> {
     let visibility = &adapter.visibility;
     let assign = |_| assignment.map(AssignedTime::time).map_err(Refusal::from);
@@ -202,9 +168,8 @@ fn resolve_reads(
     loop {
         predecessor.awaited.take();
         predecessor.lacking.take();
-        match SubmitJudge::judge_at_with_fences(&*predecessor, visibility, admitted, now, fingerprint, assign,
-            Some(Version(position)), adapter.work.as_ref(),
-            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {
+        match SubmitJudge::judge_admitted(&*predecessor, visibility, admitted, now, fingerprint, assign,
+            Some(Version(position)), adapter.work.as_ref()) {
             Err(Refusal::BoundUnread { keys }) => {
                 predecessor.read_bound_rows(view, keys)?;
             }
@@ -262,7 +227,7 @@ fn ordered_frame(
     let batch = match resolution {
         Resolution::Replay(_) => return Err(invalid_record()),
         Resolution::Validated { head } if judgment_step::answer_validation(adapter.publication_settlement.is_some()) => {
-            return Ok(Judged::Answer(answer(&request.key, view.cut, Evidence::Validated { head, fences: None })));
+            return Ok(Judged::Answer(answer(&request.key, view.cut, Evidence::Validated { head })));
         }
         Resolution::Validated { head } => SubmitFrame::validated_publication(
             head, Version(position), time.time(), now, adapter,
@@ -276,60 +241,15 @@ fn ordered_frame(
     Ok(Judged::Continue(batch))
 }
 
-fn prepare_fences(
-    view: &View<'_>, input: &AdapterResolve<'_>, adapter: &AdapterSubmission, batch: &SubmitFrame,
-) -> Result<Option<(FenceEdits, FoldedFences)>> {
-    let (request, submit, position) = (input.request, &adapter.submit, input.position);
-    let fence_edits = if let BatchOutcome::Writes { .. } = batch.outcome() {
-        let selected = submit.ops.as_slice();
-        let operations = super::super::fences::selected_fence_operations(selected);
-        match request.fence_namespace() {
-            Some(namespace) => super::super::fences::prepare_fence_edits(view.meta(), namespace, view.meta().fence_incarnation(),
-                operations, adapter.fence_admission.as_ref(), Version(position))?,
-            None if operations.is_empty() => None,
-            None => return Err(invalid_record()),
-        }
-    } else {
-        None
-    };
-    Ok(fence_edits)
-}
-
-fn bind_fences(
-    input: &AdapterResolve<'_>, adapter: &AdapterSubmission, batch: &mut SubmitFrame, fence_edits: Option<(FenceEdits, FoldedFences)>,
-) -> Result<Judged<Option<FenceEdits>>> {
-    let (request, submit, position, committed_fence_head) = (input.request, &adapter.submit, input.position, input.committed_fence_head);
-    let fence_edits = if let Some((edits, folded)) = fence_edits {
-        if judgment_w50_step::answers_noop(folded.changed, submit.fence_only(), adapter.fences.claims.is_empty(),
-            adapter.publication_manifest.is_some())
-        {
-            let (committed, states) = super::super::fences::committed_fence_noop(&edits, committed_fence_head, Version(position))?;
-            let head = Head {
-                cut: LogCut { log: LogId::of(committed.basis.database), through: committed.basis.version() },
-                time: Some(committed.system_time),
-            };
-            return Ok(Judged::Answer(answer(&request.key, committed, Evidence::Validated {
-                head, fences: Some(states),
-            })));
-        }
-        batch.set_fences(folded.states);
-        Some(edits)
-    } else {
-        None
-    };
-    Ok(Judged::Continue(fence_edits))
-}
-
 fn append_adapter<'v>(
     view: &View<'v>, vacant: Vacant<'v>, input: &AdapterResolve<'_>, adapter: &AdapterSubmission,
     admitted: Admitted<'_>, predecessor: &mut ViewPredecessor<'_, '_>, mut batch: SubmitFrame, time: AssignedTime,
-    fence_edits: Option<FenceEdits>,
 ) -> Result<Decision<'v>> {
     let (request, submit, position, now, census_moment) = (input.request, &adapter.submit, input.position, input.now, input.census_moment);
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
     let (outcome, Decided { metadata, effects, author }) = match batch.outcome() {
         BatchOutcome::Writes { writes, rows_owed, .. } => {
-            let decided = match execute_writes(view, cut, input, adapter, admitted, writes, *rows_owed, fence_edits)? {
+            let decided = match execute_writes(view, cut, input, adapter, admitted, writes, *rows_owed)? {
                 Judged::Answer(receipt) => return Ok(Decision::Answer(receipt)),
                 Judged::Continue(decided) => decided,
             };
@@ -382,7 +302,7 @@ fn append_adapter<'v>(
 
 fn execute_writes(
     view: &View<'_>, cut: Cut, input: &AdapterResolve<'_>, adapter: &AdapterSubmission, admitted: Admitted<'_>,
-    writes: &[adapter::Write], rows_owed: usize, fence_edits: Option<FenceEdits>,
+    writes: &[adapter::Write], rows_owed: usize,
 ) -> Result<Judged<Decided>> {
     let (request, position, submit, visibility) = (input.request, input.position, &adapter.submit, &adapter.visibility);
     // The tables the head places by their keys' places; a table this batch defines placed is placed from its define on.
@@ -401,18 +321,18 @@ fn execute_writes(
     }
     then.check_constraints(visibility)?;
     let decided = then.into_decided();
-    let decided = finish_writes(view, cut, input, adapter, writes, rows_owed, fence_edits, &closed, decided)?;
+    let decided = finish_writes(view, cut, input, adapter, writes, rows_owed, &closed, decided)?;
     Ok(Judged::Continue(decided))
 }
 
 fn finish_writes(
     view: &View<'_>, cut: Cut, input: &AdapterResolve<'_>, adapter: &AdapterSubmission, writes: &[adapter::Write],
-    rows_owed: usize, fence_edits: Option<FenceEdits>, closed: &BTreeSet<Vec<u8>>, mut decided: Decided,
+    rows_owed: usize, closed: &BTreeSet<Vec<u8>>, mut decided: Decided,
 ) -> Result<Decided> {
     let (submit, position, witnessed_lower, counter_epoch) = (&adapter.submit, input.position, input.witnessed_lower, input.counter_epoch);
     let selected = submit.ops.as_slice();
     decided.metadata.set_globals(writes);
-    if let Some(decision) = counter_decision(selected, adapter.fence_actor, witnessed_lower)? {
+    if let Some(decision) = counter_decision(selected, adapter.counter_actor, witnessed_lower)? {
         use rtdb_fold_persisted::history::OwnerCounterEdit;
         use rtdb_typed_model::owner_counter::Tenure;
         let epoch = counter_epoch.filter(|epoch| judgment_step::valid_epoch(epoch.0)).ok_or_else(invalid_record)?;
@@ -422,9 +342,6 @@ fn finish_writes(
         view.meta().require_owner_counter_room(&edit)?;
         rtdb_fold_persisted::history::DbHead::require_owner_counter_retry_bound(&edit)?;
         decided.metadata.set_owner_counter_edit(Some(edit));
-    }
-    if let Some(edits) = fence_edits {
-        decided.metadata = decided.metadata.with_fence_edits(edits);
     }
     let digests = closed.iter().map(|unit| rtdb_storage_encoding::key_id::KeyId::of(unit).0).collect();
     decided.effects.extend(super::super::decide::router::erase_models(view, &super::super::decide::router::ErasedSamples::Units(&digests), Version(position))?);
@@ -458,16 +375,8 @@ fn erase_deadline(
     Ok(erasure)
 }
 
-/// All principal-bearing arms use the same effective trust fold.
-pub(super) fn revoked_action(
-    revocations: &rtdb_fold_persisted::history::PrincipalRevocationCheckpoint,
-    principal: &[u8; 32], writes_fence: bool, fences: &super::super::FencePremises,
-) -> bool {
-    (writes_fence || !fences.claims.is_empty()) && revocations.get(principal).is_some()
-}
-
 pub(super) fn counter_decision(
-    ops: &[adapter::Mutation], actor: Option<rtdb_typed_model::fence::FenceActor>, witnessed_lo: Option<Timestamp>,
+    ops: &[adapter::Mutation], actor: Option<rtdb_typed_model::owner_counter::CounterActor>, witnessed_lo: Option<Timestamp>,
 ) -> Result<Option<rtdb_fold_persisted::history::CounterDecision>> {
     use rtdb_fold_persisted::history::CounterDecision;
     if let [adapter::Mutation::SettleOwnerCounter(settlement)] = ops {
@@ -486,12 +395,11 @@ pub(super) fn counter_decision(
 /// fault of the record.
 pub(in crate::transact) fn recorded_refusal(cause: &Refusal) -> Anomaly {
     use rtdb_typed_model::submit::decision::RefusalClass;
-    match (RefusalClass::of(cause), cause) {
-        (Some(RefusalClass::Fence), Refusal::Fence(cause)) => cause.anomaly(),
-        (Some(RefusalClass::Capacity), _) => Anomaly::capacity_exceeded(),
-        (Some(RefusalClass::OutsideEarly | RefusalClass::OutsideLate | RefusalClass::ClockExhausted), _) =>
+    match RefusalClass::of(cause) {
+        Some(RefusalClass::Capacity) => Anomaly::capacity_exceeded(),
+        Some(RefusalClass::OutsideEarly | RefusalClass::OutsideLate | RefusalClass::ClockExhausted) =>
             Anomaly::from_code(crate::errors::CLOCK_REFUSED, "The submission's requested time cannot be assigned"),
-        (Some(RefusalClass::Fence) | None, _) => invalid_record(),
+        None => invalid_record(),
     }
 }
 

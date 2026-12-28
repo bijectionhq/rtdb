@@ -175,7 +175,7 @@ async fn a_reader_of_one_place_reads_its_rows_and_no_other_part_of_the_database(
     let mut reader = RtdbClient::new(Channel { router, credentials: HOME_READER });
 
     let submit = Submit {
-        fence_lineage: None, blinding: None,
+        blinding: None,
         database_id: LogId::of(database).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(),
         guards: vec![],

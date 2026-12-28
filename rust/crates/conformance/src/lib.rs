@@ -56,18 +56,11 @@ impl Batch {
         Submit {
             database_id: LogId::of(database).bytes(),
             retry_key,
-            fence_lineage: self.fence_lineage(),
             blinding: None,
             guards: self.guards.clone(),
             ops: self.ops.clone(),
             within: self.within,
         }
-    }
-
-    /// The conformance actor's single lineage, named exactly when the batch carries a fence write.
-    fn fence_lineage(&self) -> Option<rtdb_client_api::fence::FenceLineageName> {
-        checks::has_fence(&self.ops)
-            .then(|| rtdb_client_api::fence::FenceLineageName::new("conformance").expect("a canonical lineage name"))
     }
 }
 

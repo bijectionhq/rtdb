@@ -19,17 +19,7 @@ pub const UNKNOWN_TABLE: Code = public::TABLE.named("rtdb/unknown-table");
 pub const STORED_GEOMETRY: Code = public::CORRUPT_OBJECT.named("rtdb.typed/stored-geometry");
 /// A snapshot or a decided submission of an embedded engine that another version wrote. Nothing of it is opened.
 pub const EMBEDDED_FORMAT: Code = Code::new("rtdb.typed/embedded-format", Kind::Unsupported(UnsupportedKind::Unsupported));
-pub const FENCED: Code = public::FENCE_VALUE_CHANGED.named("rtdb/fenced");
-pub const FENCES_UNCONFIRMED: Code = public::FENCES_UNCONFIRMED.named("rtdb/fences-unconfirmed");
-pub const FENCES_UNENROLLED: Code = public::FENCES_UNENROLLED.named("rtdb/fences-unenrolled");
 pub const INCARNATION_CHANGED: Code = Code::new("rtdb/incarnation-changed", Kind::Conflict(ConflictKind::IncarnationChanged));
-pub const FENCE_LINEAGE_SUPERSEDED: Code = public::FENCE_LINEAGE_SUPERSEDED.named("rtdb/fence-lineage-superseded");
-pub const FENCE_REGISTER_BEHIND: Code = public::FENCE_REGISTER_BEHIND.named("rtdb/fence-register-behind");
-pub const FENCE_REGISTER_REBUILT: Code = public::FENCE_REGISTER_REBUILT.named("rtdb/fence-register-rebuilt");
-pub const FENCE_REGISTERS_UNAVAILABLE: Code = public::FENCE_REGISTERS_UNAVAILABLE.named("rtdb/fence-registers-unavailable");
-pub const FENCE_CENSUS_UNSETTLED: Code = public::FENCE_CENSUS_UNSETTLED.named("rtdb/fence-census-unsettled");
-pub const FENCE_REBUILD_UNKNOWN: Code = public::FENCE_REBUILD_UNKNOWN.named("rtdb/fence-rebuild-unknown");
-pub const FENCE_REBUILD_CONFLICT: Code = public::FENCE_REBUILD_CONFLICT.named("rtdb/fence-rebuild-conflict");
 
 pub const READ_PAGE_BYTES: Code = Code::new(
     "rtdb.typed/read-page-bytes",

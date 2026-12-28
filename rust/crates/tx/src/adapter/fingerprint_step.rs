@@ -6,8 +6,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(crate) enum FenceInput<B, F> { Unchanged(B), Bind(B, F) }
-
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn encoded(field: Option<Vec<u8>>, bytes: Seq<u8>) -> bool {
@@ -69,16 +67,4 @@ pub(crate) fn part_fields(
     premises: Option<[u8; 32]>, primary: [u8; 32],
 ) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
     (optional_digest(premises), digest_field(primary))
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match fences {
-        None => FenceInput::Unchanged(base), Some(value) => FenceInput::Bind(base, value),
-    },
-))]
-pub(crate) fn fence_input<B, F>(base: B, fences: Option<F>) -> FenceInput<B, F> {
-    match fences {
-        Some(value) => FenceInput::Bind(base, value),
-        None => FenceInput::Unchanged(base),
-    }
 }

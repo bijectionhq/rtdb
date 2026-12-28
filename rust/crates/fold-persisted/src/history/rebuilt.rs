@@ -21,7 +21,7 @@ impl DbHead {
             // These name no object.
             cut: _, witness: _, lineage: _, definitions: _, retention: _, admitted: _, erasure: _, grouped_expiry_carries: _,
             text_epochs: _, row_addresses: _, global_generations: _, owner_counters: _,
-            revocations: _, fence_floors: _, live: _, limits: _, table_versions: _, decided_through: _,
+            revocations: _, live: _, limits: _, table_versions: _, decided_through: _,
             index_rows: _,
         } = &**index;
         if cold_index.is_empty() { return self.clone(); }

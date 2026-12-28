@@ -62,7 +62,7 @@ fn page(db: &MemoryDatabase, query: &Query) -> (RankedPage<AdapterRow>, Recorded
 
 fn judge(db: &mut MemoryDatabase, time: u8, guard: Guard) -> Result<Evidence, Refusal> {
     let submit = Submit {
-        fence_lineage: None, blinding: None,
+        blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
         guards: vec![guard], ops: Vec::new(), within: None,
     };

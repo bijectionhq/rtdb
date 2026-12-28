@@ -23,7 +23,6 @@ pub fn applied(database: DatabaseId, wire: &proto::Applied) -> Result<Evidence, 
         adds: wire.adds.iter().map(add).collect(),
         erasures: wire.erasures.iter()
             .map(|id| erasure_bytes(id).ok_or_else(|| invalid("an erasure id is 16 bytes"))).collect::<Result<_, _>>()?,
-        fences: Vec::new(),
     })
 }
 

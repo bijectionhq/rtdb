@@ -20,10 +20,10 @@ pub(crate) fn single_cell(number: Option<u64>) -> Option<(u64, u64)> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> (sweep || reclaim || seed || expire || fence),
+        out <==> (sweep || reclaim || seed || expire),
 ))]
-pub(crate) fn writer_control(sweep: bool, reclaim: bool, seed: bool, expire: bool, fence: bool) -> bool {
-    sweep || reclaim || seed || expire || fence
+pub(crate) fn writer_control(sweep: bool, reclaim: bool, seed: bool, expire: bool) -> bool {
+    sweep || reclaim || seed || expire
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -188,7 +188,7 @@ impl DecisionSnapshot {
         let pos = speculation_step::prefetch_frame_position(self.mark.position)
             .ok_or_else(|| order_error("Prefetch frame position overflow"))?;
         let frame = Frame::at(Version(pos)).with_census_moment(moment);
-        Ok(DecisionContext::for_write(frame, cut.system_time, write).with_committed_fence_head(&self.durable.meta))
+        Ok(DecisionContext::for_write(frame, cut.system_time, write))
     }
 
 
@@ -513,7 +513,7 @@ impl SpeculativeHead {
         let snapshot = self.durable.head().snapshot();
         let all_home = resolved.append.write().tables().keys().all(|table| snapshot.placement(table).is_home());
         let all_keys = resolved.keys.iter().all(|key| reads.contains(key));
-        let has_pub_or_fence = request.publication_live_until().is_some() || request.fence_read_count().is_some();
+        let has_publication = request.publication_live_until().is_some();
         speculation_step::parallel_placement_and_room_ok(
             meta.placed(),
             resolved.append.catalog_matches(meta),
@@ -521,7 +521,7 @@ impl SpeculativeHead {
             all_keys,
             resolved.append.write().retained_batch_bytes() <= staging_room,
             request.uses_erasure(),
-            has_pub_or_fence,
+            has_publication,
         )
     }
 
@@ -739,7 +739,6 @@ impl SpeculativeHead {
             Some(resident) => resident.clone(),
             None => self.speculative()?,
         };
-        let context = context.with_committed_fence_head(&self.durable.head().meta);
         let prepared = match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
             Dispatched::Answered(receipt) => return Ok(SpeculationDecision::Answer(receipt)),
             Dispatched::NotYet { retry_after } => return Ok(SpeculationDecision::NotYet { retry_after }),
@@ -2027,7 +2026,7 @@ mod tests {
         within: Option<rtdb_typed_model::submit::HistoryWindow>,
     ) -> GuardedWrite {
         let submit = rtdb_typed_model::submit::Submit {
-            fence_lineage: None, blinding: None,
+            blinding: None,
             database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId([1; 16])).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards,
@@ -2407,11 +2406,6 @@ mod tests {
             permit: [9; 32],
             requested_at: None,
         });
-        let fence = Mutation::Fence(rtdb_typed_model::fence::FenceWrite::Raise {
-            key: rtdb_typed_model::fence::FenceKey::from_bytes([3; 32]),
-            value: rtdb_typed_model::fence::FenceValue::at(1).unwrap(),
-            issued_under: None,
-        });
         let cases = [
             adapter_write(30, vec![], vec![commit_time_put], None),
             adapter_write(31, vec![], vec![commit_pos_put], None),
@@ -2422,13 +2416,6 @@ mod tests {
         for req in cases {
             let (_, resolved) = snapshot.prefetch(&req, &[], &NoClaims, None, None, Some(EPOCH), &buffers, &mut admission, None).await?;
             assert!(resolved.is_none(), "unsafe adapter submit must not pre-resolve");
-        }
-        for req in [
-            adapter_write(38, vec![], vec![fence], None).with_fence_actor(Some(rtdb_typed_model::fence::FenceActor::new([5; 32]))),
-        ] {
-            if let Ok((_, resolved)) = snapshot.prefetch(&req, &[], &NoClaims, None, None, Some(EPOCH), &buffers, &mut admission, None).await {
-                assert!(resolved.is_none(), "fence submit must not pre-resolve");
-            }
         }
 
         // Temporal (valid_time = true) and expiring (expires = true) tables must never pre-resolve.

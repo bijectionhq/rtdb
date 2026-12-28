@@ -50,22 +50,17 @@ pub(super) fn is_effectless(writes: usize, adds: usize, erasures: usize) -> bool
 
 /// Whether a frame has to say why it is ordered: it applied nothing, and nothing beside the outcome is bound to it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (!effectless || manifest || metadata || fences),
+    ensures !out <==> (!effectless || manifest || metadata),
 ))]
-pub(super) fn needs_order(effectless: bool, manifest: bool, metadata: bool, fences: bool) -> bool {
-    effectless && !manifest && !metadata && !fences
+pub(super) fn needs_order(effectless: bool, manifest: bool, metadata: bool) -> bool {
+    effectless && !manifest && !metadata
 }
 
-/// Whether the companions of an outcome may stand. A refusal has neither metadata nor fences, and `fences` says whether those
-/// that are stated are in order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> ((metadata && !applied) || (fences matches Some(sorted) && !(applied && sorted))),
+    ensures !out <==> (metadata && !applied),
 ))]
-pub(super) fn companions_stand(metadata: bool, fences: Option<bool>, applied: bool) -> bool {
-    match fences {
-        Some(sorted) => applied && sorted,
-        None => !metadata || applied,
-    }
+pub(super) fn companions_stand(metadata: bool, applied: bool) -> bool {
+    !metadata || applied
 }
 
 /// Whether bounds that were reclaimed may stand: only a denial by a bound reports any.

@@ -21,9 +21,6 @@ mod erasure;
 pub mod evidence;
 mod decided_through;
 mod expiry_carries;
-mod fence_edits;
-mod fence_floors;
-mod fences_enrolled;
 pub(crate) mod folded_fields;
 mod fork_child;
 mod global_generations;
@@ -97,9 +94,6 @@ pub use global_generations::{GlobalGenerations, SetGlobals};
 pub use index_rows::IndexRows;
 pub use owner_counters::{CounterDecision, CounterPage, OwnerCounterEdit, OwnerCounterSnapshot, decode_owner_counter_add,
     decode_owner_counter_settlement, encode_owner_counter_add, encode_owner_counter_settlement};
-pub use fence_floors::FenceFloors;
-pub use fence_edits::{FenceEdits, FoldedFences, decode_fence_operation, encode_fence_operation};
-pub use fences_enrolled::FencesEnrolled;
 pub(crate) use text_epochs::TextEpochs;
 pub(crate) use address_history::RowAddressHistory;
 pub(crate) use expiry_carries::GroupedExpiryCarries;
@@ -166,7 +160,6 @@ pub struct IndexHead {
     pub(crate) global_generations: GlobalGenerations,
     owner_counters: OwnerCounterSnapshot,
     pub(crate) revocations: PrincipalRevocationCheckpoint,
-    pub(crate) fence_floors: FenceFloors,
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
     pub(crate) live: LiveRows,
     pub(crate) limits: crate::meta::HeadLimits,
@@ -216,8 +209,6 @@ enum IndexFamily {
     TextSamplePublished(TextSamplePublished),
     SetGlobals(SetGlobals),
     OwnerCounterEdit(OwnerCounterEdit),
-    FenceEdits(FenceEdits),
-    FencesEnrolled(FencesEnrolled),
     InstantSeriesDelta(InstantSeriesDelta),
     }
 
@@ -281,8 +272,6 @@ impl IndexFamily {
 
     fn decode_series(family: SectionFamily, section: &Section) -> Result<Option<Self>> {
         match family {
-            SectionFamily::FenceEdits => Ok(Some(Self::FenceEdits(section.decode()?))),
-            SectionFamily::FencesEnrolled => Ok(Some(Self::FencesEnrolled(section.decode()?))),
             SectionFamily::InstantSeriesDelta => Ok(Some(Self::InstantSeriesDelta(section.decode()?))),
             _ => Ok(None),
         }
@@ -340,8 +329,6 @@ impl IndexHead {
         TextSamplePublished::NAME,
         SetGlobals::NAME,
         OwnerCounterEdit::NAME,
-        FenceEdits::NAME,
-        FencesEnrolled::NAME,
         InstantSeriesDelta::NAME,
     ];
     /// The section families the index folds from a log entry.
@@ -361,7 +348,6 @@ impl IndexHead {
         CatalogHead::NAME,
         LiveRows::NAME,
         StagingRoot::NAME,
-        FenceFloors::NAME,
         PrincipalRevocationCheckpoint::NAME,
         GlobalGenerations::NAME,
         OwnerCounterSnapshot::NAME,
@@ -403,7 +389,6 @@ impl IndexHead {
             catalog: CatalogHead::default(),
             global_generations: GlobalGenerations::default(),
             owner_counters: OwnerCounterSnapshot::default(),
-            fence_floors: FenceFloors::default(),
             revocations: PrincipalRevocationCheckpoint::default(),
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
@@ -764,16 +749,6 @@ impl IndexHead {
                 self.admitted = edit.admit(&self.admitted, inventory)?;
                 self.owner_counters.fold(&edit, self.cut.system_time, self.cut.basis.version())?;
             }
-            IndexFamily::FenceEdits(edits) => {
-                self.fence_floors.0 = edits.fold(&self.fence_floors.0, self.cut.basis.version())?.register;
-            }
-            IndexFamily::FencesEnrolled(enrolled) => {
-                let incarnation = rtdb_typed_model::fence::FenceIncarnation {
-                    database: self.cut.basis.database,
-                    marker: rtdb_storage_encoding::coord::Version(self.lineage.newest_incarnation()),
-                };
-                self.fence_floors.0 = enrolled.fold(&self.fence_floors.0, incarnation)?;
-            }
             IndexFamily::InstantSeriesDelta(delta) => {
                 delta.require_cut(self.cut)?;
                 self.admitted = delta.admit(&self.admitted, inventory)?;
@@ -858,12 +833,9 @@ impl IndexHead {
     }
 
     fn push_optional_snapshots_b(&self, sections: &mut Vec<Section>) -> Result<()> {
-        let Self { revocations, fence_floors, .. } = self;
+        let Self { revocations, .. } = self;
         if !revocations.is_empty() {
             sections.push(Framed::encode(revocations)?);
-        }
-        if !fence_floors.0.is_empty() {
-            sections.push(Framed::encode(fence_floors)?);
         }
         Ok(())
     }
@@ -894,7 +866,7 @@ impl IndexHead {
         let Self {
             cut, witness, lineage, definitions, retention, admitted, erasure, grouped_expiry_carries: _, text_epochs,
             row_addresses: _, staging: _, catalog, global_generations: _, owner_counters: _,
-            revocations: _, fence_floors: _, live, limits: _, table_versions: _,
+            revocations: _, live, limits: _, table_versions: _,
             decided_through: _, index_rows: _, cold_index: _, instant_series: _,
         } = self;
         let witness = Framed::encode(witness)?;
@@ -1018,7 +990,6 @@ impl IndexHead {
             catalog: snapshot(snapshots)?,
             global_generations,
             owner_counters,
-            fence_floors: optional_snapshot(snapshots)?,
             revocations: optional_snapshot(snapshots)?,
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),

@@ -1956,7 +1956,7 @@ async fn verify_cold_parquet_corruption_controls(
 /// other. A fence and a counter are always among the batches. After every restart the head holds the fence
 /// and the counters of the actor as the batches left them.
 async fn typed_batches(world: &World) {
-    use rtdb_tx::transact::batches::{ACTOR, Batch, Batches, FENCE, Feature, possible};
+    use rtdb_tx::transact::batches::{ACTOR, Batch, Batches, Feature, possible};
     use rtdb_index::projection::OtherBuild;
     use rtdb_typed_model::submit::{Evidence, Mutation, Submit};
     use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
@@ -1967,7 +1967,7 @@ async fn typed_batches(world: &World) {
     /// Submits `ops` under one retry key until the writer answers, and says when they applied.
     async fn submit(world: &World, key: u64, ops: Vec<Mutation>) -> Option<i64> {
         let submit = Submit {
-            fence_lineage: Batches::fence_lineage(&ops), blinding: None,
+            blinding: None,
             database_id: LogId::of(DatabaseId::from(world.placed.database_id(DB))).bytes(),
             retry_key: RetryIdentity::perpetual(key.to_be_bytes().repeat(2)).unwrap(),
             guards: Vec::new(), ops, within: None,
@@ -1978,7 +1978,7 @@ async fn typed_batches(world: &World) {
             let handle = Arc::clone(world.placed.seat(DB).handle());
             let answer = async {
                 let epoch = handle.adapter_writer().await?.epoch;
-                let options = rtdb_tx_contract::adapter::AdapterSubmitOptions { fence_actor: Some(ACTOR), ..Default::default() };
+                let options = rtdb_tx_contract::adapter::AdapterSubmitOptions { counter_actor: Some(ACTOR), ..Default::default() };
                 handle.adapter_submit_ordered(
                     epoch, [7; 32], submit.clone(), None, DecisionScope::unrestricted(), Default::default(), None, options,
                     Default::default(), None,
@@ -2050,25 +2050,16 @@ async fn typed_batches(world: &World) {
         let unexplained = world.placed.cell.storage().reports().totals();
         assert!(unexplained.iter().all(|(_, records)| *records == 0), "seed {}: a replay cannot explain {unexplained:?}", world.seed);
         if !batches.is_empty() { world.reached("typed_batch_replayed"); }
-        if batches.contains(&Batch::Fence) { world.reached("typed_fence_replayed"); }
         if batches.contains(&Batch::Count) { world.reached("typed_counter_replayed"); }
     }
 
     let mut rng = Rng::new(world.seed, 0x7E1D);
     let on = possible(Feature::ALL.into_iter().filter(|_| rng.chance(500)).collect());
     let mut batches = Batches::over(format!("RTDB_SIM_MODEL_SEED={}", world.seed), on, QUARTER);
-    batches.register = true;
-    for attempt in 0.. {
-        match world.placed.cell.install_fence_lineage(Batches::fence_namespace(), FENCE.lineage).await {
-            Ok(()) => break,
-            Err(error) => assert!(attempt < WRITER_RETRIES, "seed {}: the fence lineage is never installed: {error:?}", world.seed),
-        }
-        writer_backoff(attempt).await;
-    }
     let mut key = 0x7E1D_0000;
     let mut next_key = || { key += 1; key };
     let mut at = submit(world, next_key(), Batches::define_shared()).await.expect("the series has its table");
-    let mut drawn = vec![Batch::Fence, Batch::Count];
+    let mut drawn = vec![Batch::Count];
     for _ in 0..8 {
         let batch = Batch::ALL[rng.below(Batch::ALL.len() as u64) as usize];
         let slot = rng.below(drawn.len() as u64 + 1) as usize;
@@ -3194,7 +3185,6 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
         "cold_parquet_bitflip_rejected",
         "erasure_swap_floor_retried",
         "typed_batch_replayed",
-        "typed_fence_replayed",
         "typed_counter_replayed",
         "typed_log_of_another_build_replayed",
         "typed_root_of_another_build_opened",
@@ -3344,7 +3334,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 let handle = Arc::clone(world.placed.seat(DB).handle());
                 let epoch = handle.adapter_writer().await.unwrap().epoch;
                 let req = adapter::Submit {
-                    fence_lineage: None, blinding: None,
+                    blinding: None,
                     database_id,
                     retry_key: retry,
                     guards,

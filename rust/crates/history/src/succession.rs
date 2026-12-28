@@ -60,8 +60,8 @@ pub enum Owed {
     RecordedAnswers,
     Reservations,
     StagedPublications,
-    /// Revocations and the floors of the write fences.
-    FenceFloors,
+    /// Terminal principal revocations.
+    Revocations,
     /// The reclamation of receipts whose retry horizon passed.
     ReceiptReclamation,
     /// The collection of retired files.
@@ -169,7 +169,7 @@ pub open spec fn stands_in_rows(owed: Owed) -> bool { owed is RowExpiry || owed 
 pub open spec fn leads_outside(owed: Owed) -> bool { owed is OwnerCounters }
 
 /// No restore and no birth may take it back.
-pub open spec fn is_final(owed: Owed) -> bool { owed is FamilyErases || owed is FenceFloors || owed is FinishErase }
+pub open spec fn is_final(owed: Owed) -> bool { owed is FamilyErases || owed is Revocations || owed is FinishErase }
 
 /// Somebody holds its name and asks for it again.
 pub open spec fn asked_by_name(owed: Owed) -> bool {
@@ -288,7 +288,7 @@ pub fn inherit(succession: Succession, owed: Owed) -> Fate {
             Loss | Region => Lost(Told::RetryHistoryLost),
             Restore => Lost(Told::PublicationReleased),
         },
-        Owed::FenceFloors => match succession {
+        Owed::Revocations => match succession {
             Branch | Continue | Loss | Region | Restore => TakenOver { form: Form::AtHead, timer: Timer::Unneeded },
         },
         Owed::ReceiptReclamation => match succession {
@@ -375,7 +375,7 @@ pub fn timers(succession: Succession) -> Timers {
         .with(inherit(succession, Owed::RecordedAnswers))
         .with(inherit(succession, Owed::Reservations))
         .with(inherit(succession, Owed::StagedPublications))
-        .with(inherit(succession, Owed::FenceFloors))
+        .with(inherit(succession, Owed::Revocations))
         .with(inherit(succession, Owed::ReceiptReclamation))
         .with(inherit(succession, Owed::Collection))
 }

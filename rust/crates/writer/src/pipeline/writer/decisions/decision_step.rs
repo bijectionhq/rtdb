@@ -102,15 +102,6 @@ pub fn resolution_retry_action(
     }
 }
 
-/// Whether `enrich_group_request` must take the slow path to enrich erasure ancestry or local fences.
-#[cfg_attr(verus_keep_ghost, verus_spec(needed =>
-    ensures
-        needed == (needs_erasure || needs_fences),
-))]
-pub fn enrich_group_needed(needs_erasure: bool, needs_fences: bool) -> bool {
-    needs_erasure || needs_fences
-}
-
 /// Whether a pre-resolved adapter candidate can be judged directly without re-running full read resolution.
 #[cfg_attr(verus_keep_ghost, verus_spec(eligible =>
     ensures

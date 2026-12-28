@@ -50,7 +50,7 @@ fn reach(op: &Mutation) -> Reach<&TableName> {
         Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd { table, .. }) => step::counter(table),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ActivateIndexStage(_) => Reach::Maintenance,
         Mutation::Erase(_) | Mutation::RequireUnique(_)
-        | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => Reach::NoTable,
+        | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => Reach::NoTable,
     }
 }
 
@@ -123,7 +123,7 @@ mod tests {
             table: TableName::new("app", "docs").unwrap(), key: row_key(b"place", id), expires: 1,
         }]);
         let submit = |ops| Submit {
-            fence_lineage: None, blinding: None, database_id: [0; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(),
+            blinding: None, database_id: [0; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(),
             guards: vec![], within: None, ops,
         };
         assert!(admit(SWEEP_PRINCIPAL, &submit(vec![sweep(b"a")])).is_ok());

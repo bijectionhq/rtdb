@@ -44,8 +44,6 @@ carried_by! {
     TextSamplePublished => crate::history::TextSamplePublished,
     SetGlobals => crate::history::SetGlobals,
     OwnerCounterEdit => crate::history::OwnerCounterEdit,
-    FenceEdits => crate::history::FenceEdits,
-    FencesEnrolled => crate::history::FencesEnrolled,
     InstantSeriesDelta => crate::history::InstantSeriesDelta,
     LineageMask => crate::history::lineage_mask::LineageMask,
 }

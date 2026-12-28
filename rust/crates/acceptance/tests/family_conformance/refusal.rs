@@ -7,17 +7,9 @@ use rtdb_conformance::RefusalKind;
 
 /// C6 fixtures for refusal delivery, including clock, history and receipt states that require fault injection.
 pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
-    use rtdb_client_api::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceRefusal};
     use RefusalKind as Kind;
     let table = TableName::new("app", "records").expect("a conformance table name");
-    let fence = FenceId {
-        namespace: FenceNamespace([5; 32]),
-        key: FenceKey { lineage: FenceLineage::first(DatabaseId([4; 16])), slot: 2 },
-    };
     vec![
-        (Kind::FenceFenced, Refusal::Fence(FenceRefusal::Fenced { fence, current: None })),
-        (Kind::FencesUnconfirmed, Refusal::Fence(FenceRefusal::FencesUnconfirmed { fence })),
-        (Kind::FencesUnenrolled, Refusal::Fence(FenceRefusal::FencesUnenrolled { fence })),
         (Kind::IncarnationChanged, Refusal::IncarnationChanged),
         (Kind::OutsideWindow, Refusal::OutsideWindow(WindowSide::Early)),
         (Kind::NotAfterPredecessor, Refusal::NotAfterPredecessor { predecessor: Timestamp(10) }),

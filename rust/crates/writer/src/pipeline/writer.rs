@@ -73,7 +73,6 @@ use turns::{CutBar, Gates, Turns, WriterAct, WriterEvent, WriterSource};
 use record_sections::RecordSections;
 use revocations::{Observation, RevocationPoll};
 use route_step::Preparation;
-use super::fences::{EnrollmentObservation, FenceEnrollmentPoll};
 #[cfg(test)]
 use submission::{JoinedRetries, Staged, stage_batch};
 
@@ -197,8 +196,6 @@ enum Submission {
     Shutdown(leave::Leaving, Reply<()>),
     End(leave::Leaving, Reply<()>),
     FenceForMove(leave::Leaving, super::MoveBasis, Reply<super::FencedForMove>),
-    DrainFenceLineage { namespace: rtdb_typed_model::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
-    ResumeFenceLineage { namespace: rtdb_typed_model::fence::FenceNamespace, rebuild: Uuid, reply: Reply<()> },
     Flush(Reply<Option<LogPosition>>),
     IdleOwnerTime { after: Version, through: Version, reply: Reply<Option<IdleMark>> },
     ReceiptWitness { horizon: Timestamp, reply: Reply<ReceiptWitness> },
@@ -219,7 +216,6 @@ enum Control {
     Shutdown(leave::Leaving, Reply<()>),
     End(leave::Leaving, Reply<()>),
     FenceForMove(leave::Leaving, super::MoveBasis, Reply<super::FencedForMove>),
-    DrainFenceLineage { namespace: rtdb_typed_model::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
 }
 
 pub struct Scope {
@@ -434,7 +430,7 @@ impl Work {
         let ordinary = matches!(order, TransactionOrder::Local | TransactionOrder::Admitted(..) | TransactionOrder::Scoped(..)
             | TransactionOrder::Bound { .. } | TransactionOrder::Typed { grant: None, require_dedicated_turn: false, .. });
         if !witness_time::may_probe(
-            ordinary, self.request.publication_live_until().is_some(), self.request.fence_read_count().is_some(),
+            ordinary, self.request.publication_live_until().is_some(),
             self.request.window.not_before.is_some(), self.request.window.before.is_some(), window.not_before.is_some(),
         ) {
             return false;
@@ -535,7 +531,6 @@ impl Work {
 
     fn batchable(&self) -> bool {
         !self.request.uses_erasure() && !self.request.validates_only() && self.request.ticket().is_none()
-            && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes())
     }
 }
 
@@ -919,7 +914,7 @@ impl WriterHandle {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_with_fences(
+        self.adapter_submit_with_premises(
             epoch, principal, submit, grant, visibility,
             Default::default(), None, AdapterSubmitOptions::default(),
             Default::default(),
@@ -933,15 +928,15 @@ impl WriterHandle {
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_typed_engine::submit::SubmitWork>, options: AdapterSubmitOptions,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, turn, work, options,
-            Default::default()).await
+        self.adapter_submit_with_premises(epoch, principal, submit, grant, visibility, turn, work, options,
+            None).await
     }
 
-    pub async fn adapter_submit_with_fences(
+    pub async fn adapter_submit_with_premises(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_typed_engine::submit::SubmitWork>, options: AdapterSubmitOptions,
-        fences: rtdb_tx_contract::premises::FencePremises,
+        expected_incarnation: Option<rtdb_typed_model::submit::DatabaseIncarnation>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         maintenance_authority::require_public_submit(&submit).map_err(Anomaly::with_prior_use_unknown)?;
         let database = Uuid::from_bytes(self.database_id);
@@ -954,9 +949,9 @@ impl WriterHandle {
         let request = Box::pin(GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
             .with_looked_up(Arc::clone(&looked_up))
             .with_span(options.span)
-            .with_fence_premises(fences).map_err(|lack| Anomaly::from(lack).with_prior_use_unknown())?
+            .with_expected_incarnation(expected_incarnation).map_err(|lack| Anomaly::from(lack).with_prior_use_unknown())?
             .with_decision(super::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), options.request).map_err(Anomaly::with_prior_use_unknown)?)
-            .with_fence_actor(options.fence_actor.take())
+            .with_counter_actor(options.counter_actor.take())
             .with_append_mark(options.append.clone())
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds, &self.answer_floor, options.is_writer_bound)).await;
         self.order_adapter(epoch, request, grant, options, looked_up).await
@@ -1400,22 +1395,6 @@ impl WriterHandle {
 
     pub async fn fence_for_move(&self, basis: super::MoveBasis) -> Result<super::FencedForMove> {
         self.control(|reply| Control::FenceForMove(self.leave.ask(), basis, reply)).await
-    }
-
-    pub async fn drain_fence_lineage(&self, namespace: rtdb_typed_model::fence::FenceNamespace, rebuild: Uuid) -> Result<Lsn> {
-        self.control(|reply| Control::DrainFenceLineage { namespace, rebuild, reply }).await
-    }
-
-    /// Captures the applied fence fold and its physical log frontier for declared-loss recovery.
-    pub async fn applied_fence_floors(&self) -> Result<(Lsn, rtdb_typed_model::fence::FenceRegister)> {
-        self.capture_answer_custody(|core| {
-            let state = core.require_prefix()?;
-            Ok((state.head, state.transactions.head().meta.fence_floors().clone()))
-        }).await
-    }
-
-    pub async fn resume_fence_lineage(&self, namespace: rtdb_typed_model::fence::FenceNamespace, rebuild: Uuid) -> Result<()> {
-        self.request(|reply| Submission::ResumeFenceLineage { namespace, rebuild, reply }).await
     }
 
     async fn control<T>(&self, control: impl FnOnce(Reply<T>) -> Control) -> Result<T> {
@@ -2111,7 +2090,6 @@ struct Dues {
 
 /// Work that falls due in the writer itself, with what its source carried.
 enum Upkeep {
-    Fences(EnrollmentObservation),
     IdleCut,
     Relief(ReliefMark),
     Cut(Result<(AppendAuthority, CutReady)>),
@@ -2157,7 +2135,6 @@ struct WriterDesk {
     upkeep: Option<Upkeep>,
     dues: Dues,
     revocations: RevocationPoll,
-    fence_enrollment: FenceEnrollmentPoll,
     /// The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
     cuts: CutLifecycle,
     retry_cut: Option<Tick>,
@@ -2179,7 +2156,6 @@ impl From<Control> for Submission {
             Control::Shutdown(leaving, reply) => Self::Shutdown(leaving, reply),
             Control::End(leaving, reply) => Self::End(leaving, reply),
             Control::FenceForMove(leaving, basis, reply) => Self::FenceForMove(leaving, basis, reply),
-            Control::DrainFenceLineage { namespace, rebuild, reply } => Self::DrainFenceLineage { namespace, rebuild, reply },
         }
     }
 }
@@ -2238,7 +2214,6 @@ impl WriterDesk {
             upkeep: None,
             dues: Dues::default(),
             revocations: RevocationPoll::new(now),
-            fence_enrollment: FenceEnrollmentPoll::new(now),
             cuts,
             retry_cut: None,
             recovery_ship: None,
@@ -2371,14 +2346,6 @@ impl WriterDesk {
                 status.publish(database);
                 let _ = reply.send(result);
             }
-            Submission::DrainFenceLineage { namespace, rebuild, reply } => {
-                let result = Box::pin(database.drain_fence_lineage(namespace, rebuild)).await;
-                let _ = reply.send(result);
-            }
-            Submission::ResumeFenceLineage { namespace, rebuild, reply } => {
-                let result = Box::pin(database.resume_fence_lineage(namespace, rebuild)).await;
-                let _ = reply.send(result);
-            }
             Submission::Control(control) => Box::pin(control.execute(database, status)).await,
             Submission::AfterCut(control) => Box::pin(control.execute(database, status)).await,
             #[cfg(any(test, feature = "test-support"))]
@@ -2470,7 +2437,6 @@ impl WriterDesk {
 
     async fn keep(&mut self, upkeep: Upkeep) {
         match upkeep {
-            Upkeep::Fences(observed) => self.enroll_fences(observed).await,
             Upkeep::IdleCut => self.cut_idle().await,
             Upkeep::Relief(mark) => self.relieve(mark).await,
             Upkeep::Cut(uploaded) => return self.cut_ended(uploaded).await,
@@ -2480,13 +2446,6 @@ impl WriterDesk {
             Upkeep::Page(page) => self.turn_page(page).await,
         }
         self.status.publish(&self.database);
-    }
-
-    async fn enroll_fences(&mut self, observed: EnrollmentObservation) {
-        if let Err(error) = Box::pin(self.database.order_fence_enrollment(observed)).await {
-            tracing::warn!(code = %error.code, "Home will retry fence enrollment");
-            Box::pin(self.database.writes().recover_after_failure()).await;
-        }
     }
 
     async fn cut_idle(&mut self) {
@@ -2632,16 +2591,13 @@ impl WriterDesk {
 
 impl Sources<Turns, WriterNews> for WriterDesk {
     fn sources(&mut self, _: &Turns) -> Vec<(WriterSource, BoxFuture<'_, WriterNews>)> {
-        let Self { database, input, controls, revocations, fence_enrollment, cuts, recovery_ship, seed_turn, dues, .. } = self;
+        let Self { database, input, controls, revocations, cuts, recovery_ship, seed_turn, dues, .. } = self;
         let database = &*database;
         let clock = database.monotonic();
         let mut sources: Vec<(WriterSource, BoxFuture<'_, WriterNews>)> = vec![
             (WriterSource::Revocations, async move {
                 let (epoch, observation) = revocations.next(database).await;
                 WriterNews::Submission(Submission::RevocationPoll(epoch, observation))
-            }.boxed()),
-            (WriterSource::Fences, async move {
-                WriterNews::Upkeep(Upkeep::Fences(fence_enrollment.next(database).await))
             }.boxed()),
             (WriterSource::SeedTurn, wake_at(&clock, *seed_turn, Upkeep::Page(PageUpkeep::SeedTurn))),
             (WriterSource::Input, async move {

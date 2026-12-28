@@ -268,7 +268,7 @@ impl MemoryDatabase {
 
     /// The request names this database and nothing that this engine lacks. A retry answers to it as a fresh decision does.
     fn require_submit_scope(&self, request: &Submit) -> Result<(), Refusal> {
-        if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Fence(_) | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_))) {
+        if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_))) {
             return Err(Refusal::InvalidMutation { mutation });
         }
         if self.member.is_none() { return Err(Refusal::EvidenceUnavailable); }
@@ -397,7 +397,7 @@ impl MemoryDatabase {
         let prepared = match resolution {
             // Occupied keys returned before the turn. No other task can fill this slot.
             Resolution::Replay(_) => return Err(Refusal::EvidenceUnavailable),
-            Resolution::Validated { head } => return Ok(Fresh::Validated(Evidence::Validated { head, fences: None })),
+            Resolution::Validated { head } => return Ok(Fresh::Validated(Evidence::Validated { head })),
             Resolution::Append(prepared) => prepared,
         };
         let head = self.head_at(prepared.position().0, Some(prepared.time()));
@@ -425,7 +425,7 @@ impl MemoryDatabase {
         let admitted = rtdb_typed_engine::client_write::admit(principal, request)?;
         // The judge takes the fingerprint before it decides, and the record keeps what it was taken over.
         let identity = std::cell::OnceCell::new();
-        let resolution = SubmitJudge::judge_at_with_fences(
+        let resolution = SubmitJudge::judge_admitted(
                 &view, visibility, admitted, at.lower, |request| {
                     if identity.get().is_none() { let _ = identity.set(decided::Identity::of(request)?); }
                     identity.get().ok_or(Refusal::EvidenceUnavailable)?.fingerprint()
@@ -436,7 +436,7 @@ impl MemoryDatabase {
                     }
                     Ok(time)
                 },
-                None, None, || Ok(()),
+                None, None,
         )?;
         let (read_units, folded) = view.into_dependencies();
         Ok(Verdict { resolution, identity: identity.into_inner(), read_units, folded })

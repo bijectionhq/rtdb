@@ -18,7 +18,7 @@ fn hosted_cut_survives_a_keeper_restart_and_a_client_partition() {
         let write = Submit {
             database_id: LogId::of(order.database).bytes(),
             retry_key: RetryIdentity::perpetual_digest([3; 32])?,
-            guards: vec![], within: None, fence_lineage: None, blinding: None,
+            guards: vec![], within: None, blinding: None,
             ops: vec![
                 Mutation::Define(TableDef {
                     table: table.clone(),

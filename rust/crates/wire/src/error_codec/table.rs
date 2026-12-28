@@ -466,8 +466,7 @@ pub open spec fn grpc_code_spec(kind: Kind, detail: Option<public::Detail>) -> i
             | public::GENERATION_ENDED | public::GENERATION_BELOW_FLOOR | public::RETRY_BIRTH_REBOUND)) => 9,
         Kind::Conflict(_) => 10,
         Kind::Busy(BusyKind::Busy) if matches!(detail, Some(public::ERASE_STAGING_HELD | public::ERASURE_FENCED)) => 9,
-        Kind::Busy(BusyKind::Busy) if matches!(detail, Some(public::FENCES_UNENROLLED | public::FENCE_REGISTERS_UNAVAILABLE
-            | public::FENCE_REGISTER_BEHIND | public::FENCE_REGISTER_REBUILT | public::FENCE_CENSUS_UNSETTLED | public::NO_BIRTH_POOL)) => 14,
+        Kind::Busy(BusyKind::Busy) if matches!(detail, Some(public::NO_BIRTH_POOL)) => 14,
         Kind::Busy(_) => 8,
         Kind::Unavailable(_)
         | Kind::Route(
@@ -499,8 +498,7 @@ pub fn grpc_code_number(kind: &Kind, detail: Option<public::Detail>) -> i32 {
             | public::GENERATION_ENDED | public::GENERATION_BELOW_FLOOR | public::RETRY_BIRTH_REBOUND)) => 9,
         Kind::Conflict(_) => 10,
         Kind::Busy(BusyKind::Busy) if matches!(detail, Some(public::ERASE_STAGING_HELD | public::ERASURE_FENCED)) => 9,
-        Kind::Busy(BusyKind::Busy) if matches!(detail, Some(public::FENCES_UNENROLLED | public::FENCE_REGISTERS_UNAVAILABLE
-            | public::FENCE_REGISTER_BEHIND | public::FENCE_REGISTER_REBUILT | public::FENCE_CENSUS_UNSETTLED | public::NO_BIRTH_POOL)) => 14,
+        Kind::Busy(BusyKind::Busy) if matches!(detail, Some(public::NO_BIRTH_POOL)) => 14,
         Kind::Busy(_) => 8,
         Kind::Unavailable(_)
         | Kind::Route(

@@ -91,7 +91,7 @@ impl DbHead {
             (table.clone(), Arc::new(history))
         }).collect();
         index.definitions.typed = Default::default();
-        next.with_inherited_fence_floors([])
+        Ok(next)
     }
 
     /// A regional replacement's fold metadata at its imported birth cut, from the fold the certified image replayed to:
@@ -99,8 +99,8 @@ impl DbHead {
     /// It keeps its fork family's lineage id, so the inherited lineage keys still derive its iids, and everything the
     /// image's history defines at the cut: definitions, admitted schemas, census, erasure, window and pins.
     /// It drops what names the source Cell's fork family members and writers: the fork edge and ancestors, whose files
-    /// the projection rewrites as `database`'s own, the source's fork pins, in-place restores and scoped holds, and the
-    /// fence admissions the source's writers held. It keeps the undone intervals of those restores, which judge the
+    /// the projection rewrites as `database`'s own, the source's fork pins, in-place restores and scoped holds.
+    /// It keeps the undone intervals of those restores, which judge the
     /// receipts it carries, and the source's caps, which the projection reads the source's files under: the caller drops
     /// them ([`Self::materialized_through`]) from the fold it records once every file is rewritten.
     /// It drops the source's staged publications, as a fork's birth does. Their pages are in no image, and a publication
@@ -126,7 +126,6 @@ impl DbHead {
             global_generations: _, // kept
             owner_counters: _, // kept
             revocations: _, // kept
-            fence_floors: _, // the admissions were dropped above, the floors stay
             live: _, // kept
             limits: _, // kept: the opener sets its own
             table_versions: _, // kept
@@ -235,12 +234,10 @@ impl DbHead {
         let Head { index: fresh, rest: HostRegisters(fresh_census, fresh_reservations) } = fresh;
         let fresh = Arc::unwrap_or_clone(fresh);
         let index = parent.fork_index(fresh, child, selected, fork_depth, cap, valid_time)?;
-        let fence_floors = &parent.index.fence_floors;
         let revocations = &parent.index.revocations;
         let rest = HostRegisters(fresh_census, fresh_reservations);
         let meta = Head { index: Arc::new(index), rest }.with_limits(limits)?;
         meta.advance(Cut { basis: Basis::new(child, root.version.0), system_time: root.time })
-            .and_then(|child| child.with_inherited_fence_floors([&fence_floors.0]))
             .and_then(|mut child| {
                 let opening = child.fork_line_start(Lsn(1))?;
                 child.index_mut().revocations = revocations.inherited(opening);
@@ -387,7 +384,6 @@ impl DbHead {
             owner_counters: _, // (2): the parent delivers its own; the opener gives them to the successor of its loss
             global_generations, // (1): the definitions of named globals at the selected cut
             revocations: _, // The parent carries its terminal Control facts at the authenticated head.
-            fence_floors: _, // (1): the parent's fence floors at its head, with fresh admission at birth
 
             live, // (1)
             limits: _, // (2)

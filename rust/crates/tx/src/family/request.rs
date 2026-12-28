@@ -65,7 +65,8 @@ pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
             submit: Some(typed::submit(&adapter.submit)),
             publication_manifest: adapter.publication_manifest.map(|digest| digest.to_vec()),
             publication_intent: adapter.publication_intent.map(|digest| digest.to_vec()),
-            fences: super::fences::premises(&adapter.fences),
+            expected_incarnation: adapter.expected_incarnation.map(|value| value.bytes().to_vec()),
+            counter_actor: adapter.counter_actor.map(|actor| actor.digest().to_vec()),
         }),
     })
 }
@@ -93,11 +94,10 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 span: None,
                 submit: typed::submit_of(adapter.submit)?,
                 decision: None,
-                fences: super::fences::premises_of(adapter.fences)?,
-                fence_gate: None,
-                fence_admission: None,
-                fence_read_count: None,
-                fence_actor: None,
+                expected_incarnation: adapter.expected_incarnation.map(|bytes| array(bytes, "database incarnation")
+                    .map(rtdb_typed_model::submit::DatabaseIncarnation::from_bytes)).transpose()?,
+                counter_actor: adapter.counter_actor.map(|bytes| array(bytes, "counter actor")
+                    .map(rtdb_typed_model::owner_counter::CounterActor::new)).transpose()?,
                 publication_manifest: adapter.publication_manifest.map(|digest| array(digest, "publication manifest")).transpose()?,
                 publication_intent: adapter.publication_intent.map(|digest| array(digest, "publication intent")).transpose()?,
                 publication_settlement: None, publication_live_until: None,
@@ -523,34 +523,6 @@ fn bind_place(payload: Vec<u8>, anchor: Place) -> Vec<u8> {
     }
 }
 
-// The optional v2 prefix names the authenticated stable actor of a submit that writes a fence or adds to an owner counter,
-// and its lineage name, which is empty without a fence write. It immediately precedes the protobuf body, so every other
-// request keeps its exact bytes.
-pub(crate) const FENCE_LINEAGE_CANONICAL: &[u8] = b"\xffrtdb.fence-lineage.v2\0";
-
-/// The authenticated actor and its lineage name, before the frozen request body.
-fn bind_fence_lineage(
-    payload: Vec<u8>, actor: rtdb_typed_model::fence::FenceActor, lineage: Option<&rtdb_typed_model::fence::FenceLineageName>,
-) -> Vec<u8> {
-    let name = lineage.map_or(&[][..], |name| name.as_str().as_bytes());
-    [FENCE_LINEAGE_CANONICAL, &actor.digest(), &[name.len() as u8], name, &payload].concat()
-}
-
-type BoundLineage = (rtdb_typed_model::fence::FenceActor, Option<rtdb_typed_model::fence::FenceLineageName>);
-
-fn split_fence_lineage(bytes: &[u8]) -> Result<(Option<BoundLineage>, &[u8])> {
-    let Some(named) = bytes.strip_prefix(FENCE_LINEAGE_CANONICAL) else {
-        return Ok((None, bytes));
-    };
-    let (actor, named) = named.split_first_chunk::<32>().ok_or_else(invalid_record)?;
-    let (&len, rest) = named.split_first().ok_or_else(invalid_record)?;
-    let (name, payload) = rest.split_at_checked(usize::from(len)).ok_or_else(invalid_record)?;
-    let name = (!name.is_empty()).then(|| {
-        std::str::from_utf8(name).ok().and_then(rtdb_typed_model::fence::FenceLineageName::new).ok_or_else(invalid_record)
-    }).transpose()?;
-    Ok((Some((rtdb_typed_model::fence::FenceActor::new(*actor), name)), payload))
-}
-
 impl CanonicalRequest {
     pub fn decode(&self) -> Result<GuardedWrite> { GuardedWrite::decode_canonical_request(&self.0) }
 }
@@ -578,14 +550,10 @@ impl GuardedWrite {
         if !self.cells_open() {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A cell nests more deeply than a record can hold"));
         }
+        if self.adapter.as_ref().is_some_and(|adapter| adapter.submit.adds_owner_counters() != adapter.counter_actor.is_some()) {
+            return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "Only a counter add requires its authenticated actor"));
+        }
         let payload = guarded_write(self).encode_to_vec();
-        let payload = match self.adapter.as_ref().filter(|submission| submission.submit.needs_actor())
-            .map(|submission| (submission.fence_actor, submission.submit.fence_lineage.as_ref()))
-        {
-            Some((Some(actor), name)) => bind_fence_lineage(payload, actor, name),
-            Some((None, _)) => return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence lineage and an owner counter need their authenticated actor")),
-            None => payload,
-        };
         Ok(CanonicalRequest(bind_place(payload, anchor)))
     }
 
@@ -606,19 +574,8 @@ impl GuardedWrite {
     /// at the writer's ordered prefix with the route's verified authority.
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
         let (anchor, payload) = split_anchor(bytes);
-        let (fence_lineage, payload) = split_fence_lineage(payload)?;
         let mut request = Self::decode_write_payload(payload)?;
         request.anchor = anchor;
-        if let Some(submission) = &mut request.adapter {
-            let (actor, name) = fence_lineage.unzip();
-            submission.submit.fence_lineage = name.flatten();
-            submission.fence_actor = actor;
-            if !submission.submit.fence_lineage_matches_writes() {
-                return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence write and its lineage name travel together"));
-            }
-        } else if fence_lineage.is_some() {
-            return Err(invalid_record());
-        }
         if !request_step::canonical_bytes(request.canonical_request()?.as_bytes(), bytes) {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "The logged transaction request is not canonical"));
         }
@@ -636,7 +593,7 @@ impl GuardedWrite {
 
     /// The bytes the batch is admitted against `U` with: the length of its canonical encoding.
     pub fn admission_bytes(&self) -> Result<u64> {
-        Ok(request_step::admission_bytes(self.canonical_request()?.as_bytes().len(), 0))
+        Ok(self.canonical_request()?.as_bytes().len() as u64)
     }
 }
 

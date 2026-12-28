@@ -1,6 +1,6 @@
 //! A record checked against the head it follows, which is the only record a transaction state applies.
 //!
-//! The head is one value. Its cut, its census floor, its fences, counters, definitions and placements cannot come from two
+//! The head is one value. Its cut, its census floor, counters, definitions and placements cannot come from two
 //! different prefixes. Each frame of a group is checked against the head that the frame before it left, as one frame alone is.
 //!
 //! A decision passes the same check at the head it is made over, and again where it moves to another position. A record that

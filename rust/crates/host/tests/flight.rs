@@ -405,7 +405,7 @@ async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
     });
     for (key, ops) in [(1, vec![define]), (2, vec![put(b"brief", 1, Some(expires)), put(b"lasting", 2, None)])] {
         let submit = Submit {
-            fence_lineage: None, blinding: None, guards: vec![], within: None, ops,
+            blinding: None, guards: vec![], within: None, ops,
             database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(running.database_id(DEFAULT_DATABASE))).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         };
@@ -452,7 +452,7 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
     } };
     let submit = async |key: u8, ops| {
         let submit = Submit {
-            fence_lineage: None, blinding: None, guards: vec![], within: None, ops, database_id,
+            blinding: None, guards: vec![], within: None, ops, database_id,
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         };
         handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();

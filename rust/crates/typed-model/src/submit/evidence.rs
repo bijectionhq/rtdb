@@ -16,12 +16,10 @@ pub enum Evidence {
         batch_digest: Digest,
         adds: Vec<AddResult>,
         erasures: Vec<[u8; 16]>,
-        #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(default, skip_serializing_if = "Vec::is_empty"))]
-        fences: Vec<crate::fence::FenceState>,
     },
     Refused(Refusal),
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
-    Validated { head: Head, fences: Option<Vec<crate::fence::FenceState>> },
+    Validated { head: Head },
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
     Unrecorded(Refusal),
 }

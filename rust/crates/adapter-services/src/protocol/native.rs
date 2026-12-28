@@ -7,7 +7,6 @@ use rtdb_adapter_api::typed as typed_wire;
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError};
 use rtdb_adapter_api::typed::rows::SubmitBatch;
 use rtdb_auth::{Right, RightSet, WritePath, WriteUse};
-use rtdb_tx_contract::premises::FencePremises;
 use typed_wire::{submit_cut_to_wire, submit_refusal_to_wire};
 use rtdb_storage_encoding::coord::{DatabaseId, LogId, SpeculativeGeneration};
 use rtdb_storage_encoding::reach::limit_of;
@@ -140,9 +139,8 @@ pub fn receipt_submit(
         time: Some(receipt.system_time),
     };
     match evidence {
-        tx::Evidence::Validated { head, fences } => {
-            // A receipt of fences answers no request that the wire can carry.
-            if !native_step::validates(db_log.bytes(), head.cut.log.bytes(), fences.is_some()) { return Err(unavailable()); }
+        tx::Evidence::Validated { head } => {
+            if !native_step::validates(db_log.bytes(), head.cut.log.bytes()) { return Err(unavailable()); }
             Ok(SubmitResult::Validated(proto::Validated {
                 cut: Some(submit_cut_to_wire(database, *head)),
             }))
@@ -194,8 +192,8 @@ pub fn lower_data_submit(
         DataFrame::Decode(size) => size,
     };
     let transaction = decode_transaction(request, frame.within, append_bytes, memory)?;
-    if !transaction.fences.is_empty() {
-        return Err(invalid_request_status("Fence premises require an ordered adapter submission").into());
+    if transaction.expected_incarnation.is_some() {
+        return Err(invalid_request_status("An expected incarnation requires an ordered adapter submission").into());
     }
     Ok(transaction.bind(writer.db_log))
 }
@@ -244,7 +242,7 @@ pub struct SubmitTransaction {
     pub(crate) ops: Vec<tx::Mutation>,
     within: Option<tx::HistoryWindow>,
     blinding: Option<tx::Blinding>,
-    pub fences: FencePremises,
+    pub expected_incarnation: Option<rtdb_typed_model::submit::DatabaseIncarnation>,
 }
 
 impl SubmitTransaction {
@@ -262,7 +260,6 @@ impl SubmitTransaction {
 
     pub fn bind(self, db_log: LogId) -> tx::Submit {
         tx::Submit {
-            fence_lineage: None,
             blinding: self.blinding,
             database_id: db_log.bytes(),
             retry_key: self.retry_key,
@@ -289,15 +286,12 @@ fn decode_transaction(
         blinding: blinding(request)?,
         ops,
         within,
-        fences: FencePremises {
-            claims: Vec::new(),
-            expected_incarnation: expected_incarnation(request)?,
-        },
+        expected_incarnation: expected_incarnation(request)?,
     })
 }
 
 /// The incarnation that the write is for, or none if the request says that any is right. Silence is refused.
-fn expected_incarnation(request: &rtdb_adapter_api::v1::TransactRequest) -> Result<Option<rtdb_typed_model::fence::FenceIncarnation>, Status> {
+fn expected_incarnation(request: &rtdb_adapter_api::v1::TransactRequest) -> Result<Option<rtdb_typed_model::submit::DatabaseIncarnation>, Status> {
     rtdb_adapter_api::v1::transact_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)?
         .map(|bytes| typed_wire::incarnation(bytes)).transpose()
 }
@@ -534,18 +528,16 @@ mod tests {
         use rtdb_storage_encoding::coord::{Cut, LogCut, Version};
         let database = DatabaseId([1; 16]);
         let other = DatabaseId([2; 16]);
-        let receipt = |basis: DatabaseId, log, fences| tx::AdapterReceipt {
+        let receipt = |basis: DatabaseId, log| tx::AdapterReceipt {
             basis: Cut::new(basis.0, 3), system_time: Timestamp(10),
             adapter: Some(tx::Evidence::Validated {
                 head: tx::Head { cut: LogCut { log: LogId::of(log), through: Version(3) }, time: Some(Timestamp(10)) },
-                fences,
             }),
             reservation_guard: None, decision: None, replayed: false,
         };
-        assert!(receipt_submit(database, &receipt(other, database, None)).is_err());
-        assert!(receipt_submit(database, &receipt(database, other, Some(vec![]))).is_err());
-        assert!(matches!(receipt_submit(database, &receipt(database, database, None)), Ok(SubmitResult::Validated(_))));
-        assert!(receipt_submit(database, &receipt(database, database, Some(vec![]))).is_err());
+        assert!(receipt_submit(database, &receipt(other, database)).is_err());
+        assert!(receipt_submit(database, &receipt(database, other)).is_err());
+        assert!(matches!(receipt_submit(database, &receipt(database, database)), Ok(SubmitResult::Validated(_))));
     }
 
     #[test]
@@ -565,7 +557,7 @@ mod tests {
         let ops = vec![
             tx::Mutation::Erase(tx::EraseUnits { units: [old].into(), permit: [9; 32], requested_at: None }),
         ];
-        let submit = tx::Submit { fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
+        let submit = tx::Submit { blinding: None, database_id: LogId::of(database).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
             ops: ops.clone(), within: None };
         let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), None).unwrap();
         assert_eq!(lower_submit_ops(&wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap(), ops);
@@ -656,7 +648,7 @@ mod tests {
             delta: -2, min: Some(0), max: None,
         });
         let single = tx::Submit {
-            fence_lineage: None, blinding: None, database_id: db_log.bytes(),
+            blinding: None, database_id: db_log.bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(),
             guards: vec![], ops: vec![delta.clone()], within: None,
         };
@@ -677,7 +669,7 @@ mod tests {
         }
         {
             let submit = tx::Submit {
-                fence_lineage: None, blinding: None,
+                blinding: None,
                 database_id: db_log.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![guard.clone()],
                 ops: vec![
                     make_put(&table, b"primary", Value::List(vec![]), None, Some(tx::Instant::At(30))),

@@ -33,7 +33,7 @@ fn page_event(reason: &Reason) -> Event {
         Unavailable(_) | ReplicationDiffers(_) | Cancelled(_) | Internal(_) | UnrecordableDecision(_)
         | SealUnavailable(_) | RetryHistoryLost(_) | RetryAnotherPlace(_) | KeyMissing(_) | RetryUnverifiable(_)
         | KeyExpired(_) | Fenced(_) | WriterEpochStale(_) | LogRegressed(_) | HistoryTruncated(_) | Gone(_) | Moved(_)
-        | NotWriter(_) | Redirect(_) | AppendEnvelopeExceeded(_) | Unauthorized(_) | FenceEnrolledCellMove(_)
+        | NotWriter(_) | Redirect(_) | AppendEnvelopeExceeded(_) | Unauthorized(_)
         | NoStableActor(_) | LifecycleCapabilityRequired(_) | ConfigurationDrift(_)
         | Forbidden(_) | DatabaseIdTaken(_) | ConstraintAboveWriter(_)
         | GrantRootRotationNotAuthorized(_) | ProtectedRowUnreadable(_) | FounderAuthorityIntegrity(_)
