@@ -83,8 +83,22 @@ fn every_control_family_has_unique_name_and_declaring_crate_owner() {
         let decl = family.declaration();
         assert_eq!(decl.owner().as_str(), env!("CARGO_PKG_NAME"));
         assert!(names.insert(decl.family()), "duplicate family name {}", decl.family());
-        let key = family.key("scope-1", &["item"]).unwrap();
+    }
+}
+
+#[test]
+fn control_addresses_preserve_the_declared_family_scope_and_suffix() {
+    for family in ControlFamily::ALL {
+        let decl = family.declaration();
+        let suffix = &["partition", "item"];
+        let key = family.key("scope-1", suffix).unwrap();
         assert!(key.as_str().starts_with("rtdb/"));
+        assert_eq!(key, decl.key("scope-1", suffix).unwrap());
+        assert_eq!(family.prefix("scope-1", suffix).unwrap(), decl.prefix("scope-1", suffix).unwrap());
+        assert!(family.key("bad/scope", suffix).is_err());
+        assert!(family.prefix("bad/scope", suffix).is_err());
+        assert!(family.key("scope-1", &["partition", ""]).is_err());
+        assert!(family.prefix("scope-1", &["partition", ""]).is_err());
     }
 }
 

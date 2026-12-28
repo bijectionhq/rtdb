@@ -19950,6 +19950,18 @@
           "find": "GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, \"authority-cut\", 1,",
           "replace": "GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, \"authority-cut\", 1,"
         },
+        "cell_records_authority_cut_can_be_deleted": {
+          "function": "rtdb_cell_records::records::control_family::ControlFamily::declaration",
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "WriteDiscipline::Cas, OWNER, \"authority-cut\", 1,",
+          "replace": "WriteDiscipline::CasThenDelete, OWNER, \"authority-cut\", 1,"
+        },
+        "cell_records_route_journal_can_be_replaced": {
+          "function": "rtdb_cell_records::records::control_family::ControlFamily::declaration",
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "WriteDiscipline::CreateThenDelete, OWNER, \"route-journal\", 4",
+          "replace": "WriteDiscipline::CasThenDelete, OWNER, \"route-journal\", 4"
+        },
         "cell_records_nodes_can_replace_routes": {
           "function": "rtdb_cell_records::records::control_family::ControlFamily::declaration",
           "file": "rust/crates/cell-records/src/records/control_family.rs",

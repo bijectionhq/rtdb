@@ -4586,8 +4586,8 @@ rust/crates/cell-membership/src/routing.rs	ring	shell	collects ranked candidates
 rust/crates/cell-membership/src/routing.rs	route_record	shell	maps an absent route to the unknown name anomaly
 rust/crates/cell-membership/src/routing.rs	route_to	shell	routes only a serving binding through the control register
 rust/crates/cell-membership/src/routing.rs	routed_name	shell	reads or populates the route cache and reports unknown names
-rust/crates/cell-records/src/records.rs	key	shell	delegates key construction to the family's register declaration with the supplied scope and suffix
-rust/crates/cell-records/src/records.rs	prefix	shell	delegates prefix construction to the family's register declaration with the supplied scope and suffix
+rust/crates/cell-records/src/records.rs	key	shell	Passes scope and suffix unchanged to RegisterFamily::key on self.declaration() and returns its key or validation error unchanged.
+rust/crates/cell-records/src/records.rs	prefix	shell	Passes scope and suffix unchanged to RegisterFamily::prefix on self.declaration() and returns its listing prefix or validation error unchanged.
 rust/crates/cell-registers/src/byte_text.rs	deserialize	shell	reads the text and refuses one that is not the form of its type, or reads each child with its filter
 rust/crates/cell-registers/src/byte_text.rs	from_text	shell	decodes the text at the size of its type; byte_text_step::nullable decides for an option
 rust/crates/cell-registers/src/byte_text.rs	serialize	shell	writes the text of the value, or each child with the text of its filter

@@ -170,6 +170,28 @@ impl ControlFamily {
             | Self::LifecycleRetry | Self::PoolSegmentHold | Self::ServedLog | Self::ServedExit => GrantClass::PoolMutable,
         }
     }
+
+    /// Families with the same grant can differ in whether a writer may replace or delete a record.
+    pub open spec fn required_discipline(self) -> WriteDiscipline {
+        match self {
+            Self::PoolClass | Self::RoutePoolClosure | Self::RoutePoolDrain | Self::QuarantineEvidence
+            | Self::TerminalPrincipalRevocation | Self::EndedDatabase | Self::UnbornBirth
+            | Self::ServedLogGivenUp => WriteDiscipline::CreateOnly,
+            Self::RouteJournal | Self::RoutePoolReference | Self::NameBinding | Self::DeclaredLoss
+            | Self::DropEvidence | Self::TerminalSealEvidence | Self::MembershipHistory(_)
+            | Self::DueTimeIndex | Self::NameIndex | Self::PrincipalReceiptBirth
+            | Self::ServedLog => WriteDiscipline::CreateThenDelete,
+            Self::RouteName | Self::PoolClassBalance | Self::GenesisDatabase | Self::RouteJournalBounds
+            | Self::ControlMembers | Self::MembershipSummary | Self::DueBuckets | Self::ReceiptWatermark
+            | Self::ReceiptSweep | Self::GrantRoots | Self::PrincipalReceiptBirthFloor | Self::AuthorityCut
+            | Self::FounderAuthority | Self::FounderTrust | Self::PoolSigner | Self::ReservationLimits
+            | Self::RegionImport | Self::StoreAdmission | Self::PoolKekOrder | Self::PoolClockStatement
+            | Self::ServedExit => WriteDiscipline::Cas,
+            Self::Route | Self::Name | Self::Member | Self::DueReport | Self::DueItemState | Self::Receipt
+            | Self::CensusFence | Self::ParkedSeal | Self::Quarantine | Self::LifecycleRetry
+            | Self::PoolSegmentHold => WriteDiscipline::CasThenDelete,
+        }
+    }
 }
 
 /// The control-plane family whose records are kept under `word`.
@@ -312,6 +334,7 @@ impl ControlFamily {
         family_named(out.name()) == Some(self),
         out.holder().word() == "rtdb-cell-records"@,
         out.class() == self.required_grant(),
+        out.discipline() == self.required_discipline(),
         creates_only(out.class()) ==> out.discipline() is CreateOnly || out.discipline() is CreateThenDelete,
         out.version() > 0,
     ))]
