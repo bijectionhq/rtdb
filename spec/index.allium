@@ -286,6 +286,8 @@ rule ReadTotal {
         count = sum(e in candidate_entries: if e.plus then e.rows else 0 - e.rows)
 }
 
+-- Index totals, text counts and contributor digests agree with and without Arrow.
+-- Witness sums retain all 256 bits in little-endian order and contributor digests add modulo 2^256.
 -- A summary witness fingerprints each contributor using its full row version, including the transaction version.
 -- A retained count contributes to summary arithmetic as of its admission time and carries no row contributor.
 -- A witnessed guard consumes both signs of each complete commit before the matcher decides.

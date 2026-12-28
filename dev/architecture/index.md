@@ -120,6 +120,9 @@ The embedded memory backend supplies its own key and uses the same authenticated
   It nets each version at its first possible instant in the requested system window, since the visible valid-time coverage of that version only shrinks thereafter.
   `scan` collects the ascending stream for callers that need a materialized range.
   `summary` adds signed contributions, so row counts, integer sums, a text index's document count and total length, and a term's document frequency are exact additive summaries at any cut, with no correction at read time and no counter row.
+  `rtdb-storage-encoding::exact_sum::coefficient` adds and negates four limbs for totals, text counts and contributor digests.
+  Its `arrow` feature stores coefficients as Arrow decimal integers for the persisted fold.
+  The default representation holds the same 32 little-endian bytes without Arrow.
 - An index projection has no generation object of its own (round 27 E4, I5).
   Its stage lives on the committed definition, and `lifecycle::Preparation::allows_activation` admits the define that names it only when the stage matches and its coverage is complete at the decision cut, so a committed schema never names an uncovered index.
 - `RouterGenerationId` binds a stage version to a `RouterScope`, the table incarnation, projection identity and logical place (round 27 E2, I3).

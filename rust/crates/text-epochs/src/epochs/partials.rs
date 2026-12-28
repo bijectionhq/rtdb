@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use arrow_buffer::i256;
+use rtdb_storage_encoding::exact_sum::coefficient::{self, Coefficient};
 use rtdb_storage_encoding::coord::{TimedCut, Version};
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
@@ -150,21 +150,23 @@ fn label_partial_of_live(
 /// The sums of one label over the owners read so far, in a type that no number of owners overflows.
 #[derive(Default)]
 struct Totals {
-    documents: i256,
-    length: i256,
-    frequencies: BTreeMap<Vec<u8>, i256>,
-    expiries: BTreeMap<i64, i256>,
+    documents: Coefficient,
+    length: Coefficient,
+    frequencies: BTreeMap<Vec<u8>, Coefficient>,
+    expiries: BTreeMap<i64, Coefficient>,
 }
 
 impl Totals {
     fn absorb(&mut self, share: &LabelPartial) {
-        self.documents += i256::from_i128(i128::from(share.documents));
-        self.length += i256::from_i128(i128::from(share.length));
+        self.documents = coefficient::add(self.documents, coefficient::widen(i128::from(share.documents)));
+        self.length = coefficient::add(self.length, coefficient::widen(i128::from(share.length)));
         for (term, &count) in &share.terms {
-            *self.frequencies.entry(term.clone()).or_default() += i256::from_i128(i128::from(count));
+            let total = self.frequencies.entry(term.clone()).or_default();
+            *total = coefficient::add(*total, coefficient::widen(i128::from(count)));
         }
         for (&deadline, &count) in &share.expiries {
-            *self.expiries.entry(deadline).or_default() += i256::from_i128(i128::from(count));
+            let total = self.expiries.entry(deadline).or_default();
+            *total = coefficient::add(*total, coefficient::widen(i128::from(count)));
         }
     }
 
@@ -194,12 +196,12 @@ pub fn sum_partials<'a>(owners: impl IntoIterator<Item = &'a OwnerPartial>) -> R
     Ok(result)
 }
 
-fn finish_count(count: i256) -> Result<i128> {
+fn finish_count(count: Coefficient) -> Result<i128> {
     partials_step::whole_count(total::observed_sum(count, Overflow::Refuse)).ok_or_else(invalid)
 }
 
-fn finish_counts<K: Ord>(counts: BTreeMap<K, i256>) -> Result<BTreeMap<K, i128>> {
-    counts.into_iter().filter(|(_, count)| *count != i256::ZERO)
+fn finish_counts<K: Ord>(counts: BTreeMap<K, Coefficient>) -> Result<BTreeMap<K, i128>> {
+    counts.into_iter().filter(|(_, count)| *count != Coefficient::default())
         .map(|(key, count)| Ok((key, finish_count(count)?))).collect()
 }
 

@@ -7,7 +7,7 @@ use total_step as step;
 
 use std::collections::BTreeSet;
 
-use arrow_buffer::i256;
+use rtdb_storage_encoding::exact_sum::coefficient::{self, Coefficient};
 use rtdb_storage_encoding::index_key::KeyRange;
 use {rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 
@@ -125,31 +125,31 @@ pub fn finish(total: WideSummary, overflow: Overflow) -> Result<Total> {
     Ok(Total { count, sums })
 }
 
-pub fn observed_sum(sum: i256, overflow: Overflow) -> Option<i128> {
-    step::observe(sum.to_i128(), matches!(overflow, Overflow::Clamp), sum < i256::ZERO)
+pub fn observed_sum(sum: Coefficient, overflow: Overflow) -> Option<i128> {
+    step::observe(coefficient::narrow(sum), matches!(overflow, Overflow::Clamp), coefficient::negative(sum))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn part(rows: i128, sum: i256) -> WideSummary { WideSummary { rows, length: 0, sums: vec![sum] } }
+    fn part(rows: i128, sum: Coefficient) -> WideSummary { WideSummary { rows, length: 0, sums: vec![sum] } }
 
     fn total(parts: &[WideSummary], overflow: Overflow) -> Result<Total> { finish(combine(parts, 1), overflow) }
 
-    fn max() -> i256 { i256::from_i128(i128::MAX) }
+    fn max() -> Coefficient { coefficient::widen(i128::MAX) }
 
     #[test]
     fn a_total_keeps_the_unsigned_row_count_domain() {
         let rows = i128::from(i64::MAX);
-        let parts = [part(rows, i256::ZERO), part(rows, i256::ZERO), part(1, i256::ZERO)];
+        let parts = [part(rows, Coefficient::default()), part(rows, Coefficient::default()), part(1, Coefficient::default())];
         assert_eq!(total(&parts, Overflow::Refuse).unwrap().count, u64::MAX);
-        assert!(finish(combine(&parts, 1).add(&part(1, i256::ZERO)), Overflow::Refuse).is_err());
+        assert!(finish(combine(&parts, 1).add(&part(1, Coefficient::default())), Overflow::Refuse).is_err());
     }
 
     #[test]
     fn a_sum_that_overflows_only_in_total_is_refused_once() {
-        let parts = [part(1, max()), part(1, i256::from_i128(1))];
+        let parts = [part(1, max()), part(1, coefficient::widen(1))];
         let refused = total(&parts, Overflow::Refuse).unwrap_err();
         assert_eq!(refused.code.name, Kind::Incorrect(IncorrectKind::NumericValueOutOfRange).code().name);
     }
@@ -158,15 +158,15 @@ mod tests {
     fn a_sum_that_overflows_only_in_total_is_clamped_once() {
         let high = [part(1, max()), part(1, max())];
         assert_eq!(total(&high, Overflow::Clamp).unwrap(), Total { count: 2, sums: vec![i128::MAX] });
-        let low = [part(1, i256::from_i128(i128::MIN)), part(1, i256::from_i128(-1))];
+        let low = [part(1, coefficient::widen(i128::MIN)), part(1, coefficient::widen(-1))];
         assert_eq!(total(&low, Overflow::Clamp).unwrap(), Total { count: 2, sums: vec![i128::MIN] });
     }
 
     /// One owner's partial passes the boundary and another cancels it: the total is in range, so neither policy acts.
     #[test]
     fn a_partial_beyond_the_boundary_does_not_refuse_or_clamp_a_total_that_fits() {
-        let beyond = max() + max();
-        let cancel = -(max() + i256::from_i128(5));
+        let beyond = coefficient::add(max(), max());
+        let cancel = coefficient::negate(coefficient::add(max(), coefficient::widen(5)));
         let parts = [part(2, beyond), part(1, cancel)];
         for overflow in [Overflow::Refuse, Overflow::Clamp] {
             assert_eq!(total(&parts, overflow).unwrap(), Total { count: 3, sums: vec![i128::MAX - 5] });
@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn the_total_does_not_depend_on_the_order_of_the_owners() {
-        let parts = [part(1, max()), part(1, i256::from_i128(7)), part(1, i256::from_i128(-9))];
+        let parts = [part(1, max()), part(1, coefficient::widen(7)), part(1, coefficient::widen(-9))];
         let reversed = [parts[2].clone(), parts[1].clone(), parts[0].clone()];
         assert_eq!(total(&parts, Overflow::Refuse).unwrap(), total(&reversed, Overflow::Refuse).unwrap());
     }

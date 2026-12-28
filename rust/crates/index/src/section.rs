@@ -15,7 +15,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use arrow_buffer::i256;
+use rtdb_storage_encoding::exact_sum::coefficient::{self, Coefficient};
 use rtdb_storage_encoding::index_key::{KeyRange, KeyRanges, KeySpan, skip_ordered_component};
 use rtdb_value::{byte_reader::Reader, error::{Anomaly, Result}, field::array as take};
 use sha2::{Digest, Sha256};
@@ -83,7 +83,7 @@ pub struct Summary {
 pub struct WideSummary {
     pub rows: i128,
     pub length: i128,
-    pub sums: Vec<i256>,
+    pub sums: Vec<Coefficient>,
 }
 
 impl Summary {
@@ -91,7 +91,7 @@ impl Summary {
         WideSummary {
             rows: i128::from(self.rows),
             length: i128::from(self.length),
-            sums: self.sums.iter().copied().map(i256::from_i128).collect(),
+            sums: self.sums.iter().copied().map(coefficient::widen).collect(),
         }
     }
 }
@@ -99,19 +99,19 @@ impl Summary {
 impl WideSummary {
     /// Recover full-width contributions without narrowing through a stored entry.
     pub fn from_le_sums(rows: i128, length: i128, sums: Vec<[u8; 32]>) -> Self {
-        Self { rows, length, sums: sums.into_iter().map(i256::from_le_bytes).collect() }
+        Self { rows, length, sums: sums.into_iter().map(Coefficient::from_le_bytes).collect() }
     }
 
     /// The summary of no entries, with `sums` summed columns.
-    pub fn zero(sums: usize) -> Self { Self { rows: 0, length: 0, sums: vec![i256::ZERO; sums] } }
+    pub fn zero(sums: usize) -> Self { Self { rows: 0, length: 0, sums: vec![Coefficient::default(); sums] } }
 
     pub fn add(&self, other: &Self) -> Self {
         let width = self.sums.len().max(other.sums.len());
-        let at = |sums: &[i256], index: usize| sums.get(index).copied().unwrap_or(i256::ZERO);
+        let at = |sums: &[Coefficient], index: usize| sums.get(index).copied().unwrap_or_default();
         Self {
             rows: self.rows + other.rows,
             length: self.length + other.length,
-            sums: (0..width).map(|index| at(&self.sums, index) + at(&other.sums, index)).collect(),
+            sums: (0..width).map(|index| coefficient::add(at(&self.sums, index), at(&other.sums, index))).collect(),
         }
     }
 
@@ -120,14 +120,14 @@ impl WideSummary {
             "An expiry summary changes measure width or exceeds the admitted row count");
         // An expiry carry can be persisted in an existing signed-64-bit checkpoint slot.
         let rows = section_step::add_expiry_rows(self.sums.len(), other.sums.len(), self.rows, other.rows).ok_or_else(invalid)?;
-        Ok(Self { rows, length: 0, sums: self.sums.iter().zip(&other.sums).map(|(left, right)| *left + *right).collect() })
+        Ok(Self { rows, length: 0, sums: self.sums.iter().zip(&other.sums).map(|(left, right)| coefficient::add(*left, *right)).collect() })
     }
 
     pub fn negate(&self) -> Self {
         Self {
             rows: -self.rows,
             length: -self.length,
-            sums: self.sums.iter().map(|sum| -*sum).collect(),
+            sums: self.sums.iter().copied().map(coefficient::negate).collect(),
         }
     }
 }
@@ -202,7 +202,7 @@ impl ContributorDigest {
     pub fn bytes(self) -> [u8; 32] { self.0 }
 
     pub fn combine(self, other: Self) -> Self {
-        Self(i256::from_le_bytes(self.0).wrapping_add(i256::from_le_bytes(other.0)).to_le_bytes())
+        Self(coefficient::add(Coefficient::from_le_bytes(self.0), Coefficient::from_le_bytes(other.0)).to_le_bytes())
     }
 
     pub fn signed(entry: &SignedEntry) -> Self {
@@ -218,10 +218,10 @@ impl ContributorDigest {
             digest.update([0]);
         }
         digest.update(place);
-        let contribution = i256::from_le_bytes(digest.finalize().into());
+        let contribution = Coefficient::from_le_bytes(digest.finalize().into());
         Self(match entry.sign {
             Sign::Plus => contribution,
-            Sign::Minus => i256::ZERO.wrapping_sub(contribution),
+            Sign::Minus => coefficient::negate(contribution),
         }.to_le_bytes())
     }
 }
@@ -414,7 +414,7 @@ impl PartialEq for Section {
 impl Eq for Section {}
 
 fn entry_read_bytes(entry: &SignedEntry) -> usize {
-    let sums = entry.summary.sums.capacity().saturating_mul(std::mem::size_of::<i128>() + 2 * std::mem::size_of::<i256>());
+    let sums = entry.summary.sums.capacity().saturating_mul(std::mem::size_of::<i128>() + 2 * std::mem::size_of::<Coefficient>());
     let prefixes = 2 * std::mem::size_of::<(u64, SectionSummary)>() + std::mem::size_of::<(ValidSlice, i64, CutSummary)>();
     entry.key.capacity()
         .saturating_add(entry.payload.capacity())
@@ -1777,8 +1777,8 @@ mod tests {
         let sections = [Section::decode(&section.encode()).unwrap()];
         let mask = EraseMask::default();
         let all = (Vec::new(), Vec::new());
-        assert_eq!(read(&sections, 1, &mask).summary(&all, 1).sums, [i256::from_i128(large) + i256::from_i128(large)]);
-        assert_eq!(read(&sections, 2, &mask).summary(&all, 1).sums, [i256::from_i128(large)]);
+        assert_eq!(read(&sections, 1, &mask).summary(&all, 1).sums, [coefficient::add(coefficient::widen(large), coefficient::widen(large))]);
+        assert_eq!(read(&sections, 2, &mask).summary(&all, 1).sums, [coefficient::widen(large)]);
     }
 
     #[test]
@@ -1839,12 +1839,12 @@ mod tests {
         let mask = EraseMask::default();
         let index = read(&sections, 2, &mask);
         let all = (Vec::new(), Vec::new());
-        assert_eq!(index.summary_slices(&all, valid, 30, 1).sums, [i256::from_i128(107)]);
+        assert_eq!(index.summary_slices(&all, valid, 30, 1).sums, [coefficient::widen(107)]);
         let index = index.with_admitted_versions(Some(&allowed));
         assert_eq!(index.scan_valid(&all, valid, 30).count(), 1);
         for summary in [index.summary(&all, 1), index.summary_slices(&all, valid, 30, 1), index.summary_valid(&all, valid, 30)] {
             assert_eq!(summary.rows, 1);
-            assert_eq!(summary.sums, [i256::from_i128(7)]);
+            assert_eq!(summary.sums, [coefficient::widen(7)]);
         }
     }
 

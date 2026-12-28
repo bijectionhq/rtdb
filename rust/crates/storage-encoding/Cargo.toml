@@ -11,10 +11,11 @@ verify = true
 
 [features]
 default = []
-arrow = ["rtdb-value/arrow"]
+arrow = ["rtdb-value/arrow", "dep:arrow-buffer"]
 verus = ["logkeeper-primitives/verus", "rtdb-value/verus"]
 
 [dependencies]
+arrow-buffer = { workspace = true, optional = true }
 ciborium.workspace = true
 imbl.workspace = true
 libm = "=0.2.16"

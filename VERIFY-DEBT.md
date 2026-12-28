@@ -12289,3 +12289,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Reconcile and regenerate affected proof inputs, in-place bindings, area manifests, shell gates, mutation controls, census, trace and inventories for removed paths and changed contracts.
   Run `python3 verification/rtdb/check_verus_bindings.py`, `python3 verification/rtdb/shell_gate.py`, `python3 verification/rtdb/census.py` and `python3 verification/verify_queue.py --since bfc7211661d`.
   Recheck Allium, Lean, Verus and TLA+ obligations for ordered restore, marker publication, head cuts, loss, erasure, transaction history, client evidence, peer feeds and admin dispatch.
+
+- `refactor(index): share wide coefficient arithmetic without requiring Arrow (unverified)`
+  - [ ] Run `cargo test --locked -p rtdb-storage-encoding --no-default-features exact_sum::coefficient::` and `cargo test --locked -p rtdb-storage-encoding --features arrow exact_sum::coefficient::`.
+  - [ ] Run `cargo test --locked -p rtdb-index total::`, `cargo test --locked -p rtdb-index section::`, `cargo test --locked -p rtdb-index-witness a_clamped_total`, `cargo test --locked -p rtdb-text-epochs partials::` and `cargo test --locked -p rtdb-fold-persisted grouped_measures_preserve_both_signed_extrema`.
+    Check both coefficient layouts against 32-byte witness and checkpoint round trips, signed cancellation, digest wraparound and final overflow policy.
+    Confirm the manually updated lock edges with `cargo metadata --locked --format-version 1`.

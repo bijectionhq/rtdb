@@ -850,7 +850,7 @@ mod tests {
             (Sign::Plus, VersionId { iid: [2; 16], system_from: 2, version: 0, ordinal: 0 }, 7),
         ]);
         let net = delta.iter().fold(WideSummary::zero(1), |sum, entry| sum.add(&entry.signed_summary()));
-        assert_eq!(net.sums[0].to_i128(), Some(5));
+        assert_eq!(rtdb_storage_encoding::exact_sum::coefficient::narrow(net.sums[0]), Some(5));
         assert!(ordered.delta((8, 80), Some(&after), None, &FlatRouting).iter().all(|entry| entry.sign == Sign::Minus));
     }
 

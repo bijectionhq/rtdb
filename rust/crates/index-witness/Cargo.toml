@@ -13,7 +13,6 @@ verify = true
 verus = ["rtdb-index/verus", "rtdb-text/verus", "rtdb-text-epochs/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-domain/verus"]
 
 [dependencies]
-arrow-buffer.workspace = true
 bincode.workspace = true
 rtdb-domain.workspace = true
 rtdb-index.workspace = true

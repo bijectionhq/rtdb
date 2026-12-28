@@ -3,6 +3,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bincode::Options;
+use rtdb_storage_encoding::exact_sum::coefficient::{self, Coefficient};
 use crate::{footprint::{Effect, Footprint, Matcher, Use}, touch::Part};
 use rtdb_index::section::{ContributorDigest, IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice, WideSummary};
 use rtdb_storage_encoding::index_key::{KeyRange, KeySpan, OrderedField, intersection, ordered_component, prefix_range, skip_ordered_field, split_ordered_field, split_ordered_component};
@@ -269,7 +270,6 @@ impl SummaryMatch for TotalWitness {
 
     fn commit<'a>(&mut self, entries: impl Iterator<Item = &'a SignedEntry>, kept_rows: i128) -> Effect {
         let Self { sums, overflow, contributors } = self;
-        use arrow_buffer::i256;
         let mut delta = WideSummary::zero(sums.len());
         let mut after_contributors = *contributors;
         for entry in entries {
@@ -278,8 +278,8 @@ impl SummaryMatch for TotalWitness {
         }
         let mut changed = delta.rows + kept_rows != 0 || after_contributors != *contributors;
         for (sum, delta) in sums.iter_mut().zip(delta.sums) {
-            let before = i256::from_le_bytes(*sum);
-            let after = before + delta;
+            let before = Coefficient::from_le_bytes(*sum);
+            let after = coefficient::add(before, delta);
             changed |= rtdb_index::total::observed_sum(before, *overflow) != rtdb_index::total::observed_sum(after, *overflow);
             *sum = after.to_le_bytes();
         }
@@ -1010,9 +1010,7 @@ mod tests {
 
     #[test]
     fn a_clamped_total_folds_quiet_changes_before_it_leaves_the_clamp() {
-        use arrow_buffer::i256;
-
-        let max = i256::from_i128(i128::MAX);
+        let max = coefficient::widen(i128::MAX);
         let mut held = TotalWitness::new(&WideSummary { rows: 1, length: 0, sums: vec![max] }, Overflow::Clamp, ContributorDigest::default());
         let signed = |sum| SignedEntry {
             key: Vec::new(), version: VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 },

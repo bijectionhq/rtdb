@@ -69,7 +69,7 @@
  "L-held": {
   "allocator-api2": ["budget"],
   "arrow-array": ["adapter-api", "adapter-feeds", "arrow-ipc", "catalog", "client", "client-api", "columnar", "cow-tree", "eval", "file-rewrite", "flush-cut", "fold-persisted", "format", "grpc-flight", "ipc", "lang", "maintenance", "native-api", "pg-codec", "pgwire", "plan", "query", "query-operators", "query-scan", "resolve", "session", "tx", "tx-contract", "typed-engine", "typed-model", "unit-store", "value"],
-  "arrow-buffer": ["adapter-api", "adapter-feeds", "arrow-ipc", "columnar", "cow-tree", "eval", "file-rewrite", "fold-persisted", "format", "grpc-flight", "index", "index-witness", "ipc", "native-api", "pg-codec", "query", "query-operators", "query-scan", "resolve", "session", "text-epochs", "tx", "typed-engine", "typed-model", "value"],
+  "arrow-buffer": ["adapter-api", "adapter-feeds", "arrow-ipc", "columnar", "cow-tree", "eval", "file-rewrite", "fold-persisted", "format", "grpc-flight", "ipc", "native-api", "pg-codec", "query", "query-operators", "query-scan", "resolve", "session", "storage-encoding", "tx", "typed-engine", "typed-model", "value"],
   "arrow-data": ["arrow-ipc", "columnar", "format", "ipc", "query-scan"],
   "arrow-schema": ["adapter-api", "adapter-feeds", "arrow-ipc", "columnar", "cow-tree", "eval", "file-rewrite", "flight-sql", "fold-persisted", "format", "grpc-flight", "ipc", "lang", "maintenance", "native-api", "pg-codec", "pgwire", "plan", "query", "query-operators", "query-scan", "resolve", "session", "tx", "tx-contract", "typed-engine", "typed-model", "value"],
   "bytes": "*",
