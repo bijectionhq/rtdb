@@ -113,12 +113,11 @@ Each unary batch joins the releases of its answered entries and each change feed
 Its other terminal effects are the S3 and filesystem blob reads.
 Its closed dispatch makes every compiled `BlobStore` implementation a callee of each dynamic `read` and `get_tagged`, so a read through a trait object reaches the S3 and filesystem effects.
 
-The internal type `rtdb_cell::peer::node::HostLifecycleRead<T>` owns one request.
-Only `NodeHandler::handle` calls its private `admitted` constructor, after admitting the peer for the operation.
+The internal type `rtdb_cell::peer::node::lifecycle_read::HostLifecycleRead<T>` owns one request.
+Only `peer::node` can call its `admitted` constructor, and `NodeHandler::lifecycle_act` does so after `NodeHandler::answer` has admitted the peer for the operation.
 `LifecycleActs::seal_peer_terminal` consumes the terminal seal from Control or a live same-pool member before `seal_terminal` can read conflicting register evidence through `get_tagged`.
-`Seats::recover_fences` consumes Control's fence request before the ledger or directory can open a sealed reader and reach `read` through `UnitStore::head_fresh`.
-Each consumer admits only `read`.
-The local pool desk shares the seal implementation and never enters the peer mint or either host consumer.
+That consumer admits only `read`.
+The local pool desk shares the seal implementation and never enters the peer mint or its host consumer.
 Regenerate the release export to confirm the constructor and owned arguments in optimized MIR and check all four store paths.
 
 The policy does not yet qualify the release.

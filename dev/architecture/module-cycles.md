@@ -37,7 +37,7 @@ Extracting `SessionControl`/`ControlKind`/`control_schema` into leaf `connection
 ### `rtdb-cell`
 
 The former 5-module `maintenance::due_*` peer cycle has been eliminated (`5 → 1`, zero SCCs): `MaintenanceWork` lives in leaf `maintenance::due_types`, `LocalTimerNotices`/`Subscription`/`DatabaseDue` live in `maintenance::due_queue` below `asked_dues`, `due_store`, `database_dues`, and `due_runner`.
-Moving `HostLifecycleRead` out of `peer::node` into `lifecycle::ports` and injecting the `PeerNode` trait into `peer::node::NodeHandler` detached `peer::node` and `agent` (`29 → 24`).
+Moving `HostLifecycleRead` into the leaf `peer::node::lifecycle_read`, where only `peer::node` can mint it, and injecting the `PeerNode` trait into `peer::node::NodeHandler` detached `peer::node` and `agent` (`29 → 24`).
 Moving `Seats::replacement_root` into `lifecycle::region_recovery::root`, moving `Created` and `left_this_pool` into `lifecycle::acts`, and moving `SealedHold` into `cut_views` shatters the remaining peer SCC from `24 → [8, 8]` (`11`-module top-level SCC).
 The remaining top-level cycle joins `agent`, `databases`, `decide`, `disposal`, `handoff`, `head_access`, `lifecycle`, `maintenance`, `peer`, `pool_reads`, and `residency` in the serving node's dispatch of admitted peer requests, lifecycle acts, and durable timer work.
 `Agent` assembles the node's due executor, residency manager, and lifecycle desk and uses peer dispatch for remote writers, while the due executor calls the agent's `Mover` to find and reach the writer that can carry out an already claimed job.

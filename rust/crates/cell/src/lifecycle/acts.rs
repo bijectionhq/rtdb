@@ -37,12 +37,12 @@ use rtdb_log::EvidenceDigest;
 use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::{HeadView, IdClaim, LostErases};
 use crate::lifecycle::pool_heads::RetireOutcome;
-use crate::lifecycle::ports::HostLifecycleRead;
 use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_cell_records::restore_points::RestorePoints;
 use crate::lifecycle::seats::{KeptLook, Reopening, Rolled};
 use crate::lifecycle::started::StartedActs;
 use crate::lifecycle::tenure::Permit;
+use crate::peer::node::lifecycle_read::HostLifecycleRead;
 use crate::residency::{Residency, Tenancy, TenancyState};
 use rtdb_cell_registers::standing::{
     CompletedResume, ExpectedHead, KeptSeal, Quarantine, ResumeOrder, ResumeSelection, ResumeTarget, Service, Standing, StandingEvent, SuspensionCut, SuspensionParty,

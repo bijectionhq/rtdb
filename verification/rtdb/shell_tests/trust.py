@@ -825,7 +825,7 @@ class TrustShellTests(ShellCase):
             (capture, "let owned = args.as_coroutine().upvar_tys().iter()", "let owned = body.args_iter()"),
             (private, "pub(crate) struct HostLifecycleRead", "#[derive(Clone)]\npub(crate) struct HostLifecycleRead"),
             (private, "    request: T,", "    pub(crate) request: T,"),
-            (private, "fn admitted(request: T)", "pub(crate) fn admitted(request: T)"),
+            (private, "pub(super) fn admitted(request: T)", "pub(crate) fn admitted(request: T)"),
             (private, "fn into_request(self)", "fn into_request(&self)"),
             (terminal, "if !admitted(needed, looked) {", "if false {"),
             (terminal, "standing_of(standing.as_ref().ok().copied())", "standing_of(Some(true))"),
@@ -851,7 +851,7 @@ class TrustShellTests(ShellCase):
              "let peer = channel.peer().clone();", "let _ = HostLifecycleRead::admitted(request.clone());"),
             ("peer dispatch through the local desk or raw terminal seal",
              "acts.dispatch_for_caller(act, Some(&right))", "acts.act(act)"),
-            ("host read authority outside the node handler and its two consumers",
+            ("host read authority outside the node handler and its one consumer",
              "match acts.act_within(act.clone(), Some(budget)).await", "match HostLifecycleRead::admitted(act.clone())"),
         ):
             self.check_forbidden_replacements("authz-read-release", law, original, (mutant,))

@@ -14,16 +14,18 @@ use rtdb_store::register::{NodeId, Pool};
 
 use super::ask_step::Asks;
 use super::order_step::{Coordinator, Needs, Seen, admitted, coordinator, needs, standing_of};
-use crate::lifecycle::{acts::ActDispatch, ports::HostLifecycleRead};
+use crate::lifecycle::acts::ActDispatch;
 use crate::peer::{self, Answer, Handler, Request};
 
 pub use super::relay_admission::RelayAdmission;
 
+pub(crate) mod lifecycle_read;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod node_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod node_w42_step;
 
+use lifecycle_read::HostLifecycleRead;
 use node_w42_step::{AnalyticalRefusal, FollowerAction};
 
 pub trait AdapterIngress: Send + Sync {

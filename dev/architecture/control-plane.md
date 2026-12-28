@@ -65,8 +65,8 @@ A writer adapter relay and a claimed scope job also carry that candidate through
 An admitted follower relay carries its selected rank entry through TLS and releases the adapter opening only to the same cell, pool, node and follower role while the lease and publication remain fresh.
 On the receiving node Control or a live same-pool member can dispatch a terminal seal.
 `LifecycleActs::dispatch_act` returns the terminal work intact before any seal read, keeping the local desk and authenticated peer dispatch separate.
-The peer handler binds that work in a move-only `HostLifecycleRead<T>`.
-The [read authority record](read.md#answer-release-authority) lists its two consumers and the effects they admit.
+The peer handler binds that work in a move-only `HostLifecycleRead<T>`, which only `peer::node` can mint.
+The [call-graph policy](../../verification/authz/README.md) names its one consumer and the effect that it admits.
 A Fence or Orphan due can schedule seating only from a verified keeper fence of the segment in its checked Hot revision.
 An unresolved operation or a missing current segment leaves the invitation eligible for retry.
 If the revision changes before seating, the exact seal refuses and the invitation can reevaluate its own segment.

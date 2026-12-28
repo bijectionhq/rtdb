@@ -489,7 +489,7 @@ class AuthorityTypeTests(unittest.TestCase):
 
 class HostLifecycleTests(unittest.TestCase):
     host = "<rtdb_cell::peer::node::NodeHandler as rtdb_cell::peer::Handler>::handle"
-    token = "rtdb_cell::peer::node::HostLifecycleRead"
+    token = "rtdb_cell::peer::node::lifecycle_read::HostLifecycleRead"
     mint = token + "::<T>::admitted"
     seal = "rtdb_cell::lifecycle::acts::LifecycleActs::seal_peer_terminal"
 
