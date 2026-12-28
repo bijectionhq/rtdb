@@ -8,6 +8,29 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The form of the observed revision, without its log payload.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Revision {
+    Open,
+    Sealed,
+    Ended,
+}
+
+/// Sealing parks a database without ending its standing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (revision is Open || revision is Sealed),
+        !out <==> revision is Ended,
+))]
+pub(crate) fn has_live_standing(revision: Revision) -> bool {
+    match revision {
+        Revision::Open | Revision::Sealed => true,
+        Revision::Ended => false,
+    }
+}
+
 /// How the End was read.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

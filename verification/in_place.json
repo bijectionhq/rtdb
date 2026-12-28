@@ -11476,6 +11476,7 @@
         "rtdb_cell::head_access::head_access_w34_step::tell_failure": "rust/crates/cell/src/head_access/head_access_w34_step.rs",
         "rtdb_cell::head_evidence::head_evidence_step::after_head": "rust/crates/cell/src/head_evidence_step.rs",
         "rtdb_cell::head_evidence::head_evidence_step::after_seals": "rust/crates/cell/src/head_evidence_step.rs",
+        "rtdb_cell::head_evidence::head_evidence_step::has_live_standing": "rust/crates/cell/src/head_evidence_step.rs",
         "rtdb_cell::head_evidence::head_evidence_step::is_recorded_drop": "rust/crates/cell/src/head_evidence_step.rs",
         "rtdb_cell::head_evidence::head_evidence_step::name_standing": "rust/crates/cell/src/head_evidence_step.rs",
         "rtdb_cell::head_evidence::head_evidence_step::tells_end": "rust/crates/cell/src/head_evidence_step.rs",
@@ -15578,6 +15579,12 @@
           "file": "rust/crates/cell/src/head_evidence_step.rs",
           "find": "if found { BirthLook::Found } else { BirthLook::Log }",
           "replace": "if found { BirthLook::Found } else { BirthLook::Nowhere }"
+        },
+        "w18_c07_evidence_has_live_standing": {
+          "function": "rtdb_cell::head_evidence::head_evidence_step::has_live_standing",
+          "file": "rust/crates/cell/src/head_evidence_step.rs",
+          "find": "        Revision::Open | Revision::Sealed => true,",
+          "replace": "        Revision::Open => true,\n        Revision::Sealed => false,"
         },
         "w18_c07_evidence_is_recorded_drop": {
           "function": "rtdb_cell::head_evidence::head_evidence_step::is_recorded_drop",

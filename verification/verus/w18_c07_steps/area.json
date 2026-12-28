@@ -43,6 +43,7 @@
     "proof::filter_step::is_total_instant": "rust/crates/query/src/scan/filter_step.rs",
     "proof::filter_step::with_file": "rust/crates/query/src/scan/filter_step.rs",
     "proof::filter_step::is_open_bound": "rust/crates/query/src/scan/filter_step.rs",
+    "proof::head_evidence_step::has_live_standing": "rust/crates/cell/src/head_evidence_step.rs",
     "proof::head_evidence_step::tells_end": "rust/crates/cell/src/head_evidence_step.rs",
     "proof::head_evidence_step::is_recorded_drop": "rust/crates/cell/src/head_evidence_step.rs",
     "proof::head_evidence_step::after_head": "rust/crates/cell/src/head_evidence_step.rs",
@@ -556,6 +557,23 @@
         {
           "file": "rust/crates/query/src/scan/filter_step.rs",
           "function": "is_open_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c07_evidence_has_live_standing": {
+      "defect": "Treats a parked revision as terminal and skips its live standing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_evidence_step.rs",
+          "find": "        Revision::Open | Revision::Sealed => true,",
+          "replace": "        Revision::Open => true,\n        Revision::Sealed => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_evidence_step.rs",
+          "function": "has_live_standing",
           "category": "postcondition not satisfied"
         }
       ]

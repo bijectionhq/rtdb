@@ -5920,19 +5920,24 @@ rust/crates/cell/src/head_evidence.rs	drop_kept	shell	is_recorded_drop decides o
 rust/crates/cell/src/head_evidence.rs	ended	shell	tells_end and told decide; the shell reads the loss
 rust/crates/cell/src/head_evidence.rs	exact_seal	shell	reads the kept seal; WriterSeal::opens_checkpoint decides
 rust/crates/cell/src/head_evidence.rs	fence_backed	shell	FenceBacked::verify decides over the evidence of the checkpoint
+rust/crates/cell/src/head_evidence.rs	head_life	shell	Projects the log variant into Revision and translates has_live_standing into HeadLife.
 rust/crates/cell/src/head_evidence.rs	head_loss	shell	reads the record of the loss that the End names, and else tells what the End says
 rust/crates/cell/src/head_evidence.rs	headless	shell	gone_answer decides; the shell reads the birth record
+rust/crates/cell/src/head_evidence.rs	holder	shell	Decodes the observed owner with log_address::pool_id and wraps the resulting pool name.
 rust/crates/cell/src/head_evidence.rs	how_of	shell	maps each reading of an End for the step
 rust/crates/cell/src/head_evidence.rs	life	shell	reads the birth and the last restore of a head without an End
+rust/crates/cell/src/head_evidence.rs	live_standing	shell	Supplies Standing::read_live with the revision status and a deferred movement check and annex read at that exact head.
 rust/crates/cell/src/head_evidence.rs	loss_read_of	shell	maps the stage of a recorded loss
 rust/crates/cell/src/head_evidence.rs	lost	shell	copies the ids of the loss
 rust/crates/cell/src/head_evidence.rs	name_read_of	shell	reads what the name serves; head_evidence_w33_step::bound_to decides
 rust/crates/cell/src/head_evidence.rs	name_refusal	shell	name_standing and told decide; the shell reads the records that they ask for
 rust/crates/cell/src/head_evidence.rs	observe	shell	observes the head once; check_head decides
+rust/crates/cell/src/head_evidence.rs	observe_standing	shell	Observes the head once and returns that observation together with live_standing at its revision.
 rust/crates/cell/src/head_evidence.rs	of_end	shell	maps each recorded end to what is told
 rust/crates/cell/src/head_evidence.rs	parked	shell	reads the checkpoint of a parked head and asks for its exact seal before its own evidence
 rust/crates/cell/src/head_evidence.rs	read	shell	observes the head once and copies what it states; the evidence is read by its parts
 rust/crates/cell/src/head_evidence.rs	require_scope	shell	require_not_moving and require_reader_scope decide; the shell compares the pool between them
+rust/crates/cell/src/head_evidence.rs	route_holder	shell	Pairs the pool and head life projected from the same revision, propagating owner decoding failures.
 rust/crates/cell/src/head_evidence.rs	routed_binding	shell	covers and name_refusal decide, in this order
 rust/crates/cell/src/head_evidence.rs	told	shell	told_end decides; maps its answer
 rust/crates/cell/src/head_evidence.rs	told_by_name	shell	told maps the records for told_end

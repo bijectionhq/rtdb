@@ -192,6 +192,19 @@ fn hot_after(before: &[u128], members: &[u128]) -> Head {
     Head::Open { segment: SegmentId(8), writer: key(1), genesis }
 }
 
+#[test]
+fn route_holder_keeps_the_observed_pool_and_only_an_end_retires_it() {
+    use crate::head_evidence::route_holder;
+    use rtdb_cell_registers::standing::HeadLife;
+
+    let open = headed(1, Bytes::new(), hot_after(&[1, 2, 3], &[1, 2, 3]));
+    for (head, life) in [(open, HeadLife::Live), (cold(2), HeadLife::Live), (dropped(), HeadLife::Ended)] {
+        let route = route_holder(&head).unwrap();
+        assert_eq!(route.pool, Pool::new("a"));
+        assert_eq!(route.life, life);
+    }
+}
+
 /// 13 F5-1: the hot segment's own members decide. A segment and the one before it often share their keepers, and a
 /// cover of the predecessor must not refuse the real loss of the segment that continues it.
 #[test]

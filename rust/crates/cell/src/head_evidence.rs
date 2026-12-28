@@ -5,6 +5,7 @@ use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_log::{DatabaseLog, PoolLog, ended::{HeadEnd, feed_end}, log_error, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell_registers::registers::Registers;
+use rtdb_cell_registers::standing::HeadLife;
 use rtdb_history::attachment::access::AttachmentAccess;
 use rtdb_cell_registers::records::{ControlRecords, DatabaseEnd, LossRecord, LossStage, NamedRecord, ParkedSeal, SurvivingCut};
 use rtdb_cell_registers::records::NameRecord;
@@ -28,7 +29,7 @@ mod head_evidence_step;
 mod head_evidence_w33_step;
 
 use head_evidence_step::{
-    BirthLook, How, Standing, after_head, after_seals, is_recorded_drop, name_standing, tells_end,
+    BirthLook, How, Revision, Standing, after_head, after_seals, has_live_standing, is_recorded_drop, name_standing, tells_end,
 };
 use head_evidence_w33_step::{Bound, bound_to};
 
@@ -37,16 +38,17 @@ pub(crate) fn holder(head: &Versioned<Head>) -> Result<Pool> {
     Ok(Pool::new(rtdb_log::log_address::pool_id(&head.owner)?.name.as_str()))
 }
 
-fn life(head: &Versioned<Head>) -> rtdb_cell_registers::standing::HeadLife {
-    use rtdb_cell_registers::standing::HeadLife;
-    match &head.value {
-        Head::Ended { .. } => HeadLife::Ended,
-        Head::Open { .. } | Head::Sealed { .. } => HeadLife::Live,
-    }
+fn head_life(head: &Versioned<Head>) -> HeadLife {
+    let revision = match &head.value {
+        Head::Open { .. } => Revision::Open,
+        Head::Sealed { .. } => Revision::Sealed,
+        Head::Ended { .. } => Revision::Ended,
+    };
+    if has_live_standing(revision) { HeadLife::Live } else { HeadLife::Ended }
 }
 
 pub(crate) fn route_holder(head: &Versioned<Head>) -> Result<rtdb_cell_registers::records::RouteHolder> {
-    Ok(rtdb_cell_registers::records::RouteHolder { pool: holder(head)?, life: life(head) })
+    Ok(rtdb_cell_registers::records::RouteHolder { pool: holder(head)?, life: head_life(head) })
 }
 
 /// Return the observation that the caller must use for a conditional update of this standing.
@@ -60,7 +62,7 @@ pub async fn observe_standing(log: &DatabaseLog) -> Result<(HeadObservation, rtd
 pub(crate) async fn live_standing(log: &DatabaseLog, head: &Versioned<Head>) -> Result<rtdb_cell_registers::standing::Standing> {
     use rtdb_cell_registers::standing::{ExpectedHead, Standing};
 
-    Standing::read_live(log.database(), life(head), async {
+    Standing::read_live(log.database(), head_life(head), async {
         log.require_not_moving(head).await.map_err(log_error)?;
         let control = log.control_annex(head).await.map_err(log_error)?;
         let place = ExpectedHead { version: head.version.0, position: head.value.recorded().0 };
@@ -416,7 +418,7 @@ async fn departed(
 async fn life(
     log: &DatabaseLog, observed: &HeadObservation, history: Option<&StoredSealHistory>,
 ) -> Result<(Option<SealedBirth>, Option<rtdb_log::scoped_head::LastRestoreEvidence>)> {
-    if matches!(observed.head.value, Head::Ended { .. }) { return Ok((None, None)); }
+    if head_life(&observed.head) == HeadLife::Ended { return Ok((None, None)); }
     let birth = birth_evidence(log, observed, history).await?;
     Ok((birth, observed.last_restore(&log.db)?))
 }
@@ -436,7 +438,7 @@ pub async fn read(
             time_micros: None, frame_digest: None, birth: None, last_restore: None, kind,
         });
     }
-    if !matches!(observed.head.value, Head::Ended { .. }) && let Some(epoch) = writer_epoch {
+    if head_life(&observed.head) == HeadLife::Live && let Some(epoch) = writer_epoch {
         require_scope(&log, db, &observed, epoch).await?;
     }
     let position = observed.head.value.recorded().0;
