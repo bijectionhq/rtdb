@@ -1,0 +1,268 @@
+{
+  "summary": "The served log of a node that ended. It is retired only when it takes no more records, when every claim in it is settled, or when an operator gave it up. A log that was never born is made impossible. The node's row goes last, and no unknown answer counts as done.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell-custody/src/pools/ended_nodes.rs"
+  ],
+  "required_functions": {
+    "proof::settle_node::begin": "rust/crates/cell-custody/src/pools/settle_node.rs",
+    "proof::settle_node::ask": "rust/crates/cell-custody/src/pools/settle_node.rs",
+    "proof::settle_node::looked": "rust/crates/cell-custody/src/pools/settle_node.rs",
+    "proof::settle_node::claims_told": "rust/crates/cell-custody/src/pools/settle_node.rs",
+    "proof::settle_node::SettleNode::on": "rust/crates/cell-custody/src/pools/settle_node.rs",
+    "proof::settle_node::SettleNode::step": "rust/crates/cell-custody/src/pools/settle_node.rs",
+    "proof::laws::no_retirement_over_an_open_claim": "verification/verus/ended_node/laws.rs",
+    "proof::laws::the_row_goes_last": "verification/verus/ended_node/laws.rs",
+    "proof::laws::an_unborn_log_is_spent_before_the_row_goes": "verification/verus/ended_node/laws.rs",
+    "proof::laws::an_unknown_answer_leaves_the_row": "verification/verus/ended_node/laws.rs",
+    "proof::laws::an_open_claim_leaves_the_log_open": "verification/verus/ended_node/laws.rs",
+    "proof::laws::a_repeat_after_a_crash_ends_the_same": "verification/verus/ended_node/laws.rs",
+    "proof::laws::a_spent_journal_has_no_open_claim": "verification/verus/ended_node/laws.rs"
+  },
+  "controls": {
+    "settle_node_retires_an_open_claim": {
+      "defect": "Retires a served log over an open claim without an operator's statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "find": "            (Act::Settle, Told::Waiting) if self.given_up => Act::Retire,",
+          "replace": "            (Act::Settle, Told::Waiting) => Act::Retire,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settle_node_forgets_an_unretired_log": {
+      "defect": "Takes an unknown answer about the row for its deletion.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "find": "            (_, Told::Not) => return Next::Done(Err(Stays::NotDone)),",
+          "replace": "            (Act::Forget, Told::Not) => return Next::Done(Ok(())),\n            (_, Told::Not) => return Next::Done(Err(Stays::NotDone)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settle_node_begin_skips_inspection": {
+      "defect": "Forgets the row before inspecting the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "find": "-> Turn { ask(Act::Look, given_up) }",
+          "replace": "-> Turn { ask(Act::Forget, given_up) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settle_node_request_forgets_the_statement": {
+      "defect": "A request forgets that an operator gave the log up.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "find": "fn ask(act: Act, given_up: bool) -> Turn { Next::Ask(act, SettleNode { act, given_up }) }",
+          "replace": "fn ask(act: Act, given_up: bool) -> Turn { Next::Ask(act, SettleNode { act, given_up: false }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "function": "ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settlement_looks_again": {
+      "defect": "Asks for the log again without consuming the answer or decreasing the remaining work.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "find": "        self.on(answer)",
+          "replace": "        Next::Ask(Act::Look, self)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settle_node_look_reads_a_loss_as_closed": {
+      "defect": "Take a journal that was declared lost for a closed one, and retire it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "find": "        Journal::Closed => Some(Told::Closed),\n        Journal::Standing => Some(if spent { Told::Closed } else { Told::Open }),\n        Journal::Lost => None,\n    }\n}",
+          "replace": "        Journal::Closed => Some(Told::Closed),\n        Journal::Standing => Some(if spent { Told::Closed } else { Told::Open }),\n        Journal::Lost => Some(Told::Closed),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "function": "looked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settle_node_open_claims_count_as_settled": {
+      "defect": "Retire the journal while one database still has a claim in it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "find": "    if open == 0 { Told::Settled } else { Told::Waiting }\n",
+          "replace": "    if open <= 1 { Told::Settled } else { Told::Waiting }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "function": "claims_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retirement_is_asked_for_at_any_step": {
+      "defect": "The law asks about a settlement that nobody made.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "find": "==> may_retire(),\n{\n    run.on(told)\n",
+          "replace": "==> may_retire(),\n{\n    SettleNode { act: Act::Settle, given_up: run.given_up }.on(Told::Settled)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "function": "no_retirement_over_an_open_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_row_goes_at_any_step": {
+      "defect": "The law asks about a retirement that nobody made.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "find": "==> may_retire() && released(),\n{\n    run.on(told)\n",
+          "replace": "==> may_retire() && released(),\n{\n    SettleNode { act: Act::Retire, given_up: run.given_up }.on(Told::Released)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "function": "the_row_goes_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_log_counts_as_unborn": {
+      "defect": "The log of the law is open.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "find": "    ensures out matches Next::Ask(Act::Spend, _),\n{\n    let run = SettleNode { act: Act::Look, given_up };\n    run.on(Told::Unborn)",
+          "replace": "    ensures out matches Next::Ask(Act::Spend, _),\n{\n    let run = SettleNode { act: Act::Look, given_up };\n    run.on(Told::Open)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "function": "an_unborn_log_is_spent_before_the_row_goes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_step_counts_as_unknown": {
+      "defect": "The answer of the law is a permanent refusal.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "find": "run.on(Told::Not)",
+          "replace": "run.on(Told::Blocked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "function": "an_unknown_answer_leaves_the_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_settled_claim_counts_as_open": {
+      "defect": "The claim of the law is settled.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "find": "run.on(Told::Waiting)",
+          "replace": "run.on(Told::Settled)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "function": "an_open_claim_leaves_the_log_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_row_of_a_repeat_stays": {
+      "defect": "The repeat of the law gets no answer about the row.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "find": "last.on(Told::Forgotten)",
+          "replace": "last.on(Told::Not)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "function": "a_repeat_after_a_crash_ends_the_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_journal_that_serves_counts_as_spent": {
+      "defect": "The id that the law looks at is not spent.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "find": "looked(journal, true)",
+          "replace": "looked(journal, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "function": "a_spent_journal_has_no_open_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

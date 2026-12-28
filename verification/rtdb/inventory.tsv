@@ -832,6 +832,8 @@ rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs	w32_c10
 rust/crates/cell-custody/src/keeper_releases_step.rs	w22_c17_steps	verus	retire	r-w1-core	Source removed from w22_c17_steps	design	retired
 rust/crates/cell-custody/src/logkeeper_logs/advance_reads.rs	w24_c04_steps	verus	retire	r-w1-core	Source removed from w24_c04_steps	inferred	retired
 rust/crates/cell-custody/src/logkeeper_logs/advance_reads_step.rs	w24_c04_steps	verus	retire	r-w1-core	Source removed from w24_c04_steps	design	retired
+rust/crates/cell-custody/src/pools.rs	pool_custody	verus	keep	r-w1-core	A node opens no log outside its own storage domain, and an id that is only fenced has no feed key (pool_custody)	design	active
+rust/crates/cell-custody/src/pools/ended_nodes.rs	ended_node	verus	keep	r-w1-core	The served log of a node that ended is retired only when closed, settled or given up by an operator, an unborn one is made impossible, and its row goes last (ended_node)	design	active
 rust/crates/cell-custody/src/pools/ended_nodes.rs	w23_c01_steps	verus	keep	r-w1-core	W23-C01: Pure decisions for journaled controls, applied outcomes, purge receipts, standing Permits, logs of ended nodes and letters. (w23_c01_steps)	inferred	active
 rust/crates/cell-custody/src/pools/ended_nodes.rs	w42_a10_steps	verus	keep	r-w1-core	W42-A10: When a settlement refusal stops a writer and which refusal an ended node's settlement plan reports. (w42_a10_steps)	inferred	active
 rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs	w23_c01_steps	verus	keep	r-w1-core	W23-C01: Pure decisions for journaled controls, applied outcomes, purge receipts, standing Permits, logs of ended nodes and letters. (w23_c01_steps)	design	active
@@ -840,8 +842,10 @@ rust/crates/cell-custody/src/pools/give_up.rs	served_exit	verus	keep	r-w1-core	A
 rust/crates/cell-custody/src/pools/leaving.rs	served_exit	verus	keep	r-w1-core	A node whose served log is lost leaves its pool only with another node's fresh proof that the keepers take segments and the pool's one exit in ten minutes, and a failed probe leaves the asked node serving (served_exit)	design	active
 rust/crates/cell-custody/src/pools/leaving.rs	w24_c03_steps	verus	keep	r-w1-core	W24-C03: Pure decisions for pending deadline pages, read reservations, incarnation floors, leaving nodes, plan rewrites and Control registrations. (w24_c03_steps)	inferred	active
 rust/crates/cell-custody/src/pools/leaving_step.rs	w24_c03_steps	verus	keep	r-w1-core	W24-C03: Pure decisions for pending deadline pages, read reservations, incarnation floors, leaving nodes, plan rewrites and Control registrations. (w24_c03_steps)	design	active
+rust/crates/cell-custody/src/pools/pools_step.rs	pool_custody	verus	keep	r-w1-core	A node opens no log outside its own storage domain, and an id that is only fenced has no feed key (pool_custody)	design	active
 rust/crates/cell-custody/src/pools/served_watch.rs	w24_c02_steps	verus	keep	r-w1-core	W24-C02: Pure decisions for family directories, erase notices, asked maintenance passes, the served-log watch, native request refusals and reservation limits. (w24_c02_steps)	inferred	active
 rust/crates/cell-custody/src/pools/served_watch/served_watch_step.rs	w24_c02_steps	verus	keep	r-w1-core	W24-C02: Pure decisions for family directories, erase notices, asked maintenance passes, the served-log watch, native request refusals and reservation limits. (w24_c02_steps)	design	active
+rust/crates/cell-custody/src/pools/settle_node.rs	ended_node	verus	keep	r-w1-core	The served log of a node that ended is retired only when closed, settled or given up by an operator, an unborn one is made impossible, and its row goes last (ended_node)	design	active
 rust/crates/cell-custody/src/second_key_bucket.rs	w19_c18_steps	verus	keep	r-w1-core	W19-C18: Pure decisions for lease renewal, maintenance dispatch, row addresses, second bucket observations and recovery buckets. (w19_c18_steps)	inferred	active
 rust/crates/cell-custody/src/second_key_bucket_step.rs	w19_c18_steps	verus	keep	r-w1-core	W19-C18: Pure decisions for lease renewal, maintenance dispatch, row addresses, second bucket observations and recovery buckets. (w19_c18_steps)	design	active
 rust/crates/cell-ingress/src/front.rs	peer_opening	verus	keep	r-w2-fold	The node selects a client protocol it serves, with pgwire first [rtdb-cell]	inferred	active
@@ -2526,6 +2530,7 @@ rust/crates/effects/src/plan/contract.rs	drop_row_run	verus	keep	r-w1-core	A row
 rust/crates/effects/src/plan/contract.rs	drop_run	verus	keep	r-w1-core	A Drop is sealed only over the head that was read bare or under a restore that nobody can finish, by an order made over its standing, and a repeat is told the Drop that stands (drop_run)	design	active
 rust/crates/effects/src/plan/contract.rs	end_run	verus	keep	r-w1-core	An End seal is told only if the head selects the envelope of this act, and refused only if this act ends nothing, now or later (end_run)	design	active
 rust/crates/effects/src/plan/contract.rs	end_runs	verus	keep	r-w1-core	A generation is destroyed only in both regions (end_runs)	design	active
+rust/crates/effects/src/plan/contract.rs	ended_node	verus	keep	r-w1-core	The served log of a node that ended is retired only when closed, settled or given up by an operator, an unborn one is made impossible, and its row goes last (ended_node)	design	active
 rust/crates/effects/src/plan/contract.rs	erase_due	verus	keep	r-w1-core	An erase is recorded only under the due that finishes it, and that due goes only once no erase is left or can still land (erase_due)	design	active
 rust/crates/effects/src/plan/contract.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
 rust/crates/effects/src/plan/contract.rs	expose_run	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
@@ -15100,6 +15105,12 @@ verification/verus/ended_name/laws.rs	-	verus	keep	r-w1-core	What becomes of the
 verification/verus/ended_name/laws.rs	ended_name	verus	keep	r-w1-core	What becomes of the name of a database that ended	design	active
 verification/verus/ended_name/proof.rs	-	verus	keep	r-w1-core	What becomes of the name of a database that ended	design	active
 verification/verus/ended_name/proof.rs	ended_name	verus	keep	r-w1-core	What becomes of the name of a database that ended	design	active
+verification/verus/ended_node/area.json	-	verus	keep	r-w1-core	The served log of a node that ended is retired only when closed, settled or given up by an operator, an unborn one is made impossible, and its row goes last (ended_node)	design	active
+verification/verus/ended_node/area.json	ended_node	verus	keep	r-w1-core	The served log of a node that ended is retired only when closed, settled or given up by an operator, an unborn one is made impossible, and its row goes last (ended_node)	design	active
+verification/verus/ended_node/laws.rs	-	verus	keep	r-w1-core	The served log of a node that ended is retired only when closed, settled or given up by an operator, an unborn one is made impossible, and its row goes last (ended_node)	design	active
+verification/verus/ended_node/laws.rs	ended_node	verus	keep	r-w1-core	The served log of a node that ended is retired only when closed, settled or given up by an operator, an unborn one is made impossible, and its row goes last (ended_node)	design	active
+verification/verus/ended_node/proof.rs	-	verus	keep	r-w1-core	The served log of a node that ended is retired only when closed, settled or given up by an operator, an unborn one is made impossible, and its row goes last (ended_node)	design	active
+verification/verus/ended_node/proof.rs	ended_node	verus	keep	r-w1-core	The served log of a node that ended is retired only when closed, settled or given up by an operator, an unborn one is made impossible, and its row goes last (ended_node)	design	active
 verification/verus/ended_page/area.json	-	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active
 verification/verus/ended_page/area.json	ended_page	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active
 verification/verus/ended_page/proof.rs	-	verus	keep	r-w4-query	READ-PAGE-ENDED-1: no refusal of a continuation tells which event ended it	design	active
@@ -17394,6 +17405,10 @@ verification/verus/polygon_regions/laws.rs	-	verus	keep	r-w4-query	A point is in
 verification/verus/polygon_regions/laws.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
 verification/verus/polygon_regions/proof.rs	-	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
 verification/verus/polygon_regions/proof.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
+verification/verus/pool_custody/area.json	-	verus	keep	r-w1-core	A node opens no log outside its own storage domain, and an id that is only fenced has no feed key (pool_custody)	design	active
+verification/verus/pool_custody/area.json	pool_custody	verus	keep	r-w1-core	A node opens no log outside its own storage domain, and an id that is only fenced has no feed key (pool_custody)	design	active
+verification/verus/pool_custody/proof.rs	-	verus	keep	r-w1-core	A node opens no log outside its own storage domain, and an id that is only fenced has no feed key (pool_custody)	design	active
+verification/verus/pool_custody/proof.rs	pool_custody	verus	keep	r-w1-core	A node opens no log outside its own storage domain, and an id that is only fenced has no feed key (pool_custody)	design	active
 verification/verus/pool_envelope/area.json	-	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
 verification/verus/pool_envelope/area.json	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
 verification/verus/pool_envelope/laws.rs	-	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active

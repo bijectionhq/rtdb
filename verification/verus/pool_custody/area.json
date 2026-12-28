@@ -1,0 +1,53 @@
+{
+  "summary": "Which pools a node opens the log of, and which databases have a feed key. No log outside the node's own storage domain is opened, and an id that is only fenced has no key.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell-custody/src/pools.rs"
+  ],
+  "required_functions": {
+    "proof::pools_step::names_same": "rust/crates/cell-custody/src/pools/pools_step.rs",
+    "proof::pools_step::names_feed": "rust/crates/cell-custody/src/pools/pools_step.rs"
+  },
+  "controls": {
+    "pool_names_match_by_length": {
+      "defect": "Open the log of a pool in a foreign storage domain whose name is as long.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/pools_step.rs",
+          "find": "    asked == own\n",
+          "replace": "    asked.len() == own.len()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/pools_step.rs",
+          "function": "names_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fenced_database_names_a_feed": {
+      "defect": "Give out the feed key of an id that is only fenced.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/pools_step.rs",
+          "find": "    !fences\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/pools/pools_step.rs",
+          "function": "names_feed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
