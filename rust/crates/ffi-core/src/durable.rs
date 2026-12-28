@@ -62,7 +62,7 @@ impl Durable {
         drop(keys);
         let engine = EmbeddedConfig {
             when_absent: if config.must_exist { WhenAbsent::Refuse } else { WhenAbsent::Create },
-            ..EmbeddedConfig::new(place.id, *key).with_budget(memory_bytes)
+            ..EmbeddedConfig::new(place.id, *key, rtdb_effects::system::effects()).with_budget(memory_bytes)
         };
         let database = EmbeddedDatabase::open_local(place.database(), engine, OWNER, ScopeFilter::Database).map_err(|error| match error {
             OpenError::AlreadyOpen => already_open(),

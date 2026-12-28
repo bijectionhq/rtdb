@@ -5,6 +5,7 @@
 //! A checkpoint retires the evidence of every decision that it covers. For the ones behind it, the journal keeps the digest of
 //! each held decision, which an opening computes again after it fixed the end of every earlier segment.
 use std::io;
+use rtdb_effects::Effects;
 
 use rtdb_journal::{
     AnswerGuard, CommitError, Expectation, Held, Journal, Position, RekeyError, Replay, Settlement, Write,
@@ -63,32 +64,34 @@ struct BoundJournal {
 }
 
 pub(crate) fn create(
-    path: &std::path::Path, kind: Kind, id: [u8; 16], key: [u8; 32], image: &[u8],
+    path: &std::path::Path, kind: Kind, id: [u8; 16], key: &[u8; 32], effects: Effects, image: &[u8],
 ) -> io::Result<Box<dyn Journal>> {
-    BoundJournal::create(kind, id, key, image, || site::create_registered(path, kind))
+    BoundJournal::create(kind, id, key, effects, image, || site::create_registered(path, kind))
 }
 
-pub(crate) fn open(path: &std::path::Path, kind: Kind, id: [u8; 16], key: [u8; 32]) -> io::Result<Box<dyn Journal>> {
-    BoundJournal::open(kind, id, key, site::open_registered(path, kind)?)
+pub(crate) fn open(
+    path: &std::path::Path, kind: Kind, id: [u8; 16], key: &[u8; 32], effects: Effects,
+) -> io::Result<Box<dyn Journal>> {
+    BoundJournal::open(kind, id, key, effects, site::open_registered(path, kind)?)
 }
 
 impl BoundJournal {
     fn create(
-        kind: Kind, id: [u8; 16], key: [u8; 32], image: &[u8], site: impl FnOnce() -> io::Result<Site>,
+        kind: Kind, id: [u8; 16], key: &[u8; 32], effects: Effects, image: &[u8], site: impl FnOnce() -> io::Result<Site>,
     ) -> io::Result<Box<dyn Journal>> {
         if !journal_step::image_fits(image.len(), OBJECT_LIMIT) { return Err(io::ErrorKind::InvalidInput.into()); }
         let site = site()?;
         let installation = installation(kind, id);
         let bytes = RootWriter::new(0, image).finish();
         let Opened { log, client } = log::create(
-            site, installation, &key, own_installation(&installation)?, rtdb_effects::system::effects(), Tip::birth(Version(0)), &bytes,
+            site, installation, key, own_installation(&installation)?, effects, Tip::birth(Version(0)), &bytes,
         )?;
         Ok(Box::new(Self { log, client, installation, root: Root::read(&bytes)?, digests: Vec::new() }))
     }
 
-    fn open(kind: Kind, id: [u8; 16], key: [u8; 32], site: Site) -> io::Result<Box<dyn Journal>> {
+    fn open(kind: Kind, id: [u8; 16], key: &[u8; 32], effects: Effects, site: Site) -> io::Result<Box<dyn Journal>> {
         let installation = installation(kind, id);
-        let prepared = log::open(site, installation, &key, own_installation(&installation)?, rtdb_effects::system::effects())?;
+        let prepared = log::open(site, installation, key, own_installation(&installation)?, effects)?;
         let client = prepared.client().clone();
         let mut digests = Vec::new();
         let root = {
@@ -262,11 +265,11 @@ mod tests {
     const KEY: [u8; 32] = [2; 32];
 
     fn create(path: &Path, kind: Kind, image: &[u8]) -> io::Result<Box<dyn super::Journal>> {
-        super::create(path, kind, ID, KEY, image)
+        super::create(path, kind, ID, &KEY, rtdb_effects::system::effects(), image)
     }
 
     fn open(path: &Path, kind: Kind) -> io::Result<Box<dyn super::Journal>> {
-        super::open(path, kind, ID, KEY)
+        super::open(path, kind, ID, &KEY, rtdb_effects::system::effects())
     }
 
     #[test]
@@ -403,7 +406,7 @@ mod tests {
         journal.append(b"second")?;
         drop(journal);
         assert!(open(&path, Kind::Attachment).is_err());
-        let journal = super::open(&path, Kind::Attachment, ID, next)?;
+        let journal = super::open(&path, Kind::Attachment, ID, &next, rtdb_effects::system::effects())?;
         let mut held = Vec::new();
         journal.replay(&mut |_, bytes| { held.push(bytes.to_vec()); Ok(()) })?;
         assert_eq!((journal.root(), held), ((0, b"birth".as_slice()), vec![b"first".to_vec(), b"second".to_vec()]));
@@ -541,7 +544,7 @@ mod tests {
             for position in [Position::Decision(2), Position::Checkpoint(1)] {
                 let disk = Arc::new(FaultDisk::new(seed, DiskFaults::NONE));
                 let simulation = Simulation::over(disk.clone());
-                let mut journal = BoundJournal::create(Kind::Installation, ID, KEY, b"birth", || {
+                let mut journal = BoundJournal::create(Kind::Installation, ID, &KEY, rtdb_effects::system::effects(), b"birth", || {
                     simulation.create_registered(Kind::Installation)
                 })?;
                 let first = held(journal.as_mut(), Position::Decision(1), b"first")?;
@@ -552,7 +555,9 @@ mod tests {
                 disk.crash();
                 disk.set_faults(DiskFaults::NONE);
 
-                let journal = BoundJournal::open(Kind::Installation, ID, KEY, simulation.open_registered(Kind::Installation)?)?;
+                let journal = BoundJournal::open(
+                    Kind::Installation, ID, &KEY, rtdb_effects::system::effects(), simulation.open_registered(Kind::Installation)?,
+                )?;
                 let shown = match position {
                     Position::Decision(_) => journal.end() == 2,
                     Position::Checkpoint(_) => journal.root() == (1, b"lost".as_slice()),

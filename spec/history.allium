@@ -38,6 +38,7 @@
 -- Decoding and verification reject a longer combined path even if each part fits on its own.
 -- Every individual image authenticates its writer discipline, including an unclaimed root.
 -- Detached copies and reopening preserve the discipline but need a fresh directory lease.
+-- An embedded site uses the host's clocks and entropy for creation, recovery and every reopening of its engine and journal.
 -- A registered checkpoint requires installation recovery. Independent recovery refuses it.
 -- Attaching a WAL turn preserves the writer discipline of its working copy.
 -- A refused embedded barrier publishes nothing and stops that opening of the writer.

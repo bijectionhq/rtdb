@@ -374,7 +374,7 @@ fn opening_returns_the_client_contract_and_lookup_leaves_an_unused_key_free() {
     fn client<T: Database + AnalyticalReader + rtdb_client_api::CommitProver>(_: &T) {}
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");
-    let database: EmbeddedDatabase = EmbeddedDatabase::open(&path, KEY).unwrap();
+    let database: EmbeddedDatabase = EmbeddedDatabase::open(&path, KEY, rtdb_effects::system::effects()).unwrap();
     client(&database);
     let mut write = request(1, vec![define(), put(1, "kept")]);
     write.database_id = rtdb_storage_encoding::coord::LogId::of(database.id()).bytes();
@@ -383,7 +383,7 @@ fn opening_returns_the_client_contract_and_lookup_leaves_an_unused_key_free() {
     assert!(matches!(decision, Decision::Applied(_)));
     database.drive(true).unwrap();
     drop(database);
-    let reopened = EmbeddedDatabase::open(&path, KEY).unwrap();
+    let reopened = EmbeddedDatabase::open(&path, KEY, rtdb_effects::system::effects()).unwrap();
     assert_eq!(reopened.lookup(&write).unwrap(), Some(decision.clone()));
     assert_eq!(wait(reopened.settle(&write)).unwrap(), Settlement::Decided(decision));
     assert_eq!(count(&reopened, ReadAt::Head), 1);

@@ -43,8 +43,9 @@ struct Directory {
 
 impl Directory {
     fn open(&self) -> Result<Local> {
-        let log = EmbeddedDirectory::new(self.path.path().join("db")).open([1; 16], [7; 32])?;
-        Ok(Local::from_log(log, [1; 16], [7; 32], &rtdb_effects::system::effects())?)
+        let effects = rtdb_effects::system::effects();
+        let log = EmbeddedDirectory::new(self.path.path().join("db"), effects.clone()).open([1; 16], [7; 32])?;
+        Ok(Local::from_log(log, [1; 16], [7; 32], &effects)?)
     }
 
     /// The detached parent is used only for observations. Replace it with
@@ -92,7 +93,8 @@ impl CoreRunner {
 
     pub fn reopening(schedule: Reopen) -> Result<Self> {
         let path = tempfile::tempdir()?;
-        let writer = Local::create(EmbeddedDirectory::new(path.path().join("db")), [1; 16], [7; 32], &rtdb_effects::system::effects())?;
+        let effects = rtdb_effects::system::effects();
+        let writer = Local::create(EmbeddedDirectory::new(path.path().join("db"), effects.clone()), [1; 16], [7; 32], &effects)?;
         let directory = Directory { path, schedule };
         let mut runner = Self::new(writer.snapshot()?);
         runner.directory = Some(directory);

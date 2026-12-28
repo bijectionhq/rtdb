@@ -59,10 +59,10 @@ impl<P: HostProjection> Registered<P> {
     /// Check a quiescent registered site, including admission of the host projection.
     pub fn scrub(
         path: impl AsRef<Path>, id: [u8; 16], key: [u8; 32],
-        now: impl Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync + 'static,
+        effects: rtdb_effects::Effects,
     ) -> io::Result<TimedCut> {
         inspect(path.as_ref(), |copy| {
-            Self::open(copy, id, key, RegisteredOpening::Open, now)?.observe(|cut, _| cut)
+            Self::open(copy, id, key, RegisteredOpening::Open, effects)?.observe(|cut, _| cut)
         })
     }
 }
@@ -71,9 +71,9 @@ impl Linked {
     /// Verify the entire roster and evidence of a quiescent family.
     pub fn scrub(
         path: impl AsRef<Path>, scope: [u8; 16], key: [u8; 32],
-        now: impl Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync + 'static,
+        effects: rtdb_effects::Effects,
     ) -> io::Result<()> {
-        inspect(path.as_ref(), |copy| Self::open(copy, scope, key, now).map(drop))
+        inspect(path.as_ref(), |copy| Self::open(copy, scope, key, effects).map(drop))
     }
 }
 
@@ -85,14 +85,14 @@ mod tests {
     fn scrub_checks_the_key_and_leaves_the_original_image_untouched() -> io::Result<()> {
         let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("db");
-        let config = || EmbeddedConfig::new([1; 16], [2; 32]);
+        let config = || EmbeddedConfig::new([1; 16], [2; 32], rtdb_effects::system::effects());
         let db = Standalone::open_local(&path, config()).map_err(io::Error::other)?;
         let head = db.cut()?;
         drop(db);
         let root = path.join("images/birth.root");
         let image = fs::read(&root)?;
         assert_eq!(EmbeddedDatabase::scrub(&path, config())?, head);
-        assert!(EmbeddedDatabase::scrub(&path, EmbeddedConfig::new([1; 16], [3; 32])).is_err());
+        assert!(EmbeddedDatabase::scrub(&path, EmbeddedConfig::new([1; 16], [3; 32], rtdb_effects::system::effects())).is_err());
         assert_eq!(fs::read(&root)?, image);
         fs::write(&root, b"damaged")?;
         assert!(EmbeddedDatabase::scrub(&path, config()).is_err());

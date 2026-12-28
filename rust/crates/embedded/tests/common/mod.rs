@@ -32,7 +32,7 @@ impl WallClock for Dial {
     fn now(&self) -> WallTime { WallTime::from_micros(self.0.load(Ordering::SeqCst)) }
 }
 
-pub fn config() -> EmbeddedConfig { EmbeddedConfig::new(ID, KEY) }
+pub fn config() -> EmbeddedConfig { EmbeddedConfig::new(ID, KEY, rtdb_effects::system::effects()) }
 
 pub fn at(dial: &Arc<Dial>) -> EmbeddedConfig {
     let mut config = config();

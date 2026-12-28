@@ -12922,3 +12922,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - fix(client): bound each regional failover attempt by admin patience (unverified)
   Run `cargo test --locked -p rtdb-client region_order_retries` and review retry and unknown-outcome obligations for both regional orders in the final formal pass.
+
+- refactor(embedded): carry host effects through directory and journal recovery (unverified)
+  Run `cargo test --locked -p rtdb-embedded --features sim`, `cargo test --locked -p rtdb-local-log`, `cargo check --locked -p rtdb-ffi-core` and `cargo check --locked -p rtdb-sim`.
+  Verify deterministic clock and entropy reuse through interrupted journal recovery and the local replay proofs.

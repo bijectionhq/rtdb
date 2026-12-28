@@ -2,6 +2,7 @@
 use std::{collections::BTreeMap, io, num::NonZeroU64, sync::Arc, time::Duration};
 
 use rtdb_domain::lapse::WitnessedLower;
+use rtdb_effects::Effects;
 use rtdb_journal::{CommitError, Expectation, Journal};
 use rtdb_local_log::site::Kind;
 use std::path::PathBuf;
@@ -22,6 +23,7 @@ struct Site {
     directory: PathBuf,
     id: [u8; 16],
     key: Zeroizing<[u8; 32]>,
+    effects: Effects,
 }
 
 enum Writer<T> {
@@ -60,7 +62,7 @@ pub enum RegisteredOpening<'a> {
 
 impl Site {
     fn open(&self, kind: Kind, pending: &mut Option<Expectation>) -> io::Result<Box<dyn Journal>> {
-        let journal = crate::journal::open(&self.directory, kind, self.id, *self.key)?;
+        let journal = crate::journal::open(&self.directory, kind, self.id, &self.key, self.effects.clone())?;
         if let Some(expected) = *pending {
             journal.settle(expected)?;
             *pending = None;
@@ -76,8 +78,8 @@ fn uncertain(error: &io::Error) -> Option<Expectation> {
     }
 }
 
-fn engine(id: Id, key: [u8; 32]) -> io::Result<Engine> {
-    Engine::open(id, key, &rtdb_effects::system::effects()).map_err(io::Error::other)
+fn engine(id: Id, key: [u8; 32], effects: &Effects) -> io::Result<Engine> {
+    Engine::open(id, key, effects).map_err(io::Error::other)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -97,7 +99,7 @@ struct Installed<P> {
 }
 
 impl<P: HostProjection> Installed<P> {
-    fn recover(id: Id, journal: Box<dyn Journal>) -> io::Result<Self> {
+    fn recover(site: &Site, journal: Box<dyn Journal>) -> io::Result<Self> {
         let mut image: Image = decode(journal.root().1)?;
         let checkpoint = image.sequence;
         journal.replay(&mut |_, bytes| {
@@ -110,7 +112,7 @@ impl<P: HostProjection> Installed<P> {
             image.lower = Some(lower);
             Ok(())
         })?;
-        let mut db = engine(id, image.token)?;
+        let mut db = engine(site.id, image.token, &site.effects)?;
         if let Some(at) = image.lower {
             db.state.fold_control(|head| Ok(head.witnessed(Timestamp(at)))).map_err(io::Error::other)?;
         }
@@ -164,22 +166,23 @@ pub struct Registered<P> {
 impl<P: HostProjection> Registered<P> {
     pub fn open(
         directory: impl AsRef<std::path::Path>, id: Id, wrapping: [u8; 32], opening: RegisteredOpening<'_>,
-        _now: impl Fn() -> Timestamp + Send + Sync + 'static,
+        effects: Effects,
     ) -> io::Result<Self> {
-        let site = Site { directory: directory.as_ref().to_owned(), id, key: Zeroizing::new(wrapping) };
+        let site = Site { directory: directory.as_ref().to_owned(), id, key: Zeroizing::new(wrapping), effects };
         let journal = match opening {
             RegisteredOpening::Create { token_key, metadata } => {
                 let image = Image { token: token_key, metadata: metadata.to_vec(), sequence: 0, lower: None };
-                crate::journal::create(&site.directory, Kind::Installation, id, wrapping, &encode(&image)?)?
+                crate::journal::create(&site.directory, Kind::Installation, id, &site.key, site.effects.clone(), &encode(&image)?)?
             }
             RegisteredOpening::Open => site.open(Kind::Installation, &mut None)?,
         };
-        Ok(Self { site, writer: Writer::Live(Installed::recover(id, journal)?), maintenance: Maintenance::default() })
+        let installed = Installed::recover(&site, journal)?;
+        Ok(Self { site, writer: Writer::Live(installed), maintenance: Maintenance::default() })
     }
 
     fn live(&mut self) -> io::Result<&mut Installed<P>> {
         let site = &self.site;
-        self.writer.resume(|pending| Installed::recover(site.id, site.open(Kind::Installation, pending)?))
+        self.writer.resume(|pending| Installed::recover(site, site.open(Kind::Installation, pending)?))
     }
 
     pub fn observe<R>(&mut self, read: impl FnOnce(TimedCut, &P) -> R) -> io::Result<R> {
@@ -203,7 +206,7 @@ impl<P: HostProjection> Registered<P> {
     pub fn maintain(&mut self, limit: NonZeroU64, _window_micros: u64, lower: Option<WitnessedLower>) -> io::Result<Duration> {
         if let Some(sample) = lower { self.witness(&[sample])?; }
         let site = &self.site;
-        let live = self.writer.resume(|pending| Installed::recover(site.id, site.open(Kind::Installation, pending)?))?;
+        let live = self.writer.resume(|pending| Installed::recover(site, site.open(Kind::Installation, pending)?))?;
         let sequence = live.image.sequence;
         let since = registered_w41_step::since_checkpoint(sequence, live.checkpoint).ok_or(io::ErrorKind::InvalidData)?;
         let due = registered_w41_step::needs_maintenance(since, limit.get());
@@ -240,7 +243,7 @@ impl Family {
         Ok(())
     }
 
-    fn recover(journal: Box<dyn Journal>) -> io::Result<Self> {
+    fn recover(journal: Box<dyn Journal>, effects: &Effects) -> io::Result<Self> {
         let mut roster: Roster = decode(journal.root().1)?;
         journal.replay(&mut |_, bytes| {
             let next: Roster = decode(bytes)?;
@@ -248,7 +251,7 @@ impl Family {
             roster = next;
             Ok(())
         })?;
-        let members = roster.roots.iter().map(|(&id, &key)| Ok((id, engine(id, key)?))).collect::<io::Result<_>>()?;
+        let members = roster.roots.iter().map(|(&id, &key)| Ok((id, engine(id, key, effects)?))).collect::<io::Result<_>>()?;
         Ok(Self { journal, members, roster })
     }
 }
@@ -262,25 +265,26 @@ pub struct Linked {
 impl Linked {
     pub fn create(
         directory: impl AsRef<std::path::Path>, scope: Id, key: [u8; 32], roots: BTreeMap<Id, [u8; 32]>, metadata: Vec<u8>,
-        _now: impl Fn() -> Timestamp + Send + Sync + 'static,
+        effects: Effects,
     ) -> io::Result<Self> {
-        let site = Site { directory: directory.as_ref().to_owned(), id: scope, key: Zeroizing::new(key) };
+        let site = Site { directory: directory.as_ref().to_owned(), id: scope, key: Zeroizing::new(key), effects };
         let roster = Roster { roots, metadata, evidence: BTreeMap::new() };
-        let journal = crate::journal::create(&site.directory, Kind::Family, scope, key, &encode(&roster)?)?;
-        Ok(Self { site, writer: Writer::Live(Family::recover(journal)?) })
+        let journal = crate::journal::create(&site.directory, Kind::Family, scope, &site.key, site.effects.clone(), &encode(&roster)?)?;
+        let family = Family::recover(journal, &site.effects)?;
+        Ok(Self { site, writer: Writer::Live(family) })
     }
 
     pub fn open(
-        directory: impl AsRef<std::path::Path>, scope: Id, key: [u8; 32], _now: impl Fn() -> Timestamp + Send + Sync + 'static,
+        directory: impl AsRef<std::path::Path>, scope: Id, key: [u8; 32], effects: Effects,
     ) -> io::Result<Self> {
-        let site = Site { directory: directory.as_ref().to_owned(), id: scope, key: Zeroizing::new(key) };
-        let family = Family::recover(site.open(Kind::Family, &mut None)?)?;
+        let site = Site { directory: directory.as_ref().to_owned(), id: scope, key: Zeroizing::new(key), effects };
+        let family = Family::recover(site.open(Kind::Family, &mut None)?, &site.effects)?;
         Ok(Self { site, writer: Writer::Live(family) })
     }
 
     fn live(&mut self) -> io::Result<&mut Family> {
         let site = &self.site;
-        self.writer.resume(|pending| Family::recover(site.open(Kind::Family, pending)?))
+        self.writer.resume(|pending| Family::recover(site.open(Kind::Family, pending)?, &site.effects))
     }
 
     pub fn observe<R>(&mut self, member: Id, read: impl FnOnce(TimedCut, &[u8], &BTreeMap<(Id, u64), Arc<[u8]>>) -> R) -> io::Result<R> {
@@ -380,7 +384,7 @@ mod tests {
     fn registered_group_replays_once_and_compacts_under_the_same_guard() -> io::Result<()> {
         let temp = tempfile::tempdir()?;
         let open = |opening| Registered::<Projection>::open(
-            temp.path().join("store"), [1; 16], [2; 32], opening, || Timestamp(30),
+            temp.path().join("store"), [1; 16], [2; 32], opening, rtdb_effects::system::effects(),
         );
         let mut db = open(RegisteredOpening::Create { token_key: [3; 32], metadata: b"class" })?;
         let birth = db.live()?.journal.incarnation();
@@ -389,12 +393,14 @@ mod tests {
         assert_eq!(db.witness(&samples)?, [true, true]);
         drop(db);
         let mut db = open(RegisteredOpening::Open)?;
-        assert_eq!(db.live()?.since_checkpoint(), 2);
+        let live = db.live()?;
+        assert_eq!(registered_w41_step::since_checkpoint(live.image.sequence, live.checkpoint), Some(2));
         db.maintain(NonZeroU64::MIN, 50, None)?;
         drop(db);
         let mut db = open(RegisteredOpening::Open)?;
         assert_eq!(db.live()?.image.sequence, 2);
-        assert_eq!(db.live()?.since_checkpoint(), 0);
+        let live = db.live()?;
+        assert_eq!(registered_w41_step::since_checkpoint(live.image.sequence, live.checkpoint), Some(0));
         assert_eq!(db.live()?.journal.incarnation(), birth);
         assert_eq!(db.observe(|_, p| p.0.clone())?, b"class");
         Ok(())
@@ -405,14 +411,14 @@ mod tests {
         let temp = tempfile::tempdir()?;
         let path = || temp.path().join("family");
         let root = [1; 16];
-        let now = || Timestamp(30);
-        let mut db = Linked::create(path(), root, [2; 32], BTreeMap::from([(root, [3; 32])]), vec![], now)?;
+        let effects = rtdb_effects::system::effects();
+        let mut db = Linked::create(path(), root, [2; 32], BTreeMap::from([(root, [3; 32])]), vec![], effects.clone())?;
         db.publish(vec![4], BTreeMap::new(), BTreeMap::new())?;
         assert!(db.publish(vec![5], BTreeMap::new(), BTreeMap::from([([6; 16], Version(0))])).is_err());
         assert_eq!(db.observe(root, |_, bytes, _| bytes.to_vec())?, [4]);
         db.compact()?;
         drop(db);
-        let mut db = Linked::open(path(), root, [2; 32], now)?;
+        let mut db = Linked::open(path(), root, [2; 32], effects)?;
         assert_eq!(db.observe(root, |_, bytes, _| bytes.to_vec())?, [4]);
         Ok(())
     }

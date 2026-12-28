@@ -182,15 +182,17 @@ pub struct PinTrace {
 
 impl PinTrace {
     pub fn create(path: PathBuf, id: [u8; 16], key: Digest) -> io::Result<Self> {
-        let writer = Local::create(Directory::new(&path), id, key, &rtdb_effects::system::effects())?;
+        let effects = rtdb_effects::system::effects();
+        let writer = Local::create(Directory::new(&path, effects.clone()), id, key, &effects)?;
         Ok(Self { writer, path, id, key })
     }
 
     pub fn replay(self, _now: Timestamp) -> io::Result<Self> {
         let Self { writer, path, id, key } = self;
         drop(writer);
-        let log = Directory::new(&path).open(id, key)?;
-        let writer = Local::from_log(log, id, key, &rtdb_effects::system::effects())?;
+        let effects = rtdb_effects::system::effects();
+        let log = Directory::new(&path, effects.clone()).open(id, key)?;
+        let writer = Local::from_log(log, id, key, &effects)?;
         Ok(Self { writer, path, id, key })
     }
 

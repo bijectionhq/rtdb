@@ -61,7 +61,8 @@ The [submission result](../../rust/crates/embedded/src/database.rs) distinguishe
 A retry may have used an earlier receipt without writing anything. An absent new tip or a storage error cannot establish that the request was excluded.
 Use the original retry identity to recover a logical answer.
 
-`EmbeddedDatabase::open(dir, key)` is the whole opening for a host that has a directory and a key.
+`EmbeddedDatabase::open(dir, key, effects)` takes the host's clocks and entropy.
+Registered and linked sites reuse their supplied effects for both the journal and the engine on every reopening.
 The public identity of the database is a domain-separated hash of the key, so one key never serves two databases.
 `open_local` takes the identity, the limits and the clocks from the host, and `open_memory` opens a simulated disk, through the same code.
 

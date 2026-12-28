@@ -61,20 +61,20 @@ impl EmbeddedConfig {
         self
     }
 
-    pub fn new(id: [u8; 16], key: [u8; 32]) -> Self {
+    pub fn new(id: [u8; 16], key: [u8; 32], effects: rtdb_effects::Effects) -> Self {
         Self {
             id, key: Zeroizing::new(key), installation: None, image_limit: DEFAULT_IMAGE_LIMIT, when_absent: WhenAbsent::default(),
-            effects: rtdb_effects::system::effects(),
+            effects,
         }
     }
 
     /// The configuration of the one database that `key` opens. Its public identity follows from the key, so the host has
     /// nothing else to keep. A key is never used for a second database.
-    pub fn of_key(key: [u8; 32]) -> Self {
+    pub fn of_key(key: [u8; 32], effects: rtdb_effects::Effects) -> Self {
         let named: [u8; 32] = Sha256::new().chain_update(NAMED_BY_KEY).chain_update(key).finalize().into();
         let mut id = [0; 16];
         id.iter_mut().zip(named).for_each(|(to, from)| *to = from);
-        Self::new(id, key)
+        Self::new(id, key, effects)
     }
 }
 
@@ -286,7 +286,7 @@ impl Standalone {
     /// write, or bound while nobody waits.
     #[cfg(test)]
     pub fn open(dir: impl AsRef<Path>, key: [u8; 32]) -> Result<Self, OpenError> {
-        Self::open_local(dir, EmbeddedConfig::of_key(key))
+        Self::open_local(dir, EmbeddedConfig::of_key(key, rtdb_effects::system::effects()))
     }
 
     /// The same for a host that names the database itself, or brings its own clocks and limits.

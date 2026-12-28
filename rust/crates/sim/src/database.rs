@@ -216,10 +216,10 @@ impl SimDatabase {
         birth.fill_bytes(&mut id).and_then(|()| birth.fill_bytes(&mut key)).map_err(io::Error::other)?;
         let clock = Arc::new(SimClock::new());
         let wall = Arc::new(SimWall::new(clock.clone(), config.epoch.0));
-        let mut embedded = EmbeddedConfig::new(id, key);
-        embedded.effects = rtdb_effects::Effects::new(
+        let effects = rtdb_effects::Effects::new(
             clock.clone(), wall.clone(), Arc::new(SeededEntropy::new(seed.component(NODE))), None,
         );
+        let embedded = EmbeddedConfig::new(id, key, effects);
         let idle = clock.clone();
         let disk = Arc::new(FaultDisk::new(seed.component(DISK).0, DiskFaults::NONE));
         let simulation = Simulation::stepped(disk.clone(), Arc::new(move || idle.step()));

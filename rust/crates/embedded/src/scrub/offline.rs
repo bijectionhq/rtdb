@@ -423,7 +423,7 @@ mod tests {
     fn standalone_does_not_take_a_session_or_repair_missing_files() -> io::Result<()> {
         let home = tempfile::tempdir()?;
         let path = home.path().join("db");
-        let db = Standalone::open_local(&path, EmbeddedConfig::new([1; 16], [2; 32])).map_err(io::Error::other)?;
+        let db = Standalone::open_local(&path, EmbeddedConfig::new([1; 16], [2; 32], rtdb_effects::system::effects())).map_err(io::Error::other)?;
         let report = inspect(&path)?;
         assert!(report.is_ok(), "{report:?}");
         drop(db);
@@ -442,7 +442,7 @@ mod tests {
     fn a_birth_root_still_requires_a_valid_header() -> io::Result<()> {
         let home = tempfile::tempdir()?;
         let path = home.path().join("db");
-        drop(Standalone::open_local(&path, EmbeddedConfig::new([1; 16], [2; 32])).map_err(io::Error::other)?);
+        drop(Standalone::open_local(&path, EmbeddedConfig::new([1; 16], [2; 32], rtdb_effects::system::effects())).map_err(io::Error::other)?);
         fs::write(path.join("images/birth.root"), [0; super::ROOT_SIZE])?;
         let report = inspect(&path)?;
         assert!(!report.is_ok());
@@ -455,7 +455,7 @@ mod tests {
     fn a_checkpoint_name_must_match_its_root_and_have_an_image() -> io::Result<()> {
         let home = tempfile::tempdir()?;
         let path = home.path().join("db");
-        drop(Standalone::open_local(&path, EmbeddedConfig::new([1; 16], [2; 32])).map_err(io::Error::other)?);
+        drop(Standalone::open_local(&path, EmbeddedConfig::new([1; 16], [2; 32], rtdb_effects::system::effects())).map_err(io::Error::other)?);
         let id = "0".repeat(64);
         fs::copy(path.join("images/birth.root"), path.join(format!("images/{id}.root")))?;
         let report = inspect(&path)?;
@@ -495,7 +495,7 @@ mod tests {
         for kind in [Kind::Family, Kind::Installation, Kind::Attachment] {
             let slot = tempfile::tempdir_in(home.path())?;
             let path = slot.path().join("db");
-            drop(crate::journal::create(&path, kind, [1; 16], [2; 32], b"first")?);
+            drop(crate::journal::create(&path, kind, [1; 16], &[2; 32], rtdb_effects::system::effects(), b"first")?);
             let report = inspect(&path)?;
             assert!(report.is_ok(), "{report:?}");
             let journal = path.join("journal");
@@ -517,7 +517,7 @@ mod tests {
         use std::os::unix::fs::symlink;
         let home = tempfile::tempdir()?;
         let path = home.path().join("db");
-        drop(crate::journal::create(&path, Kind::Attachment, [1; 16], [2; 32], b"first")?);
+        drop(crate::journal::create(&path, Kind::Attachment, [1; 16], &[2; 32], rtdb_effects::system::effects(), b"first")?);
         let link = home.path().join("link");
         symlink(&path, &link)?;
         assert!(!is_store_directory(&link));
