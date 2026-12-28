@@ -55,6 +55,15 @@ theorem restart_reachable (cut succeeded live : Bool)
 def answered (requestLost answerLost : Bool) : Prop :=
   requestLost = false ∧ answerLost = false
 
+def executes (connected requestLost : Bool) : Prop :=
+  requestLost = false ∧ connected = true
+
+/-- Among requests that ran, the caller lacks an answer exactly when the return trip failed. -/
+theorem executed_without_answer (connected requestLost answerLost : Bool) :
+    executes connected requestLost ∧ ¬ answered requestLost answerLost ↔
+      connected = true ∧ requestLost = false ∧ answerLost = true := by
+  cases connected <;> cases requestLost <;> cases answerLost <;> simp [executes, answered]
+
 theorem injection_endpoints (draw : Nat) : ¬ injects 0 draw ∧ injects 1000 draw := by
   unfold injects
   omega

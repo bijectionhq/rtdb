@@ -25,6 +25,11 @@ pub open spec fn can_reach(cut: bool, running: bool) -> bool {
     !cut && running
 }
 
+// lean-link: sim_values = RTDB.Serve.SimValues.executes
+pub open spec fn executes_request(connected: bool, request_lost: bool) -> bool {
+    connected && !request_lost
+}
+
 // lean-link: sim_values = RTDB.Serve.SimValues.answered
 pub open spec fn reply_visible(request_lost: bool, answer_lost: bool) -> bool {
     !request_lost && !answer_lost
@@ -110,7 +115,7 @@ pub(crate) enum Reply { Deliver, Discard }
         Ok(Reply::Deliver) => reply_visible(request_lost, answer_lost),
     },
 ))]
-pub(crate) fn route(request_lost: bool, answer_lost: bool) -> Result<Reply, Lost> {
+fn route(request_lost: bool, answer_lost: bool) -> Result<Reply, Lost> {
     if request_lost { Err(Lost::Unanswered) }
     else if answer_lost { Ok(Reply::Discard) }
     else { Ok(Reply::Deliver) }
@@ -124,9 +129,48 @@ pub(crate) fn route(request_lost: bool, answer_lost: bool) -> Result<Reply, Lost
         version: None,
     }),
 ))]
-pub(crate) fn missed(call: Call, lost: Lost) -> EffectKind {
+fn missed(call: Call, lost: Lost) -> EffectKind {
     let end = match lost { Lost::Unreachable => CallEnd::Unreachable, Lost::Unanswered => CallEnd::LostRequest };
     EffectKind::Called { call, end, version: None }
+}
+
+/// Only a connected session draws the two losses, in request then answer order.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) struct Attempt<T> {
+    pub(crate) session: T,
+    pub(crate) request_lost: bool,
+    pub(crate) answer_lost: bool,
+}
+
+/// Return the session for execution or the failure and its complete trace entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_ok() <==> executes_request(sampled.is_ok(), match sampled {
+            Ok(attempt) => attempt.request_lost,
+            Err(_) => false,
+        }),
+        match sampled {
+            Err(lost) => out == Err((lost, EffectKind::Called {
+                call,
+                end: if lost == Lost::Unreachable { CallEnd::Unreachable } else { CallEnd::LostRequest },
+                version: None,
+            })),
+            Ok(attempt) => if attempt.request_lost {
+                out == Err((Lost::Unanswered, EffectKind::Called { call, end: CallEnd::LostRequest, version: None }))
+            } else {
+                out == Ok((attempt.session, if attempt.answer_lost { Reply::Discard } else { Reply::Deliver }))
+            },
+        },
+))]
+pub(crate) fn arrival<T>(call: Call, sampled: Result<Attempt<T>, Lost>) -> Result<(T, Reply), (Lost, EffectKind)> {
+    let lost = match sampled {
+        Err(lost) => lost,
+        Ok(attempt) => match route(attempt.request_lost, attempt.answer_lost) {
+            Ok(reply) => return Ok((attempt.session, reply)),
+            Err(lost) => lost,
+        },
+    };
+    Err((lost, missed(call, lost)))
 }
 
 /// Losing the answer cannot erase the head observed after execution.
@@ -206,6 +250,18 @@ mod tests {
         assert_eq!(immediate(Some(7)), Ok(7));
         assert_eq!(immediate(None::<u8>), Err(Lost::Unanswered));
         assert!(prior_use_unknown(Lost::Unanswered));
+    }
+
+    #[test]
+    fn arrival_preserves_the_session_or_reports_why_it_never_ran() {
+        let call = Call::Submit;
+        let sample = |request_lost, answer_lost| Ok(Attempt { session: 7, request_lost, answer_lost });
+        let failure = |lost, end| Err((lost, EffectKind::Called { call, end, version: None }));
+        assert_eq!(arrival(call, sample(false, false)), Ok((7, Reply::Deliver)));
+        assert_eq!(arrival(call, sample(false, true)), Ok((7, Reply::Discard)));
+        assert_eq!(arrival(call, sample(true, true)), failure(Lost::Unanswered, CallEnd::LostRequest));
+        assert_eq!(arrival(call, sample(true, false)), failure(Lost::Unanswered, CallEnd::LostRequest));
+        assert_eq!(arrival::<i32>(call, Err(Lost::Unreachable)), failure(Lost::Unreachable, CallEnd::Unreachable));
     }
 
     #[test]

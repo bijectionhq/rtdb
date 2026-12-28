@@ -31166,7 +31166,7 @@ rust/crates/sim/src/clock.rs	step	shell	Reads the first deadline from the ordere
 rust/crates/sim/src/clock.rs	yield_now	shell	Boxes Tokio's yield future for the monotonic port.
 rust/crates/sim/src/database.rs	advance	shell	Forwards the duration to the virtual clock and records ClockAdvanced.
 rust/crates/sim/src/database.rs	below	shell	Supplies a seeded draw and the duration in microseconds to link::delay_micros and wraps the result as a duration.
-rust/crates/sim/src/database.rs	call	shell	Under the machine lock, samples losses only after link::connected, records link::missed on rejection or link::observed after work, then wakes followers before delivery.
+rust/crates/sim/src/database.rs	call	shell	Samples losses only after link::connected, records the rejection from link::arrival or the observation after work and wakes followers before delivering an executed call.
 rust/crates/sim/src/database.rs	calm	shell	Installs FaultProfile::calm through set_profile.
 rust/crates/sim/src/database.rs	crash	shell	Applies trace::crash_effect under DiskFaults::at_crash, restores the configured rates and crashes the disk before recording the event and waking followers.
 rust/crates/sim/src/database.rs	cut_link	shell	Sends the cut command through the controller's link operation.

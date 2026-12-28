@@ -25,6 +25,10 @@ theorem link_can_reach (cut running : Bool) :
     can_reach cut running ↔ reachable cut running := by
   cases cut <;> cases running <;> simp [can_reach, reachable]
 
+theorem link_executes_request (connected requestLost : Bool) :
+    executes_request connected requestLost ↔ executes connected requestLost := by
+  cases connected <;> cases requestLost <;> simp [executes_request, executes]
+
 theorem link_reply_visible (requestLost answerLost : Bool) :
     reply_visible requestLost answerLost ↔ answered requestLost answerLost := by
   cases requestLost <;> cases answerLost <;> simp [reply_visible, answered]

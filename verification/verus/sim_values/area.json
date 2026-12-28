@@ -42,7 +42,8 @@
     "proof::Duration::as_nanos": "verification/verus/sim_values/proof.rs",
     "proof::trace::crash_effect": "rust/crates/sim/src/trace.rs",
     "proof::trace::opened_effect": "rust/crates/sim/src/trace.rs",
-    "proof::trace::profile_effect": "rust/crates/sim/src/trace.rs"
+    "proof::trace::profile_effect": "rust/crates/sim/src/trace.rs",
+    "proof::link::arrival": "rust/crates/sim/src/link.rs"
   },
   "controls": {
     "sim_new": {
@@ -823,6 +824,57 @@
         {
           "file": "rust/crates/sim/src/trace.rs",
           "function": "profile_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_arrival_direction": {
+      "defect": "Interchanges the two independent loss draws before dispatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "match route(attempt.request_lost, attempt.answer_lost)",
+          "replace": "match route(attempt.answer_lost, attempt.request_lost)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "arrival",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_arrival_uncertainty": {
+      "defect": "Promises a dropped request was never applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "Err((lost, missed(call, lost)))",
+          "replace": "Err((Lost::Unreachable, missed(call, lost)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "arrival",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_arrival_trace": {
+      "defect": "Reports every failure before execution as a cut link.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "Err((lost, missed(call, lost)))",
+          "replace": "Err((lost, missed(call, Lost::Unreachable)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "arrival",
           "category": "postcondition not satisfied"
         }
       ]

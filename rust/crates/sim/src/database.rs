@@ -150,14 +150,15 @@ impl Machine {
         self.clock.advance(self.call_time);
         let link = state.faults.link;
         if self.happens(link.delayed) { self.clock.advance(self.below(link.delay)); }
-        let arrival = link::connected(state.cut, state.running.as_ref()).and_then(|session| {
-            let reply = link::route(self.happens(link.lost_request), self.happens(link.lost_answer))?;
-            Ok((session, reply))
+        let sampled = link::connected(state.cut, state.running.as_ref()).map(|session| link::Attempt {
+            session,
+            request_lost: self.happens(link.lost_request),
+            answer_lost: self.happens(link.lost_answer),
         });
-        let (session, reply) = match arrival {
+        let (session, reply) = match link::arrival(call, sampled) {
             Ok(arrived) => arrived,
-            Err(error) => {
-                self.record(state, link::missed(call, error));
+            Err((error, kind)) => {
+                self.record(state, kind);
                 return Err(error);
             }
         };
