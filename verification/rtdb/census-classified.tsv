@@ -233,23 +233,6 @@ rust/crates/adapter-api/src/evidence/recovery_certificate.rs	verify_covered_cut	
 rust/crates/adapter-api/src/evidence/recovery_certificate.rs	verify_declared_loss_birth	shell	Wire protobuf/CBOR codec and signature shell delegating validation and tag mapping to recovery_certificate_step and rtdb_keys
 rust/crates/adapter-api/src/evidence/recovery_certificate.rs	verify_regional_head	shell	Wire protobuf/CBOR codec and signature shell delegating validation and tag mapping to recovery_certificate_step and rtdb_keys
 rust/crates/adapter-api/src/evidence/recovery_certificate.rs	verify_writer_fence	shell	Wire protobuf/CBOR codec and signature shell delegating validation and tag mapping to recovery_certificate_step and rtdb_keys
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	decode	shell	has_items decides; reads the fields in order
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	decode_cbor	shell	has_items decides; reads the fields of a statement in order
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	encode	shell	writes the fields of a head in order
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	encode_cbor	shell	writes the fields of a statement in order
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	encode_certified_head	shell	copies the fields of a head into its message
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	encode_family_head	shell	copies two fields into a message
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	expect_items	shell	has_items decides; reads the head of one list
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	from_family	shell	stated_revision decides; reads a family head out of its message
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	from_head	shell	names_parties and is_sound decide; reads a head out of its message
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	from_read	shell	Projects both routes, family heads and bucket into attested_time before binding the request challenge and sealed digest
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	invalid	shell	names one refusal
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	is_sound	shell	names_bucket, regions_ascend, are_numbered and bucket_holds decide; reads the fields of a head
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	live_coverage	shell	Authenticates the read, decodes its head and passes both key names and the requested region to covers_region.
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	read_family	shell	has_items decides; reads the two fields of a family head
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	seal	shell	signs the statement of one read
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	seal_projection	shell	seals the bytes of a projection
-rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs	verify	shell	checks the signature against the statement that the read makes
 rust/crates/adapter-api/src/evidence/recovery_envelope.rs	from_wire	shell	takes the two known kinds from the wire and refuses every other
 rust/crates/adapter-api/src/evidence/recovery_envelope.rs	hosted_quorum	shell	encodes the certificate under its kind
 rust/crates/adapter-api/src/evidence/recovery_envelope.rs	open_hosted_quorum	shell	decodes the certificate of the hosted kind and refuses the other
