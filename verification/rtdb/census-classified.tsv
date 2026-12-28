@@ -38793,56 +38793,6 @@ rust/crates/typed-model/src/errors.rs	first_row_exceeds_page	shell	renders the d
 rust/crates/typed-model/src/errors.rs	max_page_bytes	shell	reads the ceiling context as an optional unsigned integer
 rust/crates/typed-model/src/errors.rs	page_refusal	shell	renders the selected message and attaches only the disclosed context entries
 rust/crates/typed-model/src/errors.rs	read_page_bytes_exceeded	shell	renders the ceiling-only refusal
-rust/crates/typed-model/src/fence.rs	anomaly	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	apply	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	at	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	authority	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	bytes	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	claim_enrollment	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	clear_claim_enrollments	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	confirm	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	confirmations	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	confirms	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	enrollment	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	entries	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	fence	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	from_bytes	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	get	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	is_enrolled	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	join	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	join_entry	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	ledger	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	ledger_mut	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	mark	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	mark_enrolled	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	new	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	of_lineage	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	put_seal	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	raise	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	record_issuer	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	remember_ledger	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	reset_confirmations	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	restore_authority	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	seal	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	seal_at	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	seals	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	store_enrollment	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence.rs	try_from	shell	thin fence-register shell delegating lineage-name, seal and enrollment checks to fence_step
-rust/crates/typed-model/src/fence/authority.rs	acts_under	shell	maps register outcomes to authority refusals
-rust/crates/typed-model/src/fence/authority.rs	admit	shell	checks missing issuers before register and request admission
-rust/crates/typed-model/src/fence/authority.rs	admit_floor	shell	maps the floor verdict to the precise issuer refusal
-rust/crates/typed-model/src/fence/authority.rs	admit_issuer	shell	checks the issuer against the observed register
-rust/crates/typed-model/src/fence/authority.rs	from	shell	decodes an issued lineage
-rust/crates/typed-model/src/fence/authority.rs	issued	shell	encodes the lineage of an issuer
-rust/crates/typed-model/src/fence/authority.rs	issuer	shell	reads the issuer that each variant holds
-rust/crates/typed-model/src/fence/authority.rs	issuer_order	shell	represents a clash as an unordered issuer pair
-rust/crates/typed-model/src/fence/authority.rs	join	shell	orders stamps and checks their history against both floors
-rust/crates/typed-model/src/fence/authority.rs	ledger	shell	selects the ledger carried by each write
-rust/crates/typed-model/src/fence/authority.rs	mutation	shell	projects writes into optional fence mutations
-rust/crates/typed-model/src/fence/authority.rs	new	shell	constructs a valid stamp or a floor with a compatible stamp
-rust/crates/typed-model/src/fence/authority.rs	pick_issuer	shell	selects an ordered floor or reports an inconsistent generation
-rust/crates/typed-model/src/fence/authority.rs	request	shell	projects write witnesses into the register admission rule
-rust/crates/typed-model/src/fence/authority.rs	stand	shell	projects an issuer into the ordering witness
 rust/crates/typed-model/src/filter.rs	address	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	admits	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	admits_place	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
@@ -39908,9 +39858,7 @@ rust/crates/typed-model/src/submit.rs	add_reclaimed_rows	shell	names each reclai
 rust/crates/typed-model/src/submit.rs	add_rows	shell	projects the rows that an operation names
 rust/crates/typed-model/src/submit.rs	add_tables	shell	projects the tables that an operation names
 rust/crates/typed-model/src/submit.rs	adds_owner_counters	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	admits_fence_writes	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	admits_unlabelled_writes	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	admits_writes_to	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	all_guards	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	all_ops	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	answers	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -39927,18 +39875,12 @@ rust/crates/typed-model/src/submit.rs	defined	shell	thin variant projection or d
 rust/crates/typed-model/src/submit.rs	definition	shell	borrows the definition from the four schema-carrying mutation variants
 rust/crates/typed-model/src/submit.rs	definitions	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	ends	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	erase_requested	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	erased_units	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	erases	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	evidence_kind	shell	projects the receipt and unrecorded refusal variants for is_applied and prior_use_unknown
 rust/crates/typed-model/src/submit.rs	evolves	shell	thin projection, arithmetic or adapter shell within ceiling 8
-rust/crates/typed-model/src/submit.rs	fence_lineage_matches_writes	shell	delegates lineage check to submit_step::fence_lineage_matches
-rust/crates/typed-model/src/submit.rs	fence_namespace	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	fence_only	shell	delegates fence-only check to submit_step::is_fence_only
 rust/crates/typed-model/src/submit.rs	from	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	from_columns	shell	Build a put from the primary address and wrap column values as terms.
-rust/crates/typed-model/src/submit.rs	has_fence_writes	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	has_issued_fence_writes	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	incompatible_definition	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-model/src/submit.rs	index_activation	shell	Decode a single perpetual activation and pass its stamp match and isolation to admits_stage_expiry.
 rust/crates/typed-model/src/submit.rs	indexed_basis	shell	thin variant projection or dispatch shell over typed enum variants
@@ -39952,7 +39894,6 @@ rust/crates/typed-model/src/submit.rs	names_bound_reclaim	shell	thin forwarding 
 rust/crates/typed-model/src/submit.rs	names_bound_seed	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	names_index_activation	shell	Look up the activation ordinal through the submission name resolver.
 rust/crates/typed-model/src/submit.rs	names_sweep	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	needs_actor	shell	delegates actor requirement to submit_step::requires_actor
 rust/crates/typed-model/src/submit.rs	needs_round	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	new_units	shell	collects the units that each operation carries
 rust/crates/typed-model/src/submit.rs	of	shell	delegates delete valid-time coverage to submit_step::delete_coverage or constructs holder
@@ -39975,7 +39916,7 @@ rust/crates/typed-model/src/submit.rs	row_addresses	shell	collects the rows that
 rust/crates/typed-model/src/submit.rs	row_key	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	sets_global	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	sort	shell	Projects the operation and fence issuer for sorts::answers and delegates ordinary and maintenance pages to writer_sort.
+rust/crates/typed-model/src/submit.rs	sort	shell	Projects the operation kind for sorts::answers and delegates ordinary and maintenance pages to writer_sort.
 rust/crates/typed-model/src/submit.rs	supplied_units	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	sweep	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	sweep_entries	shell	delegates sweep page validation to submit_step::admits_canonical_page and valid_sweep_key_parts
@@ -40037,7 +39978,6 @@ rust/crates/typed-model/src/submit/columnar.rs	validate_plain	shell	one downcast
 rust/crates/typed-model/src/submit/columnar.rs	vector_items	shell	columnar_step::width_agrees, page::fixed_span and all_live decide
 rust/crates/typed-model/src/submit/columnar.rs	vector_type	shell	columnar_step::vector_dims decides
 rust/crates/typed-model/src/submit/decision.rs	of	shell	names the class of each refusal, and of_cause that of the rest
-rust/crates/typed-model/src/submit/decision/leaf.rs	raised	shell	supplies the nonzero fence value to raised_word
 rust/crates/typed-model/src/submit/envelope.rs	charged_erases	shell	take_edit of the verified envelope_step decides for each edit
 rust/crates/typed-model/src/submit/envelope.rs	charged_recipes	shell	take_guard of the verified envelope_step decides for each guard
 rust/crates/typed-model/src/submit/envelope.rs	guard_charge	shell	gives each form of guard its own charge; take_guard of the verified envelope_step judges it

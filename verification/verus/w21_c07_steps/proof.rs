@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_storage_encoding;
 
 #[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
 pub mod time_unit;
@@ -18,23 +19,28 @@ pub mod byte_order_keys;
 pub mod text_order;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
-#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 pub mod coord { pub use crate::{cut::DatabaseId, line::Version}; }
 #[path = "../../../rust/crates/value/src/id/table.rs"]
 mod table;
 pub mod id { pub use crate::table::TableRef; }
-#[path = "../../../rust/crates/value/src/key_id/stored.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/key_id/stored.rs"]
 pub mod key_id;
 #[path = "../../../rust/crates/value/src/lawful_keys.rs"]
-pub mod lawful_keys;
+mod value_keys;
+#[path = "../../../rust/crates/storage-encoding/src/lawful_keys.rs"]
+mod storage_keys;
+pub mod lawful_keys {
+    pub use crate::storage_keys::databases_are_ordered;
+    pub use crate::value_keys::lawful_through;
+}
 pub mod hash { pub type Digest = [u8; 32]; }
 
-#[path = "../../../rust/crates/typed-model/src/fence/actor.rs"]
+#[path = "../../../rust/crates/typed-model/src/owner_counter/actor.rs"]
 mod actor;
-pub mod fence { pub use crate::actor::{FenceActor, actors_are_ordered}; }
 #[path = "../../../rust/crates/typed-model/src/owner_counter/address.rs"]
 pub mod address;
 #[path = "../../../rust/crates/typed-model/src/owner_counter/admission.rs"]

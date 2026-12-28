@@ -10023,7 +10023,7 @@ rust/crates/typed-model/src/fence.rs	decision_encoding	verus	keep	r-w10-system	R
 rust/crates/typed-model/src/fence.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
 rust/crates/typed-model/src/fence.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	inferred	active
 rust/crates/typed-model/src/fence.rs	w7_typed_mem_steps	verus	keep	r-w1-core	Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	inferred	active
-rust/crates/typed-model/src/fence/actor.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
+rust/crates/typed-model/src/owner_counter/actor.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/typed-model/src/fence/authority.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
 rust/crates/typed-model/src/fence/authority.rs	w20_c11_steps	verus	keep	r-w1-core	W20-C11: Series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants. (w20_c11_steps)	inferred	active
 rust/crates/typed-model/src/fence/authority_step.rs	w20_c11_steps	verus	keep	r-w1-core	W20-C11: Series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants. (w20_c11_steps)	design	active
@@ -11000,7 +11000,7 @@ rust/crates/value/src/coord/cut.rs	signed_header	verus	keep	r-w1-core	An address
 rust/crates/value/src/coord/cut.rs	system_time	verus	keep	r-w6-tenure	Production database, logical cut and decision time for replay and rebind (new, database_id, version, position, is_at, frontier, predecessor_time)	design	active
 rust/crates/value/src/coord/cut.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
 rust/crates/value/src/coord/cut.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
-rust/crates/value/src/coord/cut.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
+rust/crates/storage-encoding/src/coord/cut.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/value/src/coord/cut.rs	w29_c16_steps	verus	keep	r-w1-core	W29-C16: Pure decisions of cached regions, spatial tests, fresh reads, outstanding erases and the feeds and births of an embedded database. (w29_c16_steps)	design	active
 rust/crates/value/src/coord/cut.rs	w35_c04_steps	verus	keep	r-w1-core	W35-C04: Pure decisions for planned Arrow columns, the outputs of a rewrite, replayed ranked rows, adoptions and the verdict at a binding point. (w35_c04_steps)	design	active
 rust/crates/value/src/coord/cut_line.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
@@ -11080,7 +11080,7 @@ rust/crates/value/src/coord/line.rs	time_span	verus	keep	r-w2-fold	Shared input 
 rust/crates/value/src/coord/line.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/value/src/coord/line.rs	undone_versions	verus	keep	r-w2-fold	Shared input of undone_versions: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	value_line	verus	keep	r-w2-fold	Shared input of value_line: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
-rust/crates/value/src/coord/line.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
+rust/crates/storage-encoding/src/coord/line.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/value/src/coord/line.rs	w23_c02_steps	verus	keep	r-w1-core	Versions of the selected restore cap and marker	design	active
 rust/crates/value/src/coord/line.rs	w24_c01_steps	verus	keep	r-w1-core	Versions of the selected restore cap and marker	design	active
 rust/crates/value/src/coord/line.rs	w29_c16_steps	verus	keep	r-w1-core	W29-C16: Pure decisions of cached regions, spatial tests, fresh reads, outstanding erases and the feeds and births of an embedded database. (w29_c16_steps)	design	active
@@ -11577,7 +11577,7 @@ rust/crates/value/src/key_id/stored.rs	revocation_fold	verus	keep	r-w1-core	The 
 rust/crates/value/src/key_id/stored.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/value/src/key_id/stored.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
 rust/crates/value/src/key_id/stored.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
-rust/crates/value/src/key_id/stored.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
+rust/crates/storage-encoding/src/key_id/stored.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/value/src/key_range.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
 rust/crates/value/src/key_range.rs	capability_narrowing	verus	keep	r-w10-system	what a capability admits, each link of its chain admits: no wider database, range, right, access or time (CAPABILITY-1..3) [spec/trust.allium]	design	active
 rust/crates/value/src/key_range.rs	error_codes	verus	keep	r-w1-core	Key range admission preserves both endpoints and reports the declared invalid range code.	design	active
@@ -11618,6 +11618,7 @@ rust/crates/value/src/lawful_keys.rs	revocation_fold	verus	keep	r-w1-core	The re
 rust/crates/value/src/lawful_keys.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/value/src/lawful_keys.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
 rust/crates/value/src/lawful_keys.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/storage-encoding/src/lawful_keys.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/value/src/lawful_keys.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/value/src/lib.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome shared byte comparison module registration	design	active
 rust/crates/value/src/lib.rs	tag_marks	verus	keep	r-w1-core	Tag marks (no Lean rule): a page's marks are the union of its tags' marks, so a page is never skipped for a tag it holds [rtdb-value]	inferred	active

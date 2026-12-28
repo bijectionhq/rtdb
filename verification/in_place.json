@@ -131868,71 +131868,6 @@
         "rtdb_typed_model::errors::errors_step::private_page": "rust/crates/typed-model/src/errors_step.rs",
         "rtdb_typed_model::errors::errors_step::read_limit": "rust/crates/typed-model/src/errors_step.rs",
         "rtdb_typed_model::errors::errors_step::row_bytes": "rust/crates/typed-model/src/errors_step.rs",
-        "rtdb_typed_model::fence::actor::FenceActor::cmp": "rust/crates/typed-model/src/fence/actor.rs",
-        "rtdb_typed_model::fence::actor::FenceActor::digest": "rust/crates/typed-model/src/fence/actor.rs",
-        "rtdb_typed_model::fence::actor::FenceActor::eq": "rust/crates/typed-model/src/fence/actor.rs",
-        "rtdb_typed_model::fence::actor::FenceActor::new": "rust/crates/typed-model/src/fence/actor.rs",
-        "rtdb_typed_model::fence::actor::FenceActor::partial_cmp": "rust/crates/typed-model/src/fence/actor.rs",
-        "rtdb_typed_model::fence::actor::actors_are_ordered": "rust/crates/typed-model/src/fence/actor.rs",
-        "rtdb_typed_model::fence::authority::authority_step::meets_floor": "rust/crates/typed-model/src/fence/authority_step.rs",
-        "rtdb_typed_model::fence::authority::authority_step::pick_left": "rust/crates/typed-model/src/fence/authority_step.rs",
-        "rtdb_typed_model::fence::authority::authority_step::same_ledger": "rust/crates/typed-model/src/fence/authority_step.rs",
-        "rtdb_typed_model::fence::authority::authority_step::same_lineage": "rust/crates/typed-model/src/fence/authority_step.rs",
-        "rtdb_typed_model::fence::authority::authority_step::seal_within": "rust/crates/typed-model/src/fence/authority_step.rs",
-        "rtdb_typed_model::fence::authority::authority_step::stamp_fits": "rust/crates/typed-model/src/fence/authority_step.rs",
-        "rtdb_typed_model::fence::authority::authority_step::swap_stamps": "rust/crates/typed-model/src/fence/authority_step.rs",
-        "rtdb_typed_model::fence::authority::authority_step::unissued_raise": "rust/crates/typed-model/src/fence/authority_step.rs",
-        "rtdb_typed_model::fence::fence_step::confirm_changes_register": "rust/crates/typed-model/src/fence/fence_step.rs",
-        "rtdb_typed_model::fence::fence_step::enrollment_update_needed": "rust/crates/typed-model/src/fence/fence_step.rs",
-        "rtdb_typed_model::fence::fence_step::issuer_record_changes": "rust/crates/typed-model/src/fence/fence_step.rs",
-        "rtdb_typed_model::fence::fence_step::register_is_empty": "rust/crates/typed-model/src/fence/fence_step.rs",
-        "rtdb_typed_model::fence::fence_step::seal_receipt_advances": "rust/crates/typed-model/src/fence/fence_step.rs",
-        "rtdb_typed_model::fence::issued::issued_form": "rust/crates/typed-model/src/fence/issued.rs",
-        "rtdb_typed_model::fence::issued::issued_of": "rust/crates/typed-model/src/fence/issued.rs",
-        "rtdb_typed_model::fence::issued::one_issued": "rust/crates/typed-model/src/fence/issued.rs",
-        "rtdb_typed_model::fence::issuer_order::admits": "rust/crates/typed-model/src/fence/issuer_order.rs",
-        "rtdb_typed_model::fence::issuer_order::enrolled": "rust/crates/typed-model/src/fence/issuer_order.rs",
-        "rtdb_typed_model::fence::issuer_order::follows": "rust/crates/typed-model/src/fence/issuer_order.rs",
-        "rtdb_typed_model::fence::issuer_order::issuers_have_one_line": "rust/crates/typed-model/src/fence/issuer_order.rs",
-        "rtdb_typed_model::fence::issuer_order::place": "rust/crates/typed-model/src/fence/issuer_order.rs",
-        "rtdb_typed_model::fence::issuer_order::stands": "rust/crates/typed-model/src/fence/issuer_order.rs",
-        "rtdb_typed_model::fence::issuer_order::turned": "rust/crates/typed-model/src/fence/issuer_order.rs",
-        "rtdb_typed_model::fence::lineage::FenceLineage::cmp": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::FenceLineage::eq": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::FenceLineage::first": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::FenceLineage::partial_cmp": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::FenceLineage::permits_claim": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::FenceLineage::precedes": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::FenceLineage::upper": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::FenceSpan::contains": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::FenceSpan::from": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::FenceSpan::lineage": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::FenceSpan::new": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::FenceSpan::upper": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::lineages_are_ordered": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::neighbouring": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::nothing_between": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::something_between": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::steps_once": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::three_lineages": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::two_ledgers": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::lineage::two_lineages": "rust/crates/typed-model/src/fence/lineage.rs",
-        "rtdb_typed_model::fence::mark::below": "rust/crates/typed-model/src/fence/mark.rs",
-        "rtdb_typed_model::fence::mark::joined": "rust/crates/typed-model/src/fence/mark.rs",
-        "rtdb_typed_model::fence::mark::latest": "rust/crates/typed-model/src/fence/mark.rs",
-        "rtdb_typed_model::fence::mark::raised": "rust/crates/typed-model/src/fence/mark.rs",
-        "rtdb_typed_model::fence::mark::sealed_at": "rust/crates/typed-model/src/fence/mark.rs",
-        "rtdb_typed_model::fence::reseal::a_join_takes_every_seal": "rust/crates/typed-model/src/fence/reseal.rs",
-        "rtdb_typed_model::fence::reseal::a_span_takes_ranks": "rust/crates/typed-model/src/fence/reseal.rs",
-        "rtdb_typed_model::fence::reseal::below": "rust/crates/typed-model/src/fence/reseal.rs",
-        "rtdb_typed_model::fence::reseal::extend": "rust/crates/typed-model/src/fence/reseal.rs",
-        "rtdb_typed_model::fence::reseal::go_on": "rust/crates/typed-model/src/fence/reseal.rs",
-        "rtdb_typed_model::fence::reseal::one_state": "rust/crates/typed-model/src/fence/reseal.rs",
-        "rtdb_typed_model::fence::reseal::ranks_are_the_line": "rust/crates/typed-model/src/fence/reseal.rs",
-        "rtdb_typed_model::fence::reseal::resealed": "rust/crates/typed-model/src/fence/reseal.rs",
-        "rtdb_typed_model::fence::reseal::reseals_one": "rust/crates/typed-model/src/fence/reseal.rs",
-        "rtdb_typed_model::fence::reseal::touches": "rust/crates/typed-model/src/fence/reseal.rs",
-        "rtdb_typed_model::fence::spans::sealed_runs": "rust/crates/typed-model/src/fence/spans.rs",
         "rtdb_typed_model::filter::byte_match::bytes_begin": "rust/crates/typed-model/src/filter/byte_match.rs",
         "rtdb_typed_model::filter::byte_match::same_bytes": "rust/crates/typed-model/src/filter/byte_match.rs",
         "rtdb_typed_model::filter::filter_step::check_filter_precheck": "rust/crates/typed-model/src/filter/filter_step.rs",
@@ -132831,7 +132766,6 @@
         "rtdb_typed_model::submit::decision::decision_step::request_of": "rust/crates/typed-model/src/submit/decision_step.rs",
         "rtdb_typed_model::submit::decision::decision_step::salt_of": "rust/crates/typed-model/src/submit/decision_step.rs",
         "rtdb_typed_model::submit::decision::leaf::leaf_step::event_bytes": "rust/crates/typed-model/src/submit/decision/leaf_step.rs",
-        "rtdb_typed_model::submit::decision::leaf::leaf_step::raised_word": "rust/crates/typed-model/src/submit/decision/leaf_step.rs",
         "rtdb_typed_model::submit::decision::leaf::leaf_step::row_bytes": "rust/crates/typed-model/src/submit/decision/leaf_step.rs",
         "rtdb_typed_model::submit::decision::leaf::leaf_step::utf8": "rust/crates/typed-model/src/submit/decision/leaf_step.rs",
         "rtdb_typed_model::submit::edit_time::deleted": "rust/crates/typed-model/src/submit/edit_time.rs",
@@ -132881,11 +132815,8 @@
         "rtdb_typed_model::submit::submit_step::admits_stage_expiry": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::decision_record_total": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::delete_coverage": "rust/crates/typed-model/src/submit/submit_step.rs",
-        "rtdb_typed_model::submit::submit_step::fence_lineage_matches": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::is_applied": "rust/crates/typed-model/src/submit/submit_step.rs",
-        "rtdb_typed_model::submit::submit_step::is_fence_only": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::prior_use_unknown": "rust/crates/typed-model/src/submit/submit_step.rs",
-        "rtdb_typed_model::submit::submit_step::requires_actor": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::valid_seed_page": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::valid_sweep_key_parts": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_w41_step::is_unbounded": "rust/crates/typed-model/src/submit/submit_w41_step.rs",
@@ -133437,7 +133368,13 @@
         "rtdb_typed_model::operators::seek::seek_step::sought_column_role": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
         "rtdb_typed_model::operators::seek::seek_w35_step::course": "rust/crates/typed-model/src/operators/seek/seek_w35_step.rs",
         "rtdb_typed_model::operators::seek::seek_w35_step::leading_fields": "rust/crates/typed-model/src/operators/seek/seek_w35_step.rs",
-        "rtdb_typed_model::operators::seek::seek_w35_step::range_rank": "rust/crates/typed-model/src/operators/seek/seek_w35_step.rs"
+        "rtdb_typed_model::operators::seek::seek_w35_step::range_rank": "rust/crates/typed-model/src/operators/seek/seek_w35_step.rs",
+        "rtdb_typed_model::owner_counter::actor::CounterActor::cmp": "rust/crates/typed-model/src/owner_counter/actor.rs",
+        "rtdb_typed_model::owner_counter::actor::CounterActor::digest": "rust/crates/typed-model/src/owner_counter/actor.rs",
+        "rtdb_typed_model::owner_counter::actor::CounterActor::eq": "rust/crates/typed-model/src/owner_counter/actor.rs",
+        "rtdb_typed_model::owner_counter::actor::CounterActor::new": "rust/crates/typed-model/src/owner_counter/actor.rs",
+        "rtdb_typed_model::owner_counter::actor::CounterActor::partial_cmp": "rust/crates/typed-model/src/owner_counter/actor.rs",
+        "rtdb_typed_model::owner_counter::actor::actors_are_ordered": "rust/crates/typed-model/src/owner_counter/actor.rs"
       },
       "areas_only": [
         "rust/crates/typed-model/src/changes/prior_slices.rs",
@@ -133562,24 +133499,11 @@
           "find": "if rows == 0 { Ok(CountPatch::Remove) }",
           "replace": "if rows == 0 { Ok(CountPatch::Unchanged) }"
         },
-        "a_late_enrollment_reopens_a_claim": {
-          "function": "rtdb_typed_model::fence::lineage::FenceLineage::permits_claim",
-          "file": "rust/crates/typed-model/src/fence/lineage.rs",
-          "find": "open_enrolled && lineage == self,",
-          "replace": "lineage == self,",
-          "defect": "The current enrollment overrides the missing enrollment at open."
-        },
         "a_later_slice_counts_as_a_new_key": {
           "function": "rtdb_typed_model::query::row_admission_step::unit_next",
           "file": "rust/crates/typed-model/src/query/row_admission_step.rs",
           "find": "if repeated && unit_rows_limit_valid(n, limit) {",
           "replace": "if repeated && n < limit {"
-        },
-        "a_later_stamp_forgets_a_sealed_ledger": {
-          "function": "rtdb_typed_model::fence::issuer_order::follows",
-          "file": "rust/crates/typed-model/src/fence/issuer_order.rs",
-          "find": "    if !ids_kept { return false; }\n",
-          "replace": ""
         },
         "a_match_is_told_as_none": {
           "function": "rtdb_typed_model::judge::judge_step::any_matches",
@@ -133610,12 +133534,6 @@
           "file": "rust/crates/typed-model/src/model/valid_time.rs",
           "find": "from: if self.from < end { end } else { self.from }, to: self.to",
           "replace": "from: self.from, to: self.to"
-        },
-        "a_newer_enrollment_inherits_the_claims_of_the_older_one": {
-          "function": "rtdb_typed_model::fence::issuer_order::enrolled",
-          "file": "rust/crates/typed-model/src/fence/issuer_order.rs",
-          "find": "Place::Older => Some(Enrolled { keeps: false, active }),",
-          "replace": "Place::Older => Some(Enrolled { keeps: false, active: was_active || active }),"
         },
         "a_null_among_live_items_is_let_through": {
           "function": "rtdb_typed_model::submit::columnar::live_items::all_live",
@@ -133694,12 +133612,6 @@
           "file": "rust/crates/typed-model/src/algebra/properties.rs",
           "find": "        Self { maintenance: Maintenance::SnapshotOnly, clock_bound, erasure_bound }",
           "replace": "        Self { maintenance: Maintenance::SnapshotOnly, clock_bound, erasure_bound: clock_bound }"
-        },
-        "a_stamp_seals_past_its_own_issuer": {
-          "function": "rtdb_typed_model::fence::issuer_order::stands",
-          "file": "rust/crates/typed-model/src/fence/issuer_order.rs",
-          "find": "    !lists_own && seal.ledger.same(issuer.ledger) && !matches!(issuer.cmp(&seal), Ordering::Less)",
-          "replace": "    !lists_own && seal.ledger.same(issuer.ledger)"
         },
         "a_terminal_ranked_page_ignores_the_lower_bound": {
           "function": "rtdb_typed_model::query::ranked::ranked_step::projected_bounds",
@@ -133815,18 +133727,6 @@
           "find": "if embedded { LeftPage::EmbeddedCursor } else { LeftPage::Ranked(limit) }",
           "replace": "LeftPage::Ranked(limit)"
         },
-        "an_issuer_ahead_of_the_register_acts": {
-          "function": "rtdb_typed_model::fence::issuer_order::turned",
-          "file": "rust/crates/typed-model/src/fence/issuer_order.rs",
-          "find": "Place::Newer => Some(Turned::Behind),",
-          "replace": "Place::Newer => None,"
-        },
-        "an_issuer_seals_past_the_stamp": {
-          "function": "rtdb_typed_model::fence::issuer_order::admits",
-          "file": "rust/crates/typed-model/src/fence/issuer_order.rs",
-          "find": "        Asked::Seal { listed, own_ledger, within } => listed || (own_ledger && within),\n        Asked::Confirm { own_lineage } => own_lineage,\n        Asked::Stamp { same } => same,\n    }\n}\n\n#[cfg(test)]",
-          "replace": "        Asked::Seal { listed, own_ledger, within: _ } => listed || own_ledger,\n        Asked::Confirm { own_lineage } => own_lineage,\n        Asked::Stamp { same } => same,\n    }\n}\n\n#[cfg(test)]"
-        },
         "an_unselected_image_is_shown": {
           "function": "rtdb_typed_model::changes::replaced::replaced",
           "file": "rust/crates/typed-model/src/changes/replaced.rs",
@@ -133918,12 +133818,6 @@
           "find": "match self.window_end_micros.cmp(&other.window_end_micros) {",
           "replace": "match Ordering::Equal {"
         },
-        "cut_at_the_end_stands_before_itself": {
-          "function": "rtdb_typed_model::fence::reseal::below",
-          "file": "rust/crates/typed-model/src/fence/reseal.rs",
-          "find": "                proof! { ranks_are_the_line(one, one); }\n                true",
-          "replace": "                proof! { ranks_are_the_line(one, one); }\n                false"
-        },
         "delete_starts_after_its_commit": {
           "function": "rtdb_typed_model::submit::edit_time::deleted",
           "file": "rust/crates/typed-model/src/submit/edit_time.rs",
@@ -133959,12 +133853,6 @@
           "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "enabled || !(after || through)",
           "replace": "enabled || !after"
-        },
-        "every_actor_is_one": {
-          "function": "rtdb_typed_model::fence::actor::FenceActor::cmp",
-          "file": "rust/crates/typed-model/src/fence/actor.rs",
-          "find": "        self.0.cmp(&other.0)\n",
-          "replace": "        Ordering::Equal\n"
         },
         "exact_staged_byte_limit_refused": {
           "function": "rtdb_typed_model::query::staged::admission::charge_bytes",
@@ -134038,30 +133926,6 @@
           "find": "asked == after && after <= through && fits",
           "replace": "asked == after && after <= through"
         },
-        "fence_actor_digest_zeroes_bytes": {
-          "function": "rtdb_typed_model::fence::actor::FenceActor::digest",
-          "file": "rust/crates/typed-model/src/fence/actor.rs",
-          "find": "    pub const fn digest(self) -> Digest { self.0 }",
-          "replace": "    pub const fn digest(self) -> Digest { [0; 32] }"
-        },
-        "fence_actor_eq_is_inverted": {
-          "function": "rtdb_typed_model::fence::actor::FenceActor::eq",
-          "file": "rust/crates/typed-model/src/fence/actor.rs",
-          "find": "        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same",
-          "replace": "        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same"
-        },
-        "fence_actor_new_zeroes_digest": {
-          "function": "rtdb_typed_model::fence::actor::FenceActor::new",
-          "file": "rust/crates/typed-model/src/fence/actor.rs",
-          "find": "    pub const fn new(digest: Digest) -> Self { Self(digest) }",
-          "replace": "    pub const fn new(digest: Digest) -> Self { let _ = digest; Self([0; 32]) }"
-        },
-        "fence_actor_partial_cmp_answers_none": {
-          "function": "rtdb_typed_model::fence::actor::FenceActor::partial_cmp",
-          "file": "rust/crates/typed-model/src/fence/actor.rs",
-          "find": "    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
-          "replace": "    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }"
-        },
         "first_reading_repeated": {
           "function": "rtdb_typed_model::series_axis::grid_times",
           "file": "rust/crates/typed-model/src/series_axis.rs",
@@ -134085,12 +133949,6 @@
           "file": "rust/crates/typed-model/src/owner_counter/address.rs",
           "find": "impl PartialOrd for Key {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
           "replace": "impl PartialOrd for Key {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
-        },
-        "line_stops_at_the_start_of_the_seal": {
-          "function": "rtdb_typed_model::fence::reseal::go_on",
-          "file": "rust/crates/typed-model/src/fence/reseal.rs",
-          "find": "    extend(cuts, stretches, to, prior, span);\n}",
-          "replace": "}"
         },
         "met_key_is_not_kept": {
           "function": "rtdb_typed_model::seen::Seen::enter",
@@ -134538,12 +134396,6 @@
           "find": "match sum.checked_add(part) {\n        Some(sum) => sum,\n        None => usize::MAX,",
           "replace": "match sum.checked_add(part) {\n        Some(sum) => sum,\n        None => 0,"
         },
-        "seal_that_ends_at_the_new_one_is_not_touched": {
-          "function": "rtdb_typed_model::fence::reseal::touches",
-          "file": "rust/crates/typed-model/src/fence/reseal.rs",
-          "find": "|| below(seal.upper, FenceUpper::To(span.from()));",
-          "replace": "|| !below(FenceUpper::To(span.from()), seal.upper);"
-        },
         "series_answer_lasts_at_next_start": {
           "function": "rtdb_typed_model::read::series::window::holds_until",
           "file": "rust/crates/typed-model/src/read/series/window.rs",
@@ -134599,12 +134451,6 @@
           "find": "valid_span && same_id && same_place",
           "replace": "valid_span && same_id"
         },
-        "stretch_past_the_new_seal_is_covered": {
-          "function": "rtdb_typed_model::fence::reseal::extend",
-          "file": "rust/crates/typed-model/src/fence/reseal.rs",
-          "find": "    if !below(last, to) { return; }",
-          "replace": "    if !below(last, to) { return; }\n    if !below(last, span.upper()) {\n        cuts.push(to);\n        stretches.push(Stretch { old, covered: true });\n        return;\n    }"
-        },
         "submit_canonical_page_ignores_alone": {
           "function": "rtdb_typed_model::submit::submit_step::admits_canonical_page",
           "file": "rust/crates/typed-model/src/submit/submit_step.rs",
@@ -134622,24 +134468,6 @@
           "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "find": "if valid_time { DeleteCoverage::FromCommit } else { DeleteCoverage::All }",
           "replace": "DeleteCoverage::All"
-        },
-        "submit_fence_lineage_allows_mismatch": {
-          "function": "rtdb_typed_model::submit::submit_step::fence_lineage_matches",
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
-          "find": ") -> bool {\n    has_lineage == has_fence_writes\n}",
-          "replace": ") -> bool {\n    has_lineage || has_fence_writes\n}"
-        },
-        "submit_fence_only_allows_guards": {
-          "function": "rtdb_typed_model::submit::submit_step::is_fence_only",
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
-          "find": ") -> bool {\n    guards_len == 0 && ops_len > 0 && all_fence\n}",
-          "replace": ") -> bool {\n    ops_len > 0 && all_fence\n}"
-        },
-        "submit_requires_actor_ignores_counters": {
-          "function": "rtdb_typed_model::submit::submit_step::requires_actor",
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
-          "find": ") -> bool {\n    has_fence_lineage || adds_owner_counters\n}",
-          "replace": ") -> bool {\n    has_fence_lineage\n}"
         },
         "submit_seed_page_ignores_bounds_order": {
           "function": "rtdb_typed_model::submit::submit_step::valid_seed_page",
@@ -134701,29 +134529,11 @@
           "find": "if t < i64::MAX { Some((t + 1, i64::MAX, false)) } else { None })",
           "replace": "None)"
         },
-        "the_previous_ledger_wins_an_edition_clash": {
-          "function": "rtdb_typed_model::fence::issuer_order::enrolled",
-          "file": "rust/crates/typed-model/src/fence/issuer_order.rs",
-          "find": "Place::Clash => None,",
-          "replace": "Place::Clash => Some(Enrolled { keeps: true, active: was_active }),"
-        },
-        "touched_seals_are_forgotten": {
-          "function": "rtdb_typed_model::fence::reseal::resealed",
-          "file": "rust/crates/typed-model/src/fence/reseal.rs",
-          "find": "            reseals_one(ledger, held@, span, at, join, cuts@, stretches@, runs@, out@, n, old);\n        }\n    }\n    out\n}",
-          "replace": "            reseals_one(ledger, held@, span, at, join, cuts@, stretches@, runs@, out@, n, old);\n        }\n    }\n    Vec::new()\n}"
-        },
         "two_additions_coalesce": {
           "function": "rtdb_typed_model::query::staged::admission::accepts_edit",
           "file": "rust/crates/typed-model/src/query/staged/admission.rs",
           "find": "!was_addition && adding",
           "replace": "adding"
-        },
-        "two_lineages_of_one_edition_are_one_issuer": {
-          "function": "rtdb_typed_model::fence::issuer_order::place",
-          "file": "rust/crates/typed-model/src/fence/issuer_order.rs",
-          "find": "    } else {\n        Place::Clash\n    }\n}\n\n/// Why",
-          "replace": "    } else {\n        Place::Same\n    }\n}\n\n/// Why"
         },
         "typed_count_moved": {
           "function": "rtdb_typed_model::summary_witness::witness_step::count_moved",
@@ -136157,54 +135967,6 @@
           "find": "Some(position as u32 + 1)",
           "replace": "Some(position as u32)"
         },
-        "w20_c11_authority_meets_floor": {
-          "function": "rtdb_typed_model::fence::authority::authority_step::meets_floor",
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    pick_left(order)\n",
-          "replace": "    Some(true)\n"
-        },
-        "w20_c11_authority_pick_left": {
-          "function": "rtdb_typed_model::fence::authority::authority_step::pick_left",
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    match order {\n        None => None,\n        Some(Ordering::Less) => Some(false),\n        Some(Ordering::Equal | Ordering::Greater) => Some(true),\n    }\n",
-          "replace": "    match order {\n        None => None,\n        Some(Ordering::Less) => Some(true),\n        Some(Ordering::Equal | Ordering::Greater) => Some(true),\n    }\n"
-        },
-        "w20_c11_authority_same_ledger": {
-          "function": "rtdb_typed_model::fence::authority::authority_step::same_ledger",
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    left == right\n",
-          "replace": "    left != right\n"
-        },
-        "w20_c11_authority_same_lineage": {
-          "function": "rtdb_typed_model::fence::authority::authority_step::same_lineage",
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    own && marker == current_marker && epoch == current_epoch\n",
-          "replace": "    own && marker == current_marker\n"
-        },
-        "w20_c11_authority_seal_within": {
-          "function": "rtdb_typed_model::fence::authority::authority_step::seal_within",
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    matches!(upper, Some(Ordering::Less | Ordering::Equal))\n",
-          "replace": "    matches!(upper, Some(Ordering::Less))\n"
-        },
-        "w20_c11_authority_stamp_fits": {
-          "function": "rtdb_typed_model::fence::authority::authority_step::stamp_fits",
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    matches!(order, Some(Ordering::Less | Ordering::Equal))\n",
-          "replace": "    matches!(order, Some(Ordering::Equal))\n"
-        },
-        "w20_c11_authority_swap_stamps": {
-          "function": "rtdb_typed_model::fence::authority::authority_step::swap_stamps",
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    matches!(order, Some(Ordering::Greater))\n",
-          "replace": "    matches!(order, Some(Ordering::Less))\n"
-        },
-        "w20_c11_authority_unissued_raise": {
-          "function": "rtdb_typed_model::fence::authority::authority_step::unissued_raise",
-          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
-          "find": "    raise && !enrolling\n",
-          "replace": "    raise\n"
-        },
         "w20_c14_row_allowed_member": {
           "function": "rtdb_typed_model::count_contributors::row::row_step::allowed_member",
           "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
@@ -136702,8 +136464,9 @@
         "w22_c18_purge_times_in_order": {
           "function": "rtdb_typed_model::purge::purge_step::times_in_order",
           "file": "rust/crates/typed-model/src/purge_step.rs",
-          "find": "    happened_by(requested, erased) && erased <= observed\n",
-          "replace": "    happened_by(requested, erased)\n"
+          "find": "    erased <= observed\n",
+          "replace": "    erased < observed\n",
+          "defect": "Refuses an observation at the instant of erasure."
         },
         "w22_c18_purge_valid_loss": {
           "function": "rtdb_typed_model::purge::purge_step::valid_loss",
@@ -137094,12 +136857,6 @@
           "file": "rust/crates/typed-model/src/submit/decision/leaf_step.rs",
           "find": "    id\n}",
           "replace": "    &[0u8; 16]\n}"
-        },
-        "w26_c08_leaf_raised_word": {
-          "function": "rtdb_typed_model::submit::decision::leaf::leaf_step::raised_word",
-          "file": "rust/crates/typed-model/src/submit/decision/leaf_step.rs",
-          "find": "    value\n}",
-          "replace": "    0\n}"
         },
         "w26_c08_leaf_row_bytes": {
           "function": "rtdb_typed_model::submit::decision::leaf::leaf_step::row_bytes",
@@ -138134,8 +137891,9 @@
         "w44_a15_prior_use_unknown": {
           "function": "rtdb_typed_model::submit::submit_step::prior_use_unknown",
           "file": "rust/crates/typed-model/src/submit/submit_step.rs",
-          "find": "EvidenceKind::IncarnationChanged | EvidenceKind::FencesUnenrolled",
-          "replace": "EvidenceKind::IncarnationChanged"
+          "find": "    matches!(kind, EvidenceKind::IncarnationChanged)\n",
+          "replace": "    matches!(kind, EvidenceKind::OtherUnrecorded)\n",
+          "defect": "Confuses a changed incarnation with other unrecorded decisions."
         },
         "w45-a05-spatial-accepts-distance": {
           "function": "rtdb_typed_model::query::spatial::spatial_w45_step::SpatialRelation::accepts_distance",
@@ -138276,36 +138034,6 @@
           "file": "rust/crates/typed-model/src/bound/bound_step.rs",
           "find": "        LedgerTableKind::Times => TIME_ID_LEN,",
           "replace": "        LedgerTableKind::Times => BOUND_ID_LEN,"
-        },
-        "w7_fence_confirm_always_changes": {
-          "function": "rtdb_typed_model::fence::fence_step::confirm_changes_register",
-          "file": "rust/crates/typed-model/src/fence/fence_step.rs",
-          "find": "pub fn confirm_changes_register(already_confirms: bool) -> bool {\n    !already_confirms\n}",
-          "replace": "pub fn confirm_changes_register(already_confirms: bool) -> bool {\n    true\n}"
-        },
-        "w7_fence_enrollment_update_ignores_active": {
-          "function": "rtdb_typed_model::fence::fence_step::enrollment_update_needed",
-          "file": "rust/crates/typed-model/src/fence/fence_step.rs",
-          "find": "pub fn enrollment_update_needed(keeps: bool, current_active: bool, next_active: bool) -> bool {\n    !(keeps && current_active == next_active)\n}",
-          "replace": "pub fn enrollment_update_needed(keeps: bool, current_active: bool, next_active: bool) -> bool {\n    !keeps\n}"
-        },
-        "w7_fence_issuer_always_changes": {
-          "function": "rtdb_typed_model::fence::fence_step::issuer_record_changes",
-          "file": "rust/crates/typed-model/src/fence/fence_step.rs",
-          "find": "pub fn issuer_record_changes(same_as_current: bool) -> bool {\n    !same_as_current\n}",
-          "replace": "pub fn issuer_record_changes(same_as_current: bool) -> bool {\n    true\n}"
-        },
-        "w7_fence_register_empty_ignores_authorities": {
-          "function": "rtdb_typed_model::fence::fence_step::register_is_empty",
-          "file": "rust/crates/typed-model/src/fence/fence_step.rs",
-          "find": "pub fn register_is_empty(ledgers_empty: bool, authorities_empty: bool) -> bool {\n    ledgers_empty && authorities_empty\n}",
-          "replace": "pub fn register_is_empty(ledgers_empty: bool, authorities_empty: bool) -> bool {\n    ledgers_empty\n}"
-        },
-        "w7_fence_seal_advances_on_equal": {
-          "function": "rtdb_typed_model::fence::fence_step::seal_receipt_advances",
-          "file": "rust/crates/typed-model/src/fence/fence_step.rs",
-          "find": "pub fn seal_receipt_advances(at: u64, sealed_at: u64) -> bool {\n    at > sealed_at\n}",
-          "replace": "pub fn seal_receipt_advances(at: u64, sealed_at: u64) -> bool {\n    at >= sealed_at\n}"
         },
         "w7_model_added_col_ignores_backfill": {
           "function": "rtdb_typed_model::model::model_step::added_column_evolution_ok",
@@ -140803,6 +140531,36 @@
           "file": "rust/crates/typed-model/src/operators/seek/seek_step.rs",
           "find": "    !(prefixes_len == 1 && first_prefix_empty) || !lo_empty || !hi_empty",
           "replace": "    !(prefixes_len == 1 && first_prefix_empty) || !lo_empty"
+        },
+        "every_actor_is_one": {
+          "function": "rtdb_typed_model::owner_counter::actor::CounterActor::cmp",
+          "file": "rust/crates/typed-model/src/owner_counter/actor.rs",
+          "find": "        self.0.cmp(&other.0)\n",
+          "replace": "        Ordering::Equal\n"
+        },
+        "counter_actor_digest_zeroes_bytes": {
+          "function": "rtdb_typed_model::owner_counter::actor::CounterActor::digest",
+          "file": "rust/crates/typed-model/src/owner_counter/actor.rs",
+          "find": "    pub const fn digest(self) -> Digest { self.0 }",
+          "replace": "    pub const fn digest(self) -> Digest { [0; 32] }"
+        },
+        "counter_actor_eq_is_inverted": {
+          "function": "rtdb_typed_model::owner_counter::actor::CounterActor::eq",
+          "file": "rust/crates/typed-model/src/owner_counter/actor.rs",
+          "find": "        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same",
+          "replace": "        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same"
+        },
+        "counter_actor_new_zeroes_digest": {
+          "function": "rtdb_typed_model::owner_counter::actor::CounterActor::new",
+          "file": "rust/crates/typed-model/src/owner_counter/actor.rs",
+          "find": "    pub const fn new(digest: Digest) -> Self { Self(digest) }",
+          "replace": "    pub const fn new(digest: Digest) -> Self { let _ = digest; Self([0; 32]) }"
+        },
+        "counter_actor_partial_cmp_answers_none": {
+          "function": "rtdb_typed_model::owner_counter::actor::CounterActor::partial_cmp",
+          "file": "rust/crates/typed-model/src/owner_counter/actor.rs",
+          "find": "    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
+          "replace": "    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }"
         }
       }
     },
