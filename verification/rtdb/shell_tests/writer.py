@@ -3951,6 +3951,7 @@ class WriterShellTests(ShellCase):
         publication = "committed receipts are projected and acknowledged after successful application"
         installation = "coordinate and control failures propagate through the same publication result"
         prefix = "the applied head and every staged receipt match before retiring the ordered prefix"
+        capture_basis = "one captured transaction state replaces its head with the journal's captured basis"
         capture = "one captured transaction state retains the new evidence and the writer policy"
         for law, original, mutant in (
             (installation, "append_step::anchored_rows(pipeline.durable().cut() == folded.cut(), holds_rows)", "append_step::AnchoredRows::Retain"),
@@ -3978,7 +3979,7 @@ class WriterShellTests(ShellCase):
             (installation, "let receipts = pipeline.acknowledge(version.0)?;", "let receipts = Vec::new();"),
             (installation, "forward(before, pipeline.durable_position())", "forward(before, before)"),
             (installation, "let before = pipeline.durable_position();", "let before = 0;"),
-            (capture, "state.replace_head(captured)?;", ""),
+            (capture_basis, "state.replace_head(captured)?;", ""),
             (capture, "|head, held| head.keeping_successors_of(held).keeping_witness_of(held)", "|head, _| head"),
             (capture, "self.legal_erasure_bound = previous.legal_erasure_bound;", ""),
             (prefix, "promotion::pair(&self.in_flight, writes, InFlight::opening)", "Some(Vec::new())"),

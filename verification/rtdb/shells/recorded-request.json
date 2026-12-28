@@ -39,8 +39,7 @@
       ],
       "require": {
         "recovery checks the retained commitments before binding publication and submission premises": "let submit = &submission\\.submit;\\s*let base = committed\\(submit, &submission\\.commitments\\(\\)\\?\\);\\s*let base = bind_publication\\(base, submission\\.publication_manifest, submission\\.publication_intent\\);\\s*Ok\\(bind_submit_premises\\(base, &submission\\.fences, tag\\)\\)",
-        "a present fence binds its encoded premises to the submission": "match step::fence_input\\(base, crate::family::fences::premises\\(fences\\)\\) \\{\\s*step::FenceInput::Unchanged\\(digest\\) => digest,\\s*step::FenceInput::Bind\\(digest, premises\\) => Sha256::new_with_prefix\\(b\"rtdb\\.data\\.v1/tenure-fences\\\\0\"\\)\\s*\\.chain_update\\(digest\\)\\.chain_update\\(premises\\.encode_to_vec\\(\\)\\)\\.finalize\\(\\)\\.into\\(\\),\\s*\\}",
-        "every commitment of a request is taken under the blinding of its own part": "let blinding = \\|part\\| submit\\.blinding\\.map\\(\\|blinding\\| blinding\\.of_part\\(part\\)\\);[\\s\\S]*?blinding\\(Part::Premises\\)\\.as_ref\\(\\), &premises[\\s\\S]*?blinding\\(Part::Primary\\)\\.as_ref\\(\\), &typed::primary_arm\\(submit\\)"
+        "a present fence binds its encoded premises to the submission": "match step::fence_input\\(base, crate::family::fences::premises\\(fences\\)\\) \\{\\s*step::FenceInput::Unchanged\\(digest\\) => digest,\\s*step::FenceInput::Bind\\(digest, premises\\) => Sha256::new_with_prefix\\(b\"rtdb\\.data\\.v1/tenure-fences\\\\0\"\\)\\s*\\.chain_update\\(digest\\)\\.chain_update\\(premises\\.encode_to_vec\\(\\)\\)\\.finalize\\(\\)\\.into\\(\\),\\s*\\}"
       }
     },
     {
@@ -69,6 +68,7 @@
         "rust/crates/tx/src/family/request/recorded.rs"
       ],
       "require": {
+        "every commitment of a request is taken under the blinding of its own part": "let blinding = \\|part\\| submit\\.blinding\\.map\\(\\|blinding\\| blinding\\.of_part\\(part\\)\\);[\\s\\S]*?blinding\\(Part::Premises\\)\\.as_ref\\(\\), &premises[\\s\\S]*?blinding\\(Part::Primary\\)\\.as_ref\\(\\), &typed::primary_arm\\(submit\\)",
         "a record that keeps no arm has no blinding": "let kept = answered\\.kept\\(\\);\\s*if !crate::model::counter_actor_matches\\(submission\\.submit\\.adds_owner_counters\\(\\), submission\\.counter_actor\\.is_some\\(\\)\\)\\s*\\|\\| !step::intent_stands\\(submission\\.publication_intent\\.is_some\\(\\), submission\\.publication_manifest\\.is_some\\(\\)\\)\\s*\\|\\| !step::arm_fields\\(kept, submission\\.primary\\.is_some\\(\\), submission\\.blinding\\.is_some\\(\\)\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*Ok\\(submission\\)"
       }
     },

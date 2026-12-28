@@ -189,6 +189,8 @@ class HistoryShellTests(ShellCase):
     def test_family_retirement_deletes_only_the_reviewed_records(self):
         for law, original, mutant in (
             ("forgetting a birth releases its member lease before deleting its own record",
+             "delete_birth_record(store, database)", "delete_birth_record(store, founder)"),
+            ("deleting a birth record removes only that database's birth key",
              "delete_missing_ok(store, &record_key(database)?)", "delete_missing_ok(store, &record_key(founder)?)"),
             ("only the condemned family supplies the destruction under its founder slot",
              "retire_slot(store, founder, secrets.destroy(condemned))", "retire_slot(store, database, secrets.destroy(condemned))"),
@@ -208,6 +210,9 @@ class HistoryShellTests(ShellCase):
             ("birth records issue another record deletion",
              "self.keys.delete(LineageId(founder.into_bytes())).await",
              "self.keys.delete(LineageId([0; 16])).await?; self.keys.delete(LineageId(founder.into_bytes())).await"),
+            ("birth origin issues another record deletion",
+             "pub(crate) async fn delete_birth_record(",
+             "async fn extra() { store.delete(key).await; }\npub(crate) async fn delete_birth_record("),
             ("the fence issues another record deletion",
              "destroy.await?;", "store.delete(key).await?; destroy.await?;"),
         ):
@@ -517,6 +522,7 @@ class HistoryShellTests(ShellCase):
 
     def test_a_ledger_that_lost_an_entry_frees_nothing_that_its_erase_jobs_claimed(self):
         sweep = "a missing entry is excused only once the sweep of a disposal may have begun"
+        sweep_begun = "a disposal sweep begins only once disposal is admitted and the database is closed and free"
         for law, original, mutant in (
             ("a deletion judges a ledger against its mark, which it reads before the listing",
              "marks.committed(store, issuer, mark, before, listed.to_vec()).await,", "Ok(listed.to_vec()),"),
@@ -528,10 +534,10 @@ class HistoryShellTests(ShellCase):
              "if entry.number != number { return Err(gap(issuer, position)); }", ""),
             ("the erases that name a table come only from a ledger without a gap",
              "Ok((newest >= Some(through)).then_some(naming))", "Ok(Some(naming))"),
-            (sweep, "if active.short.is_some() && ledger_sweep_begun(self.store.as_ref(), issuer).await? {", "if active.short.is_some() {"),
-            (sweep, "Ok(crate::overlooked::sweep_begun(lineage.is_spent(), admitted, lineage.is_closed_and_free()))",
+            (sweep, "if active.short.is_some() && crate::storage::ledger_sweep_begun(self.store().as_ref(), issuer).await? {", "if active.short.is_some() {"),
+            (sweep_begun, "Ok(crate::overlooked::sweep_begun(lineage.is_spent(), admitted, lineage.is_closed_and_free()))",
              "Ok(lineage.is_spent() || lineage.is_closed_and_free())"),
-            (sweep, "Ok(crate::overlooked::sweep_begun(lineage.is_spent(), admitted, lineage.is_closed_and_free()))", "Ok(lineage.is_spent() || admitted)"),
+            (sweep_begun, "Ok(crate::overlooked::sweep_begun(lineage.is_spent(), admitted, lineage.is_closed_and_free()))", "Ok(lineage.is_spent() || admitted)"),
             ("a ledger is swept only when its database is closed and nothing is linked to it",
              "found.closes() && !found.opens()", "!found.opens()"),
             ("a ledger with a gap keeps what each erase job above its frontier claimed", "if active.short.is_some() {", "if false {"),

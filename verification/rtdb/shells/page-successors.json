@@ -252,7 +252,7 @@
     },
     {
       "paths": [
-        "rust/crates/erasure/src/passes/erasure/frames.rs"
+        "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
         "a review of frames reads each database's birth record": "(?s)pub\\(crate\\)\\s+async\\s+fn\\s+lost_databases\\(store:\\s+&UnitStore,\\s+issuer:\\s+Uuid,\\s+members:\\s+impl\\s+IntoIterator<Item\\s+=\\s+Uuid>\\)\\s+->\\s+Result<BTreeSet<Uuid>>\\s+\\{\\s*let\\s+seeds\\s+=\\s+std::iter::once\\(issuer\\)\\.chain\\(members\\);\\s*Ok\\(rtdb_unit_store::lineage::recorded_links\\(store,\\s+seeds\\)\\.await\\?\\.into_iter\\(\\)\\.map\\(\\|\\(lost,\\s+_\\)\\|\\s+lost\\)\\.collect\\(\\)\\)"
