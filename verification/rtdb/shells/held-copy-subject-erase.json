@@ -112,7 +112,8 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/**/*.rs"
+        "rust/crates/database/src/**/*.rs",
+        "rust/crates/adapter-feeds/src/**/*.rs"
       ],
       "exclude": [
         "rust/crates/adapter-feeds/src/read_files.rs",
@@ -133,7 +134,8 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/**/*.rs"
+        "rust/crates/database/src/**/*.rs",
+        "rust/crates/adapter-feeds/src/**/*.rs"
       ],
       "exclude": [
         "rust/crates/adapter-feeds/src/ordered_reads.rs",

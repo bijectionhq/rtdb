@@ -23,6 +23,7 @@
       "paths": [
         "rust/crates/database/src/serving.rs",
         "rust/crates/database/src/read.rs",
+        "rust/crates/adapter-feeds/src/read.rs",
         "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
         "rust/crates/session/src/serving/multi.rs",
         "rust/crates/writer/src/pipeline/erasure.rs"
@@ -59,11 +60,13 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/**/*.rs"
+        "rust/crates/database/src/**/*.rs",
+        "rust/crates/adapter-feeds/src/**/*.rs"
       ],
       "exclude": [
         "rust/crates/database/src/serving.rs",
-        "rust/crates/database/src/confirmed_head.rs"
+        "rust/crates/database/src/confirmed_head.rs",
+        "rust/crates/adapter-feeds/src/read_progress.rs"
       ],
       "forbid": {
         "only serving reads the registers of an unopened head": "\\.registers\\(\\)"
@@ -72,10 +75,11 @@
     {
       "paths": [
         "rust/crates/database/src/serving.rs",
-        "rust/crates/database/src/confirmed_head.rs"
+        "rust/crates/database/src/confirmed_head.rs",
+        "rust/crates/adapter-feeds/src/read_progress.rs"
       ],
       "forbid": {
-        "an unopened head gives serving its registers and definitions alone": "\\.registers\\(\\)(?!\\.fold\\(\\)[.;]|\\.state\\(\\)[.;)]|\\.owner_read_evidence\\(\\)\\.edep_at\\(|\\.fold\\(\\), table, key\\)|, storage, table(?:, \\(after, inside\\))?\\)|, position\\)\\.await)"
+        "an unopened head gives serving its registers and definitions alone": "\\.registers\\(\\)(?!\\.fold\\(\\)[.;]|\\.state\\(\\)[.;),]|\\.owner_read_evidence\\(\\)\\.edep_at\\(|\\.fold\\(\\), table, key\\)|, storage, table(?:, \\(after, inside\\))?\\)|, position\\)\\.await)"
       }
     }
   ]

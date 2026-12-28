@@ -679,8 +679,8 @@ class ReadShellTests(ShellCase):
                 shell, "an unopened head gives serving its registers and definitions alone", original, (replacement,))
         self.check_forbidden_replacements(
             shell, "only serving reads the registers of an unopened head",
-            "        let read = read_capture::admit(&head, storage, ReadSelector::linearizable()).await?;",
-            ("        let read = read_capture::admit(head.registers(), storage, ReadSelector::linearizable()).await?;",))
+            "        let read = read_capture::admit(&admission.mask(&head), storage, at).await?;",
+            ("        let read = read_capture::admit(head.registers(), storage, at).await?;",))
         self.check_forbidden_replacements(
             shell, "the aligned owner admission needs no resolution gate (SHARD-v2 R52)",
             "    /// Admits the owner under the whole committed family mask",

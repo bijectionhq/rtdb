@@ -13377,3 +13377,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run `python3 verification/in_place.py rust/crates/storage-encoding --verify`, and with `--controls` the new `a_negative_total_shows_its_raw_limbs`, `a_lowered_total_loses_its_sign` and `a_sum_fits_where_a_digit_is_lost`.
   - [ ] Run the Verus areas `decimal_row`, `decimal_sum`, `decimal_total`, `maintained_total` and `whole_part`.
   - [ ] Run `python3 -B verification/vacuity_audit.py --check`.
+- **fix(verification): four shell laws over the reads of a database follow the code that moved to `adapter-feeds` and `erasure` (2026-12-28, by reading).** Two of them forbade a call in `rust/crates/database/src` alone, while the code that can make it had left for `rust/crates/adapter-feeds/src`; both crates are read now.
+  Each planted error of these laws stands once in the source, and the expression of its law refuses it.
+  Nothing was compiled, tested or proved. Owes `python3 -B verification/rtdb/shell_gate.py --selftest`.

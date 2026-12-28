@@ -1628,8 +1628,8 @@ class WriterShellTests(ShellCase):
 
     def test_a_purge_receipt_states_the_bound_its_ledger_entry_recorded(self):
         law = "the receipt returns the bound from its ledger entry"
-        self.check_rejected_replacements("placed-erase-receipt", law, "let erase_by = entry.erase_by;", (
-            "let erase_by = rtdb_history::erasure_time::legal_erase_by(entry.t_e).unwrap_or(entry.erase_by);",
+        self.check_rejected_replacements("placed-erase-receipt", law, "let erase_by = entry.erase_by;\n        let target", (
+            "let erase_by = rtdb_history::erasure_time::legal_erase_by(entry.t_e).unwrap_or(entry.erase_by);\n        let target",
         ))
         self.check_rejected_replacements("placed-erase-receipt", law, "purge_target(entry.t_e).unwrap_or(erase_by);", (
             "purge_target(observed).unwrap_or(erase_by);",
