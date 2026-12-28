@@ -26,7 +26,7 @@ use rtdb_auth::bearer::BearerAdmission;
 mod admission_step;
 
 pub use admission_step::Route;
-use admission_step::Seat;
+use admission_step::{ConnectionRefusal, Seat};
 
 use super::{
     deadline,
@@ -166,9 +166,9 @@ impl PublicCall {
 impl DecodeMemory {
     /// Where the messages of the call with these `extensions` are charged: the memory that admitted it, until its handler ends.
     pub fn of(extensions: &http::Extensions) -> Self {
-        extensions.get::<Admitted>().map(|call| &call.decoded)
-            .or_else(|| extensions.get::<PublicCall>().map(|call| &call.decoded))
-            .cloned().unwrap_or_else(Self::alone)
+        let caller = extensions.get::<Admitted>().map(|call| &call.decoded);
+        let public = extensions.get::<PublicCall>().map(|call| &call.decoded);
+        admission_step::decoder_for(caller, public).cloned().unwrap_or_else(Self::alone)
     }
 }
 
@@ -375,10 +375,10 @@ impl AdmissionLayer {
 
     /// The connection of a call, once `route` may be called over it.
     fn origin_for(&self, origin: Option<&RequestOrigin>, route: Route) -> Result<RequestOrigin, Status> {
-        if self.0.cancellation.is_cancelled() {
-            return Err(Status::unavailable("The listener is stopping"));
-        }
-        let origin = origin.cloned().ok_or_else(|| Status::unavailable("The call arrived on no accepted connection"))?;
+        let origin = admission_step::accepted_origin(self.0.cancellation.is_cancelled(), origin).map_err(|why| match why {
+            ConnectionRefusal::Stopping => Status::unavailable("The listener is stopping"),
+            ConnectionRefusal::Missing => Status::unavailable("The call arrived on no accepted connection"),
+        })?;
         if admission_step::cross_pool_refused(route, origin.authorized_pool.is_some()) {
             return Err(routed_origin_refused());
         }
@@ -388,7 +388,7 @@ impl AdmissionLayer {
         if admission_step::relay_refused(route, origin.relayed) {
             return Err(Status::permission_denied("The peer relay serves only data reads and writer calls"));
         }
-        Ok(origin)
+        Ok(origin.clone())
     }
 
     async fn log_in(&self, origin: &RequestOrigin, credentials: Credentials<'_>) -> Result<Arc<Principal>, Status> {

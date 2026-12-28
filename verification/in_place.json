@@ -55351,7 +55351,9 @@
     },
     "rust/crates/grpc": {
       "required": {
+        "rtdb_grpc::admission::admission_step::accepted_origin": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::cross_pool_refused": "rust/crates/grpc/src/admission_step.rs",
+        "rtdb_grpc::admission::admission_step::decoder_for": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::has_capacity": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::header_bytes": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::is_stranger": "rust/crates/grpc/src/admission_step.rs",
@@ -55539,11 +55541,25 @@
           "find": "if target == connected {",
           "replace": "if home == connected {"
         },
+        "grpc_public_decoder_displaces_caller": {
+          "function": "rtdb_grpc::admission::admission_step::decoder_for",
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "        Some(decoder) => Some(decoder),",
+          "replace": "        Some(decoder) => match public { Some(other) => Some(other), None => Some(decoder) },",
+          "defect": "A public decoder displaces the admitted caller budget."
+        },
         "grpc_reported_rights": {
           "function": "rtdb_grpc::caller::caller_w42_step::reported_rights",
           "file": "rust/crates/grpc/src/caller/caller_w42_step.rs",
           "find": "(everywhere, held.without(everywhere))",
           "replace": "(everywhere, held)"
+        },
+        "grpc_stopping_accepts_origin": {
+          "function": "rtdb_grpc::admission::admission_step::accepted_origin",
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "    if stopping {\n        return Err(ConnectionRefusal::Stopping);",
+          "replace": "    if stopping && origin.is_none() {\n        return Err(ConnectionRefusal::Stopping);",
+          "defect": "A listener that has stopped accepts a request with an origin."
         },
         "grpc_unread_keeps_the_reply_at_the_limit": {
           "function": "rtdb_grpc::egress::egress_step::unread",

@@ -57,7 +57,9 @@
     "proof::laws::no_charge_wraps": "verification/verus/w21_c03_steps/laws.rs",
     "proof::laws::a_counted_version_stays_counted": "verification/verus/w21_c03_steps/laws.rs",
     "proof::laws::every_box_is_narrower_than_the_last": "verification/verus/w21_c03_steps/laws.rs",
-    "proof::laws::a_path_is_taken_for_its_own_call": "verification/verus/w21_c03_steps/laws.rs"
+    "proof::laws::a_path_is_taken_for_its_own_call": "verification/verus/w21_c03_steps/laws.rs",
+    "proof::admission_step::accepted_origin": "rust/crates/grpc/src/admission_step.rs",
+    "proof::admission_step::decoder_for": "rust/crates/grpc/src/admission_step.rs"
   },
   "controls": {
     "grpc_isolated_watch_goes_direct": {
@@ -668,6 +670,40 @@
         {
           "file": "rust/crates/adapter-services/src/admin/admin_step.rs",
           "function": "message_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_stopping_accepts_origin": {
+      "defect": "A listener that has stopped accepts a request with an origin.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "    if stopping {\n        return Err(ConnectionRefusal::Stopping);",
+          "replace": "    if stopping && origin.is_none() {\n        return Err(ConnectionRefusal::Stopping);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "function": "accepted_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_public_decoder_displaces_caller": {
+      "defect": "A public decoder displaces the admitted caller budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "        Some(decoder) => Some(decoder),",
+          "replace": "        Some(decoder) => match public { Some(other) => Some(other), None => Some(decoder) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "function": "decoder_for",
           "category": "postcondition not satisfied"
         }
       ]

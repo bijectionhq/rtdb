@@ -57,6 +57,43 @@ pub(crate) open spec fn capped(bytes: int) -> int {
 }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ConnectionRefusal {
+    Stopping,
+    Missing,
+}
+
+/// Shutdown takes precedence even when the request arrived without connection evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if stopping { Err(ConnectionRefusal::Stopping) } else {
+        match origin {
+            Some(accepted) => Ok(accepted),
+            None => Err(ConnectionRefusal::Missing),
+        }
+    },
+))]
+pub(super) fn accepted_origin<T>(stopping: bool, origin: Option<T>) -> Result<T, ConnectionRefusal> {
+    if stopping {
+        return Err(ConnectionRefusal::Stopping);
+    }
+    match origin {
+        Some(accepted) => Ok(accepted),
+        None => Err(ConnectionRefusal::Missing),
+    }
+}
+
+/// A principal's decoder takes precedence over a public one.
+/// Only a request without either admission needs an independent budget.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if caller is Some { caller } else { public },
+))]
+pub(super) fn decoder_for<T>(caller: Option<T>, public: Option<T>) -> Option<T> {
+    match caller {
+        Some(decoder) => Some(decoder),
+        None => public,
+    }
+}
+
 /// Only the owner change feed checks the scope of a client from another pool.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (cross_pool && !(route is OwnerChanges)),
@@ -180,6 +217,23 @@ pub(crate) fn one_actor(bearers: bool, one_account: bool) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stopping_listener_refuses_even_an_accepted_connection() {
+        for origin in [None, Some(7)] {
+            assert!(matches!(accepted_origin(true, origin), Err(ConnectionRefusal::Stopping)));
+        }
+        assert!(matches!(accepted_origin(false, None::<u8>), Err(ConnectionRefusal::Missing)));
+        assert!(matches!(accepted_origin(false, Some(7)), Ok(7)));
+    }
+
+    #[test]
+    fn only_a_call_without_an_admission_needs_a_separate_decoder() {
+        assert_eq!(decoder_for(Some(1), Some(2)), Some(1));
+        assert_eq!(decoder_for(Some(1), None), Some(1));
+        assert_eq!(decoder_for(None, Some(2)), Some(2));
+        assert_eq!(decoder_for::<u8>(None, None), None);
+    }
 
     #[test]
     fn only_owner_changes_can_carry_another_pools_client() {
