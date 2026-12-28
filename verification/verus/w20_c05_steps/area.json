@@ -83,7 +83,8 @@
     "proof::laws::what_lies_above_a_record_is_past_the_empty_cut": "verification/verus/w20_c05_steps/laws.rs",
     "proof::laws::a_page_never_begins_at_the_last_key_again": "verification/verus/w20_c05_steps/laws.rs",
     "proof::laws::a_shared_scorer_costs_no_more_than_a_new_one": "verification/verus/w20_c05_steps/laws.rs",
-    "proof::laws::a_longer_probe_reserves_no_less": "verification/verus/w20_c05_steps/laws.rs"
+    "proof::laws::a_longer_probe_reserves_no_less": "verification/verus/w20_c05_steps/laws.rs",
+    "proof::physical_step::order_flags_step": "rust/crates/plan/src/physical_step.rs"
   },
   "controls": {
     "malformed_surviving_cap": {
@@ -744,6 +745,23 @@
         {
           "file": "rust/crates/query/src/text_score_admission/score_step.rs",
           "function": "are_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_key_certifies_order": {
+      "defect": "A missing order key supplies neutral flags and incorrectly certifies the prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "Some(slot) => read(slot),",
+          "replace": "Some(slot) => match read(slot) { Some(flags) => Some(flags), None => Some((false, false)) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "function": "order_flags_step",
           "category": "postcondition not satisfied"
         }
       ]

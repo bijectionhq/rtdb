@@ -26,7 +26,8 @@
     "proof::relation_node::Relation::push_inputs": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation/relation_node.rs",
-    "proof::edges::parent_step": "rust/crates/plan/src/rewrite/edges.rs"
+    "proof::edges::parent_step": "rust/crates/plan/src/rewrite/edges.rs",
+    "proof::edges::map_inputs_step": "rust/crates/plan/src/rewrite/edges.rs"
   },
   "controls": {
     "pushdown_crosses_effect": {
@@ -216,6 +217,23 @@
         {
           "file": "rust/crates/plan/src/rewrite/edges.rs",
           "function": "parent_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rewrite_exchanges_mapped_children": {
+      "defect": "The rewrite visits children in order but exchanges their results in the rebuilt pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "find": "Ok((end, ChildInputs::Pair(first, second)))",
+          "replace": "Ok((end, ChildInputs::Pair(second, first)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "function": "map_inputs_step",
           "category": "postcondition not satisfied"
         }
       ]
