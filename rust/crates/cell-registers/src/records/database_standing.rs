@@ -2,14 +2,14 @@
 //! including when the same service state has since been restored.
 use rtdb_cell_records::records::ControlFamily;
 use rtdb_register_schema::register::RegisterKey;
-use rtdb_log::{CommitProof, Generation, LostCut, ProofKind};
+use rtdb_log::{CommitProof, LostCut, ProofKind};
 use rtdb_store::register::{CasOutcome, Cell, Db, Expected, NodeId, Register, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use rtdb_domain::time::TimeWindow;
-use rtdb_storage_encoding::coord::{Lsn, Version};
+use rtdb_storage_encoding::coord::{Lsn, Version, WriterEpoch};
 use rtdb_value::timestamp::Timestamp;
 
 use super::{ControlRecords, ending_order::EndingOrder, last_restore::{CommittedRestore, LastRestore}, pending_move::{self, PendingMove}, retained_history::{RecordedFloor, RetainedHistory}};
@@ -39,8 +39,11 @@ impl LossIntent {
     }
 }
 
-/// The node that opened the writer of one log generation. The log alone decides who may append. This names whom to ask or to
-/// succeed, and only while the log is still on that generation.
+/// The writer that opened the log last and recorded it. The log alone decides who may append. This names whom to ask or to
+/// succeed, and only while a writer has the log.
+///
+/// The epoch at which the writer opened names its tenure. The log gives a new one to every opening. The generation of the log
+/// would not do, since a writer takes a new one each time it rolls.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SeatedWriter {
@@ -51,23 +54,17 @@ pub struct SeatedWriter {
     epoch: u64,
     /// The last record of the log as this writer found it. What lies above was written under its epoch.
     opened_at: u64,
-    #[serde(with = "crate::byte_text")]
-    generation: Vec<u8>,
 }
 
 impl SeatedWriter {
-    pub fn new(node: NodeId, key: [u8; 32], generation: Generation, opened_at: Lsn) -> Self {
-        Self { node, key, epoch: generation.epoch().0, opened_at: opened_at.0, generation: generation.bytes().to_vec() }
+    /// `epoch` is that of the generation which the writer opened.
+    pub fn new(node: NodeId, key: [u8; 32], epoch: WriterEpoch, opened_at: Lsn) -> Self {
+        Self { node, key, epoch: epoch.0, opened_at: opened_at.0 }
     }
 
     pub fn epoch(&self) -> u64 { self.epoch }
 
     pub fn opened_at(&self) -> Lsn { Lsn(self.opened_at) }
-
-    /// Whether this node opened the writer that the log is on at `generation`.
-    pub fn holds(&self, generation: Generation) -> bool {
-        step::same_generation(self.epoch, generation.epoch().0, self.generation == generation.bytes())
-    }
 }
 
 /// What the writer that parked a database says of its last record. The log decides where it is parked, so this counts only
@@ -182,13 +179,12 @@ impl StandingRecord {
         self.parked.as_ref().filter(|end| step::is_parked_at(end.through, through.0))
     }
 
-    /// The writer of the log generation that was read, where this record names it.
-    pub fn writer_of(&self, generation: Generation) -> Option<&SeatedWriter> {
-        self.seat.as_ref().filter(|seat| seat.holds(generation))
-    }
+    /// The writer that has the seat, while a writer has the log. One that opened since and did not take the seat has
+    /// acknowledged nothing.
+    pub fn seat(&self) -> Option<&SeatedWriter> { self.seat.as_ref() }
 
-    /// The record with the writer `seat`, or `None` where it has it. An ended database has no writer, and an older generation
-    /// never replaces a newer one.
+    /// The record with the writer `seat`, or `None` where it has it. An ended database has no writer, and an older one never
+    /// replaces a newer one.
     fn seated(&self, seat: SeatedWriter) -> Result<Option<Self>> {
         if self.seat.as_ref() == Some(&seat) { return Ok(None); }
         PendingMove::require_writer(self.database, self.moving.as_ref(), false)?;
@@ -202,9 +198,9 @@ impl StandingRecord {
         Self { epoch: seat.epoch(), parked: None, ..self.clone() }.with_seat(Some(seat))
     }
 
-    /// The record without the writer of `parked`, or `None` where it names another one or none.
-    fn vacated(&self, parked: Generation, end: ParkedEnd) -> Result<Option<Self>> {
-        if self.writer_of(parked).is_none() { return Ok(None); }
+    /// The record without the writer that opened at `parked`, or `None` where it names another one or none.
+    fn vacated(&self, parked: WriterEpoch, end: ParkedEnd) -> Result<Option<Self>> {
+        if !step::has_seat(self.seat.as_ref().map(SeatedWriter::epoch), parked.0) { return Ok(None); }
         Self { parked: Some(end), ..self.clone() }.with_seat(None).map(Some)
     }
 
@@ -424,9 +420,9 @@ impl ControlRecords {
         self.record(cell, prior, prior.value.seated(seat)?).await
     }
 
-    /// Records that the writer of `parked` parked the log at `end`. The record of a later writer stands.
+    /// Records that the writer that opened at `parked` parked the log at `end`. The record of a later writer stands.
     pub async fn vacate_writer(
-        &self, cell: &Cell, prior: &Tagged<StandingRecord>, parked: Generation, end: ParkedEnd,
+        &self, cell: &Cell, prior: &Tagged<StandingRecord>, parked: WriterEpoch, end: ParkedEnd,
     ) -> Result<Recorded> {
         self.record(cell, prior, prior.value.vacated(parked, end)?).await
     }
@@ -566,11 +562,12 @@ mod tests {
         let records = Registers::in_memory().control_records();
         let (db, cell) = (Db(Uuid::from_u128(1)), Cell::new("one"));
         records.create_standing(&cell, db, None, &Standing::default()).await.unwrap();
-        let seat = |epoch| SeatedWriter { node: NodeId::new("n1"), key: [1; 32], epoch, opened_at: 0, generation: vec![2; 24] };
+        let seat = |epoch| SeatedWriter::new(NodeId::new("n1"), [1; 32], WriterEpoch(epoch), Lsn(0));
         let mut record = records.read_standing(&cell, db).await.unwrap().unwrap().value;
         record = record.seated(seat(5)).unwrap().unwrap();
         let end = ParkedEnd { through: 9, version: Version(4), time_micros: Some(7), last_masking: 3 };
-        record = StandingRecord { parked: Some(end), ..record.with_seat(None).unwrap() };
+        assert_eq!(record.vacated(WriterEpoch(4), end).unwrap(), None);
+        record = record.vacated(WriterEpoch(5), end).unwrap().unwrap();
         assert_eq!((record.last_epoch(), record.seat.as_ref()), (5, None));
         assert_eq!((record.parked_at(Lsn(9)), record.parked_at(Lsn(10))), (Some(&end), None));
         assert!(record.seated(seat(4)).is_err());

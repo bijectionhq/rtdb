@@ -25253,7 +25253,7 @@
         "rtdb_cell_registers::records::database_standing::database_standing_step::takes": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::proves_loss": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::is_evidenced": "rust/crates/cell-registers/src/records/database_standing_step.rs",
-        "rtdb_cell_registers::records::database_standing::database_standing_step::same_generation": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::has_seat": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::may_seat": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::is_parked_at": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::next_revision": "rust/crates/cell-registers/src/records/database_standing_step.rs",

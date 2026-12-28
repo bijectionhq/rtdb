@@ -72,12 +72,13 @@ pub(super) fn may_reserve(reserved: bool, order: usize, succeeds_itself: bool) -
     !reserved && order > 0 && !succeeds_itself
 }
 
-/// Whether a recorded writer is that of the log generation that was read. The epoch alone does not name a generation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (recorded == observed && same_id),
-))]
-pub(super) fn same_generation(recorded: u64, observed: u64, same_id: bool) -> bool {
-    recorded == observed && same_id
+/// Whether the writer that opened at `epoch` has the seat. Every opening of a log has an epoch of its own.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> seated == Some(epoch)))]
+pub(super) fn has_seat(seated: Option<u64>, epoch: u64) -> bool {
+    match seated {
+        Some(seated) => seated == epoch,
+        None => false,
+    }
 }
 
 /// Whether what a writer recorded at the end `recorded` is of a log that is parked at `through`.
@@ -98,5 +99,5 @@ pub(super) fn may_seat(ended: bool, last: u64, next: u64) -> bool {
 fn an_older_writer_never_replaces_a_newer_one() {
     assert!(may_seat(false, 4, 5) && may_seat(false, 4, 4) && may_seat(false, 0, 1));
     assert!(!may_seat(false, 5, 4) && !may_seat(true, 0, 1));
-    assert!(same_generation(4, 4, true) && !same_generation(4, 5, true) && !same_generation(4, 4, false));
+    assert!(has_seat(Some(4), 4) && !has_seat(Some(4), 5) && !has_seat(None, 0));
 }

@@ -84,7 +84,7 @@ pub enum HomeWriter {
     Unknown,
 }
 
-/// The writer of the log generation that was read, with the node that recorded opening it in the standing of the database.
+/// The writer that recorded in the standing of the database that it opened the log, while a writer has the log.
 /// It names whom to ask. The log fences any writer that it replaces, whatever this says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HotWriter {
@@ -96,13 +96,12 @@ pub struct HotWriter {
 }
 
 impl HotWriter {
-    /// `None` unless the log is open and the standing names the writer of exactly that generation. The advertisement that
-    /// this names is judged as it stands now.
+    /// `None` unless a writer has the log and the standing names one. The advertisement that this names is judged as it stands now.
     pub fn bound(
         db: &rtdb_domain::placement::DbRef, standing: &rtdb_cell_registers::records::StandingRecord, state: &rtdb_log::State,
     ) -> Option<Self> {
-        let rtdb_log::State::Writing(generation) = state else { return None };
-        let seat = standing.writer_of(*generation)?;
+        let rtdb_log::State::Writing(_) = state else { return None };
+        let seat = standing.seat()?;
         Some(Self {
             db: db.clone(), version: standing.revision(), epoch: seat.epoch(), writer: seat.key, node: seat.node.clone(),
         })
