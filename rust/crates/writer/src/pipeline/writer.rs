@@ -4343,14 +4343,15 @@ fn stage_ordered(
     let version = Version(candidate.cut().basis.position());
     let next = writer.after_grant(stream, grant, version)?;
     let at = writer.next;
-            let armed_expiry_micros = candidate.write().automatic_expiries().iter()
-                .filter_map(|(entry, armed)| armed.then_some(entry.at_micros)).min();
+    let armed_expiry_micros = candidate.write().automatic_expiries().iter().fold(None, |held, (entry, armed)| {
+        desk_step::earliest_step(held, armed.then_some(entry.at_micros))
+    });
     let decision = writer.pipeline.stage_decided(candidate)?;
     writer.take_grant(grant, next);
     Ok(Planned::Append(Append {
         family_mask_read,
         decision: Some(decision),
-                armed_expiry_micros,
+        armed_expiry_micros,
         ..Append::undecided(version, at, writer_epoch.epoch, Record::Beacon)
     }))
 }

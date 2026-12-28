@@ -2885,8 +2885,7 @@ class HistoryShellTests(ShellCase):
             "                Ok(Some((_, OpenedBody::Sections(sections), _)))\n"
             "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => Evidence::Restored,\n"
             "                Ok(Some(_)) => Evidence::Other,\n"
-            "                Err(error) if error.has_detail(public::PLAIN_COMMITMENT) => Evidence::Disagrees,\n"
-            "                Err(error) => Evidence::Unknown(error),\n"
+            "                Err(error) => record_protection_step::opening_failure_step(error.has_detail(public::PLAIN_COMMITMENT), error),\n"
             "            }\n"
             "        } else {\n"
             "            Evidence::NoDigest\n"
@@ -2903,7 +2902,7 @@ class HistoryShellTests(ShellCase):
                     "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => Evidence::Restored,",
                     "Ok(Some(_)) => Evidence::Restored,",
                 ),
-                decoded_check.replace("Err(error) => Evidence::Unknown(error),", "Err(_) => Evidence::Disagrees,"),
+                decoded_check.replace("error.has_detail(public::PLAIN_COMMITMENT)", "true"),
                 decoded_check.replace("Evidence::Gone", "Evidence::Other"),
                 decoded_check.replace("!record_protection_step::may_puncture", "record_protection_step::may_puncture"),
                 decoded_check.replace("may_puncture(evidence)?", "may_puncture(evidence).unwrap_or(true)"),

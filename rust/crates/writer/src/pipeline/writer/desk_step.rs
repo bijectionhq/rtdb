@@ -92,3 +92,17 @@ pub(super) fn anchors_alone(staging_root: bool, beside_batch: bool) -> bool {
 pub(super) fn edits_only_rows(from_adapter: bool, then_edits: bool, otherwise_edits: bool) -> bool {
     !from_adapter && !then_edits && !otherwise_edits
 }
+
+/// Keep the earliest deadline seen, ignoring records that arm no deadline.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> held is None && next is None,
+    out matches Some(at) ==> (held == Some(at) || next == Some(at)) &&
+        (held matches Some(before) ==> at <= before) && (next matches Some(added) ==> at <= added),
+))]
+pub(super) fn earliest_step(held: Option<i64>, next: Option<i64>) -> Option<i64> {
+    match (held, next) {
+        (Some(before), Some(added)) => Some(if added < before { added } else { before }),
+        (Some(before), None) => Some(before),
+        (None, added) => added,
+    }
+}

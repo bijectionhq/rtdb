@@ -118606,6 +118606,7 @@
         "rtdb_writer::pipeline::writer::decisions::resolution_step::stop_at_pinned": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
         "rtdb_writer::pipeline::writer::decisions::resolution_step::wait_for_copies": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
         "rtdb_writer::pipeline::writer::decisions::resolution_step::wave_capacity": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+        "rtdb_writer::pipeline::writer::desk_step::earliest_step": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::anchors_alone": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::append_records": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::applied_plainly": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
@@ -118904,6 +118905,7 @@
         "rtdb_writer::pipeline::writer::writer_w32_step::is_crowded": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
         "rtdb_writer::pipeline::writer::writer_w32_step::is_successor": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
         "rtdb_writer::pipeline::writer::writer_w32_step::shipment_end": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+        "rtdb_writer::record_protection::record_protection_step::opening_failure_step": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::checked_opening": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::hex_digit": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::hex_pair": "rust/crates/writer/src/record_protection_step.rs",
@@ -119019,6 +119021,27 @@
         "rtdb_writer::recovery::recovery_step::is_kept": "rust/crates/writer/src/recovery/recovery_step.rs"
       },
       "controls": {
+        "writer_opening_fault_releases": {
+          "function": "rtdb_writer::record_protection::record_protection_step::opening_failure_step",
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "find": "if mismatch { Evidence::Disagrees } else { Evidence::Unknown(error) }",
+          "replace": "Evidence::Disagrees",
+          "defect": "Allows a key to be punctured after an inconclusive read."
+        },
+        "writer_late_deadline": {
+          "function": "rtdb_writer::pipeline::writer::desk_step::earliest_step",
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "Some(if added < before { added } else { before })",
+          "replace": "Some(if added > before { added } else { before })",
+          "defect": "Uses the last deadline after an earlier claim expires."
+        },
+        "writer_no_deadline_resets": {
+          "function": "rtdb_writer::pipeline::writer::desk_step::earliest_step",
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "(Some(before), None) => Some(before),",
+          "replace": "(Some(before), None) => None,",
+          "defect": "An unarmed entry cancels a prior deadline."
+        },
         "a_clean_replacement_clears_an_unknown_append": {
           "function": "rtdb_writer::pipeline::writer::confirmed::prefix_step::doubted",
           "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",

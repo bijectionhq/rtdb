@@ -569,26 +569,10 @@ impl Authority {
     /// Claims the next unguarded group immediately (Logkeeper API-v1 §5.4).
     /// A due renewal first drains any sends whose acknowledgements this task is holding.
     pub(in crate::pipeline) async fn send(&self, batch: Prepared, kind: AppendKind) -> Sending {
-        let ticket = match self.gate_ticket(&batch).await {
-            Ok(ticket) => ticket,
-            Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
-        };
-        let Some(seat) = self.db_log.seat() else {
-            if let Some(ticket) = ticket { ticket.unsent(); }
-            return Sending::Refused(AttemptError::BeforeAppend(no_writer()), batch);
-        };
-        let sending = seat.clone();
-        // No keeper judges the time of an append, so the writer asks for the time itself. A batch sent again asks anew.
         let mut batch = batch;
-        batch.claim = match batch.frames.iter().filter_map(|frame| frame.write.claim_end).min() {
-            None => None,
-            Some(end) => match ClaimWatch::begin(seat, end, Arc::clone(&self.runtime)).await {
-                Ok(watch) => Some(watch),
-                Err(error) => {
-                    if let Some(ticket) = ticket { ticket.unsent(); }
-                    return Sending::Refused(AttemptError::BeforeAppend(error), batch);
-                }
-            },
+        let (sending, ticket) = match self.prepare_send(&mut batch).await {
+            Ok(ready) => ready,
+            Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
         };
         let reply = self.claim_batch(&batch, kind).await;
         match send_step::ticket_action(reply) {
@@ -602,6 +586,30 @@ impl Authority {
                 self.observe_claim(pending, sending, batch, kind)
             }
         }
+    }
+
+    async fn prepare_send(&self, batch: &mut Prepared) -> Result<(rtdb_log::segment_log::SeatedLog, Option<GateTicket>)> {
+        let ticket = self.gate_ticket(batch).await?;
+        let Some(seat) = self.db_log.seat() else {
+            if let Some(ticket) = ticket { ticket.unsent(); }
+            return Err(no_writer());
+        };
+        let sending = seat.clone();
+        // A batch sent again takes a fresh witness for its earliest claim.
+        let earliest = batch.frames.iter().fold(None, |held, frame| {
+            desk_step::earliest_step(held, frame.write.claim_end.map(|end| end.0))
+        });
+        batch.claim = match earliest {
+            None => None,
+            Some(end) => match ClaimWatch::begin(seat, Timestamp(end), Arc::clone(&self.runtime)).await {
+                Ok(watch) => Some(watch),
+                Err(error) => {
+                    if let Some(ticket) = ticket { ticket.unsent(); }
+                    return Err(error);
+                }
+            },
+        };
+        Ok((sending, ticket))
     }
 
     async fn gate_ticket(&self, batch: &Prepared) -> Result<Option<GateTicket>> {

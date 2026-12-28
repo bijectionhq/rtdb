@@ -84,6 +84,14 @@ pub(super) fn marker_fits(position: u64, version: u64, at: u64, stream: u32, add
     position == at && stream == 0 && version == addressed
 }
 
+/// Only a proven disagreement resolves a failed payload opening.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if mismatch { Evidence::<E>::Disagrees } else { Evidence::Unknown(error) },
+))]
+pub(super) fn opening_failure_step<E>(mismatch: bool, error: E) -> Evidence<E> {
+    if mismatch { Evidence::Disagrees } else { Evidence::Unknown(error) }
+}
+
 /// Only a mismatch of the plaintext commitment settles a failed opening against the claim.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == release(evidence)))]
 pub(super) fn may_puncture<E>(evidence: Evidence<E>) -> Result<bool, E> {

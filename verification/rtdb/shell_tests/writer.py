@@ -4412,7 +4412,7 @@ class WriterShellTests(ShellCase):
             ("if watch.holds() { Ok(watch) } else { Err(missed_deadline()) }", "Ok(watch)"),
             ("if self.claim.as_ref().is_some_and(|claim| !claim.holds()) {", "if false {"),
             (".is_some_and(|passed| claim_holds(self.upper.0, passed, self.end.0))", ".is_some()"),
-            ("batch.frames.iter().filter_map(|frame| frame.write.claim_end).min()", "batch.frames.iter().filter_map(|frame| frame.write.claim_end).max()"),
+            ("desk_step::earliest_step(held, frame.write.claim_end.map(|end| end.0))", "held"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
 
@@ -5204,7 +5204,7 @@ class WriterShellTests(ShellCase):
             ("a wave member's key is in no decision in flight and no earlier member, and its receipt is untouched",
              "if self.is_deciding(&identity) || wave_identities.contains(&identity) { return None; }", ("if self.is_deciding(&identity) { return None; }",)),
             ("a decision's append takes the position of the candidate that was staged, with no wait between",
-             "    let at = writer.next;\n    let automatic", ("    let at = writer.next;\n    settle(stream).await;\n    let automatic",)),
+             "    let at = writer.next;\n    let armed_expiry_micros", ("    let at = writer.next;\n    settle(stream).await;\n    let armed_expiry_micros",)),
             ("a decision's append takes the position of the candidate that was staged, with no wait between",
              "    let version = Version(candidate.cut().basis.position());\n    let next", ("    let version = grant.version;\n    let next",)),
             ("a wave member is looked up at the acknowledged head before it is validated",

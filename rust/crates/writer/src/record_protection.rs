@@ -154,8 +154,7 @@ impl RecordProtection for LogRecordProtection {
                 Ok(Some((_, OpenedBody::Sections(sections), _)))
                     if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => Evidence::Restored,
                 Ok(Some(_)) => Evidence::Other,
-                Err(error) if error.has_detail(public::PLAIN_COMMITMENT) => Evidence::Disagrees,
-                Err(error) => Evidence::Unknown(error),
+                Err(error) => record_protection_step::opening_failure_step(error.has_detail(public::PLAIN_COMMITMENT), error),
             }
         } else {
             Evidence::NoDigest

@@ -43579,7 +43579,7 @@ rust/crates/writer/src/pipeline/writer.rs	space_refused	shell	thin delegation an
 rust/crates/writer/src/pipeline/writer.rs	spawn	shell	Attaches the writer task to the supplied executor or the local runtime and retains its abort handle.
 rust/crates/writer/src/pipeline/writer.rs	speculative_head	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	speculative_read_admission	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/writer.rs	stage_ordered	shell	thin shell; delegates decision to verified asked
+rust/crates/writer/src/pipeline/writer.rs	stage_ordered	shell	Takes the grant of the staged candidate and folds its armed expiries with desk_step::earliest_step.
 rust/crates/writer/src/pipeline/writer.rs	stalled	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	start_cut	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	start_cut_for	shell	Starts the flush upload in the idle slot and reports failed starts to the space watch and recovery path.
@@ -43671,6 +43671,7 @@ rust/crates/writer/src/pipeline/writer/append.rs	owed_append	shell	gives the fam
 rust/crates/writer/src/pipeline/writer/append.rs	poll	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/writer/append.rs	prepare	shell	coordinates writer authority, log preparation and expiry invitations
 rust/crates/writer/src/pipeline/writer/append.rs	prepare_inner	shell	Seals and admits the group, reserves its budget and arms the earliest row expiry before committing the cursor and charge.
+rust/crates/writer/src/pipeline/writer/append.rs	prepare_send	shell	Obtains the gate ticket and seat, then begins a fresh watch for the earliest_step deadline and releases unsent tickets on refusal.
 rust/crates/writer/src/pipeline/writer/append.rs	publish_staged	shell	hands the sealed group and its evidence to the publication pipeline
 rust/crates/writer/src/pipeline/writer/append.rs	publish_staged_burst	shell	hands the sealed group and its evidence to the publication pipeline
 rust/crates/writer/src/pipeline/writer/append.rs	publish_staged_with_evidence	shell	Sequences observed group application, authorized installation, evidence and publication with timing diagnostics.
@@ -43683,7 +43684,7 @@ rust/crates/writer/src/pipeline/writer/append.rs	require_timely	shell	Reads rese
 rust/crates/writer/src/pipeline/writer/append.rs	room	shell	waits for room in the log, unless the writer leaves; open callees: room (writer/src/pipeline/writer/leave.rs)
 rust/crates/writer/src/pipeline/writer/append.rs	seal_writes	shell	Visits every write in order, gathers continuing captures for encode_group or returns the singleton encoding admitted by encoding.
 rust/crates/writer/src/pipeline/writer/append.rs	sealed_tail	shell	orchestrates frame encoding and checks the sealed positions and final digest
-rust/crates/writer/src/pipeline/writer/append.rs	send	shell	Checks the gate and seat for this attempt, refreshes the send bounds and consumes the gate ticket according to ticket_action.
+rust/crates/writer/src/pipeline/writer/append.rs	send	shell	Prepares each send and consumes the ticket according to send_step::ticket_action.
 rust/crates/writer/src/pipeline/writer/append.rs	settle	shell	forwards the claim, settlement and failure to the sending seat or its waiter
 rust/crates/writer/src/pipeline/writer/append.rs	still_owned	shell	Obtains fresh settlement evidence, applies publish_order::owned and checks that the seat is still live.
 rust/crates/writer/src/pipeline/writer/append.rs	try_promotion	shell	Forwards the live pipeline to apply_staged_group only when publish_order::promotes admits the prefix and witness evidence.
@@ -44191,7 +44192,7 @@ rust/crates/writer/src/record_protection.rs	open_payload	shell	Decodes a decrypt
 rust/crates/writer/src/record_protection.rs	open_restore_opening	shell	gives the restore opening of the opened payload
 rust/crates/writer/src/record_protection.rs	open_staged_fork_filter	shell	Applies checked_opening to the selected child filter under its own lineage and digest
 rust/crates/writer/src/record_protection.rs	protection	shell	builds the value from its own arguments
-rust/crates/writer/src/record_protection.rs	puncture	shell	Maps decoded record kind and typed commitment fault into may_puncture before releasing the exact address
+rust/crates/writer/src/record_protection.rs	puncture	shell	Reads a restore opening only for a named digest, classifies its failure with opening_failure_step and releases the key only on may_puncture.
 rust/crates/writer/src/record_protection.rs	puncture_staged_filter	shell	Destroys the selected child lineage's staged birth filter at its birth address
 rust/crates/writer/src/record_protection.rs	seal	shell	Binds marker_fits and sealed_header to the same payload and leaf, returning the checked pair
 rust/crates/writer/src/record_protection.rs	seal_payload	shell	Submits the staged genesis filter or seals one fresh payload at the appender address
