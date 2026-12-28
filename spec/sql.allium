@@ -57,6 +57,7 @@
 -- ST_GeomFromWKB admits ISO WKB as WGS84 XY and ST_AsWKB exports canonical geometry bytes without position metadata.
 -- EXPLAIN chooses scan access from the statement's admitted index providers and the declarations common to its captured partitions.
 -- It reports the chosen access without opening scans, and EXPLAIN ANALYZE records the paths the execution actually opens.
+-- For a join implemented by Apply, EXPLAIN preserves the written condition, omits hash join evidence and shows the driving input before the dependent scan.
 -- A parameterized fetch requests bounded order, but a parameter in either the offset or fetch leaves the posting count unknown.
 -- A bounded sort may request ordered candidates through a filter, but a filter removes permission to stop at a posting count.
 -- A zero fetch requests no bounded index ordering.
@@ -68,6 +69,7 @@
 -- A materialized WITH definition selects side-index access once in its enclosing scope, independently of any order or bound on its readers.
 -- Each lexical reference shares the selected definition, including a reference in the definition of a later binding.
 -- A same-named inner binding shadows the outer one in its body and a reference to a different definition cannot defer the outer scan.
+-- The definition of a shadowing binding can still read the outer binding, even when both definitions are structurally identical.
 -- EXPLAIN visits the claimed definition once and reports each reference without reopening the definition.
 -- An inner or left join may bind left columns as parameters of a right spatial scan, including constructor operands and inline partition equalities.
 -- When no right probe qualifies, an inner join may instead probe the left input and project its output back to the original column order.

@@ -791,18 +791,31 @@ pub(crate) async fn build_columns(runtime: Arc<EmittedRelation>, execution: Exec
 
 /// Only a scan or lexical reference needs the demand of a matching reader.
 fn defer_materialized(bound: &EmittedRelation, body: &EmittedRelation, binding: &Arc<rtdb_plan::MaterializedBinding>) -> bool {
-    use step::Reference;
     let needs_demand = bound.relation().nodes().iter().any(|node| matches!(node.node(),
         RelationNode::Scan(_) | RelationNode::Reference { .. }));
-    if !needs_demand { return false; }
-    body.relation().nodes().iter().any(|node| {
-        let RelationNode::Reference { binding: used } = node.node() else { return false };
-        match step::reference_step(Arc::ptr_eq(used, binding), used.name == binding.name) {
-            Reference::Shared => true,
-            Reference::OtherName => false,
-            Reference::CompareRelation => used.relation == binding.relation,
+    needs_demand && reads_binding(body.relation(), binding)
+}
+
+fn reads_binding(body: &Relation, binding: &Arc<rtdb_plan::MaterializedBinding>) -> bool {
+    use step::Reference;
+    let mut pending = vec![body];
+    while let Some(node) = pending.pop() {
+        match node.node() {
+            RelationNode::Reference { binding: used } => {
+                match step::reference_step(Arc::ptr_eq(used, binding), used.name == binding.name) {
+                    Reference::Shared => return true,
+                    Reference::CompareRelation if used.relation == binding.relation => return true,
+                    Reference::OtherName | Reference::CompareRelation => {}
+                }
+            }
+            // Only the inner definition still sees the outer binding.
+            RelationNode::Let { binding: inner, .. } if inner.name == binding.name => {
+                pending.push(inner.relation.as_ref());
+            }
+            _ => node.for_each_child(|child| pending.push(child.as_ref())),
         }
-    })
+    }
+    false
 }
 
 async fn build_materialized_columns(runtime: &Arc<EmittedRelation>, binding: &Arc<rtdb_plan::MaterializedBinding>,
@@ -1135,6 +1148,24 @@ mod template_tests {
             next += 1;
         }
         nodes
+    }
+
+    #[test]
+    fn a_shadowing_let_reads_the_outer_binding_only_in_its_definition() {
+        use rtdb_plan::MaterializedBinding;
+        let source = plan();
+        let node = |node| Arc::new(Relation::new(source.schema().clone(), node).unwrap());
+        let binding = |name: &str, relation| Arc::new(MaterializedBinding { name: name.into(), relation });
+        let reference = |binding| node(RelationNode::Reference { binding });
+        let outer = binding("c", source.clone());
+        let nested = |binding, body| node(RelationNode::Let { binding, body });
+        let identical = binding("c", source.clone());
+        let inner = reference(identical.clone());
+        assert!(reads_binding(&inner, &outer));
+        assert!(!reads_binding(&nested(identical, inner), &outer));
+        let dependent = binding("c", reference(outer.clone()));
+        assert!(reads_binding(&nested(dependent.clone(), reference(dependent)), &outer));
+        assert!(reads_binding(&nested(binding("other", source.clone()), reference(outer.clone())), &outer));
     }
 
     #[test]

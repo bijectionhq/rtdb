@@ -512,19 +512,21 @@ fn describe_access<'work>(
     let mismatch = || invalid(crate::errors::INVALID_RELATION, "Claim selection changed the number of inputs");
     if physical.children().len() != paths.len() { return Err(mismatch()); }
     let mut children = ScratchVec::new(work);
-    for (index, child) in physical.children().iter().enumerate() {
+    for (index, path) in paths.iter().enumerate() {
         let slot = explain_step::access_index_step(index, paths.len(), reversed);
-        children.push(describe_access(child, paths.get(slot).ok_or_else(mismatch)?, work)?)?;
+        children.push(describe_access(physical.children().get(slot).ok_or_else(mismatch)?, path, work)?)?;
     }
     let input_columns = collect_child_columns(&children, work)?;
     let operator = match (physical.operator(), access.operator()) {
         (Op::Scan { scan, source, .. }, Op::Scan { path, .. }) => Op::Scan { scan, source, path },
         (original, _) => original,
     };
-    let (op, explanation) = describe_operator(physical, operator, &input_columns, work)?;
-    let op = match (operator, access.operator()) {
-        (Op::Join { .. }, apply @ Op::Apply { .. }) => apply.name(),
-        _ => op,
+    let (op, explanation) = match (operator, access.operator()) {
+        // Keep the written condition, whose parameters are still SQL parameters.
+        // Join strategy evidence belongs only to a surviving physical join.
+        (Op::Join { condition, .. }, apply @ Op::Apply { .. }) =>
+            (apply.name(), describe_join(physical, condition.as_ref(), None, &input_columns, work)?),
+        _ => describe_operator(physical, operator, &input_columns, work)?,
     };
     let columns = describe_output_columns(physical, operator, &input_columns, work)?;
     Ok(Descriptor { op, explanation, children, columns })
@@ -1492,6 +1494,27 @@ mod rendering_tests {
         assert_eq!(evidence["build-rows"], Value::U64(1));
         assert_eq!(evidence["probe-rows"], Value::Null);
         assert_eq!(evidence["reason"], Value::Utf8("known-input".into()));
+
+        for (drive, probe) in [(&part, &ordered), (&ordered, &part)] {
+            let input = values(drive);
+            let dependent = values(probe);
+            let schema = input.schema().concat(dependent.schema()).unwrap();
+            let apply = Arc::new(Relation::new(schema, RelationNode::Apply {
+                input, dependent, arguments: vec![], kind: crate::ApplyKind::Inner, output: None,
+            }).unwrap());
+            let access = if drive.id == ordered.id {
+                lower(apply.project([&part, &ordered].map(|field| crate::NamedExpr {
+                    field: field.clone(), expr: field.expression(),
+                }).into()).unwrap())
+            } else { lower(apply) };
+            let descriptor = describe_access(&physical, &access, &work).unwrap();
+            assert_eq!(descriptor.op, "apply-cross-join");
+            let Value::Struct(attributes) = &descriptor.explanation.value else { panic!("Expected Apply attributes") };
+            assert!(attributes.get("join-evidence").is_none());
+            assert_eq!(attributes["condition"], fields["condition"]);
+            assert!(descriptor.children.values[0].columns.values.contains_key(&drive.id));
+            assert!(descriptor.children.values[1].columns.values.contains_key(&probe.id));
+        }
 
         let input = Arc::new(Relation::new(Schema::new(vec![part.clone(), ordered.clone()]).unwrap(),
             RelationNode::Values { rows: vec![vec![Expr::Literal(Value::I64(1)), Expr::Literal(Value::I64(2))]] }).unwrap());

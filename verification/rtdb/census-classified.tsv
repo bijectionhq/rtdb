@@ -25156,7 +25156,7 @@ rust/crates/plan/src/explain.rs	column	shell	thin explain work-region/buffer-gro
 rust/crates/plan/src/explain.rs	copy_bound	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	copy_text	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	depth_bound	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
-rust/crates/plan/src/explain.rs	describe_access	shell	Checks input arity and walks access_index_step paths in prepared order, retaining the original expressions and selected scan or Apply.
+rust/crates/plan/src/explain.rs	describe_access	shell	Walks claimed inputs in execution order using access_index_step and renders the prepared condition without join evidence for Apply.
 rust/crates/plan/src/explain.rs	describe_aggregate	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	describe_effect	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	describe_filter	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
@@ -27997,7 +27997,7 @@ rust/crates/query/src/operators.rs	build_complex_batches_inner	shell	picks the o
 rust/crates/query/src/operators.rs	build_materialized_columns	shell	Opens or defers the materialized input according to defer_materialized and installs it in the body scope.
 rust/crates/query/src/operators.rs	child_filters	shell	passes the filters of a join above to a child; filter_carry decides
 rust/crates/query/src/operators.rs	computes_order	shell	asks BatchSort whether it supports the order; operators_step::computes_keys decides
-rust/crates/query/src/operators.rs	defer_materialized	shell	Finds scan-backed inputs and passes reference identity and name to reference_step before comparing relations.
+rust/crates/query/src/operators.rs	defer_materialized	shell	Defers a scan-backed materialization only for a lexical reader in its body.
 rust/crates/query/src/operators.rs	distance_key	shell	checks whether a sort key calls ST_Distance or spatial_distance
 rust/crates/query/src/operators.rs	distinct_rows	shell	builds the distinct cursor with its access to spill
 rust/crates/query/src/operators.rs	first	shell	starts at the input of the topmost filter
@@ -28048,6 +28048,7 @@ rust/crates/query/src/operators.rs	pass_all	shell	passes each filter directly be
 rust/crates/query/src/operators.rs	probe_input	shell	gives an input that opens later, where its shape is known
 rust/crates/query/src/operators.rs	project_sort_keys	shell	adds a column for each key that is none; operators_step::greater_id decides
 rust/crates/query/src/operators.rs	projects_distance	shell	checks whether a plan preserves a spatial distance ordered claim
+rust/crates/query/src/operators.rs	reads_binding	shell	Visits same-name definitions in the enclosing scope and uses reference_step only for unshadowed readers.
 rust/crates/query/src/operators.rs	row_limit	shell	evaluates the bound of a limit; checked_row_count decides; words the refusal
 rust/crates/query/src/operators.rs	row_limit_boxed	shell	boxes the future of row_limit
 rust/crates/query/src/operators.rs	shape_beside	shell	asks for the shape of one input where the other has one
