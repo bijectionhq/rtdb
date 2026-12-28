@@ -370,61 +370,79 @@ impl Service {
         build_sql_info_batch(&entries, self.memory())
     }
 
-    /// The batch of a command that reads the catalog, under a read that ends with it.
-    async fn catalog_batch(&self, call: &Call, command: &Command) -> Result<FundedBatch, Status> {
-        let memory = self.memory();
+    async fn metadata_catalog(&self, call: &Call) -> Result<StatementRead, Status> {
         let connection = self.connection(call, &call.database).await?;
         let mut native = connection.borrow().await?;
         let token = native.state().cancellation().child_token();
-        let _cancel = token.clone().drop_guard();
-        let catalog = native.open_statement_read(&token, false).await.map_err(status)?;
-        match command {
-            Command::CommandGetDbSchemas(command) => build_schemas_batch(&schema_rows(&catalog, command, memory)?, memory),
-            Command::CommandGetTables(command) => {
-                build_tables_batch(&catalog, &table_rows(&catalog, command, memory)?, command.include_schema, memory)
-            }
-            _ => Err(unsupported()),
-        }
+        native.open_statement_read(&token, false).await.map_err(status)
     }
 
-    async fn metadata_batch(&self, call: &Call, command: &Command) -> Result<FundedBatch, Status> {
+    async fn metadata_batch(&self, call: &Call, command: &Command) -> Result<(FundedBatch, Option<StatementRead>), Status> {
         let memory = self.memory();
-        match command {
-            Command::CommandGetSqlInfo(command) => self.sql_info(&command.info),
+        let batch = match command {
+            Command::CommandGetSqlInfo(command) => self.sql_info(&command.info)?,
             Command::CommandGetTableTypes(_) => {
                 self.connection(call, &call.database).await?;
-                build_table_types_batch(memory)
+                build_table_types_batch(memory)?
             }
             Command::CommandGetCatalogs(_) => {
                 self.connection(call, &call.database).await?;
-                build_catalogs_batch(vec![call.session.placed_database().to_owned()], memory)
+                build_catalogs_batch(vec![call.session.placed_database().to_owned()], memory)?
             }
-            command => self.catalog_batch(call, command).await,
+            Command::CommandGetDbSchemas(command) => {
+                let catalog = self.metadata_catalog(call).await?;
+                let batch = build_schemas_batch(&schema_rows(&catalog, command, memory)?, memory)?;
+                return Ok((batch, Some(catalog)));
+            }
+            Command::CommandGetTables(command) => {
+                let catalog = self.metadata_catalog(call).await?;
+                let rows = table_rows(&catalog, command, memory)?;
+                let batch = build_tables_batch(&catalog, &rows, command.include_schema, memory)?;
+                return Ok((batch, Some(catalog)));
+            }
+            _ => return Err(unsupported()),
+        };
+        Ok((batch, None))
+    }
+
+    async fn admit_metadata(&self, call: &Call, catalog: Option<&StatementRead>) -> Result<(), Status> {
+        if call.cancellation.is_cancelled() { return Err(cancelled()); }
+        if let Some(catalog) = catalog {
+            catalog.check_cancelled().map_err(status)?;
+            self.0.node.admit_retained_statement(
+                catalog, call.session.caller.principal.as_ref(), &call.cancellation,
+            ).await.map_err(status)?;
         }
+        Ok(())
     }
 
     pub async fn metadata_stream(&self, call: Call, command: Command) -> Result<Response<Output<FlightData>>, Status> {
         self.metadata_schema(&command).map_err(|error| call.error(error))?;
-        let batch = call
-            .cancellation
-            .run_until_cancelled(self.metadata_batch(&call, &command))
-            .await
-            .ok_or_else(cancelled)
-            .and_then(|result| result)
-            .map_err(|error| call.error(error))?;
-        let headers = call.response(())?.metadata().clone();
-        let memory = Arc::clone(self.memory());
-        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            let _call = call;
-            if _call.cancellation.is_cancelled() { Err(cancelled())?; }
-            yield wire::schema_data(batch.schema().as_ref(), &memory)?;
-            for data in wire::Encoder::new(batch.schema().as_ref(), &memory)?.batch(batch.as_record_batch(), &memory)? {
-                yield data;
-            }
-        });
+        let (batch, catalog) = call.cancellation.run_until_cancelled(self.metadata_batch(&call, &command)).await
+            .ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
+        self.admit_metadata(&call, catalog.as_ref()).await.map_err(|error| call.error(error))?;
+        let headers = call.delivery_headers().await?;
+        let service = self.clone();
+        let stream: Output<FlightData> = Box::pin(metadata_frames(batch, Arc::clone(self.memory()), async move || {
+            service.admit_metadata(&call, catalog.as_ref()).await
+        }));
         let mut response = Response::new(stream);
         *response.metadata_mut() = headers;
         Ok(response)
+    }
+}
+
+fn metadata_frames(
+    batch: FundedBatch, memory: Arc<MemoryBudget>, admit: impl AsyncFn() -> Result<(), Status>,
+) -> impl futures::Stream<Item = Result<FlightData, Status>> {
+    async_stream::try_stream! {
+        let schema = wire::schema_data(batch.schema().as_ref(), &memory)?;
+        admit().await?;
+        yield schema;
+        for data in wire::Encoder::new(batch.schema().as_ref(), &memory)?.batch(batch.as_record_batch(), &memory)? {
+            admit().await?;
+            yield data;
+        }
     }
 }
 
@@ -479,6 +497,28 @@ mod tests {
         assert!(!matches("axb_c", r"a\%b\_c"));
         assert!(matches("", "%"));
         assert!(!matches("", "_"));
+    }
+
+    #[tokio::test]
+    async fn metadata_rechecks_authority_before_the_schema_and_each_batch() {
+        use futures::StreamExt;
+        use std::cell::Cell;
+
+        for allowed in [0, 1] {
+            let memory = MemoryBudget::new(1 << 20);
+            let batch = build_table_types_batch(&memory).unwrap();
+            let checks = Cell::new(0);
+            let mut frames = std::pin::pin!(metadata_frames(batch, memory, async || {
+                checks.set(checks.get() + 1);
+                if checks.get() > allowed { return Err(Status::permission_denied("revoked")); }
+                Ok(())
+            }));
+            assert_eq!(checks.get(), 0);
+            for _ in 0..allowed { frames.next().await.unwrap().unwrap(); }
+            assert_eq!(frames.next().await.unwrap().unwrap_err().code(), tonic::Code::PermissionDenied);
+            assert!(frames.next().await.is_none());
+            assert_eq!(checks.get(), allowed + 1);
+        }
     }
 
     #[test]

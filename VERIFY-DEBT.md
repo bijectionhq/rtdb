@@ -12915,3 +12915,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - fix(embedded): reopen after refused barriers and guard database-wide operations (unverified)
   Run `cargo check --locked -p rtdb-embedded --lib`, `cargo test --locked -p rtdb-embedded a_refused_barrier_reopens` and `cargo test --locked -p rtdb-embedded --test session restricted_handles`.
   Verify the embedded WAL publication and recovery proofs and the scope and erasure obligations in the final formal pass.
+
+- fix(flight-sql): re-admit metadata reads and route the origin witness (unverified)
+  Run `cargo test --locked -p rtdb-flight-sql metadata::tests` and `cargo test --locked -p rtdb-host --test flight routed_metadata_carries`.
+  Verify revocation before headers and between frames, attachment replacement and cancellation in the Flight delivery formal pass.

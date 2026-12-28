@@ -439,6 +439,26 @@ async fn a_flight_read_that_loses_a_file_before_its_first_batch_restarts_and_del
 }
 
 #[tokio::test]
+async fn routed_metadata_carries_the_origin_keeper_witness() {
+    use rtdb_grpc::origin::DELEGATION_HEADER;
+
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    for command in [CommandGetCatalogs {}.as_any(), CommandGetTables::default().as_any()] {
+        let request = client.request(FlightDescriptor::new_cmd(command.encode_to_vec()));
+        let info = client.client.get_flight_info(request).await.unwrap().into_inner();
+        let mut request = client.request(info.endpoint[0].ticket.clone().unwrap());
+        request.metadata_mut().insert(DELEGATION_HEADER, "forward".parse().unwrap());
+        let reply = client.client.do_get(request).await.unwrap();
+        let witness = reply.metadata().get(DELEGATION_HEADER).unwrap().to_str().unwrap();
+        assert!(rtdb_database::delivery::parse_relay_witness_header(witness).is_some());
+        assert!(reply.into_inner().message().await.unwrap().is_some());
+    }
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn placed_flight_sessions_scope_catalogs_tickets_and_handles_to_their_attachment() {
     let running = Running::start_with_placements(None, FlightTransport::default(), &["first", "second"]).await;
     let mut first = Client::connect_with_database(&running.server, None, Some("first")).await;
