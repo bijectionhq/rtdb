@@ -13,11 +13,9 @@ use adapter::AdapterReadDelivery;
 
 pub mod adapter;
 pub mod cleared;
-
-/// A routed read must reach the next peer within the origin's witnessed interval.
-pub fn origin_witness(floor: i64, ceiling: i64) -> Option<RelayWitness> {
-    RelayWitness::capped(floor, ceiling, 30_000_000)
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod origin;
+pub use origin::origin_witness;
 
 /// The relay witness as one metadata value, `floor/ceiling/deadline` in signed decimal µs (the routed unary answer's
 /// response header and the ingress forwarding header). Peer Changes frames use a private prefix.
@@ -89,6 +87,16 @@ impl super::DatabaseHandle {
         let value = read(head, context).await.map_err(|error| rtdb_budget::memory::end_of_read(error, false))?;
         Ok((value, Arc::new(basis)))
     }
+}
+
+#[test]
+fn origin_deadline_uses_the_floor_and_refuses_overflow() {
+    let floor = i64::MAX - 30_000_000;
+    let ceiling = floor + 1;
+    assert_eq!(origin_witness(floor, ceiling), Some(RelayWitness {
+        floor_us: floor, ceiling_us: ceiling, deadline_us: i64::MAX,
+    }));
+    assert_eq!(origin_witness(floor + 1, ceiling), None);
 }
 
 #[test]

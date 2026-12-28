@@ -25347,6 +25347,7 @@
         "rtdb_database::delivery::delivery_step::in_range": "rust/crates/database/src/delivery_step.rs",
         "rtdb_database::delivery::delivery_step::separator": "rust/crates/database/src/delivery_step.rs",
         "rtdb_database::delivery::delivery_step::sign": "rust/crates/database/src/delivery_step.rs",
+        "rtdb_database::delivery::origin::origin_witness": "rust/crates/database/src/delivery/origin.rs",
         "rtdb_database::handle_step::follower_finished": "rust/crates/database/src/handle_step.rs",
         "rtdb_database::handle_step::governing": "rust/crates/database/src/handle_step.rs",
         "rtdb_database::handle_step::holds_writer": "rust/crates/database/src/handle_step.rs",
@@ -25722,6 +25723,13 @@
           "file": "rust/crates/database/src/attached/catalog_step.rs",
           "find": "    rows.checked_add(256)\n",
           "replace": "    Some(rows)\n"
+        },
+        "origin_arms_from_the_ceiling": {
+          "function": "rtdb_database::delivery::origin::origin_witness",
+          "file": "rust/crates/database/src/delivery/origin.rs",
+          "find": "RelayWitness::capped(floor, ceiling, 30_000_000)",
+          "replace": "RelayWitness::capped(ceiling, ceiling, 30_000_000)",
+          "defect": "Extends the origin deadline by the uncertainty of the keeper round."
         },
         "w19_c15_delivery_append_digit": {
           "function": "rtdb_database::delivery::delivery_step::append_digit",

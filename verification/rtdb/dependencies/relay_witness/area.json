@@ -14,6 +14,7 @@
     "rust/crates/domain/src/relay.rs"
   ],
   "required_functions": {
+    "proof::origin::origin_witness": "rust/crates/database/src/delivery/origin.rs",
     "proof::relay_witness::RelayWitness::capped": "rust/crates/domain/src/relay_witness.rs",
     "proof::relay_witness::RelayWitness::credential_margin_us": "rust/crates/domain/src/relay_witness.rs",
     "proof::relay_witness::RelayWitness::judge": "rust/crates/domain/src/relay_witness.rs",
@@ -22,6 +23,23 @@
     "proof::relay_witness::RelayWitness::release_margin_us": "rust/crates/domain/src/relay_witness.rs"
   },
   "controls": {
+    "origin_extends_the_delivery_window": {
+      "defect": "The database grants one extra microsecond and refuses the last representable deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/delivery/origin.rs",
+          "find": "RelayWitness::capped(floor, ceiling, 30_000_000)",
+          "replace": "RelayWitness::capped(floor, ceiling, 30_000_001)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/delivery/origin.rs",
+          "function": "origin_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_relay_caps_from_the_ceiling": {
       "defect": "The origin grants a window from the round's ceiling instead of its floor.",
       "mutate": [
