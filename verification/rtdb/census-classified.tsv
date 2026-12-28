@@ -29095,18 +29095,14 @@ rust/crates/s3/src/acts.rs	get_object	shell	starts the one SDK request of its na
 rust/crates/s3/src/acts.rs	get_object_lock_configuration	shell	starts the one SDK request of its name
 rust/crates/s3/src/acts.rs	head_bucket	shell	starts the one SDK request of its name
 rust/crates/s3/src/lib.rs	new	shell	Binds the bucket to the default S3 addressing mode.
-rust/crates/s3/src/lib.rs	open	shell	Probes the configured provider and opens its storage handles under the supplied root.
-rust/crates/s3/src/lib.rs	open_retirement	shell	Probes the configured provider and requests its retirement handle under the supplied root.
 rust/crates/s3/src/open.rs	build_sdk_client	shell	Applies the verified addressing mode and binds the supplied transport and credential port to the SDK client.
-rust/crates/s3/src/open.rs	check_precondition	shell	Forwards the supplied tag to the S3 conditional write check.
-rust/crates/s3/src/open.rs	check_selector	shell	Passes the listed version bytes to is_null_version and maps a match to Error::Unsent before retirement.
 rust/crates/s3/src/open.rs	conditional_etag	shell	Maps the strong_etag verdict to success or the unsent precondition error.
 rust/crates/s3/src/open.rs	describe_sdk_error	shell	Formats the status, service code and message of a refused probe.
+rust/crates/s3/src/open.rs	exact_version	shell	Passes the listed version bytes to is_null_version and maps a match to Error::Unsent before retirement.
 rust/crates/s3/src/open.rs	parse_endpoint	shell	Parses the URL and sends its components to valid_endpoint before accepting it.
 rust/crates/s3/src/open.rs	probe	shell	Checks the bucket and region inputs, builds the namespace and runs the bucket probes inside the I/O region.
 rust/crates/s3/src/open.rs	probe_bucket	shell	Reads versioning and lock configuration, refuses enabled object lock and probes the multipart lifetime.
 rust/crates/s3/src/open.rs	probe_lifecycle	shell	Folds SDK lifecycle rules with abort_days and converts the positive maximum with abort_seconds.
-rust/crates/s3/src/open.rs	provide_credentials	shell	Resolves the host credential and maps expiry_micros to an SDK expiration time.
 rust/crates/s3/src/open.rs	sdk_status	shell	Reads the HTTP status from the raw SDK response when present.
 rust/crates/s3/src/registers.rs	bounded	shell	applies the SDK timeout defaults only to limits absent from the client configuration
 rust/crates/s3/src/registers.rs	new	shell	stores the bounded client with its bucket, owner and monotonic clock
