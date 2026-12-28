@@ -1,6 +1,6 @@
 //! Cross-step invariants over the pure state-machine, validation, bounds, and accounting
 //! modules carved from `rtdb-fold-persisted` (`index`, `live/transaction`, `history/snapshots`,
-//! `catalog/pages/tables`), `rtdb-index` (`projection`, `router`), `rtdb-value` (`numeric_list`),
+//! `catalog/pages/tables`), `rtdb-index` (`projection`, `router`), `rtdb-storage-encoding` (`numeric_list`),
 //! `rtdb-columnar` (`cell`), and `rtdb-format` (`parquet/read`).
 
 use crate::cell_step;
@@ -226,7 +226,7 @@ fn router_state_machine_invariants_hold(sample: usize, left: u64, right: u64) {
 }
 
 /// Numeric list decimal widths, sign fill, span bounds, union tags, and nullable-pair laws.
-fn numeric_list_state_machine_invariants_hold(start: usize, len: usize, off: usize, cnt: usize) {
+fn numeric_list_state_machine_invariants_hold(start: usize, end: usize, off: usize, cnt: usize, index: usize) {
     let dul1 = numeric_list_step::decimal_unscaled_len_valid(32, 4);
     let dul2 = numeric_list_step::decimal_unscaled_len_valid(256, 32);
     let dul0 = numeric_list_step::decimal_unscaled_len_valid(64, 4);
@@ -242,11 +242,14 @@ fn numeric_list_state_machine_invariants_hold(start: usize, len: usize, off: usi
     let sbv0 = numeric_list_step::span_bounds_valid(true, true, 5, 4, 8);
     assert(dul1 && dul2 && !dul0 && dss32 == Some(28usize) && dss64 == Some(24usize) && dss128 == Some(16usize) && dss256 == Some(0usize) && dss16 is None);
     assert(esf0 == 0u8 && esf127 == 0u8 && esf128 == 255u8 && sbv1 && !sbv0);
-    if let Some((ns, ne)) = numeric_list_step::span_slice_range(start, len, off, cnt) {
-        assert(ne as int - ns as int == cnt as int);
+    if let Some((ns, ne)) = numeric_list_step::span_slice_range(start, end, off, cnt) {
+        let length = numeric_list_step::span_len(ns, ne);
+        let empty = numeric_list_step::span_is_empty(ns, ne);
+        assert(length == cnt && (empty <==> cnt == 0));
+        let position = numeric_list_step::span_position(ns, ne, index);
+        assert(position is Some <==> index < cnt);
+        assert(position matches Some(at) ==> at == start + off + index && at < end);
     }
-    let sib1 = numeric_list_step::span_index_in_bounds(0, 1);
-    let sib0 = numeric_list_step::span_index_in_bounds(1, 1);
     let lca1 = numeric_list_step::leg_can_be_added(0);
     let lca0 = numeric_list_step::leg_can_be_added(i8::MAX as usize);
     let lti127 = numeric_list_step::leg_tag_i8(127);
@@ -256,7 +259,7 @@ fn numeric_list_state_machine_invariants_hold(start: usize, len: usize, off: usi
     let npd1 = numeric_list_step::nullable_pair_data_leg(1);
     let usd1 = numeric_list_step::union_scan_done(0, true);
     let usd0 = numeric_list_step::union_scan_done(1, true);
-    assert(sib1 && !sib0 && lca1 && !lca0 && lti127 == Some(127i8) && lti128 is None && boi0 == Some(0i32) && npd0 == 1usize && npd1 == 0usize && usd1 && !usd0);
+    assert(lca1 && !lca0 && lti127 == Some(127i8) && lti128 is None && boi0 == Some(0i32) && npd0 == 1usize && npd1 == 0usize && usd1 && !usd0);
     let flags = numeric_list_step::scalar_observed_flags(4, 2);
     assert(flags.0 && flags.1);
 }

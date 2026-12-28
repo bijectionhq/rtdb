@@ -219,19 +219,19 @@ impl<'a> NumericSpan<'a> {
         }).then_some(Self { field, array, range })
     }
 
-    pub fn len(&self) -> usize { self.range.len() }
+    pub fn len(&self) -> usize { numeric_list_step::span_len(self.range.start, self.range.end) }
 
-    pub fn is_empty(&self) -> bool { self.range.is_empty() }
+    pub fn is_empty(&self) -> bool { numeric_list_step::span_is_empty(self.range.start, self.range.end) }
 
     pub fn slice(mut self, offset: usize, count: usize) -> Option<Self> {
-        let (start, end) = numeric_list_step::span_slice_range(self.range.start, self.len(), offset, count)?;
+        let (start, end) = numeric_list_step::span_slice_range(self.range.start, self.range.end, offset, count)?;
         self.range = start..end;
         Some(self)
     }
 
     pub fn get(&self, index: usize) -> Option<NumericCell> {
-        numeric_list_step::span_index_in_bounds(index, self.range.len())
-            .then(|| read_number(self.field, self.array, self.range.start + index))
+        let at = numeric_list_step::span_position(self.range.start, self.range.end, index)?;
+        Some(read_number(self.field, self.array, at))
     }
 
     pub fn iter(&self) -> impl ExactSizeIterator<Item = NumericCell> + '_ {
@@ -595,6 +595,23 @@ pub(crate) fn pack(values: &[Value]) -> Option<NumericList> {
 mod tests {
     use super::*;
     use crate::list_value::{ListBuilder, ListValue, ListView};
+
+    #[test]
+    fn nested_numeric_slices_keep_absolute_positions_and_exclude_the_end() {
+        let field = Field::new("x", DataType::Int32, false);
+        let array = Int32Array::from(vec![11, 22, 33, 44, 55]);
+        let span = NumericSpan::new(&field, &array, 1..4).unwrap().slice(1, 2).unwrap();
+        assert_eq!(span.len(), 2);
+        assert_eq!(span.get(0), Some(NumericCell::I32(33)));
+        assert_eq!(span.get(1), Some(NumericCell::I32(44)));
+        assert_eq!(span.get(2), None);
+        assert_eq!(span.get(usize::MAX), None);
+        assert!(span.clone().slice(1, usize::MAX).is_none());
+        assert!(span.clone().slice(usize::MAX, 0).is_none());
+        let empty = span.slice(2, 0).unwrap();
+        assert!(empty.is_empty());
+        assert_eq!(empty.get(0), None);
+    }
 
     #[test]
     fn null_storage_and_numeric_annotations_are_admitted_separately() {

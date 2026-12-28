@@ -102,50 +102,41 @@ pub fn span_bounds_valid(
     types_eq && is_numeric_input && start <= end && end <= array_len
 }
 
-/// Computes the checked sub-span `(new_start, new_end)` for slicing a span starting at `range_start`
-/// of length `range_len` at `(offset, count)`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out matches Some((new_start, new_end)) ==> {
-            &&& offset as int + count as int <= range_len as int
-            &&& new_start as int == range_start as int + offset as int
-            &&& new_end as int == new_start as int + count as int
-        },
-        out is None ==> (offset as int + count as int > usize::MAX as int)
-            || (offset as int + count as int > range_len as int)
-            || (range_start as int + offset as int > usize::MAX as int)
-            || (range_start as int + offset as int + count as int > usize::MAX as int),
+    ensures out == if start < end { end - start } else { 0 },
 ))]
-pub fn span_slice_range(
-    range_start: usize,
-    range_len: usize,
-    offset: usize,
-    count: usize,
-) -> Option<(usize, usize)> {
-    let rel_end = match offset.checked_add(count) {
-        Some(v) => v,
-        None => return None,
-    };
-    if rel_end > range_len {
-        return None;
-    }
-    let new_start = match range_start.checked_add(offset) {
-        Some(v) => v,
-        None => return None,
-    };
-    let new_end = match new_start.checked_add(count) {
-        Some(v) => v,
-        None => return None,
-    };
-    Some((new_start, new_end))
+pub fn span_len(start: usize, end: usize) -> usize {
+    end.saturating_sub(start)
 }
 
-/// Whether a relative element index lies within a numeric span of length `range_len`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (index < range_len),
+    ensures out <==> start >= end,
 ))]
-pub fn span_index_in_bounds(index: usize, range_len: usize) -> bool {
-    index < range_len
+pub fn span_is_empty(start: usize, end: usize) -> bool {
+    span_len(start, end) == 0
+}
+
+/// A slice may end at the exclusive bound, even when both endpoints equal usize::MAX.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> start + offset + count <= end,
+        out matches Some((lo, hi)) ==> lo == start + offset && hi == lo + count && hi <= end,
+))]
+pub fn span_slice_range(start: usize, end: usize, offset: usize, count: usize) -> Option<(usize, usize)> {
+    let lo = start.checked_add(offset)?;
+    let hi = lo.checked_add(count)?;
+    if hi <= end { Some((lo, hi)) } else { None }
+}
+
+/// A read needs an actual element strictly before the exclusive bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> start + index < end,
+        out matches Some(at) ==> at == start + index && start <= at < end,
+))]
+pub fn span_position(start: usize, end: usize, index: usize) -> Option<usize> {
+    let at = start.checked_add(index)?;
+    if at < end { Some(at) } else { None }
 }
 
 /// Whether a `NumericListBuilder` can allocate another dense union leg below `i8::MAX`.

@@ -41,7 +41,9 @@
     "proof::numeric_list_step::nullable_pair_data_leg": "rust/crates/storage-encoding/src/numeric_list_step.rs",
     "proof::numeric_list_step::scalar_observed_flags": "rust/crates/storage-encoding/src/numeric_list_step.rs",
     "proof::numeric_list_step::span_bounds_valid": "rust/crates/storage-encoding/src/numeric_list_step.rs",
-    "proof::numeric_list_step::span_index_in_bounds": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+    "proof::numeric_list_step::span_is_empty": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+    "proof::numeric_list_step::span_len": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+    "proof::numeric_list_step::span_position": "rust/crates/storage-encoding/src/numeric_list_step.rs",
     "proof::numeric_list_step::span_slice_range": "rust/crates/storage-encoding/src/numeric_list_step.rs",
     "proof::numeric_list_step::union_scan_done": "rust/crates/storage-encoding/src/numeric_list_step.rs",
     "proof::projection_step::binary_code_bit": "rust/crates/index/src/projection_step.rs",
@@ -538,30 +540,64 @@
         }
       ]
     },
-    "w12_num_span_idx_le": {
-      "defect": "Admits out-of-bounds index equal to span length.",
+    "numeric_span_drops_last_cell": {
+      "defect": "Reports a singleton span as empty.",
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
-          "find": "    index < range_len\n}",
-          "replace": "    index <= range_len\n}"
+          "find": "span_len(start, end) == 0",
+          "replace": "span_len(start, end) <= 1"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
-          "function": "span_index_in_bounds",
+          "function": "span_is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "numeric_span_length_from_origin": {
+      "defect": "Counts the prefix before a nonzero start.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+          "find": "end.saturating_sub(start)",
+          "replace": "end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+          "function": "span_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "numeric_span_reads_end": {
+      "defect": "Reads the cell just beyond the span.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+          "find": "if at < end { Some(at) }",
+          "replace": "if at <= end { Some(at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+          "function": "span_position",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "w12_num_span_slice_no_off": {
-      "defect": "Ignores slice offset when computing sub-span start.",
+      "defect": "Ignores the slice offset when computing its absolute start.",
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
-          "find": "    let new_start = match range_start.checked_add(offset) {",
-          "replace": "    let new_start = match range_start.checked_add(0) {"
+          "find": "let lo = start.checked_add(offset)?;",
+          "replace": "let lo = start;"
         }
       ],
       "expect": [

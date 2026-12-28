@@ -100807,7 +100807,9 @@
         "rtdb_storage_encoding::numeric_list_step::nullable_pair_data_leg": "rust/crates/storage-encoding/src/numeric_list_step.rs",
         "rtdb_storage_encoding::numeric_list_step::scalar_observed_flags": "rust/crates/storage-encoding/src/numeric_list_step.rs",
         "rtdb_storage_encoding::numeric_list_step::span_bounds_valid": "rust/crates/storage-encoding/src/numeric_list_step.rs",
-        "rtdb_storage_encoding::numeric_list_step::span_index_in_bounds": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+        "rtdb_storage_encoding::numeric_list_step::span_is_empty": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+        "rtdb_storage_encoding::numeric_list_step::span_len": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+        "rtdb_storage_encoding::numeric_list_step::span_position": "rust/crates/storage-encoding/src/numeric_list_step.rs",
         "rtdb_storage_encoding::numeric_list_step::span_slice_range": "rust/crates/storage-encoding/src/numeric_list_step.rs",
         "rtdb_storage_encoding::numeric_list_step::union_scan_done": "rust/crates/storage-encoding/src/numeric_list_step.rs",
         "rtdb_storage_encoding::order::coefficient::beside_zero": "rust/crates/storage-encoding/src/order/coefficient.rs",
@@ -104097,19 +104099,33 @@
           "replace": "    types_eq && is_numeric_input && start < end && end <= array_len\n}",
           "defect": "Rejects valid empty numeric span."
         },
-        "w12_num_span_idx_le": {
-          "function": "rtdb_storage_encoding::numeric_list_step::span_index_in_bounds",
+        "numeric_span_drops_last_cell": {
+          "function": "rtdb_storage_encoding::numeric_list_step::span_is_empty",
           "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
-          "find": "    index < range_len\n}",
-          "replace": "    index <= range_len\n}",
-          "defect": "Admits out-of-bounds index equal to span length."
+          "find": "span_len(start, end) == 0",
+          "replace": "span_len(start, end) <= 1",
+          "defect": "Reports a singleton span as empty."
+        },
+        "numeric_span_length_from_origin": {
+          "function": "rtdb_storage_encoding::numeric_list_step::span_len",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+          "find": "end.saturating_sub(start)",
+          "replace": "end",
+          "defect": "Counts the prefix before a nonzero start."
+        },
+        "numeric_span_reads_end": {
+          "function": "rtdb_storage_encoding::numeric_list_step::span_position",
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+          "find": "if at < end { Some(at) }",
+          "replace": "if at <= end { Some(at) }",
+          "defect": "Reads the cell just beyond the span."
         },
         "w12_num_span_slice_no_off": {
           "function": "rtdb_storage_encoding::numeric_list_step::span_slice_range",
           "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
-          "find": "    let new_start = match range_start.checked_add(offset) {",
-          "replace": "    let new_start = match range_start.checked_add(0) {",
-          "defect": "Ignores slice offset when computing sub-span start."
+          "find": "let lo = start.checked_add(offset)?;",
+          "replace": "let lo = start;",
+          "defect": "Ignores the slice offset when computing its absolute start."
         },
         "w12_num_union_done_or": {
           "function": "rtdb_storage_encoding::numeric_list_step::union_scan_done",
