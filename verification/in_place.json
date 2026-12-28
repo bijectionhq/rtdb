@@ -427,6 +427,7 @@
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::rest_of": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::valid_start": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::value_charge": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::requirement_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::access_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::completed_receipt": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -1128,6 +1129,20 @@
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "Requirement::Primary => columnar || key,",
           "replace": "Requirement::Primary => columnar,"
+        },
+        "query_work_count_as_rows": {
+          "function": "rtdb_adapter_api::typed::work::work_step::requirement_step",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Method::IndexOnlyCount => Requirement::IndexCount,",
+          "replace": "Method::IndexOnlyCount => Requirement::IndexRows,",
+          "defect": "Allow a count executor to report a row seek instead of grouped evidence."
+        },
+        "query_work_unrestricted_scan": {
+          "function": "rtdb_adapter_api::typed::work::work_step::requirement_step",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Method::StrictScan => Requirement::Scan,",
+          "replace": "Method::StrictScan => Requirement::Any,",
+          "defect": "Accept a strict scan without the whole-table strategy."
         },
         "query_work_inverted_plan_presence": {
           "function": "rtdb_adapter_api::typed::work::work_step::completed_receipt",

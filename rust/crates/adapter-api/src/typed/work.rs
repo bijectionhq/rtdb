@@ -61,15 +61,17 @@ pub fn plan_receipt_from_wire(wire: &proto::PlanReceipt) -> Result<PlanReceipt, 
 }
 
 fn requirement(executor: Executor) -> work_step::Requirement {
-    use work_step::Requirement;
+    use work_step::Method;
 
-    match executor {
-        Executor::TypedPages => Requirement::Any,
-        Executor::IndexOnlyCount => Requirement::IndexCount,
-        Executor::IndexOnlyRows | Executor::LateMaterialize => Requirement::IndexRows,
-        Executor::PrimaryColumnar | Executor::PrimaryArrowFilter => Requirement::Primary,
-        Executor::StrictScan => Requirement::Scan,
-    }
+    work_step::requirement_step(match executor {
+        Executor::TypedPages => Method::TypedPages,
+        Executor::IndexOnlyCount => Method::IndexOnlyCount,
+        Executor::IndexOnlyRows => Method::IndexOnlyRows,
+        Executor::LateMaterialize => Method::LateMaterialize,
+        Executor::PrimaryColumnar => Method::PrimaryColumnar,
+        Executor::PrimaryArrowFilter => Method::PrimaryArrowFilter,
+        Executor::StrictScan => Method::StrictScan,
+    })
 }
 
 /// Validate that a decoded [`PlanReceipt`] is consistent with its enclosing
@@ -442,6 +444,21 @@ mod tests {
                 assert!(work_step::executor_access(access, Some(requirement(Executor::TypedPages))));
             }
         }
+    }
+
+    #[test]
+    fn executor_requirements_survive_the_wire_projection() {
+        use proto::query_work::Executor as Wire;
+        use work_step::Requirement;
+        let rule = |method: Wire| executor_from_wire(method as i32).unwrap().map(requirement);
+        assert!(rule(Wire::Unspecified).is_none());
+        assert!(matches!(rule(Wire::TypedPages), Some(Requirement::Any)));
+        assert!(matches!(rule(Wire::IndexOnlyCount), Some(Requirement::IndexCount)));
+        assert!(matches!(rule(Wire::IndexOnlyRows), Some(Requirement::IndexRows)));
+        assert!(matches!(rule(Wire::LateMaterialize), Some(Requirement::IndexRows)));
+        assert!(matches!(rule(Wire::PrimaryColumnar), Some(Requirement::Primary)));
+        assert!(matches!(rule(Wire::PrimaryArrowFilter), Some(Requirement::Primary)));
+        assert!(matches!(rule(Wire::StrictScan), Some(Requirement::Scan)));
     }
 
     #[test]

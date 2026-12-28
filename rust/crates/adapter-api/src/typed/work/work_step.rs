@@ -186,6 +186,17 @@ pub(super) fn precision(
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Method {
+    TypedPages,
+    IndexOnlyCount,
+    IndexOnlyRows,
+    LateMaterialize,
+    PrimaryColumnar,
+    PrimaryArrowFilter,
+    StrictScan,
+}
+
 /// Executor families that share access and strategy requirements.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Requirement {
@@ -194,6 +205,24 @@ pub(super) enum Requirement {
     IndexRows,
     Primary,
     Scan,
+}
+
+/// Ordered counts and rows use the same path but require different strategies.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Any <==> method is TypedPages,
+    out is IndexCount <==> method is IndexOnlyCount,
+    out is IndexRows <==> (method is IndexOnlyRows || method is LateMaterialize),
+    out is Primary <==> (method is PrimaryColumnar || method is PrimaryArrowFilter),
+    out is Scan <==> method is StrictScan,
+))]
+pub(super) fn requirement_step(method: Method) -> Requirement {
+    match method {
+        Method::TypedPages => Requirement::Any,
+        Method::IndexOnlyCount => Requirement::IndexCount,
+        Method::IndexOnlyRows | Method::LateMaterialize => Requirement::IndexRows,
+        Method::PrimaryColumnar | Method::PrimaryArrowFilter => Requirement::Primary,
+        Method::StrictScan => Requirement::Scan,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

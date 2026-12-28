@@ -963,7 +963,7 @@ rust/crates/adapter-api/src/typed/work.rs	plan_receipt_to_wire	shell	Encodes the
 rust/crates/adapter-api/src/typed/work.rs	read_execution	shell	Decodes read_tags and checks executor_access against the same access tag before decoding the fallback.
 rust/crates/adapter-api/src/typed/work.rs	rejection_reason_from_wire	shell	Maps protobuf rejection reasons and hands required-tag admission to work_step::required.
 rust/crates/adapter-api/src/typed/work.rs	rejection_reason_to_wire	shell	maps each rejection reason variant to its matching protobuf variant
-rust/crates/adapter-api/src/typed/work.rs	requirement	shell	exhaustively projects typed executor variants to the five Requirement families consumed by permits_access and permits_strategy
+rust/crates/adapter-api/src/typed/work.rs	requirement	shell	Projects each native executor to its namesake Method for requirement_step to select the access and strategy family.
 rust/crates/adapter-api/src/typed/work.rs	selection_basis_from_wire	shell	Maps protobuf selection bases and hands required-tag admission to work_step::required.
 rust/crates/adapter-api/src/typed/work.rs	selection_basis_to_wire	shell	Projects the selection basis through the exhaustive tag table shared with the decoder.
 rust/crates/adapter-api/src/typed/work.rs	validate_plan_for_query_work	shell	Passes the pinned wire tags to access_class and strategy_class before plan_matches judges the executor and precision.

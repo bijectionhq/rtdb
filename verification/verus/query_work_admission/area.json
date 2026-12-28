@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::work_step::requirement_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::supports_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::plan_matches": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::spatial_vector_evidence": "verification/verus/query_work_admission/proof.rs",
@@ -27,6 +28,40 @@
     "proof::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs"
   },
   "controls": {
+    "query_work_count_as_rows": {
+      "defect": "Allow a count executor to report a row seek instead of grouped evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Method::IndexOnlyCount => Requirement::IndexCount,",
+          "replace": "Method::IndexOnlyCount => Requirement::IndexRows,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "requirement_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_unrestricted_scan": {
+      "defect": "Accept a strict scan without the whole-table strategy.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Method::StrictScan => Requirement::Scan,",
+          "replace": "Method::StrictScan => Requirement::Any,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "requirement_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "query_work_inverted_plan_presence": {
       "defect": "Reverses the plan requirement after validating completed work.",
       "mutate": [
