@@ -640,7 +640,7 @@ fn primary_access_path(has_id_order: bool, every_place: bool) -> AccessPath {
     match primary_step::choose_primary_access_path(has_id_order, every_place) {
         primary_step::PrimaryAccessPathKind::PrimaryKeySeek => AccessPath::PrimaryKeySeek,
         primary_step::PrimaryAccessPathKind::WholeTable => AccessPath::WholeTable,
-        primary_step::PrimaryAccessPathKind::PlaceSeek => AccessPath::PlaceSeek,
+        primary_step::PrimaryAccessPathKind::PartitionSeek => AccessPath::PartitionSeek,
     }
 }
 

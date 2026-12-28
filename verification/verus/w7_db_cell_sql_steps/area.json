@@ -1648,7 +1648,7 @@
       "mutate": [
         {
           "file": "rust/crates/database/src/serving/serving_step.rs",
-          "find": "record_answers && !strict_scan",
+          "find": "request_query_witnesses && !strict_scan",
           "replace": "!strict_scan"
         }
       ],

@@ -620,8 +620,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-          "find": "    if unwitnessed {\n        AnswerWitnessKind::Unasked\n    } else if record_answers {",
-          "replace": "    if record_answers {\n        AnswerWitnessKind::Recorded\n    } else if unwitnessed {"
+          "find": "    if unwitnessed {\n        AnswerWitnessKind::Unasked\n    } else if request_query_witnesses {",
+          "replace": "    if request_query_witnesses {\n        AnswerWitnessKind::Recorded\n    } else if unwitnessed {"
         }
       ],
       "expect": [

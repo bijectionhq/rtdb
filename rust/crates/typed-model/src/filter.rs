@@ -1,8 +1,7 @@
 //! Predicates: the one `where` language of typed reads, guards and feed selections, and its single evaluator.
-//! A [`Predicate`] always names its table and its places: explicit places and place families, or none of either, which
-//! selects every place.
-//! Every-place reads and feeds require the current writer epoch or unrestricted Read over the database.
-//! An epoch-free Submit using an every-place guard also needs Write.
+//! A predicate selects partitions by key, prefix or indexed membership.
+//! Unrestricted selections require the current writer epoch or unrestricted Read over the database.
+//! A submission without an epoch also needs Write.
 //!
 //! Evaluation follows SQL: a comparison, membership, prefix, containment or spatial test with a `Null` side is unknown, `Not`
 //! keeps it unknown, and a row is selected only when the whole predicate is true. `IsNull` is the only test that asks
@@ -48,7 +47,7 @@ pub(crate) mod valid;
 
 pub use leaf::SpatialTests;
 use meaning::{Address, may_hold};
-pub use named::{NamedPlaces, Names};
+pub use named::{PartitionSelection, Names};
 pub use shape::Asked;
 use places::Stands;
 pub use valid::ValidSelect;
@@ -294,7 +293,7 @@ pub fn collect_filter_fields(filter: &Filter, out: &mut BTreeSet<String>) {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum KeySource {
-    Indexed { family: Vec<u8>, membership: IndexedMembership },
+    Indexed { output_prefix: Vec<u8>, membership: IndexedMembership },
     IndexedIntervals { registry: MembershipRegistry, intervals: MembershipIntervalSet },
     Literal(Vec<u8>),
 }
@@ -307,7 +306,7 @@ pub struct KeyInputs {
 
 impl KeyInputs {
     pub fn scan(prefix: Vec<u8>, membership: IndexedMembership) -> Self {
-        Self { first: KeySource::Indexed { family: prefix, membership }, rest: Vec::new() }
+        Self { first: KeySource::Indexed { output_prefix: prefix, membership }, rest: Vec::new() }
     }
 
     pub fn first_mut(&mut self) -> &mut KeySource { &mut self.first }
@@ -338,10 +337,10 @@ impl IndexedMembership {
 pub struct MembershipRegistry {
     pub table: TableName,
     pub index: String,
-    pub place: Vec<u8>,
+    pub partition_key: Vec<u8>,
     /// An omitted selection on a bitemporal index uses the admitted cut's valid instant.
     pub valid: Option<ValidSelect>,
-    /// Ordered index column whose Binary or Id value names the destination place.
+    /// Ordered index column whose Binary or Id value names the destination partition.
     pub member_column: String,
 }
 
@@ -349,13 +348,13 @@ pub struct MembershipRegistry {
 pub enum MembershipSelector {
     Group(Vec<Value>),
     Prefix(Vec<Value>),
-    /// Inclusive lower and exclusive upper tuple bounds. An absent bound is the edge of the registry place.
+    /// Inclusive lower and exclusive upper tuple bounds. An absent bound is the edge of the indexed partition.
     Range { lower: Option<Vec<Value>>, upper: Option<Vec<Value>> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct MembershipInterval {
-    pub family: Vec<u8>,
+    pub output_prefix: Vec<u8>,
     pub lower: Option<Vec<Value>>,
     pub upper: Option<Vec<Value>>,
 }
@@ -377,7 +376,7 @@ impl MembershipIntervalSet {
         let mut previous_upper = None;
         for interval in &intervals {
             if !filter_step::interval_bounds_valid(
-                interval.family.len(), super::model::MAX_KEY_BYTES,
+                interval.output_prefix.len(), super::model::MAX_KEY_BYTES,
                 interval.lower.as_ref().map(Vec::len),
                 interval.upper.as_ref().map(Vec::len),
             ) {
@@ -564,9 +563,9 @@ pub fn index_shape(filter: &Filter, most_ids: usize) -> Asked<'_> {
 }
 
 /// Both exact and prefix restrictions require nonempty partition keys.
-pub(crate) fn check_places(places: &BTreeSet<Vec<u8>>, families: &BTreeSet<Vec<u8>>) -> Result<(), String> {
+pub(crate) fn check_partitions(places: &BTreeSet<Vec<u8>>, families: &BTreeSet<Vec<u8>>) -> Result<(), String> {
     if !places.iter().all(|place| is_place(place)) {
-        return Err("A selection names a place that is empty or longer than a key".to_owned());
+        return Err("A partition key must be nonempty and fit in a key".to_owned());
     }
     if !families.iter().all(|family| filter_step::prefix_valid(family.len(), super::model::MAX_KEY_BYTES)) {
         return Err("A partition prefix must be nonempty and fit in a key".to_owned());
@@ -639,12 +638,12 @@ impl Predicate {
         };
         sources.into_iter().flat_map(|union| union.selectors()).flat_map(|selector| {
             let (single, cover) = match selector {
-                KeySource::Indexed { family, membership } => (Some((family.as_slice(), membership.operand())), None),
+                KeySource::Indexed { output_prefix, membership } => (Some((output_prefix.as_slice(), membership.operand())), None),
                 KeySource::IndexedIntervals { registry, intervals } => (None, Some((registry, intervals))),
                 KeySource::Literal(_) => (None, None),
             };
             single.into_iter().chain(cover.into_iter().flat_map(|(registry, intervals)| {
-                intervals.iter().map(move |interval| (interval.family.as_slice(), MembershipOperand {
+                intervals.iter().map(move |interval| (interval.output_prefix.as_slice(), MembershipOperand {
                     registry, selector: interval.selector(),
                 }))
             }))
@@ -708,7 +707,7 @@ impl Predicate {
 
     /// Whether the predicate names no place, so that a read of it can find a row at any place of its table. It then selects
     /// every place.
-    pub fn every_place(&self) -> bool { places::takes(self.naming(), Stands { listed: false, in_family: false, member: false }) }
+    pub fn every_place(&self) -> bool { places::takes(self.naming(), Stands { listed: false, prefix_match: false, member: false }) }
 
     /// Whether a place that holds no row yet can join the selection.
     pub fn grows(&self) -> bool { places::joins(self.naming()) }
@@ -718,8 +717,8 @@ impl Predicate {
     }
 
     /// The places that the predicate names, for a reader that has to act on them.
-    pub fn named_places(&self) -> NamedPlaces<'_> {
-        NamedPlaces::of(&self.partition_in, &self.partition_prefixes, self.has_membership())
+    pub fn partition_selection(&self) -> PartitionSelection<'_> {
+        PartitionSelection::of(&self.partition_in, &self.partition_prefixes, self.has_membership())
     }
 
     /// The same rows at `places` alone, which somebody found for this predicate. There is no such selection when none was
@@ -747,7 +746,7 @@ impl Predicate {
     fn stands(&self, place: &[u8]) -> Stands {
         Stands {
             listed: self.partition_in.contains(place),
-            in_family: self.partition_prefixes.iter().any(|prefix| place.starts_with(prefix)),
+            prefix_match: self.partition_prefixes.iter().any(|prefix| place.starts_with(prefix)),
             member: self.has_membership() && (self.exact_destinations().any(|destination| destination.as_slice() == place)
                 || self.memberships().any(|(family, _)| place.starts_with(family))),
         }
@@ -755,13 +754,13 @@ impl Predicate {
 
     /// The explicit places, when they are the whole of the predicate's place selection. A family, a membership and the
     /// selection of every place name no closed set of places.
-    pub fn closed_places(&self) -> Option<&BTreeSet<Vec<u8>>> {
+    pub fn closed_partitions(&self) -> Option<&BTreeSet<Vec<u8>>> {
         places::is_closed(self.naming()).then_some(&self.partition_in)
     }
 
-    /// The rows a predicate pins by id, as storage keys: each pinned id at each of its [closed places](Self::closed_places).
+    /// The rows a predicate pins by id, as storage keys: each pinned id at each of its [closed places](Self::closed_partitions).
     pub fn pinned_keys(&self) -> Option<BTreeSet<Vec<u8>>> {
-        let places = self.closed_places()?;
+        let places = self.closed_partitions()?;
         let ids = self.pinned_ids()?;
         Some(places.iter().flat_map(|place| ids.iter().map(move |id| row_key(place, id))).collect())
     }
@@ -807,7 +806,7 @@ impl Predicate {
             return Err("An indexed projection requires a bounded prefix and a separate source table".to_owned());
         }
         if !self.exact_destinations().all(|place| is_place(place))
-            || !self.memberships().all(|(_, membership)| is_place(&membership.registry.place))
+            || !self.memberships().all(|(_, membership)| is_place(&membership.registry.partition_key))
         {
             return Err("An indexed IN destination or registry place is empty or longer than a key".to_owned());
         }
@@ -834,7 +833,7 @@ impl Predicate {
             filter_step::FilterPrecheckVerdict::NoValidTime => return Err(format!("Table {} has no valid time", def.table)),
             filter_step::FilterPrecheckVerdict::Ok | filter_step::FilterPrecheckVerdict::ZeroWidthOpenWindow => {}
         }
-        check_places(&self.partition_in, &self.partition_prefixes)?;
+        check_partitions(&self.partition_in, &self.partition_prefixes)?;
         // An index stores an open end as the greatest instant, so a window that starts there would skip every open row.
         // An instant series keeps a sample at that instant and reads it through its own ranges.
         if !def.instant_series() && self.valid.section_window().width() == 0 {
@@ -870,7 +869,7 @@ impl ErasedAddresses<'_> {
     /// `inherited_erase_touches` treats such a key, rather than reading the selection as unchanged.
     pub fn admits(&self, key: &[u8], valid: &ValidTime) -> bool {
         let address = rtdb_storage_encoding::row_key::split_key(key).map_or(Address::Unreadable, |(place, id)| self.address(&place, id));
-        let keyed = filter_step::erased_address_keyed(matches!(self.pinned, Pinned::Any), self.predicate.closed_places().is_some());
+        let keyed = filter_step::erased_address_keyed(matches!(self.pinned, Pinned::Any), self.predicate.closed_partitions().is_some());
         may_hold(self.predicate.valid.admits(valid), address, keyed)
     }
 
@@ -981,13 +980,13 @@ mod tests {
     #[test]
     fn a_selection_names_places_and_families_that_a_row_can_have() {
         let most = crate::model::MAX_KEY_BYTES;
-        let place = |place: Vec<u8>| check_places(&[b"home".to_vec(), place].into(), &BTreeSet::new()).is_ok();
+        let place = |place: Vec<u8>| check_partitions(&[b"home".to_vec(), place].into(), &BTreeSet::new()).is_ok();
         assert!(place(vec![0]) && place(vec![1; most]));
         assert!(!place(vec![]) && !place(vec![1; most + 1]));
-        let family = |family: Vec<u8>| check_places(&BTreeSet::new(), &[b"tenant".to_vec(), family].into()).is_ok();
+        let family = |family: Vec<u8>| check_partitions(&BTreeSet::new(), &[b"tenant".to_vec(), family].into()).is_ok();
         assert!(!family(vec![]) && family(b"team".to_vec()) && family(vec![1; most]));
         assert!(family(b"team\0".to_vec()) && family(b"team\0one".to_vec()) && !family(vec![1; most + 1]));
-        assert!(check_places(&BTreeSet::new(), &BTreeSet::new()).is_ok(), "the selection of every place names none");
+        assert!(check_partitions(&BTreeSet::new(), &BTreeSet::new()).is_ok(), "the selection of every place names none");
     }
 
     #[test]
@@ -1306,7 +1305,7 @@ impl From<&Predicate> for WitnessSelection {
 impl WitnessSelection {
     /// Whether the scope is every place of the table.
     pub fn every_place(&self) -> bool {
-        matches!(NamedPlaces::of(&self.partition_in, &self.partition_prefixes, false), NamedPlaces::Every)
+        matches!(PartitionSelection::of(&self.partition_in, &self.partition_prefixes, false), PartitionSelection::Every)
     }
 
     pub fn predicate(&self) -> Predicate {

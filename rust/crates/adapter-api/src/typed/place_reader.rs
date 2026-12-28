@@ -29,10 +29,10 @@ fn stays_at(place: &[u8], request: &crate::v1::QueryRequest) -> bool {
     if request.program() != Some(crate::v1::QueryProgram::Structured) { return false; }
     let crate::v1::QueryRequest {
         identity: _, database: _, writer_epoch: _, wait_millis: _, max_page_bytes: _, require_audit_proof: _,
-        selector, queries, require_cut_evidence, report_work, expect_versions, record_answers, signed_cut, unwitnessed, join, lookup, ..
+        selector, queries, require_cut_evidence, report_work, expect_versions, request_query_witnesses, signed_cut, unwitnessed, join, lookup, ..
     } = request;
     step::place_read(step::PlaceRead {
-        cut_evidence: *require_cut_evidence, work: *report_work, record: *record_answers,
+        cut_evidence: *require_cut_evidence, work: *report_work, record: *request_query_witnesses,
         versions: expect_versions.is_some(), signed_cut: signed_cut.is_some(), unwitnessed: *unwitnessed,
         speculative: matches!(selector, Some(crate::v1::query_request::Selector::Speculative(_))),
         join: join.is_some(), lookup: lookup.is_some(), queries: queries.len(),
@@ -185,7 +185,7 @@ mod tests {
         let asked: [fn(&mut crate::v1::QueryRequest); 11] = [
             |read| read.require_cut_evidence = true,
             |read| read.report_work = true,
-            |read| read.record_answers = true,
+            |read| read.request_query_witnesses = true,
             |read| read.expect_versions = Some(Default::default()),
             |read| read.signed_cut = Some(Default::default()),
             |read| read.unwitnessed = false,

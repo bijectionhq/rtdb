@@ -163,12 +163,12 @@
       ]
     },
     "a_family_counts_as_a_closed_list": {
-      "defect": "A selection with families says that its list holds every place, and a guard is cleared over places that the caller may not read.",
+      "defect": "A selection with prefixes says that its list holds every place, and a guard is cleared over places that the caller may not read.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/filter/places.rs",
-          "find": "        Places::Every | Places::Families | Places::Members => false,",
-          "replace": "        Places::Families => true,\n        Places::Every | Places::Members => false,"
+          "find": "        Places::Every | Places::Prefixes | Places::Members => false,",
+          "replace": "        Places::Prefixes => true,\n        Places::Every | Places::Members => false,"
         }
       ],
       "expect": [
@@ -184,8 +184,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/filter/places.rs",
-          "find": "    if members {\n        Places::Members\n    } else if families {\n        Places::Families",
-          "replace": "    if members && !lists {\n        Places::Members\n    } else if families {\n        Places::Families"
+          "find": "    if members {\n        Places::Members\n    } else if prefixes {\n        Places::Prefixes",
+          "replace": "    if members && !lists {\n        Places::Members\n    } else if prefixes {\n        Places::Prefixes"
         }
       ],
       "expect": [

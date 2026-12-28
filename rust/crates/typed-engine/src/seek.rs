@@ -126,12 +126,12 @@ pub fn remove_posted<Edit, Note: Copy, Other>(
 /// Where a predicate's rows are sought: the whole table where it selects every place, and otherwise each explicit
 /// place's own key range and each family's members, read from the `places` index.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PlaceSeeks {
+pub enum PartitionSeeks {
     Every,
     Named { places: BTreeSet<Vec<u8>>, families: BTreeSet<Vec<u8>> },
 }
 
-impl PlaceSeeks {
+impl PartitionSeeks {
     pub fn of(predicate: &Predicate) -> Self {
         if predicate.every_place() { return Self::Every; }
         Self::Named { places: predicate.partition_in.clone(), families: predicate.partition_prefixes.clone() }
@@ -276,18 +276,18 @@ mod tests {
 
     #[test]
     fn family_members_join_explicit_places_and_a_stray_entry_is_dropped() {
-        let seeks = PlaceSeeks::Named { places: [b"solo".to_vec()].into(), families: [b"t".to_vec()].into() };
+        let seeks = PartitionSeeks::Named { places: [b"solo".to_vec()].into(), families: [b"t".to_vec()].into() };
         let places = seeks.with_members([b"t".to_vec(), b"t\0a".to_vec(), b"u\0a".to_vec()]);
         assert_eq!(places, [b"solo".to_vec(), b"t".to_vec(), b"t\0a".to_vec()].into());
     }
 
     #[test]
     fn every_place_seeks_the_whole_table_and_the_whole_change_index_once() {
-        let seeks = PlaceSeeks::of(&Predicate {
+        let seeks = PartitionSeeks::of(&Predicate {
             table: TableName::new("app", "t").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
             valid: ValidSelect::All, filter: None,
         });
-        assert_eq!(seeks, PlaceSeeks::Every);
+        assert_eq!(seeks, PartitionSeeks::Every);
         assert!(seeks.family_ranges().is_empty());
         assert_eq!(seeks.row_ranges([b"t\0a".to_vec()]), vec![whole_range()]);
         assert_eq!(seeks.change_ranges(5), vec![whole_range()]);

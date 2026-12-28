@@ -280,7 +280,7 @@ fn define_plain(name: &str) -> proto::Mutation {
     let op = proto::mutation::Op::Define(proto::TableDef {
         table: Some(proto::Table { schema: "app".into(), name: name.into() }), valid_mode: Some(proto::ValidMode::None as i32),
         expires: Some(false), visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
-        primary_key: vec!["_id".into()], placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
+        primary_key: vec!["_id".into()], partition_by: None, ..Default::default()
     });
     proto::Mutation { op: Some(op) }
 }
@@ -1436,7 +1436,7 @@ mod writer_scope {
                 op: Some(proto::mutation::Op::Define(proto::TableDef {
                     table: Some(table()), valid_mode: Some(proto::ValidMode::None as i32), expires: Some(false),
                     visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
-                    primary_key: vec!["_id".into()], placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
+                    primary_key: vec!["_id".into()], partition_by: None, ..Default::default()
                 })),
             }],
             within: Some(proto::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
@@ -1484,7 +1484,7 @@ mod writer_scope {
     }
 
     fn read() -> rtdb_adapter_api::v1::QueryRequest {
-        rtdb_adapter_api::v1::QueryRequest { identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::from_static(&TENANT.0))), record_answers: true, ..Default::default() }
+        rtdb_adapter_api::v1::QueryRequest { identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::from_static(&TENANT.0))), request_query_witnesses: true, ..Default::default() }
     }
 
     /// A typed read: one count query over `app.rows`.

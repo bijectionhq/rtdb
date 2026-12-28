@@ -387,7 +387,7 @@ theorem the_birth_catalog_releases_an_object_that_nobody_owes :
 
 /-- A sibling still reads `7`, which the owner dropped. The open record of the owner answers for it. A check of the roots
 alone would keep the leaf until the sibling has gone. -/
-theorem the_open_record_answers_for_what_a_sibling_reads :
+theorem the_open_request_query_witnesses_for_what_a_sibling_reads :
     keptAnswered (ownerAnswers [7] [] [7]) [7] = true ∧ keptAnswered (ownerAnswers [7] [] []) [7] = false := by decide
 
 /-- Hardcoding `Ok(true)` for the answer, or bypassing the release, sweeps with an unanswered kept object pending. -/

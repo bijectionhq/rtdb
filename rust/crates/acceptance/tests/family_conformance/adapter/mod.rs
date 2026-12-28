@@ -442,7 +442,7 @@ impl Runner for Adapter {
             expect_versions: None,
             max_page_bytes: None,
             // The harness presents answers it observes as guards and held interests: every read is transactional.
-            record_answers: true,
+            request_query_witnesses: true,
             unwitnessed: false,
             join: None,
             ..Default::default()

@@ -209,7 +209,7 @@ type RegistryHistories<'v> = BTreeMap<(TableName, Vec<u8>), Vec<(Vec<u8>, &'v [S
 
 fn registry_histories<'v>(view: &'v View<'_>, predicate: &Predicate, cut: Cut) -> Result<RegistryHistories<'v>> {
     let registry_places: BTreeSet<_> = predicate.memberships().map(|(_, operand)| {
-        (&operand.registry.table, &operand.registry.place)
+        (&operand.registry.table, &operand.registry.partition_key)
     }).collect();
     Ok(all_read(registry_places.into_iter().map(|(name, place)| {
         let table = name.table_ref();
@@ -241,7 +241,7 @@ fn captured_basis(
         let access = scope.for_table(label.is_some());
         let dependency = membership_dependency(&defined.def, operand, family, generation, cut.system_time)?;
         if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
-        let key = (registry.table.clone(), registry.place.clone());
+        let key = (registry.table.clone(), registry.partition_key.clone());
         let rows = match registry_rows.entry(key.clone()) {
             std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
             std::collections::btree_map::Entry::Vacant(slot) => {
@@ -362,7 +362,7 @@ impl AnswerComparison<'_, '_> {
         let places = match members {
             Some(places) => places,
             None => {
-                let selection = PlaceSeeks::of(&query.predicate);
+                let selection = PartitionSeeks::of(&query.predicate);
                 let members = family_members(view, table, &selection)?;
                 selection.with_members(members)
             }
@@ -420,7 +420,7 @@ impl AnswerComparison<'_, '_> {
             let places = if let Some(places) = &members {
                 places.clone()
             } else {
-                let selection = PlaceSeeks::of(&query.predicate);
+                let selection = PartitionSeeks::of(&query.predicate);
                 selection.with_members(family_members(view, table, &selection)?)
             };
             places.into_iter().filter(|place| admits_carry(place)).try_fold(
@@ -1027,7 +1027,7 @@ fn inherited_erases(view: &View<'_>, table: &TableRef, selection: &Predicate, si
 fn named_cells(view: &View<'_>, table: &TableRef, selection: &Predicate) -> Option<BTreeSet<rtdb_storage_encoding::id::Place>> {
     let snapshot = view.head.snapshot();
     let class = snapshot.placement(table);
-    let places = selection.closed_places().filter(|_| class.placed_by_key_place())?;
+    let places = selection.closed_partitions().filter(|_| class.placed_by_key_place())?;
     Some(places.iter().map(|place| crate::typed::placer::place_in(snapshot.lineage_keys(), class, place)).collect())
 }
 

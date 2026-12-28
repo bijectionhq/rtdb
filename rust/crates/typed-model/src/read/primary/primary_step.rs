@@ -22,7 +22,7 @@ pub const WINDOW_SLACK: usize = 1024;
 pub enum PrimaryAccessPathKind {
     PrimaryKeySeek,
     WholeTable,
-    PlaceSeek,
+    PartitionSeek,
 }
 
 /// Checks whether a query's staging, membership, and retention-hold flags allow direct columnar execution.
@@ -222,7 +222,7 @@ pub fn filter_batch_keeps_all(set_bits: usize, num_rows: usize) -> bool {
     ensures
         out is PrimaryKeySeek <==> !has_id_order,
         out is WholeTable <==> (has_id_order && every_place),
-        out is PlaceSeek <==> (has_id_order && !every_place),
+        out is PartitionSeek <==> (has_id_order && !every_place),
 ))]
 pub fn choose_primary_access_path(
     has_id_order: bool,
@@ -233,7 +233,7 @@ pub fn choose_primary_access_path(
     } else if every_place {
         PrimaryAccessPathKind::WholeTable
     } else {
-        PrimaryAccessPathKind::PlaceSeek
+        PrimaryAccessPathKind::PartitionSeek
     }
 }
 

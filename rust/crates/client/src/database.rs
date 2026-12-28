@@ -199,7 +199,7 @@ impl HostedDatabase {
         admit: impl Fn(&proto::ReadPage) -> Result<T, Anomaly> + Send + Sync,
     ) -> Result<T, Anomaly> {
         // Only a read at a fixed version that writes nothing may be hedged.
-        let twice = database_w40_step::asks_twice(matches!(at, ReadAt::Exact(_)), message.record_answers);
+        let twice = database_w40_step::asks_twice(matches!(at, ReadAt::Exact(_)), message.request_query_witnesses);
         let once = |lane| self.read_once(expected, message, lane, &admit);
         let send = || async {
             let lane = self.connections.turn();
@@ -459,7 +459,7 @@ impl Database for HostedDatabase {
         let evidence = self.page_evidence(request.verify)?;
         let message = rtdb_adapter_api::v1::QueryRequest {
             queries: request.asks.iter().map(answers::query).collect::<Result<_, _>>()?,
-            max_page_bytes: request.max_page_bytes, record_answers: request.record, unwitnessed: !request.record,
+            max_page_bytes: request.max_page_bytes, request_query_witnesses: request.record, unwitnessed: !request.record,
             ..self.read_message(request.at, request.expect_versions.as_ref(), request.verify)
         };
         self.read_page(request.at, request.expect_versions.as_ref(), &message, |page| {

@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RouterScheme {
     #[default]
-    LearnedPerPlace,
+    LearnedPerPartition,
 }
 
 /// One row version: the entity it belongs to and the event that wrote it, its system time, transaction version and within-commit ordinal.
@@ -403,7 +403,7 @@ impl Projection {
                 digest.update([4]);
                 hash_field(digest, column);
                 digest.update(dimensions.to_be_bytes());
-                let RouterScheme::LearnedPerPlace = router;
+                let RouterScheme::LearnedPerPartition = router;
                 digest.update(VECTOR_RECIPE);
             }
         }
@@ -859,7 +859,7 @@ mod tests {
         let spatial = projection(Kind::Spatial { column: "at".to_owned(), encoding: SpatialEncoding::TypedPoint });
         assert_eq!(spatial.derive(&version(1, [("at", Owned::Point(2.35, 48.85))]), &FlatRouting).entries.len(), 1);
         assert!(spatial.derive(&version(1, [("at", Owned::Point(f64::NAN, 0.0))]), &FlatRouting).entries.is_empty());
-        let vector = projection(Kind::Vector { column: "v".to_owned(), dimensions: 2, encoding: VectorEncoding::Typed { model: None }, router: crate::projection::RouterScheme::LearnedPerPlace });
+        let vector = projection(Kind::Vector { column: "v".to_owned(), dimensions: 2, encoding: VectorEncoding::Typed { model: None }, router: crate::projection::RouterScheme::LearnedPerPartition });
         assert_eq!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5, -0.5]))]), &FlatRouting).entries.len(), 1);
         assert!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5]))]), &FlatRouting).entries.is_empty());
         assert!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.0, -0.0]))]), &FlatRouting).entries.is_empty());
@@ -902,7 +902,7 @@ mod tests {
     fn vector_dimensions_must_fit_the_router() {
         let vector = |dimensions| projection(Kind::Vector {
             column: "embedding".into(), dimensions, encoding: VectorEncoding::SqlCosine,
-            router: RouterScheme::LearnedPerPlace,
+            router: RouterScheme::LearnedPerPartition,
         });
         for dimensions in [0, MAX_DIMENSIONS + 1] {
             assert_eq!(vector(dimensions).validate().unwrap_err().code, crate::errors::INVALID_PROJECTION);

@@ -1436,7 +1436,7 @@ mod tests {
         use typed_wire::work::validate_wire_refusal_query_work;
 
         for path in [
-            NoAccess, PlaceSeek, PrimaryKeySeek, OrderedIndexSeek, UnitsSeek, WholeTable,
+            NoAccess, PartitionSeek, PrimaryKeySeek, OrderedIndexSeek, UnitsSeek, WholeTable,
             Text, VectorExact, VectorApproximate, Spatial, Fuse, Total,
         ] {
             let work = proto::QueryWork { access: typed_wire::work::access_to_wire(path) as i32, ..Default::default() };

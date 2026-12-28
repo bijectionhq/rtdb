@@ -1681,7 +1681,7 @@ pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
         count.predicate.partition_prefixes.clear();
         count.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
-                    table: grants.clone(), index: "by_group".into(), place: REGISTRY.to_vec(), valid: None, member_column: "member".into(),
+                    table: grants.clone(), index: "by_group".into(), partition_key: REGISTRY.to_vec(), valid: None, member_column: "member".into(),
                 },
                 selector: MembershipSelector::Prefix(vec![Value::Int64(0)]),
             }), residual: None,
@@ -1905,7 +1905,7 @@ pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>()
         query.predicate.partition_prefixes.clear();
         query.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
-                    table: grants.clone(), index: "by_group".into(), place: REGISTRY.to_vec(), valid: None, member_column: "member".into(),
+                    table: grants.clone(), index: "by_group".into(), partition_key: REGISTRY.to_vec(), valid: None, member_column: "member".into(),
                 },
                 selector: MembershipSelector::Prefix(vec![Value::Int64(0)]),
             }), residual: None,

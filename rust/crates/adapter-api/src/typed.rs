@@ -438,7 +438,7 @@ fn decode_index_def(index: &proto::IndexDef) -> Result<IndexDef, Status> {
             column: column.clone(), filter_fields: index.vector_filter_fields.clone(), recall: index.vector_recall.map(F64),
             model: index.vector_model.clone(),
             router: match proto::VectorRouter::try_from(index.vector_router) {
-                Ok(proto::VectorRouter::LearnedPerPlace) => RouterScheme::LearnedPerPlace,
+                Ok(proto::VectorRouter::LearnedPerPartition) => RouterScheme::LearnedPerPartition,
                 _ => return Err(invalid("a vector index requires a recognized router scheme")),
             },
         },
@@ -450,7 +450,7 @@ fn decode_index_def(index: &proto::IndexDef) -> Result<IndexDef, Status> {
 }
 
 pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
-    use proto::table_def::{Placement, VisibleBy};
+    use proto::table_def::VisibleBy;
     let visibility = match present("definition.visible_by", def.visible_by.as_ref()).map_err(field_refused)? {
         VisibleBy::Visibility(vis) => Some(ScopeTagColumn { column: vis.column.clone() }),
         VisibleBy::NoneNamed(_) => None,
@@ -464,10 +464,7 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
         valid_mode: present("definition.valid_mode", def.valid_mode).map_err(field_refused)?.try_into().map_err(invalid)?,
         expires: present("definition.expires", def.expires).map_err(field_refused)?,
         primary_key: def.primary_key.clone(),
-        partition_by: match present("definition.placement", def.placement.as_ref()).map_err(field_refused)? {
-            Placement::PartitionBy(column) => Some(column.clone()),
-            Placement::Home(_) => None,
-        },
+        partition_by: def.partition_by.clone(),
     };
     def.validate().map_err(|_| invalid("an invalid typed table definition"))?;
     Ok(DecodedDefinition { def, visibility, uncovered_fields })
@@ -521,11 +518,11 @@ fn encode_index_def(index: &IndexDef) -> proto::IndexDef {
             if *analyzer != Default::default() { wire.text_analyzer = Some((*analyzer).into()); }
             wire.text_filter_fields = filter_fields.clone();
         }
-        IndexKind::Vector { filter_fields, recall, model, router: RouterScheme::LearnedPerPlace, .. } => {
+        IndexKind::Vector { filter_fields, recall, model, router: RouterScheme::LearnedPerPartition, .. } => {
             wire.vector_filter_fields = filter_fields.clone();
             wire.vector_recall = recall.map(|target| target.0);
             wire.vector_model = model.clone();
-            wire.vector_router = proto::VectorRouter::LearnedPerPlace as i32;
+            wire.vector_router = proto::VectorRouter::LearnedPerPartition as i32;
         }
         IndexKind::Spatial { filter_fields, .. } => wire.spatial_filter_fields = filter_fields.clone(),
         IndexKind::Ordered { .. } | IndexKind::Total { .. } => {}
@@ -534,7 +531,7 @@ fn encode_index_def(index: &IndexDef) -> proto::IndexDef {
 }
 
 pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>, uncovered_fields: &std::collections::BTreeSet<String>) -> proto::TableDef {
-    use proto::table_def::{Placement, VisibleBy};
+    use proto::table_def::VisibleBy;
     proto::TableDef {
         table: Some(table_to_wire(&def.table)),
         columns: def.columns.iter().map(|column| proto::ColumnDef {
@@ -551,10 +548,7 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
             None => VisibleBy::NoneNamed(proto::Empty {}),
         }),
         primary_key: def.primary_key.clone(),
-        placement: Some(match &def.partition_by {
-            Some(column) => Placement::PartitionBy(column.clone()),
-            None => Placement::Home(proto::Empty {}),
-        }),
+        partition_by: def.partition_by.clone(),
         uncovered_fields: uncovered_fields.iter().cloned().collect(),
     }
 }
@@ -645,7 +639,7 @@ fn key_source(source: &proto::filter::key_in::Source) -> Result<KeySource, Statu
     match source.input.as_ref().ok_or_else(|| invalid("missing IN source"))? {
         Input::Value(value) => Ok(KeySource::Literal(value.to_vec())),
         Input::Scan(scan) => Ok(KeySource::Indexed {
-            family: scan.output_prefix.to_vec(),
+            output_prefix: scan.output_prefix.to_vec(),
             membership: indexed_membership(scan.query.as_ref().ok_or_else(|| invalid("missing index scan"))?)?,
         }),
         Input::Ranges(ranges) => {
@@ -655,7 +649,7 @@ fn key_source(source: &proto::filter::key_in::Source) -> Result<KeySource, Statu
             }
             let intervals = ranges.intervals.iter().map(|interval| {
                 let (lower, upper) = membership_bounds(interval.range.as_ref().ok_or_else(invalid_membership_intervals)?)?;
-                Ok(MembershipInterval { family: interval.output_prefix.to_vec(), lower, upper })
+                Ok(MembershipInterval { output_prefix: interval.output_prefix.to_vec(), lower, upper })
             }).collect::<Result<Vec<_>, Status>>()?;
             Ok(KeySource::IndexedIntervals {
                 registry: membership_registry(query)?,
@@ -760,7 +754,7 @@ fn membership_registry(set: &proto::filter::IndexScan) -> Result<MembershipRegis
     Ok(MembershipRegistry {
         table: table(set.table.as_ref())?,
         index: set.index.clone(),
-        place: set.partition_key.to_vec(),
+        partition_key: set.partition_key.to_vec(),
         valid: set.valid.as_ref().map(|valid| valid_select(Some(valid))).transpose()?,
         member_column: set.project.clone(),
     })
@@ -1610,7 +1604,7 @@ mod tests {
         proto::TableDef {
             table: Some(table_to_wire(table)), valid_mode: Some(proto::ValidMode::None as i32), expires: Some(false),
             visible_by: Some(proto::table_def::VisibleBy::NoneNamed(proto::Empty {})),
-            primary_key: vec!["_id".into()], placement: Some(proto::table_def::Placement::Home(proto::Empty {})), ..Default::default()
+            primary_key: vec!["_id".into()], partition_by: None, ..Default::default()
         }
     }
 
@@ -1642,15 +1636,15 @@ mod tests {
     fn a_public_definition_round_trips_its_partition_column() {
         let table = TableName::new("app", "placed").unwrap();
         let wire = proto::TableDef {
-            placement: Some(proto::table_def::Placement::PartitionBy("_id".into())),
+            partition_by: Some("_id".into()),
             ..bare(&table)
         };
         let DecodedDefinition { def, .. } = definition(&wire).unwrap();
         assert_eq!(def.partition_by, Some("_id".to_owned()));
         assert_eq!(definition_to_wire(&def, None), wire);
         assert_eq!(definition(&bare(&table)).unwrap().def.partition_by, None);
+        assert!(definition(&proto::TableDef { partition_by: Some(String::new()), ..wire.clone() }).is_err());
         for (field, lost) in [
-            ("definition.placement", proto::TableDef { placement: None, ..wire.clone() }),
             ("definition.visible_by", proto::TableDef { visible_by: None, ..wire.clone() }),
             ("definition.valid_mode", proto::TableDef { valid_mode: None, ..wire.clone() }),
             ("definition.expires", proto::TableDef { expires: None, ..wire }),
@@ -1671,7 +1665,7 @@ mod tests {
             }).collect(),
             indexes: vec![proto::IndexDef {
                 name: "by_v".into(), kind: Some(proto::index_def::Kind::Vector("v".into())),
-                vector_router: proto::VectorRouter::LearnedPerPlace as i32,
+                vector_router: proto::VectorRouter::LearnedPerPartition as i32,
                 vector_model: Some("embed/v2".into()), ..Default::default()
             }, proto::IndexDef {
                 name: "by_p".into(), kind: Some(proto::index_def::Kind::Spatial("p".into())),
@@ -1780,20 +1774,20 @@ mod tests {
     }
 
     #[test]
-    fn read_request_record_answers_defaults_false_and_round_trips_wire() {
+    fn read_request_request_query_witnesses_defaults_false_and_round_trips_wire() {
         use prost::Message;
 
         let default_req = crate::v1::QueryRequest::default();
-        assert!(!default_req.record_answers);
+        assert!(!default_req.request_query_witnesses);
 
         let transactional_req = crate::v1::QueryRequest {
             database: "orders".into(),
-            record_answers: true,
+            request_query_witnesses: true,
             ..Default::default()
         };
         let encoded = transactional_req.encode_to_vec();
         let decoded = crate::v1::QueryRequest::decode(encoded.as_slice()).unwrap();
-        assert!(decoded.record_answers);
+        assert!(decoded.request_query_witnesses);
         assert_eq!(decoded.database, "orders");
     }
 }

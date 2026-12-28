@@ -106,7 +106,7 @@ pub struct IndexCoverageStats {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TypedReadOptions {
     /// Whether to record `Guard::Query` observations.
-    pub record_answers: bool,
+    pub request_query_witnesses: bool,
     /// Whether to populate zero-copy columnar Arrow batches.
     pub prefer_columnar: bool,
     /// Optional caller ceiling on each materialized output page (rows plus side metadata).
@@ -148,20 +148,20 @@ impl AdapterRows {
     #[cfg(any(test, feature = "test-support"))]
     pub async fn read_typed_columnar(
         head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter,
-        record_answers: bool, work: impl Into<engine_read::ReadReport>,
+        request_query_witnesses: bool, work: impl Into<engine_read::ReadReport>,
     ) -> Result<Self> {
-        read_typed_columnar(head, storage, queries, at, scope, record_answers, work).await
+        read_typed_columnar(head, storage, queries, at, scope, request_query_witnesses, work).await
     }
 
     /// Columnar typed read honoring an optional caller `max_page_bytes` output ceiling.
     #[allow(clippy::too_many_arguments)]
     pub async fn read_typed_columnar_bounded(
         head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter,
-        record_answers: bool, max_page_bytes: Option<u64>, work: impl Into<engine_read::ReadReport>,
+        request_query_witnesses: bool, max_page_bytes: Option<u64>, work: impl Into<engine_read::ReadReport>,
     ) -> Result<Self> {
         let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
         let options = TypedReadOptions {
-            record_answers,
+            request_query_witnesses,
             prefer_columnar: true,
             max_page_bytes,
             ..Default::default()
@@ -180,9 +180,9 @@ impl AdapterRows {
     #[cfg(any(test, feature = "test-support"))]
     pub async fn read_typed_columnar_with_zone_map_stats(
         head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter,
-        record_answers: bool, work: impl Into<engine_read::ReadReport>,
+        request_query_witnesses: bool, work: impl Into<engine_read::ReadReport>,
     ) -> Result<(Self, rtdb_fold_persisted::persisted::ZoneMapPruningStats)> {
-        read_typed_columnar_with_zone_map_stats(head, storage, queries, at, scope, record_answers, work).await
+        read_typed_columnar_with_zone_map_stats(head, storage, queries, at, scope, request_query_witnesses, work).await
     }
 
     /// Answers `queries` with explicit [`TypedReadOptions`] and returns exact [`IndexCoverageStats`].
@@ -198,7 +198,7 @@ impl AdapterRows {
 /// Answers `queries` at the head, or at the applied position `at` within the history window.
 pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, work: impl Into<engine_read::ReadReport>) -> Result<AdapterRows> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
-    let options = TypedReadOptions { record_answers: true, ..Default::default() };
+    let options = TypedReadOptions { request_query_witnesses: true, ..Default::default() };
     read_typed_at(head, storage, queries, cut, scope, options, None, &work.into()).await
 }
 
@@ -210,7 +210,7 @@ pub async fn read_typed_with_zone_map_stats(
 ) -> Result<(AdapterRows, rtdb_fold_persisted::persisted::ZoneMapPruningStats)> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
     let mut stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
-    let options = TypedReadOptions { record_answers: true, ..Default::default() };
+    let options = TypedReadOptions { request_query_witnesses: true, ..Default::default() };
     let rows = read_typed_at_mode_inner(
         head, storage, queries, cut, scope, options, None, &work.into(), Some(&mut stats), None,
     ).await?;
@@ -221,10 +221,10 @@ pub async fn read_typed_with_zone_map_stats(
 #[cfg(any(test, feature = "test-support"))]
 pub async fn read_typed_columnar(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter,
-    record_answers: bool, work: impl Into<engine_read::ReadReport>,
+    request_query_witnesses: bool, work: impl Into<engine_read::ReadReport>,
 ) -> Result<AdapterRows> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
-    let options = TypedReadOptions { record_answers, prefer_columnar: true, ..Default::default() };
+    let options = TypedReadOptions { request_query_witnesses, prefer_columnar: true, ..Default::default() };
     read_typed_at(head, storage, queries, cut, scope, options, None, &work.into()).await
 }
 
@@ -232,11 +232,11 @@ pub async fn read_typed_columnar(
 #[cfg(any(test, feature = "test-support"))]
 pub async fn read_typed_columnar_with_zone_map_stats(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ScopeFilter,
-    record_answers: bool, work: impl Into<engine_read::ReadReport>,
+    request_query_witnesses: bool, work: impl Into<engine_read::ReadReport>,
 ) -> Result<(AdapterRows, rtdb_fold_persisted::persisted::ZoneMapPruningStats)> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
     let mut stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
-    let options = TypedReadOptions { record_answers, prefer_columnar: true, ..Default::default() };
+    let options = TypedReadOptions { request_query_witnesses, prefer_columnar: true, ..Default::default() };
     let rows = read_typed_at_mode_inner(
         head, storage, queries, cut, scope, options, None, &work.into(), Some(&mut stats), None,
     ).await?;
@@ -295,7 +295,7 @@ async fn read_typed_at_mode_inner(
 ) -> Result<AdapterRows> {
     require_read_owner(head.fold(), cut.basis)?;
     let head = &head.read_at(cut);
-    let TypedReadOptions { record_answers, prefer_columnar, max_page_bytes } = options;
+    let TypedReadOptions { request_query_witnesses, prefer_columnar, max_page_bytes } = options;
     engine_read::TypedPages::plan(queries).with_max_page_bytes(max_page_bytes).check()?;
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
 
@@ -315,7 +315,7 @@ async fn read_typed_at_mode_inner(
     let names = engine_read::TypedPages::plan(read_policy::batch_queries(queries, redemption.as_ref().map(Redemption::queries))).selected_tables();
     let (mut source, definitions) = open_typed_sections(head, storage, scope, &names, head.expiry_at(cut), &mut admission).await?;
     configure_read(&mut source, observation.is_some(), stats_out.is_some(), index_stats_out.is_some(),
-        queries.len(), redemption.is_some(), record_answers);
+        queries.len(), redemption.is_some(), request_query_witnesses);
     let cut = source.cut;
     let incarnation = head.incarnation_at(cut.basis.position());
     let Evaluated { mut result, columns: mut columnar_answers } = evaluate_batch(
@@ -323,7 +323,7 @@ async fn read_typed_at_mode_inner(
     ).await?;
     let queries = read_policy::batch_queries(queries, redemption.as_ref().map(Redemption::queries));
     let records = result.record_pages(
-        &source, &mut admission, &definitions, cut, incarnation, scope, queries, read_policy::record_batch(record_answers, redemption.is_some()), Ok,
+        &source, &mut admission, &definitions, cut, incarnation, scope, queries, read_policy::record_batch(request_query_witnesses, redemption.is_some()), Ok,
     ).await?;
     append_series_columns(prefer_columnar, &result.answers, &mut admission, &mut columnar_answers)?;
     let query_dependencies = records.answers;
@@ -355,7 +355,7 @@ fn observe_physical_read(
 
 fn configure_read(
     source: &mut DurableSections<'_>, observed: bool, asked_zones: bool, asked_index: bool,
-    count: usize, redeeming: bool, record_answers: bool,
+    count: usize, redeeming: bool, request_query_witnesses: bool,
 ) {
     let shared_zm_stats = adapter_read_w30_step::is_counted(observed, asked_zones).then(|| {
         Arc::new(std::sync::Mutex::new(rtdb_fold_persisted::persisted::ZoneMapPruningStats::default()))
@@ -366,7 +366,7 @@ fn configure_read(
             ..IndexCoverageStats::default()
         }))
     });
-    if !record_answers { source.series_purpose = read::series::Purpose::Page; }
+    if !request_query_witnesses { source.series_purpose = read::series::Purpose::Page; }
     source.zone_map_stats = shared_zm_stats;
     source.index_stats = shared_index_stats;
 }
@@ -377,7 +377,7 @@ async fn evaluate_batch(
     current_incarnation: u64, work: &engine_read::ReadReport, options: TypedReadOptions, queries: &[Query],
     redemption: Option<&mut Redemption<'_>>,
 ) -> Result<Evaluated> {
-    let TypedReadOptions { record_answers, prefer_columnar, max_page_bytes } = options;
+    let TypedReadOptions { request_query_witnesses, prefer_columnar, max_page_bytes } = options;
     let cut = source.cut;
     let scope = source.scope;
     let storage = source.storage;
@@ -386,7 +386,7 @@ async fn evaluate_batch(
     let clock = work.enabled().then_some(&now as engine_read::WorkClock<'_>);
     let batch = TypedBatch {
         definitions, cut, scope, erasures, incarnation: current_incarnation, clock, report: work,
-        max_page_bytes, records: record_answers, columns: prefer_columnar,
+        max_page_bytes, records: request_query_witnesses, columns: prefer_columnar,
     };
     Ok(match redemption {
         Some(redemption) => {
@@ -762,7 +762,7 @@ fn apply_zone_map_access_filters(
             }
         }
         (_, RowAccess::All) => {
-            if let Some(places) = predicate.closed_places() {
+            if let Some(places) = predicate.closed_partitions() {
                 query = query.with_places(places.iter().cloned());
             }
         }
@@ -3002,7 +3002,7 @@ fn covering_row_shape(
 
 fn covering_walk(
     defined: &Defined, query: &Query, visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>,
-    place_access: bool, has_fork_ancestry: bool, record_answers: bool,
+    place_access: bool, has_fork_ancestry: bool, request_query_witnesses: bool,
 ) -> Option<CoveringWalk> {
     use rtdb_typed_model::{model::IndexKind, query::Shape, operators::seek};
 
@@ -3014,7 +3014,7 @@ fn covering_walk(
     };
     let primary = read::primary_order(&query.predicate, order);
     // Primary pagination needs storage-key cursors and one pinned run of ids.
-    if adapter_read_w29_step::keeps_primary_walk(primary, record_answers, after.is_some()) { return None; }
+    if adapter_read_w29_step::keeps_primary_walk(primary, request_query_witnesses, after.is_some()) { return None; }
     let page = seek::ordered_page(&defined.def, &query.predicate, order, after.as_ref())?;
     let IndexKind::Ordered { columns } = &defined.def.index(&page.index)?.kind else { return None; };
     if adapter_read_w29_step::leaves_id_order(primary, page.has_single_id_run()) { return None; }
@@ -3076,7 +3076,7 @@ fn eligible_covering_walk(
     // Spatial predicates use the shared typed reader's cover and exact residual.
     if query.predicate.row_filter().is_some_and(rtdb_typed_model::filter::Filter::has_spatial) { return None; }
     if !adapter_read_w30_step::may_cover(
-        query.predicate.closed_places().is_some(), query.section_after.is_some(), rows,
+        query.predicate.closed_partitions().is_some(), query.section_after.is_some(), rows,
         !query.staged.is_empty(), read::query_posting(query).is_some(), access == RowAccess::Hidden,
     ) {
         return None;
@@ -3097,14 +3097,14 @@ fn plan_typed_covering_query(
     cut: Cut,
     visibility: Option<&ScopeTagColumn>,
     access: RowAccess<'_>,
-    record_answers: bool,
+    request_query_witnesses: bool,
 ) -> Option<TypedCoveringPlan> {
     use rtdb_index::coverage::{CoverageQueryShape, plan_index_coverage};
     use rtdb_typed_model::{index_projection::section_key, query::Shape};
 
     let (place_access, has_fork_ancestry) = eligible_covering_walk(head, query, visibility, access)?;
     let generation = source.generation(&defined.def.table.table_ref());
-    let walk = covering_walk(defined, query, visibility, access, place_access, has_fork_ancestry, record_answers)?;
+    let walk = covering_walk(defined, query, visibility, access, place_access, has_fork_ancestry, request_query_witnesses)?;
     let (index_name, index_columns, window, predicate_in_ranges, ordered_page, use_primary_resume, shape) = match walk {
         CoveringWalk::Count { index, columns, window, predicate_in_ranges } =>
             (index, columns, Some(window), predicate_in_ranges, None, false, CoverageQueryShape::Count),
@@ -3118,7 +3118,7 @@ fn plan_typed_covering_query(
 
     let (fetch, indexed_visibility_column) = covering_visibility(defined, visibility, access, place_access, &index_columns);
     let (capped, complete) = (matches!(query.shape, Shape::Count), matches!(query.shape, Shape::CompleteCount));
-    if adapter_read_w29_step::needs_evaluator(predicate_in_ranges, capped, record_answers, complete) { return None; }
+    if adapter_read_w29_step::needs_evaluator(predicate_in_ranges, capped, request_query_witnesses, complete) { return None; }
     let request = covering_request(head, defined, query, shape, predicate_in_ranges, fetch, has_fork_ancestry);
     let plan = plan_index_coverage(&descriptor, &request);
     Some(TypedCoveringPlan {
@@ -4691,7 +4691,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&count_q),
             None,
             &ScopeFilter::Unrestricted,
-            TypedReadOptions { record_answers: false, prefer_columnar: false, max_page_bytes: None },
+            TypedReadOptions { request_query_witnesses: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::from(true),
         )
         .await
@@ -4723,7 +4723,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&count_ge_q),
             None,
             &ScopeFilter::Unrestricted,
-            TypedReadOptions { record_answers: false, prefer_columnar: false, max_page_bytes: None },
+            TypedReadOptions { request_query_witnesses: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         )
         .await
@@ -4734,7 +4734,7 @@ mod covering_scan_tests {
         let mut complete = count_ge_q.clone();
         complete.shape = Shape::CompleteCount;
         complete.predicate.filter = Some(Filter::And(vec![open_ge_150.clone()]));
-        let recorded = TypedReadOptions { record_answers: true, ..Default::default() };
+        let recorded = TypedReadOptions { request_query_witnesses: true, ..Default::default() };
         let (covered, stats) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&complete), None, &ScopeFilter::Unrestricted, recorded, true,
         ).await.unwrap();
@@ -4784,7 +4784,7 @@ mod covering_scan_tests {
                 std::slice::from_ref(&proj_q),
                 None,
                 &ScopeFilter::Unrestricted,
-                TypedReadOptions { record_answers: true, prefer_columnar: true, max_page_bytes: None },
+                TypedReadOptions { request_query_witnesses: true, prefer_columnar: true, max_page_bytes: None },
                 ReadReport::default(),
             )
             .await
@@ -4799,7 +4799,7 @@ mod covering_scan_tests {
 
             let (general, general_stats) = AdapterRows::read_typed_with_index_stats(
                 &head, &files, std::slice::from_ref(&proj_q), None, &ScopeFilter::Unrestricted,
-                TypedReadOptions { record_answers: true, max_page_bytes: GENERAL_READER, ..Default::default() },
+                TypedReadOptions { request_query_witnesses: true, max_page_bytes: GENERAL_READER, ..Default::default() },
                 ReadReport::default(),
             )
             .await
@@ -4883,7 +4883,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&late_q),
             None,
             &ScopeFilter::Unrestricted,
-            TypedReadOptions { record_answers: true, prefer_columnar: true, max_page_bytes: None },
+            TypedReadOptions { request_query_witnesses: true, prefer_columnar: true, max_page_bytes: None },
             ReadReport::from(true),
         )
         .await
@@ -4937,7 +4937,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&residual_q),
             None,
             &ScopeFilter::Unrestricted,
-            TypedReadOptions { record_answers: false, prefer_columnar: false, max_page_bytes: None },
+            TypedReadOptions { request_query_witnesses: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         )
         .await
@@ -5002,7 +5002,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&staged_count_q),
             None,
             &ScopeFilter::Unrestricted,
-            TypedReadOptions { record_answers: false, prefer_columnar: false, max_page_bytes: None },
+            TypedReadOptions { request_query_witnesses: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         )
         .await
@@ -5020,7 +5020,7 @@ mod covering_scan_tests {
     async fn read_every_page(
         head: &CapturedHead, files: &DatabaseFiles, mut query: Query, record: bool, indexed: read::Executor,
     ) -> (Vec<(Vec<u8>, Vec<u8>, i64)>, usize) {
-        let options = TypedReadOptions { record_answers: record, ..Default::default() };
+        let options = TypedReadOptions { request_query_witnesses: record, ..Default::default() };
         let readers = [
             (indexed, options),
             (read::Executor::TypedPages, TypedReadOptions { max_page_bytes: GENERAL_READER, ..options }),
@@ -5161,7 +5161,7 @@ mod covering_scan_tests {
                     let query = rows_at(ValidSelect::At(at), columns, limit);
                     let (answer, stats) = AdapterRows::read_typed_with_index_stats(
                         &head, &files, std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted,
-                        TypedReadOptions { record_answers: true, prefer_columnar: false, max_page_bytes: None },
+                        TypedReadOptions { request_query_witnesses: true, prefer_columnar: false, max_page_bytes: None },
                         ReadReport::default(),
                     ).await.unwrap();
                     assert_eq!(stats.plans[0].as_ref().unwrap().is_index_only(), covered);
@@ -5489,7 +5489,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&late_q),
             None,
             &ScopeFilter::Unrestricted,
-            TypedReadOptions { record_answers: false, prefer_columnar: true, max_page_bytes: None },
+            TypedReadOptions { request_query_witnesses: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::from(true),
         )
         .await
@@ -5528,7 +5528,7 @@ mod covering_scan_tests {
             std::slice::from_ref(&count_q),
             None,
             &ScopeFilter::Unrestricted,
-            TypedReadOptions { record_answers: false, prefer_columnar: false, max_page_bytes: None },
+            TypedReadOptions { request_query_witnesses: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::from(true),
         )
         .await
@@ -5805,17 +5805,17 @@ mod covering_scan_tests {
 
         let (cnt_warm, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&count_q), None, &ScopeFilter::Unrestricted,
-            TypedReadOptions { record_answers: true, prefer_columnar: false, max_page_bytes: None },
+            TypedReadOptions { request_query_witnesses: true, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (proj_warm, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&project_q), None, &ScopeFilter::Unrestricted,
-            TypedReadOptions { record_answers: false, prefer_columnar: true, max_page_bytes: None },
+            TypedReadOptions { request_query_witnesses: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (late_warm, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&late_q), None, &ScopeFilter::Unrestricted,
-            TypedReadOptions { record_answers: false, prefer_columnar: true, max_page_bytes: None },
+            TypedReadOptions { request_query_witnesses: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
 
@@ -5826,17 +5826,17 @@ mod covering_scan_tests {
 
         let (cnt_repeat, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&count_q), None, &ScopeFilter::Unrestricted,
-            TypedReadOptions { record_answers: true, prefer_columnar: false, max_page_bytes: None },
+            TypedReadOptions { request_query_witnesses: true, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (proj_repeat, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&project_q), None, &ScopeFilter::Unrestricted,
-            TypedReadOptions { record_answers: false, prefer_columnar: true, max_page_bytes: None },
+            TypedReadOptions { request_query_witnesses: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (late_repeat, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&late_q), None, &ScopeFilter::Unrestricted,
-            TypedReadOptions { record_answers: false, prefer_columnar: true, max_page_bytes: None },
+            TypedReadOptions { request_query_witnesses: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         assert_eq!(storage_pool.budget().section_decodes(), sec_decodes_after_warm);
@@ -5856,13 +5856,13 @@ mod covering_scan_tests {
 
         let (general_count, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&count_q), None, &ScopeFilter::Unrestricted,
-            TypedReadOptions { record_answers: true, prefer_columnar: false, max_page_bytes: GENERAL_READER },
+            TypedReadOptions { request_query_witnesses: true, prefer_columnar: false, max_page_bytes: GENERAL_READER },
             ReadReport::default(),
         ).await.unwrap();
         assert_eq!(general_count.answers[0].answer, cnt_warm.answers[0].answer);
         let (general_rows, _) = AdapterRows::read_typed_with_index_stats(
             &head, &files, std::slice::from_ref(&late_q), None, &ScopeFilter::Unrestricted,
-            TypedReadOptions { record_answers: false, prefer_columnar: false, max_page_bytes: GENERAL_READER },
+            TypedReadOptions { request_query_witnesses: false, prefer_columnar: false, max_page_bytes: GENERAL_READER },
             ReadReport::default(),
         ).await.unwrap();
         assert_eq!(general_rows.answers[0].answer, late_warm.answers[0].answer);
@@ -6428,7 +6428,7 @@ mod covering_scan_tests {
                     None,
                     &ScopeFilter::Unrestricted,
                     TypedReadOptions {
-                        record_answers: false,
+                        request_query_witnesses: false,
                         prefer_columnar,
                         max_page_bytes: None,
                     },
@@ -6504,7 +6504,7 @@ mod covering_scan_tests {
                 None,
                 &ScopeFilter::Unrestricted,
                 TypedReadOptions {
-                    record_answers: false,
+                    request_query_witnesses: false,
                     prefer_columnar: false,
                     max_page_bytes: None,
                 },
@@ -6535,7 +6535,7 @@ mod covering_scan_tests {
                     None,
                     &ScopeFilter::Unrestricted,
                     TypedReadOptions {
-                        record_answers: false,
+                        request_query_witnesses: false,
                         prefer_columnar,
                         max_page_bytes: None,
                     },
@@ -6594,7 +6594,7 @@ mod covering_scan_tests {
                         None,
                         &ScopeFilter::Unrestricted,
                         TypedReadOptions {
-                            record_answers: false,
+                            request_query_witnesses: false,
                             prefer_columnar,
                             max_page_bytes: None,
                         },
@@ -6758,7 +6758,7 @@ mod covering_scan_tests {
             None,
             &ScopeFilter::Unrestricted,
             TypedReadOptions {
-                record_answers: false,
+                request_query_witnesses: false,
                 prefer_columnar: false,
                 max_page_bytes: None,
             },
@@ -6783,7 +6783,7 @@ mod covering_scan_tests {
             None,
             &ScopeFilter::Unrestricted,
             TypedReadOptions {
-                record_answers: false,
+                request_query_witnesses: false,
                 prefer_columnar: false,
                 max_page_bytes: None,
             },
@@ -7099,7 +7099,7 @@ mod covering_scan_tests {
         assert_eq!(warm.columnar_answers[&0], cold.columnar_answers[&0]);
         assert!(warm.query_dependencies.iter().all(Option::is_none));
 
-        // Verify `record_answers = false` performs zero HeldAnswers PUTs, while `record_answers = true`
+        // Verify `request_query_witnesses = false` performs zero HeldAnswers PUTs, while `request_query_witnesses = true`
         // produces the exact same columnar batch and seals/persists its HeldAnswers custody record.
         let db_uuid = uuid::Uuid::from_bytes(db_id);
         let held_prefix = rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(db_uuid).unwrap().into_key();

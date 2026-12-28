@@ -63,7 +63,7 @@ fn vector_projection(declaration: &IndexDeclaration) -> Result<Kind> {
     let [column] = declaration.columns.as_slice() else { return Err(invalid_record()); };
     let dimensions = sql_step::vector_width(spec.dimensions).ok_or_else(invalid_record)?;
     Ok(Kind::Vector {
-        column: column.clone(), dimensions, encoding: VectorEncoding::SqlCosine, router: RouterScheme::LearnedPerPlace,
+        column: column.clone(), dimensions, encoding: VectorEncoding::SqlCosine, router: RouterScheme::LearnedPerPartition,
     })
 }
 

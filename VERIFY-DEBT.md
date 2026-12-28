@@ -12440,3 +12440,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - refactor(keys): classify lineage secret failures at the key home boundary (unverified)
   - [ ] Run `cargo test --locked -p rtdb-keys lost_lineage_is_distinct` and `cargo test --locked -p rtdb-unit-store birth_records`.
     Check that the key-home errors retain their existing code and refusal category.
+
+- [ ] refactor(api): expose optional partition columns and partition query plans (unverified)
+  - [ ] Regenerate v1 bindings and the persisted name and verification inventories. Typecheck, build and lint the definition, partition selection, vector router and query work consumers. Exercise omission and invalid columns, IN membership, prefix matching, ordered scans, witnesses, plan receipts, SDK and conformance cases. Recheck decision support, interest postings and footprint proofs and shell mutations.

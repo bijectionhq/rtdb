@@ -73,7 +73,7 @@ fn spatial_count_narrows_by_cover_and_inline_fields_and_applies_the_visible_over
             assert_eq!((work.access, work.index.as_deref(), work.rows_examined), (AccessPath::Spatial, Some("geo"), 2));
             assert!(all.result.answers[0].read_footprint().unwrap().derived.is_some());
         } else {
-            assert_eq!((work.access, work.rows_examined), (AccessPath::PlaceSeek, 4));
+            assert_eq!((work.access, work.rows_examined), (AccessPath::PartitionSeek, 4));
         }
         let scope = ScopeFilter::scoped(ScopeGrant { read: [b"a".to_vec()].into(), ..Default::default() });
         assert_eq!(read(&db, count.clone(), &scope).result.answers[0].answer, Answer::Count(1));

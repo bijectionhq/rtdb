@@ -1387,7 +1387,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let heads = route.bind(reader(&["orders"]).await, None);
 
     let membership = IndexedMembership {
-        registry: MembershipRegistry { table: registry, index: "members".into(), place: b"registry".to_vec(),
+        registry: MembershipRegistry { table: registry, index: "members".into(), partition_key: b"registry".to_vec(),
             valid: None, member_column: "value".into() },
         selector: MembershipSelector::Range { lower: None, upper: None },
     };
@@ -1395,7 +1395,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         table: table(), partition_in: Default::default(), partition_prefixes: Default::default(), projection: rtdb_typed_model::interest::ChangeProjection::Ids,
         filter: Some(Filter::KeyIn {
             union: KeyInputs::new([
-                KeySource::Indexed { family: b"team".to_vec(), membership: membership.clone() },
+                KeySource::Indexed { output_prefix: b"team".to_vec(), membership: membership.clone() },
                 KeySource::Literal(direct.to_vec()),
             ]).unwrap(), residual: None,
         }),

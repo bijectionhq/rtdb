@@ -4772,7 +4772,7 @@ class TransactionShellTests(ShellCase):
     def test_held_answer_erase_premise_uses_admitted_dependencies(self):
         for law, original, replacement in (
             ("hosted answers gather erase dependencies while the answering cut and scope are held",
-             "&source, &mut admission, &definitions, cut, incarnation, scope, queries, read_policy::record_batch(record_answers, redemption.is_some()), Ok,", "None;"),
+             "&source, &mut admission, &definitions, cut, incarnation, scope, queries, read_policy::record_batch(request_query_witnesses, redemption.is_some()), Ok,", "None;"),
             ("the same held erasure premise applies to staged-free recipe registration",
              "check_erasure(&self.erasure, self.witness.cut().basis.version())?;", ""),
             ("the family purge retires held ranges before recording settlement",

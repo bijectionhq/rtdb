@@ -67,7 +67,7 @@ pub fn facts(query: &Query, indexed: bool) -> Asked {
         section_fits: query.admits_section(),
         resumes_section: query.section_after.is_some(),
         staged: !query.staged.is_empty(),
-        bounded: indexed || query.predicate.closed_places().is_some(),
+        bounded: indexed || query.predicate.closed_partitions().is_some(),
         stamped: matches!(query.shape, Shape::PrimaryRows { include_system_from: true, .. }),
     }
 }

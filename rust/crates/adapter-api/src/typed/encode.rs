@@ -139,14 +139,14 @@ fn selector_to_wire(selector: &KeySource) -> proto::filter::key_in::Source {
     use proto::filter::key_in::{Interval, Ranges, Scan, Source, source::Input};
     let input = match selector {
         KeySource::Literal(value) => Input::Value(Bytes::copy_from_slice(value)),
-        KeySource::Indexed { family, membership } => Input::Scan(Scan {
+        KeySource::Indexed { output_prefix, membership } => Input::Scan(Scan {
             query: Some(index_scan_to_wire(membership)),
-            output_prefix: Bytes::copy_from_slice(family),
+            output_prefix: Bytes::copy_from_slice(output_prefix),
         }),
         KeySource::IndexedIntervals { registry, intervals } => Input::Ranges(Ranges {
             query: Some(registry_to_wire(registry)),
             intervals: intervals.iter().map(|interval| Interval {
-                output_prefix: Bytes::copy_from_slice(&interval.family),
+                output_prefix: Bytes::copy_from_slice(&interval.output_prefix),
                 range: Some(membership_range_to_wire(interval.lower.as_deref(), interval.upper.as_deref())),
             }).collect(),
         }),
@@ -183,7 +183,7 @@ fn registry_to_wire(registry: &MembershipRegistry) -> proto::filter::IndexScan {
     proto::filter::IndexScan {
         table: Some(table_to_wire(&registry.table)),
         index: registry.index.clone(),
-        partition_key: Bytes::copy_from_slice(&registry.place),
+        partition_key: Bytes::copy_from_slice(&registry.partition_key),
         group: Vec::new(),
         valid: registry.valid.map(valid_select_to_wire),
         ordered_selector: None,

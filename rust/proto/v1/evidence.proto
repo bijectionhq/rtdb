@@ -143,9 +143,9 @@ message ReadSelectionBindings {
   message QueryBinding {
     // All tables in the query, including membership registries, in name order.
     repeated TableBinding tables = 1;
-    // The keyed windows covering this query's logical place selection.
+    // The keyed windows covering this query's logical partition selection.
     repeated CellWindow windows = 2;
-    // Present for a placed exact row query. Windows are precisely the single-cell
+    // Present for a partitioned exact row query. Windows are precisely the single-cell
     // ranges of these cells. A named cut with only cell-bound queries carries a
     // Pinned certificate without an Exact anchor.
     repeated RowCell row_cells = 3;
@@ -190,7 +190,7 @@ message QueryWork {
   enum AccessPath {
     ACCESS_PATH_UNSPECIFIED = 0;
     NO_ACCESS = 1;
-    PLACE_SEEK = 2;
+    PARTITION_SEEK = 2;
     ORDERED_INDEX_SEEK = 3;
     UNITS_SEEK = 4;
     WHOLE_TABLE = 5;
@@ -276,7 +276,7 @@ message PlanReceipt {
     ORDERED_INDEX_SEEK = 3;
     UNITS_SEEK = 4;
     PRIMARY_COLUMNAR_SCAN = 5;
-    PLACE_SCAN = 6;
+    PARTITION_SCAN = 6;
     WHOLE_TABLE_SCAN = 7;
     JOIN_EXISTENCE = 8;
     JOIN_POINTS = 9;

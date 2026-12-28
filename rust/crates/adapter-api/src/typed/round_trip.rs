@@ -144,7 +144,7 @@ fn codec_round_trips_an_indexed_key_in_and_its_residual() {
     selected.partition_prefixes.clear();
     selected.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"family".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
-                table: TableName::new("app", "grants").unwrap(), index: "by_clearance".into(), place: b"grant-index".to_vec(),
+                table: TableName::new("app", "grants").unwrap(), index: "by_clearance".into(), partition_key: b"grant-index".to_vec(),
                 valid: None, member_column: "destination".into(),
             },
             selector: MembershipSelector::Group(vec![Value::Binary(b"principal".to_vec())]),
@@ -227,10 +227,10 @@ fn a_literal_union_interest_stays_an_exact_selection() {
 #[test]
 fn codec_round_trips_a_key_in_and_refuses_malformed_selectors() {
     let registry = |family: &[u8], rank| KeySource::Indexed {
-        family: family.to_vec(),
+        output_prefix: family.to_vec(),
         membership: IndexedMembership {
             registry: MembershipRegistry {
-                table: TableName::new("app", "grants").unwrap(), index: "by_rank".into(), place: b"registry".to_vec(),
+                table: TableName::new("app", "grants").unwrap(), index: "by_rank".into(), partition_key: b"registry".to_vec(),
                 valid: Some(ValidSelect::At(rank)), member_column: "member".into(),
             },
             selector: MembershipSelector::Prefix(vec![Value::Int64(rank)]),
@@ -272,7 +272,7 @@ fn codec_round_trips_a_key_in_and_refuses_malformed_selectors() {
 #[test]
 fn codec_round_trips_membership_interval_sets_and_refuses_unordered_or_overlapping_ranges() {
     let interval = |family: &[u8], lower, upper| MembershipInterval {
-        family: family.to_vec(),
+        output_prefix: family.to_vec(),
         lower: Some(vec![Value::Int64(lower)]),
         upper: Some(vec![Value::Int64(upper)]),
     };
@@ -282,7 +282,7 @@ fn codec_round_trips_membership_interval_sets_and_refuses_unordered_or_overlappi
             union: KeyInputs::new([KeySource::IndexedIntervals {
                 registry: MembershipRegistry {
                     table: TableName::new("app", "registry").unwrap(), index: "by_rank".into(),
-                    place: b"registry".to_vec(), member_column: "member".into(), valid: None,
+                    partition_key: b"registry".to_vec(), member_column: "member".into(), valid: None,
                 },
                 intervals: MembershipIntervalSet::new(vec![interval(b"first", 1, 3), interval(b"second", 4, 6)]).unwrap(),
             }]).unwrap(),

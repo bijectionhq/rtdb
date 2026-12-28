@@ -19,7 +19,7 @@ use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::{
     changes::{change_before_images, erase_notice, feed_end, feed_window, may_hold_erased, names_series, page::{change_bytes, NativeBudget}, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, ExpiredFeed, FeedWindow, KeyedSelection, LastRestore, PriorImage, PutOrigin, RangeCompleteness, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, WhyEnded},
-    filter::{NamedPlaces, Predicate, ValidSelect, WitnessSelection},
+    filter::{PartitionSelection, Predicate, ValidSelect, WitnessSelection},
     index_projection::{index_targets, maintained_keys, staged_projections, Image},
     interest::{IndexedSelection, Selection}, judge::{judge_step::{retry_route, RetryRoute}, BatchOutcome},
     model::{Defined, Row, TableName, ValidTime}, query::{Query, Shape},
@@ -3062,10 +3062,10 @@ impl Table {
 
     /// The places that `predicate` selects, or none where it takes every place.
     fn selected_places<'p>(&'p self, predicate: &'p Predicate) -> Option<BTreeSet<&'p [u8]>> {
-        match predicate.named_places() {
-            NamedPlaces::Every => None,
-            NamedPlaces::Listed(places) => Some(places.all().iter().map(Vec::as_slice).collect()),
-            NamedPlaces::Families { .. } | NamedPlaces::Members =>
+        match predicate.partition_selection() {
+            PartitionSelection::Every => None,
+            PartitionSelection::Listed(places) => Some(places.all().iter().map(Vec::as_slice).collect()),
+            PartitionSelection::Prefixes { .. } | PartitionSelection::Members =>
                 Some(self.places().filter(|place| predicate.admits_place(place)).collect()),
         }
     }

@@ -2,7 +2,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccessPath {
     NoAccess,
-    PlaceSeek,
+    PartitionSeek,
     PrimaryKeySeek,
     OrderedIndexSeek,
     UnitsSeek,

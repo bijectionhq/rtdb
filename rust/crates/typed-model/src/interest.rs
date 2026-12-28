@@ -11,7 +11,7 @@ use rtdb_domain::scope::ScopeFilter;
 use sha2::Digest as _;
 
 use crate::{
-    filter::{places::{self, Stands}, Filter, NamedPlaces, Predicate, ValidSelect}, model::{Row, TableDef, TableName},
+    filter::{places::{self, Stands}, Filter, PartitionSelection, Predicate, ValidSelect}, model::{Row, TableDef, TableName},
 };
 
 use interest_step::{Adds, Delivers};
@@ -78,7 +78,7 @@ impl Selection {
             return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Series changes require an unfiltered full or ids selection"));
         }
         self.projection.check(def)?;
-        crate::filter::check_places(&self.partition_in, &self.partition_prefixes).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
+        crate::filter::check_partitions(&self.partition_in, &self.partition_prefixes).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
         if let Some(filter) = &self.filter {
             filter.check(def).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
         }
@@ -120,17 +120,17 @@ impl Selection {
 
     /// Whether the selection names no place and no family, and so follows every place of its table: admission grants
     /// it only to the database's writer epoch.
-    pub fn every_place(&self) -> bool { places::takes(self.naming(), Stands { listed: false, in_family: false, member: false }) }
+    pub fn every_place(&self) -> bool { places::takes(self.naming(), Stands { listed: false, prefix_match: false, member: false }) }
 
     /// The places that the selection names, for a reader that has to act on them.
-    pub fn named_places(&self) -> NamedPlaces<'_> { NamedPlaces::of(&self.partition_in, &self.partition_prefixes, false) }
+    pub fn partition_selection(&self) -> PartitionSelection<'_> { PartitionSelection::of(&self.partition_in, &self.partition_prefixes, false) }
 
     fn naming(&self) -> places::Places { places::naming(!self.partition_in.is_empty(), !self.partition_prefixes.is_empty(), false) }
 
     pub fn admits_place(&self, place: &[u8]) -> bool {
         places::takes(self.naming(), Stands {
             listed: self.partition_in.contains(place),
-            in_family: self.partition_prefixes.iter().any(|prefix| place.starts_with(prefix)),
+            prefix_match: self.partition_prefixes.iter().any(|prefix| place.starts_with(prefix)),
             member: false,
         })
     }

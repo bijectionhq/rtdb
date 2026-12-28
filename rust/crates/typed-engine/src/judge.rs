@@ -300,7 +300,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     fn clear(&self, predicate: &Predicate, written: &WrittenKeys) -> Result<(), Refusal> {
         let refused = |_| Refusal::ProtectedRowUnreadable;
         let column = self.view.label_column(&predicate.table);
-        let closed = predicate.closed_places();
+        let closed = predicate.closed_partitions();
         let writes = self.visibility.restricts_table(column.is_some())
             && closed.zip(predicate.pinned_ids()).is_some_and(|(places, ids)| written.covers(&predicate.table, places, &ids));
         let support = match (basis(writes, column == Some(rtdb_typed_model::model::KEY_PREFIX), closed.is_some()), closed) {
@@ -312,7 +312,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         for (_, membership) in predicate.memberships() {
             let registry = membership.registry;
             let column = self.view.label_column(&registry.table);
-            let place = BTreeSet::from([registry.place.clone()]);
+            let place = BTreeSet::from([registry.partition_key.clone()]);
             let support = if column == Some(rtdb_typed_model::model::KEY_PREFIX) { DecisionSupport::Labels(&place) } else { DecisionSupport::Open };
             self.visibility.clear(column.is_some(), support).map_err(refused)?;
         }
@@ -323,7 +323,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// but not its place, so such a caller also hears of an erased row.
     fn reads_by_place(&self, predicate: &Predicate) -> bool {
         self.view.label_column(&predicate.table) == Some(rtdb_typed_model::model::KEY_PREFIX)
-            && predicate.closed_places().is_some_and(|places| self.visibility.clear(true, DecisionSupport::Labels(places)).is_ok())
+            && predicate.closed_partitions().is_some_and(|places| self.visibility.clear(true, DecisionSupport::Labels(places)).is_ok())
     }
 
     /// Whether the request itself establishes write authority at `place` of `table`: the label a put there carries, or

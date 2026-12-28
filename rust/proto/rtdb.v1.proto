@@ -36,7 +36,7 @@ message QueryRequest {
   // Omit the selector for a linearizable head read. A pool writer certifies the
   // cut and a follower answers at that exact cut after applying it. Naming a position requires
   // a database id and returns Exact frame evidence while the cut is within
-  // the published history window or retained by a pin, except a placed exact row
+  // the published history window or retained by a pin, except a partitioned exact row
   // read carries a Pinned certificate over its rows' cells.
   // Position zero is the empty prefix and uses the genesis anchor.
   // Required.
@@ -53,7 +53,7 @@ message QueryRequest {
     // A terminally sealed database, a range split's sealed parent included, is a database whose head no longer advances, and
     // it answers here too, at every cut from its pinned restorable floor through its terminal one while its retention hold
     // is live, also after a drop during the hold. So a reader that pinned a snapshot before a split finishes on the parent.
-    // The read names the id the database had and its last published name, and no writer epoch, signed cut, recorded answers or
+    // The read names the id the database had and its last published name, and no writer epoch, signed cut, query witnesses or
     // epochs. The page has the cut's frame digest and its Exact writer seal with inline genesis (genesis anchor alone at
     // position zero). Refuses CutRetired below the floor, BasisRetired{HOLD_EXPIRED} outside the hold,
     // BasisRetired{DISPOSED} once disposed, CutUnsealable above terminal, and Undone inside a restore's undone span.
@@ -79,7 +79,7 @@ message QueryRequest {
   string database = 10;
   // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
   // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
-  // An absent epoch requires unrestricted Read for every-place queries.
+  // An absent epoch requires unrestricted Read for whole-table queries.
   optional uint64 writer_epoch = 11;
   // A bounded replica read waits up to this many milliseconds (at most 30 s) to apply its bound.
   uint32 wait_millis = 30;
@@ -98,7 +98,7 @@ message QueryRequest {
   reserved 19;
   // Request replayable query witnesses for optimistic concurrency or contributor paging.
   // A read without this option retains no query result.
-  bool record_answers = 20;
+  bool request_query_witnesses = 20;
   // Return ReadPage.signed_cut, the writer's signature over a committed prefix
   // that reaches the cut. Refused with the speculative selector.
   .rtdb.v1.tables.SignedCutRequest signed_cut = 21;
@@ -107,11 +107,11 @@ message QueryRequest {
   // witness cannot be made. The cut's frame and Exact seal prove the position and not the answers. An unwitnessed read
   // carries them only if require_cut_evidence is set, and is then refused SealUnavailable or CutUnsealable if the frame
   // cannot be opened. A read at a named position without this field carries them always, as before. Erasure, labels,
-  // versions and the history window are checked as in every read. Refused InvalidRequest together with record_answers and
+  // versions and the history window are checked as in every read. Refused InvalidRequest together with request_query_witnesses and
   // with a strict scan, whose answer is a proof. Requires typed.unwitnessed-read: an older server ignores the field.
   bool unwitnessed = 22;
   // One join of several tables, answered in ReadPage.join. The read then names no query, and is unwitnessed. Refused
-  // InvalidRequest together with a query, record_answers, report_work, max_page_bytes or the speculative selector.
+  // InvalidRequest together with a query, request_query_witnesses, report_work, max_page_bytes or the speculative selector.
   // Requires typed.join.
   .rtdb.v1.tables.Join join = 24;
   // When present, the read requires these versions at the cut it answers at, which a historical cut checks against its own;
@@ -254,7 +254,7 @@ message TransactRequest {
 message TxStatusRequest {
   reserved 1;
   reserved "key";
-  // The anchor the request under retry_key named, whose place's shard holds its
+  // The anchor the request under retry_key named, whose partition owner holds its
   // receipt (SHARD-v1 §7). Absent reads the receipt at Home, as before; a
   // cross-shard transaction's receipt is at its anchor. Another anchor than the
   // key's is refused CONFLICT_RETRY_ANOTHER_PLACE, never answered as a miss.

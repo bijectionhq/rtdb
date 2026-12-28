@@ -91,7 +91,7 @@ message SectionCursor {
   bytes token = 2;
 }
 
-// A place-free schema read for a database operator or the kernel.
+// A schema read independent of partition keys for a database operator or the kernel.
 message Describe { Table table = 1; }
 
 message Query {
@@ -112,7 +112,7 @@ message Query {
       DESCENDING = 2;
     }
     Direction direction = 5;
-    // One id and place, ascending, limit zero, no cursor. ValidSelect must
+    // One primary key, ascending, limit zero, no cursor. ValidSelect must
     // cover exactly the panes or the full support of the reading grid.
     SeriesReduction reduction = 6;
   }
@@ -171,7 +171,7 @@ message Query {
     repeated OrderKey order = 2;
     // Zero selects the server default; at most 4096.
     uint32 limit = 3;
-    // Echo Answer.Rows.resume, exclusive. Single-place ID order uses a binary
+    // Echo Answer.Rows.resume, exclusive. Single-partition ID order uses a binary
     // storage key followed by a valid start on valid-time tables.
     Keyset after = 4;
   }
@@ -201,7 +201,7 @@ message Query {
     reserved "resume_empty_window";
     // When true, the answered Arrow IPC stream appends _system_from:
     // Timestamp(Microsecond, "UTC") (nullable; null for staged rows) after
-    // _origin_database. Such an answer carries no recorded answer witness.
+    // _origin_database. Such an answer carries no query witness.
     bool include_system_from = 5;
   }
   // One committed page in physical IID order, covering only whole cells.
@@ -219,7 +219,7 @@ message Query {
     repeated Measure measures = 2;
   }
   // Reads a single group from a total projection. The predicate selects
-  // places and valid time.
+  // partitions and valid time.
   message Total {
     message Frame {
       optional sint64 live_at_micros = 1;

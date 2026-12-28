@@ -673,12 +673,12 @@
         }
       ]
     },
-    "erased_address_keyed_ignores_closed_places": {
+    "erased_address_keyed_ignores_closed_partitions": {
       "defect": "Marks address as keyed even when places are open.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/filter/filter_step.rs",
-          "find": "    !pinned_any && closed_places\n}",
+          "find": "    !pinned_any && closed_partitions\n}",
           "replace": "    !pinned_any\n}"
         }
       ],

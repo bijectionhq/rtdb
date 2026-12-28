@@ -65,7 +65,7 @@ pub(super) fn expiring_keys(
     let mut keys = BTreeSet::new();
     let through = through.map(|through| through.0);
     let Some((from, to)) = step::scan_bounds(sought_ends(after.0, through)) else { return Ok(keys) };
-    let ranges = PlaceSeeks::of(predicate).expiry_ranges(from, to);
+    let ranges = PartitionSeeks::of(predicate).expiry_ranges(from, to);
     for (entry, _) in seeks(view, &Index::Expires.of(table), ranges)?.into_iter().flatten() {
         let (place, expires, id) = step::decoded(index::split_expires_key(entry)).map_err(|()| invalid_record())?;
         let admitted = ends_in(expires, after.0, through).then(|| predicate.admits_place(&place));

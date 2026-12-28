@@ -2000,12 +2000,12 @@ fn adapter_read_work_has_one_valid_report_per_query_only_when_asked() {
     let answer = proto::Answer { answer: Some(proto::answer::Answer::Count(1)), ..Default::default() };
     let place_plan = proto::PlanReceipt {
         domain: proto::plan_receipt::PlanDomain::Scan as i32,
-        chosen: proto::plan_receipt::PhysicalStrategy::PlaceScan as i32,
+        chosen: proto::plan_receipt::PhysicalStrategy::PartitionScan as i32,
         basis: proto::plan_receipt::SelectionBasis::OnlyLegalCandidate as i32,
         rejected: Vec::new(),
     };
     let work = proto::QueryWork {
-        access: proto::query_work::AccessPath::PlaceSeek as i32,
+        access: proto::query_work::AccessPath::PartitionSeek as i32,
         executor: proto::query_work::Executor::TypedPages as i32,
         exact: true,
         plan: Some(place_plan.clone()),

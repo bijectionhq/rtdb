@@ -144,8 +144,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/filter/places.rs",
-          "find": "        Places::Every | Places::Families | Places::Members => true,\n        Places::Listed => false,",
-          "replace": "        Places::Families | Places::Members => true,\n        Places::Every | Places::Listed => false,"
+          "find": "        Places::Every | Places::Prefixes | Places::Members => true,\n        Places::Listed => false,",
+          "replace": "        Places::Prefixes | Places::Members => true,\n        Places::Every | Places::Listed => false,"
         }
       ],
       "expect": [
@@ -162,7 +162,7 @@
         {
           "file": "rust/crates/typed-model/src/filter/places.rs",
           "find": "takes(by, place) && (stood || match by {",
-          "replace": "takes(by, place) && (stood && place.in_family || match by {"
+          "replace": "takes(by, place) && (stood && place.prefix_match || match by {"
         }
       ],
       "expect": [

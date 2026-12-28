@@ -53,8 +53,8 @@ impl Adapter {
         }
         for work in reports {
             let plan = typed::work::plan_receipt_from_wire(work.plan.as_ref().ok_or("missing count plan")?)?;
-            if !rules::count_work(work.access() == AccessPath::PlaceSeek, work.rows_examined, work.rows_returned,
-                work.submit.is_some(), plan.domain == PlanDomain::Scan, plan.chosen == PhysicalStrategy::PlaceScan) {
+            if !rules::count_work(work.access() == AccessPath::PartitionSeek, work.rows_examined, work.rows_returned,
+                work.submit.is_some(), plan.domain == PlanDomain::Scan, plan.chosen == PhysicalStrategy::PartitionScan) {
                 return Err(format!("unexpected read work {work:?}").into());
             }
         }
@@ -100,7 +100,7 @@ impl Adapter {
             assert_eq!(page.evidence.is_some(), sealed);
             Self::same_count(&page, &witnessed, unwitnessed)?;
         }
-        let refusal = self.read_refusal(rtdb_adapter_api::v1::QueryRequest { unwitnessed: true, record_answers: true, ..named }).await?;
+        let refusal = self.read_refusal(rtdb_adapter_api::v1::QueryRequest { unwitnessed: true, request_query_witnesses: true, ..named }).await?;
         assert!(rules::invalid_request(refusal.reason()), "received {refusal:?}");
         Ok(())
     }
@@ -171,7 +171,7 @@ impl Adapter {
         let groups = answer(self, &counted).await?;
         assert_eq!(groups.rows.iter().map(|row| &row[1]).collect::<Vec<_>>(), [&Value::Int64(2), &Value::Int64(2)]);
 
-        let refusal = self.read_refusal(rtdb_adapter_api::v1::QueryRequest { record_answers: true, unwitnessed: false, ..named.clone() }).await?;
+        let refusal = self.read_refusal(rtdb_adapter_api::v1::QueryRequest { request_query_witnesses: true, unwitnessed: false, ..named.clone() }).await?;
         assert!(rules::invalid_request(refusal.reason()), "received {refusal:?}");
         Ok(())
     }

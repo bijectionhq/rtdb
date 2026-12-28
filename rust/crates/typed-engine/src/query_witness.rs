@@ -1,6 +1,6 @@
 use rtdb_typed_model::{
     operators::seek,
-    filter::{Keyset, NamedPlaces, ValidSelect, WitnessSelection}, index_projection::{index_targets, section_key, Image},
+    filter::{Keyset, PartitionSelection, ValidSelect, WitnessSelection}, index_projection::{index_targets, section_key, Image},
     model::{Defined, F64, IndexKind, Row, TableDef, TableName},
     query::{spatial::Met, AggregateFragment, Answer, Group, Nearness, Query, RankedPage, SectionPosition, Shape},
     read::{primary_position, ReadSections, TypedAnswer},
@@ -169,11 +169,11 @@ impl crate::read::ReadResult {
     #[allow(clippy::too_many_arguments)]
     pub async fn record_pages<S: SectionSource, T>(
         &self, source: &S, budget: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, cut: TimedCut,
-        incarnation: u64, scope: &ScopeFilter, queries: &[Query], record_answers: bool,
+        incarnation: u64, scope: &ScopeFilter, queries: &[Query], request_query_witnesses: bool,
         mut retain: impl FnMut(QueryReplay) -> Result<T>,
     ) -> Result<PageRecords<T>> {
         let mut records = PageRecords { answers: Vec::new(), components: BTreeMap::new() };
-        if !record_answers { return Ok(records); }
+        if !request_query_witnesses { return Ok(records); }
         self.validate_fuse_pairing(queries)?;
         records.answers.reserve(queries.len());
         for (index, (query, answer)) in queries.iter().zip(&self.answers).enumerate() {
@@ -205,13 +205,13 @@ impl QueryReplay {
         let selectors: Vec<_> = query.predicate.memberships()
             .map(|(family, membership)| (family, membership.registry, membership.registry.table.table_ref(), membership.selector))
             .collect();
-        let Ok(ranges) = selectors.iter().map(|(_, registry, _, selector)| selector.key_range(&registry.place))
+        let Ok(ranges) = selectors.iter().map(|(_, registry, _, selector)| selector.key_range(&registry.partition_key))
             .collect::<Result<Vec<_>>>() else { return false };
         let sought: Vec<_> = selectors.iter().zip(&ranges).map(|((family, registry, table, _), (start, end))| {
             let during = crate::read::membership_valid(registry, captured).section_window();
             Sought {
                 part: Part {
-                    schema: table.schema.as_bytes(), table: table.table.as_bytes(), place: &registry.place, family,
+                    schema: table.schema.as_bytes(), table: table.table.as_bytes(), place: &registry.partition_key, family,
                     keys: (start, end),
                 },
                 during: (during.from, during.to),
@@ -234,7 +234,7 @@ impl QueryReplay {
         let Some(mut recorded) = Self::capture(cut, incarnation, scope, query, answer)? else { return Ok(None); };
         let reuse = query_witness_step::can_reuse_count_erasure(
             matches!(query.shape, Shape::Count | Shape::CompleteCount),
-            query.predicate.closed_places().is_some(),
+            query.predicate.closed_partitions().is_some(),
             query.staged.is_empty(),
             query.section_after.is_none(),
             answer.row_erasure.is_some(),
@@ -465,11 +465,11 @@ impl QueryReplay {
         if let Some(places) = self.witness.footprint().membership_destinations() {
             return Ok(places);
         }
-        let (listed, families) = match predicate.named_places() {
-            NamedPlaces::Listed(places) => return Ok(places.all().clone()),
-            NamedPlaces::Families { listed, families } => (listed, families.all()),
+        let (listed, families) = match predicate.partition_selection() {
+            PartitionSelection::Listed(places) => return Ok(places.all().clone()),
+            PartitionSelection::Prefixes { listed, prefixes } => (listed, prefixes.all()),
             // An answer over every place, or over members that its witness does not hold, records no set of places.
-            NamedPlaces::Every | NamedPlaces::Members => return Err(AnswerReadToken::invalid()),
+            PartitionSelection::Every | PartitionSelection::Members => return Err(AnswerReadToken::invalid()),
         };
         let ranges = families.iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect();
         let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, None, budget).await?;
@@ -900,7 +900,7 @@ fn through_cursor<R>(query: &Query, answer: &Answer<R>) -> Option<Query> {
     let Answer::Rows { resume: Some(cursor), .. } = answer else { return None; };
     let (key, start) = primary_position(cursor)?;
     let (place, id) = rtdb_storage_encoding::row_key::split_key(key)?;
-    let places = query.predicate.closed_places()?;
+    let places = query.predicate.closed_partitions()?;
     if !ids_tell_how_far(places.len(), places.contains(&place), start) { return None; }
     let descending = matches!(&query.shape, Shape::Rows { order, .. } if order.first().is_some_and(|key| key.descending));
     let mut query = query.clone();

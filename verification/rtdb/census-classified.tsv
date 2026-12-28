@@ -9802,7 +9802,7 @@ rust/crates/conformance/src/vectors.rs	indexed_sealed_changes	shell	Wires regist
 rust/crates/conformance/src/vectors.rs	instant_series	shell	Supplies ordered sample edits and a fixed expected series.
 rust/crates/conformance/src/vectors.rs	invalid_operands	shell	Lists ill-typed filters without evaluating them.
 rust/crates/conformance/src/vectors.rs	literal_destinations	shell	Supplies a literal union and residual with fixed expected rows.
-rust/crates/conformance/src/vectors.rs	named_places	shell	Pairs each fixed invalid selector with a read and a guarded write and lists valid boundary examples.
+rust/crates/conformance/src/vectors.rs	partition_selection	shell	Pairs each fixed invalid selector with a read and a guarded write and lists valid boundary examples.
 rust/crates/conformance/src/vectors.rs	opaque_scope_keys	shell	Supplies binary unit keys to put and erase steps.
 rust/crates/conformance/src/vectors.rs	operand_kinds	shell	Pairs the invalid filter list and the admitted examples with their supplied count and guard answers.
 rust/crates/conformance/src/vectors.rs	place_closure	shell	Wires two places to the row, aggregate and change fixtures.
@@ -38038,7 +38038,7 @@ rust/crates/typed-memory/src/memory/predecessor.rs	membership_registry_erased	sh
 rust/crates/typed-memory/src/memory/predecessor.rs	new	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	note	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	note_fold	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
-rust/crates/typed-memory/src/memory/predecessor.rs	note_guard_named_places	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
+rust/crates/typed-memory/src/memory/predecessor.rs	note_guard_partition_selection	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	note_guard_pinned_keys	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	note_guard_place_list	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	note_guard_point_places	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
@@ -38744,11 +38744,11 @@ rust/crates/typed-model/src/filter.rs	check_filter	shell	thin predicate/filter s
 rust/crates/typed-model/src/filter.rs	check_in	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	check_keyset	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	check_order	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
-rust/crates/typed-model/src/filter.rs	check_places	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed-model/src/filter.rs	check_partitions	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	check_read	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	check_read_places	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	check_within	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
-rust/crates/typed-model/src/filter.rs	closed_places	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed-model/src/filter.rs	closed_partitions	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	collect_column_field	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	collect_filter_fields	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	collect_filter_terms	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
@@ -38775,7 +38775,7 @@ rust/crates/typed-model/src/filter.rs	live_instant	shell	thin predicate/filter s
 rust/crates/typed-model/src/filter.rs	matches	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	matches_columns	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	memberships	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
-rust/crates/typed-model/src/filter.rs	named_places	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
+rust/crates/typed-model/src/filter.rs	partition_selection	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	naming	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	new	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed-model/src/filter.rs	of	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
@@ -38905,7 +38905,7 @@ rust/crates/typed-model/src/interest.rs	every_place	shell	asks filter::places::t
 rust/crates/typed-model/src/interest.rs	include_fields	shell	does what interest_step::adds says
 rust/crates/typed-model/src/interest.rs	literal_union	shell	the union of the predicate under the same projection
 rust/crates/typed-model/src/interest.rs	matches	shell	interest_step::selects over the place and the filter
-rust/crates/typed-model/src/interest.rs	named_places	shell	projects the named places
+rust/crates/typed-model/src/interest.rs	partition_selection	shell	projects the named places
 rust/crates/typed-model/src/interest.rs	naming	shell	asks filter::places::naming
 rust/crates/typed-model/src/interest.rs	new	shell	builds the predicate and projects its first membership into an indexed selection
 rust/crates/typed-model/src/interest.rs	own_fields	shell	adds the named columns and the fields of the filter

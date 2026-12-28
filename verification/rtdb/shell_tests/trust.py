@@ -1147,7 +1147,7 @@ class TrustShellTests(ShellCase):
              '*range = key_walk::after(false, std::mem::take(range), &cursor, false);', '*range = key_walk::after(false, std::mem::take(range), &cursor, true);'),
             ('a unit page seeks after the last entry it read and ends only at a window that came short',
              'let keys: BTreeSet<_> = keys.into_iter().take(wanted).collect();', ''),
-            (places, '(None, NamedPlaces::Listed(places)) => places.all(),', '(None, NamedPlaces::Listed(_)) => return Ok(vec![index::unit_entries(unit)]),'),
+            (places, '(None, PartitionSelection::Listed(places)) => places.all(),', '(None, PartitionSelection::Listed(_)) => return Ok(vec![index::unit_entries(unit)]),'),
             (places, 'found = listed.iter().cloned().chain(members).collect();', 'found = members.collect();'),
             ('a unit seek counts the entries the reader keeps',
              '.filter(|(_, history)| index == KeyIndex::Places || captured.visible(&table, history).is_some())', ''),

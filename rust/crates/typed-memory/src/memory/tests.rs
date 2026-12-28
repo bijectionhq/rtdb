@@ -734,7 +734,7 @@ fn a_feed_whose_filter_a_new_definition_cannot_answer_ends_with_a_refusal() {
 }
 
 #[test]
-fn an_exact_destination_union_guards_only_its_named_places() {
+fn an_exact_destination_union_guards_only_its_partition_selection() {
     use rtdb_typed_model::filter::{Filter, KeySource, KeyInputs};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2746,7 +2746,7 @@ fn report_work_changes_no_answers_cuts_cursors_witnesses_or_admission() {
     assert_eq!((text.access, text.index.as_deref()), (read::AccessPath::Text, Some("body")));
     assert_eq!((text.rows_examined, text.rows_returned), (2, 1));
     assert_eq!(text.member_roots, 0);
-    assert_eq!((count.access, count.index.as_deref()), (read::AccessPath::PlaceSeek, None));
+    assert_eq!((count.access, count.index.as_deref()), (read::AccessPath::PartitionSeek, None));
     assert_eq!((count.rows_examined, count.rows_returned), (2, 0));
     assert_eq!(count.member_roots, 0);
 }
@@ -2800,7 +2800,7 @@ fn report_work_counts_distinct_admitted_key_in_roots_without_matching_rows() {
             valid: ValidSelect::All,
             filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
-                    table: registry, index: "ordered".into(), place: b"registry".to_vec(),
+                    table: registry, index: "ordered".into(), partition_key: b"registry".to_vec(),
                     valid: Some(ValidSelect::All), member_column: "destination".into(),
                 },
                 selector: MembershipSelector::Range { lower: None, upper: None },
@@ -5204,7 +5204,7 @@ fn answer_guards_require_a_signed_membership_dependency() {
     query.predicate.partition_prefixes.clear();
     query.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"one".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
-                table: table(), index: "membership".into(), place: b"registry".to_vec(),
+                table: table(), index: "membership".into(), partition_key: b"registry".to_vec(),
                 valid: None, member_column: "member".into(),
             },
             selector: MembershipSelector::Group(Vec::new()),
@@ -7360,7 +7360,7 @@ fn empty_registry_does_not_discharge_the_read_clock_or_hide_the_guard_ordinal() 
         table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::Present(10),
         filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
-                table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
+                table: grants.clone(), index: "by_group".into(), partition_key: b"grant-index".to_vec(),
                 valid: None, member_column: "member".into(),
             },
             selector: MembershipSelector::Prefix(vec![Value::Utf8("cleared".into())]),
@@ -7419,7 +7419,7 @@ fn one_indexed_key_in_reads_and_watches_more_than_sixty_four_members() {
             table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
             filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
-                    table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
+                    table: grants.clone(), index: "by_group".into(), partition_key: b"grant-index".to_vec(),
                     valid: None, member_column: "member".into(),
                 },
                 selector: MembershipSelector::Prefix(vec![Value::Utf8("cleared".into())]),
@@ -7510,7 +7510,7 @@ fn indexed_key_in_range_uses_one_retained_cut_and_fixed_valid_window() {
             table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
             filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
-                    table: registry.clone(), index: "by_rank".into(), place: b"registry".to_vec(),
+                    table: registry.clone(), index: "by_rank".into(), partition_key: b"registry".to_vec(),
                     valid: Some(ValidSelect::At(25)), member_column: "member".into(),
                 },
                 selector: MembershipSelector::Range { lower: Some(vec![Value::Int64(10)]), upper: Some(vec![Value::Int64(20)]) },
@@ -7625,13 +7625,13 @@ fn a_key_in_deduplicates_before_count_and_witnesses_each_selector() {
         grant(1, a, 10, 20), grant(2, a, 15, 20), grant(3, b, 40, 20),
     ]);
     let interval = |family: &[u8], lower, upper| MembershipInterval {
-        family: family.to_vec(),
+        output_prefix: family.to_vec(),
         lower: Some(vec![Value::Int64(lower)]),
         upper: Some(vec![Value::Int64(upper)]),
     };
     let selector = KeySource::IndexedIntervals {
         registry: MembershipRegistry {
-            table: registry.clone(), index: "by_rank".into(), place: b"registry".to_vec(),
+            table: registry.clone(), index: "by_rank".into(), partition_key: b"registry".to_vec(),
             valid: Some(ValidSelect::At(25)), member_column: "member".into(),
         },
         intervals: MembershipIntervalSet::new(vec![
@@ -7849,7 +7849,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
             table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
             filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
-                    table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
+                    table: grants.clone(), index: "by_group".into(), partition_key: b"grant-index".to_vec(),
                     valid: None, member_column: "member".into(),
                 },
                 selector: MembershipSelector::Prefix(vec![Value::Utf8("cleared".into())]),

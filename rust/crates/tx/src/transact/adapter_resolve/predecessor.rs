@@ -122,11 +122,11 @@ pub(super) fn sought_keys(predicate: &Predicate, visibility: Option<&ScopeTagCol
         GuardSeek::Units(unit) => vec![range(&Index::Units.of(name), index::digest_entries(&unit))],
         GuardSeek::Expires(from, to) => {
             let expires = Index::Expires.of(name);
-            PlaceSeeks::of(predicate).expiry_ranges(from, Some(to)).into_iter().map(|entries| range(&expires, entries)).collect()
+            PartitionSeeks::of(predicate).expiry_ranges(from, Some(to)).into_iter().map(|entries| range(&expires, entries)).collect()
         }
         GuardSeek::Places => {
             let table = name.table_ref();
-            let seeks = PlaceSeeks::of(predicate);
+            let seeks = PartitionSeeks::of(predicate);
             let places = Index::Places.of(name);
             seeks.row_ranges(std::iter::empty()).into_iter().map(|rows| range(&table, rows))
                 .chain(seeks.family_ranges().into_iter().map(|family| range(&places, family)))
@@ -135,12 +135,12 @@ pub(super) fn sought_keys(predicate: &Predicate, visibility: Option<&ScopeTagCol
     }
 }
 
-/// The change index entries of a predicate's places after `since` ([`PlaceSeeks::change_ranges`]): each explicit
+/// The change index entries of a predicate's places after `since` ([`PartitionSeeks::change_ranges`]): each explicit
 /// place's from `since + 1`, each family's whole and, for every place, the whole index, the entries at or below `since`
 /// dropped once read.
 pub(super) fn change_keys(predicate: &Predicate, since: u64) -> Vec<ReadKey> {
     let changes = Index::Changes.of(&predicate.table);
-    PlaceSeeks::of(predicate).change_ranges(since).into_iter().map(|entries| range(&changes, entries)).collect()
+    PartitionSeeks::of(predicate).change_ranges(since).into_iter().map(|entries| range(&changes, entries)).collect()
 }
 
 /// The adapter's view of the decision's head, including trailing control records after the last batch.

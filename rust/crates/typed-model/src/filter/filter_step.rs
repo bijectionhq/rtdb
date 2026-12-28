@@ -288,10 +288,10 @@ pub fn row_matches_predicate(
 /// Whether an `Unchanged` guard over erased addresses pins exact keys (`ErasedAddresses::admits`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> (!pinned_any && closed_places),
+        out <==> (!pinned_any && closed_partitions),
 ))]
-pub fn erased_address_keyed(pinned_any: bool, closed_places: bool) -> bool {
-    !pinned_any && closed_places
+pub fn erased_address_keyed(pinned_any: bool, closed_partitions: bool) -> bool {
+    !pinned_any && closed_partitions
 }
 
 /// Precondition for comparing an authored keyset lower bound against a complete position.

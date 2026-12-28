@@ -65,14 +65,14 @@ pub(crate) fn a_disturbed_witness_is_found<K: Key>(
 }
 
 /// A row lies at a destination of an interest exactly where its selection takes the place of the row.
-pub(crate) fn a_selection_reads_the_places_that_it_takes<K: Ord>(to: Destinations<K>, place: K, family: K, listed: bool, in_family: bool)
+pub(crate) fn a_selection_reads_the_places_that_it_takes<K: Ord>(to: Destinations<K>, place: K, family: K, listed: bool, prefix_match: bool)
     requires
         to.every == (to.places@.len() == 0 && to.families@.len() == 0),
-        listed == among(to.places@, place), in_family == among(to.families@, family),
+        listed == among(to.places@, place), prefix_match == among(to.families@, family),
 {
     let by = naming(to.places.len() > 0, to.families.len() > 0, false);
-    let everywhere = takes(by, Stands { listed: false, in_family: false, member: false });
-    let taken = takes(by, Stands { listed, in_family, member: false });
+    let everywhere = takes(by, Stands { listed: false, prefix_match: false, member: false });
+    let taken = takes(by, Stands { listed, prefix_match, member: false });
     assert(everywhere == to.every);
     assert(taken == reads(to, place, family));
 }

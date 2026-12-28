@@ -219,7 +219,7 @@ class ReadShellTests(ShellCase):
         points = "placed point admission receives the whole row conjunction only for eligible reads"
         window = "the primary plan compares the actual first place window when no point set exists"
         for law, original, mutant in (
-            (points, "predicate.closed_places().is_some(), rows", "true, rows"),
+            (points, "predicate.closed_partitions().is_some(), rows", "true, rows"),
             (points, "Filter::And(terms) => terms.as_slice(),", "Filter::And(terms) => &terms[1..],"),
             (window, "point_ids_for(predicate, placed, true)", "point_ids_for(predicate, true, true)"),
             (window, "place_range(predicate, place) !=", "place_range(predicate, place) =="),

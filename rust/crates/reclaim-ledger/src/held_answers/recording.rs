@@ -44,7 +44,7 @@ impl WitnessBatch {
 /// The refusal of a read that asks for a recorded answer at a cut whose answers have ended. The same read is refused for good.
 fn passed_cut() -> Anomaly {
     Anomaly::from_code(AnswerReadToken::invalid().code,
-        "No answer can be recorded at this cut any more: read at a newer cut, or without `record_answers`")
+        "No answer can be recorded at this cut any more: read at a newer cut, or without `request_query_witnesses`")
 }
 
 /// Refuses handles of which one names no cut, or a cut below `floor`, whose answers have ended.

@@ -202,7 +202,7 @@ async fn a_reader_of_one_place_reads_its_rows_and_no_other_part_of_the_database(
         ("every place", read(database, &[])),
         ("cut evidence", asking(|request| request.require_cut_evidence = true)),
         ("a witness", asking(|request| request.unwitnessed = false)),
-        ("a recorded answer", asking(|request| request.record_answers = true)),
+        ("a recorded answer", asking(|request| request.request_query_witnesses = true)),
         ("a signed cut", asking(|request| request.signed_cut = Some(Default::default()))),
         ("the versions", asking(|request| request.expect_versions = Some(Default::default()))),
         ("the work", asking(|request| request.report_work = true)),

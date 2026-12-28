@@ -306,7 +306,7 @@ pub async fn data_read(
             queries,
             report_work: true,
             // The observed tokens include the recorded answers, which only a transactional read holds.
-            record_answers: true,
+            request_query_witnesses: true,
             ..Default::default()
         },
     );
