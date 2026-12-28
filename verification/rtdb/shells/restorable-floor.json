@@ -326,7 +326,7 @@
         "rust/crates/reclaim-ledger/src/collection/log_retirement.rs"
       ],
       "require": {
-        "a record counts as unreadable only once the lease of its key has passed and no copy of it is left": "let\\s+keys\\s+=\\s+match\\s+&self\\.ended\\s+\\{\\s+Some\\(EndedLog\\s+\\{\\s+end,\\s+keys_until:\\s+Some\\(until\\),\\s+\\.\\.\\s+\\}\\)\\s+if\\s+past\\(\\*until\\)\\s+=>\\s+\\*end,\\s+_\\s+=>\\s+self\\.keys\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|gone\\|\\s+past\\(gone\\.until\\)\\)\\.map_or\\(0,\\s+\\|gone\\|\\s+gone\\.through\\),\\s+\\};\\s+Lsn\\(step::frontier\\(keys,\\s+self\\.copies\\.iter\\(\\)\\.map\\(\\|copy\\|\\s+copy\\.base\\)\\.min\\(\\)\\)\\)[\\s\\S]*?let\\s+ended\\s+=\\s+self\\.ended\\.filter\\(\\|_\\|\\s+self\\.copies\\.is_empty\\(\\)\\)\\?;"
+        "a record counts as unreadable only once the lease of its key has passed and no copy of it is left": "let\\s+keys\\s+=\\s+match\\s+&self\\.ended\\s+\\{\\s+Some\\(EndedLog\\s+\\{\\s+end,\\s+keys_until:\\s+Some\\(until\\),\\s+\\.\\.\\s+\\}\\)\\s+if\\s+past\\(\\*until\\)\\s+=>\\s+\\*end,\\s+_\\s+=>\\s+self\\.keys\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|gone\\|\\s+past\\(gone\\.until\\)\\)\\.map_or\\(0,\\s+\\|gone\\|\\s+gone\\.through\\),\\s+\\};\\s+Lsn\\(step::frontier\\(keys,\\s+self\\.copies\\.iter\\(\\)\\.map\\(\\|copy\\|\\s+copy\\.base\\)\\.min\\(\\)\\)\\)[\\s\\S]*?let\\s+ended\\s+=\\s+self\\.ended\\.map\\(\\|ended\\|\\s+\\(ended\\.end,\\s+ended\\.keys_until\\)\\);\\s+step::whole_log\\(ended,\\s+self\\.copies\\.len\\(\\)\\)\\.map\\(\\|\\(end,\\s+until\\)\\|\\s+Completion\\s+\\{\\s+end,\\s+until:\\s+until\\.as_micros\\(\\)\\s+\\}\\)"
       }
     },
     {

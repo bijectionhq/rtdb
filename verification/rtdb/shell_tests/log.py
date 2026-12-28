@@ -1435,7 +1435,7 @@ class LogShellTests(ShellCase):
             ("a record counts as unreadable only once the lease of its key has passed and no copy of it is left",
              "self.copies.iter().map(|copy| copy.base).min()", "None"),
             ("a record counts as unreadable only once the lease of its key has passed and no copy of it is left",
-             "self.ended.filter(|_| self.copies.is_empty())?", "self.ended?"),
+             "step::whole_log(ended, self.copies.len())", "step::whole_log(ended, 0)"),
             ("a parked log is given up under the basis of its own seal, and its records lose their keys before the row stores it",
              "self.trim_basis(log, TrimEvidence::Parked(seal.clone())).await?", "self.trim_basis(log, evidence).await?"),
             ("a parked log is given up under the basis of its own seal, and its records lose their keys before the row stores it",
