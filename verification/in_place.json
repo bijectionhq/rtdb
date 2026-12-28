@@ -136733,7 +136733,19 @@
         "rtdb_tx::unexplained::unexplained_step::include": "rust/crates/tx/src/unexplained_step.rs",
         "rtdb_tx::unexplained::unexplained_step::increment": "rust/crates/tx/src/unexplained_step.rs",
         "rtdb_tx::unexplained::unexplained_step::reportable": "rust/crates/tx/src/unexplained_step.rs",
-        "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
+        "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs",
+        "rtdb_tx::record_codec::codec_step::carriage": "rust/crates/tx/src/record_codec/codec_step.rs",
+        "rtdb_tx::record_codec::codec_step::remaining_bytes": "rust/crates/tx/src/record_codec/codec_step.rs",
+        "rtdb_tx::record_codec::codec_step::try_compression": "rust/crates/tx/src/record_codec/codec_step.rs",
+        "rtdb_tx::record_codec::codec_step::released": "rust/crates/tx/src/record_codec/codec_step.rs",
+        "rtdb_tx::record_codec::codec_step::retained_charge": "rust/crates/tx/src/record_codec/codec_step.rs",
+        "rtdb_tx::record_codec::record_frame::length": "rust/crates/tx/src/record_codec/record_frame.rs",
+        "rtdb_tx::record_codec::record_frame::split_length": "rust/crates/tx/src/record_codec/record_frame.rs",
+        "rtdb_tx::record_codec::record_frame::encode": "rust/crates/tx/src/record_codec/record_frame.rs",
+        "rtdb_tx::record_codec::record_frame::select_frame": "rust/crates/tx/src/record_codec/record_frame.rs",
+        "rtdb_tx::record_codec::record_frame::split": "rust/crates/tx/src/record_codec/record_frame.rs",
+        "rtdb_tx::record_codec::record_frame::unpack": "rust/crates/tx/src/record_codec/record_frame.rs",
+        "rtdb_tx::record_codec::record_frame::decode": "rust/crates/tx/src/record_codec/record_frame.rs"
       },
       "controls": {
         "candidate_step_column_name_valid_breaks_postcondition": {
@@ -141348,6 +141360,90 @@
           "find": "    !rooted && at == 1 && head == 0\n",
           "replace": "    !rooted && at == 1\n",
           "defect": "Opens a fork on a state that has applied a record."
+        },
+        "compress_an_exact_fit": {
+          "function": "rtdb_tx::record_codec::codec_step::carriage",
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "find": "if length <= stored {",
+          "replace": "if length < stored {",
+          "defect": "Demands compression for a record that exactly fills the payload."
+        },
+        "reuse_the_entire_payload_budget": {
+          "function": "rtdb_tx::record_codec::codec_step::remaining_bytes",
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "find": "if beside < limit { limit - beside } else { 0 }",
+          "replace": "if beside < limit { limit } else { 0 }",
+          "defect": "Leaves space already occupied by adjacent fields in the record budget."
+        },
+        "skip_compression_at_half_capacity": {
+          "function": "rtdb_tx::record_codec::codec_step::try_compression",
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "find": "    bytes >= limit / 2",
+          "replace": "    bytes > limit / 2",
+          "defect": "Skips the first payload size eligible for compression."
+        },
+        "release_position_zero": {
+          "function": "rtdb_tx::record_codec::codec_step::released",
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "find": "    at != 0 && at <= through",
+          "replace": "    at <= through",
+          "defect": "Releases position zero as if it held a record."
+        },
+        "empty_payload_is_free": {
+          "function": "rtdb_tx::record_codec::codec_step::retained_charge",
+          "file": "rust/crates/tx/src/record_codec/codec_step.rs",
+          "find": "    if len == 0 { 1 } else { len as u64 }",
+          "replace": "    len as u64",
+          "defect": "Drops the minimum charge for an empty payload."
+        },
+        "reverse_the_length_word": {
+          "function": "rtdb_tx::record_codec::record_frame::length",
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "find": "    bytes\n}",
+          "replace": "    [bytes[3], bytes[2], bytes[1], bytes[0]]\n}",
+          "defect": "Writes the length in little-endian order."
+        },
+        "require_a_body_after_the_length": {
+          "function": "rtdb_tx::record_codec::record_frame::split_length",
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "find": "if data.len() < 4 { return None; }",
+          "replace": "if data.len() <= 4 { return None; }",
+          "defect": "Rejects a complete length word followed by an empty slice."
+        },
+        "refuse_the_maximum_decoded_record": {
+          "function": "rtdb_tx::record_codec::record_frame::encode",
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "find": "raw.len() > MAX_DECODED_RECORD_BYTES { return None; }",
+          "replace": "raw.len() >= MAX_DECODED_RECORD_BYTES { return None; }",
+          "defect": "Refuses records exactly at the decoded size limit."
+        },
+        "accept_zero_length_compression": {
+          "function": "rtdb_tx::record_codec::record_frame::select_frame",
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "find": "if length == 0 || length > MAX_DECODED_RECORD_BYTES",
+          "replace": "if length > MAX_DECODED_RECORD_BYTES",
+          "defect": "Accepts a compressed payload that declares zero decoded bytes."
+        },
+        "treat_a_short_header_as_bad_compression": {
+          "function": "rtdb_tx::record_codec::record_frame::split",
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "find": "if data.len() < 17 { return Err(Issue::Entry); }",
+          "replace": "if data.len() < 17 { return Err(Issue::Compression); }",
+          "defect": "Blames compression when the entry header is truncated."
+        },
+        "accept_short_inflated_records": {
+          "function": "rtdb_tx::record_codec::record_frame::unpack",
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "find": "if body.len() != length { return None; }",
+          "replace": "if body.len() > length { return None; }",
+          "defect": "Accepts an inflated body shorter than the declared length."
+        },
+        "lose_the_masking_bit": {
+          "function": "rtdb_tx::record_codec::record_frame::decode",
+          "file": "rust/crates/tx/src/record_codec/record_frame.rs",
+          "find": "    Ok((masking, epoch, items, bytes))\n}",
+          "replace": "    Ok((false, epoch, items, bytes))\n}",
+          "defect": "Reports a masking entry as unmasked."
         }
       }
     },
