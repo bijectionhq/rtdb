@@ -172,24 +172,17 @@ pub enum ReadAnswer {
 
 impl ReadAnswer {
     pub fn complete<C: std::fmt::Debug, D: std::fmt::Debug>(answer: Answer<rtdb_client_api::AdapterRow, C, D>) -> Result<Self> {
-        Ok(match answer {
-            Answer::Rows { rows, resume: None } => {
-                ReadAnswer::Rows(rows.into_iter().map(|(row, _)| row).collect())
-            }
-            Answer::Ranked(page) if page.resume.is_none() => {
-                ReadAnswer::Ranked(page.rows.into_iter().map(|((row, _), _)| row).collect())
-            }
-            Answer::Nearest { page, .. } if page.resume.is_none() => {
-                ReadAnswer::Nearest(page.rows.into_iter().map(|((row, _), _)| row).collect())
-            }
-            Answer::Fused { page, .. } if page.resume.is_none() => {
-                ReadAnswer::Fused(page.rows.into_iter().map(|(hit, _)| hit.row.0).collect())
-            }
-            Answer::Count(value) => ReadAnswer::Count(value),
-            Answer::Groups(groups) => ReadAnswer::Groups(groups),
-            Answer::Total { count, sums } => ReadAnswer::Total { count, sums },
-            Answer::Described(description) => ReadAnswer::Described(description),
-            other => return Err(format!("unexpected typed answer {other:?}").into()),
+        use checks::WholeAnswer;
+        let whole = checks::whole_answer(answer).map_err(|other| format!("unexpected typed answer {other:?}"))?;
+        Ok(match whole {
+            WholeAnswer::Rows(rows) => Self::Rows(rows.into_iter().map(|(row, _)| row).collect()),
+            WholeAnswer::Ranked(rows) => Self::Ranked(rows.into_iter().map(|((row, _), _)| row).collect()),
+            WholeAnswer::Nearest(rows) => Self::Nearest(rows.into_iter().map(|((row, _), _)| row).collect()),
+            WholeAnswer::Fused(rows) => Self::Fused(rows.into_iter().map(|(hit, _)| hit.row.0).collect()),
+            WholeAnswer::Count(value) => Self::Count(value),
+            WholeAnswer::Groups(groups) => Self::Groups(groups),
+            WholeAnswer::Total { count, sums } => Self::Total { count, sums },
+            WholeAnswer::Described(description) => Self::Described(description),
         })
     }
 }

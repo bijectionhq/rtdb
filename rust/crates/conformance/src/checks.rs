@@ -3,7 +3,10 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-use rtdb_client_api::{changes::ChangeAction, query::Shape, submit::Refusal};
+use rtdb_client_api::{
+    Described, changes::ChangeAction, model::F64,
+    query::{Answer, FusedHit, Group, RankedPage, Shape}, submit::Refusal,
+};
 use crate::{Decision, ReadAnswer, Receipt};
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -142,6 +145,45 @@ pub(crate) fn sealed_witness(witness: Option<Vec<u8>>) -> Option<Vec<u8>> {
     match witness {
         Some(bytes) if !bytes.is_empty() => Some(bytes),
         _ => None,
+    }
+}
+
+/// Only final pages and standalone answers can represent an entire fixture read.
+pub(crate) enum WholeAnswer<R> {
+    Rows(Vec<R>),
+    Ranked(Vec<(R, F64)>),
+    Nearest(Vec<(R, F64)>),
+    Fused(Vec<(FusedHit<R>, F64)>),
+    Count(u64),
+    Groups(Vec<Group>),
+    Total { count: u64, sums: Vec<i128> },
+    Described(Described),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match answer {
+        Answer::Rows { rows, resume: None } => out == Ok(WholeAnswer::Rows(rows)),
+        Answer::Ranked(RankedPage { rows, resume: None, .. }) => out == Ok(WholeAnswer::Ranked(rows)),
+        Answer::Nearest { page: RankedPage { rows, resume: None, .. }, .. } => out == Ok(WholeAnswer::Nearest(rows)),
+        Answer::Fused { page: RankedPage { rows, resume: None, .. }, .. } => out == Ok(WholeAnswer::Fused(rows)),
+        Answer::Count(n) => out == Ok(WholeAnswer::Count(n)),
+        Answer::Groups(groups) => out == Ok(WholeAnswer::Groups(groups)),
+        Answer::Total { count, sums } => out == Ok(WholeAnswer::Total { count, sums }),
+        Answer::Described(def) => out == Ok(WholeAnswer::Described(def)),
+        _ => out matches Err(other) && *other == answer,
+    },
+))]
+pub(crate) fn whole_answer<R, C, D>(answer: Answer<R, C, D>) -> Result<WholeAnswer<R>, Box<Answer<R, C, D>>> {
+    match answer {
+        Answer::Rows { rows, resume: None } => Ok(WholeAnswer::Rows(rows)),
+        Answer::Ranked(RankedPage { rows, resume: None, .. }) => Ok(WholeAnswer::Ranked(rows)),
+        Answer::Nearest { page: RankedPage { rows, resume: None, .. }, .. } => Ok(WholeAnswer::Nearest(rows)),
+        Answer::Fused { page: RankedPage { rows, resume: None, .. }, .. } => Ok(WholeAnswer::Fused(rows)),
+        Answer::Count(n) => Ok(WholeAnswer::Count(n)),
+        Answer::Groups(groups) => Ok(WholeAnswer::Groups(groups)),
+        Answer::Total { count, sums } => Ok(WholeAnswer::Total { count, sums }),
+        Answer::Described(def) => Ok(WholeAnswer::Described(def)),
+        other => Err(Box::new(other)),
     }
 }
 

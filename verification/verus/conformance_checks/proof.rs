@@ -76,7 +76,9 @@ pub mod submit {
 pub mod changes {
     pub enum ChangeAction<Image = u64> { InstantSeries(u64), Put(Image), Touched, Delete, Erased, ErasedAddress, Schema }
 }
+pub struct Described(pub u64);
 pub mod query {
+    pub struct Group(pub u64);
     pub struct FusedHit<R> { pub row: R, pub metadata: u64 }
     pub struct RankedPage<R, D> {
         pub rows: Vec<(R, super::model::F64)>,
@@ -88,6 +90,10 @@ pub mod query {
         Ranked(RankedPage<R, D>),
         Nearest { page: RankedPage<R, D>, served: u64 },
         Fused { page: RankedPage<FusedHit<R>, D>, served: u64 },
+        Count(u64),
+        Groups(Vec<Group>),
+        Total { count: u64, sums: Vec<i128> },
+        Described(super::Described),
         SectionRows { rows: Vec<R>, resume: C },
         Other(u64),
     }

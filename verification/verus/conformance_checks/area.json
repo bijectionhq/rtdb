@@ -77,7 +77,8 @@
     "proof::rules::absent_guard_failed": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
     "proof::rules::invalid_request": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
     "proof::rules::join_pages": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
-    "proof::rules::complete_rows": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs"
+    "proof::rules::complete_rows": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
+    "proof::checks::whole_answer": "rust/crates/conformance/src/checks.rs"
   },
   "controls": {
     "conformance_checks_failed_guard": {
@@ -1198,6 +1199,57 @@
         {
           "file": "rust/crates/acceptance/tests/family_conformance/adapter/rules.rs",
           "function": "complete_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_whole_answer": {
+      "defect": "Accepts a continued row page as a whole database answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "Answer::Rows { rows, resume: None } => Ok(WholeAnswer::Rows(rows)),",
+          "replace": "Answer::Rows { rows, .. } => Ok(WholeAnswer::Rows(rows)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "whole_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_whole_nearest": {
+      "defect": "Loses the distinction between nearest and ranked answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "=> Ok(WholeAnswer::Nearest(rows)),",
+          "replace": "=> Ok(WholeAnswer::Ranked(rows)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "whole_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_whole_total": {
+      "defect": "Discards the per-column sums of a total.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "=> Ok(WholeAnswer::Total { count, sums }),",
+          "replace": "=> Ok(WholeAnswer::Total { count, sums: Vec::new() }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "whole_answer",
           "category": "postcondition not satisfied"
         }
       ]
