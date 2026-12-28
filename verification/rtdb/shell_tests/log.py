@@ -1999,6 +1999,16 @@ class LogShellTests(ShellCase):
 
     def test_only_the_listed_functions_judge_kept_evidence(self):
         shell = "kept-evidence"
+        idle = "the admitted writer and the idle witness use the same frame and kept identities"
+        self.check_rejected_replacements(shell, idle, "self.verify_idle_clock(trust)", ("Ok(())",))
+        self.check_rejected_replacements(
+            shell, idle, "header.checked_idle_witness(&self.genesis.header(), self.position()?, trust)",
+            ("header.checked_idle_witness(&self.genesis.header(), Lsn(0), trust)",),
+        )
+        self.check_forbidden_replacements(
+            shell, "no other function of `frame-evidence/src/certificate.rs` judges by the anchors of kept evidence",
+            "same_policy(genesis, trust)?;", ("same_policy(genesis, trust)?; genesis.verify_kept_writer_binding(trust);",),
+        )
         self.check_rejected_replacements(
             shell, "the fence that the caller asked for is a fresh answer",
             "segment.fence_end(&certificate, verifier.now())", ("segment.fence_end_kept(&certificate, verifier)",),
