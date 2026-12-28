@@ -11341,13 +11341,11 @@ rust/crates/value/src/id.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal r
 rust/crates/value/src/id.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	inferred	active
 rust/crates/value/src/id.rs	row_placing	verus	keep	r-w1-core	RTDB.Writer.PlacedKeys.{rowIid, keyPlaced}: the decision and staging take a row's place from one value, and a write by _id alone of a table placed by another column is refused (row_placing)	inferred	active
 rust/crates/value/src/id.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	inferred	active
-rust/crates/storage-encoding/src/id.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	inferred	active
 rust/crates/value/src/id/entity.rs	entity_handle	verus	keep	r-w1-core	Borrowed and owned entity handles carry the same tag and payload.	design	active
 rust/crates/value/src/id/entity.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/value/src/id/handle.rs	entity_handle	verus	keep	r-w1-core	The bytes of a typed identity	design	active
 rust/crates/value/src/id/handle.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/value/src/id/id_step.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	design	active
-rust/crates/storage-encoding/src/id/id_step.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	design	active
 rust/crates/storage-encoding/src/id/iid.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/storage-encoding/src/id/iid.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/storage-encoding/src/id/iid.rs	event_time	verus	keep	r-w1-core	Event position, origin and version order preserve the source coordinates and the row identity (event_time)	design	active
