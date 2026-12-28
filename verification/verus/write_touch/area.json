@@ -1,6 +1,7 @@
 {
   "summary": "A write names each row that it holds, with the key it was put under, for a write just decided and for one moved to a later position. A decision that read an older head compares its reads with these names, so a row that the write changed is never missed.",
   "caller_sources": [
+    "rust/crates/storage-encoding/src/order/bound.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/footprint.rs",
     "rust/crates/tx/src/transact/state.rs"
   ],
