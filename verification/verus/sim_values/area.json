@@ -43,7 +43,8 @@
     "proof::trace::crash_effect": "rust/crates/sim/src/trace.rs",
     "proof::trace::opened_effect": "rust/crates/sim/src/trace.rs",
     "proof::trace::profile_effect": "rust/crates/sim/src/trace.rs",
-    "proof::link::arrival": "rust/crates/sim/src/link.rs"
+    "proof::link::arrival": "rust/crates/sim/src/link.rs",
+    "proof::trace::tend_effect": "rust/crates/sim/src/trace.rs"
   },
   "controls": {
     "sim_new": {
@@ -875,6 +876,57 @@
         {
           "file": "rust/crates/sim/src/link.rs",
           "function": "arrival",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_tend_clock": {
+      "defect": "Reports a held-back clock as successful maintenance.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "Ok(Lifetime::HeldBack(_reading)) => Err(clock_error)",
+          "replace": "Ok(Lifetime::HeldBack(_reading)) => Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "tend_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_tend_storage": {
+      "defect": "Mistakes a storage failure for a held-back clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "Err(failure) => Err(failure)",
+          "replace": "Err(failure) => Err(clock_error)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "tend_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_tend_head": {
+      "defect": "Loses the observed head when recording maintenance.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "(done, EffectKind::Tended { version })",
+          "replace": "(done, EffectKind::Tended { version: None })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "tend_effect",
           "category": "postcondition not satisfied"
         }
       ]

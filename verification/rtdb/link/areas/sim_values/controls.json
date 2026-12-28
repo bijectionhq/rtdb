@@ -89,5 +89,12 @@
     "find": "next < u64::MAX",
     "replace": "next <= u64::MAX",
     "theorem": "link_seat_available"
+  },
+  {
+    "name": "ignore_clock_refusal",
+    "file": "rust/crates/sim/src/trace.rs",
+    "find": "storage_ok && !held_back",
+    "replace": "storage_ok",
+    "theorem": "link_maintenance_completed"
   }
 ]

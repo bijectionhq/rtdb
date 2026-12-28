@@ -31097,8 +31097,7 @@ rust/crates/sim/src/database.rs	restart	shell	Detaches the old session, crashes 
 rust/crates/sim/src/database.rs	set_profile	shell	Applies the disk rates and records the event returned by trace::profile_effect under the machine lock.
 rust/crates/sim/src/database.rs	skew_wall	shell	Forwards the wall offset to the atomic clock and records ClockSkewed.
 rust/crates/sim/src/database.rs	source	shell	Exposes the underlying I/O error only for the Failed variant.
-rust/crates/sim/src/database.rs	tend	shell	Runs maintenance through worked, records the observed version, handles disk power and wakes followers.
-rust/crates/sim/src/database.rs	tended	shell	Translates the embedded maintenance result into success, ClockHeldBack or the propagated storage error.
+rust/crates/sim/src/database.rs	tend	shell	Calls embedded maintenance on a live session, records the event from trace::tend_effect, checks power and wakes followers before returning its result.
 rust/crates/sim/src/database.rs	worked	shell	Invokes the supplied operation once and reads the optional post-call head for the trace.
 rust/crates/sim/src/handle.rs	apply_schema	shell	Delegates the schema protocol to the client API with this handle as database and host.
 rust/crates/sim/src/handle.rs	arrow_page	shell	Forwards one analytical page and its cursor through ask under the Read trace tag.

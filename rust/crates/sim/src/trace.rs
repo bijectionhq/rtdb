@@ -1,6 +1,8 @@
 //! What a simulation did, in order.
 #![allow(unexpected_cfgs)]
 
+use rtdb_embedded::Lifetime;
+
 use crate::faults::FaultProfile;
 
 #[cfg(not(verus_keep_ghost))]
@@ -23,6 +25,11 @@ pub open spec fn survives_work(running: bool, lost_power: bool) -> bool {
 // lean-link: sim_values = RTDB.Serve.SimValues.liveAfterOpen
 pub open spec fn live_after_open(running: bool, succeeded: bool) -> bool {
     running || succeeded
+}
+
+// lean-link: sim_values = RTDB.Serve.SimValues.maintenanceCompleted
+pub open spec fn maintenance_completed(storage_ok: bool, held_back: bool) -> bool {
+    storage_ok && !held_back
 }
 }
 
@@ -160,6 +167,29 @@ pub(crate) fn restart_effect<T, E>(running: &mut Option<T>, opened: Result<T, E>
     }
 }
 
+/// A maintenance attempt records the observed head even if storage failed or the clock held it back.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0.is_ok() <==> maintenance_completed(work.is_ok(), match work {
+            Ok(Lifetime::HeldBack(_)) => true,
+            _ => false,
+        }),
+        out.0 == match work {
+            Ok(Lifetime::Done(())) => Ok(()),
+            Ok(Lifetime::HeldBack(_)) => Err(clock_error),
+            Err(storage) => Err(storage),
+        },
+        out.1 == (EffectKind::Tended { version }),
+))]
+pub(crate) fn tend_effect<E>(work: Result<Lifetime<()>, E>, clock_error: E, version: Option<u64>) -> (Result<(), E>, EffectKind) {
+    let done = match work {
+        Ok(Lifetime::Done(())) => Ok(()),
+        Ok(Lifetime::HeldBack(_reading)) => Err(clock_error),
+        Err(failure) => Err(failure),
+    };
+    (done, EffectKind::Tended { version })
+}
+
 /// A pending look has no observable effect, regardless of how often the follower polls.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match out {
@@ -259,6 +289,17 @@ mod tests {
         assert_eq!(running, None);
         assert_eq!(restart_effect(&mut running, Ok::<_, u8>(8)), Ok(EffectKind::Restarted));
         assert_eq!(running, Some(8));
+    }
+
+    #[test]
+    fn maintenance_records_the_head_on_success_clock_refusal_and_storage_failure() {
+        use rtdb_value::timestamp::Timestamp;
+
+        let clock = rtdb_embedded::ClockReading { now: Timestamp(10), withheld: Some(Timestamp(100_000_000_000)) };
+        let head = EffectKind::Tended { version: Some(7) };
+        assert_eq!(tend_effect(Ok(Lifetime::Done(())), 1, Some(7)), (Ok(()), head.clone()));
+        assert_eq!(tend_effect(Ok(Lifetime::HeldBack(clock)), 1, Some(7)), (Err(1), head));
+        assert_eq!(tend_effect(Err(2), 1, None), (Err(2), EffectKind::Tended { version: None }));
     }
 
     #[test]

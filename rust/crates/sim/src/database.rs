@@ -5,7 +5,7 @@ use bijection_effects::Entropy;
 use parking_lot::Mutex;
 use rtdb_effects::deterministic::{DEFAULT_EPOCH, Seed, SeededEntropy};
 use rtdb_embedded::{
-    DiskFaults, EmbeddedConfig, EmbeddedDatabase, FaultDisk, Lifetime, NodePorts, OpenError, SimDisk as _, Simulation, WhenAbsent,
+    DiskFaults, EmbeddedConfig, EmbeddedDatabase, FaultDisk, NodePorts, OpenError, SimDisk as _, Simulation, WhenAbsent,
 };
 use rtdb_domain::scope::ScopeFilter;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp};
@@ -13,7 +13,7 @@ use tokio::sync::watch;
 
 use crate::{
     clock::{SimClock, SimWall}, faults::{FaultProfile, PerMille}, handle::SimHandle, link::{self, Lost},
-    trace::{Call, Effect, EffectKind, EffectTrace, crash_effect, follow_effect, link_effect, opened_effect, power_effect, profile_effect, restart_effect},
+    trace::{Call, Effect, EffectKind, EffectTrace, crash_effect, follow_effect, link_effect, opened_effect, power_effect, profile_effect, restart_effect, tend_effect},
 };
 
 /// The streams that the seed is split into, so that a change to one draw leaves the others as they were.
@@ -260,18 +260,13 @@ impl SimDatabase {
         let machine = &*self.machine;
         let mut state = machine.state.lock();
         let state = &mut *state;
-        let (done, version) = Machine::worked(state.running.as_ref().ok_or(SimError::Down)?, tended);
-        machine.record(state, EffectKind::Tended { version });
+        let session = state.running.as_ref().ok_or(SimError::Down)?;
+        let (work, version) = Machine::worked(session, EmbeddedDatabase::tend);
+        let (done, kind) = tend_effect(work.map_err(SimError::Failed), SimError::ClockHeldBack, version);
+        machine.record(state, kind);
         machine.notice_power_loss(state);
         machine.turned.send_replace(());
         done
-    }
-}
-
-fn tended(database: &EmbeddedDatabase) -> Result<(), SimError> {
-    match database.tend()? {
-        Lifetime::HeldBack(_) => Err(SimError::ClockHeldBack),
-        Lifetime::Done(()) => Ok(()),
     }
 }
 

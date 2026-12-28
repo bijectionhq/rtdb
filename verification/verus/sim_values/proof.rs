@@ -20,6 +20,19 @@ pub struct Duration(pub u128);
 extern crate self as rtdb_embedded;
 extern crate self as rtdb_client_api;
 
+// Embedded maintenance passes the clock reading through without inspecting it.
+verus! {
+pub struct Timestamp(pub i64);
+pub struct ClockReading {
+    pub now: Timestamp,
+    pub withheld: Option<Timestamp>,
+}
+pub enum Lifetime<T> {
+    Done(T),
+    HeldBack(ClockReading),
+}
+}
+
 pub mod schema {
     use vstd::prelude::*;
 

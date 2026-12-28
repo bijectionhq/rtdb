@@ -49,6 +49,10 @@ theorem link_live_after_open (running succeeded : Bool) :
     live_after_open running succeeded ↔ liveAfterOpen running succeeded := by
   cases running <;> cases succeeded <;> simp [live_after_open, liveAfterOpen]
 
+theorem link_maintenance_completed (storageOK heldBack : Bool) :
+    maintenance_completed storageOK heldBack ↔ maintenanceCompleted storageOK heldBack := by
+  cases storageOK <;> cases heldBack <;> simp [maintenance_completed, maintenanceCompleted]
+
 theorem link_wake_through (now target : Nat) :
     wake_through now target = wakeThrough now target := by
   unfold wake_through wakeThrough

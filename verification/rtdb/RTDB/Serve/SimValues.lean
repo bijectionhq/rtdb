@@ -37,6 +37,13 @@ theorem independent_barriers (cut running : Bool) :
 def stillRunning (running lostPower : Bool) : Prop :=
   running = true ∧ lostPower = false
 
+def maintenanceCompleted (storageOK heldBack : Bool) : Prop :=
+  heldBack = false ∧ storageOK = true
+
+theorem maintenance_failure (storageOK heldBack : Bool) :
+    ¬ maintenanceCompleted storageOK heldBack ↔ storageOK = false ∨ heldBack = true := by
+  cases storageOK <;> cases heldBack <;> simp [maintenanceCompleted]
+
 theorem power_loss_blocks_calls (running live cut : Bool)
     (step : live = true ↔ stillRunning running true) : ¬ reachable cut live := by
   intro connected
