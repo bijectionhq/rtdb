@@ -11139,26 +11139,20 @@ rust/crates/effects/src/system.rs	entropy	shell	opens the host entropy port
 rust/crates/effects/src/system.rs	monotonic	shell	opens the host timeline port
 rust/crates/effects/src/system.rs	thread_cpu	shell	reads CLOCK_THREAD_CPUTIME_ID and maps OS and conversion errors to THREAD_CPU
 rust/crates/effects/src/system.rs	wall	shell	opens the host wall clock port
-rust/crates/embedded/src/database.rs	advance_cursor_pin	shell	reads the clock of the client once and forwards it with the request to the local database
-rust/crates/embedded/src/database.rs	applied	shell	matches the applied evidence of a decided submission
 rust/crates/embedded/src/database.rs	at_end_of_life	shell	runs the work at the time of the client where database_w33_step::ends_lives allows it, and otherwise guards the cut and answers the reading
 rust/crates/embedded/src/database.rs	attempt	shell	compacts, submits at the time of the client, runs the owed part of an erase and guards the answer
 rust/crates/embedded/src/database.rs	checkpoint	shell	runs the checkpoint of the local database and dates it by a stopwatch that the client starts after the removal
 rust/crates/embedded/src/database.rs	checkpoint_due	shell	one call of the local database
 rust/crates/embedded/src/database.rs	clock	shell	reads the clock of the client and guards the cut before it answers
-rust/crates/embedded/src/database.rs	collect	shell	compacts, then witnesses the time and reclaims by the policy through at_end_of_life
 rust/crates/embedded/src/database.rs	compact	shell	runs a checkpoint that is due; database_w33_step::stops_the_call decides whether its end stops the caller
 rust/crates/embedded/src/database.rs	confirm_clock	shell	guards the cut and forwards the stated time to the client
 rust/crates/embedded/src/database.rs	create	shell	creates the log of the site, hands its client to the holder and boxes the log
 rust/crates/embedded/src/database.rs	cut	shell	one call of the local database
 rust/crates/embedded/src/database.rs	decide	shell	attempts, opens again in place and attempts once more; database_w40_step::asks_again and replaces_first decide
 rust/crates/embedded/src/database.rs	draw	shell	fills an array from the entropy of the host
-rust/crates/embedded/src/database.rs	enroll_cursor	shell	reads the clock of the client once and forwards it with the request to the local database
 rust/crates/embedded/src/database.rs	erase_through	shell	reclaims the history up to the erase, then runs a checkpoint that is due
-rust/crates/embedded/src/database.rs	evidence	shell	one call of the local database
 rust/crates/embedded/src/database.rs	excludes	shell	asks the log about the claim of an uncertain submission; only a refusal excludes it
 rust/crates/embedded/src/database.rs	failed	shell	names what each failure says of the decision for database_w40_step
-rust/crates/embedded/src/database.rs	fire	shell	compacts, then fires the due deadlines through at_end_of_life
 rust/crates/embedded/src/database.rs	fmt	shell	writes one fixed text or the text of the held error for each variant
 rust/crates/embedded/src/database.rs	from	shell	turns the failure of a lower layer into its own variant; database_w33_step::is_in_use tells an error of a database in use
 rust/crates/embedded/src/database.rs	guard_cut	shell	one call of the local database
@@ -11167,7 +11161,6 @@ rust/crates/embedded/src/database.rs	keep_up	shell	resumes, then runs a checkpoi
 rust/crates/embedded/src/database.rs	keeps_itself_up	shell	only a database in a directory has a thread of its own
 rust/crates/embedded/src/database.rs	limited	shell	sets the image limit of the local database
 rust/crates/embedded/src/database.rs	new	shell	starts a configuration from the identity, the key, the default image limit and the ports of the host
-rust/crates/embedded/src/database.rs	observe_source	shell	one call of the local database
 rust/crates/embedded/src/database.rs	of_key	shell	hashes the key under its own domain and takes the first half as the identity
 rust/crates/embedded/src/database.rs	open	shell	opens the site, its log and the database over it, or names the configuration of a key
 rust/crates/embedded/src/database.rs	open_at	shell	database_w33_step::image_admitted and opening decide; the recipe opens or creates
@@ -11178,7 +11171,6 @@ rust/crates/embedded/src/database.rs	pin_feed	shell	reads the clock of the clien
 rust/crates/embedded/src/database.rs	present	shell	one call of the site or of the simulation
 rust/crates/embedded/src/database.rs	raise_floor	shell	compacts, then one call of the local database
 rust/crates/embedded/src/database.rs	read	shell	reads the clock of the client once and forwards it with the request to the local database
-rust/crates/embedded/src/database.rs	release_cursor_pin	shell	reads the clock of the client once and forwards it with the request to the local database
 rust/crates/embedded/src/database.rs	release_feed_pin	shell	reads the clock of the client once and forwards it with the request to the local database
 rust/crates/embedded/src/database.rs	resume	shell	one call of resumed
 rust/crates/embedded/src/database.rs	resumed	shell	database_w33_step::reopens decides whether the recipe opens the database again
@@ -11189,15 +11181,8 @@ rust/crates/embedded/src/database.rs	source	shell	projects the error or the refu
 rust/crates/embedded/src/database.rs	stopped	shell	database_w33_step::reopens reads the engine that runs
 rust/crates/embedded/src/database.rs	submit	shell	refuses a submission that replica::is_named finds on the reserved table, and decides any other
 rust/crates/embedded/src/database.rs	sweep	shell	compacts, draws a nonce and sweeps one page through at_end_of_life
-rust/crates/embedded/src/database.rs	tip	shell	one call of the local database
-rust/crates/embedded/src/database.rs	unsettled	shell	one call of the local database
 rust/crates/embedded/src/database.rs	with_budget	shell	Stores the image limit selected by database_w47_step::image_limit for the host and engine budgets.
 rust/crates/embedded/src/inline.rs	run_inline	shell	complete_read bounds the turns; an operation that it does not finish is refused as Suspended
-rust/crates/embedded/src/lib.rs	create	shell	makes a site and hands it to the log
-rust/crates/embedded/src/lib.rs	new	shell	keeps a path
-rust/crates/embedded/src/lib.rs	open	shell	opens a site and hands it to the log
-rust/crates/embedded/src/lib.rs	own_installation	shell	writes an identity in hexadecimal and passes on a refused name
-rust/crates/embedded/src/lib.rs	present	shell	forwards the path to site::present
 rust/crates/embedded/src/maintenance.rs	default	shell	gives the first pause to a new worker
 rust/crates/embedded/src/maintenance.rs	due_at	shell	asks again after a collection where nothing was due
 rust/crates/embedded/src/maintenance.rs	into_parts	shell	names whether each failure is a full image
@@ -11295,10 +11280,11 @@ rust/crates/embedded/src/session.rs	continued	shell	decodes the continuation whe
 rust/crates/embedded/src/session.rs	cut_commit	shell	takes the version from a cursor that stands inside a commit
 rust/crates/embedded/src/session.rs	decide	shell	submits under the lock; require_log and may_be_decided judge
 rust/crates/embedded/src/session.rs	draw	shell	draws from the entropy of the host under the lock
-rust/crates/embedded/src/session.rs	drive	shell	Reports the sweep outcome, fires due work and checkpoints on request or when the database reports it due, all in one turn.
+rust/crates/embedded/src/session.rs	drive	shell	Reports the sweep outcome and checkpoints on request or when due, all in one turn.
 rust/crates/embedded/src/session.rs	fault_of	shell	names the fault of each failure
 rust/crates/embedded/src/session.rs	first_page	shell	reads on until page_end ends the page
 rust/crates/embedded/src/session.rs	followed	shell	takes a snapshot under the lock and looks for the first page in it
+rust/crates/embedded/src/session.rs	fresh_id	shell	Draws eight bytes under the database lock and decodes the pin ID in little-endian order.
 rust/crates/embedded/src/session.rs	fund	shell	a join has no bound here but its own account
 rust/crates/embedded/src/session.rs	head	shell	Reads the simulator’s current cut under the database lock.
 rust/crates/embedded/src/session.rs	held	shell	runs one look under the lock
@@ -11312,19 +11298,23 @@ rust/crates/embedded/src/session.rs	open_local	shell	Opens the standalone direct
 rust/crates/embedded/src/session.rs	open_memory	shell	Opens the simulated database and binds the supplied principal and scope.
 rust/crates/embedded/src/session.rs	page	shell	reads one page of a join while it holds the database
 rust/crates/embedded/src/session.rs	pause	shell	nobody else runs, and an index is whole once its preparation is decided
+rust/crates/embedded/src/session.rs	place	shell	Translates Read and Durable one for one, forwards the pin under the session principal and returns the recorded cut.
 rust/crates/embedded/src/session.rs	query_join	shell	one call of join
 rust/crates/embedded/src/session.rs	raise_floor	shell	runs one turn that raises the floor
 rust/crates/embedded/src/session.rs	read	shell	Delegates to read_bounded with the full host allocation.
 rust/crates/embedded/src/session.rs	read_bounded	shell	Pairs answers from looked_up with their observations and encodes continuations for the client.
 rust/crates/embedded/src/session.rs	read_options	shell	names the witness that the request asks for
 rust/crates/embedded/src/session.rs	rebuild	shell	takes the version that every end of a feed names
+rust/crates/embedded/src/session.rs	release	shell	Forwards the pin ID to release_pin and returns its result.
+rust/crates/embedded/src/session.rs	release_on_drop	shell	Requests release through release_pin without a result channel. Witnessed expiry still bounds the hold if release fails.
+rust/crates/embedded/src/session.rs	release_pin	shell	Runs release_feed_pin under the session principal in one turn and maps storage failures to unsettled.
 rust/crates/embedded/src/session.rs	require_reached	shell	reads the head only where a read needs a version; is_behind decides
 rust/crates/embedded/src/session.rs	retained_floor	shell	reads the floor under the lock
 rust/crates/embedded/src/session.rs	scan_page	shell	reads one page and packs it as an Arrow batch
 rust/crates/embedded/src/session.rs	status	shell	Reads the cut, clock and checkpoint status under one lock.
 rust/crates/embedded/src/session.rs	storage	shell	names a failure of the storage
 rust/crates/embedded/src/session.rs	submit	shell	hands the request to decide
-rust/crates/embedded/src/session.rs	tend	shell	Runs fire and sweep in simulator order, propagates held clocks and checkpoints when due.
+rust/crates/embedded/src/session.rs	tend	shell	Sweeps on the simulated turn, propagates held clocks and checkpoints when due.
 rust/crates/embedded/src/session.rs	turn	shell	runs the work under the lock and then wakes every follower
 rust/crates/embedded/src/session.rs	unavailable	shell	names one refusal
 rust/crates/embedded/src/session.rs	uncertified	shell	one fixed refusal
