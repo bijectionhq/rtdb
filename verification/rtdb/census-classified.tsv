@@ -27548,6 +27548,7 @@ rust/crates/query-operators/src/materialized.rs	find	shell	Follows the parent ch
 rust/crates/query-operators/src/materialized.rs	new	shell	opens the spilled file for reading
 rust/crates/query-operators/src/materialized.rs	next_batch	shell	Polls and validates the input, delegates to the let body or spill reader, or commits replay_page's successor after the memory clone succeeds.
 rust/crates/query-operators/src/materialized.rs	open_columns	shell	Wraps the replay chosen by the binding in the corresponding memory or spill cursor.
+rust/crates/query-operators/src/materialized.rs	replay	shell	Holds the binding lock across the write only for the input claimed by begin_replay and returns a clone of the settled result.
 rust/crates/query-operators/src/materialized.rs	write	shell	Polls the input and carries out route_page, writing the buffered prefix, crossing page and unread suffix in order on spill.
 rust/crates/query-operators/src/morsel.rs	check_cancelled	shell	translates the shared abort flag or forwards cancellation to the caller
 rust/crates/query-operators/src/morsel.rs	consume	shell	claims indices and invokes the step until cancellation or exhaustion

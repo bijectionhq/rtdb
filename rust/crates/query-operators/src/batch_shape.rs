@@ -202,6 +202,32 @@ pub(crate) fn replay_binding<B, E>(binding: B, same_plan: bool, mismatch: E) -> 
     if same_plan { Ok(binding) } else { Err(mismatch) }
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ReplayState<I, T, E> {
+    Unopened(I),
+    Settled(Result<T, E>),
+}
+
+/// Only the first reader takes the input. If dropped during the write it leaves cancellation behind.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match *old(state) {
+        ReplayState::Unopened(input) => out == Some(input) && *final(state) == ReplayState::Settled(Err(cancelled)),
+        ReplayState::Settled(answer) => out is None && *final(state) == ReplayState::Settled(answer),
+    },
+))]
+pub(crate) fn begin_replay<I, T, E>(state: &mut ReplayState<I, T, E>, cancelled: E) -> Option<I> {
+    let mut previous = ReplayState::Settled(Err(cancelled));
+    std::mem::swap(state, &mut previous);
+    match previous {
+        ReplayState::Unopened(input) => Some(input),
+        ReplayState::Settled(answer) => {
+            *state = ReplayState::Settled(answer);
+            None
+        }
+    }
+}
+
 /// Buffered rows and bytes are charged together, including the descriptor of every page.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -494,6 +520,19 @@ mod expansion_tests {
         assert_eq!(binding_step("Q", "q", 2, None::<u8>), BindingStep::Missing);
         assert_eq!(replay_binding(2, false, 7), Err(7));
         assert_eq!(replay_binding(2, true, 7), Ok(2));
+    }
+
+    #[test]
+    fn replay_claims_once_and_preserves_cancellation_success_and_failure() {
+        let mut state = ReplayState::Unopened(String::from("input"));
+        assert_eq!(begin_replay(&mut state, 7).as_deref(), Some("input"));
+        assert_eq!(begin_replay(&mut state, 8), None);
+        assert_eq!(state, ReplayState::Settled(Err(7)));
+        for answer in [Ok(42), Err(9)] {
+            state = ReplayState::Settled(answer);
+            assert_eq!(begin_replay(&mut state, 8), None);
+            assert_eq!(state, ReplayState::Settled(answer));
+        }
     }
 
     #[test]

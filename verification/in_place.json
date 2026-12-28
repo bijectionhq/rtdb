@@ -79835,6 +79835,7 @@
         "rtdb_query_operators::batch_keys_step::use_select_keys_compaction": "rust/crates/query-operators/src/batch_keys_step.rs",
         "rtdb_query_operators::batch_shape::BatchShape::admits_dates": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::BatchShape::merge": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::begin_replay": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::binding_step": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::bound_source": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::child_growth": "rust/crates/query-operators/src/batch_shape.rs",
@@ -81725,6 +81726,20 @@
           "file": "rust/crates/query-operators/src/batch_shape.rs",
           "find": "None => ReplayPage::Spill(page),",
           "replace": "None => ReplayPage::Buffer(page, held),"
+        },
+        "replay_discards_input": {
+          "function": "rtdb_query_operators::batch_shape::begin_replay",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "ReplayState::Unopened(input) => Some(input),",
+          "replace": "ReplayState::Unopened(_) => None,",
+          "defect": "The first reader loses the unopened input before starting the write."
+        },
+        "replay_loses_settled_answer": {
+          "function": "rtdb_query_operators::batch_shape::begin_replay",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "ReplayState::Settled(answer) => {\n            *state = ReplayState::Settled(answer);\n            None\n        }",
+          "replace": "ReplayState::Settled(_) => None,",
+          "defect": "A later reader overwrites a settled replay or its original failure with cancellation."
         },
         "replay_drops_header": {
           "function": "rtdb_query_operators::batch_shape::retain_page",

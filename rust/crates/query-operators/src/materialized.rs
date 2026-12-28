@@ -8,7 +8,7 @@ use rtdb_plan::{MaterializedBinding, Schema};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
-    batch_shape::{BindingStep, ReplayPage, ReplaySize, binding_step, replay_binding, replay_page, route_page},
+    batch_shape::{BindingStep, ReplayPage, ReplaySize, ReplayState, begin_replay, binding_step, replay_binding, replay_page, route_page},
     invalid,
     spill::{SpillFile, SpillReader, SpillWriter},
 };
@@ -38,7 +38,7 @@ impl BindingScope {
         Ok(Arc::new(Self {
             binding: Arc::new(ReplayBinding {
                 definition,
-                state: Mutex::new(State::Unopened { input, schema }),
+                state: Mutex::new(ReplayState::Unopened((input, schema))),
                 context,
                 _reservation: reservation,
             }),
@@ -78,15 +78,9 @@ fn cancelled() -> Anomaly {
 #[derive(Clone)]
 enum Replay { Memory(Arc<PaidVec<ColumnBatch>>), Spill(Arc<SpillFile>) }
 
-enum State {
-    Unopened { input: BoxBatchCursor, schema: Schema },
-    Ready(Replay),
-    Failed(Anomaly),
-}
-
 struct ReplayBinding {
     definition: Arc<MaterializedBinding>,
-    state: Mutex<State>,
+    state: Mutex<ReplayState<(BoxBatchCursor, Schema), Replay, Anomaly>>,
     context: Arc<dyn MaterializedWork>,
     _reservation: Arc<MemoryReservation>,
 }
@@ -95,18 +89,12 @@ impl ReplayBinding {
     async fn replay(&self) -> Result<Replay> {
         self.context.check_cancelled()?;
         let mut state = self.state.lock().await;
-        let current = std::mem::replace(&mut *state, State::Failed(cancelled()));
-        *state = match current {
-            State::Unopened { input, schema } => match self.write(input, schema).await {
-                Ok(file) => State::Ready(file),
-                Err(error) => State::Failed(error),
-            },
-            settled => settled,
-        };
+        if let Some((input, schema)) = begin_replay(&mut *state, cancelled()) {
+            *state = ReplayState::Settled(self.write(input, schema).await);
+        }
         match &*state {
-            State::Ready(replay) => Ok(replay.clone()),
-            State::Failed(error) => Err(error.clone()),
-            State::Unopened { .. } => Err(crate::broken("A materialized input stayed unopened")),
+            ReplayState::Settled(answer) => answer.clone(),
+            ReplayState::Unopened(_) => Err(crate::broken("A materialized input stayed unopened")),
         }
     }
 

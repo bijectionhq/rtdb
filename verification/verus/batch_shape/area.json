@@ -74,6 +74,7 @@
     "proof::batch_shape::child_growth": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::full": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::begin_replay": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::binding_step": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::replay_binding": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::route_page": "rust/crates/query-operators/src/batch_shape.rs",
@@ -183,6 +184,16 @@
       "defect": "The nearest matching name replays a different relation.",
       "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"    if same_plan { Ok(binding) } else { Err(mismatch) }\n}","replace":"    Ok(binding)\n}"}],
       "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"replay_binding","category":"postcondition not satisfied"}]
+    },
+    "replay_discards_input": {
+      "defect": "The first reader loses the unopened input before starting the write.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"ReplayState::Unopened(input) => Some(input),","replace":"ReplayState::Unopened(_) => None,"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"begin_replay","category":"postcondition not satisfied"}]
+    },
+    "replay_loses_settled_answer": {
+      "defect": "A later reader overwrites a settled replay or its original failure with cancellation.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"ReplayState::Settled(answer) => {\n            *state = ReplayState::Settled(answer);\n            None\n        }","replace":"ReplayState::Settled(_) => None,"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"begin_replay","category":"postcondition not satisfied"}]
     },
     "replay_reuses_previous_charge": {
       "defect": "The buffered prefix forgets the charge of its newest page.",
