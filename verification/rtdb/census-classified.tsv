@@ -24450,7 +24450,7 @@ rust/crates/net/src/listen.rs	alpn_mismatches	shell	one atomic load
 rust/crates/net/src/listen.rs	handshake_failures	shell	one atomic load
 rust/crates/net/src/listen.rs	local_addr	shell	Forwards the bound listener's local address without resolving or changing it.
 rust/crates/net/src/listen.rs	nanos	shell	projects Duration into the saturating clock_nanos conversion
-rust/crates/net/src/listen.rs	new	shell	wraps an accepted stream with its clock sample, first-byte and unread timers from the listener configuration
+rust/crates/net/src/listen.rs	new	shell	Wait stores the supplied start and limit, Patient samples the opening tick and starts only the first-byte wait, and Listening wires the listener with the semaphore size from listen_step::capacity.
 rust/crates/net/src/listen.rs	next_stream	shell	retries listener I/O after the delay next_pause computes from the previous failure and configured bounds
 rust/crates/net/src/listen.rs	now	shell	samples monotonic elapsed time and delegates the conversion to nanos
 rust/crates/net/src/listen.rs	refused_permits	shell	one atomic load
