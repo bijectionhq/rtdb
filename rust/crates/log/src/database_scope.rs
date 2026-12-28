@@ -1417,7 +1417,7 @@ impl DatabaseLog {
     }
 
     pub async fn seal_parked(&self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut) -> WriteResult<Versioned<Head>> {
-        self.seal_park(version, next, cut, Selection::Kept, None, None).await
+        self.seal_park(version, next, cut, Selection::Kept, None).await
     }
 
     /// Parks at an exact predecessor and publishes the prepared standing in that same keeper CAS.
@@ -1425,7 +1425,7 @@ impl DatabaseLog {
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, standing: Bytes,
     ) -> WriteResult<Versioned<Head>> {
         self.scoped_heads().ok_or(Cause::InvalidBasis)?;
-        self.seal_park(version, next, cut, Selection::Standing(standing), None, None).await
+        self.seal_park(version, next, cut, Selection::Standing(standing), None).await
     }
 
     /// Ends the source writer and selects the Move envelope in the same keeper CAS.
@@ -1433,7 +1433,7 @@ impl DatabaseLog {
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, id: Uuid, body: Bytes,
     ) -> WriteResult<Versioned<Head>> {
         self.scoped_heads().ok_or(Cause::InvalidBasis)?;
-        self.seal_park(version, next, cut, Selection::Move(Control::moving(id, &body)), None, None).await
+        self.seal_park(version, next, cut, Selection::Move(Control::moving(id, &body)), None).await
     }
 
     /// Parks a rewind. `standing` replaces the standing of the parked base, in the write
@@ -1465,7 +1465,6 @@ impl DatabaseLog {
         self.seal_park(version, next, cut, Selection::Kept, Some(birth)).await
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn seal_park(
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, selection: Selection<Bytes, Control>,
         birth: Option<&crate::sealed_frame::SealedBirth>,

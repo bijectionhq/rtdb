@@ -505,7 +505,7 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'birth admission distinguishes the pending claim and its actual genesis',
              'if !register_w50_step::attached_birth(ticket.is_some(), prior) {', ('if false {',)),
             ('hold-private-rewind', 'the private handle supplies its turn to birth and exposure',
-             'self.seal_park(version, next, cut, Selection::Kept, None, Some(birth)).await', ('self.seal_park(version, next, cut, Selection::Kept, None, None).await',)),
+             'self.seal_park(version, next, cut, Selection::Kept, Some(birth)).await', ('self.seal_park(version, next, cut, Selection::Kept, None).await',)),
             ('hold-private-rewind', 'reopening a private receipt checks the original epochs before root publication',
              'recorded.publication_epoch != scope.successor_epoch || ', ('',)),
             ('hold-private-rewind', 'reopening a private receipt checks the original epochs before root publication',
