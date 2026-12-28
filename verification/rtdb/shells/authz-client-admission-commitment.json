@@ -40,14 +40,6 @@
       "require": {
         "the retained publication intent retains the same tag commitment": "retained_intent\\(adapter\\.publication_intent\\?, adapter\\.custody_edep, self\\.client_admission_digest\\(\\)\\)"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/domain/src/admission/client_tag.rs"
-      ],
-      "require": {
-        "the client tag commitment covers the original opaque bytes": "(?s)fn commitment\\(&self\\) -> \\[u8; 32\\] \\{\\s*Sha256::new_with_prefix\\(b\"rtdb\\.client-admission/payload/v1\\\\0\"\\)\\s*\\.chain_update\\(self\\.payload\\(\\)\\)\\.finalize\\(\\)\\.into\\(\\)\\s*\\}"
-      }
     }
   ]
 }

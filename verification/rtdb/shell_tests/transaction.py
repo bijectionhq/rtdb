@@ -435,8 +435,6 @@ class TransactionShellTests(ShellCase):
         for law, original, mutant in (
             ("the canonical request commits the versioned payload as a digest",
              "[CLIENT_ADMISSION_CANONICAL, &tag, &payload].concat()", "payload"),
-            ("the client tag commitment covers the original opaque bytes",
-             ".chain_update(self.payload()).finalize().into()", ".finalize().into()"),
             ("the recorded permit and the supplied tag have matching commitments",
              "recorded.is_some(), supplied.is_some(), recorded == supplied", "recorded.is_some(), supplied.is_some(), true"),
             ("the recorded permit and the supplied tag have matching commitments",

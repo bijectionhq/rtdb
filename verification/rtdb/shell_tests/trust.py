@@ -620,6 +620,8 @@ class TrustShellTests(ShellCase):
     def test_birth_audience_mutants(self):
         for law, original, mutant in (
             ("every identity gives its names to the encoder of its kind",
+             "incarnation: incarnation.as_bytes()", "incarnation: &[0; 16]"),
+            ("every identity gives its names to the encoder of its kind",
              "issuer: issuer.as_bytes(), subject", "issuer: subject.as_bytes(), subject"),
             ("an audience digest hashes every identity and every ceiling",
              "erase: ceiling.rights.erase, export: ceiling.rights.export", "erase: ceiling.rights.erase, export: false"),

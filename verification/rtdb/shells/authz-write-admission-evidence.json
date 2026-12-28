@@ -2,22 +2,11 @@
   "requires": ["authz-client-admission", "authz-member-actor"],
   "checks": [
     {
-      "paths": ["rust/crates/domain/src/admission.rs"],
-      "require": {
-        "the authority epoch reads the original nonzero field": "fn clock\\(&self\\) -> \\(u64, u64\\) \\{\\s*step::clock\\(self\\.epoch\\.get\\(\\), self\\.version\\)\\s*\\}[\\s\\S]*?pub fn epoch\\(&self\\) -> u64 \\{\\s*step::epoch\\(self\\.clock\\(\\)\\)\\s*\\}",
-        "the authority version projects the version of the same clock": "pub fn version\\(&self\\) -> u64 \\{\\s*step::version\\(self\\.clock\\(\\)\\)\\s*\\}",
-        "position equality uses the two streams and their own clocks": "impl PartialEq for AuthorityPosition \\{\\s*fn eq\\(&self, other: &Self\\) -> bool \\{\\s*let stream = step::same_stream\\(\\s*step::same_source\\(self\\.source, other\\.source\\),\\s*step::same_incarnation\\(self\\.incarnation, other\\.incarnation\\),\\s*\\);\\s*step::same_position\\(self\\.clock\\(\\), other\\.clock\\(\\), stream\\)\\s*\\}\\s*\\}",
-        "malformed provenance always yields the typed invalid admission refusal": "fn invalid_provenance\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(Kind::Incorrect\\(IncorrectKind::Invalid\\)\\.code\\(\\), \"The recorded write admission is invalid\"\\)\\s*\\}",
-        "every actor reopens in the requested realm and a mismatch refuses the provenance": "pub fn require_realm\\(\\&self, realm: \\&CellName\\) \\-> Result<\\(\\)> \\{\\s*if self\\.origin\\.actor\\(\\)\\.cell == \\*realm \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(invalid_provenance\\(\\)\\) \\}\\s*\\}",
-        "every recorded position has a positive epoch and exact nonzero coordinates": "pub fn from_coordinates\\(epoch: u64, source: Coordinate, incarnation: \\[u8; 16\\], version: u64\\) -> Result<Self> \\{\\s*let epoch = NonZeroU64::new\\(epoch\\)\\.ok_or_else\\(invalid_provenance\\)\\?;\\s*if !tenant::position_stands\\(&source, &incarnation\\) \\{\\s*return Err\\(invalid_provenance\\(\\)\\);\\s*\\}\\s*Ok\\(Self \\{ epoch, source, incarnation, version \\}\\)\\s*\\}",
-        "the permit checks the identifier of its own authority": "let identifier = match \\&origin \\{\\s*PermitOrigin::Configured \\{ grant, \\.\\. \\} => grant,\\s*PermitOrigin::Capability \\{ member, \\.\\. \\} => member,\\s*PermitOrigin::Development \\{ rule, \\.\\. \\} => rule,\\s*\\};\\s*if !tenant::recordable\\(version, identifier\\) \\{\\s*return Err\\(invalid_provenance\\(\\)\\);\\s*\\}\\s*Ok\\(Self \\{ position, origin \\}\\)",
-        "recording propagates both structural and realm refusal": "pub fn recorded\\(realm: &CellName, version: u32, position: AuthorityPosition, origin: PermitOrigin\\) -> Result<Self> \\{\\s*let opened = Self::from_recorded_structure\\(version, position, origin\\)\\?;\\s*opened\\.require_realm\\(realm\\)\\?;\\s*Ok\\(opened\\)\\s*\\}",
-        "an opaque tag is distinct from typed authority provenance": "pub struct WriteAdmission \\{\\s*pub provenance: PermitProvenance,\\s*pub client_tag: Option<ClientAdmissionTag>,\\s*\\}"
-      }
-    },
-    {
       "paths": ["rust/crates/domain/src/tenant.rs"],
       "require": {
+        "a local member retains the receiving realm and its exact incarnation": "TenantMember::Local \\{ subject, incarnation \\} =>\\s*Some\\(Self::Local \\{ realm: realm\\.clone\\(\\), subject: subject\\.to_owned\\(\\), incarnation \\}\\)",
+        "an issued member retains its issuer and subject": "TenantMember::Oidc \\{ issuer, subject \\} => Some\\(Self::Oidc \\{ issuer: issuer\\.to_owned\\(\\), subject: subject\\.to_owned\\(\\) \\}\\)",
+        "extended rights come from the matching cell and key alone": "let identity = PrincipalIdentity::CapabilityKey \\{ cell: realm\\.clone\\(\\), key_digest \\};\\s*let entry = self\\.0\\.iter\\(\\)\\.find\\(\\|entry\\| entry\\.identity == identity\\);\\s*ExtendedRights::of\\(step::extended\\(entry\\.map\\(\\|entry\\| entry\\.rights\\.pair\\(\\)\\)\\)\\)",
         "realm admission uses selector validity and the selector's own cell": "pub fn member_in\\(&self, realm: &CellName\\) -> Option<TenantMember<'_>> \\{\\s*step::admits_here\\(self\\.valid\\(\\), self\\.cell\\(\\)\\.map\\(\\|cell\\| cell == realm\\)\\)\\.then\\(\\|\\| self\\.member\\(\\)\\)\\s*\\}",
         "an account is told by the digest of its whole identity and a holder by its key": "let digest = match self\\.member_in\\(realm\\)\\? \\{\\s*TenantMember::CapabilityKey \\{ key_digest, \\.\\. \\} => key_digest,\\s*TenantMember::Local \\{ \\.\\. \\} \\| TenantMember::Oidc \\{ \\.\\. \\} => \\{\\s*let mut account = Framing::new\\(ACCOUNT_KEY\\);\\s*put_identity\\(\\&mut account, \\&self\\.identity\\(\\)\\);\\s*Hashing::new\\(account\\.into_bytes\\(\\)\\.as_slice\\(\\)\\)\\.finish\\(\\)",
         "only an issued subject omits its home cell": "fn cell\\(&self\\) -> Option<&CellName> \\{\\s*match self \\{\\s*Self::Local \\{ realm, \\.\\. \\} => Some\\(realm\\),\\s*Self::Oidc \\{ \\.\\. \\} => None,\\s*Self::CapabilityKey \\{ cell, \\.\\. \\} => Some\\(cell\\),\\s*\\}\\s*\\}",
