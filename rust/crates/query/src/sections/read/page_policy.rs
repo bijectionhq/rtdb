@@ -212,6 +212,11 @@ pub(super) fn membership_deadline(member: bool, valid: bool, expires: i64, at: i
     if member && valid && at < expires { Some(expires) } else { None }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !holds_unit || !valid))]
+pub(super) fn unit_candidate(holds_unit: bool, valid: bool) -> bool {
+    holds_unit && valid
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,6 +239,13 @@ mod tests {
         assert_eq!(membership_deadline(true, true, 6, 5), Some(6));
         assert_eq!(membership_deadline(false, true, 6, 5), None);
         assert_eq!(membership_deadline(true, false, 6, 5), None);
+    }
+
+    #[test]
+    fn hydration_rechecks_unit_and_validity() {
+        assert!(unit_candidate(true, true));
+        assert!(!unit_candidate(true, false));
+        assert!(!unit_candidate(false, true));
     }
 
     #[test]

@@ -27,6 +27,7 @@
     "proof::page_policy::scalar_path": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::needs_point": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::membership_deadline": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::page_policy::unit_candidate": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::batch_mode": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::region_cell": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::region_boundary": "rust/crates/query/src/sections/read/page_policy.rs",
@@ -301,6 +302,23 @@
         {
           "file": "rust/crates/query/src/sections/read/page_policy.rs",
           "function": "membership_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c06_steps_unit_candidate": {
+      "defect": "An invalid slice of a unit enters the shared row evaluator.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    holds_unit && valid",
+          "replace": "    holds_unit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "function": "unit_candidate",
           "category": "postcondition not satisfied"
         }
       ]

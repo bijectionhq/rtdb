@@ -35785,6 +35785,19 @@ rust/crates/query/src/sections/read/answers.rs	scalar_answer	shell	Feeds member 
 rust/crates/query/src/sections/read/answers.rs	observe_input	shell	Projects row validity, place and seek evidence into indexed_input and count_input.
 rust/crates/query/src/sections/read/answers.rs	answer_schema	shell	Charges the held defaults once per table and shares the cloned definition across repeated requests.
 rust/crates/query/src/sections/read/answers.rs	membership_expiry	shell	Takes the earliest expiry admitted by membership_deadline across the captured rows.
+rust/crates/query/src/sections/read/answers.rs	execute	shell	Dispatches the lowered page operator and records elapsed time at its completion boundary.
+rust/crates/query/src/sections/read/answers.rs	report_primary	shell	Binds the observed primary path to the timed scan receipt.
+rust/crates/query/src/sections/read/answers.rs	spatial	shell	Applies ranked scope to the chosen places and retains the spatial answer, evidence and resolved expiry.
+rust/crates/query/src/sections/read/answers.rs	primary_places	shell	Reads the place keys authorized by primary_families and family_probe and retains admitted destinations.
+rust/crates/query/src/sections/read/answers.rs	primary	shell	Requests aligned system times when projected and retains the primary answer and evidence.
+rust/crates/query/src/sections/read/answers.rs	units	shell	Hydrates a unit page or passes its admitted postings and staged overlay to the bounded evaluator.
+rust/crates/query/src/sections/read/answers.rs	report_units	shell	Attaches the unit access path and scan receipt to the query report.
+rust/crates/query/src/sections/read/answers.rs	ordered	shell	Opens the selected lifetime, ordered row or aggregate ranges and carries the resulting footprint and erasure evidence.
+rust/crates/query/src/sections/read/answers.rs	report_order	shell	Translates the chosen lifetime, row or aggregate index into a physical scan receipt.
+rust/crates/query/src/sections/read/answers.rs	section	shell	Passes captured places and visibility to the requested total or ranked page source.
+rust/crates/query/src/sections/read/answers.rs	unit_expiry	shell	Resolves the first future deadline among valid members that held the requested unit.
+rust/crates/query/src/sections/read/answers.rs	ordered_rows	shell	Runs the ordered plan with a standalone section cursor or a joined keyset and records the row evidence.
+rust/crates/query/src/sections/read/answers.rs	ranked	shell	Dispatches the captured rank boundary, admitted places and additions to the requested scorer.
 rust/crates/query/src/sections/read.rs	section_places	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/query/src/sections/read.rs	section_time	shell	Pairs the selected valid window, when present, with the supplied read time.
 rust/crates/query/src/sections/read.rs	sections	shell	thin forwarding shell delegating to its underlying helper or verified rule

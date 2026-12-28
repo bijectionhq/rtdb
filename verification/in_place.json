@@ -82694,6 +82694,13 @@
           "replace": "if member && valid && at <= expires",
           "defect": "An already expired member supplies the next deadline."
         },
+        "page_policy_unit_candidate": {
+          "function": "rtdb_query::sections::read::page_policy::unit_candidate",
+          "file": "rust/crates/query/src/sections/read/page_policy.rs",
+          "find": "    holds_unit && valid",
+          "replace": "    holds_unit",
+          "defect": "An invalid slice of a unit enters the shared row evaluator."
+        },
         "page_policy_batch_mode": {
           "function": "rtdb_query::sections::read::page_policy::batch_mode",
           "file": "rust/crates/query/src/sections/read/page_policy.rs",

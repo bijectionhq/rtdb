@@ -181,11 +181,7 @@ pub(super) async fn answer_at<S: SectionSource>(
     captured.prepare_units(&entry_tables).await?;
     let table_vis: Vec<Option<&str>> = names.iter().map(|name| captured.visibility_column(&name.table_ref())).collect();
     let mut rows: BTreeMap<&TableName, Vec<AdapterRow>> = BTreeMap::new();
-    let mut section_answers: Vec<Option<(Answer<AdapterRow>, Option<ReadFootprint>)>> = (0..queries.len()).map(|_| None).collect();
-    let mut row_erasures: Vec<Option<RowEvidence>> = (0..queries.len()).map(|_| None).collect();
-    let mut row_system_froms: Vec<Option<Vec<Option<i64>>>> = (0..queries.len()).map(|_| None).collect();
-    let mut series_digests = BTreeMap::new();
-    let mut unit_expiries = BTreeMap::new();
+    let mut slots: Vec<_> = (0..queries.len()).map(|_| PageSlot::default()).collect();
     for (table_idx, &name) in names.iter().enumerate() {
         let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
         let page_cut = SectionPageCut {
@@ -199,7 +195,7 @@ pub(super) async fn answer_at<S: SectionSource>(
             for &(number, query) in &selected {
                 let max_page_bytes = page_limit(number);
                 let selection = captured.instant_selection(query, admission).await?;
-                if let Some(digest) = selection.digest { series_digests.insert(number, digest); }
+                if let Some(digest) = selection.digest { slots[number].digest = Some(digest); }
                 let (mut answer, erasure) = selection.page(query, &page_cut)?;
                 if defined.def.column("accepted_micros").is_none()
                     && let Answer::Rows { rows, .. } = &mut answer
@@ -208,8 +204,8 @@ pub(super) async fn answer_at<S: SectionSource>(
                         row.columns.remove("accepted_micros");
                     }
                 }
-                row_erasures[number] = Some(erasure.into());
-                section_answers[number] = Some((answer, Some(ReadFootprint::from(&query.predicate))));
+                slots[number].erasure = Some(erasure.into());
+                slots[number].page = Some((answer, Some(ReadFootprint::from(&query.predicate))));
             }
             continue;
         }
@@ -226,30 +222,30 @@ pub(super) async fn answer_at<S: SectionSource>(
                 }
                 match &query.shape {
                     Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } => {
-                        section_answers[number] = Some((Answer::Rows { rows: Vec::new(), resume: None }, None));
+                        slots[number].page = Some((Answer::Rows { rows: Vec::new(), resume: None }, None));
                         if matches!(operators[number], PageOperator::PrimaryRows | PageOperator::SpatialFilter | PageOperator::Ordered(OrderedQuery::Rows(_))) {
-                            row_erasures[number] = Some(RowEvidence::default());
+                            slots[number].erasure = Some(RowEvidence::default());
                         }
                     }
                     Shape::Text { .. } => {
                         let window = query.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32])?
                             .with_max_page_bytes(max_page_bytes);
-                        section_answers[number] = Some((Answer::Ranked(window.finish_bounded(None, None, None, 0)?), None));
+                        slots[number].page = Some((Answer::Ranked(window.finish_bounded(None, None, None, 0)?), None));
                     }
                     Shape::Spatial { .. } => {
                         let window = query.spatial_window::<AdapterOrigin>(cut, [0; 32])?
                             .with_max_page_bytes(max_page_bytes);
-                        section_answers[number] = Some((Answer::Ranked(window.finish_bounded(None, None, None, 0)?), None));
+                        slots[number].page = Some((Answer::Ranked(window.finish_bounded(None, None, None, 0)?), None));
                     }
                     Shape::Vector { .. } => {
                         let (_, ranking) = query.vector_rank::<AdapterOrigin>(&defined.def, cut, [0; 32])?;
-                        section_answers[number] = Some((ranking.with_max_page_bytes(max_page_bytes).finish_bounded(None, None, 0)?, None));
+                        slots[number].page = Some((ranking.with_max_page_bytes(max_page_bytes).finish_bounded(None, None, 0)?, None));
                     }
                     Shape::Total { index, .. } => {
                         let Some(IndexKind::Total { sums, .. }) = defined.def.index(index).map(|index| &index.kind) else {
                             return Err(invalid_predicate("No total projection"));
                         };
-                        section_answers[number] = Some((Answer::Total { count: 0, sums: vec![0; sums.len()] }, None));
+                        slots[number].page = Some((Answer::Total { count: 0, sums: vec![0; sums.len()] }, None));
                     }
                     _ => {}
                 }
@@ -278,181 +274,12 @@ pub(super) async fn answer_at<S: SectionSource>(
         }
         for &(number, query) in &selected {
             let max_page_bytes = page_limit(number);
-            if matches!(operators[number], PageOperator::SpatialFilter) {
-                let started = clock.map(|now| now());
-                let destinations = indexed[number].as_ref().map(|(places, _)| places);
-                let places = section_places(&query.predicate, destinations.unwrap_or(&members));
-                let (places, ranked) = RankedAccess::scope(places, visibility, access);
-                let mut telemetry = work.get_mut(number);
-                let result = spatial_filter::answer(
-                    captured, defined, query, &places, ranked, expiry_at, &staged_additions[number],
-                    admission, telemetry.as_deref_mut(), max_page_bytes,
-                ).await;
-                if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
-                    telemetry.elapsed(clock, started);
-                }
-                let (answer, footprint, evidence, expiry) = result?;
-                section_answers[number] = Some((answer, footprint));
-                row_erasures[number] = evidence;
-                if destinations.is_some() { unit_expiries.insert(number, expiry); }
-                continue;
-            }
-            if matches!(operators[number], PageOperator::PrimaryRows) {
-                let mut telemetry = work.get_mut(number);
-                let started = clock.map(|now| now());
-                let mut family_destinations = None;
-                if let Shape::Rows { limit, order, .. } = &query.shape
-                    && page_policy::primary_families(
-                        indexed[number].is_some(), query.predicate.partition_prefixes.len(),
-                        order.iter().all(|key| key.column == rtdb_typed_model::filter::Column::Id), units.contains_key(&number),
-                    )
-                {
-                    let ranges = query.predicate.partition_prefixes.iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect();
-                    // A restricted reader hears of no refusal that the places of hidden rows cause.
-                    let wanted = page_policy::family_probe(access == RowAccess::All, effective_limit(*limit));
-                    let keys = captured.keys(KeyIndex::Places, name, ranges, wanted, admission).await?;
-                    family_destinations = Some(query.predicate.partition_in.iter().cloned()
-                        .chain(keys.iter().filter_map(|key| split_ordered_component_cow(key)
-                            .filter(|(place, _)| query.predicate.admits_place(place))
-                            .map(|(place, _)| place.into_owned()))).collect());
-                }
-                let destinations = indexed[number].as_ref().map(|(places, _)| places).or(family_destinations.as_ref());
-                let mut row_system_from = matches!(query.shape, Shape::PrimaryRows { include_system_from: true, .. }).then(Vec::new);
-                let result = primary::answer(
-                    captured, defined, query, expiry_at, access, destinations, &staged_additions[number], admission, telemetry.as_deref_mut(), max_page_bytes, row_system_from.as_mut(),
-                ).await;
-                if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
-                    telemetry.set_plan(scan_plan(&defined.def, query, scope, Scan::Primary(telemetry.access)));
-                    telemetry.elapsed(clock, started);
-                }
-                let (answer, expiry, erasure) = result?;
-                section_answers[number] = Some((answer, None));
-                if indexed[number].is_some() { unit_expiries.insert(number, expiry); }
-                if let Some(erasure) = erasure { row_erasures[number] = Some(erasure); }
-                row_system_froms[number] = row_system_from;
-                continue;
-            }
-            if let PageOperator::Units(unit) = operators[number] {
-                let started = clock.map(|now| now());
-                let destinations = indexed[number].as_ref().map(|(places, _)| places);
-                if matches!(query.shape, Shape::UnitRows { .. }) {
-                    let mut telemetry = work.get_mut(number);
-                    if let Some(work) = &mut telemetry {
-                        work.path(AccessPath::UnitsSeek, None);
-                        work.set_plan(scan_plan(&defined.def, query, scope, Scan::Units));
-                    }
-                    let answer = unit_page(captured, defined, query, unit, destinations, admission, telemetry.as_deref_mut(), max_page_bytes).await?;
-                    if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
-                        telemetry.elapsed(clock, started);
-                    }
-                    section_answers[number] = Some((answer, None));
-                    continue;
-                }
-                let candidates = unit_rows(captured, defined, &query.predicate, unit, destinations, admission).await?;
-                let admitted = candidates.iter().filter(|(_, (row, _))| {
-                    unit.is_on(name, row) && query.predicate.valid.admits(&row.valid)
-                });
-                if destinations.is_some() {
-                    let expiry = admitted.clone().filter_map(|(_, (row, _))| row.expires.map(Timestamp))
-                        .filter(|expiry| *expiry > query.predicate.expiry_instant(expiry_at)).min();
-                    unit_expiries.insert(number, expiry);
-                }
-                if let Some(telemetry) = work.get_mut(number) {
-                    telemetry.path(AccessPath::UnitsSeek, None);
-                    telemetry.set_plan(scan_plan(&defined.def, query, scope, Scan::Units));
-                    telemetry.examined(admitted.clone().count() as u64, true);
-                }
-                let committed = admitted.map(|(_, (row, origin))| (row, origin));
-                let additions = &staged_additions[number];
-                let answer = row_answer_with_staged_bounded(query, &defined.def, committed, additions.iter().copied(),
-                    &AdapterOrigin::Staged, query.predicate.spans_places(), admission, max_page_bytes)?;
-                if let Some(((clock, started), telemetry)) = clock.zip(started).zip(work.get_mut(number)) {
-                    telemetry.elapsed(clock, started);
-                }
-                section_answers[number] = Some((answer, None));
-                continue;
-            }
-            if !matches!(operators[number], PageOperator::Ordered(_) | PageOperator::Section) { continue; }
-            let members = indexed[number].as_ref().map_or(&members, |(places, _)| places);
-            let mut telemetry = work.get_mut(number);
-            let started = clock.map(|now| now());
-            let result = async {
-                Ok::<_, Anomaly>(if let PageOperator::Ordered(plan) = &operators[number] {
-                    let places = section_places(&query.predicate, members);
-                    let (answer, footprint) = match plan {
-                        OrderedQuery::Expiries { from, to } => {
-                            if let Some(report) = telemetry.as_deref_mut() {
-                                report.path(AccessPath::OrderedIndexSeek, Some(rtdb_typed_model::model::EXPIRES));
-                                report.set_plan(PlanReceipt::new(
-                                    PlanDomain::Scan, PhysicalStrategy::OrderedIndexSeek, SelectionBasis::OnlyLegalCandidate,
-                                ));
-                            }
-                            let (answer, erasure) = expiry_rows::page(
-                                captured, defined, query, &places, (*from, *to), expiry_at, admission,
-                                telemetry.as_deref_mut(), max_page_bytes,
-                            ).await?;
-                            row_erasures[number] = Some(erasure.into());
-                            (answer, ReadFootprint::from(&query.predicate))
-                        }
-                        OrderedQuery::Rows(plan) => {
-                            if let Some(report) = telemetry.as_deref_mut() {
-                                report.set_plan(scan_plan(&defined.def, query, scope, Scan::OrderedRows));
-                            }
-                            let mut erasure = AnswerErasure::default();
-                            let mut work = match output {
-                                PageOutput::Standalone => OrderedRowWork::section(),
-                                PageOutput::Joined => OrderedRowWork::keyset(),
-                            };
-                            let answer = ordered_answer(
-                                &ServingRanked(&*captured), PageBoundary::Captured(&page_cut), defined, query, plan, &places, &mut erasure, admission,
-                                telemetry.as_deref_mut(), &mut work, max_page_bytes,
-                            ).await?;
-                            row_erasures[number] = Some(erasure.into());
-                            answer
-                        }
-                        OrderedQuery::Aggregate(plan) => {
-                            if let Some(report) = telemetry.as_deref_mut() {
-                                report.set_plan(scan_plan(&defined.def, query, scope, Scan::OrderedAggregate));
-                            }
-                            // A scoped plan pins the admitted labels in each range, and nothing between two ranges is admitted.
-                            let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Ranges };
-                            aggregate_answer(captured, &page_cut, defined, query, plan, &places, reach, admission, telemetry.as_deref_mut()).await?
-                        }
-                    };
-                    (answer, Some(footprint))
-                } else {
-                    match &query.shape {
-                        Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } => {
-                            let places = section_places(&query.predicate, members);
-                            let source = ServingRanked(&*captured);
-                            let boundary = RankBoundary::Captured(&page_cut);
-                            let additions = &staged_additions[number];
-                            let answer = match &query.shape {
-                                Shape::Text { .. } => text_page(&source, boundary, defined, query, &places, admission, access,
-                                    additions, telemetry.as_deref_mut(), max_page_bytes).await?,
-                                Shape::Spatial { .. } => spatial_answer(&source, boundary, defined, query, &places, admission, access, output,
-                                    additions, telemetry.as_deref_mut(), max_page_bytes).await?,
-                                Shape::Vector { .. } => vector_page(&source, boundary, defined, query, &places, admission, access,
-                                    additions, telemetry.as_deref_mut(), max_page_bytes).await?,
-                                _ => return Err(rtdb_typed_model::query::other_shape()),
-                            };
-                            (answer, None)
-                        }
-                        Shape::Total { index, group, frame } => {
-                            let frame = frame.unwrap_or(TotalFrame { live_at: expiry_at, moving_valid_time: false });
-                            let (answer, footprint) = total_answer(
-                                captured, frame, defined, &query.predicate, index, group, members, admission, access, visibility, telemetry.as_deref_mut(),
-                            ).await?;
-                            (answer, Some(footprint))
-                        }
-                        _ => return Err(rtdb_typed_model::query::other_shape()),
-                    }
-                })
-            }.await;
-            if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
-                telemetry.elapsed(clock, started);
-            }
-            section_answers[number] = Some(result?);
+            let read = PageRead {
+                defined, query, scope, page_cut: &page_cut, visibility, expiry_at, output, max_page_bytes,
+                destinations: indexed[number].as_ref().map(|(places, _)| places), members: &members,
+                additions: &staged_additions[number], unit: units.contains_key(&number),
+            };
+            read.execute(captured, admission, &operators[number], clock, work.get_mut(number), &mut slots[number]).await?;
         }
         selected.retain(|(number, _)| matches!(operators[*number], PageOperator::Scalar));
         if !selected.is_empty() {
@@ -471,7 +298,7 @@ pub(super) async fn answer_at<S: SectionSource>(
         let (answer, section_footprint) = if query.is_describe() {
             let described = describe(captured, defined, cut.system_time).await?;
             (Answer::Described(described), None)
-        } else if let Some(result) = section_answers[number].take() {
+        } else if let Some(result) = slots[number].page.take() {
             result
         } else {
             let answer = scalar_answer(
@@ -486,13 +313,16 @@ pub(super) async fn answer_at<S: SectionSource>(
             .unwrap_or_else(|| captured.visibility_column(&def.table.table_ref()))
             .map(str::to_owned);
         let uncovered_fields = defined.uncovered_fields.clone();
-        let row_erasure = row_erasures[number].take();
+        let row_erasure = slots[number].erasure.take();
         let schema = answer_schema(def, queries.len(), &mut schemas, admission)?;
-        let mut answer = TypedAnswer { series_digest: series_digests.remove(&number), def: schema, visibility_column, uncovered_fields, answer, section_footprint, row_erasure, count_contributors: None, row_system_from: row_system_froms[number].take() };
+        let mut answer = TypedAnswer { series_digest: slots[number].digest, def: schema, visibility_column, uncovered_fields, answer, section_footprint, row_erasure, count_contributors: None, row_system_from: slots[number].system_from.take() };
         if let Some((places, dependencies)) = membership {
-            let expiry = unit_expiries.remove(&number).unwrap_or_else(|| {
-                membership_expiry(rows.get(&query.predicate.table).map_or(&[], Vec::as_slice), &places, &query.predicate, expiry_at)
-            });
+            let expiry = match slots[number].expiry {
+                MemberExpiry::Resolved(expiry) => expiry,
+                MemberExpiry::FromRows => membership_expiry(
+                    rows.get(&query.predicate.table).map_or(&[], Vec::as_slice), &places, &query.predicate, expiry_at,
+                ),
+            };
             answer.attach_memberships(&query.predicate, places, dependencies, expiry)?;
         }
         answer.record_expiry_instant(&query.predicate, cut, expiry_at);
@@ -697,4 +527,241 @@ fn membership_expiry(rows: &[AdapterRow], places: &Places, predicate: &Predicate
         let expires = row.expires?;
         page_policy::membership_deadline(places.contains(&row.key.prefix), predicate.valid.admits(&row.valid), expires, at.0)
     }).min().map(Timestamp)
+}
+
+/// An operator can settle that no member expires.
+/// Only an unresolved read needs to consult the shared scalar rows.
+#[derive(Clone, Copy, Default)]
+enum MemberExpiry {
+    #[default]
+    FromRows,
+    Resolved(Option<Timestamp>),
+}
+
+type Page = (Answer<AdapterRow>, Option<ReadFootprint>);
+
+/// The materialized page and the evidence to attach when replies leave in request order.
+#[derive(Default)]
+struct PageSlot {
+    page: Option<Page>,
+    erasure: Option<RowEvidence>,
+    system_from: Option<Vec<Option<i64>>>,
+    digest: Option<[u8; 32]>,
+    expiry: MemberExpiry,
+}
+
+struct PageRead<'a> {
+    defined: &'a Defined,
+    query: &'a Query,
+    scope: &'a ScopeFilter,
+    page_cut: &'a SectionPageCut,
+    visibility: Option<&'a str>,
+    expiry_at: Timestamp,
+    output: PageOutput,
+    max_page_bytes: Option<u64>,
+    destinations: Option<&'a Places>,
+    members: &'a Places,
+    additions: &'a [&'a Row],
+    unit: bool,
+}
+
+impl PageRead<'_> {
+    async fn execute<S: SectionSource>(
+        &self, source: &S, budget: &mut S::Budget, operator: &Operator<'_>, clock: Option<WorkClock<'_>>,
+        mut work: Option<&mut QueryWork>, slot: &mut PageSlot,
+    ) -> Result<()> {
+        let start = || clock.map(|now| now());
+        let (started, page) = match operator {
+            PageOperator::Describe | PageOperator::Scalar => return Ok(()),
+            PageOperator::SpatialFilter => (start(), self.spatial(source, budget, work.as_deref_mut(), slot).await),
+            PageOperator::PrimaryRows => {
+                let started = start();
+                let families = self.primary_places(source, budget).await?;
+                let page = self.primary(source, budget, families.as_ref(), work.as_deref_mut(), slot).await;
+                self.report_primary(clock, work.as_deref_mut());
+                (started, page)
+            }
+            PageOperator::Units(unit) => {
+                let started = start();
+                let page = self.units(source, budget, unit, work.as_deref_mut(), slot).await?;
+                (started, Ok(page))
+            }
+            PageOperator::Ordered(plan) => (start(), self.ordered(source, budget, plan, work.as_deref_mut(), slot).await),
+            PageOperator::Section => (start(), self.section(source, budget, work.as_deref_mut()).await),
+        };
+        if let Some(((clock, started), work)) = clock.zip(started).zip(work) { work.elapsed(clock, started); }
+        slot.page = Some(page?);
+        Ok(())
+    }
+
+    fn report_primary(&self, clock: Option<WorkClock<'_>>, work: Option<&mut QueryWork>) {
+        if let Some((_, report)) = clock.zip(work) {
+            report.set_plan(scan_plan(&self.defined.def, self.query, self.scope, Scan::Primary(report.access)));
+        }
+    }
+
+    async fn spatial<S: SectionSource>(
+        &self, source: &S, budget: &mut S::Budget, work: Option<&mut QueryWork>, slot: &mut PageSlot,
+    ) -> Result<Page> {
+        let places = section_places(&self.query.predicate, self.destinations.unwrap_or(self.members));
+        let (places, ranked) = RankedAccess::scope(places, self.visibility, self.scope.access());
+        let (answer, footprint, evidence, expiry) = spatial_filter::answer(
+            source, self.defined, self.query, &places, ranked, self.expiry_at, self.additions, budget, work, self.max_page_bytes,
+        ).await?;
+        slot.erasure = evidence;
+        if self.destinations.is_some() { slot.expiry = MemberExpiry::Resolved(expiry); }
+        Ok((answer, footprint))
+    }
+
+    async fn primary_places<S: SectionSource>(&self, source: &S, budget: &mut S::Budget) -> Result<Option<Places>> {
+        let Shape::Rows { limit, order, .. } = &self.query.shape else { return Ok(None); };
+        let predicate = &self.query.predicate;
+        let id_order = order.iter().all(|key| key.column == rtdb_typed_model::filter::Column::Id);
+        if !page_policy::primary_families(self.destinations.is_some(), predicate.partition_prefixes.len(), id_order, self.unit) {
+            return Ok(None);
+        }
+        let ranges = predicate.partition_prefixes.iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect();
+        let wanted = page_policy::family_probe(self.scope.access() == RowAccess::All, effective_limit(*limit));
+        let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, wanted, budget).await?;
+        Ok(Some(predicate.partition_in.iter().cloned()
+            .chain(keys.iter().filter_map(|key| split_ordered_component_cow(key)
+                .filter(|(place, _)| predicate.admits_place(place))
+                .map(|(place, _)| place.into_owned()))).collect()))
+    }
+
+    async fn primary<S: SectionSource>(
+        &self, source: &S, budget: &mut S::Budget, families: Option<&Places>, work: Option<&mut QueryWork>, slot: &mut PageSlot,
+    ) -> Result<Page> {
+        slot.system_from = matches!(self.query.shape, Shape::PrimaryRows { include_system_from: true, .. }).then(Vec::new);
+        let (answer, expiry, erasure) = primary::answer(
+            source, self.defined, self.query, self.expiry_at, self.scope.access(), self.destinations.or(families),
+            self.additions, budget, work, self.max_page_bytes, slot.system_from.as_mut(),
+        ).await?;
+        if self.destinations.is_some() { slot.expiry = MemberExpiry::Resolved(expiry); }
+        slot.erasure = erasure;
+        Ok((answer, None))
+    }
+
+    async fn units<S: SectionSource>(
+        &self, source: &S, budget: &mut S::Budget, unit: &Posting, mut work: Option<&mut QueryWork>, slot: &mut PageSlot,
+    ) -> Result<Page> {
+        let query = self.query;
+        if matches!(query.shape, Shape::UnitRows { .. }) {
+            if let Some(report) = work.as_deref_mut() { self.report_units(report); }
+            let answer = unit_page(source, self.defined, query, unit, self.destinations, budget, work, self.max_page_bytes).await?;
+            return Ok((answer, None));
+        }
+        let candidates = unit_rows(source, self.defined, &query.predicate, unit, self.destinations, budget).await?;
+        let admitted = candidates.iter().filter(|(_, (row, _))| {
+            page_policy::unit_candidate(unit.is_on(&query.predicate.table, row), query.predicate.valid.admits(&row.valid))
+        });
+        if self.destinations.is_some() {
+            slot.expiry = self.unit_expiry(admitted.clone().map(|(_, (row, _))| row));
+        }
+        if let Some(report) = work {
+            self.report_units(report);
+            report.examined(admitted.clone().count() as u64, true);
+        }
+        let committed = admitted.map(|(_, (row, origin))| (row, origin));
+        let answer = row_answer_with_staged_bounded(query, &self.defined.def, committed, self.additions.iter().copied(),
+            &AdapterOrigin::Staged, query.predicate.spans_places(), budget, self.max_page_bytes)?;
+        Ok((answer, None))
+    }
+
+    fn unit_expiry<'r>(&self, rows: impl Iterator<Item = &'r Row>) -> MemberExpiry {
+        let at = self.query.predicate.expiry_instant(self.expiry_at);
+        let expiry = rows.filter_map(|row| row.expires.map(Timestamp)).filter(|expiry| *expiry > at).min();
+        MemberExpiry::Resolved(expiry)
+    }
+
+    fn report_units(&self, report: &mut QueryWork) {
+        report.path(AccessPath::UnitsSeek, None);
+        report.set_plan(scan_plan(&self.defined.def, self.query, self.scope, Scan::Units));
+    }
+
+    async fn ordered<S: SectionSource>(
+        &self, source: &S, budget: &mut S::Budget, plan: &OrderedQuery<'_>, mut work: Option<&mut QueryWork>, slot: &mut PageSlot,
+    ) -> Result<Page> {
+        let places = section_places(&self.query.predicate, self.destinations.unwrap_or(self.members));
+        if let Some(report) = work.as_deref_mut() { self.report_order(plan, report); }
+        let (answer, footprint) = match plan {
+            OrderedQuery::Expiries { from, to } => {
+                let (answer, erasure) = expiry_rows::page(
+                    source, self.defined, self.query, &places, (*from, *to), self.expiry_at, budget, work, self.max_page_bytes,
+                ).await?;
+                slot.erasure = Some(erasure.into());
+                (answer, ReadFootprint::from(&self.query.predicate))
+            }
+            OrderedQuery::Rows(plan) => self.ordered_rows(source, budget, plan, &places, work, slot).await?,
+            OrderedQuery::Aggregate(plan) => {
+                let reach = if self.scope.access() == RowAccess::All { Reach::Enclosing } else { Reach::Ranges };
+                aggregate_answer(source, self.page_cut, self.defined, self.query, plan, &places, reach, budget, work).await?
+            }
+        };
+        Ok((answer, Some(footprint)))
+    }
+
+    async fn ordered_rows<S: SectionSource>(
+        &self, source: &S, budget: &mut S::Budget, plan: &index::OrderedPage, places: &Places,
+        work: Option<&mut QueryWork>, slot: &mut PageSlot,
+    ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
+        let mut erasure = AnswerErasure::default();
+        let mut row_work = match self.output {
+            PageOutput::Standalone => OrderedRowWork::section(),
+            PageOutput::Joined => OrderedRowWork::keyset(),
+        };
+        let answer = ordered_answer(
+            &ServingRanked(source), PageBoundary::Captured(self.page_cut), self.defined, self.query, plan, places,
+            &mut erasure, budget, work, &mut row_work, self.max_page_bytes,
+        ).await?;
+        slot.erasure = Some(erasure.into());
+        Ok(answer)
+    }
+
+    fn report_order(&self, plan: &OrderedQuery<'_>, report: &mut QueryWork) {
+        match plan {
+            OrderedQuery::Expiries { .. } => {
+                report.path(AccessPath::OrderedIndexSeek, Some(rtdb_typed_model::model::EXPIRES));
+                report.set_plan(PlanReceipt::new(PlanDomain::Scan, PhysicalStrategy::OrderedIndexSeek, SelectionBasis::OnlyLegalCandidate));
+            }
+            OrderedQuery::Rows(_) => report.set_plan(scan_plan(&self.defined.def, self.query, self.scope, Scan::OrderedRows)),
+            OrderedQuery::Aggregate(_) => report.set_plan(scan_plan(&self.defined.def, self.query, self.scope, Scan::OrderedAggregate)),
+        }
+    }
+
+    async fn section<S: SectionSource>(
+        &self, source: &S, budget: &mut S::Budget, work: Option<&mut QueryWork>,
+    ) -> Result<Page> {
+        let members = self.destinations.unwrap_or(self.members);
+        let query = self.query;
+        let access = self.scope.access();
+        if let Shape::Total { index, group, frame } = &query.shape {
+            let frame = frame.unwrap_or(TotalFrame { live_at: self.expiry_at, moving_valid_time: false });
+            let (answer, footprint) = total_answer(
+                source, frame, self.defined, &query.predicate, index, group, members, budget, access, self.visibility, work,
+            ).await?;
+            return Ok((answer, Some(footprint)));
+        }
+        self.ranked(source, budget, members, work).await
+    }
+
+    async fn ranked<S: SectionSource>(
+        &self, source: &S, budget: &mut S::Budget, members: &Places, work: Option<&mut QueryWork>,
+    ) -> Result<Page> {
+        let query = self.query;
+        let access = self.scope.access();
+        let places = section_places(&query.predicate, members);
+        let source = ServingRanked(source);
+        let boundary = RankBoundary::Captured(self.page_cut);
+        let answer = match &query.shape {
+            Shape::Text { .. } => text_page(&source, boundary, self.defined, query, &places, budget, access,
+                self.additions, work, self.max_page_bytes).await?,
+            Shape::Spatial { .. } => spatial_answer(&source, boundary, self.defined, query, &places, budget, access,
+                self.output, self.additions, work, self.max_page_bytes).await?,
+            Shape::Vector { .. } => vector_page(&source, boundary, self.defined, query, &places, budget, access,
+                self.additions, work, self.max_page_bytes).await?,
+            _ => return Err(rtdb_typed_model::query::other_shape()),
+        };
+        Ok((answer, None))
+    }
 }
