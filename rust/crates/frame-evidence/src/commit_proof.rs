@@ -15,6 +15,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod commit_proof_step;
 use commit_proof_step as step;
+pub(crate) use commit_proof_step::{admits_envelope, matches_frame};
 
 use {logkeeper_contract::{BatchSeal, EvidenceVerifier, Lsn}, logkeeper_proto::{HeldVotes, Predecessor, SegmentGenesis, SegmentRef}};
 

@@ -18244,14 +18244,17 @@ rust/crates/frame-evidence/src/certificate.rs	signed_version_floor	shell	Logkeep
 rust/crates/frame-evidence/src/certificate.rs	signed_versions	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	single_log	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	verified_opening	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
+rust/crates/frame-evidence/src/certificate.rs	verify	shell	FrameVerifier decodes the path, projects the signed position through the header coordinates and forwards CommitProof::verify with the frame seal and trust.
 rust/crates/frame-evidence/src/certificate.rs	verify_idle_clock	shell	Asks the header to check any idle witness against this frame position and keeper evidence.
 rust/crates/frame-evidence/src/certificate.rs	verify_single_log_owner_cut	shell	is_within, is_of_one_table and holds_a_cell decide; dispatches by the kind of read
 rust/crates/frame-evidence/src/certificate.rs	verify_single_log_time_witness	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	verify_writer	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	without_window	shell	names the refusal by the kind of read
+rust/crates/frame-evidence/src/commit.rs	verify_at	shell	Passes optional path metadata to admits_envelope, forwards the original proof to the verifier and returns its evidence only through matches_frame.
 rust/crates/frame-evidence/src/commit_proof.rs	continuation	shell	verifies the writer, the lineage and the seal of the continuing segment, and tells a foreign policy by commit_proof_step::writer_refusal
 rust/crates/frame-evidence/src/commit_proof.rs	decode	shell	Logkeeper BatchSeal/HeldVotes wire adapter delegating size and commit checks to commitment::commit_proof_sizes_ok and writer_evidence::shown
 rust/crates/frame-evidence/src/commit_proof.rs	encode	shell	Logkeeper BatchSeal/HeldVotes wire adapter delegating size and commit checks to commitment::commit_proof_sizes_ok and writer_evidence::shown
+rust/crates/frame-evidence/src/commit_proof.rs	from_envelope	shell	Supplies the default for an absent envelope and passes every supplied path through history::proof::path and CommitProof::decode, propagating refusals.
 rust/crates/frame-evidence/src/commit_proof.rs	link_budget	shell	charges the link count of the votes to commit_proof_step::budget
 rust/crates/frame-evidence/src/commit_proof.rs	predecessor_end	shell	Logkeeper BatchSeal/HeldVotes wire adapter delegating size and commit checks to commitment::commit_proof_sizes_ok and writer_evidence::shown
 rust/crates/frame-evidence/src/commit_proof.rs	verify	shell	verifies supplied signatures, delegates commit sufficiency to writer_evidence::shown and reports the verified evidence kind

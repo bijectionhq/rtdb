@@ -1,5 +1,19 @@
 [
   {
+    "name": "an_empty_supplied_path_counts_as_absent",
+    "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+    "find": "Some((kind, size)) => kind == path_kind && size > 0,",
+    "replace": "Some((kind, size)) => kind == path_kind && size >= 0,",
+    "theorem": "link_admits_envelope_spec"
+  },
+  {
+    "name": "any_signed_header_at_the_cut_answers",
+    "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+    "find": "    actual == expected\n",
+    "replace": "    actual.0 == expected.0 && actual.1 == expected.1\n",
+    "theorem": "link_matches_frame_spec"
+  },
+  {
     "name": "a_signed_decision_reads_as_committed",
     "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
     "find": "Some(if committed { Standing::Committed } else { Standing::SignedOnly })",

@@ -26,6 +26,29 @@ namespace RTDB.Log.CommitEvidence
 
 open _root_.Logkeeper _root_.Logkeeper.Ideal RTDB.Log.Logkeeper
 
+/-- The optional path's kind and byte count, before the verifier reads any signatures. -/
+def admitsEnvelope (envelope : Option (Nat × Nat)) (pathKind : Nat) : Prop :=
+  match envelope with
+  | none => True
+  | some (kind, size) => kind = pathKind ∧ 0 < size
+
+/-- The verifier and the caller each name a database, version and signed header digest. -/
+def matchesFrame {D H : Type} (actual expected : D × Nat × H) : Prop :=
+  actual = expected
+
+/-- A supplied path must carry bytes of the requested kind even when the frame alone shows commitment. -/
+theorem supplied_path_required {kind size pathKind : Nat}
+    (admitted : admitsEnvelope (some (kind, size)) pathKind) :
+    kind = pathKind ∧ size ≠ 0 :=
+  ⟨admitted.1, Nat.ne_of_gt admitted.2⟩
+
+/-- At a shared cut, one verification cannot answer for two different header digests. -/
+theorem unique_header_at_cut {D H : Type} {actual : D × Nat × H} {db : D} {v : Nat} {one other : H}
+    (first : matchesFrame actual (db, v, one)) (second : matchesFrame actual (db, v, other)) :
+    one = other := by
+  unfold matchesFrame at first second
+  exact congrArg (fun frame : D × Nat × H => frame.2.2) (first.symm.trans second)
+
 /-- The signed commit fields a proof carries: the batch's own seal and the linked ones, then the successor segment, the
 base of its genesis and the commit its writer signed, then the end a quorum's votes hold. -/
 structure Claims where

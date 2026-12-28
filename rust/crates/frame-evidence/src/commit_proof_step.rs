@@ -18,6 +18,21 @@ pub(super) enum Successor {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: commit_evidence = RTDB.Log.CommitEvidence.admitsEnvelope
+pub(crate) open spec fn admits_envelope_spec(envelope: Option<(u32, usize)>, path_kind: u32) -> bool {
+    match envelope {
+        None => true,
+        Some((kind, size)) => kind == path_kind && size > 0,
+    }
+}
+
+// lean-link: commit_evidence = RTDB.Log.CommitEvidence.matchesFrame
+pub(crate) open spec fn matches_frame_spec(
+    actual: ([u8; 16], u64, [u8; 32]), expected: ([u8; 16], u64, [u8; 32]),
+) -> bool {
+    actual == expected
+}
+
 /// How many seals may stand before votes that already carry `used` of the `most` links.
 pub(crate) open spec fn left(most: usize, used: usize) -> Option<usize> {
     if used <= most { Some((most - used) as usize) } else { None }
@@ -37,6 +52,36 @@ pub(crate) open spec fn grade<T>(shown: Option<bool>, votes: bool, keepers: T, w
             else { Some(signed) },
     }
 }
+}
+
+/// Only absence permits verification without a path. A supplied path still has to decode and verify.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == admits_envelope_spec(envelope, path_kind),
+))]
+pub(crate) fn admits_envelope(envelope: Option<(u32, usize)>, path_kind: u32) -> bool {
+    match envelope {
+        None => true,
+        Some((kind, size)) => kind == path_kind && size != 0,
+    }
+}
+
+/// Two control frames can share a database and version, so their signed header digests must agree too.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == matches_frame_spec(actual, expected),
+))]
+pub(crate) fn matches_frame(
+    actual: ([u8; 16], u64, [u8; 32]), expected: ([u8; 16], u64, [u8; 32]),
+) -> bool {
+    let (database, version, digest) = actual;
+    let (wanted_database, wanted_version, wanted_digest) = expected;
+    let same_database = database == wanted_database;
+    let same_digest = digest == wanted_digest;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if same_database { assert(database =~= wanted_database); }
+        if same_digest { assert(digest =~= wanted_digest); }
+    }
+    same_database && version == wanted_version && same_digest
 }
 
 /// The requirement that a reply asks of its proof.

@@ -2,6 +2,7 @@
   "summary": "Commit proofs, move admission and parallel decision waves.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/seats/movement.rs",
+    "rust/crates/frame-evidence/src/commit.rs",
     "rust/crates/frame-evidence/src/commit_proof.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs"
   ],
@@ -13,6 +14,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::commit_proof_step::admits_envelope": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+    "proof::commit_proof_step::matches_frame": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::requirement": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::budget": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::links_fit": "rust/crates/frame-evidence/src/commit_proof_step.rs",
@@ -32,6 +35,91 @@
     "proof::laws::a_wave_never_overfills_the_pipeline": "verification/verus/w29_c11_steps/laws.rs"
   },
   "controls": {
+    "w29_c11_foreign_path": {
+      "defect": "Passes a proof of another purpose to the frame verifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "Some((kind, size)) => kind == path_kind && size != 0,",
+          "replace": "Some((_, size)) => size != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "function": "admits_envelope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c11_empty_path": {
+      "defect": "Passes an empty path to the verifier as valid additional evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "Some((kind, size)) => kind == path_kind && size != 0,",
+          "replace": "Some((kind, _)) => kind == path_kind,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "function": "admits_envelope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c11_foreign_database": {
+      "defect": "Accepts commit evidence for another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "same_database && version == wanted_version && same_digest",
+          "replace": "version == wanted_version && same_digest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "function": "matches_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c11_foreign_version": {
+      "defect": "Accepts commit evidence for another version.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "same_database && version == wanted_version && same_digest",
+          "replace": "same_database && same_digest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "function": "matches_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c11_foreign_digest": {
+      "defect": "Accepts commit evidence for a different signed header at the same cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "same_database && version == wanted_version && same_digest",
+          "replace": "same_database && version == wanted_version"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "function": "matches_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w29_c11_requirement": {
       "defect": "Asks a quorum of the replies that did not require one.",
       "mutate": [

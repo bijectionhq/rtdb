@@ -3,7 +3,7 @@
 
 use rtdb_storage_encoding::{coord::Cut, hash::Digest};
 
-use crate::{certificate::Invalid, writer_evidence::CommitEvidence};
+use crate::{certificate::Invalid, commit_proof, writer_evidence::CommitEvidence};
 
 /// An untrusted, versioned proof accompanying the signed frame.
 /// Absence leaves only the evidence in the frame itself.
@@ -29,12 +29,15 @@ pub trait ProofVerifier {
 pub fn verify_at(
     verifier: &dyn ProofVerifier, proof: Option<CommitEnvelope<'_>>, cut: Cut, header_digest: Digest,
 ) -> Result<CommitEvidence, Invalid> {
-    if proof.is_some_and(|p| p.kind != rtdb_history::proof::COMMIT_PATH_V1 || p.bytes.is_empty()) {
+    let envelope = proof.map(|p| (p.kind, p.bytes.len()));
+    if !commit_proof::admits_envelope(envelope, rtdb_history::proof::COMMIT_PATH_V1) {
         return Err(Invalid::Malformed);
     }
     let verified = verifier.verify(proof)?;
-    if verified.cut != cut || verified.header_digest != header_digest { return Err(Invalid::Ack); }
-    Ok(verified.evidence)
+    commit_proof::matches_frame(
+        (verified.cut.database_id(), verified.cut.position(), verified.header_digest),
+        (cut.database_id(), cut.position(), header_digest),
+    ).then_some(verified.evidence).ok_or(Invalid::Ack)
 }
 
 #[cfg(test)]
@@ -45,8 +48,12 @@ mod tests {
 
     impl ProofVerifier for Frame {
         fn verify(&self, proof: Option<CommitEnvelope<'_>>) -> Result<VerifiedCommit, Invalid> {
-            if proof.is_some() { return Err(Invalid::Seal); }
-            Ok(VerifiedCommit { cut: Cut::new([1; 16], 7), header_digest: [2; 32], evidence: CommitEvidence::CertifiedWriter })
+            let evidence = match proof {
+                None => CommitEvidence::CertifiedWriter,
+                Some(CommitEnvelope { kind: rtdb_history::proof::COMMIT_PATH_V1, bytes: [4, 5] }) => CommitEvidence::KeeperQuorum,
+                Some(_) => return Err(Invalid::Seal),
+            };
+            Ok(VerifiedCommit { cut: Cut::new([1; 16], 7), header_digest: [2; 32], evidence })
         }
     }
 
@@ -58,6 +65,14 @@ mod tests {
         assert_eq!(verify_at(&Frame, None, Cut::new([0; 16], 7), digest), Err(Invalid::Ack));
         assert_eq!(verify_at(&Frame, None, Cut::new([1; 16], 8), digest), Err(Invalid::Ack));
         assert_eq!(verify_at(&Frame, None, cut, [3; 32]), Err(Invalid::Ack));
+    }
+
+    #[test]
+    fn supplied_path_keeps_its_grade_only_for_the_verified_header() {
+        let proof = Some(CommitEnvelope { kind: rtdb_history::proof::COMMIT_PATH_V1, bytes: &[4, 5] });
+        let cut = Cut::new([1; 16], 7);
+        assert_eq!(verify_at(&Frame, proof, cut, [2; 32]), Ok(CommitEvidence::KeeperQuorum));
+        assert_eq!(verify_at(&Frame, proof, cut, [3; 32]), Err(Invalid::Ack));
     }
 
     #[test]
