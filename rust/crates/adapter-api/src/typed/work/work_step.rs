@@ -129,6 +129,27 @@ pub(super) fn completion(exact: bool, fallback: bool, join: Option<Join>) -> Res
     Ok(())
 }
 
+/// Precision and row accounting take precedence even when the receipt itself is missing or unexpected.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Err(CompletionFault::Fallback) <==> (fallback && !exact),
+    out == Err(CompletionFault::Join) <==> ((exact || !fallback) && !accounts_for_rows(join)),
+    out is Ok <==> ((exact || !fallback) && accounts_for_rows(join)),
+    out matches Ok(verdict) ==> match (expect_plan, plan) {
+        (false, None) => verdict is Described,
+        (false, Some(_)) => verdict is Unexpected,
+        (true, None) => verdict is Missing,
+        (true, Some(original)) => verdict == Receipt::Check(original),
+    },
+))]
+pub(super) fn completed_receipt<T>(
+    exact: bool, fallback: bool, join: Option<Join>, expect_plan: bool, plan: Option<T>,
+) -> Result<Receipt<T>, CompletionFault> {
+    match completion(exact, fallback, join) {
+        Err(fault) => Err(fault),
+        Ok(()) => Ok(receipt(expect_plan, plan)),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (
         !submit && !plan && !join && rows == 0 && fallback == 0 && !primary && !secondary

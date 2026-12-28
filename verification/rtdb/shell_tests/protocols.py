@@ -270,9 +270,10 @@ class ProtocolsShellTests(ShellCase):
             (counts, "right: join.right_rows_examined", "right: join.left_rows_examined"),
             (counts, "total: work.rows_examined", "total: work.rows_returned"),
             (counts, "probes: join.right_probes", "probes: 1"),
-            (counts, "work_step::completion(work.exact, exact_fallback.is_some(), join)", "work_step::completion(work.exact, false, None)"),
-            (plan, 'Receipt::Missing => Err(invalid("completed read query work is missing its plan receipt"))',
-             "Receipt::Missing => Ok(None)"),
+            (counts, "completed_receipt(work.exact, exact_fallback.is_some(), join,", "completed_receipt(work.exact, false, None,"),
+            (counts, "join, expect_plan, work.plan.as_ref()", "join, false, None"),
+            (plan, 'Ok(Receipt::Missing) => Err(invalid("completed read query work is missing its plan receipt"))',
+             "Ok(Receipt::Missing) => Ok(None)"),
             (plan, "work.join.is_some(),\n            )", "true,\n            )"),
         ):
             self.check_rejected_replacements("read-consistency", law, original, (mutant,))

@@ -12,6 +12,7 @@
     "proof::spatial_vector_evidence": "verification/verus/query_work_admission/proof.rs",
     "proof::grouped_read_has_no_row_plan": "verification/verus/query_work_admission/proof.rs",
     "proof::work_step::read_tags": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::completed_receipt": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::completion": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::completed_join_requires_accounting": "verification/verus/query_work_admission/proof.rs",
     "proof::work_step::required": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -26,6 +27,23 @@
     "proof::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs"
   },
   "controls": {
+    "query_work_inverted_plan_presence": {
+      "defect": "Reverses the plan requirement after validating completed work.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Ok(()) => Ok(receipt(expect_plan, plan)),",
+          "replace": "Ok(()) => Ok(receipt(!expect_plan, plan)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "completed_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "query_work_swapped_executor_access": {
       "defect": "Admit a primary lookup for an ordered index executor.",
       "mutate": [

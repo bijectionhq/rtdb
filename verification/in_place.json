@@ -434,6 +434,7 @@
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::value_charge": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
         "rtdb_adapter_api::typed::work::work_step::access_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::completed_receipt": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::completion": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::executor_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -1015,6 +1016,13 @@
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "Requirement::Primary => columnar || key,",
           "replace": "Requirement::Primary => columnar,"
+        },
+        "query_work_inverted_plan_presence": {
+          "function": "rtdb_adapter_api::typed::work::work_step::completed_receipt",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Ok(()) => Ok(receipt(expect_plan, plan)),",
+          "replace": "Ok(()) => Ok(receipt(!expect_plan, plan)),",
+          "defect": "Reverses the plan requirement after validating completed work."
         },
         "query_work_probe_left": {
           "function": "rtdb_adapter_api::typed::work::work_step::completion",

@@ -111,24 +111,17 @@ pub fn validate_wire_read_query_work(
         left: join.left_rows_examined, right: join.right_rows_examined,
         total: work.rows_examined, probes: join.right_probes,
     });
-    work_step::completion(work.exact, exact_fallback.is_some(), join).map_err(|fault| match fault {
-        work_step::CompletionFault::Fallback => invalid("exact fallback contradicts approximate query work"),
-        work_step::CompletionFault::Join => invalid("query work join breakdown is inconsistent"),
-    })?;
-    use work_step::Receipt;
-    match work_step::receipt(expect_plan, work.plan.as_ref()) {
-        Receipt::Described => Ok(None),
-        Receipt::Unexpected => Err(invalid("Describe query work must not carry a plan receipt")),
-        Receipt::Missing => Err(invalid("completed read query work is missing its plan receipt")),
-        Receipt::Check(wire_plan) => {
+    use work_step::{CompletionFault, Receipt};
+    match work_step::completed_receipt(work.exact, exact_fallback.is_some(), join, expect_plan, work.plan.as_ref()) {
+        Err(CompletionFault::Fallback) => Err(invalid("exact fallback contradicts approximate query work")),
+        Err(CompletionFault::Join) => Err(invalid("query work join breakdown is inconsistent")),
+        Ok(Receipt::Described) => Ok(None),
+        Ok(Receipt::Unexpected) => Err(invalid("Describe query work must not carry a plan receipt")),
+        Ok(Receipt::Missing) => Err(invalid("completed read query work is missing its plan receipt")),
+        Ok(Receipt::Check(wire_plan)) => {
             let plan = plan_receipt_from_wire(wire_plan)?;
             if !validate_plan_for_query_work(
-                &plan,
-                access,
-                executor,
-                work.exact,
-                exact_fallback,
-                work.join.is_some(),
+                &plan, access, executor, work.exact, exact_fallback, work.join.is_some(),
             ) {
                 return Err(invalid("plan receipt contradicts query work fields"));
             }
@@ -519,6 +512,23 @@ mod tests {
         assert_eq!(refusal(&work).message(), "query work join breakdown is inconsistent");
         work.join = None;
         assert_eq!(refusal(&work).message(), "completed read query work is missing its plan receipt");
+    }
+
+    #[test]
+    fn a_describe_receipt_cannot_mask_bad_completion_evidence() {
+        let mut work = proto::QueryWork {
+            access: proto::query_work::AccessPath::NoAccess as i32,
+            exact: false,
+            exact_fallback: proto::query_work::ExactFallback::ReaderScope as i32,
+            plan: Some(Default::default()),
+            ..Default::default()
+        };
+        let refusal = |work: &proto::QueryWork| validate_wire_read_query_work(work, false).unwrap_err();
+        assert_eq!(refusal(&work).message(), "exact fallback contradicts approximate query work");
+        work.exact_fallback = 0;
+        assert_eq!(refusal(&work).message(), "Describe query work must not carry a plan receipt");
+        work.plan = None;
+        assert_eq!(validate_wire_read_query_work(&work, false).unwrap(), None);
     }
 
     #[test]
