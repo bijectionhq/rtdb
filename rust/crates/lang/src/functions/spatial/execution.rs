@@ -343,7 +343,7 @@ fn finish_collect(members: Vec<Geometry>, space: GeometrySpace, work: &mut Geome
 }
 
 /// A single point or polygon is its own union. Any other single value dissolves against nothing.
-fn finish_union(union: UnionState, space: GeometrySpace, work: &mut GeometryWork) -> Result<Geometry> {
+fn finish_union(union: UnionState<Geometry>, space: GeometrySpace, work: &mut GeometryWork) -> Result<Geometry> {
     match union {
         UnionState::Empty => Ok(Geometry::new(Kind::GeometryCollection, Coords::Empty, space)),
         UnionState::Single(geometry) if !matches!(geometry.kind, Kind::Point | Kind::Polygon) => {
