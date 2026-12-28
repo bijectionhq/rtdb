@@ -9,7 +9,9 @@ use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError};
 use rtdb_adapter_api::typed::rows::SubmitBatch;
 use rtdb_auth::{Right, RightSet, WritePath, WriteUse};
 use typed_wire::{submit_cut_to_wire, submit_refusal_to_wire};
-use rtdb_storage_encoding::coord::{DatabaseId, LogId, SpeculativeGeneration};
+use rtdb_plan::write::WritePlan;
+use rtdb_domain::retry_identity::RetryIdentity;
+use rtdb_storage_encoding::coord::{DatabaseId, SpeculativeGeneration};
 use rtdb_storage_encoding::reach::limit_of;
 use rtdb_wire::told::{field::present};
 use std::{collections::BTreeMap, sync::Arc};
@@ -31,6 +33,7 @@ use crate::protocol::{
 };
 
 pub struct SubmitFrame {
+    retry_key: RetryIdentity,
     pub(crate) database: DatabaseId,
     pub(crate) basis: Option<SpeculativeGeneration>,
     pub(crate) within: Option<HistoryWindow>,
@@ -43,7 +46,7 @@ pub fn submit(request: &rtdb_adapter_api::v1::TransactRequest, wire_bytes: usize
         return Err(invalid_request_status("Expected a structured transaction"));
     }
     let database = decode::database(&request.database_id)?;
-    let _ = retry_identity(request.retry_identity.as_ref())?;
+    let retry_key = retry_identity(request.retry_identity.as_ref())?;
     let basis = request.basis_generation.as_ref().map(rtdb_adapter_api::typed::speculative_generation).transpose()?;
     let (not_before, before) = proto::HistoryWindow::limits(request.within.as_ref()).map_err(field_refused)?;
     let within = HistoryWindow::from_bounds(not_before.map(Timestamp), before.map(Timestamp))
@@ -54,7 +57,7 @@ pub fn submit(request: &rtdb_adapter_api::v1::TransactRequest, wire_bytes: usize
         Err(AppendEnvelopeError::Malformed(status)) => return Err(status),
         Err(AppendEnvelopeError::OverMemory(error)) => return Err(status_from_anomaly(error, RefusalEffect::NotApplied)),
     };
-    Ok(SubmitFrame { database, basis, within, append_bytes })
+    Ok(SubmitFrame { retry_key, database, basis, within, append_bytes })
 }
 
 #[derive(Debug)]
@@ -195,11 +198,12 @@ pub fn lower_data_submit(
         DataFrame::WrongDatabase => return Err(invalid_request_status("adapter submission names another database").into()),
         DataFrame::Decode(size) => size,
     };
-    let transaction = decode_transaction(request, frame.within, append_bytes, memory)?;
-    if transaction.expected_incarnation.is_some() {
+    let transaction = decode_transaction(request, frame.retry_key, frame.within, append_bytes, memory)?;
+    let (incarnation, submit) = transaction.bind(writer.db_log);
+    if incarnation.is_some() {
         return Err(invalid_request_status("An expected incarnation requires an ordered adapter submission").into());
     }
-    Ok(transaction.bind(writer.db_log))
+    Ok(submit)
 }
 
 pub struct DecodedSubmit {
@@ -208,7 +212,7 @@ pub struct DecodedSubmit {
 }
 
 pub struct SubmitOrder {
-    pub transaction: Result<SubmitTransaction, DataSubmitError>,
+    pub transaction: Result<WritePlan, DataSubmitError>,
     pub basis: Option<SpeculativeGeneration>,
     pub report_work: bool,
     pub commit_requirement: rtdb_frame_evidence::commit_proof::CommitRequirement,
@@ -223,7 +227,7 @@ impl DecodedSubmit {
         let frame = submit(request, wire_bytes)?;
         let versions = crate::protocol::table_versions::expectation(request.expect_versions.as_ref())?;
         let order = frame.append_bytes.map(|append_bytes| SubmitOrder {
-            transaction: decode_transaction(request, frame.within, append_bytes, memory),
+            transaction: decode_transaction(request, frame.retry_key, frame.within, append_bytes, memory),
             basis: frame.basis,
             report_work: request.report_work,
             commit_requirement: rtdb_frame_evidence::commit_proof::CommitRequirement::for_reply(request.require_keeper_quorum),
@@ -236,42 +240,16 @@ impl DecodedSubmit {
     pub fn required_rights(&self) -> RightSet {
         self.order.as_ref()
             .and_then(|order| order.transaction.as_ref().ok())
-            .map_or_else(|| RightSet::only(Right::Write), SubmitTransaction::required_rights)
+            .map_or_else(|| RightSet::only(Right::Write), submit_rights)
     }
 }
 
-pub struct SubmitTransaction {
-    retry_key: rtdb_domain::retry_identity::RetryIdentity,
-    pub(crate) guards: Vec<tx::Guard>,
-    pub(crate) ops: Vec<tx::Mutation>,
-    within: Option<tx::HistoryWindow>,
-    blinding: Option<tx::Blinding>,
-    pub expected_incarnation: Option<rtdb_typed_model::submit::DatabaseIncarnation>,
-}
-
-impl SubmitTransaction {
-    /// The client's retry key, which scopes the submission's receipt and the pins armed on it.
-    pub fn retry_key(&self) -> &rtdb_domain::retry_identity::RetryIdentity { &self.retry_key }
-
-    pub fn required_rights(&self) -> RightSet {
-        let ops = || self.ops.iter();
-        RightSet::of_write(WritePath::Typed, WriteUse {
-            erases: ops().any(|op| matches!(op, tx::Mutation::Erase(_))),
-            writes: !rtdb_typed_engine::submit::erases_only(&self.ops),
-            reads: !self.guards.is_empty() || tx::reads_rows(&self.ops),
-        })
-    }
-
-    pub fn bind(self, db_log: LogId) -> tx::Submit {
-        tx::Submit {
-            blinding: self.blinding,
-            database_id: db_log.bytes(),
-            retry_key: self.retry_key,
-            guards: self.guards,
-            ops: self.ops,
-            within: self.within,
-        }
-    }
+pub(crate) fn submit_rights(plan: &WritePlan) -> RightSet {
+    RightSet::of_write(WritePath::Typed, WriteUse {
+        erases: plan.ops.iter().any(|op| matches!(op, tx::Mutation::Erase(_))),
+        writes: !rtdb_typed_engine::submit::erases_only(&plan.ops),
+        reads: !plan.guards.is_empty() || tx::reads_rows(&plan.ops),
+    })
 }
 
 fn lower_common_guards(request: &rtdb_adapter_api::v1::TransactRequest) -> Result<Vec<tx::Guard>, Status> {
@@ -279,13 +257,13 @@ fn lower_common_guards(request: &rtdb_adapter_api::v1::TransactRequest) -> Resul
 }
 
 fn decode_transaction(
-    request: &rtdb_adapter_api::v1::TransactRequest, within: Option<tx::HistoryWindow>, append_bytes: usize,
+    request: &rtdb_adapter_api::v1::TransactRequest, retry_key: RetryIdentity, within: Option<tx::HistoryWindow>, append_bytes: usize,
     memory: &Arc<MemoryBudget>,
-) -> Result<SubmitTransaction, DataSubmitError> {
+) -> Result<WritePlan, DataSubmitError> {
     let rows = bounded_rows(request, append_bytes, memory)?;
     let ops = decode_ops(request, &rows)?;
-    Ok(SubmitTransaction {
-        retry_key: retry_identity(request.retry_identity.as_ref())?,
+    Ok(WritePlan {
+        retry_key,
         guards: lower_common_guards(request)?,
         blinding: blinding(request)?,
         ops,
@@ -485,6 +463,7 @@ fn lower_atomic_add(d: &proto::AtomicAdd) -> Result<tx::Mutation, Status> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_storage_encoding::coord::LogId;
     use crate::protocol::database::to_wire;
     use super::*;
 
@@ -581,9 +560,11 @@ mod tests {
         let order = decoded.order.unwrap();
         assert_eq!(order.basis, Some(basis));
         let log = LogId::from_bytes([4; 32]);
-        let ordered = order.transaction.unwrap().bind(log);
+        let (incarnation, ordered) = order.transaction.unwrap().bind(log);
+        assert_eq!(incarnation, None);
         assert_eq!(ordered.database_id, log.bytes());
-        assert!(tx::erases_only(&ordered.ops));
+        assert_eq!(ordered.retry_key, RetryIdentity::perpetual([8; 16]).unwrap());
+        assert!(rtdb_typed_engine::submit::erases_only(&ordered.ops));
 
         let oversized = DecodedSubmit::decode(&request, tx::SUBMIT_BATCH.max_bytes as usize + 1, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         assert!(oversized.order.is_none());
@@ -639,7 +620,7 @@ mod tests {
         let wire = typed_wire::submit_to_wire(&single, database, "named", Some(4), None).unwrap();
         let decoded = DecodedSubmit::decode(&wire, wire.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         assert_eq!(decoded.required_rights(), RightSet::only(Right::Write).with(Right::Read));
-        assert_eq!(decoded.order.unwrap().transaction.unwrap().bind(db_log), single);
+        assert_eq!(decoded.order.unwrap().transaction.unwrap().bind(db_log), (None, single));
         let probe = tx::UniqueCondition {
             table: table.clone(), index: "by_data".into(), partition_key: b"home".to_vec(), values: vec![Value::Int64(42)],
         };

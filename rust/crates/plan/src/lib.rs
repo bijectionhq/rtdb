@@ -6,6 +6,7 @@
 
 pub mod access;
 pub mod sections;
+pub mod write;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod section_access;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

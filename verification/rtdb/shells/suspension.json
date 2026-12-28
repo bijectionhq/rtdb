@@ -456,7 +456,7 @@
         "rust/crates/adapter-services/src/protocol/native.rs"
       ],
       "require": {
-        "the writer lowers a submit's branches as the wake lowers them": "(?s)transaction: decode_transaction\\(request, frame\\.within, append_bytes, memory\\),.*?pub fn required_rights\\(&self\\) -> RightSet \\{\\s*self\\.order\\.as_ref\\(\\)\\s*\\.and_then\\(\\|order\\| order\\.transaction\\.as_ref\\(\\)\\.ok\\(\\)\\)\\s*\\.map_or_else\\(\\|\\| RightSet::only\\(Right::Write\\), SubmitTransaction::required_rights\\).*?writes: !(?:\\w+::)*erases_only\\(&self\\.ops\\).*?fn decode_transaction\\(.*?\\{\\s*let rows = bounded_rows\\(request, append_bytes, memory\\)\\?;\\s*let ops = decode_ops\\(request, &rows\\)\\?;\\s*Ok\\(SubmitTransaction \\{[^}]*?\\s+ops,"
+        "the writer lowers a submit's branches as the wake lowers them": "(?s)transaction: decode_transaction\\(request, frame\\.retry_key, frame\\.within, append_bytes, memory\\),.*?pub fn required_rights\\(&self\\) -> RightSet \\{\\s*self\\.order\\.as_ref\\(\\)\\s*\\.and_then\\(\\|order\\| order\\.transaction\\.as_ref\\(\\)\\.ok\\(\\)\\)\\s*\\.map_or_else\\(\\|\\| RightSet::only\\(Right::Write\\), submit_rights\\).*?writes: !(?:\\w+::)*erases_only\\(&plan\\.ops\\).*?fn decode_transaction\\(.*?\\{\\s*let rows = bounded_rows\\(request, append_bytes, memory\\)\\?;\\s*let ops = decode_ops\\(request, &rows\\)\\?;\\s*Ok\\(WritePlan \\{[^}]*?\\s+ops,"
       }
     },
     {

@@ -1088,7 +1088,7 @@ impl WriteCall {
         use crate::protocol::status::unsettled_submit;
 
         // A submit over the inline envelope has no transaction and settles nothing.
-        let retry_key = order.transaction.as_ref().ok().map(|transaction| transaction.retry_key().clone());
+        let retry_key = order.transaction.as_ref().ok().map(|transaction| transaction.retry_key.clone());
         let append = rtdb_tx_contract::adapter::AppendMark::default();
         let outcome = self.submit_decided(&change, writer, order, decided, work, append.clone()).await;
         // A cancelled call leaves its work with the writer, which can still order it.
@@ -1129,11 +1129,10 @@ impl WriteCall {
         let basis_generation = order.basis;
         let expected_versions = order.versions;
         let admit = || -> Outcome<_> {
-            let mut transaction = order.transaction.map_err(DataSubmitError::reason)?;
-            self.authorize_submit(transaction.required_rights())?;
+            let transaction = order.transaction.map_err(DataSubmitError::reason)?;
+            self.authorize_submit(crate::protocol::submit_rights(&transaction))?;
             let visibility = self.principal.decision_visibility(self.database.name());
-            let expected_incarnation = transaction.expected_incarnation;
-            let mut submit = transaction.bind(writer.db_log);
+            let (expected_incarnation, mut submit) = transaction.bind(writer.db_log);
             submit.resolve_literal_unions();
             let writes = visibility.row_writes() == rtdb_domain::scope::RowWrites::Given;
             if !submits(writes, rtdb_typed_engine::submit::erases_only(&submit.ops)) {
@@ -1448,7 +1447,7 @@ impl WriteCall {
             Err(reason) => return unsettled(reason),
         };
         if let Ok(transaction) = &order.transaction
-            && let Err(reason) = self.authorize_submit(transaction.required_rights())
+            && let Err(reason) = self.authorize_submit(crate::protocol::submit_rights(transaction))
         {
             return unsettled(reason);
         }

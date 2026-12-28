@@ -3883,6 +3883,7 @@ dependencies = [
  "rtdb-maintenance",
  "rtdb-net",
  "rtdb-observe",
+ "rtdb-plan",
  "rtdb-pool-feed",
  "rtdb-query",
  "rtdb-read-token",

@@ -12629,3 +12629,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run `cargo check --locked -p rtdb-plan -p rtdb-query -p rtdb-adapter-feeds`, `cargo test --locked -p rtdb-plan sections::access`, and the targeted section read and adapter receipt tests.
     Check exact fallback, rejected alternative redaction and speculative costs across filtered and unrestricted reads.
   - [ ] Run `dev/check-static.sh`, crate graph checks, code generation, inventory refresh, plan_properties Verus and mutation checks.
+
+- [ ] refactor(plan): carry one retry identity through structured write lowering (unverified)
+  - [ ] Run `cargo check --locked -p rtdb-plan -p rtdb-adapter-services`, `cargo test --locked -p rtdb-adapter-services protocol::native`, and the admission, retry, erasure and incarnation cases in the adapter and host.
+    Check direct and ordered bindings against each other, including malformed keys, stale logs, speculative generation and oversized requests.
+  - [ ] Run crate graph, static, build, type, lint, code generation, Verus and mutation gates and reconcile the submit authority, judge, reader scope, decision and suspension shell assertions with the current writer.

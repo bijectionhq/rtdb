@@ -74,6 +74,7 @@ pub use native::{
     DataSubmitError, complete_submit, lower_data_submit, receipt_submit,
 };
 pub use native::{DecodedSubmit, SubmitOrder};
+pub(crate) use native::submit_rights;
 pub use ports::SubmitAnswer;
 #[cfg(test)]
 pub(crate) use native::{lower_submit_ops, submit};
