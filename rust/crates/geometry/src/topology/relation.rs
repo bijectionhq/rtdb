@@ -386,23 +386,27 @@ impl PreparedTopology {
         if arcs::antipodal_vertices(start, end, work)? {
             return Err(crate::invalid("A trajectory step between antipodal positions fixes no arc"));
         }
-        work.allocate(256)?;
-        let candidates = self.shape.candidates(&self.shape.arc_box(&from, &to), work)?;
-        let cuts = cuts(&step, candidates.iter().map(|id| &self.shape.edges[*id]), work)?;
-        let fractions = self.cut_fractions(&from, &to, &cuts, work)?;
-        let mut ranges = self.collect_interval_ranges(&cuts, work)?;
-        ranges.sort();
-        let merged = merged(&ranges);
-        if !rising(&fractions, &merged) {
-            return Err(crate::GeometryRefusal {
-                code: crate::GeometryRefusalCode::SpatialPrecisionLoss,
-                message: "Trajectory intervals cannot preserve their distinct boundaries in binary64 \
-                          fractions; shorten the supporting observation interval"
-                    .to_owned(),
-                bound: None,
-            });
-        }
-        self.materialize_intervals(a, b, &cuts, &fractions, merged, work)
+        let result = work.scoped(|work| {
+            work.allocate(256)?;
+            let candidates = self.shape.candidates(&self.shape.arc_box(&from, &to), work)?;
+            let cuts = cuts(&step, candidates.iter().map(|id| &self.shape.edges[*id]), work)?;
+            let fractions = self.cut_fractions(&from, &to, &cuts, work)?;
+            let mut ranges = self.collect_interval_ranges(&cuts, work)?;
+            ranges.sort();
+            let merged = merged(&ranges);
+            if !rising(&fractions, &merged) {
+                return Err(crate::GeometryRefusal {
+                    code: crate::GeometryRefusalCode::SpatialPrecisionLoss,
+                    message: "Trajectory intervals cannot preserve their distinct boundaries in binary64 \
+                              fractions; shorten the supporting observation interval"
+                        .to_owned(),
+                    bound: None,
+                });
+            }
+            self.materialize_intervals(a, b, &cuts, &fractions, merged, work)
+        })?;
+        work.allocate(result.len().saturating_mul(std::mem::size_of::<crate::trajectory::Interval>()))?;
+        Ok(result)
     }
 
     fn coinciding_interval(

@@ -425,20 +425,38 @@ fn a_line_that_folds_back_ends_at_the_folds() {
 /// the step one direction, so no fraction tells the side from them. Then the step is refused, and no fraction is NaN.
 #[test]
 fn a_step_too_short_for_fractions_is_refused() {
-    let work = &mut GeometryWork::with_limits(100_000_000, 64 << 20);
+    let mut refused_precision = false;
     for k in 1..200 {
         let from = 0.0137 * f64::from(k);
         let side = from.next_up();
         let to = side.next_up();
+        let to_embeds_on_side = crate::arcs::direction([side, 10.0]) == crate::arcs::direction([to, 10.0]);
         let area = geometry(json!({"type":"Polygon","coordinates":[[[side,5],[9,5],[9,15],[side,15],[side,5]]]}));
         // The line has one point in common with the step, and that lies within it.
         let line = geometry(json!({"type":"LineString","coordinates":[[side,5],[side,15]]}));
         for (shape, is_area) in [(area, true), (line, false)] {
+            let work = &mut GeometryWork::default();
             let topology = PreparedTopology::new(&shape, work).unwrap();
             match topology.trajectory_intervals([from, 10.0], [to, 10.0], work) {
-                Ok(found) => assert!(found.iter().all(|span| if is_area { span.from < span.to } else { span.from == span.to }), "{from}: {found:?}"),
-                Err(refused) => assert_eq!(refused.code, crate::GeometryRefusalCode::SpatialPrecisionLoss, "{from}"),
+                Ok(found) => assert!(
+                    found.iter().all(|span| {
+                        let valid_bounds = (0.0..=1.0).contains(&span.from) && (0.0..=1.0).contains(&span.to);
+                        if !is_area {
+                            valid_bounds && span.from == span.to
+                        } else if to_embeds_on_side {
+                            valid_bounds && span.from == 1.0 && span.to == 1.0
+                        } else {
+                            valid_bounds && span.from < span.to
+                        }
+                    }),
+                    "{from}: {found:?}"
+                ),
+                Err(refused) => {
+                    assert_eq!(refused.code, crate::GeometryRefusalCode::SpatialPrecisionLoss, "{from}");
+                    refused_precision = true;
+                }
             }
         }
     }
+    assert!(refused_precision, "expected at least one step to trigger SpatialPrecisionLoss");
 }

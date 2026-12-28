@@ -853,17 +853,23 @@ pub(crate) fn twice_ring_area(
     let Some(&first) = ring.first() else {
         return Ok(signed);
     };
-    let mut previous = crate::exact::binary64(first, work)?;
-    for &raw in &ring[1..] {
-        let next = crate::exact::binary64(raw, work)?;
-        let term = crate::exact::arithmetic(
-            work,
-            &[&previous[0], &previous[1], &next[0], &next[1]],
-            || &previous[0] * &next[1] - &previous[1] * &next[0],
-        )?;
-        add_area(&mut signed, &term, true, work)?;
-        previous = next;
-    }
+    work.scoped(|work| {
+        let mut previous = crate::exact::binary64(first, work)?;
+        for &raw in &ring[1..] {
+            let (next, term) = work.scoped(|work| {
+                let next = crate::exact::binary64(raw, work)?;
+                let term = crate::exact::arithmetic(
+                    work,
+                    &[&previous[0], &previous[1], &next[0], &next[1]],
+                    || &previous[0] * &next[1] - &previous[1] * &next[0],
+                )?;
+                Ok((next, term))
+            })?;
+            add_area(&mut signed, &term, true, work)?;
+            previous = next;
+        }
+        Ok(())
+    })?;
     Ok(signed)
 }
 

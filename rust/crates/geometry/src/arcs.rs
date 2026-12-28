@@ -287,7 +287,7 @@ fn same(a: &Point, b: &Point, work: &mut GeometryWork) -> Result<bool, GeometryR
     if a.exact.is_none() && b.exact.is_none() {
         return Ok(true);
     }
-    Ok(a.value(work)? == b.value(work)?)
+    work.scoped(|work| Ok(a.value(work)? == b.value(work)?))
 }
 
 fn coincide_approx_far(a: &Point, b: &Point) -> bool {
@@ -307,9 +307,11 @@ pub(crate) fn coincide(
     if (a.exact.is_none() && b.exact.is_none()) || coincide_approx_far(a, b) {
         return Ok(false);
     }
-    let (x, y) = (a.value(work)?, b.value(work)?);
-    exact::arithmetic(work, &values(&[&x, &y]), || {
-        exact_cross(&x, &y).iter().all(Zero::is_zero) && exact_dot(&x, &y).is_positive()
+    work.scoped(|work| {
+        let (x, y) = (a.value(work)?, b.value(work)?);
+        exact::arithmetic(work, &values(&[&x, &y]), || {
+            exact_cross(&x, &y).iter().all(Zero::is_zero) && exact_dot(&x, &y).is_positive()
+        })
     })
 }
 
@@ -318,9 +320,11 @@ fn opposite(a: &Point, b: &Point, work: &mut GeometryWork) -> Result<bool, Geome
     if a.filtered && b.filtered && dot(a.approx, b.approx) >= 0.0 {
         return Ok(false);
     }
-    let (x, y) = (a.value(work)?, b.value(work)?);
-    exact::arithmetic(work, &values(&[&x, &y]), || {
-        exact_cross(&x, &y).iter().all(Zero::is_zero) && exact_dot(&x, &y).is_negative()
+    work.scoped(|work| {
+        let (x, y) = (a.value(work)?, b.value(work)?);
+        exact::arithmetic(work, &values(&[&x, &y]), || {
+            exact_cross(&x, &y).iter().all(Zero::is_zero) && exact_dot(&x, &y).is_negative()
+        })
     })
 }
 
@@ -343,9 +347,11 @@ fn coplanar_sign(
     if same(a, b, work)? || same(b, c, work)? || same(c, a, work)? {
         return Ok(0);
     }
-    let (a, b, c) = (a.value(work)?, b.value(work)?, c.value(work)?);
-    exact::arithmetic(work, &values(&[&a, &b, &c]), || {
-        signum(&exact_dot(&a, &exact_cross(&b, &c)))
+    work.scoped(|work| {
+        let (a, b, c) = (a.value(work)?, b.value(work)?, c.value(work)?);
+        exact::arithmetic(work, &values(&[&a, &b, &c]), || {
+            signum(&exact_dot(&a, &exact_cross(&b, &c)))
+        })
     })
 }
 
@@ -387,10 +393,12 @@ pub(crate) fn descent(a: Vector, b: Vector, at: Vector, work: &mut GeometryWork)
     if size > 1e-280 && value.abs() > 8.0 * f64::EPSILON * size {
         return Ok(if value > 0.0 { 1 } else { -1 });
     }
-    let (a, b, at) = (exact::binary64(a, work)?, exact::binary64(b, work)?, exact::binary64(at, work)?);
-    exact::arithmetic(work, &values(&[&a, &b, &at]), || {
-        let n = exact_cross(&a, &b);
-        signum(&(&at[0] * &n[1] - &at[1] * &n[0]))
+    work.scoped(|work| {
+        let (a, b, at) = (exact::binary64(a, work)?, exact::binary64(b, work)?, exact::binary64(at, work)?);
+        exact::arithmetic(work, &values(&[&a, &b, &at]), || {
+            let n = exact_cross(&a, &b);
+            signum(&(&at[0] * &n[1] - &at[1] * &n[0]))
+        })
     })
 }
 
@@ -413,11 +421,13 @@ pub(crate) fn summit(a: Vector, b: Vector, height: f64, work: &mut GeometryWork)
     if size > 1e-280 && size.is_finite() && value.abs() > 16.0 * f64::EPSILON * size {
         return Ok(value.total_cmp(&0.0));
     }
-    let (a, b, height) = (exact::binary64(a, work)?, exact::binary64(b, work)?, exact::binary64([height; 3], work)?);
-    exact::arithmetic(work, &values(&[&a, &b, &height]), || {
-        let [x, y, z] = exact_cross(&a, &b);
-        let z = z * &height[0];
-        (&x * &x + &y * &y).cmp(&(&z * &z))
+    work.scoped(|work| {
+        let (a, b, height) = (exact::binary64(a, work)?, exact::binary64(b, work)?, exact::binary64([height; 3], work)?);
+        exact::arithmetic(work, &values(&[&a, &b, &height]), || {
+            let [x, y, z] = exact_cross(&a, &b);
+            let z = z * &height[0];
+            (&x * &x + &y * &y).cmp(&(&z * &z))
+        })
     })
 }
 
@@ -472,21 +482,23 @@ pub(crate) fn orient(
     if same(a, b, work)? || same(b, c, work)? || same(c, a, work)? {
         return Ok(0);
     }
-    let mut points = [
-        a.value(work)?.into_owned(),
-        b.value(work)?.into_owned(),
-        c.value(work)?.into_owned(),
-    ];
-    let parity = sort3_exact(&mut points);
-    let [a, b, c] = points;
-    let sign = exact::arithmetic(work, &values(&[&a, &b, &c]), || {
-        let bc = exact_cross(&b, &c);
-        match signum(&exact_dot(&a, &bc)) {
-            0 => perturbed(&a, &b, &c, &bc),
-            sign => sign,
-        }
-    })?;
-    Ok(parity * sign)
+    work.scoped(|work| {
+        let mut points = [
+            a.value(work)?.into_owned(),
+            b.value(work)?.into_owned(),
+            c.value(work)?.into_owned(),
+        ];
+        let parity = sort3_exact(&mut points);
+        let [a, b, c] = points;
+        let sign = exact::arithmetic(work, &values(&[&a, &b, &c]), || {
+            let bc = exact_cross(&b, &c);
+            match signum(&exact_dot(&a, &bc)) {
+                0 => perturbed(&a, &b, &c, &bc),
+                sign => sign,
+            }
+        })?;
+        Ok(parity * sign)
+    })
 }
 
 /// The orientation of a, b, c: +1 when c lies left of the arc from a to b
@@ -579,12 +591,14 @@ pub(crate) fn contains(
     }
     // On the great circle, p lies on the closed minor arc when neither a→p
     // nor p→b turns against a→b.
-    let (p, a, b) = (p.value(work)?, a.value(work)?, b.value(work)?);
-    exact::arithmetic(work, &values(&[&p, &a, &b]), || {
-        let normal = exact_cross(&a, &b);
-        !normal.iter().all(Zero::is_zero)
-            && !exact_dot(&exact_cross(&a, &p), &normal).is_negative()
-            && !exact_dot(&exact_cross(&p, &b), &normal).is_negative()
+    work.scoped(|work| {
+        let (p, a, b) = (p.value(work)?, a.value(work)?, b.value(work)?);
+        exact::arithmetic(work, &values(&[&p, &a, &b]), || {
+            let normal = exact_cross(&a, &b);
+            !normal.iter().all(Zero::is_zero)
+                && !exact_dot(&exact_cross(&a, &p), &normal).is_negative()
+                && !exact_dot(&exact_cross(&p, &b), &normal).is_negative()
+        })
     })
 }
 
@@ -613,20 +627,22 @@ fn crossing_point(
     d: &Point,
     work: &mut GeometryWork,
 ) -> Result<Point, GeometryRefusal> {
-    let (a, b, c, d) = (
-        a.value(work)?,
-        b.value(work)?,
-        c.value(work)?,
-        d.value(work)?,
-    );
-    let x = exact::arithmetic(work, &values(&[&a, &b, &c, &d]), || {
-        let normal = exact_cross(&a, &b);
-        let x = exact_cross(&normal, &exact_cross(&c, &d));
-        if exact_dot(&exact_cross(&a, &x), &normal).is_negative() {
-            x.map(|value| -value)
-        } else {
-            x
-        }
+    let x = work.scoped(|work| {
+        let (a, b, c, d) = (
+            a.value(work)?,
+            b.value(work)?,
+            c.value(work)?,
+            d.value(work)?,
+        );
+        exact::arithmetic(work, &values(&[&a, &b, &c, &d]), || {
+            let normal = exact_cross(&a, &b);
+            let x = exact_cross(&normal, &exact_cross(&c, &d));
+            if exact_dot(&exact_cross(&a, &x), &normal).is_negative() {
+                x.map(|value| -value)
+            } else {
+                x
+            }
+        })
     })?;
     Point::exact(x, work)
 }
@@ -664,36 +680,40 @@ pub(crate) fn order_along<T>(
     points: Vec<(Point, T)>,
     work: &mut GeometryWork,
 ) -> Result<Vec<(Point, T)>, GeometryRefusal> {
-    let (start, end) = (a.value(work)?.into_owned(), b.value(work)?.into_owned());
-    let normal = exact::arithmetic(work, &values(&[&start, &end]), || {
-        exact_cross(&start, &end)
-    })?;
-    work.allocate(points.len().saturating_mul(256))?;
-    let mut keyed = Vec::with_capacity(points.len());
-    for (p, payload) in points {
-        let value = p.value(work)?.into_owned();
-        let key = exact::arithmetic(work, &values(&[&start, &normal, &value]), || {
-            let turn = exact_dot(&exact_cross(&start, &value), &normal);
-            // −cot θ / |n| rises with θ across (0, π).
-            (!turn.is_zero()).then(|| -exact_dot(&start, &value) / turn)
+    work.scoped(|work| {
+        let (start, end) = (a.value(work)?.into_owned(), b.value(work)?.into_owned());
+        let normal = exact::arithmetic(work, &values(&[&start, &end]), || {
+            exact_cross(&start, &end)
         })?;
-        if let Some(key) = key {
-            work.allocate(exact::bytes(&key))?;
-            keyed.push((key, p, payload));
+        work.allocate(points.len().saturating_mul(256))?;
+        let mut keyed = Vec::with_capacity(points.len());
+        for (p, payload) in points {
+            let key = work.scoped(|work| {
+                let value = p.value(work)?.into_owned();
+                exact::arithmetic(work, &values(&[&start, &normal, &value]), || {
+                    let turn = exact_dot(&exact_cross(&start, &value), &normal);
+                    // −cot θ / |n| rises with θ across (0, π).
+                    (!turn.is_zero()).then(|| -exact_dot(&start, &value) / turn)
+                })
+            })?;
+            if let Some(key) = key {
+                work.allocate(exact::bytes(&key))?;
+                keyed.push((key, p, payload));
+            }
         }
-    }
-    work.charge(
-        keyed
-            .len()
-            .saturating_mul(keyed.len().max(2).ilog2() as usize + 1)
-            .saturating_mul(8),
-    )?;
-    keyed.sort_by(|x, y| {
-        x.0.cmp(&y.0)
-            .then_with(|| y.1.exact.is_none().cmp(&x.1.exact.is_none()))
-    });
-    keyed.dedup_by(|later, earlier| later.0 == earlier.0);
-    Ok(keyed.into_iter().map(|(_, p, payload)| (p, payload)).collect())
+        work.charge(
+            keyed
+                .len()
+                .saturating_mul(keyed.len().max(2).ilog2() as usize + 1)
+                .saturating_mul(8),
+        )?;
+        keyed.sort_by(|x, y| {
+            x.0.cmp(&y.0)
+                .then_with(|| y.1.exact.is_none().cmp(&x.1.exact.is_none()))
+        });
+        keyed.dedup_by(|later, earlier| later.0 == earlier.0);
+        Ok(keyed.into_iter().map(|(_, p, payload)| (p, payload)).collect())
+    })
 }
 
 /// `2^exponent` as a rational.
@@ -735,10 +755,12 @@ pub(crate) fn between(
     work: &mut GeometryWork,
 ) -> Result<Point, GeometryRefusal> {
     let shift = arc_step::shift_clamp(exponent(a) - exponent(b));
-    let (x, y) = (a.value(work)?, b.value(work)?);
-    let sum = exact::arithmetic(work, &values(&[&x, &y]), || {
-        let factor = power_of_two(shift);
-        [0, 1, 2].map(|i| &x[i] + &y[i] * &factor)
+    let sum = work.scoped(|work| {
+        let (x, y) = (a.value(work)?, b.value(work)?);
+        exact::arithmetic(work, &values(&[&x, &y]), || {
+            let factor = power_of_two(shift);
+            [0, 1, 2].map(|i| &x[i] + &y[i] * &factor)
+        })
     })?;
     Point::exact(sum, work)
 }
@@ -798,22 +820,24 @@ pub(crate) fn probe_end(
     heading: &Exact,
     work: &mut GeometryWork,
 ) -> Result<Point, GeometryRefusal> {
-    let p = p.value(work)?;
-    // p·2^k + heading moves by |heading| / (2^k |p|): pick k for 1/64.
-    let denom = if geographic {
-        exact_magnitude(&p)
-    } else {
-        match p[2].abs().to_f64() { Some(x) => x, None => f64::INFINITY }
-    };
-    let reach = exact_magnitude(heading) / denom;
-    let shift = if reach.is_finite() && reach > 0.0 {
-        arc_step::shift_clamp(libm::ilogb(reach) as i64 + 7)
-    } else {
-        0
-    };
-    let end = exact::arithmetic(work, &values(&[&p, heading]), || {
-        let factor = power_of_two(shift);
-        [0, 1, 2].map(|i| &p[i] * &factor + &heading[i])
+    let end = work.scoped(|work| {
+        let p = p.value(work)?;
+        // p·2^k + heading moves by |heading| / (2^k |p|): pick k for 1/64.
+        let denom = if geographic {
+            exact_magnitude(&p)
+        } else {
+            match p[2].abs().to_f64() { Some(x) => x, None => f64::INFINITY }
+        };
+        let reach = exact_magnitude(heading) / denom;
+        let shift = if reach.is_finite() && reach > 0.0 {
+            arc_step::shift_clamp(libm::ilogb(reach) as i64 + 7)
+        } else {
+            0
+        };
+        exact::arithmetic(work, &values(&[&p, heading]), || {
+            let factor = power_of_two(shift);
+            [0, 1, 2].map(|i| &p[i] * &factor + &heading[i])
+        })
     })?;
     Point::exact(end, work)
 }
@@ -846,12 +870,14 @@ fn snap_cartesian(
     metres_per_unit: f64,
     work: &mut GeometryWork,
 ) -> Result<(Pos, f64), GeometryRefusal> {
-    let value = p.value(work)?;
-    let (rounded, error) = exact::arithmetic(work, &values(&[&value]), || {
-        let point = [&value[0] / &value[2], &value[1] / &value[2]];
-        let rounded = point.each_ref().map(|v| match v.to_f64() { Some(x) => x, None => f64::INFINITY });
-        let error: f64 = point.iter().zip(rounded).map(|(v, r)| rational_round_error(v, r)).sum();
-        (rounded, error)
+    let (rounded, error) = work.scoped(|work| {
+        let value = p.value(work)?;
+        exact::arithmetic(work, &values(&[&value]), || {
+            let point = [&value[0] / &value[2], &value[1] / &value[2]];
+            let rounded = point.each_ref().map(|v| match v.to_f64() { Some(x) => x, None => f64::INFINITY });
+            let error: f64 = point.iter().zip(rounded).map(|(v, r)| rational_round_error(v, r)).sum();
+            (rounded, error)
+        })
     })?;
     let error = error * metres_per_unit;
     if !rounded.iter().all(|v| v.is_finite()) || !error.is_finite() {
@@ -912,12 +938,14 @@ pub(crate) fn fraction(
         let (a, b, p) = (unit(a.approx), unit(b.approx), unit(p.approx));
         return Ok((angle(a, p) / angle(a, b)).clamp(0.0, 1.0));
     }
-    let (a, b, p) = (planar(a, work)?, planar(b, work)?, planar(p, work)?);
-    exact::arithmetic(work, &[&a[0], &a[1], &b[0], &b[1], &p[0], &p[1]], || {
-        let d = [&b[0] - &a[0], &b[1] - &a[1]];
-        let t = ((&p[0] - &a[0]) * &d[0] + (&p[1] - &a[1]) * &d[1])
-            / (&d[0] * &d[0] + &d[1] * &d[1]);
-        t.to_f64().unwrap_or(0.0).clamp(0.0, 1.0)
+    work.scoped(|work| {
+        let (a, b, p) = (planar(a, work)?, planar(b, work)?, planar(p, work)?);
+        exact::arithmetic(work, &[&a[0], &a[1], &b[0], &b[1], &p[0], &p[1]], || {
+            let d = [&b[0] - &a[0], &b[1] - &a[1]];
+            let t = ((&p[0] - &a[0]) * &d[0] + (&p[1] - &a[1]) * &d[1])
+                / (&d[0] * &d[0] + &d[1] * &d[1]);
+            t.to_f64().unwrap_or(0.0).clamp(0.0, 1.0)
+        })
     })
 }
 
@@ -1187,12 +1215,14 @@ fn check_ring_simple(
     vertices: &[Vector],
     work: &mut GeometryWork,
 ) -> Result<bool, GeometryRefusal> {
-    let n = vertices.len();
-    let boxes: Vec<_> = (0..n)
-        .map(|i| arc_box(geographic, vertices[i], vertices[arc_step::ring_next_vertex(i, n)]))
-        .collect();
-    let index = ArcIndex::new(geographic, &boxes, work)?;
-    Ok(!index.pairs(&mut |i, j, work| ring_edge_pair_intersects(vertices, i, j, work), work)?)
+    work.scoped(|work| {
+        let n = vertices.len();
+        let boxes: Vec<_> = (0..n)
+            .map(|i| arc_box(geographic, vertices[i], vertices[arc_step::ring_next_vertex(i, n)]))
+            .collect();
+        let index = ArcIndex::new(geographic, &boxes, work)?;
+        Ok(!index.pairs(&mut |i, j, work| ring_edge_pair_intersects(vertices, i, j, work), work)?)
+    })
 }
 
 impl Ring {

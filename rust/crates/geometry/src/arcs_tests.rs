@@ -645,3 +645,21 @@ fn geographic_bounds_exclude_poles_removed_by_interior_holes() -> anyhow::Result
     assert_eq!((holed_cap_bounds[0], holed_cap_bounds[2], holed_cap_bounds[3]), (-180.0, 180.0, 90.0));
     Ok(())
 }
+
+#[test]
+fn exact_predicates_release_temporary_rational_scratch() -> anyhow::Result<()> {
+    let a = [1.0, 0.0, 0.0];
+    let c = [1.0, 1.0, 0.0];
+    let b = [2.0, 1.0, 0.0];
+    let mut w = GeometryWork::with_limits(1_000_000, 64 << 10);
+    for _ in 0..500 {
+        assert_eq!(exact_sign(a, b, c, &mut w)?, 0);
+        let _ = sign(a, b, c, &mut w)?;
+        assert!(on_arc(b, a, c, &mut w)?);
+        let _ = descent(a, c, b, &mut w)?;
+        let _ = summit(a, c, 0.0, &mut w)?;
+        assert_eq!(w.allocated_bytes, 0);
+    }
+    assert!(w.usage().peak_allocated_bytes > 0);
+    Ok(())
+}
