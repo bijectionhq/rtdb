@@ -644,7 +644,7 @@
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
-        "a nearest join passes on a right list only when it is whole": "(?s)fn nearest_right_page\\(.*?let Some\\(Answer::Ranked\\(page\\)\\) = side else .*?if !rtdb_typed_model::request_limit::is_whole_list\\(page\\.rows\\.len\\(\\), page\\.resume\\.is_some\\(\\), per\\) \\{\\s*return Err\\(exceeded\\(\\)\\);\\s*\\}\\s*bytes\\.ranked_page\\(&page\\);\\s*if !bytes\\.fits\\(\\) \\{ return Err\\(exceeded\\(\\)\\); \\}\\s*Ok\\(page\\).*?async fn nearest_answer<.*?pages\\.push\\(nearest_right_page\\(side, \\*per as usize, &mut bytes, max_page_bytes\\)\\?\\);"
+        "a nearest join passes on a right list only when it is whole": "(?s)fn nearest_right_page\\(.*?let Some\\(Answer::Ranked\\(page\\)\\) = side else .*?if !rtdb_storage_encoding::request_limit::is_whole_list\\(page\\.rows\\.len\\(\\), page\\.resume\\.is_some\\(\\), per\\) \\{\\s*return Err\\(exceeded\\(\\)\\);\\s*\\}\\s*bytes\\.ranked_page\\(&page\\);\\s*if !bytes\\.fits\\(\\) \\{ return Err\\(exceeded\\(\\)\\); \\}\\s*Ok\\(page\\).*?async fn nearest_answer<.*?pages\\.push\\(nearest_right_page\\(side, \\*per as usize, &mut bytes, max_page_bytes\\)\\?\\);"
       }
     },
     {

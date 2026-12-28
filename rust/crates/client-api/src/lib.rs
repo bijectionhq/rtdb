@@ -27,6 +27,7 @@ pub mod schema;
 mod view;
 
 use async_trait::async_trait;
+pub use rtdb_schema::model;
 pub use rtdb_typed_model::{
     filter,
     instant,

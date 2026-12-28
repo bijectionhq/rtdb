@@ -26733,10 +26733,6 @@
           "find": "(key, Some(visibility)) => Some((key, visibility)),",
           "replace": "(_, Some(visibility)) => Some((None, visibility)),"
         }
-      },
-      "left_out": {
-        "rust/crates/adapter-feeds/src/read_progress/wake_step.rs": 2,
-        "rust/crates/adapter-feeds/src/read_progress/watch_step.rs": 2
       }
     },
     "rust/crates/deploy": {
@@ -27872,7 +27868,18 @@
         "rtdb_domain::plaintext_hold::still_held": "rust/crates/domain/src/plaintext_hold.rs",
         "rtdb_domain::plaintext_hold::within_micros": "rust/crates/domain/src/plaintext_hold.rs",
         "rtdb_domain::feed_key::selection::valid": "rust/crates/domain/src/feed_key/selection.rs",
-        "rtdb_domain::feed_key::selection::own": "rust/crates/domain/src/feed_key/selection.rs"
+        "rtdb_domain::feed_key::selection::own": "rust/crates/domain/src/feed_key/selection.rs",
+        "rtdb_domain::row_ends::end_changes": "rust/crates/domain/src/row_ends.rs",
+        "rtdb_domain::row_ends::ends_taken": "rust/crates/domain/src/row_ends.rs",
+        "rtdb_domain::row_ends::has_stood": "rust/crates/domain/src/row_ends.rs",
+        "rtdb_domain::row_ends::is_left": "rust/crates/domain/src/row_ends.rs",
+        "rtdb_domain::row_ends::is_listed": "rust/crates/domain/src/row_ends.rs",
+        "rtdb_domain::row_ends::is_named": "rust/crates/domain/src/row_ends.rs",
+        "rtdb_domain::row_ends::one_more_left": "rust/crates/domain/src/row_ends.rs",
+        "rtdb_domain::row_ends::one_more_listed": "rust/crates/domain/src/row_ends.rs",
+        "rtdb_domain::row_ends::one_more_stood": "rust/crates/domain/src/row_ends.rs",
+        "rtdb_domain::row_ends::one_more_told": "rust/crates/domain/src/row_ends.rs",
+        "rtdb_domain::row_ends::takes_up": "rust/crates/domain/src/row_ends.rs"
       },
       "controls": {
         "a-reserve-is-spent": {
@@ -63204,6 +63211,8 @@
         "rtdb_index::total::total_step::needs_label": "rust/crates/index/src/total_step.rs",
         "rtdb_index::total::total_step::observe": "rust/crates/index/src/total_step.rs",
         "rtdb_index::total::total_step::row_count": "rust/crates/index/src/total_step.rs",
+        "rtdb_index::total_rule::counts_ended": "rust/crates/index/src/total_rule.rs",
+        "rtdb_index::total_rule::counts_erased": "rust/crates/index/src/total_rule.rs",
         "rtdb_index::zone_map::zone_map_step::interval": "rust/crates/index/src/zone_map_step.rs",
         "rtdb_index::zone_map::zone_map_step::placed": "rust/crates/index/src/zone_map_step.rs",
         "rtdb_index::zone_map::zone_map_step::reuse": "rust/crates/index/src/zone_map_step.rs",
@@ -102792,7 +102801,9 @@
       "areas_only": [
         "rust/crates/storage-encoding/src/domain_hash.rs",
         "rust/crates/storage-encoding/src/exact_sum/answer.rs",
-        "rust/crates/storage-encoding/src/exact_sum/ratio.rs"
+        "rust/crates/storage-encoding/src/exact_sum/ratio.rs",
+        "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
+        "rust/crates/storage-encoding/src/ordered_merge/position.rs"
       ],
       "in_part": [
         "rust/crates/storage-encoding/src/exact_sum.rs",
@@ -104242,7 +104253,16 @@
         "rtdb_storage_encoding::key_span::disjoint": "rust/crates/storage-encoding/src/key_span.rs",
         "rtdb_storage_encoding::key_span::entry_row": "rust/crates/storage-encoding/src/key_span.rs",
         "rtdb_storage_encoding::key_span::precedes": "rust/crates/storage-encoding/src/key_span.rs",
-        "rtdb_storage_encoding::key_span::unit_entry": "rust/crates/storage-encoding/src/key_span.rs"
+        "rtdb_storage_encoding::key_span::unit_entry": "rust/crates/storage-encoding/src/key_span.rs",
+        "rtdb_storage_encoding::ordered_merge::page::refine": "rust/crates/storage-encoding/src/ordered_merge/page.rs",
+        "rtdb_storage_encoding::ordered_merge::page::row_follows": "rust/crates/storage-encoding/src/ordered_merge/page.rs",
+        "rtdb_storage_encoding::request_limit::admitted_limit": "rust/crates/storage-encoding/src/request_limit.rs",
+        "rtdb_storage_encoding::request_limit::is_whole_list": "rust/crates/storage-encoding/src/request_limit.rs",
+        "rtdb_storage_encoding::request_limit::ranked_window": "rust/crates/storage-encoding/src/request_limit.rs",
+        "rtdb_storage_encoding::request_limit::request_limit": "rust/crates/storage-encoding/src/request_limit.rs",
+        "rtdb_storage_encoding::shown_sum::fresh": "rust/crates/storage-encoding/src/shown_sum.rs",
+        "rtdb_storage_encoding::shown_sum::held": "rust/crates/storage-encoding/src/shown_sum.rs",
+        "rtdb_storage_encoding::shown_sum::live": "rust/crates/storage-encoding/src/shown_sum.rs"
       },
       "controls": {
         "a_literal_is_cut_to_microseconds": {
@@ -133542,17 +133562,6 @@
         "rtdb_typed_model::digest_step::must_drain": "rust/crates/typed-model/src/digest_step.rs",
         "rtdb_typed_model::digest_step::remaining": "rust/crates/typed-model/src/digest_step.rs",
         "rtdb_typed_model::digest_step::write_plan": "rust/crates/typed-model/src/digest_step.rs",
-        "rtdb_typed_model::erase::row_ends::end_changes": "rust/crates/domain/src/row_ends.rs",
-        "rtdb_typed_model::erase::row_ends::ends_taken": "rust/crates/domain/src/row_ends.rs",
-        "rtdb_typed_model::erase::row_ends::has_stood": "rust/crates/domain/src/row_ends.rs",
-        "rtdb_typed_model::erase::row_ends::is_left": "rust/crates/domain/src/row_ends.rs",
-        "rtdb_typed_model::erase::row_ends::is_listed": "rust/crates/domain/src/row_ends.rs",
-        "rtdb_typed_model::erase::row_ends::is_named": "rust/crates/domain/src/row_ends.rs",
-        "rtdb_typed_model::erase::row_ends::one_more_left": "rust/crates/domain/src/row_ends.rs",
-        "rtdb_typed_model::erase::row_ends::one_more_listed": "rust/crates/domain/src/row_ends.rs",
-        "rtdb_typed_model::erase::row_ends::one_more_stood": "rust/crates/domain/src/row_ends.rs",
-        "rtdb_typed_model::erase::row_ends::one_more_told": "rust/crates/domain/src/row_ends.rs",
-        "rtdb_typed_model::erase::row_ends::takes_up": "rust/crates/domain/src/row_ends.rs",
         "rtdb_typed_model::errors::errors_step::field_name": "rust/crates/typed-model/src/errors_step.rs",
         "rtdb_typed_model::errors::errors_step::first_row": "rust/crates/typed-model/src/errors_step.rs",
         "rtdb_typed_model::errors::errors_step::limit_entry": "rust/crates/typed-model/src/errors_step.rs",
@@ -134038,10 +134047,6 @@
         "rtdb_typed_model::query_witness::query_witness_step::same_count_selection_check": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
         "rtdb_typed_model::query_witness::query_witness_step::should_update_live_at": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
         "rtdb_typed_model::query_witness::query_witness_step::spatial_replay_row_admitted": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-        "rtdb_typed_model::request_limit::admitted_limit": "rust/crates/storage-encoding/src/request_limit.rs",
-        "rtdb_typed_model::request_limit::is_whole_list": "rust/crates/storage-encoding/src/request_limit.rs",
-        "rtdb_typed_model::request_limit::ranked_window": "rust/crates/storage-encoding/src/request_limit.rs",
-        "rtdb_typed_model::request_limit::request_limit": "rust/crates/storage-encoding/src/request_limit.rs",
         "rtdb_typed_model::seek::keys::places_key": "rust/crates/typed-model/src/seek/keys.rs",
         "rtdb_typed_model::seek::keys::row_point": "rust/crates/typed-model/src/seek/keys.rs",
         "rtdb_typed_model::seek::keys::split_expires_key": "rust/crates/typed-model/src/seek/keys.rs",
@@ -134123,9 +134128,6 @@
         "rtdb_typed_model::series_resample::series_resample_step::grid_payload": "rust/crates/typed-model/src/series_resample_step.rs",
         "rtdb_typed_model::series_resample::series_resample_step::held_bytes": "rust/crates/typed-model/src/series_resample_step.rs",
         "rtdb_typed_model::series_resample::series_resample_step::valid_gap": "rust/crates/typed-model/src/series_resample_step.rs",
-        "rtdb_typed_model::shown_sum::fresh": "rust/crates/storage-encoding/src/shown_sum.rs",
-        "rtdb_typed_model::shown_sum::held": "rust/crates/storage-encoding/src/shown_sum.rs",
-        "rtdb_typed_model::shown_sum::live": "rust/crates/storage-encoding/src/shown_sum.rs",
         "rtdb_typed_model::submit::columnar::columnar_step::all_null": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
         "rtdb_typed_model::submit::columnar::columnar_step::decimal_scale": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
         "rtdb_typed_model::submit::columnar::columnar_step::keys_whole": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
@@ -134251,10 +134253,6 @@
         "rtdb_typed_model::submit::window_step::newer_basis": "rust/crates/typed-model/src/submit/window_step.rs",
         "rtdb_typed_model::submit::window_step::valid_between": "rust/crates/typed-model/src/submit/window_step.rs",
         "rtdb_typed_model::bound::own_write::OwnTable::owner": "rust/crates/typed-model/src/bound/own_write.rs",
-        "rtdb_typed_model::ordered_merge::page::refine": "rust/crates/storage-encoding/src/ordered_merge/page.rs",
-        "rtdb_typed_model::ordered_merge::page::row_follows": "rust/crates/storage-encoding/src/ordered_merge/page.rs",
-        "rtdb_typed_model::total_rule::counts_ended": "rust/crates/index/src/total_rule.rs",
-        "rtdb_typed_model::total_rule::counts_erased": "rust/crates/index/src/total_rule.rs",
         "rtdb_typed_model::seek::prefix::consumed": "rust/crates/typed-model/src/seek/prefix.rs",
         "rtdb_typed_model::seek::keys::posted_key": "rust/crates/typed-model/src/seek/keys.rs",
         "rtdb_typed_model::seek::keys::unit_row": "rust/crates/typed-model/src/seek/keys.rs",
@@ -134273,8 +134271,6 @@
         "rust/crates/typed-model/src/filter/needs.rs",
         "rust/crates/typed-model/src/filter/shape.rs",
         "rust/crates/typed-model/src/interest/ordered_key.rs",
-        "rust/crates/storage-encoding/src/ordered_merge/keyset.rs",
-        "rust/crates/storage-encoding/src/ordered_merge/position.rs",
         "rust/crates/typed-model/src/query/tuple_expr/alike.rs",
         "rust/crates/typed-model/src/query/tuple_expr/group_key.rs",
         "rust/crates/typed-model/src/query/tuple_expr/number_form.rs",

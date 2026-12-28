@@ -3,7 +3,7 @@
 
 use vstd::prelude::*;
 
-// The writer imports this type from rtdb_typed_model::erase::row_ends in place.
+// The writer imports this type from rtdb_domain::row_ends in place.
 verus! {
 #[derive(Clone, Copy)]
 pub enum ShownEnd {

@@ -875,7 +875,7 @@ class ReadShellTests(ShellCase):
     def test_a_nearest_join_refuses_a_list_that_was_cut_short(self):
         self.check_rejected_replacements(
             "answer-guard", "a nearest join passes on a right list only when it is whole",
-            "if !rtdb_typed_model::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), per) {",
+            "if !rtdb_storage_encoding::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), per) {",
             ("if page.rows.is_empty() {",),
         )
         self.check_rejected_replacements(

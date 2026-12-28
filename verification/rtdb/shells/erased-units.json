@@ -129,7 +129,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/erase.rs",
         "rust/crates/query/src/erase.rs",
         "rust/crates/tx/src/erased_units.rs"
       ],
