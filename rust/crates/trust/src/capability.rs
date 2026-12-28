@@ -161,7 +161,7 @@ impl Coverage {
                 ranges.iter().any(|range| range.contains(birth_key)),
             (Self::Database { id, birth_key, .. }, AccessTarget::Database { id: asked, birth_key: key, .. }
                 | AccessTarget::FeedOf { id: asked, birth_key: key }) =>
-                *id == asked && birth_key == key && self.labels().contains(target.labels()),
+                link_step::database_target_step(*id == asked, birth_key == key, self.labels().contains(target.labels())),
             _ => false,
         }
     }
@@ -705,18 +705,26 @@ impl DatabaseToken {
         let (version, ceiling, key) = roots.resolve(self.root()).ok_or_else(invalid_capability)?;
         let claims = self.signed.verify(&key)?;
         let pool = matches!(claims.root, RootRef::PoolSigner { .. });
-        let lifetime = claims.expires_at.0.checked_sub(claims.issued_at.0).ok_or_else(invalid_capability)?;
-        let limit = if pool { DUE_TICKET_MICROS } else { MAX_TOKEN_MICROS };
-        if version != claims.root_version || &claims.cell != roots.cell() || claims.subject_key != subject
-            || subject == [0; 32] || claims.issued_at.0 > now.0 || now.0 >= claims.expires_at.0 || lifetime > limit
-            || !claims.pool_ceiling.admits(roots.pool()) || !ceiling.pool_ceiling.contains(&claims.pool_ceiling)
-            || !ceiling.coverage.contains(&claims.coverage) || !claims.rights.is_subset_of(ceiling.rights) || (pool && claims.access.is_some())
-            || !matches!(claims.coverage.labels(), LabelCoverage::All)
-            || (pool && !matches!(claims.coverage, Coverage::Database { .. }))
-        {
-            return Err(invalid_capability());
-        }
+        if !link_step::token_identity_step(
+            version, claims.root_version, &claims.cell == roots.cell(), claims.subject_key == subject, subject != [0; 32],
+        ) { return Err(invalid_capability()); }
+        if !link_step::token_window_step(
+            claims.issued_at.0, now.0, claims.expires_at.0, pool, DUE_TICKET_MICROS, MAX_TOKEN_MICROS,
+        ) { return Err(invalid_capability()); }
+        if !claims.within_ceiling(roots, &ceiling, pool) { return Err(invalid_capability()); }
         Ok(claims)
+    }
+}
+
+impl DatabaseClaims {
+    fn within_ceiling(&self, roots: &PoolRoots, ceiling: &RootCeiling, pool: bool) -> bool {
+        link_step::token_ceiling_step(
+            self.pool_ceiling.admits(roots.pool()), ceiling.pool_ceiling.contains(&self.pool_ceiling),
+            ceiling.coverage.contains(&self.coverage), self.rights.is_subset_of(ceiling.rights),
+        ) && link_step::token_shape_step(
+            pool, self.access.is_some(), matches!(self.coverage.labels(), LabelCoverage::All),
+            matches!(self.coverage, Coverage::Database { .. }),
+        )
     }
 }
 

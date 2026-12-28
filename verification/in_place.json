@@ -98466,6 +98466,11 @@
         "rtdb_trust::capability::capability_w46_step::issuer_version": "rust/crates/trust/src/capability/capability_w46_step.rs",
         "rtdb_trust::capability::capability_w46_step::signed_size": "rust/crates/trust/src/capability/capability_w46_step.rs",
         "rtdb_trust::capability::capability_w46_step::wire_size": "rust/crates/trust/src/capability/capability_w46_step.rs",
+        "rtdb_trust::capability::link_step::database_target_step": "rust/crates/trust/src/capability/link_step.rs",
+        "rtdb_trust::capability::link_step::token_ceiling_step": "rust/crates/trust/src/capability/link_step.rs",
+        "rtdb_trust::capability::link_step::token_identity_step": "rust/crates/trust/src/capability/link_step.rs",
+        "rtdb_trust::capability::link_step::token_shape_step": "rust/crates/trust/src/capability/link_step.rs",
+        "rtdb_trust::capability::link_step::token_window_step": "rust/crates/trust/src/capability/link_step.rs",
         "rtdb_trust::capability::link_step::attestation_payload_valid": "rust/crates/trust/src/capability/link_step.rs",
         "rtdb_trust::capability::link_step::ceiling_valid": "rust/crates/trust/src/capability/link_step.rs",
         "rtdb_trust::capability::link_step::coverage_kind": "rust/crates/trust/src/capability/link_step.rs",
@@ -98543,6 +98548,48 @@
         "rtdb_trust::trust_roots::trust_roots_w41_step::binds": "rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs"
       },
       "controls": {
+        "database_birth_target": {
+          "function": "rtdb_trust::capability::link_step::database_target_step",
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    same_id && same_birth && labels\n}",
+          "replace": "    same_id && labels\n}",
+          "defect": "Accept a target with a different birth key."
+        },
+        "token_root_version": {
+          "function": "rtdb_trust::capability::link_step::token_identity_step",
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    installed == version && cell && subject && nonzero\n}",
+          "replace": "    cell && subject && nonzero\n}",
+          "defect": "Accept a previous root version."
+        },
+        "token_expiry_inclusive": {
+          "function": "rtdb_trust::capability::link_step::token_window_step",
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    issued <= now && now < expires && lifetime <= limit",
+          "replace": "    issued <= now && now <= expires && lifetime <= limit",
+          "defect": "Accept a token at the exact expiration instant."
+        },
+        "token_pool_limit": {
+          "function": "rtdb_trust::capability::link_step::token_window_step",
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "let limit = if pool { ticket } else { token };",
+          "replace": "let limit = token;",
+          "defect": "Apply the longer token lifetime to a pool ticket."
+        },
+        "token_pool_lifecycle": {
+          "function": "rtdb_trust::capability::link_step::token_shape_step",
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    all_labels && (!pool || (database && !access))",
+          "replace": "    all_labels && (!pool || database)",
+          "defect": "Allow a pool signer to grant lifecycle access."
+        },
+        "token_rights_ceiling": {
+          "function": "rtdb_trust::capability::link_step::token_ceiling_step",
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    admitted && pools && coverage && rights\n}",
+          "replace": "    admitted && pools && coverage\n}",
+          "defect": "Ignore rights outside the issuer ceiling."
+        },
         "access_bits_unknown_bit_accepted": {
           "function": "rtdb_trust::access::bits::Access::from_bits",
           "file": "rust/crates/trust/src/access/bits.rs",

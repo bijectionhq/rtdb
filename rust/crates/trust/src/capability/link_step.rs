@@ -17,6 +17,46 @@ verus! {
     }
 }
 
+/// Database and feed-of targets must agree on both names and the requested labels.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_id && same_birth && labels),
+))]
+pub(super) fn database_target_step(same_id: bool, same_birth: bool, labels: bool) -> bool {
+    same_id && same_birth && labels
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (installed == version && cell && subject && nonzero),
+))]
+pub(super) fn token_identity_step(installed: u64, version: u64, cell: bool, subject: bool, nonzero: bool) -> bool {
+    installed == version && cell && subject && nonzero
+}
+
+/// Issuance is inclusive, expiry exclusive. An unrepresentable lifetime exceeds either signed limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (issued <= now && now < expires && expires - issued <= (if pool { ticket } else { token })),
+))]
+pub(super) fn token_window_step(issued: i64, now: i64, expires: i64, pool: bool, ticket: i64, token: i64) -> bool {
+    let Some(lifetime) = expires.checked_sub(issued) else { return false; };
+    let limit = if pool { ticket } else { token };
+    issued <= now && now < expires && lifetime <= limit
+}
+
+/// Pool signers issue only database tickets without lifecycle permissions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (all_labels && (pool ==> (database && !access))),
+))]
+pub(super) fn token_shape_step(pool: bool, access: bool, all_labels: bool, database: bool) -> bool {
+    all_labels && (!pool || (database && !access))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (admitted && pools && coverage && rights),
+))]
+pub(super) fn token_ceiling_step(admitted: bool, pools: bool, coverage: bool, rights: bool) -> bool {
+    admitted && pools && coverage && rights
+}
+
 /// The final field holds optional lifecycle permissions.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (if has_access { 10u64 } else { 9u64 })))]
 pub(super) fn fields(has_access: bool) -> u64 { if has_access { 10 } else { 9 } }

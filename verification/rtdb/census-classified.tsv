@@ -33164,6 +33164,7 @@ rust/crates/trust/src/capability.rs	verify_links	shell	verifies signatures and d
 rust/crates/trust/src/capability.rs	verify_member	shell	verifies links at root and checks leaf pool ceiling admits presenting pool
 rust/crates/trust/src/capability.rs	versions	shell	projects cell and signer versions into RootVersions
 rust/crates/trust/src/capability.rs	with_issuer	shell	Copies the assignment key into a root set at the version granted by capability_w46_step::issuer_version.
+rust/crates/trust/src/capability.rs	within_ceiling	shell	projects the installed root limits and signed claim shape into the token ceiling and shape rules
 rust/crates/trust/src/operator.rs	advance	shell	computes certificate_cutoff and delegates to verified operator_step::permit_use
 rust/crates/trust/src/operator.rs	authorize	shell	checks cell match and exhaustive operator_grant then delegates to Permit::advance
 rust/crates/trust/src/operator.rs	certificate_expired	shell	constructs expired operator Anomaly via denied

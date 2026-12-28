@@ -9,6 +9,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::link_step::database_target_step": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::token_ceiling_step": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::token_identity_step": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::token_shape_step": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::token_window_step": "rust/crates/trust/src/capability/link_step.rs",
     "proof::link_step::fields": "rust/crates/trust/src/capability/link_step.rs",
     "proof::link_step::has_access": "rust/crates/trust/src/capability/link_step.rs",
     "proof::link_step::well_formed": "rust/crates/trust/src/capability/link_step.rs",
@@ -30,6 +35,108 @@
     "proof::link_step::root_stream_valid": "rust/crates/trust/src/capability/link_step.rs"
   },
   "controls": {
+    "database_birth_target": {
+      "defect": "Accept a target with a different birth key.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    same_id && same_birth && labels\n}",
+          "replace": "    same_id && labels\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "database_target_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "token_root_version": {
+      "defect": "Accept a previous root version.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    installed == version && cell && subject && nonzero\n}",
+          "replace": "    cell && subject && nonzero\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "token_identity_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "token_expiry_inclusive": {
+      "defect": "Accept a token at the exact expiration instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    issued <= now && now < expires && lifetime <= limit",
+          "replace": "    issued <= now && now <= expires && lifetime <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "token_window_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "token_pool_limit": {
+      "defect": "Apply the longer token lifetime to a pool ticket.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "let limit = if pool { ticket } else { token };",
+          "replace": "let limit = token;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "token_window_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "token_pool_lifecycle": {
+      "defect": "Allow a pool signer to grant lifecycle access.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    all_labels && (!pool || (database && !access))",
+          "replace": "    all_labels && (!pool || database)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "token_shape_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "token_rights_ceiling": {
+      "defect": "Ignore rights outside the issuer ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    admitted && pools && coverage && rights\n}",
+          "replace": "    admitted && pools && coverage\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "token_ceiling_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_link_forgets_that_it_has_an_access": {
       "defect": "A link with an access is written as one without.",
       "mutate": [
