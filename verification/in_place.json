@@ -125460,8 +125460,14 @@
         "w9_sub_settle_fast_ignores_owes_frame": {
           "function": "rtdb_writer::pipeline::writer::submission::submission_step::settle_parts_fast_path",
           "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
-          "find": "pub fn settle_parts_fast_path(has_retries: bool, has_labels: bool, owes_frame: bool) -> bool {\n    !has_retries && !has_labels && !owes_frame\n}",
-          "replace": "pub fn settle_parts_fast_path(has_retries: bool, has_labels: bool, owes_frame: bool) -> bool {\n    !has_retries && !has_labels\n}"
+          "find": "pub fn settle_parts_fast_path(has_retries: bool, owes_frame: bool) -> bool {\n    !has_retries && !owes_frame\n}",
+          "replace": "pub fn settle_parts_fast_path(has_retries: bool, owes_frame: bool) -> bool {\n    !has_retries\n}"
+        },
+        "w9_sub_settle_fast_ignores_retries": {
+          "function": "rtdb_writer::pipeline::writer::submission::submission_step::settle_parts_fast_path",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "pub fn settle_parts_fast_path(has_retries: bool, owes_frame: bool) -> bool {\n    !has_retries && !owes_frame\n}",
+          "replace": "pub fn settle_parts_fast_path(has_retries: bool, owes_frame: bool) -> bool {\n    !owes_frame\n}"
         },
         "w9_sub_side_refresh_advance_done_wrong": {
           "function": "rtdb_writer::pipeline::writer::submission::submission_step::side_refresh_advance",

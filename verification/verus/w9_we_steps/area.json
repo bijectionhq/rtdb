@@ -1521,8 +1521,25 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
-          "find": "pub fn settle_parts_fast_path(has_retries: bool, has_labels: bool, owes_frame: bool) -> bool {\n    !has_retries && !has_labels && !owes_frame\n}",
-          "replace": "pub fn settle_parts_fast_path(has_retries: bool, has_labels: bool, owes_frame: bool) -> bool {\n    !has_retries && !has_labels\n}"
+          "find": "pub fn settle_parts_fast_path(has_retries: bool, owes_frame: bool) -> bool {\n    !has_retries && !owes_frame\n}",
+          "replace": "pub fn settle_parts_fast_path(has_retries: bool, owes_frame: bool) -> bool {\n    !has_retries\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "function": "settle_parts_fast_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_sub_settle_fast_ignores_retries": {
+      "defect": "settle_parts_fast_path bypasses joined retries when no frame is owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "pub fn settle_parts_fast_path(has_retries: bool, owes_frame: bool) -> bool {\n    !has_retries && !owes_frame\n}",
+          "replace": "pub fn settle_parts_fast_path(has_retries: bool, owes_frame: bool) -> bool {\n    !owes_frame\n}"
         }
       ],
       "expect": [

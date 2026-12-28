@@ -110,7 +110,7 @@ pub fn receipt_scan_past_durable(pos: u64, durable_pos: u64) -> bool {
     pos > durable_pos
 }
 
-/// Whether `JoinedRetries::settle_parts` can take the synchronous fast reply path (no retries, no labels, not typed).
+/// A synchronous reply is possible only when no joined retries or typed frame need an answer.
 #[cfg_attr(verus_keep_ghost, verus_spec(fast =>
     ensures
         fast == (!has_retries && !owes_frame),
