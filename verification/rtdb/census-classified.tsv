@@ -17830,11 +17830,9 @@ rust/crates/format/src/ipc/pages.rs	column_starts	shell	pages_step::summed bound
 rust/crates/format/src/ipc/pages.rs	footer_blocks	shell	checks each block that the footer names through FileBlock::new, and sorts them
 rust/crates/format/src/ipc/pages.rs	footer_range	shell	pages_step::holds_frame and pages_step::tail_start bound the reads, and footer_place reads the tail
 rust/crates/format/src/ipc/pages.rs	layout	shell	Delegates the layout to arrow_pages and attaches the Arrow file diagnostic.
-rust/crates/format/src/ipc/pages.rs	layout	shell	names the object in the refusal of arrow_pages
 rust/crates/format/src/ipc/pages.rs	page_chunks	shell	takes the chunks by column of a record batch, or else the chunks of the whole page
 rust/crates/format/src/ipc/pages.rs	page_of	shell	one span of the whole page
 rust/crates/format/src/ipc/pages.rs	read_at	shell	Seeks to the supplied offset and reads exactly the supplied byte count.
-rust/crates/format/src/ipc/pages.rs	read_at	shell	seeks and reads the asked number of bytes
 rust/crates/format/src/ipc/pages.rs	with_a_chunk	shell	pages_step::lacks_chunk says whether the page needs an empty chunk
 rust/crates/format/src/ipc/prepared.rs	encode_padded_page	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/format/src/ipc/prepared.rs	write_prepared_file	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
@@ -18152,13 +18150,11 @@ rust/crates/format/src/parquet/pages.rs	group_page	shell	gap decides the length 
 rust/crates/format/src/parquet/pages.rs	group_span	shell	columns_fit, chunk_span and next_end decide; sorts the columns by place
 rust/crates/format/src/parquet/pages.rs	group_spans	shell	next_end decides; sorts the row groups by place
 rust/crates/format/src/parquet/pages.rs	layout	shell	Delegates the layout to parquet_pages and attaches the Parquet file diagnostic.
-rust/crates/format/src/parquet/pages.rs	layout	shell	names a refused file by its code
 rust/crates/format/src/parquet/pages.rs	never_empty	shell	puts one chunk of no bytes into an empty page
 rust/crates/format/src/parquet/pages.rs	page_of	shell	one span of a page
 rust/crates/format/src/parquet/pages.rs	parquet_pages	shell	page_end decides where each page ends
 rust/crates/format/src/parquet/pages.rs	push_span	shell	next_chunk decides each length and what is left
 rust/crates/format/src/parquet/pages.rs	read_at	shell	Seeks to the supplied offset and reads exactly the supplied byte count.
-rust/crates/format/src/parquet/pages.rs	read_at	shell	seeks and reads exactly the bytes asked for
 rust/crates/format/src/parquet/pages.rs	read_footer	shell	tail_at and footer_place decide where to read; compares the opening magic
 rust/crates/format/src/parquet/pages.rs	row_group_column_spans	shell	gives a fault of group_spans its text
 rust/crates/format/src/parquet/read.rs	as_ref	shell	thin Parquet chunk/row-group reader wrapper delegating pure seek/range bounds, tail-offset, and allocation-bound steps to read_step/tail
