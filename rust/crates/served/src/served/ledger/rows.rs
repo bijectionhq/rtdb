@@ -439,6 +439,7 @@ pub proof fn tail_fields(segment: SegmentId, base: Lsn, state: State)
 {
 }
 
+#[verifier::opaque]
 pub open spec fn fold(events: Seq<ServedRecord>) -> (Map<Index, Row>, Seq<RevocationIncident>)
     decreases events.len(),
 {
@@ -461,6 +462,7 @@ proof fn fold_one_more(events: Seq<ServedRecord>, i: int)
             fold(events.take(i + 1)) == (update(rows, events[i]), append(feed, raised))
         }),
 {
+    reveal_with_fuel(fold, 1);
     assert(events.take(i + 1).drop_last() =~= events.take(i));
     assert(events.take(i + 1).last() == events[i]);
 }
@@ -555,6 +557,11 @@ impl ServedLedger {
     ))]
     pub fn replay(records: &[ServedRecord]) -> Self {
         let mut ledger = Self::empty();
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal_with_fuel(fold, 1);
+            assert((ledger.rows(), ledger.feed()) == fold(records@.take(0)));
+        }
         let mut i = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant

@@ -81,6 +81,7 @@ impl Facts {
     }
 }
 
+#[verifier::opaque]
 spec fn facts(events: Seq<ServedRecord>, key: Index) -> Facts
     decreases events.len(),
 {
@@ -91,6 +92,7 @@ spec fn facts(events: Seq<ServedRecord>, key: Index) -> Facts
 }
 
 /// All first crossings, in the order of the records that caused them.
+#[verifier::opaque]
 spec fn crossings(events: Seq<ServedRecord>) -> Seq<RevocationIncident>
     decreases events.len(),
 {
@@ -101,6 +103,7 @@ spec fn crossings(events: Seq<ServedRecord>) -> Seq<RevocationIncident>
     }
 }
 
+#[verifier::opaque]
 spec fn count(feed: Seq<RevocationIncident>, key: Index) -> nat
     decreases feed.len(),
 {
@@ -133,6 +136,8 @@ proof fn every_cell(events: Seq<ServedRecord>, key: Index)
             (facts(events, key).first_base, facts(events, key).residual()),
     decreases events.len(),
 {
+    reveal_with_fuel(facts, 1);
+    reveal_with_fuel(fold, 1);
     if events.len() > 0 {
         let prior = events.drop_last();
         let event = events.last();
@@ -150,6 +155,7 @@ proof fn count_append(feed: Seq<RevocationIncident>, raised: Option<RevocationIn
                 1nat
             } else { 0nat },
 {
+    reveal_with_fuel(count, 1);
     if let Some(item) = raised {
         assert(feed.push(item).drop_last() =~= feed);
         assert(feed.push(item).last() == item);
@@ -162,6 +168,10 @@ proof fn every_incident(events: Seq<ServedRecord>, key: Index)
         count(fold(events).1, key) == (if facts(events, key).crossed() { 1nat } else { 0nat }),
     decreases events.len(),
 {
+    reveal_with_fuel(facts, 1);
+    reveal_with_fuel(crossings, 1);
+    reveal_with_fuel(count, 1);
+    reveal_with_fuel(fold, 1);
     if events.len() > 0 {
         let prior = events.drop_last();
         let event = events.last();
@@ -413,6 +423,7 @@ fn replay_bytes(input: &[(Lsn, Vec<u8>)], base: Lsn) -> (out: Option<ServedLedge
                     let longer = records.push(event);
                     assert(longer.drop_last() =~= records);
                     assert(longer.last() == event);
+                    reveal_with_fuel(fold, 1);
                     assert(next.represents(longer));
                     assert(exact_prefix(input@, longer));
                     records = longer;

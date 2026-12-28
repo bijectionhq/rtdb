@@ -150,6 +150,7 @@ impl Replay {
                 assert(prior.advanced(prefix, event));
                 assert forall|records: Seq<ServedRecord>| #[trigger] start.represents(records)
                     implies prefix.represents(records + events(page@, i + 1)) by {
+                    reveal_with_fuel(fold, 1);
                     let shorter = records + events(page@, i as int);
                     let longer = records + events(page@, i + 1);
                     assert(prior.represents(shorter));

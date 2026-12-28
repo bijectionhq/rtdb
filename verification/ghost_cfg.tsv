@@ -11,7 +11,7 @@ rust/crates/effects/src/actor/exclusive.rs	every_turn_keeps_the_invariant	unship
 rust/crates/format/src/trie/leaf_sort_step.rs	read_keyed_run	differs	47e4943d85c6	Reads and drops a length, which gives Verus the exact size of the iterator.
 rust/crates/format/src/trie/partition_step.rs	group_base4_rows	differs	677d55c566c5	Reads and drops a length, which gives Verus the exact size of the iterator.
 rust/crates/served/src/served/journal/laws.rs	journal_bijection	unshipped	6f07b22c5acc	This uncalled proof driver returns both round trips through the shipped served-journal encoder and decoder.
-rust/crates/served/src/served/journal/laws.rs	replay_bytes	unshipped	c4fc99c5507e	A proof driver: it composes the shipped served-journal replay over encoded bytes and is never called.
+rust/crates/served/src/served/journal/laws.rs	replay_bytes	unshipped	f139c3b65975	This uncalled proof driver composes the shipped journal replay over encoded bytes and unfolds the ledger by one record per accepted row.
 rust/crates/served/src/served/journal/laws.rs	replay_observations	unshipped	dda3cd66b1f2	This uncalled proof driver returns the shipped replay ledger, loss refusal and claim for an arbitrary database and segment.
 rust/crates/log/src/writer_seal/codec.rs	round_trip	unshipped	0ac34711d1ba	A proof driver: it composes the shipped encoder and decoder and is never called.
 rust/crates/maintenance/src/compact/decision_step.rs	advance	unshipped	6eb3cf5c68a2	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
