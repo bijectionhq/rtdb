@@ -6,6 +6,19 @@ use rtdb_adapter_api::v1::tables::Reason;
 use rtdb_typed_model::interest::ChangeProjection;
 use crate::ReadAnswer;
 
+/// Each retry ordinal names one operation within a fixture's UUID.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == scope@.push(ordinal),
+))]
+pub(super) fn retry_key(scope: &[u8; 16], ordinal: u8) -> Vec<u8> {
+    let mut key = Vec::with_capacity(17);
+    key.extend_from_slice(scope);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(key@ =~= scope@); }
+    key.push(ordinal);
+    key
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out.is_some() <==> position > 0,
         out matches Some(at) ==> at == position,
@@ -267,6 +280,54 @@ pub(super) fn byte_refusal(kind: bool, limit: Option<u64>, budget: u64) -> bool 
 ))]
 pub(super) fn request_crossing(single: usize, doubled: usize, budget: usize) -> bool {
     doubled > budget && single <= budget
+}
+
+/// Reserve half the envelope for each copy of the selector list, before wire overhead.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_some() <==> 8 <= width <= budget / 2,
+        out matches Some(count) ==> count == (budget / 2) / width,
+))]
+pub(super) fn selector_count(budget: usize, width: usize) -> Option<usize> {
+    let half = budget / 2;
+    if width < 8 || width > half { None } else { Some(half / width) }
+}
+
+/// A fixed-width place starts with the entire big-endian ordinal, including leading zeroes.
+#[allow(clippy::indexing_slicing, reason = "The ordinal fits in every admitted place.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_some() <==> width >= 8,
+        out matches Some(place) ==> place@.len() == width
+            && (forall|i: int| 0 <= i < width ==> #[trigger] place@[i] ==
+                if i < 8 { ordinal@[i] } else { 112u8 }),
+))]
+pub(super) fn selector_place(ordinal: [u8; 8], width: usize) -> Option<Vec<u8>> {
+    if width < 8 { return None; }
+    let mut place = vec![b'p'; width];
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= 8 <= width, place@.len() == width, ordinal@.len() == 8,
+            forall|i: int| 0 <= i < width ==> #[trigger] place@[i] ==
+                if i < at { ordinal@[i] } else { 112u8 },
+        decreases 8 - at,
+    ))]
+    while at < 8 {
+        place[at] = ordinal[at];
+        at += 1;
+    }
+    Some(place)
+}
+
+/// Isolate the per-operation limit without crossing the shared read budget.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_some() <==> operation < envelope,
+        out matches Some(size) ==> size == operation + 1 && size <= envelope,
+))]
+pub(super) fn single_recipe(operation: usize, envelope: usize) -> Option<usize> {
+    if operation < envelope { Some(operation + 1) } else { None }
 }
 
 /// The smallest equal recipe size whose pair exceeds the shared envelope.

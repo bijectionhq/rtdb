@@ -57,7 +57,11 @@
     "proof::rules::join_only": "rust/crates/conformance/src/adapter/rules.rs",
     "proof::rules::request_crossing": "rust/crates/conformance/src/adapter/rules.rs",
     "proof::rules::recipe_share": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::recipe_refusal": "rust/crates/conformance/src/adapter/rules.rs"
+    "proof::rules::recipe_refusal": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::retry_key": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::selector_count": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::selector_place": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::single_recipe": "rust/crates/conformance/src/adapter/rules.rs"
   },
   "controls": {
     "conformance_checks_writes_fence": {
@@ -838,6 +842,74 @@
         {
           "file": "rust/crates/conformance/src/adapter/rules.rs",
           "function": "recipe_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_retry_key": {
+      "defect": "Collapses distinct retries of the same fixture onto one key.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "key.push(ordinal);",
+          "replace": "key.push(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "retry_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_selector_count": {
+      "defect": "Rejects a single selector that exactly fills half the envelope.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "width > half",
+          "replace": "width >= half"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "selector_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_selector_place": {
+      "defect": "Rejects a selector when its ordinal fills the whole key.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "if width < 8 { return None; }",
+          "replace": "if width <= 8 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "selector_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_single_recipe": {
+      "defect": "Tests an admitted operation size instead of exceeding its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "Some(operation + 1)",
+          "replace": "Some(operation)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "single_recipe",
           "category": "postcondition not satisfied"
         }
       ]

@@ -42,8 +42,7 @@ impl Adapter {
     pub(super) async fn submit_batch(&mut self, batch: &Batch) -> Result<Decision> {
         use wire::submit_reply::Outcome;
 
-        let mut retry = self.scope.as_bytes().to_vec();
-        retry.push(batch.retry);
+        let retry = rules::retry_key(self.scope.as_bytes(), batch.retry);
         let retry = rtdb_domain::retry_identity::RetryIdentity::perpetual(retry)?;
         let database = DatabaseId(self.target.id);
         let submit = Submit {

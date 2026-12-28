@@ -175,8 +175,7 @@ impl Adapter {
         let table = self.work_table().await?;
         let database = DatabaseId(self.target.id);
         for (retry, report_work) in [(10, true), (11, false)] {
-            let mut retry_key = self.scope.as_bytes().to_vec();
-            retry_key.push(retry);
+            let retry_key = rules::retry_key(self.scope.as_bytes(), retry);
             let retry_key = rtdb_domain::retry_identity::RetryIdentity::perpetual(retry_key)?;
             let submit = Submit {
                 fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(), retry_key,
@@ -262,8 +261,7 @@ impl Adapter {
         let (name, id, writer_epoch, scope) =
             (self.target.name.clone(), Bytes::copy_from_slice(&self.target.id), self.target.writer_epoch, self.scope);
         let body = |retry: u8, guards: Vec<wire::Guard>| {
-            let mut retry_key = scope.as_bytes().to_vec();
-            retry_key.push(retry);
+            let retry_key = rules::retry_key(scope.as_bytes(), retry);
             wire::SubmitRequest {
                 database: name.clone(), database_id: id.clone(),
                 bound: Some(wire::submit_request::Bound::of(writer_epoch)),
@@ -275,7 +273,9 @@ impl Adapter {
                 within: Some(wire::HistoryWindow::open()), incarnation: Some(wire::submit_request::Incarnation::of(None)), ..Default::default()
             }
         };
-        let admitted = self.submit_refusal(body(20, vec![guard(per_operation + 1)])).await?;
+        let single = rules::single_recipe(per_operation, READ_ENVELOPE_BYTES)
+            .expect("the read envelope exceeds the operation budget");
+        let admitted = self.submit_refusal(body(20, vec![guard(single)])).await?;
         if !rules::recipe_refusal(rules::RecipeProbe::Single, admitted.reason()) {
             return Err(format!("a recipe beyond the operation budget but within the read envelope was refused for size: {admitted:?}").into());
         }

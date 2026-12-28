@@ -8,7 +8,9 @@ use wire::{Refusal, Reason, refusal::{Effect, LimitKind}};
 
 impl Adapter {
     pub(super) async fn read_request_bytes(&mut self) -> Result<()> {
-        let query = self.count_selectors(READ_ENVELOPE_BYTES / (MAX_KEY_BYTES * 2), MAX_KEY_BYTES);
+        let count = rules::selector_count(READ_ENVELOPE_BYTES, MAX_KEY_BYTES)
+            .expect("each half of the envelope holds a full-width selector");
+        let query = self.count_selectors(count, MAX_KEY_BYTES);
         let base = wire::ReadRequest {
             database: self.target.name.clone(), identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
             writer_epoch: self.target.writer_epoch, queries: vec![query.clone()], ..Default::default()
@@ -38,8 +40,8 @@ impl Adapter {
 
     fn count_selectors(&self, count: usize, length: usize) -> wire::Query {
         let places = (0..count).map(|id| {
-            let mut place = vec![b'p'; length];
-            place[..8].copy_from_slice(&(id as u64).to_be_bytes());
+            let place = rules::selector_place((id as u64).to_be_bytes(), length)
+                .expect("the fixture place holds a selector ordinal");
             Bytes::from(place)
         }).collect();
         wire::Query {
