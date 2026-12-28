@@ -6,41 +6,39 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// What a single CAS attempt in `RetirementWrite::record` decided.
+/// Only a durable record supplies a count of retired objects.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum RecordCasOutcome {
-    Done(bool),
-    Retry,
-    Conflict,
+pub(super) enum RecordAttempt {
+    Created(usize),
+    Unchanged(usize),
+    Replaced(usize),
+    Vanished,
+    LostRace,
+    Incompatible,
 }
 
-/// Decides the next step of a single CAS attempt when recording a monotone retirement record.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-    RecordCasOutcome::Done(has_retired) => (created || (has_existing && merged_present && (merged_same || replaced)))
-        && (has_retired == retired_non_empty),
-    RecordCasOutcome::Conflict => !created && has_existing && !merged_present,
-    RecordCasOutcome::Retry => !created && (!has_existing || (merged_present && !merged_same && !replaced)),
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct RecordConflict;
+
+/// Retry only when the occupied row disappeared or its tag changed.
+/// A successful join reports whether the stored record retires anything, even when the proposed record retired nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match attempt {
+    RecordAttempt::Created(count) => out == Ok(Some(count > 0)),
+    RecordAttempt::Unchanged(count) => out == Ok(Some(count > 0)),
+    RecordAttempt::Replaced(count) => out == Ok(Some(count > 0)),
+    RecordAttempt::Vanished => out == Ok(None),
+    RecordAttempt::LostRace => out == Ok(None),
+    RecordAttempt::Incompatible => out == Err(RecordConflict),
 }))]
-pub(crate) fn retirement_cas_step(
-    created: bool,
-    has_existing: bool,
-    merged_present: bool,
-    merged_same: bool,
-    replaced: bool,
-    retired_non_empty: bool,
-) -> RecordCasOutcome {
-    if created {
-        RecordCasOutcome::Done(retired_non_empty)
-    } else if !has_existing {
-        RecordCasOutcome::Retry
-    } else if !merged_present {
-        RecordCasOutcome::Conflict
-    } else if merged_same || replaced {
-        RecordCasOutcome::Done(retired_non_empty)
-    } else {
-        RecordCasOutcome::Retry
+pub(super) fn retirement_cas_step(attempt: RecordAttempt) -> Result<Option<bool>, RecordConflict> {
+    match attempt {
+        RecordAttempt::Created(count) | RecordAttempt::Unchanged(count) | RecordAttempt::Replaced(count) => Ok(Some(count != 0)),
+        RecordAttempt::Vanished | RecordAttempt::LostRace => Ok(None),
+        RecordAttempt::Incompatible => Err(RecordConflict),
     }
 }
 

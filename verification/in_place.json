@@ -88589,6 +88589,27 @@
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs"
       },
       "controls": {
+        "retirement_cas_hides_conflict": {
+          "function": "rtdb_reclaim_ledger::collection::drop_step::retirement_cas_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "RecordAttempt::Incompatible => Err(RecordConflict),",
+          "replace": "RecordAttempt::Incompatible => Ok(None),",
+          "defect": "A conflicting retirement record retries forever instead of returning a conflict."
+        },
+        "retirement_cas_loses_singleton": {
+          "function": "rtdb_reclaim_ledger::collection::drop_step::retirement_cas_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "=> Ok(Some(count != 0)),",
+          "replace": "=> Ok(Some(count > 1)),",
+          "defect": "A durable record with one retired object reports no retirement."
+        },
+        "retirement_cas_skips_retry": {
+          "function": "rtdb_reclaim_ledger::collection::drop_step::retirement_cas_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "RecordAttempt::Vanished | RecordAttempt::LostRace => Ok(None),",
+          "replace": "RecordAttempt::Vanished | RecordAttempt::LostRace => Ok(Some(false)),",
+          "defect": "An unsuccessful CAS reports completion without a durable record."
+        },
         "disposal_skips_withdrawal": {
           "function": "rtdb_reclaim_ledger::collection::disposal_step::settlement_step",
           "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",

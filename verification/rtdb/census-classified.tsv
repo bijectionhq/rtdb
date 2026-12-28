@@ -29253,7 +29253,7 @@ rust/crates/reclaim-ledger/src/collection.rs	log_tail_claims	shell	thin async I/
 rust/crates/reclaim-ledger/src/collection.rs	malformed_disposal	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	malformed_retirement	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	merge	shell	thin collection shell; key_leases::merged decides
-rust/crates/reclaim-ledger/src/collection.rs	merge_existing_retirement	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	merge_existing_retirement	shell	Projects the tagged read, join and conditional replacement into a RecordAttempt for retirement_cas_step.
 rust/crates/reclaim-ledger/src/collection.rs	named_kind	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	named_successors	shell	head_end reads the end; projects the ids that it names
 rust/crates/reclaim-ledger/src/collection.rs	observe_boundary	shell	passes the boundary to edit_roots, which decides; open callees: edit_roots (this file)
@@ -29279,7 +29279,7 @@ rust/crates/reclaim-ledger/src/collection.rs	read_root_register	shell	takes the 
 rust/crates/reclaim-ledger/src/collection.rs	ready_for_settlement	shell	Reads Ready before checking tombstones, retirement and roots, then passes the post-withdrawal listing count or its absence to settlement_step.
 rust/crates/reclaim-ledger/src/collection.rs	record	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	record_for_publication	shell	thin async I/O shell over verified collection steps
-rust/crates/reclaim-ledger/src/collection.rs	record_once	shell	thin collection shell; drop_step::retirement_cas_step decides
+rust/crates/reclaim-ledger/src/collection.rs	record_once	shell	Passes the create or merge observation to retirement_cas_step and names the conflicting key.
 rust/crates/reclaim-ledger/src/collection.rs	record_retired_key_leases	shell	thin collection shell; key_step::has_retired_leases_to_write decides
 rust/crates/reclaim-ledger/src/collection.rs	recorded_seals	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	refused_edit	shell	thin collection projection or adapter over verified steps

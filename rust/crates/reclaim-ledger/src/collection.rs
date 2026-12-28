@@ -89,6 +89,7 @@ pub(crate) use register::{Coverage, CoveredRoot};
 pub use basis::TrimEvidence;
 pub use edit::{ParkAdmission, StagedRoot};
 pub use parked::ParkedObject;
+use drop_step::RecordAttempt;
 use edit::{Edited, Refused, RootEdit};
 pub use trim::TrimRefusal;
 
@@ -590,27 +591,24 @@ impl RetirementWrite {
         Ok(retires)
     }
 
-    async fn merge_existing_retirement(&self, store: &UnitStore) -> Result<(bool, bool, bool, bool, bool)> {
-        let Some((existing_bytes, tag)) = store.get_tagged(&self.key).await? else { return Ok((false, false, false, false, false)); };
-        let existing = Retirement::decode(&existing_bytes)?;
-        let Some(merged) = existing.join(&self.retirement) else { return Ok((true, false, false, false, false)); };
-        let same = merged == existing;
-        let replaced = !same && matches!(store.replace(&self.key, &tag, merged.encode()?).await?, ReplaceOutcome::Replaced(_));
-        Ok((true, true, same, replaced, !merged.retired.is_empty()))
+    async fn merge_existing_retirement(&self, store: &UnitStore) -> Result<RecordAttempt> {
+        let Some((bytes, tag)) = store.get_tagged(&self.key).await? else { return Ok(RecordAttempt::Vanished) };
+        let existing = Retirement::decode(&bytes)?;
+        let Some(merged) = existing.join(&self.retirement) else { return Ok(RecordAttempt::Incompatible) };
+        if merged == existing { return Ok(RecordAttempt::Unchanged(merged.retired.len())); }
+        Ok(match store.replace(&self.key, &tag, merged.encode()?).await? {
+            ReplaceOutcome::Replaced(_) => RecordAttempt::Replaced(merged.retired.len()),
+            ReplaceOutcome::Conflict => RecordAttempt::LostRace,
+        })
     }
 
     async fn record_once(&self, store: &UnitStore) -> Result<Option<bool>> {
-        let created = matches!(store.create(&self.key, self.bytes.clone()).await?, CreateOutcome::Created(_));
-        let (has_existing, merged_present, merged_same, replaced, retired_non_empty) = if created {
-            (false, false, false, false, !self.retirement.retired.is_empty())
-        } else {
-            self.merge_existing_retirement(store).await?
+        let attempt = match store.create(&self.key, self.bytes.clone()).await? {
+            CreateOutcome::Created(_) => RecordAttempt::Created(self.retirement.retired.len()),
+            CreateOutcome::Occupied => self.merge_existing_retirement(store).await?,
         };
-        match drop_step::retirement_cas_step(created, has_existing, merged_present, merged_same, replaced, retired_non_empty) {
-            drop_step::RecordCasOutcome::Done(retired) => Ok(Some(retired)),
-            drop_step::RecordCasOutcome::Retry => Ok(None),
-            drop_step::RecordCasOutcome::Conflict => Err(StorageError::ConflictingObject(self.key.to_string()).into()),
-        }
+        drop_step::retirement_cas_step(attempt)
+            .map_err(|drop_step::RecordConflict| StorageError::ConflictingObject(self.key.to_string()).into())
     }
 
     /// Records this retirement under `collection/retired/<db>/<at>-<root>`.
@@ -3588,6 +3586,18 @@ mod tests {
         assert!(disposal_step::publishable(bound, Completion { end: 10, until: 301 }));
         assert!(!disposal_step::publishable(bound, Completion { end: 10, until: 299 }));
         assert!(!disposal_step::publishable(bound, Completion { end: 11, until: 301 }));
+    }
+
+    #[test]
+    fn retirement_retries_only_an_unstable_row() {
+        use drop_step::{RecordConflict, retirement_cas_step};
+
+        assert_eq!(retirement_cas_step(RecordAttempt::Vanished), Ok(None));
+        assert_eq!(retirement_cas_step(RecordAttempt::LostRace), Ok(None));
+        assert_eq!(retirement_cas_step(RecordAttempt::Incompatible), Err(RecordConflict));
+        assert_eq!(retirement_cas_step(RecordAttempt::Created(0)), Ok(Some(false)));
+        assert_eq!(retirement_cas_step(RecordAttempt::Unchanged(1)), Ok(Some(true)));
+        assert_eq!(retirement_cas_step(RecordAttempt::Replaced(2)), Ok(Some(true)));
     }
 
     #[tokio::test]

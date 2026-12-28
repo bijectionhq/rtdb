@@ -6,7 +6,7 @@ use crate::disposal_plan::{
     judge_stray_head, later_timestamp, lineage_holds_present, member_missing_birth_record,
     next_disposal_micros, register_matches_cut, should_stream_reach, stray_candidate_kept,
 };
-use crate::drop_step::{RecordCasOutcome, retirement_cas_step, seals_require_replace};
+use crate::drop_step::{RecordAttempt, retirement_cas_step, seals_require_replace};
 use crate::key_step::{
     RootSendReply, classify_root_send, format_matches, has_retired_leases_to_write, is_record_empty,
     keep_recorded_seal, should_commit_log_tail,
@@ -50,8 +50,12 @@ fn ledger_key_and_format_guards(found: u8, expected: u8, epoch: u64, claimed: u6
 
 /// COLLECTION-STEPS-2: a retirement that cannot join its stored row conflicts.
 fn retirement_write_laws() {
-    let rcs = retirement_cas_step(false, true, false, false, false, true);
-    assert(rcs is Conflict);
+    let rcs = retirement_cas_step(RecordAttempt::Incompatible);
+    assert(rcs is Err);
+    let lost = retirement_cas_step(RecordAttempt::LostRace);
+    assert(lost == Ok(None));
+    let unchanged = retirement_cas_step(RecordAttempt::Unchanged(1));
+    assert(unchanged == Ok(Some(true)));
     let srr = seals_require_replace(true);
     assert(srr == false);
 }
