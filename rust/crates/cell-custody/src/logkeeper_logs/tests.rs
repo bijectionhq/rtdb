@@ -23,16 +23,16 @@ pub(super) const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1
 
 /// A key home of the log over these two buckets.
 pub(super) async fn key_home_over(
-    serving: Arc<keyhome::MemoryKeyBucket>, recovery: Arc<keyhome::MemoryKeyBucket>,
+    serving: Arc<dyn bijection_object_store::Bucket>, recovery: Arc<dyn bijection_object_store::Bucket>,
 ) -> logkeeper_segment_keys::SegmentKeyHome {
     logkeeper_segment_keys::SegmentKeyHome::open(
-        logkeeper_testkit::TEST_SCOPE, serving, recovery, keyhome::ReplicaPolicy::Synchronous, keyhome::KeyRuntime::host(),
+        logkeeper_testkit::TEST_SCOPE, serving, recovery, rtdb_keys::custody::MIRRORED_LOG, rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects()),
     ).await.unwrap()
 }
 
 async fn test_key_home() -> logkeeper_segment_keys::SegmentKeyHome {
     key_home_over(
-        Arc::new(keyhome::MemoryKeyBucket::new("serving")), Arc::new(keyhome::MemoryKeyBucket::new("recovery")),
+        rtdb_keys::memory::memory_bucket("serving"), rtdb_keys::memory::memory_bucket("recovery"),
     ).await
 }
 
@@ -222,7 +222,7 @@ pub(super) async fn two_nodes(
     keepers: &logkeeper_testkit::MemoryKeepers, home: &logkeeper_segment_keys::SegmentKeyHome, records: &rtdb_cell_registers::records::ControlRecords,
 ) -> [Arc<super::LogkeeperLogs>; 2] {
     let store = Arc::new(logkeeper_testkit::MemoryRegisters::new());
-    let kms = Arc::new(keyhome::MemoryKms::new(rtdb_keys::keyrings::Key32::new([1; 32]), rtdb_effects::system::entropy()));
+    let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([1; 32]), rtdb_effects::system::entropy());
     let keys: Arc<dyn SegmentKeys> = Arc::new(logkeeper_segment_keys::SegmentKeys::new(home.clone(), kms));
     let node = || async {
         logs_of_node(keepers, &store, "pool", Arc::clone(&keys), records.clone(), |key, node, cluster, group| {

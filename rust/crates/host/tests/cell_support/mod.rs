@@ -165,15 +165,7 @@ pub const PGWIRE_CONNECT: &str = "rtdb.e2e/pgwire-connect";
 const PGWIRE_PASSWORD: &str = "cell-test-password";
 const PGWIRE_TLS_NAME: &str = "localhost";
 
-/// What the key home holds for a segment's key, K_S.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SegmentKey {
-    Absent,
-    /// The key, opened under the key-encryption key of its pool's owner group.
-    Present(Key32),
-    /// Deleted: a tombstone retired the path.
-    Retired,
-}
+use rtdb_keys::custody::SegmentKey;
 
 /// The keepers' writer silence `q`.
 pub const Q: Duration = Duration::from_millis(1000);
@@ -244,7 +236,7 @@ pub struct Cell {
     short_genesis: Arc<OnceLock<ShortGenesis>>,
     registers: DueStore,
     register_store: rtdb_store::register::RegisterStore,
-    heads: Arc<keyhome::MemoryKeyBucket>,
+    heads: Arc<dyn bijection_object_store::Bucket>,
     control: tokio::sync::OnceCell<TestControl>,
     authority: Arc<LocalAuthority>,
     /// The storage domain's provider leaf: the S3 bucket every node of the pool opens.
@@ -360,7 +352,7 @@ impl Cell {
             short_genesis: Arc::default(),
             registers: DueStore::new(register_store.space().clone()),
             register_store,
-            heads: Arc::new(keyhome::MemoryKeyBucket::new("logkeeper")),
+            heads: rtdb_keys::memory::memory_bucket("logkeeper"),
             control: tokio::sync::OnceCell::new(),
             authority: LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).expect("a fake cell CA"),
             objects: rtdb_blob::memory::MemoryBlobStore::new("objects"),
@@ -413,7 +405,7 @@ impl Cell {
 
     pub fn register_store(&self) -> &rtdb_store::register::RegisterStore { &self.register_store }
 
-    pub fn head_objects(&self) -> &keyhome::MemoryKeyBucket { &self.heads }
+    pub fn head_objects(&self) -> &dyn bijection_object_store::Bucket { self.heads.as_ref() }
 
     /// The storage domain's objects as S3 holds them, by the keys the domain names them with: listed, and read where
     /// they are plaintext, under keyrings of their own that open no unit of the domain.
@@ -792,12 +784,7 @@ impl Cell {
     /// K_S of `segment` of `db` under `pool`'s KEK, read through the key home's segment-key client
     /// (`logkeeper_segment_keys::SegmentKeys`, a fresh one with nothing cached) from `keys/e2e/log/<log>/seg/<segment>`.
     pub async fn segment_key(&self, pool: &str, db: Db, segment: SegmentId) -> Result<SegmentKey> {
-        match self.log_keys().await?.segment_key(pool, log_address::log_id(db.0), segment).await {
-            Ok(key) => Ok(SegmentKey::Present(key)),
-            Err(keyhome::Error::Punctured) => Ok(SegmentKey::Retired),
-            Err(keyhome::Error::NotFound(_)) => Ok(SegmentKey::Absent),
-            Err(error) => Err(Anomaly::from_code(KEY_HOME, error.to_string())),
-        }
+        SegmentKey::observed(self.log_keys().await?.segment_key(pool, log_address::log_id(db.0), segment).await)
     }
 
     /// The CAS attempts for confirmed head records of `db`, in version order.
@@ -920,7 +907,7 @@ impl Cell {
         let domain = rtdb_domain::storage_domain::StorageDomain::new(DOMAIN)?;
         let keys = rtdb_keys_fs::files(domain.clone(), self.key_files.0.clone(), Default::default(), &rtdb_effects::system::effects()).await?;
         let (home, kms) = self.key_home().await?;
-        let keyrings = Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
+        let keyrings = Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::clone(&home), kms.clone()))));
         let (units, _, objects) = self.open_objects(Arc::clone(&keyrings));
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let lineage_secrets = Arc::new(rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
@@ -993,10 +980,8 @@ impl Cell {
         ))
     }
 
-    fn kms(&self) -> Result<Arc<dyn keyhome::Kms>> {
-        let kms = keyhome::FileKms::open(self.key_files.0.join("kms.key"), rtdb_effects::system::entropy())
-            .map_err(|error| Anomaly::from_code(KEY_HOME, error.to_string()))?;
-        Ok(Arc::new(kms))
+    fn kms(&self) -> Result<Arc<rtdb_keys::custody::DomainKey>> {
+        rtdb_keys::custody::DomainKey::local(self.key_files.0.join("kms.key"), rtdb_effects::system::entropy())
     }
 
     async fn log_keys(&self) -> Result<Arc<logkeeper_segment_keys::SegmentKeys>> {
@@ -1006,11 +991,11 @@ impl Cell {
         ).segment_keys().await
     }
 
-    async fn key_home(&self) -> Result<(Arc<rtdb_keys::keyrings::PublicationKeyHome>, Arc<dyn keyhome::Kms>)> {
+    async fn key_home(&self) -> Result<(Arc<rtdb_keys::keyrings::PublicationKeyHome>, Arc<rtdb_keys::custody::DomainKey>)> {
         let kms = self.kms()?;
         let home = Arc::new(rtdb_keys::keyrings::PublicationKeyHome::open_on(
             DOMAIN, self.bucket("primary"), self.bucket("secondary"),
-            &rtdb_keys::keyrings::HomeMedium::LocalFiles, keyhome::KeyRuntime::host(),
+            &rtdb_keys::keyrings::HomeMedium::LocalFiles, rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects()),
         ).await.map_err(|error| Anomaly::from_code(KEY_HOME, error.to_string()))?);
         Ok((home, kms))
     }
@@ -1070,7 +1055,7 @@ impl PoolLogs for TierLogs {
 
 /// Records the Logkeeper head comparisons made by the fixture's writers.
 struct HeadRegisters {
-    store: Arc<keyhome::MemoryKeyBucket>,
+    store: Arc<dyn bijection_object_store::Bucket>,
     cases: Arc<std::sync::Mutex<HeadCases>>,
 }
 

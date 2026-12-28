@@ -188,7 +188,7 @@ mod tests {
             rtdb_identity_records::PoolAddress::new("cell", "pool").unwrap(),
         ).unwrap().with_domain(DomainName::try_from("bound".to_owned()).unwrap()).unwrap();
         let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap();
-        let hints: Arc<dyn Objects> = Arc::new(keyhome::MemoryKeyBucket::new("keeper-hints"));
+        let hints: Arc<dyn Objects> = rtdb_keys::memory::memory_bucket("keeper-hints");
         let zones = keeper_zones(["euw1-az1", "euw1-az2", "euw1-az3"].map(str::to_owned)).unwrap();
         let wrong_domain = StorageDomain::new("other").unwrap();
         let effects = rtdb_effects::system::effects();

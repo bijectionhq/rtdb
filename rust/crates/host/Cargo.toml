@@ -165,7 +165,6 @@ rtdb-grpc = { workspace = true, optional = true }
 rtdb-pgwire = { workspace = true, optional = true }
 rtdb-lang.workspace = true
 rtdb-flight-sql = { workspace = true, optional = true }
-keyhome.workspace = true
 regex.workspace = true
 uuid.workspace = true
 bytes.workspace = true

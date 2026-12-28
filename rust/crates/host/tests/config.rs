@@ -489,8 +489,8 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
         keys: Keys::Shared(Arc::new(rtdb_keys::memory::LocalKeyService::new(rtdb_effects::system::entropy()))),
         key_home: rtdb_host::KeyHomeMedia::new(
             rtdb_domain::storage_domain::StorageDomain::new("pool-a").unwrap(),
-            Arc::new(keyhome::MemoryKeyBucket::new("primary")),
-            Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
+            rtdb_keys::memory::memory_bucket("primary"),
+            rtdb_keys::memory::memory_bucket("secondary"),
             rtdb_keys::keyrings::HomeMedium::Unstated,
             rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy()),
             &rtdb_effects::system::effects(),

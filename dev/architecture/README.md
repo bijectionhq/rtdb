@@ -957,7 +957,9 @@ It judges evidence through `rtdb_client::evidence`, and holds the conclusions of
 ## Logkeeper quarantine
 
 `rtdb-log` and `rtdb-reclaim-ledger` own RTDB's use of Logkeeper's log contract, over the evidence that `rtdb-frame-evidence` decodes.
-The crates below have no normal or build edge to `keyhome`, `logkeeper`, `logkeeper-contract`, `logkeeper-durable`, `logkeeper-keeper`, `logkeeper-net`, `logkeeper-proto`, and no entry under [Known violations](#known-violations) can exempt one.
+Only `rtdb-keys` depends directly on `keyhome`, through a normal dependency.
+The restriction covers every workspace member, including tests and build scripts.
+The crates below have no normal or build edge to `logkeeper`, `logkeeper-contract`, `logkeeper-durable`, `logkeeper-keeper`, `logkeeper-net`, `logkeeper-proto`, and no entry under [Known violations](#known-violations) can exempt one.
 A dev edge stays allowed, since a test builds the evidence that it checks.
 
 **Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-client-api`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-pool-feed`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-flush-cut`, `rtdb-xtql`.

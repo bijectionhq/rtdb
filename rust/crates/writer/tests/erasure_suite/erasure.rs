@@ -1380,7 +1380,7 @@ enum Crash {
 
 /// A key-home bucket that stops writing where its [`Crash`] says, as a crashed pass would.
 struct CrashingBucket {
-    inner: keyhome::MemoryKeyBucket,
+    inner: Arc<dyn bijection_object_store::Bucket>,
     crash: Arc<std::sync::Mutex<Crash>>,
     crashed: Arc<std::sync::atomic::AtomicBool>,
     /// Whether the key home writes this bucket second, so that a write here completes the key home's.
@@ -1411,7 +1411,7 @@ impl Objects for CrashingBucket {
 }
 
 impl Bucket for CrashingBucket {
-    fn name(&self) -> &str { Bucket::name(&self.inner) }
+    fn name(&self) -> &str { self.inner.name() }
 
     fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
 
@@ -1432,18 +1432,18 @@ async fn crashing_cell() -> (Cell, Arc<std::sync::Mutex<Crash>>, Arc<std::sync::
     let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let bucket = |name: &str| -> Arc<dyn Bucket> {
         Arc::new(CrashingBucket {
-            inner: keyhome::MemoryKeyBucket::new(name), crash: Arc::clone(&crash), crashed: Arc::clone(&crashed), last: name == "secondary",
+            inner: rtdb_keys::memory::memory_bucket(name), crash: Arc::clone(&crash), crashed: Arc::clone(&crashed), last: name == "secondary",
         })
     };
-    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", bucket("primary"), bucket("secondary"), keyhome::KeyRuntime::host()).await.unwrap();
-    let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
+    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", bucket("primary"), bucket("secondary"), rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects())).await.unwrap();
+    let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy());
     let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
     (Cell::with_keyrings(Arc::new(UnitKeyrings::new(lineages))), crash, crashed)
 }
 
 /// A key-home bucket that holds its next write once armed, so that a test acts in the middle of a pass.
 struct HeldBucket {
-    inner: keyhome::MemoryKeyBucket,
+    inner: Arc<dyn bijection_object_store::Bucket>,
     hold: Arc<Hold>,
 }
 
@@ -1473,7 +1473,7 @@ impl Objects for HeldBucket {
 }
 
 impl Bucket for HeldBucket {
-    fn name(&self) -> &str { Bucket::name(&self.inner) }
+    fn name(&self) -> &str { self.inner.name() }
 
     fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
 
@@ -1496,10 +1496,10 @@ async fn fork_in_the_middle_of_a_pass(
 ) -> (Cell, u64, Result<BTreeMap<u64, rtdb_erasure::EraseOutcome>>) {
     let hold = Arc::new(Hold::default());
     let bucket = |name: &str| -> Arc<dyn Bucket> {
-        Arc::new(HeldBucket { inner: keyhome::MemoryKeyBucket::new(name), hold: Arc::clone(&hold) })
+        Arc::new(HeldBucket { inner: rtdb_keys::memory::memory_bucket(name), hold: Arc::clone(&hold) })
     };
-    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", bucket("primary"), bucket("secondary"), keyhome::KeyRuntime::host()).await.unwrap();
-    let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
+    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", bucket("primary"), bucket("secondary"), rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects())).await.unwrap();
+    let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy());
     let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms)))));
     cell.at(1_000);
     cell.create(DATABASE).await;
@@ -1797,7 +1797,7 @@ async fn a_pass_that_crashes_before_or_after_its_fold_leaves_every_view_as_it_wa
 /// A recovery-region key-home bucket that refuses every write to one keyring while `refusing` is set, as a recovery
 /// region out of reach for that keyring's follow.
 struct RecoveryRefusing {
-    inner: keyhome::MemoryKeyBucket,
+    inner: Arc<dyn bijection_object_store::Bucket>,
     ring: Arc<std::sync::Mutex<Option<String>>>,
 }
 
@@ -1817,7 +1817,7 @@ impl Objects for RecoveryRefusing {
 }
 
 impl Bucket for RecoveryRefusing {
-    fn name(&self) -> &str { Bucket::name(&self.inner) }
+    fn name(&self) -> &str { self.inner.name() }
 
     fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
 
@@ -1835,10 +1835,10 @@ impl Bucket for RecoveryRefusing {
 #[tokio::test]
 async fn an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_until_the_recovery_copy_holds_it() {
     let refused = Arc::new(std::sync::Mutex::new(None));
-    let primary = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
-    let secondary = Arc::new(RecoveryRefusing { inner: keyhome::MemoryKeyBucket::new("secondary"), ring: Arc::clone(&refused) });
-    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary.clone(), secondary.clone(), keyhome::KeyRuntime::host()).await.unwrap();
-    let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
+    let primary = rtdb_keys::memory::memory_bucket("primary");
+    let secondary = Arc::new(RecoveryRefusing { inner: rtdb_keys::memory::memory_bucket("secondary"), ring: Arc::clone(&refused) });
+    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary.clone(), secondary.clone(), rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects())).await.unwrap();
+    let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy());
     let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms)))));
     let (_writer, data) = erased_from_a_small_file(&cell).await;
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
@@ -1873,7 +1873,7 @@ async fn an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_u
 
 /// A serving-region key-home bucket that answers nothing while `out` is set, as a serving region out of reach.
 struct ServingOutage {
-    inner: keyhome::MemoryKeyBucket,
+    inner: Arc<dyn bijection_object_store::Bucket>,
     out: std::sync::atomic::AtomicBool,
 }
 
@@ -1896,7 +1896,7 @@ impl Objects for ServingOutage {
 }
 
 impl Bucket for ServingOutage {
-    fn name(&self) -> &str { Bucket::name(&self.inner) }
+    fn name(&self) -> &str { self.inner.name() }
 
     fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
 
@@ -1919,10 +1919,10 @@ async fn an_outage_over_a_lagging_recovery_copy_keeps_the_patch_and_the_erase_ow
     use rtdb_keys::keyrings::KeyringRead;
     use rtdb_value::error::{BusyKind, Kind};
     let refused = Arc::new(std::sync::Mutex::new(None));
-    let primary = Arc::new(ServingOutage { inner: keyhome::MemoryKeyBucket::new("primary"), out: Default::default() });
-    let secondary = Arc::new(RecoveryRefusing { inner: keyhome::MemoryKeyBucket::new("secondary"), ring: Arc::clone(&refused) });
-    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary.clone(), secondary, keyhome::KeyRuntime::host()).await.unwrap();
-    let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
+    let primary = Arc::new(ServingOutage { inner: rtdb_keys::memory::memory_bucket("primary"), out: Default::default() });
+    let secondary = Arc::new(RecoveryRefusing { inner: rtdb_keys::memory::memory_bucket("secondary"), ring: Arc::clone(&refused) });
+    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary.clone(), secondary, rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects())).await.unwrap();
+    let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy());
     let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms)))));
     let (_writer, data) = erased_from_a_small_file(&cell).await;
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
@@ -3417,7 +3417,7 @@ async fn a_second_erase_reaching_a_page_an_earlier_erase_patched_patches_its_pat
 /// A key-home bucket that holds the next update of one keyring until it is let go, so that another pass's swap lands
 /// between a pass's read of that keyring and its write.
 struct HoldingBucket {
-    inner: keyhome::MemoryKeyBucket,
+    inner: Arc<dyn bijection_object_store::Bucket>,
     hold: Arc<std::sync::Mutex<Option<String>>>,
     held: Arc<tokio::sync::Notify>,
     release: Arc<tokio::sync::Notify>,
@@ -3448,7 +3448,7 @@ impl Objects for HoldingBucket {
 }
 
 impl Bucket for HoldingBucket {
-    fn name(&self) -> &str { Bucket::name(&self.inner) }
+    fn name(&self) -> &str { self.inner.name() }
 
     fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
 
@@ -3468,10 +3468,10 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
     let hold = Arc::new(std::sync::Mutex::new(None));
     let (held, release) = (Arc::new(tokio::sync::Notify::new()), Arc::new(tokio::sync::Notify::new()));
     let primary = Arc::new(HoldingBucket {
-        inner: keyhome::MemoryKeyBucket::new("primary"), hold: Arc::clone(&hold), held: Arc::clone(&held), release: Arc::clone(&release),
+        inner: rtdb_keys::memory::memory_bucket("primary"), hold: Arc::clone(&hold), held: Arc::clone(&held), release: Arc::clone(&release),
     });
-    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, Arc::new(keyhome::MemoryKeyBucket::new("secondary")), keyhome::KeyRuntime::host()).await.unwrap();
-    let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
+    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, rtdb_keys::memory::memory_bucket("secondary"), rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects())).await.unwrap();
+    let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy());
     let secrets = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
     let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(secrets.clone())));
     let other_node = cell.erasure_from_node(Arc::new(UnitKeyrings::new(secrets)));
@@ -3547,7 +3547,7 @@ struct Rival {
 /// where no reader follows it, before each swap of that object's keyring, so every swap built before it is refused
 /// `successor-moved`.
 struct ContendingBucket {
-    inner: keyhome::MemoryKeyBucket,
+    inner: Arc<dyn bijection_object_store::Bucket>,
     rival: Arc<std::sync::Mutex<Option<Arc<Rival>>>>,
     rivalling: std::sync::atomic::AtomicBool,
     rivals: std::sync::atomic::AtomicU32,
@@ -3589,7 +3589,7 @@ impl Objects for ContendingBucket {
 }
 
 impl Bucket for ContendingBucket {
-    fn name(&self) -> &str { Bucket::name(&self.inner) }
+    fn name(&self) -> &str { self.inner.name() }
 
     fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
 
@@ -3608,10 +3608,10 @@ impl Bucket for ContendingBucket {
 async fn a_starved_erase() -> (Cell, Timestamp) {
     let rival = Arc::new(std::sync::Mutex::new(None));
     let primary = Arc::new(ContendingBucket {
-        inner: keyhome::MemoryKeyBucket::new("primary"), rival: Arc::clone(&rival), rivalling: Default::default(), rivals: Default::default(),
+        inner: rtdb_keys::memory::memory_bucket("primary"), rival: Arc::clone(&rival), rivalling: Default::default(), rivals: Default::default(),
     });
-    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, Arc::new(keyhome::MemoryKeyBucket::new("secondary")), keyhome::KeyRuntime::host()).await.unwrap();
-    let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
+    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, rtdb_keys::memory::memory_bucket("secondary"), rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects())).await.unwrap();
+    let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy());
     let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
     let competing_node = Arc::new(UnitKeyrings::new(Arc::clone(&lineages)));
     let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(lineages)));

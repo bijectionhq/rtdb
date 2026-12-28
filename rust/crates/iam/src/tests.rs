@@ -704,7 +704,7 @@ fn the_terraform_text_names_no_register_and_no_key() {
         if file.extension().is_none_or(|extension| extension != "tf") { continue; }
         let text = std::fs::read_to_string(&file).unwrap();
         for (number, line) in text.lines().enumerate().filter(|(_, line)| !line.trim_start().starts_with('#')) {
-            for named in ["registers/rtdb", "/keys/", "due-signing/", "session-state/", "EncryptionContext:domain", "EncryptionContext:scope", "keyhome-context", "dynamodb:LeadingKeys", "witness_name_hex"] {
+            for named in ["registers/rtdb", "/keys/", "due-signing/", "session-state/", "EncryptionContext:domain", "EncryptionContext:scope", rtdb_keys::custody::WRAPPING_CONTEXT, "dynamodb:LeadingKeys", "witness_name_hex"] {
                 assert!(!line.contains(named), "{}:{}: `{named}` belongs to its owner in Rust", file.display(), number + 1);
             }
         }

@@ -10210,7 +10210,7 @@ rust/crates/deploy/src/providers/keepers.rs	sign	shell	asks the present node ide
 rust/crates/deploy/src/providers/keepers.rs	tier_error	shell	Attaches the I/O message to the tier failure selected by keepers_step.
 rust/crates/deploy/src/providers/keepers.rs	transport_identity	shell	passes the chain, key and roots to the identity of Logkeeper; open callees: trust (deploy/src/deployment.rs)
 rust/crates/deploy/src/providers/key_home.rs	bucket	shell	reads bucket versioning and propagates the admission result
-rust/crates/deploy/src/providers/key_home.rs	bucket	shell	reads the versioning of the bucket; require_unversioned decides; open callees: map_keyhome_error (keys/src/keyrings.rs), require_unversioned (this file)
+rust/crates/deploy/src/providers/key_home.rs	bucket	shell	reads the versioning of the bucket; require_unversioned decides; open callees: custody_error (keys/src/keyrings.rs), require_unversioned (this file)
 rust/crates/deploy/src/providers/key_home.rs	cloud_home	shell	opens both regional buckets and generation clients in route order
 rust/crates/deploy/src/providers/key_home.rs	cloud_keys	shell	names the KMS keys of each holder
 rust/crates/deploy/src/providers/key_home.rs	directory	shell	lies_below of the verified key_home_w41_step decides; joins the directory
@@ -21503,8 +21503,8 @@ rust/crates/keys/src/keyrings.rs	iter	shell	thin keyring orchestration shell del
 rust/crates/keys/src/keyrings.rs	key_error	shell	passes the object's name and the error to home_error; open callees: home_error (this file)
 rust/crates/keys/src/keyrings.rs	key_lease_time	shell	Wraps the runtime monotonic clock in the suspend-aware lease clock.
 rust/crates/keys/src/keyrings.rs	keyring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	map_keyhome_error	shell	converts the classified storage error through the blob anomaly mapping
-rust/crates/keys/src/keyrings.rs	lineage_error	shell	names the destroyed family on puncture and otherwise uses map_keyhome_error
+rust/crates/keys/src/keyrings.rs	custody_error	shell	converts the classified storage error through the blob anomaly mapping
+rust/crates/keys/src/keyrings.rs	lineage_error	shell	names the destroyed family on puncture and otherwise uses custody_error
 rust/crates/keys/src/keyrings.rs	keyring_error	shell	passes the ring's name and the error to home_error; open callees: home_error (this file)
 rust/crates/keys/src/keyrings.rs	lease	shell	copies the owner's handles into a lease, or drops the rest of what range_lease returns; open callees: range_lease (this file)
 rust/crates/keys/src/keyrings.rs	leased	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step

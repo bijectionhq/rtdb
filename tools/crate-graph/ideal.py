@@ -341,8 +341,8 @@ LOGKEEPER_PORTS = {
     'rtdb-sim': {'logkeeper-testkit'},
     'rtdb-acceptance': {'logkeeper-testkit'},
 }
-# The named crates in the architecture record also exclude the independent key home.
-KEYHOME_QUARANTINE = {
+# The documented list concerns the log contract. Key custody has one owner across all bands.
+LOG_CONTRACT_QUARANTINE = {
     name for name, band in MAP.items() if band in {'Index', 'Write path', 'Query engine', 'Write resolution', 'Database serving', 'Data plane', 'Protocols'}
 } | {'rtdb-auth', 'rtdb-cell-membership', 'rtdb-client-api', 'rtdb-history', 'rtdb-pool-feed', 'rtdb-trust'}
 QUARANTINE_REASON = 'Only log adapters and test assemblies may use their designated Logkeeper ports.'
@@ -354,7 +354,7 @@ def engine_package(name):
 
 def quarantined(src, dst, kind):
     if dst == 'keyhome':
-        return src in KEYHOME_QUARANTINE and kind != 'dev'
+        return src != 'rtdb-keys' or kind != 'normal'
     return engine_package(dst) and (kind == 'build' or dst not in LOGKEEPER_PORTS.get(src, ()))
 
 
@@ -363,7 +363,7 @@ def points_upward(src, dst):
 
 
 def permits(src_crate, dst_crate, kind):
-    if engine_package(dst_crate):
+    if dst_crate == 'keyhome' or engine_package(dst_crate):
         return not quarantined(src_crate, dst_crate, kind)
     if src_crate == 'rtdb-conformance':
         return kind == 'normal' and dst_crate in {'rtdb-client-api', 'rtdb-value'}
@@ -489,7 +489,7 @@ def inversions(packages):
             for src, package in packages.items() if src in MAP
             for dep in package['dependencies']
             if (dep['name'] in packages and dep['name'] in MAP
-                or engine_package(dep['name'])
+                or dep['name'] == 'keyhome' or engine_package(dep['name'])
                 or src in {'rtdb-embedded', 'rtdb-local-log'} and from_logkeeper(dep))
             if not own_feature_toggle(src, dep) and not permits(src, dep['name'], dep['kind'] or 'normal')}
 
@@ -640,6 +640,8 @@ def outright_reason(entry):
     if kind == 'module':
         return CLIENT_MODULE_REASON if dst.startswith('rtdb-typed-model::') else MODULE_REASON
     if quarantined(src, dst, kind):
+        if dst == 'keyhome':
+            return 'Only rtdb-keys may take a normal dependency on keyhome. Build and test edges are forbidden.'
         return QUARANTINE_REASON
     if 'rtdb-conformance' in (src, dst) and not permits(src, dst, kind):
         return 'Only RTDB tests may drive the public database contract through rtdb-conformance.'
@@ -822,7 +824,7 @@ def check_doc(target, allowed):
     for src, dst in sorted(FORBIDDEN.keys() | forbidden.keys()):
         if FORBIDDEN.get((src, dst)) != forbidden.get((src, dst)):
             problems.append(f'forbidden {src} -> {dst} differs between {TARGET.name} and ideal.py')
-    for name in sorted(KEYHOME_QUARANTINE ^ quarantined):
+    for name in sorted(LOG_CONTRACT_QUARANTINE ^ quarantined):
         problems.append(f'the Logkeeper quarantine of {name} differs between {TARGET.name} and ideal.py')
     for name in sorted(MAP.keys() | listed.keys()):
         if MAP.get(name) != listed.get(name):

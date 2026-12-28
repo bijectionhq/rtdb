@@ -151,8 +151,8 @@ impl<R> InMemoryHostedHarness<R> {
         let units = rtdb_unit_store::memory::units();
         let domain = rtdb_domain::storage_domain::StorageDomain::new("domain").unwrap();
         let log_home = logkeeper_segment_keys::SegmentKeyHome::open(
-            domain.as_str(), Arc::new(keyhome::MemoryKeyBucket::new("primary")), Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
-            keyhome::ReplicaPolicy::Synchronous, rtdb_keys::keyrings::key_runtime(&effects),
+            domain.as_str(), rtdb_keys::memory::memory_bucket("primary"), rtdb_keys::memory::memory_bucket("secondary"),
+            rtdb_keys::custody::MIRRORED_LOG, rtdb_keys::keyrings::key_runtime(&effects),
         ).await.unwrap();
         let master = rtdb_keys::random_key(effects.entropy().as_ref()).unwrap();
         let kms = rtdb_keys::memory::memory_kms(&master, effects.entropy().clone());

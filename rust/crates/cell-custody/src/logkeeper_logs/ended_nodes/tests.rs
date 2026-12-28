@@ -20,8 +20,8 @@ const DB: Uuid = Uuid::from_u128(7);
 const PASSES: usize = 12;
 
 async fn key_home(keepers: &logkeeper_testkit::MemoryKeepers) -> logkeeper_segment_keys::SegmentKeyHome {
-    let serving = Arc::new(keyhome::MemoryKeyBucket::new("serving"));
-    let recovery = Arc::new(keyhome::MemoryKeyBucket::new("recovery"));
+    let serving = rtdb_keys::memory::memory_bucket("serving");
+    let recovery = rtdb_keys::memory::memory_bucket("recovery");
     keepers.read_keys(rtdb_log::memory::key_copies(
         serving.clone(), recovery.clone(),
     ));

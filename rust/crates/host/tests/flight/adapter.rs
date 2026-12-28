@@ -2039,7 +2039,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         use rtdb_storage_encoding::coord::Cut;
 
         struct LaggingRecovery {
-            bucket: keyhome::MemoryKeyBucket,
+            bucket: Arc<dyn bijection_object_store::Bucket>,
             existing: Mutex<BTreeSet<String>>,
             hold_updates: AtomicBool,
         }
@@ -2084,11 +2084,11 @@ use rtdb_adapter_services::data::service::DataRoutes;
         }
 
         let recovery = Arc::new(LaggingRecovery {
-            bucket: keyhome::MemoryKeyBucket::new("recovery"),
+            bucket: rtdb_keys::memory::memory_bucket("recovery"),
             existing: Mutex::default(),
             hold_updates: AtomicBool::new(false),
         });
-        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", Arc::new(keyhome::MemoryKeyBucket::new("serving")), recovery.clone(), keyhome::KeyRuntime::host())
+        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", rtdb_keys::memory::memory_bucket("serving"), recovery.clone(), rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects()))
             .await.unwrap();
         let lease = Arc::new(ManualLeaseClock::default());
         let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([41; 32]), rtdb_effects::system::entropy());

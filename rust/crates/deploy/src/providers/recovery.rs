@@ -165,10 +165,10 @@ async fn source_keys(bound: &Bound<'_>, partner: &RecoveryPartner, region: Strin
     let aws = bound.aws()?;
     let (bucket, key) = (&partner.source_replica_key_bucket, &partner.source_replica_kms_key_arn);
     let domain = StorageDomain::new(partner.source_domain.as_str())?;
-    let kms = keyhome::AwsKms::new(super::key_home::kms_client(aws, key)?, key.as_str().to_owned(), domain.as_str());
+    let kms = rtdb_keys::custody::DomainKey::regional(super::key_home::kms_client(aws, key)?, key.as_str().to_owned(), domain.as_str());
     ReplicaRecoveryKeys::open(
         region, domain, super::key_home::medium(bound, bucket, key)?, super::key_home::lone_bucket(bound, bucket, key).await?,
-        Arc::new(kms), bound.effects(),
+        kms, bound.effects(),
     )
 }
 

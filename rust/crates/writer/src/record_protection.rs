@@ -227,10 +227,10 @@ mod tests {
 
     #[tokio::test]
     async fn restore_digest_mismatch_is_a_writer_fault_and_restored_frames_are_never_punctured() {
-        let primary: Arc<dyn bijection_object_store::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
-        let secondary: Arc<dyn bijection_object_store::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
-        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, keyhome::KeyRuntime::host()).await.unwrap();
-        let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
+        let primary: Arc<dyn bijection_object_store::Bucket> = rtdb_keys::memory::memory_bucket("primary");
+        let secondary: Arc<dyn bijection_object_store::Bucket> = rtdb_keys::memory::memory_bucket("secondary");
+        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects())).await.unwrap();
+        let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy());
         let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
         let keyrings = Arc::new(rtdb_keys::keyrings::UnitKeyrings::new(lineages));
         let db = Uuid::from_u128(1);
@@ -287,10 +287,10 @@ mod tests {
     BatchSeal, KeeperId, LOG_FORMAT, Member, NO_ROOT, NodeId, PositionState, Record as KeeperRecord, Replication, Signer, Zone,
     chain_base, chain_step, plain_root,
 }, logkeeper_primitives::Key32};
-        let primary: Arc<dyn bijection_object_store::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
-        let secondary: Arc<dyn bijection_object_store::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
-        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, keyhome::KeyRuntime::host()).await.unwrap();
-        let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
+        let primary: Arc<dyn bijection_object_store::Bucket> = rtdb_keys::memory::memory_bucket("primary");
+        let secondary: Arc<dyn bijection_object_store::Bucket> = rtdb_keys::memory::memory_bucket("secondary");
+        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects())).await.unwrap();
+        let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy());
         let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
         let keyrings = Arc::new(rtdb_keys::keyrings::UnitKeyrings::new(lineages));
         let db = Uuid::from_u128(1);
@@ -396,10 +396,10 @@ mod tests {
     async fn both_votes_of_a_split_history_are_kept_and_counted() {
         use {rtdb_log::ClockBounds, rtdb_log::physical::{IdentitySignature, KeeperId, PositionState, SegmentId, SignedPosition, StoreIncarnation, ZERO_NONCE}};
 
-        let primary: Arc<dyn bijection_object_store::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
-        let secondary: Arc<dyn bijection_object_store::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
-        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, keyhome::KeyRuntime::host()).await.unwrap();
-        let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy()));
+        let primary: Arc<dyn bijection_object_store::Bucket> = rtdb_keys::memory::memory_bucket("primary");
+        let secondary: Arc<dyn bijection_object_store::Bucket> = rtdb_keys::memory::memory_bucket("secondary");
+        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects())).await.unwrap();
+        let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy());
         let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
         let db = Uuid::from_u128(1);
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());

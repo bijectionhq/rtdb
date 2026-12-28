@@ -3,11 +3,12 @@
 
 use std::sync::Arc;
 
-use {keyhome::{AwsKms, Kms}, bijection_object_store::Versioning};
+use bijection_object_store::Versioning;
+use rtdb_keys::custody::DomainKey;
 use bijection_object_store::s3::S3Objects;
 use rtdb_host::{KeyHomeMedia, LogKeyMedia};
 use rtdb_identity_aws::network::{Aws, AwsService};
-use rtdb_keys::{BucketKeyService, KeyBucket, keyrings::{HomeMedium, map_keyhome_error}};
+use rtdb_keys::{BucketKeyService, KeyBucket, keyrings::{HomeMedium, custody_error}};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -64,22 +65,21 @@ fn cloud_keys(cloud: &Cloud, holder: Holder) -> &KmsKeyHome {
 
 fn distinct(home: Home) -> Result<Home> {
     match step::bucket_conflict(home.0.name(), home.1.name()) {
-        Some(reason) => Err(map_keyhome_error("domain key home", keyhome::Error::Invalid(reason.into()))),
+        Some(reason) => Err(rtdb_blob::Error::KeyHomeInvalid { key: "domain key home".into(), reason: reason.into() }.into()),
         None => Ok(home),
     }
 }
 
-type Home = (Arc<dyn bijection_object_store::Bucket>, Arc<dyn bijection_object_store::Bucket>, HomeMedium, Arc<dyn Kms>);
+type Home = (Arc<dyn bijection_object_store::Bucket>, Arc<dyn bijection_object_store::Bucket>, HomeMedium, Arc<DomainKey>);
 
 fn local_home(bound: &Bound<'_>, path: &std::path::Path) -> Result<Home> {
     let sync = super::apple_sync()?;
-    let kms = keyhome::FileKms::open(path.join(step::kms_file()), bound.effects().entropy().clone())
-        .map_err(|error| map_keyhome_error("local domain key", error))?;
+    let kms = DomainKey::local(path.join(step::kms_file()), bound.effects().entropy().clone())?;
     let primary = step::primary_directory();
     let replica = step::replica_directory();
     Ok((Arc::new(rtdb_store_fs::bucket::FileBucket::new(primary, path.join(primary), sync, Arc::clone(bound.effects().monotonic()))),
         Arc::new(rtdb_store_fs::bucket::FileBucket::new(replica, path.join(replica), sync, Arc::clone(bound.effects().monotonic()))),
-        HomeMedium::LocalFiles, Arc::new(kms)))
+        HomeMedium::LocalFiles, kms))
 }
 
 type Route<'a> = (&'a str, &'a KmsKeyArn);
@@ -93,7 +93,7 @@ fn routes(keys: &KmsKeyHome) -> (Route<'_>, Route<'_>) {
 fn cloud_home(bound: &Bound<'_>, keys: &KmsKeyHome, domain: &StorageDomain) -> Result<Home> {
     let aws = bound.aws()?;
     let ((primary, key), (replica, backup)) = routes(keys);
-    let kms = AwsKms::with_replica(
+    let kms = DomainKey::replicated(
         kms_client(aws, key)?, key.as_str().to_owned(),
         kms_client(aws, backup)?, backup.as_str().to_owned(), domain.as_str(),
     );
@@ -102,7 +102,7 @@ fn cloud_home(bound: &Bound<'_>, keys: &KmsKeyHome, domain: &StorageDomain) -> R
             primary: generations(bound, primary, key)?,
             replica: generations(bound, replica, backup)?,
         },
-        Arc::new(kms)))
+        kms))
 }
 
 /// Recovery history uses the replica key home's region, scoped to its own bucket's origins.
@@ -152,7 +152,7 @@ fn bucket(bound: &Bound<'_>, name: &str, key: &KmsKeyArn) -> Result<Arc<dyn bije
 /// One key bucket for a reader of that bucket alone. No key home checks it, so this refuses one that may keep versions.
 pub(super) async fn lone_bucket(bound: &Bound<'_>, name: &str, key: &KmsKeyArn) -> Result<Arc<dyn bijection_object_store::Bucket>> {
     let bucket = bucket(bound, name, key)?;
-    require_unversioned(name, bucket.versioning().await.map_err(|error| map_keyhome_error(name, error.into()))?)?;
+    require_unversioned(name, bucket.versioning().await.map_err(|error| custody_error(name, error.into()))?)?;
     Ok(bucket)
 }
 
@@ -195,7 +195,7 @@ mod key_home_bucket_tests {
 
     use aws_smithy_runtime_api::client::http::SharedHttpClient;
 
-    use super::{AwsKms, Kms, require_unversioned};
+    use super::{DomainKey, require_unversioned};
 
     #[test]
     fn a_key_home_bucket_that_was_ever_versioned_is_refused() {
@@ -235,7 +235,7 @@ mod key_home_bucket_tests {
             .endpoint_url(origin)
             .http_client(http)
             .build();
-        let kms = AwsKms::new(aws_sdk_kms::Client::from_conf(config), "fixture-key", "domain");
+        let kms = DomainKey::regional(aws_sdk_kms::Client::from_conf(config), "fixture-key", "domain");
         let serve = async {
             let mut connection = listener.accept().await.unwrap().secure_server(&acceptance, timeout).await.unwrap();
             let mut headers = Vec::new();
@@ -251,7 +251,7 @@ mod key_home_bucket_tests {
         let wrap = async {
             use rtdb_effects::deterministic::{Seed, SeededEntropy};
             let key = bijection_effects::Entropy::draw_key(&SeededEntropy::new(Seed(7))).unwrap();
-            let wrapped = kms.wrap(b"segment", &key).await.unwrap();
+            let wrapped = kms.probe_wrap(b"segment", &key).await.unwrap();
             assert_eq!(wrapped.as_slice(), b"wrapped");
         };
         tokio::time::timeout(timeout, async { tokio::join!(serve, wrap) }).await.unwrap();

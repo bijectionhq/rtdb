@@ -9,7 +9,7 @@ use std::{num::NonZeroU64, sync::Arc};
 use async_trait::async_trait;
 use rtdb_domain::lapse::OnlineBounds;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_keys::{errors::KEY_HOME, keyrings::{lineage_error, map_keyhome_error}};
+use rtdb_keys::{errors::KEY_HOME, keyrings::{lineage_error, custody_error}};
 use rtdb_recovery_proof::cell::cell_step;
 
 use super::{ExposureRecord, RecoveryWitness, authority_step};
@@ -79,7 +79,7 @@ impl RecoveryKeys for KeyHomeRecoveryKeys {
 ///   key's regional replica. Every generation is mirrored to both key buckets, so this opens the bucket's regional
 ///   generation of this region, as the serving Cell sealed this region's copy under it.
 /// - The source lineage comes from [`ReplicaLineageKeys`]: the domain's key-home replica bucket in this region read
-///   through `keyhome::RecoveryReplica`, never the two-bucket key home, which cannot open once the primary's region is
+///   through `ReplicaLineageKeys`, never the two-bucket key home, which cannot open once the primary's region is
 ///   lost.
 /// - Neither reader can write, settle or serve: nothing here creates, adopts or destroys a key.
 pub struct ReplicaRecoveryKeys {
@@ -92,18 +92,18 @@ impl ReplicaRecoveryKeys {
     /// Both readers of the one key replica bucket of `domain` in `region`: `medium` reads its generations, and `replica`
     /// with `kms` its lineage keys. No caller names a domain for one reader alone, so the two cannot be of different ones.
     pub fn open(
-        region: String, domain: StorageDomain, medium: Medium, replica: Arc<dyn bijection_object_store::Bucket>, kms: Arc<dyn keyhome::Kms>,
+        region: String, domain: StorageDomain, medium: Medium, replica: Arc<dyn bijection_object_store::Bucket>, kms: Arc<rtdb_keys::custody::DomainKey>,
         effects: &rtdb_effects::Effects,
     ) -> Result<Self> {
         if !authority_step::named_region(region.len()) {
             return Err(fault("Recovery keys need their region"));
         }
-        let replica = keyhome::RecoveryReplica::open(domain.as_str(), replica)
-            .map_err(|error| map_keyhome_error(domain.as_str(), error))?;
+        let lineages = ReplicaLineageKeys::open(domain.as_str(), replica, kms)
+            .map_err(|error| custody_error(domain.as_str(), error))?;
         Ok(Self {
             region,
             generations: RegionalGenerations::open(domain, medium, effects),
-            lineages: ReplicaLineageKeys::new(replica, kms),
+            lineages,
         })
     }
 

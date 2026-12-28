@@ -12802,3 +12802,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
     Recheck retained coverage of change windows and replay after deleting the private memory register, envelope and global change helpers.
     Reconcile the retired row_envelopes and w30_c04_steps areas, the remaining mixed harnesses and the orphaned deadline-page lemmas with the final embedded design.
     Recheck operator proof coverage after removing 271 stale in-place path references and the five obsolete whole_answer link controls, including remaining Lean equivalents and active source inventory.
+
+- [ ] Wave 38 lane 5, key custody quarantine (implementation only).
+  Verify the manual lockfile changes and the keys AWS, host, simulation, test-support and Verus feature closures after the Logkeeper pin is settled.
+  Run the crate-graph quarantine cases and targeted custody, pool rotation, repair counters, lineage loss, regional recovery, IAM context, injected KMS, snapshot and erasure tests.
+  Recheck the affected proof mounts and refresh the source census.

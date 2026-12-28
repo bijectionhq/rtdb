@@ -134,9 +134,9 @@ impl Markers {
 }
 
 async fn keyrings(
-    first: &Arc<keyhome::MemoryKeyBucket>, second: &Arc<keyhome::MemoryKeyBucket>, kms: &Arc<keyhome::MemoryKms>, lease: &Arc<ManualLeaseClock>,
+    first: &Arc<dyn bijection_object_store::Bucket>, second: &Arc<dyn bijection_object_store::Bucket>, kms: &Arc<rtdb_keys::custody::DomainKey>, lease: &Arc<ManualLeaseClock>,
 ) -> Arc<UnitKeyrings> {
-    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", first.clone(), second.clone(), keyhome::KeyRuntime::host()).await.unwrap();
+    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", first.clone(), second.clone(), rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects())).await.unwrap();
     let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::with_clock(Arc::new(home), kms.clone(), lease.clone()));
     Arc::new(UnitKeyrings::with_clock(lineages, lease.clone()))
 }
@@ -145,9 +145,9 @@ async fn keyrings(
 struct World {
     cell: Cell,
     lease: Arc<ManualLeaseClock>,
-    kms: Arc<keyhome::MemoryKms>,
-    serving: Arc<keyhome::MemoryKeyBucket>,
-    recovery: Arc<keyhome::MemoryKeyBucket>,
+    kms: Arc<rtdb_keys::custody::DomainKey>,
+    serving: Arc<dyn bijection_object_store::Bucket>,
+    recovery: Arc<dyn bijection_object_store::Bucket>,
     copies: Arc<MemoryBlobStore>,
     /// The root and its forks.
     members: Vec<Uuid>,
@@ -156,8 +156,8 @@ struct World {
 impl World {
     async fn open() -> Self {
         let lease = Arc::new(ManualLeaseClock::default());
-        let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([41; 32]), rtdb_effects::system::entropy()));
-        let (serving, recovery) = (Arc::new(keyhome::MemoryKeyBucket::new("serving")), Arc::new(keyhome::MemoryKeyBucket::new("recovery")));
+        let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([41; 32]), rtdb_effects::system::entropy());
+        let (serving, recovery) = (rtdb_keys::memory::memory_bucket("serving"), rtdb_keys::memory::memory_bucket("recovery"));
         let copies = MemoryBlobStore::new("copies");
         let keys = keyrings(&serving, &recovery, &kms, &lease).await;
         let cell = Cell::with_recovery_region(keys, lease.clone(), RegionCopies(copies.clone()));

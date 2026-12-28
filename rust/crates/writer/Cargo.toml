@@ -88,7 +88,6 @@ rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-erasure = { workspace = true, features = ["test-support"] }
 rtdb-gc.workspace = true
 async-trait.workspace = true
-keyhome.workspace = true
 logkeeper.workspace = true
 logkeeper-testkit.workspace = true
 lz4_flex.workspace = true

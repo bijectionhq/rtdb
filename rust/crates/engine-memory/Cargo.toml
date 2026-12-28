@@ -19,7 +19,6 @@ rtdb-recovery-proof.workspace = true
 rtdb-store.workspace = true
 async-trait.workspace = true
 futures.workspace = true
-keyhome.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
 bijection-effects.workspace = true

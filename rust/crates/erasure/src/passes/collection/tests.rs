@@ -396,7 +396,7 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
 }
 
 struct RecoveryBucket {
-    objects: keyhome::MemoryKeyBucket,
+    objects: Arc<dyn bijection_object_store::Bucket>,
     refuse_writes: std::sync::atomic::AtomicBool,
     paused: Mutex<Option<String>>,
     blocked: tokio::sync::Notify,
@@ -443,12 +443,12 @@ impl Bucket for RecoveryBucket {
 
 async fn keyrings_with_interruptible_recovery() -> (Arc<rtdb_keys::keyrings::UnitKeyrings>, Arc<RecoveryBucket>) {
     let recovery = Arc::new(RecoveryBucket {
-        objects: keyhome::MemoryKeyBucket::new("recovery"),
+        objects: rtdb_keys::memory::memory_bucket("recovery"),
         refuse_writes: std::sync::atomic::AtomicBool::new(false),
         paused: Mutex::default(),
         blocked: tokio::sync::Notify::new(),
     });
-    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", Arc::new(keyhome::MemoryKeyBucket::new("serving")), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap();
+    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", rtdb_keys::memory::memory_bucket("serving"), recovery.clone(), rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects())).await.unwrap();
     let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
     let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy());
     let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::with_clock(Arc::new(home), kms, clock.clone()));
@@ -458,8 +458,8 @@ async fn keyrings_with_interruptible_recovery() -> (Arc<rtdb_keys::keyrings::Uni
 
 async fn keyrings_that_state_local_files() -> Arc<rtdb_keys::keyrings::UnitKeyrings> {
     let home = rtdb_keys::keyrings::PublicationKeyHome::open_on(
-        "test", Arc::new(keyhome::MemoryKeyBucket::new("primary")), Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
-        &rtdb_keys::keyrings::HomeMedium::LocalFiles, keyhome::KeyRuntime::host(),
+        "test", rtdb_keys::memory::memory_bucket("primary"), rtdb_keys::memory::memory_bucket("secondary"),
+        &rtdb_keys::keyrings::HomeMedium::LocalFiles, rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects()),
     ).await.unwrap();
     let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
     let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy());

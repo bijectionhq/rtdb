@@ -1613,7 +1613,7 @@ async fn a_trim_refused_as_still_needed_keeps_the_key_and_the_shipped_copy_from_
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let coverage = cold.value.checkpoint().unwrap();
 
-    let bucket = Arc::new(keyhome::MemoryKeyBucket::new("recovery"));
+    let bucket = rtdb_keys::memory::memory_bucket("recovery");
     let root = format!("log/{:032x}/segments/{:032x}", log.db.db.as_u128(), segment.id.0);
     let slots = [format!("{root}/manifest"), format!("{root}/chunks/{:016x}", segment.genesis.base.0)];
     let ciphertext = bytes::Bytes::from_static(b"shipped segment");

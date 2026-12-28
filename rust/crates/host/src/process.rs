@@ -861,7 +861,7 @@ pub(crate) async fn session_state_keyring(
     keys: &rtdb_keys::session_state::SessionStateKeys,
 ) -> Result<rtdb_session::portable::SessionStateKeyring> {
     let key = keys.stage(SESSION_STATE_KEY).await
-        .map_err(|error| rtdb_keys::keyrings::map_keyhome_error("pool session-state key", error))?;
+        .map_err(|error| rtdb_keys::keyrings::custody_error("pool session-state key", error))?;
     Ok(rtdb_session::portable::SessionStateKeyring::new(
         rtdb_session::portable::SessionStateKey::new(SESSION_STATE_KEY, *key.as_bytes()),
     ))
@@ -874,7 +874,7 @@ pub(crate) async fn staged_session_state_keyring(
     keys: &rtdb_keys::session_state::SessionStateKeys,
 ) -> Result<rtdb_session::portable::SessionStateKeyring> {
     let key = keys.open(SESSION_STATE_KEY).await
-        .map_err(|error| rtdb_keys::keyrings::map_keyhome_error("pool session-state key", error))?;
+        .map_err(|error| rtdb_keys::keyrings::custody_error("pool session-state key", error))?;
     Ok(rtdb_session::portable::SessionStateKeyring::new(
         rtdb_session::portable::SessionStateKey::new(SESSION_STATE_KEY, *key.as_bytes()),
     ))

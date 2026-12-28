@@ -741,7 +741,7 @@ async fn an_operator_replaces_a_pool_kek_once_however_often_the_request_is_repea
     // The node created the successor and died, so its answer never reached Control.
     let lost = records.order_pool_kek(&cell, &pool, 0, "earlier", 5).await.unwrap();
     let keys = media.log_keys.segment_keys().await.unwrap();
-    assert_eq!(keys.rotate_group_kek(pool.as_str(), 0).await.unwrap(), keyhome::Rotation::Replaced { by: 1 });
+    assert_eq!(rtdb_keys::custody::PoolRotation::from(keys.rotate_group_kek(pool.as_str(), 0).await.unwrap()), rtdb_keys::custody::PoolRotation::Replaced { by: 1 });
     assert_eq!(operator.execute_operator(&address, read()).await.unwrap(),
         Reply::PoolKek { pool: pool.clone(), generation: 1, created_by: Some(lost.clone()), unsettled: None });
     let finished = operator.execute_operator(&address, rotate(0)).await.unwrap();

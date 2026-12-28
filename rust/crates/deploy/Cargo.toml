@@ -68,7 +68,6 @@ aws-sdk-s3.workspace = true
 aws-sdk-sts = { version = "=1.134.0", default-features = false, features = ["rt-tokio"] }
 base64.workspace = true
 bytes.workspace = true
-keyhome = { workspace = true, features = ["aws"] }
 logkeeper-proto.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
@@ -83,7 +82,7 @@ rtdb-effects.workspace = true
 rtdb-host.workspace = true
 rtdb-identity.workspace = true
 rtdb-identity-aws.workspace = true
-rtdb-keys.workspace = true
+rtdb-keys = { workspace = true, features = ["aws"] }
 rtdb-keys-fs.workspace = true
 rtdb-log = { workspace = true, features = ["stream"] }
 rtdb-net = { workspace = true, features = ["tls"] }
@@ -106,6 +105,7 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-store = { workspace = true, features = ["test-support"] }
 aws-smithy-runtime-api = { version = "1", features = ["client"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }

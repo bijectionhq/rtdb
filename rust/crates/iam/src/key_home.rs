@@ -41,7 +41,7 @@ pub(super) use key_home_w40_step::Wrapping;
 
 /// The entries of the encryption context by which Logkeeper's `AwsKms` names the storage domain and what it wraps.
 const SCOPE_CONTEXT: &str = "scope";
-const WRAPPING_CONTEXT: &str = "keyhome-context";
+use rtdb_keys::custody::WRAPPING_CONTEXT;
 
 const GET: &str = "s3:GetObject";
 const PUT: &str = "s3:PutObject";

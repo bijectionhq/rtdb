@@ -101,7 +101,9 @@ A reply with an `Age` or `Content-Range` header may describe another request, so
 A `304` confirms the version that was asked for only if it names no other one.
 A write that found no credentials to sign it and a write to a bucket that does not exist are definite failures; a credentials provider that timed out leaves the outcome unknown.
 The checked-in cell IAM template grants Control `ListBucket` at the `head/` census prefix and `GetObject` under that physical Logkeeper namespace.
-RTDB supplies Logkeeper's register and object ports and constructs the key home's regional AWS clients over that same adapter before handing them to `keyhome::AwsKms` for segment keys.
+RTDB supplies Logkeeper's register and object ports and constructs the key home's regional AWS clients over that same adapter and gives them to `rtdb_keys::custody::DomainKey` for segment keys.
+Only `rtdb-keys` selects the wrapping implementation, opens a recovery replica and interprets custody errors.
+The host reads secondary repair counts through `RepairStats`.
 Each recovery-region S3 or KMS origin needs its own entry in the grant.
 Deploy binds the process's AWS composition once (`providers::Bound`); every S3 bucket and KMS client is scoped to its own bucket or service origins in the region its key ARN or the process names, and all of them share the one explicit credential provider.
 A read of a lineage pool KEK can use the recovery bucket when the primary reports `Busy`.
@@ -163,7 +165,7 @@ A keystore sees only the master keys of generations through this port.
 `BucketKeyService` makes a master, has the serving region's keystore wrap it, keeps the same wrapped bytes in both key buckets and destroys them there.
 The keystore of either region's `Medium` opens those bytes.
 It wraps the data keys itself under that master, so `KeyService` is RTDB's own ledger of generations and not a port of the host's custody.
-Lineage keys take another way to KMS, through Logkeeper's `keyhome::Kms`.
+Lineage keys take another way to KMS, through the storage domain's `DomainKey`.
 
 The `wrap` and `unwrap` callbacks of the C ABI (`rtdb-ffi-core` `keystore.rs`) have the same shape: a key id, a context and one 32-byte directory key.
 They are a separate bridge and do not implement this trait, because `rtdb-ffi` opens an embedded directory and no storage domain.

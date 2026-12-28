@@ -2152,8 +2152,8 @@ mod tests {
         use rtdb_keys::keyrings::{LineageSecrets, PublicationKeyHome, key_runtime};
         let home = PublicationKeyHome::open(
             "test",
-            Arc::new(keyhome::MemoryKeyBucket::new("primary")),
-            Arc::new(keyhome::MemoryKeyBucket::new("replica")),
+            rtdb_keys::memory::memory_bucket("primary"),
+            rtdb_keys::memory::memory_bucket("replica"),
             key_runtime(&effects),
         ).await.unwrap();
         let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), effects.entropy().clone());
@@ -2704,10 +2704,10 @@ mod tests {
         use bijection_object_store::Bucket;
         use rtdb_keys::keyrings::{LineageSecrets, PublicationKeyHome};
 
-        let primary: Arc<dyn Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
-        let replica_keys: Arc<dyn Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("replica"));
-        let home = PublicationKeyHome::open("test", primary, replica_keys.clone(), keyhome::KeyRuntime::host()).await.unwrap();
-        let kms: Arc<dyn keyhome::Kms> = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy());
+        let primary: Arc<dyn Bucket> = rtdb_keys::memory::memory_bucket("primary");
+        let replica_keys: Arc<dyn Bucket> = rtdb_keys::memory::memory_bucket("replica");
+        let home = PublicationKeyHome::open("test", primary, replica_keys.clone(), rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects())).await.unwrap();
+        let kms: Arc<rtdb_keys::custody::DomainKey> = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy());
         let clock = Arc::new(ManualLeaseClock::default());
         let keys = Arc::new(UnitKeyrings::with_clock(
             Arc::new(LineageSecrets::with_clock(Arc::new(home), kms.clone(), clock.clone())), clock.clone(),
@@ -2720,7 +2720,7 @@ mod tests {
         store.publish_erase_closure([key.clone()]).await.unwrap();
         let sealed = history.get(&key);
 
-        let replica_home = PublicationKeyHome::open("test", replica_keys, Arc::new(keyhome::MemoryKeyBucket::new("new-replica")), keyhome::KeyRuntime::host()).await.unwrap();
+        let replica_home = PublicationKeyHome::open("test", replica_keys, rtdb_keys::memory::memory_bucket("new-replica"), rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects())).await.unwrap();
         let replica_lineage = Arc::new(LineageSecrets::with_clock(Arc::new(replica_home), kms, clock.clone()));
         let replica_store = || open_at_root(
             Arc::new(UnitKeyrings::with_clock(replica_lineage.clone(), clock.clone())), PlaintextTier::Off,

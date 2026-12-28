@@ -260,8 +260,8 @@ pub struct ReplicaLineageKeys {
 
 impl ReplicaLineageKeys {
     /// `replica`, the source domain's replica bucket in this region, and `kms`, the domain key's replica here.
-    pub fn new(replica: RecoveryReplica, kms: Arc<dyn Kms>) -> Self {
-        Self { replica, kms }
+    pub fn open(domain: &str, replica: Arc<dyn bijection_object_store::Bucket>, kms: Arc<dyn Kms>) -> Result<Self> {
+        Ok(Self { replica: RecoveryReplica::open(domain, replica)?, kms })
     }
 
     /// The domain whose replica this reads.
@@ -715,13 +715,13 @@ mod tests {
         source.delete(retired).await.unwrap();
 
         // The primary bucket's region is lost: only the replica and the KMS key's replica remain.
-        let recovered = ReplicaLineageKeys::new(RecoveryReplica::open("source", replica.clone()).unwrap(), Arc::clone(&kms));
+        let recovered = ReplicaLineageKeys::open("source", replica.clone(), Arc::clone(&kms)).unwrap();
         assert_eq!(recovered.domain(), "source");
         assert_eq!(recovered.key(live).await.unwrap().as_bytes(), source.key(live).await.unwrap().as_bytes());
         assert!(matches!(recovered.key(retired).await, Err(Error::Punctured)), "an acknowledged retirement stays");
         assert!(matches!(recovered.key(LineageId([5; 16])).await, Err(Error::NotFound(_))));
 
-        let other_domain = ReplicaLineageKeys::new(RecoveryReplica::open("other", replica).unwrap(), kms);
+        let other_domain = ReplicaLineageKeys::open("other", replica, kms).unwrap();
         assert!(matches!(other_domain.key(live).await, Err(Error::NotFound(_))), "a replica opens only its own domain");
     }
 

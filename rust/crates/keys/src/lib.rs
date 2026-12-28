@@ -13,6 +13,7 @@ pub(crate) use service::{unwrap_wrapped_key, wrap_with_key};
 pub mod compartment;
 #[cfg(any(test, feature = "test-support"))]
 pub mod contract;
+pub mod custody;
 pub mod database_keys;
 #[cfg(any(test, feature = "test-support"))]
 pub mod faulty;

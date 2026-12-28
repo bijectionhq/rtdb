@@ -3,7 +3,6 @@
 use std::{sync::Arc, time::Duration};
 
 use bijection_effects::{Entropy, Monotonic};
-use keyhome::{Kms, MemoryKeyBucket};
 use {logkeeper::LogConfig, bijection_object_store::Objects};
 use {rtdb_domain::lapse::ClockBounds, logkeeper_proto::{HeadReads, Heads, SegmentReads}, logkeeper_contract::{NodeId, Replication}};
 use logkeeper_segment_keys::SegmentKeys;
@@ -81,28 +80,28 @@ pub(super) struct Storage {
 
 /// The keys of the database, which end with the process.
 struct Keys {
-    log_primary: Arc<MemoryKeyBucket>,
-    log_secondary: Arc<MemoryKeyBucket>,
-    kms: Arc<dyn Kms>,
+    log_primary: Arc<dyn bijection_object_store::Bucket>,
+    log_secondary: Arc<dyn bijection_object_store::Bucket>,
+    kms: Arc<rtdb_keys::custody::DomainKey>,
     home: Arc<PublicationKeyHome>,
 }
 
 impl Keys {
     async fn open(effects: &Effects) -> Result<Self> {
-        let primary = Arc::new(MemoryKeyBucket::new("primary"));
-        let secondary = Arc::new(MemoryKeyBucket::new("secondary"));
+        let primary = rtdb_keys::memory::memory_bucket("primary");
+        let secondary = rtdb_keys::memory::memory_bucket("secondary");
         let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::random_key(effects.entropy().as_ref())?, Arc::clone(effects.entropy()));
         let home = PublicationKeyHome::open(DOMAIN, primary, secondary, key_runtime(effects)).await.map_err(unfit)?;
         Ok(Self {
-            log_primary: Arc::new(MemoryKeyBucket::new("log-primary")),
-            log_secondary: Arc::new(MemoryKeyBucket::new("log-secondary")),
+            log_primary: rtdb_keys::memory::memory_bucket("log-primary"),
+            log_secondary: rtdb_keys::memory::memory_bucket("log-secondary"),
             kms, home: Arc::new(home),
         })
     }
 
     fn units(&self, effects: &Effects) -> Arc<UnitKeyrings> {
         let clock = rtdb_keys::keyrings::key_lease_time(&key_runtime(effects));
-        let lineages = KeyHomeSecrets::with_clock(Arc::clone(&self.home), Arc::clone(&self.kms), Arc::clone(&clock));
+        let lineages = KeyHomeSecrets::with_clock(Arc::clone(&self.home), self.kms.clone(), Arc::clone(&clock));
         Arc::new(UnitKeyrings::with_clock(Arc::new(lineages), clock))
     }
 }
@@ -148,11 +147,11 @@ impl NodeLog {
         let boundary = ports.boundary(random(effects.entropy().as_ref())?, node, pool.clone());
         let verifier = boundary.verifier(ports.verifier());
         let parent_roots = Arc::new(ParentRoots::reading(Arc::clone(&verifier)));
-        let heads: Arc<dyn Objects> = Arc::new(MemoryKeyBucket::new("logkeeper"));
+        let heads: Arc<dyn Objects> = rtdb_keys::memory::memory_bucket("logkeeper");
         let log_home = logkeeper_segment_keys::SegmentKeyHome::open(
-            DOMAIN, keys.log_primary.clone(), keys.log_secondary.clone(), keyhome::ReplicaPolicy::DeferredFollow, key_runtime(effects),
+            DOMAIN, keys.log_primary.clone(), keys.log_secondary.clone(), rtdb_keys::custody::SERVING_LOG, key_runtime(effects),
         ).await.map_err(unfit)?;
-        let segment_keys = Arc::new(SegmentKeys::new(log_home, Arc::clone(&keys.kms)));
+        let segment_keys = Arc::new(SegmentKeys::new(log_home, keys.kms.clone()));
         let tier = LogTier::new(
             boundary, heads, cell.clone(), pool.clone(), LIMITS.quiet_ms(), Scale::default().log_config(LogConfig::new(LIMITS.quiet())),
             verifier, segment_keys, node_ports(effects),
@@ -202,8 +201,7 @@ impl Storage {
         let cell = CellName::try_from(CELL.to_owned()).map_err(|_| unfit("the cell has no valid name"))?;
         let keys = Keys::open(effects).await?;
         let (set, ports) = keepers(cell.clone(), media, effects, scratch)?;
-        let copy = |bucket: &Arc<MemoryKeyBucket>| Arc::clone(bucket);
-        set.read_keys(rtdb_log::memory::key_copies(copy(&keys.log_primary), copy(&keys.log_secondary)));
+        set.read_keys(rtdb_log::memory::key_copies(keys.log_primary.clone(), keys.log_secondary.clone()));
         let NodeLog { tier, parent_roots, pool, claims, segments } = NodeLog::open(cell, &ports, &keys, effects).await?;
 
         let domain = StorageDomain::new(DOMAIN)?;

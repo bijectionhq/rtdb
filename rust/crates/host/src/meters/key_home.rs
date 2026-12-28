@@ -16,7 +16,7 @@ use rtdb_value::error::Result;
 use crate::NodeKeyHome;
 use rtdb_cell_custody::second_key_bucket::SecondKeyBucket;
 
-const SECONDARY_REPAIR_STUCK_TOTAL: &str = "keyhome_secondary_repair_stuck_total";
+use rtdb_keys::custody::SECONDARY_REPAIR_STUCK_TOTAL;
 /// `monitoring/rtdb-alerts.yml` names both series.
 const SECONDARY_FAILURES_TOTAL: &str = "rtdb_key_home_secondary_failures_total";
 const SECONDARY_SILENT_SECONDS: &str = "rtdb_key_home_secondary_silent_seconds";
@@ -33,7 +33,7 @@ pub(crate) fn register_key_homes(
     metrics: &rtdb_telemetry::metrics::Registry, homes: &[NodeKeyHome],
 ) -> Result<Vec<rtdb_observe::registry::MetricRegistration>> {
     if homes.is_empty() { return Ok(Vec::new()); }
-    let stuck = homes.iter().map(|home| Arc::clone(&home.home)).collect::<Vec<_>>();
+    let stuck = homes.iter().map(|home| Arc::clone(&home.repairs)).collect::<Vec<_>>();
     let seconds: Arc<[Arc<SecondKeyBucket>]> = homes.iter().map(|home| Arc::clone(&home.second)).collect();
     let counted = Arc::clone(&seconds);
     let repairs = metrics.register_observed_counters(
@@ -96,16 +96,15 @@ mod tests {
         det.block_on(async {
             let mut homes = Vec::new();
             for name in ["rtdb", "log"] {
-                let home = keyhome::KeyHome::open(name,
-                    Arc::new(keyhome::MemoryKeyBucket::new("primary")),
-                    Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
-                    keyhome::ReplicaPolicy::DeferredFollow,
-                    keyhome::KeyRuntime::host(),
+                let home = rtdb_keys::keyrings::PublicationKeyHome::open(name,
+                    rtdb_keys::memory::memory_bucket("primary"),
+                    rtdb_keys::memory::memory_bucket("secondary"),
+                    rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects()),
                 ).await.unwrap();
                 homes.push(NodeKeyHome {
-                    home: Arc::new(home),
+                    repairs: home.storage().clone(),
                     second: Arc::new(SecondKeyBucket::new(
-                        Arc::new(keyhome::MemoryKeyBucket::new("secondary")), Arc::clone(det.effects().monotonic()),
+                        rtdb_keys::memory::memory_bucket("secondary"), Arc::clone(det.effects().monotonic()),
                     )),
                 });
             }

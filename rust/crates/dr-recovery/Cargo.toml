@@ -13,7 +13,6 @@ verify = true
 test-support = ["rtdb-keys/test-support", "rtdb-domain/test-support"]
 verus = ["bijection-object-store/verus",
     "bijection-effects/verus",
-    "keyhome/verus",
     "logkeeper-contract/verus",
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
@@ -32,7 +31,6 @@ bijection-effects.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
-keyhome.workspace = true
 logkeeper-contract.workspace = true
 parking_lot.workspace = true
 rtdb-crypto.workspace = true

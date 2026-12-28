@@ -100,7 +100,7 @@ impl std::fmt::Debug for LineageKey {
 }
 
 /// Preserve the storage outcome, including a write whose acknowledgement was lost.
-pub fn map_keyhome_error(key: impl Into<String>, error: keyhome::Error) -> Anomaly {
+pub fn custody_error(key: impl Into<String>, error: keyhome::Error) -> Anomaly {
     home_error(key.into(), error).into()
 }
 
@@ -109,7 +109,7 @@ pub fn lineage_error(founder: Uuid, error: keyhome::Error) -> Anomaly {
     match error {
         keyhome::Error::Punctured => Anomaly::from_code(crate::errors::LINEAGE_DESTROYED,
             format!("The fork family of {founder} was destroyed with its last member")),
-        other => map_keyhome_error(format!("lineage of {founder}"), other),
+        other => custody_error(format!("lineage of {founder}"), other),
     }
 }
 
@@ -1369,6 +1369,13 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_lineage_write_reply_leaves_the_birth_outcome_unknown() {
+        let lost = lineage_error(Uuid::from_u128(17), keyhome::Error::Unsettled("lost".into()));
+        assert!(lost.has_detail(rtdb_value::error::public::OUTCOME_UNKNOWN));
+        assert!(Error::Anomaly(lost).is_unknown_write());
+    }
+
+    #[test]
     fn key_home_anomalies_keep_the_storage_outcome() {
         use rtdb_blob::error as storage;
         use rtdb_value::error::{Retry, public};
@@ -1382,13 +1389,13 @@ mod tests {
             (keyhome::Error::Punctured, storage::UNIT_UNREADABLE),
             (keyhome::Error::NotFound("ring".into()), storage::UNIT_KEY_MISSING),
         ] {
-            let anomaly = map_keyhome_error("ring", error);
+            let anomaly = custody_error("ring", error);
             assert_eq!(anomaly.code, code);
             assert!(!anomaly.has_detail(public::OUTCOME_UNKNOWN));
         }
-        let lost = map_keyhome_error("ring", keyhome::Error::Unsettled("lost".into()));
+        let lost = custody_error("ring", keyhome::Error::Unsettled("lost".into()));
         assert!(lost.has_detail(public::OUTCOME_UNKNOWN));
-        let denied = map_keyhome_error("ring", keyhome::Error::Denied {
+        let denied = custody_error("ring", keyhome::Error::Denied {
             operation: bijection_object_store::ObjectOperation::Put, object: "keys/ring".into(),
         });
         assert_eq!(denied.code, storage::PERMISSION_DENIED);

@@ -117,7 +117,7 @@ fn a_pools_own_keys_are_those_of_no_other_pool() {
 #[test]
 fn control_wraps_due_signing_keys_and_no_other_key() {
     let wrap = statement(&section(None, "control"), "WrapDueSigningKeys");
-    let pattern = wrap["Condition"]["StringLike"]["kms:EncryptionContext:keyhome-context"].as_str().unwrap().to_owned();
+    let pattern = wrap["Condition"]["StringLike"][format!("kms:EncryptionContext:{}", rtdb_keys::custody::WRAPPING_CONTEXT)].as_str().unwrap().to_owned();
     let context = |start: &[u8], path: &str| hex_bytes(&[start, path.as_bytes()].concat());
     assert!(covers(&pattern, &context(POOL_SIGNER.context_start(), "keys/d1/due-signing/v1/c1/p1/1")));
     assert!(!covers(&pattern, &context(SESSION_STATE.context_start(), "keys/d1/session-state/v1/c1/p1/1")));

@@ -905,13 +905,13 @@ async fn recovery_keys(region: &str) -> (ReplicaRecoveryKeys, Arc<rtdb_keys::Buc
     let domain = StorageDomain::new("domain").unwrap();
     let (serving, recovery) = regional_media();
     let generations = Arc::new(rtdb_keys::BucketKeyService::open(domain.clone(), serving, recovery.clone(), &rtdb_effects::system::effects()).await.unwrap());
-    let replica = Arc::new(keyhome::MemoryKeyBucket::new("b"));
-    let kms: Arc<dyn keyhome::Kms> = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([5; 32]), rtdb_effects::system::entropy());
+    let replica = rtdb_keys::memory::memory_bucket("b");
+    let kms: Arc<rtdb_keys::custody::DomainKey> = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([5; 32]), rtdb_effects::system::entropy());
     let home = Arc::new(rtdb_keys::keyrings::PublicationKeyHome::open(
-        "domain", Arc::new(keyhome::MemoryKeyBucket::new("a")), replica.clone(),
-        keyhome::KeyRuntime::host(),
+        "domain", rtdb_keys::memory::memory_bucket("a"), replica.clone(),
+        rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects()),
     ).await.unwrap());
-    let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(home, Arc::clone(&kms)));
+    let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(home, kms.clone()));
     let keys = ReplicaRecoveryKeys::open(region.into(), domain, recovery, replica, kms, &rtdb_effects::system::effects()).unwrap();
     (keys, generations, lineages)
 }

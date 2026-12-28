@@ -18,7 +18,8 @@ use cell_support as support;
 #[path = "support/storage_law.rs"]
 mod storage_law;
 
-use support::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, now_micros, segment_members};
+use rtdb_keys::custody::SegmentKey;
+use support::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, cut, now_micros, segment_members};
 use {logkeeper_contract::{Checkpoint, HeadVersion, KeeperId, Lsn, Record, SegmentId}, logkeeper_proto::{EndCause, Head, Head as Register, HeadRecord, Predecessor, Cause, SealedCut, SegmentRef, WriteFailure}};
 use rtdb_log::{ended::{HeadEnd, head_end}, lost_end::LostEnd};
 use rtdb_fold_persisted::durable_roots::ColdRoot;

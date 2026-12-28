@@ -31,7 +31,7 @@ def resolved_graph(dependencies):
     return workspace, meta
 
 
-QUARANTINE = '## Logkeeper quarantine\n**Quarantined crates.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.KEYHOME_QUARANTINE)) + '.'
+QUARANTINE = '## Logkeeper quarantine\n**Quarantined crates.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.LOG_CONTRACT_QUARANTINE)) + '.'
 
 
 class Architecture(unittest.TestCase):
@@ -147,7 +147,7 @@ class Architecture(unittest.TestCase):
         feeds = 'rtdb-adapter-feeds'
         self.assertEqual(ideal.MAP[feeds], 'Database serving')
         self.assertIn(feeds, third_party.purity.DECIDING)
-        self.assertIn(feeds, ideal.KEYHOME_QUARANTINE)
+        self.assertIn(feeds, ideal.LOG_CONTRACT_QUARANTINE)
         self.assertTrue(ideal.permits(feeds, 'rtdb-query', 'normal'))
         self.assertFalse(ideal.permits(feeds, 'rtdb-database', 'normal'))
         self.assertTrue(ideal.permits('rtdb-database', 'rtdb-query', 'normal'))
@@ -729,6 +729,15 @@ class Architecture(unittest.TestCase):
         for src, package in packages.items():
             for dep in package['dependencies']:
                 self.assertTrue(ideal.permits(src, dep['name'], 'normal'))
+
+    def test_only_keys_can_take_the_custody_dependency(self):
+        for kind in ('normal', 'dev', 'build'):
+            for src in ideal.MAP:
+                allowed = src == 'rtdb-keys' and kind == 'normal'
+                packages = {src: dict(dependencies=[dict(name='keyhome', rename='renamed', kind=kind)])}
+                self.assertEqual(ideal.permits(src, 'keyhome', kind), allowed)
+                self.assertEqual(ideal.quarantined_edges(packages), set() if allowed else {(kind, src, 'keyhome')})
+                self.assertEqual(ideal.outright_reason((kind, src, 'keyhome')) is None, allowed)
 
     def test_key_custody_stays_out_of_query(self):
         packages = {'rtdb-query': dict(dependencies=[dict(name='keyhome', kind=None)])}

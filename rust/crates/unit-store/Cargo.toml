@@ -18,7 +18,6 @@ verus = ["rtdb-format-keys/verus", "bijection-effects/verus", "rtdb-domain/verus
 [dependencies]
 rtdb-scalar.workspace = true
 rtdb-format-keys.workspace = true
-keyhome.workspace = true
 rtdb-register-schema.workspace = true
 rtdb-buggify.workspace = true
 arrow-array = { workspace = true, optional = true }

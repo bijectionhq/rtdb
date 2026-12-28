@@ -174,7 +174,7 @@ mod tests {
         let clock = Arc::clone(det.effects().monotonic());
         det.block_on(async {
             for (bucket, answers) in [
-                (Arc::new(keyhome::MemoryKeyBucket::new("secondary")) as Arc<dyn Bucket>, true),
+                (rtdb_keys::memory::memory_bucket("secondary"), true),
                 (Arc::new(Unreachable) as Arc<dyn Bucket>, false),
             ] {
                 let second = Arc::new(SecondKeyBucket::new(bucket, Arc::clone(&clock)));

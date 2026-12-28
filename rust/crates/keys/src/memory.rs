@@ -50,8 +50,13 @@ fn refused(slot: Option<&Slot>) -> KeyFailure {
 }
 
 /// A wrapping key over memory media. The caller retains only the RTDB data key when forking a simulation.
-pub fn memory_kms(master: &DataKey, entropy: Arc<dyn bijection_effects::Entropy>) -> Arc<dyn keyhome::Kms> {
-    Arc::new(MemoryKms::new(logkeeper_primitives::Key32::copied(master), entropy))
+pub fn memory_kms(master: &DataKey, entropy: Arc<dyn bijection_effects::Entropy>) -> Arc<crate::custody::DomainKey> {
+    crate::custody::DomainKey::memory(master, entropy)
+}
+
+/// Isolated, unversioned media for memory cells, including their log registers.
+pub fn memory_bucket(name: impl Into<String>) -> Arc<dyn bijection_object_store::Bucket> {
+    Arc::new(MemoryKeyBucket::new(name))
 }
 
 /// Ordinary, always-compiled in-memory [`KeyService`] with no fault hooks.
