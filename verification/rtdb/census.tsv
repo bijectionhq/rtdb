@@ -5810,9 +5810,9 @@ rust/crates/unit-store/src/lineage/child_edit_run.rs	rust/crates/unit-store	kern
 rust/crates/unit-store/src/lineage/fork_fence.rs	rust/crates/unit-store	kernel+test	104	0	0	6	0	0	0	73	15	10	0	0	-
 rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs	rust/crates/unit-store	kernel	9	7	0	0	0	0	0	0	0	2	7	0	closed_mark_gate;lose_run
 rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs	rust/crates/unit-store	kernel	18	13	0	0	0	0	0	0	0	5	13	0	w9_cilq_steps
-rust/crates/unit-store/src/lineage/fork_fence/gate.rs	rust/crates/unit-store	kernel+test	66	0	0	2	0	0	4	36	22	2	0	0	-
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	rust/crates/unit-store	kernel+test	69	0	0	2	0	0	4	36	25	2	0	0	-
 rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs	rust/crates/unit-store	kernel	13	12	0	0	0	0	0	0	0	1	12	0	w16_c06_steps
-rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs	rust/crates/unit-store	kernel	4	3	0	0	0	0	0	0	0	1	3	0	w33_c09_steps
+rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs	rust/crates/unit-store	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w33_c09_steps
 rust/crates/unit-store/src/lineage/fork_retention.rs	rust/crates/unit-store	kernel+test	29	0	0	0	0	0	0	21	7	1	0	0	-
 rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w41_step.rs	rust/crates/unit-store	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w41_c09_steps
 rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w50_step.rs	rust/crates/unit-store	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w50_a19_steps
