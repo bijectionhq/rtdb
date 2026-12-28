@@ -29,6 +29,7 @@ pub enum AggregateId {
     VecAgg,
     StExtent,
     StCollect,
+    StUnion,
     Extension(ExtensionFnId),
 }
 

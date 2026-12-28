@@ -18,6 +18,7 @@ use vstd::prelude::*;
     out is ArrayAgg <==> (kind is Array),
     out is StExtent <==> (kind is StExtent),
     out is StCollect <==> (kind is StCollect),
+    out is StUnion <==> (kind is StUnion),
     out is Every <==> (kind is Every),
     out is Any <==> (kind is Any),
     out is VariancePopulation <==> (kind is VariancePopulation),
@@ -35,6 +36,7 @@ pub(super) fn aggregate_operator<F>(kind: Ordinary) -> Op<F> {
         Ordinary::Array => Op::ArrayAgg,
         Ordinary::StExtent => Op::StExtent,
         Ordinary::StCollect => Op::StCollect,
+        Ordinary::StUnion => Op::StUnion,
         Ordinary::Every => Op::Every,
         Ordinary::Any => Op::Any,
         Ordinary::VariancePopulation => Op::VariancePopulation,
@@ -62,7 +64,7 @@ fn aggregate_names_reach_the_planned_factory() {
     use super::lowering_step::aggregate_named;
     for (name, op) in [
         ("sum", Op::SqlSum), ("count", Op::Count), ("array_agg", Op::ArrayAgg),
-        ("st_extent", Op::StExtent), ("st_collect", Op::StCollect),
+        ("st_extent", Op::StExtent), ("st_collect", Op::StCollect), ("st_union", Op::StUnion),
         ("every", Op::Every), ("bool_and", Op::Every), ("bool_or", Op::Any),
         ("var_pop", Op::VariancePopulation), ("var_samp", Op::VarianceSample),
         ("stddev_pop", Op::StddevPopulation), ("stddev_samp", Op::StddevSample),

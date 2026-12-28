@@ -194,7 +194,7 @@ mod construction_tests {
 #[cfg(all(test, feature = "eval"))]
 mod aggregate_tests {
     use super::execution::tests::call;
-    use crate::aggregate::SpatialAggregate::{self, Collect, Extent};
+    use crate::aggregate::SpatialAggregate::{self, Collect, Extent, Union};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_geometry::LARGE;
     use super::Value;
@@ -210,7 +210,7 @@ mod aggregate_tests {
 
     #[test]
     fn spatial_aggregates_distinguish_absence_and_typed_empty_members() {
-        for operation in [Extent, Collect] {
+        for operation in [Extent, Collect, Union] {
             assert_eq!(reduce(operation, &[]).unwrap(), Value::Null);
             assert_eq!(reduce(operation, &[Value::Null, Value::Undefined]).unwrap(), Value::Null);
             assert!(reduce(operation, &[Value::Binary(vec![0])]).is_err());
@@ -219,6 +219,7 @@ mod aggregate_tests {
         let empty = [geometry("POINT EMPTY"), Value::Null, geometry("LINESTRING EMPTY")];
         assert_eq!(reduce(Extent, &empty).unwrap(), geometry("POLYGON EMPTY"));
         assert_eq!(reduce(Collect, &empty).unwrap(), geometry("GEOMETRYCOLLECTION(POINT EMPTY,LINESTRING EMPTY)"));
+        assert_eq!(reduce(Union, &empty).unwrap(), geometry("GEOMETRYCOLLECTION EMPTY"));
         let point = geometry("POINT(3 4)");
         let rows = [point.clone(), Value::Null, geometry("GEOMETRYCOLLECTION(POINT EMPTY)"), point];
         assert_eq!(reduce(Collect, &rows).unwrap(),
@@ -266,5 +267,27 @@ mod aggregate_tests {
         let last = call("st_makepoint", &[Value::F64(-50.0 + ((count - 1) as f64) * 0.002), Value::F64(9.9)]).unwrap();
         assert_eq!(call("st_covers", &[result.clone(), first]).unwrap(), Value::Bool(true));
         assert_eq!(call("st_covers", &[result, last]).unwrap(), Value::Bool(true));
+    }
+
+    #[test]
+    fn union_aggregate_dissolves_overlapping_polygons_and_collections() {
+        let a = geometry("POLYGON((0 0,2 0,2 2,0 2,0 0))");
+        let b = geometry("POLYGON((1 1,3 1,3 3,1 3,1 1))");
+        let c = geometry("POLYGON((2 0,4 0,4 2,2 2,2 0))");
+        let single = reduce(Union, &[Value::Null, a.clone(), geometry("POINT EMPTY")]).unwrap();
+        assert_eq!(single, a);
+        let pair = reduce(Union, &[a.clone(), Value::Null, b.clone()]).unwrap();
+        let scalar = call("st_union", &[a.clone(), b.clone()]).unwrap();
+        assert_eq!(call("st_geometrytype", std::slice::from_ref(&pair)).unwrap(), Value::Utf8("ST_Polygon".into()));
+        assert_eq!(call("st_equals", &[pair.clone(), scalar]).unwrap(), Value::Bool(true));
+        let triple = reduce(Union, &[a.clone(), b.clone(), c.clone()]).unwrap();
+        let expected = call("st_union", &[pair, c]).unwrap();
+        assert_eq!(call("st_equals", &[triple, expected]).unwrap(), Value::Bool(true));
+        let nested = geometry("GEOMETRYCOLLECTION(POLYGON((0 0,2 0,2 2,0 2,0 0)),POLYGON((1 1,3 1,3 3,1 3,1 1)))");
+        let dissolved = reduce(Union, &[nested]).unwrap();
+        assert_eq!(call("st_geometrytype", std::slice::from_ref(&dissolved)).unwrap(), Value::Utf8("ST_Polygon".into()));
+        assert_eq!(call("st_equals", &[dissolved, call("st_union", &[a, b]).unwrap()]).unwrap(), Value::Bool(true));
+        let dup_point = geometry("POINT(5 6)");
+        assert_eq!(reduce(Union, &[dup_point.clone(), dup_point.clone()]).unwrap(), dup_point);
     }
 }

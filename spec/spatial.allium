@@ -23,7 +23,7 @@ use "./read.allium" as read
 -- Spatial aggregate inputs retain their original longitude spans until the group chooses its circular cover.
 -- Selected positions retain their funded input pages across batches until reduction.
 -- Each group decodes its non-null inputs and admits its result under one geometry work allowance.
--- An extent ignores empty support while a collection preserves each selected member, including empty and nested geometries.
+-- An extent ignores empty support, a dissolving union ignores empty support and returns GEOMETRYCOLLECTION EMPTY when every present input is empty, and a collection preserves each selected member, including empty and nested geometries.
 -- Collection admission checks the total component, nesting, position, ring and byte bounds after combining the members.
 -- The collection union reducer flattens collections and drops duplicate or empty leaves.
 -- Binary overlay union keeps a side or point when either operand holds it and drops edges with material on both sides.

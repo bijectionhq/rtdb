@@ -37,7 +37,7 @@ fn spatial_aggregates_preserve_their_identity_and_only_order_unquantified_collec
     let binary = LogicalType::Scalar(ScalarType::Binary).maybe();
     let source = Field { id: ColumnId(1), name: "g".into(), data_type: binary.clone(), ..field() };
     let input = Arc::new(Relation::empty(Schema::new(vec![source.clone()]).unwrap()));
-    for function in [AggregateFunction::StExtent, AggregateFunction::StCollect] {
+    for function in [AggregateFunction::StExtent, AggregateFunction::StCollect, AggregateFunction::StUnion] {
         let operation = function.spatial().unwrap();
         assert_eq!(function.id(), operation.id());
         assert_eq!(function.name(), operation.name());

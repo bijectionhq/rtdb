@@ -155,10 +155,10 @@ fn argument_usage(scalar: &ScalarName, args: &[ast::CallArg], units: bool) -> Re
 }
 
 fn scalar_unit<'a>(
-    name: &ast::ObjectName, modified: bool, units: Option<&'a ast::Ident>, treatment: bool,
+    name: &ast::ObjectName, arity: usize, modified: bool, units: Option<&'a ast::Ident>, treatment: bool,
 ) -> Result<step::LengthUnit<&'a ast::Ident>> {
     let raw = object_name_str(name);
-    let aggregate = aggregate_function(&raw).is_some() || percentile_kind(&raw).is_some();
+    let aggregate = is_ordinary_aggregate_call(&raw, arity, modified);
     step::scalar_syntax(aggregate, modified, units, treatment).map_err(|refusal| match refusal {
         step::ScalarRefusal::Aggregate => error("Aggregates are not allowed in this context"),
         step::ScalarRefusal::Modifier => grammar_rejected("A scalar function modifier"),
@@ -345,7 +345,7 @@ impl ExpressionBinder<'_, '_> {
                 let modified = step::is_modified(
                     over.is_some(), filter.is_some(), !within_group.is_empty(), distinct.is_some(), !order_by.is_empty(),
                 );
-                let unit = scalar_unit(name, modified, units.as_ref(), null_treatment.is_some())?;
+                let unit = scalar_unit(name, args.len(), modified, units.as_ref(), null_treatment.is_some())?;
                 return self.scalar_value(name, args, unit, input, replacements, demand);
             }
             K::Subquery(_) | K::ArraySubquery(_) | K::NestOne(_) | K::NestMany(_)
@@ -1421,6 +1421,15 @@ fn aggregate_function(name: &str) -> Option<OrdinaryAggregate> {
     lowering_step::aggregate_named(&name.to_lowercase())
 }
 
+/// Unmodified two-argument ST_Union resolves to the binary overlay scalar; one-argument or modified calls bind as the aggregate.
+fn is_ordinary_aggregate_call(raw_name: &str, arity: usize, modified: bool) -> bool {
+    match aggregate_function(raw_name) {
+        Some(OrdinaryAggregate::StUnion) => arity != 2 || modified,
+        Some(_) => true,
+        None => percentile_kind(raw_name).is_some(),
+    }
+}
+
 fn percentile_kind(name: &str) -> Option<PercentileKind> {
     call_step::percentile_named(&name.to_lowercase())
 }
@@ -1446,9 +1455,12 @@ pub(crate) fn aggregate_calls(expr: &ast::Expr, output: &mut Vec<(Span, ast::Exp
     if let ast::ExprKind::InList { expr, .. } = &expr.kind {
         return aggregate_calls(expr, output);
     }
-    if let ast::ExprKind::Call { name, over: None, .. } = &expr.kind {
+    if let ast::ExprKind::Call { name, distinct, args, order_by, within_group, filter, over: None, .. } = &expr.kind {
         let raw = object_name_str(name);
-        if aggregate_function(&raw).is_some() || percentile_kind(&raw).is_some() {
+        let modified = step::is_modified(
+            false, filter.is_some(), !within_group.is_empty(), distinct.is_some(), !order_by.is_empty(),
+        );
+        if is_ordinary_aggregate_call(&raw, args.len(), modified) {
             output.push((expr.span, expr.clone()));
             return Ok(());
         }
@@ -1477,9 +1489,12 @@ pub(crate) fn validate_in_list_item(expr: &ast::Expr) -> Result<()> {
     use sql_step::ListRefusal;
     let window = matches!(&expr.kind, K::Call { over: Some(_), .. });
     sql_step::in_list_item_step(contains_subquery(expr), window, || {
-        let K::Call { name, .. } = &expr.kind else { return false; };
+        let K::Call { name, distinct, args, order_by, within_group, filter, .. } = &expr.kind else { return false; };
         let raw = object_name_str(name);
-        aggregate_function(&raw).is_some() || percentile_kind(&raw).is_some()
+        let modified = step::is_modified(
+            false, filter.is_some(), !within_group.is_empty(), distinct.is_some(), !order_by.is_empty(),
+        );
+        is_ordinary_aggregate_call(&raw, args.len(), modified)
     }).map_err(|refusal| match refusal {
         ListRefusal::Subquery => error("Subqueries are not allowed in this context"),
         ListRefusal::Window => error("Window functions are not allowed in this context"),

@@ -256,6 +256,7 @@ impl AggregateFunction {
         match self {
             Self::StExtent => Some(SpatialAggregate::Extent),
             Self::StCollect => Some(SpatialAggregate::Collect),
+            Self::StUnion => Some(SpatialAggregate::Union),
             _ => None,
         }
     }
@@ -695,7 +696,7 @@ impl Relation {
         if !relation_step::aggregate_distinct_allowed(aggregate.distinct, aggregate.function.supports_distinct()) {
             return Self::invalid_relation("The aggregate factory does not support DISTINCT");
         }
-        if !aggregate.order_by.is_empty() && (aggregate.function == AggregateFunction::StExtent
+        if !aggregate.order_by.is_empty() && (matches!(aggregate.function, AggregateFunction::StExtent | AggregateFunction::StUnion)
             || (aggregate.function == AggregateFunction::StCollect && aggregate.distinct))
         {
             return Self::invalid_relation("Only unquantified ST_Collect accepts spatial input ordering");

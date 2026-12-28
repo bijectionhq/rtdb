@@ -560,6 +560,30 @@ async fn sql_spatial_aggregates_distinguish_missing_groups_empty_support_and_sea
     commit(&mut session, TxOp::sql("DELETE FROM samples".into(), None)).await;
     assert_eq!(rows(&mut session, global).await, [vec![Value::Null, Value::Null]]);
     assert!(rows(&mut session, grouped).await.is_empty());
+    // Grouped dissolving ST_Union(geom) alongside two-argument scalar ST_Union(a, b).
+    let sq_a = rows(&mut session, "SELECT ST_GeomFromText('POLYGON((0 0,2 0,2 2,0 2,0 0))')").await.remove(0).remove(0);
+    let sq_b = rows(&mut session, "SELECT ST_GeomFromText('POLYGON((1 1,3 1,3 3,1 3,1 1))')").await.remove(0).remove(0);
+    let empty_pt = rows(&mut session, "SELECT ST_GeomFromText('POINT EMPTY')").await.remove(0).remove(0);
+    let empty_gc = rows(&mut session, "SELECT ST_GeomFromText('GEOMETRYCOLLECTION EMPTY')").await.remove(0).remove(0);
+    let dissolved = rows(&mut session, "SELECT ST_Union(
+        ST_GeomFromText('POLYGON((0 0,2 0,2 2,0 2,0 0))'),
+        ST_GeomFromText('POLYGON((1 1,3 1,3 3,1 3,1 1))')
+    )").await.remove(0).remove(0);
+    placed.put("rtdb", "parcels", vec![
+        row(1, 1, sq_a.clone()), row(2, 1, sq_b.clone()), row(3, 1, Value::Null),
+        row(4, 2, empty_pt), row(5, 3, Value::Null),
+    ]).await;
+    let union_grouped = "SELECT zone_id, ST_Union(g), ST_GeometryType(ST_Union(g))
+                         FROM parcels GROUP BY zone_id ORDER BY zone_id";
+    assert_eq!(rows(&mut session, union_grouped).await, [
+        vec![Value::I64(1), dissolved.clone(), Value::Utf8("ST_Polygon".into())],
+        vec![Value::I64(2), empty_gc, Value::Utf8("ST_GeometryCollection".into())],
+        vec![Value::I64(3), Value::Null, Value::Null],
+    ]);
+    assert_eq!(rows(&mut session, "SELECT ST_Equals(ST_Union(DISTINCT g) FILTER (WHERE zone_id = 1), ST_Union(
+        ST_GeomFromText('POLYGON((0 0,2 0,2 2,0 2,0 0))'),
+        ST_GeomFromText('POLYGON((1 1,3 1,3 3,1 3,1 1))')
+    )) FROM parcels").await, [vec![Value::Bool(true)]]);
     drop(session);
     placed.stop().await;
 }

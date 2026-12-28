@@ -199,11 +199,17 @@ pub fn builtin_aggregates() -> Vec<AggregateDef> {
         AggregateDef { id, names, output_type, leaves }
     };
     let spatial = |operation: SpatialAggregate| {
-        definition(operation.id(), Nameable::named(operation.name()), spatial_output, Leaves::Null)
+        // Two-argument ST_Union owns the scalar catalog spelling; one-argument ST_Union is selected by SQL arity.
+        let names = match operation {
+            SpatialAggregate::Union => Nameable::SyntaxOnly,
+            SpatialAggregate::Extent | SpatialAggregate::Collect => Nameable::named(operation.name()),
+        };
+        definition(operation.id(), names, spatial_output, Leaves::Null)
     };
     vec![
         spatial(SpatialAggregate::Extent),
         spatial(SpatialAggregate::Collect),
+        spatial(SpatialAggregate::Union),
         definition(AggregateId::Count, Nameable::named("count"), count_output, Leaves::Zero),
         definition(AggregateId::CountStar, Nameable::SyntaxOnly, count_output, Leaves::Zero),
         definition(AggregateId::Sum, Nameable::named("sum"), sum_output, Leaves::Null),
@@ -261,7 +267,7 @@ mod tests {
     #[test]
     fn spatial_aggregates_skip_nulls_even_in_unfiltered_groups() {
         let binary = scalar(ScalarType::Binary).maybe();
-        for id in [AggregateId::StExtent, AggregateId::StCollect] {
+        for id in [AggregateId::StExtent, AggregateId::StCollect, AggregateId::StUnion] {
             for input in [LogicalType::Nothing, LogicalType::Null, binary.clone()] {
                 assert_eq!(output_type_for(id, &input, true, false).unwrap(), binary);
             }

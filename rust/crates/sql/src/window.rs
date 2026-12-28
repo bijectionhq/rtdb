@@ -329,6 +329,7 @@ const AGGREGATE_WINDOW_FUNCTIONS: &[&str] = &[
     "array_agg",
     "st_extent",
     "st_collect",
+    "st_union",
     "avg",
     "max",
     "min",

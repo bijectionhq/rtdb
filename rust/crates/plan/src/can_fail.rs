@@ -105,7 +105,7 @@ pub(crate) fn aggregates_infallibly(aggregate: &AggregateExpr) -> bool {
     let totality = match aggregate.function {
         A::Count | A::CountStar | A::ArrayAgg => Totality::Always,
         // A binary value may fail geometry admission even when the argument is total.
-        A::StExtent | A::StCollect => Totality::Unknown,
+        A::StExtent | A::StCollect | A::StUnion => Totality::Unknown,
         A::Min | A::Max => Totality::WhereKept { held: keeps(aggregate.argument.as_ref(), |scalar| matches!(scalar,
             ScalarType::Bool | ScalarType::I64 | ScalarType::F32 | ScalarType::F64 | ScalarType::Utf8 | ScalarType::Uuid | ScalarType::DateDay)) },
         A::Every | A::Any => Totality::WhereKept { held: keeps(aggregate.argument.as_ref(), |scalar| *scalar == ScalarType::Bool) },

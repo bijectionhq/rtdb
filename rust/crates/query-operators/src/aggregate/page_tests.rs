@@ -2685,7 +2685,7 @@ async fn spatial_global_reduction_checks_types_input_and_scratch_lease() {
     let input = LogicalType::Scalar(ScalarType::Binary);
     let normal = execution(1);
     let small = execution_with_budget(TestOptions::default(), 1 << 20);
-    for function in [AggregateFunction::StExtent, AggregateFunction::StCollect] {
+    for function in [AggregateFunction::StExtent, AggregateFunction::StCollect, AggregateFunction::StUnion] {
         let global = |execution: &TestExecution, pages| {
             primitive_cursor(execution, function.clone(), input.clone(), input.clone(), pages, None)
         };
@@ -2695,7 +2695,7 @@ async fn spatial_global_reduction_checks_types_input_and_scratch_lease() {
         let mut limited = global(&small, vec![vec![tagged_point(2.)]]);
         assert!(limited.next_batch().await.err().unwrap().is_memory_exhausted());
         let result = primitive_result(global(&normal, vec![vec![Value::Null], vec![tagged_point(2.)]])).await;
-        let expected = if function == AggregateFunction::StExtent { tagged_point(2.) } else { tagged_collection(&[tagged_point(2.)]) };
+        let expected = if function == AggregateFunction::StCollect { tagged_collection(&[tagged_point(2.)]) } else { tagged_point(2.) };
         assert_eq!(result, expected);
     }
 }
@@ -2723,4 +2723,42 @@ async fn spatial_collect_orders_and_deduplicates_across_page_boundaries() {
         tagged_collection(&[tagged_point(1.), tagged_point(2.)]),
         tagged_collection(&[tagged_point(2.), tagged_point(1.), tagged_point(1.)]),
     ]);
+}
+
+#[tokio::test]
+async fn spatial_union_dissolves_groups_across_pages_and_preserves_empty_and_null() {
+    let execution = execution(2);
+    let memory = &execution.context.memory;
+    let baseline = memory.used_bytes();
+    let input = LogicalType::Scalar(ScalarType::Binary).maybe();
+    let empty_poly = Value::Binary(vec![0, 1, 3, 0, 0, 0, 0, 0, 0, 0]);
+    let empty_coll = Value::Binary(vec![0, 1, 7, 0, 0, 0, 0, 0, 0, 0]);
+    let first = ColumnBatch::from_rows(&[
+        vec![Value::I64(0), tagged_point(1.)],
+        vec![Value::I64(1), Value::Null],
+        vec![Value::I64(2), empty_poly.clone()],
+    ], memory).unwrap();
+    let second = ColumnBatch::from_rows(&[
+        vec![Value::I64(0), tagged_point(1.)],
+        vec![Value::I64(2), empty_poly],
+    ], memory).unwrap();
+    let key = field(0, LogicalType::Scalar(ScalarType::I64));
+    let geometry = field(1, input.clone());
+    let schema = Schema::new(vec![key.clone(), geometry.clone()]).unwrap();
+    let group = NamedExpr { field: field(2, key.data_type.clone()), expr: key.expression() };
+    let union = AggregateExpr {
+        field: field(3, input), function: AggregateFunction::StUnion, argument: Some(geometry.expression()),
+        distinct: false, filter: None, order_by: vec![],
+    };
+    let (mut cursor, _) = cursor(&execution, schema, vec![], vec![group], vec![union], None);
+    cursor.input = Some(BatchInput::native(Box::new(Pages([first, second].into()))));
+    let page = cursor.next_batch().await.unwrap().unwrap();
+    assert_eq!(sorted_rows(&page), [
+        vec![Value::I64(0), tagged_point(1.)],
+        vec![Value::I64(1), Value::Null],
+        vec![Value::I64(2), empty_coll],
+    ]);
+    assert!(cursor.next_batch().await.unwrap().is_none());
+    drop((page, cursor));
+    assert_eq!(memory.used_bytes(), baseline);
 }

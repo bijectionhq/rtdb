@@ -161,5 +161,6 @@ fn ordered_collections_include_geometry_but_exclude_extent_and_vectors() {
     assert!(collection_step(AggregateId::ArrayAgg));
     assert!(collection_step(AggregateId::StCollect));
     assert!(!collection_step(AggregateId::StExtent));
+    assert!(!collection_step(AggregateId::StUnion));
     assert!(!collection_step(AggregateId::VecAgg));
 }

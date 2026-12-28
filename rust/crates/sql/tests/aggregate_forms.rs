@@ -301,8 +301,44 @@ async fn spatial_aggregates_bind_binary_results_and_explain_their_modifiers() {
     for invalid in [
         "ST_Extent(1)", "ST_Collect('text')", "ST_Extent(*)", "ST_Collect()", "ST_Extent(g, g)",
         "ST_Extent(g ORDER BY g)", "ST_Collect(DISTINCT g ORDER BY g)", "ST_Collect(ALL g ORDER BY g)",
+        "ST_Union(1)", "ST_Union(*)", "ST_Union()", "ST_Union(g ORDER BY g)",
+        "ST_Union(g, g) FILTER (WHERE TRUE)", "ST_Union(DISTINCT g, g)", "ST_Union(g, g, g)",
     ] {
         let text = format!("SELECT {invalid} FROM (SELECT ST_MakePoint(0, 0) AS g) AS shapes");
         assert!(prepare(&text, &context.catalog, &PrepareOptions::default()).is_err(), "{invalid}");
     }
+}
+
+#[tokio::test]
+async fn sql_st_union_dispatches_one_arg_aggregate_and_two_arg_scalar() {
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
+    let context = context();
+    let agg_query = "SELECT ST_Union(DISTINCT ST_GeomFromText(w)) FILTER (WHERE keep) AS dissolved
+                     FROM (VALUES
+                        ('POLYGON((0 0,2 0,2 2,0 2,0 0))', TRUE),
+                        ('POLYGON((1 1,3 1,3 3,1 3,1 1))', TRUE),
+                        ('POLYGON((10 10,11 10,11 11,10 11,10 10))', FALSE)
+                     ) t(w, keep)";
+    let prepared = prepare(agg_query, &context.catalog, &PrepareOptions::default()).unwrap();
+    let Statement::Query(relation) = prepared.statement else { panic!("Expected query") };
+    let aggregates = aggregate_nodes(&relation);
+    assert_eq!(aggregates.len(), 1);
+    assert_eq!(aggregates[0].field.data_type, LogicalType::Scalar(ScalarType::Binary).maybe());
+    let forms = aggregate_forms(&sql(&context, &format!("EXPLAIN {agg_query}")).await.unwrap());
+    assert!(forms.iter().any(|form| form.starts_with("(st_union_distinct ") && form.contains(":filter")), "{forms:?}");
+    let scalar_query = "SELECT ST_Union(
+                            ST_GeomFromText('POLYGON((0 0,2 0,2 2,0 2,0 0))'),
+                            ST_GeomFromText('POLYGON((1 1,3 1,3 3,1 3,1 1))')
+                        )";
+    assert_eq!(sql(&context, agg_query).await.unwrap(), sql(&context, scalar_query).await.unwrap());
+    // Two-arg scalar wrapping a one-arg aggregate in the same SELECT, plus two-arg scalar in WHERE.
+    let combined = "SELECT ST_GeometryType(ST_Union(ST_Union(g), ST_MakePoint(5, 5)))
+                    FROM (VALUES (ST_MakePoint(1, 1)), (ST_MakePoint(1, 1))) t(g)
+                    WHERE NOT ST_IsEmpty(ST_Union(g, g))";
+    assert_eq!(sql(&context, combined).await.unwrap(), [vec![Value::Utf8("ST_MultiPoint".into())]]);
+    // One-arg ST_Union in WHERE is rejected as an aggregate.
+    assert!(prepare(
+        "SELECT g FROM (SELECT ST_MakePoint(0, 0) AS g) t WHERE NOT ST_IsEmpty(ST_Union(g))",
+        &context.catalog, &PrepareOptions::default(),
+    ).is_err());
 }

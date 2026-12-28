@@ -628,7 +628,7 @@ impl AggregateColumn {
             AggregateFunction::Count | AggregateFunction::CountStar =>
                 Accumulation::Counts(GroupStates::new(execution.memory())?),
             AggregateFunction::ArrayAgg | AggregateFunction::VecAgg | AggregateFunction::Percentile { .. }
-            | AggregateFunction::StExtent | AggregateFunction::StCollect => {
+            | AggregateFunction::StExtent | AggregateFunction::StCollect | AggregateFunction::StUnion => {
                 let order = CollectionOrder::new(aggregate, schema)?;
                 Accumulation::Vectors(CollectionVectors::new(execution.memory(), order)?)
             }
@@ -680,7 +680,7 @@ impl AggregateColumn {
         let Rows { batch, shape, .. } = input;
         let argument = argument.ok_or_else(|| invalid(crate::errors::AGGREGATE_STATE, "Collected aggregate argument is absent"))?;
         if matches!(aggregate.function, AggregateFunction::Percentile { .. }
-            | AggregateFunction::StExtent | AggregateFunction::StCollect)
+            | AggregateFunction::StExtent | AggregateFunction::StCollect | AggregateFunction::StUnion)
         {
             for (row, selected) in mask.flags(input.len(), scope)?.iter_mut().enumerate() {
                 execution.check_cancelled_at(row)?;

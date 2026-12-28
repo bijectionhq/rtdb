@@ -588,6 +588,7 @@ fn finish_extent(mut state: ExtentState, space: GeometrySpace, work: &mut Geomet
 enum SpatialReduction {
     Extent { state: ExtentState, band: Option<Geometry> },
     Collect(Vec<Geometry>),
+    Union { acc: Option<Geometry>, dissolved: bool },
 }
 
 impl SpatialReduction {
@@ -619,6 +620,30 @@ impl SpatialReduction {
                 }
                 members.push(geometry);
             }
+            Self::Union { acc, dissolved } => {
+                let bytes = geometry.retained_bytes();
+                if geometry.is_empty() {
+                    work.release(bytes);
+                    return Ok(());
+                }
+                match acc.take() {
+                    None => *acc = Some(geometry),
+                    Some(current) => {
+                        let current_bytes = current.retained_bytes();
+                        let merged = work.scoped(|work| {
+                            rtdb_geometry::operations::overlay(&current, &geometry, Overlay::Union, work)
+                                .map_err(geometry_error)
+                        })?;
+                        drop(current);
+                        drop(geometry);
+                        work.release(current_bytes);
+                        work.release(bytes);
+                        work.allocate(merged.retained_bytes()).map_err(geometry_error)?;
+                        *acc = Some(merged);
+                        *dissolved = true;
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -632,6 +657,17 @@ impl SpatialReduction {
                 let collection = Geometry::new(Kind::GeometryCollection, Coords::Collection(members), space);
                 work.allocate(collection.wkb_len()).map_err(geometry_error)?;
                 wkb::decode_with_work(&collection.wkb(), &collection.space, &LARGE, work).map_err(geometry_error)
+            }
+            Self::Union { acc: None, .. } => Ok(Geometry::new(Kind::GeometryCollection, Coords::Empty, space)),
+            Self::Union { acc: Some(geometry), dissolved } => {
+                if !dissolved && geometry.kind == Kind::GeometryCollection {
+                    let empty = Geometry::new(Kind::GeometryCollection, Coords::Empty, space);
+                    return work.scoped(|work| {
+                        rtdb_geometry::operations::overlay(&geometry, &empty, Overlay::Union, work)
+                            .map_err(geometry_error)
+                    });
+                }
+                Ok(geometry)
             }
         }
     }
@@ -650,6 +686,7 @@ impl SpatialAggregate {
             let mut reduction = match self {
                 Self::Extent => SpatialReduction::Extent { state: ExtentState::new(true), band: None },
                 Self::Collect => SpatialReduction::Collect(Vec::new()),
+                Self::Union => SpatialReduction::Union { acc: None, dissolved: false },
             };
             let mut present = false;
             for row in rows {
