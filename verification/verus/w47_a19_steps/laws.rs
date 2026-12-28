@@ -1,6 +1,6 @@
 //! Reapplying allocation bounds and observing an erase across successive reads.
 
-use crate::database_w47_step::{Progress, capped, pending};
+use crate::database_w47_step::{capped, erase_pending};
 use vstd::prelude::*;
 
 verus! {
@@ -13,16 +13,14 @@ proof fn tighter_budget_wins_in_either_order(bytes: usize, tighter: usize, engin
 {
 }
 
-proof fn only_purge_ends_pending_work(next: Progress)
-    ensures
-        pending::<()>(Ok(Progress::Pending)) == pending::<()>(Ok(Progress::Unproven)),
-        (pending::<()>(Ok(next)) == Ok(false)) <==> (next is Purged),
+/// A known erase stops being pending on the first checkpoint that reaches its position.
+fn checkpoint_progress(position: u64, floor: u64, later: u64)
+    requires floor <= later,
 {
-}
-
-proof fn failed_observation_preserves_the_error<E>(error: E)
-    ensures pending(Err(error)) == Err(error),
-{
+    let before = erase_pending(Some(position), floor);
+    let after = erase_pending(Some(position), later);
+    assert((before == Some(true) && after == Some(false)) <==> (floor < position <= later));
+    assert(before == Some(false) ==> after == Some(false));
 }
 
 }

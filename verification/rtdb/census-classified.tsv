@@ -10874,7 +10874,7 @@ rust/crates/embedded/src/checkpoint.rs	stage	shell	Constructs the staged predece
 rust/crates/embedded/src/checkpoint.rs	table_writes	shell	Decodes Arrow events by transaction version and restores an empty table declaration at the image tip when no stream exists.
 rust/crates/embedded/src/database.rs	at_end_of_life	shell	runs the work at the time of the client where database_w33_step::ends_lives allows it, and otherwise guards the cut and answers the reading
 rust/crates/embedded/src/database.rs	attempt	shell	compacts, submits at the time of the client, runs the owed part of an erase and guards the answer
-rust/crates/embedded/src/database.rs	checkpoint	shell	runs the checkpoint of the local database and dates it by a stopwatch that the client starts after the removal
+rust/crates/embedded/src/database.rs	checkpoint	shell	Delegates checkpoint publication to the resumed local writer.
 rust/crates/embedded/src/database.rs	checkpoint_due	shell	one call of the local database
 rust/crates/embedded/src/database.rs	clock	shell	reads the clock of the client and guards the cut before it answers
 rust/crates/embedded/src/database.rs	compact	shell	runs a checkpoint that is due; database_w33_step::stops_the_call decides whether its end stops the caller
@@ -10922,7 +10922,7 @@ rust/crates/embedded/src/engine.rs	current	shell	Wraps the local key as the newe
 rust/crates/embedded/src/engine.rs	cut	shell	Reads the transaction state cut.
 rust/crates/embedded/src/engine.rs	decide	shell	Installs the successor only when prepare returns Append and returns its evidence.
 rust/crates/embedded/src/engine.rs	dispatch_write	shell	Loads missing reads for dispatch_request and records a successor only for a prepared decision.
-rust/crates/embedded/src/engine.rs	erase_pending	shell	Looks up the erase cut and calls advances against the checkpoint floor, refusing unknown IDs.
+rust/crates/embedded/src/engine.rs	erase_pending	shell	Projects the erase position and checkpoint floor into database::erase_pending and maps a missing identity to the invalid request anomaly.
 rust/crates/embedded/src/engine.rs	evaluate	shell	Executes the captured typed read with the admission and sealing work selected by witness_work.
 rust/crates/embedded/src/engine.rs	get	shell	Returns the local material only for generation_matches.
 rust/crates/embedded/src/engine.rs	head	shell	Borrows the transaction head.

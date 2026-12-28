@@ -1,7 +1,8 @@
 {
-  "summary": "Embedded checkpoint images respect both allocation limits and only a proven purge ends physical erase work.",
+  "summary": "Embedded images respect both allocation limits and known erases stay pending above the installed checkpoint floor.",
   "caller_sources": [
     "rust/crates/embedded/src/database.rs",
+    "rust/crates/embedded/src/engine.rs",
     "rust/crates/embedded/src/registered.rs"
   ],
   "flags": [
@@ -15,8 +16,7 @@
     "proof::database_w47_step::image_limit": "rust/crates/embedded/src/database/database_w47_step.rs",
     "proof::database_w47_step::erase_pending": "rust/crates/embedded/src/database/database_w47_step.rs",
     "proof::laws::tighter_budget_wins_in_either_order": "verification/verus/w47_a19_steps/laws.rs",
-    "proof::laws::only_purge_ends_pending_work": "verification/verus/w47_a19_steps/laws.rs",
-    "proof::laws::failed_observation_preserves_the_error": "verification/verus/w47_a19_steps/laws.rs"
+    "proof::laws::checkpoint_progress": "verification/verus/w47_a19_steps/laws.rs"
   },
   "controls": {
     "w47-a19-image-limit": {
@@ -36,13 +36,13 @@
         }
       ]
     },
-    "w47-a19-unproven-erase": {
-      "defect": "Reports an unproven erase as complete.",
+    "w47-a19-erase-at-floor": {
+      "defect": "Keeps an erase pending at the exact checkpoint floor.",
       "mutate": [
         {
           "file": "rust/crates/embedded/src/database/database_w47_step.rs",
-          "find": "Ok(Progress::Pending | Progress::Unproven) => Ok(true),",
-          "replace": "Ok(Progress::Pending) => Ok(true),\n        Ok(Progress::Unproven) => Ok(false),"
+          "find": "Some(at) => Some(at > floor),",
+          "replace": "Some(at) => Some(at >= floor),"
         }
       ],
       "expect": [
@@ -50,6 +50,40 @@
           "file": "rust/crates/embedded/src/database/database_w47_step.rs",
           "function": "erase_pending",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a19-unknown-erase": {
+      "defect": "Reports a missing erase identity as completed.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w47_step.rs",
+          "find": "None => None,",
+          "replace": "None => Some(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w47_step.rs",
+          "function": "erase_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a19-stale-checkpoint": {
+      "defect": "Observes the old floor after installing the next checkpoint.",
+      "mutate": [
+        {
+          "file": "verification/verus/w47_a19_steps/laws.rs",
+          "find": "let after = erase_pending(Some(position), later);",
+          "replace": "let after = erase_pending(Some(position), floor);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w47_a19_steps/laws.rs",
+          "function": "checkpoint_progress",
+          "category": "assertion failed"
         }
       ]
     }

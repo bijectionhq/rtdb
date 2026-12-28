@@ -11,6 +11,17 @@ def follows (previous : Option Nat) (number checkpoint : Nat) : Prop :=
 
 def covered (number checkpoint : Nat) : Prop := number ≤ checkpoint
 
+/-- Erase work compares the erase version with the floor of the installed image.
+A planned floor cannot discharge work before the checkpoint is published. -/
+def eraseOutstanding (position floor : Nat) : Prop := floor < position
+
+theorem checkpoint_finishes_erase {position floor next : Nat} (advance : floor ≤ next) :
+    (eraseOutstanding position floor ∧ ¬ eraseOutstanding position next ↔
+      floor < position ∧ position ≤ next) ∧
+    (¬ eraseOutstanding position floor → ¬ eraseOutstanding position next) := by
+  unfold eraseOutstanding
+  omega
+
 /-- A fresh identity denotes one writer opening and one group under its lock.
 Even groups at the same sequence are distinct. Failure yields no completion. -/
 structure GroupCompletion where

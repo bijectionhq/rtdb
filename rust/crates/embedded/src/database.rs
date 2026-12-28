@@ -2,8 +2,6 @@
 use std::{fmt, io, path::{Path, PathBuf}};
 
 use {rtdb_frame_evidence::{decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, Refusal as LogRefusal, Settled, Tip}}, rtdb_history::history_pin::RaisedFloor};
-#[cfg(test)]
-use rtdb_typed_model::purge::ErasureState;
 use rtdb_typed_model::{query::Query, submit::{Evidence, Refusal, Submit}};
 use rtdb_query::sections::read::{ReadRefusal, WorkClock};
 use rtdb_journal::AnswerGuard;
@@ -23,12 +21,10 @@ use crate::replica;
 
 mod database_w33_step;
 mod database_w40_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_w47_step;
 use database_w33_step::Opening;
 use database_w40_step::{Settlement, failed};
-#[cfg(test)]
-use database_w47_step::Progress;
+pub(crate) use database_w47_step::erase_pending;
 
 /// Separates the name that a key gives its database from every other hash of the key.
 const NAMED_BY_KEY: &[u8] = b"rtdb/embedded/database-id/v1";
@@ -156,16 +152,6 @@ impl Decided {
     /// Whether the submission changed the database, now or when it was first decided.
     #[cfg(test)]
     pub fn applied(&self) -> bool { matches!(self.outcome, Ok(Evidence::Applied { .. })) }
-}
-
-/// Standalone, registered and linked writers report the same physical erase obligation.
-#[cfg(test)]
-pub(crate) fn erase_work(status: Result<ErasureState, Anomaly>) -> Result<bool, Anomaly> {
-    database_w47_step::erase_pending(status.map(|state| match state {
-        ErasureState::Pending { .. } => Progress::Pending,
-        ErasureState::Purged { .. } => Progress::Purged,
-        ErasureState::Unproven { .. } => Progress::Unproven,
-    }))
 }
 
 /// Work that ends the life of data because its time is over.

@@ -52,16 +52,11 @@ fn an_undecided_retry_can_replace_a_doubt_only_after_refusal() {
 }
 
 #[test]
-fn an_unproven_erase_still_needs_work() {
-    use rtdb_storage_encoding::coord::{Cut, TimedCut};
-    use rtdb_typed_model::purge::{ErasureState, MissingLine};
-
-    let state = ErasureState::Unproven {
-        erased: TimedCut { basis: Cut::new([1; 16], 7), system_time: Timestamp(10) },
-        target: Timestamp(20), erase_by: Timestamp(30),
-        missing: BTreeSet::from([MissingLine::Audit]), may_remain: Default::default(),
-    };
-    assert!(super::erase_work(Ok(state)).unwrap());
+fn an_erase_needs_a_known_position_and_an_inclusive_checkpoint_floor() {
+    assert_eq!(super::erase_pending(None, u64::MAX), None);
+    assert_eq!(super::erase_pending(Some(7), 6), Some(true));
+    assert_eq!(super::erase_pending(Some(7), 7), Some(false));
+    assert_eq!(super::erase_pending(Some(7), 8), Some(false));
 }
 
 #[test]

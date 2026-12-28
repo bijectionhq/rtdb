@@ -1,5 +1,12 @@
 [
   {
+    "name": "embedded_erase_at_checkpoint_still_pending",
+    "file": "rust/crates/embedded/src/database/database_w47_step.rs",
+    "find": "    floor < position",
+    "replace": "    floor <= position",
+    "theorem": "link_erase_outstanding"
+  },
+  {
     "name": "unchanged_cursor_reopens_a_commit",
     "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "find": "changed && held == Some(requested)",

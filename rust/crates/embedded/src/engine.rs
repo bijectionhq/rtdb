@@ -350,7 +350,8 @@ impl Engine {
 
 impl Engine {
     pub(crate) fn erase_pending(&self, id: &[u8; 16]) -> Result<bool> {
-        self.erases.get(id).map(|cut| fold_step::advances(cut.basis.position(), self.checkpoint_floor.0)).ok_or_else(|| {
+        let position = self.erases.get(id).map(|cut| cut.basis.position());
+        crate::database::erase_pending(position, self.checkpoint_floor.0).ok_or_else(|| {
             Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Unknown erasure identity")
         })
     }

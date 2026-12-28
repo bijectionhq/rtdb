@@ -6,6 +6,13 @@ namespace RTDB.Link.embedded_wal
 
 open RTDB.Recovery
 
+theorem link_erase_outstanding (position floor : Nat) :
+    erase_outstanding position floor ↔ EmbeddedWal.eraseOutstanding position floor := by
+  simp [erase_outstanding, EmbeddedWal.eraseOutstanding]
+
+#print axioms link_erase_outstanding
+#print axioms EmbeddedWal.checkpoint_finishes_erase
+
 theorem link_supports_destruction (attested durable : Bool) :
     supports_destruction attested durable ↔ RTDB.Erase.Physical.destructionCertificate attested durable := by
   simp [supports_destruction, RTDB.Erase.Physical.destructionCertificate]

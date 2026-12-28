@@ -5,12 +5,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) enum Progress {
-    Pending,
-    Purged,
-    Unproven,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -18,11 +12,9 @@ pub(super) open spec fn capped(bytes: usize, maximum: usize) -> usize {
     if bytes <= maximum { bytes } else { maximum }
 }
 
-pub(super) open spec fn pending<E>(status: Result<Progress, E>) -> Result<bool, E> {
-    match status {
-        Ok(progress) => Ok(!(progress is Purged)),
-        Err(error) => Err(error),
-    }
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.eraseOutstanding
+pub(crate) open spec fn erase_outstanding(position: u64, floor: u64) -> bool {
+    floor < position
 }
 
 }
@@ -38,11 +30,14 @@ pub(super) fn image_limit(bytes: usize, maximum: usize) -> usize {
     if bytes > maximum { maximum } else { bytes }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == pending(status)))]
-pub(super) fn erase_pending<E>(status: Result<Progress, E>) -> Result<bool, E> {
-    match status {
-        Ok(Progress::Pending | Progress::Unproven) => Ok(true),
-        Ok(Progress::Purged) => Ok(false),
-        Err(error) => Err(error),
+/// A missing identity cannot establish either pending work or completion.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is None) <==> (position is None),
+    position matches Some(at) ==> out == Some(erase_outstanding(at, floor)),
+))]
+pub(crate) fn erase_pending(position: Option<u64>, floor: u64) -> Option<bool> {
+    match position {
+        Some(at) => Some(at > floor),
+        None => None,
     }
 }
