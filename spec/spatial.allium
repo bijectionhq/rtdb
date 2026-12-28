@@ -15,6 +15,8 @@ use "./read.allium" as read
 -- Exact evaluation and its portable binding use the same operation arity, operand rules and typed refusals.
 -- SQL constructive operations decode both recorded positions and tagged geometries at the large tier.
 -- Realization shares the call's remaining step and memory allowance and admits the complete result before encoding.
+-- Spatial aggregate inputs retain their original longitude spans until the group chooses its circular cover.
+-- Collection admission checks the total component, nesting, position, ring and byte bounds after combining the members.
 -- Union flattens collections and drops duplicate or empty leaves without dissolving polygon boundaries.
 -- A refused overlay or offset propagates its refusal even when another operand has empty support.
 -- Geographic area uses the same edge turns for a polygon and the exposed boundary of a collection.

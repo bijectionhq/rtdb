@@ -157,6 +157,28 @@ pub fn require_boolean_input(input: &LogicalType) -> Result<()> {
     }
 }
 
+/// Spatial reductions share the scalar geometry input domain and always
+/// answer a nullable tagged binary, including over a nonempty group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpatialAggregate { Extent, Collect }
+
+impl SpatialAggregate {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Extent => "st_extent",
+            Self::Collect => "st_collect",
+        }
+    }
+
+    pub fn output_type(self, input: &LogicalType) -> Result<LogicalType> {
+        if !input.all_legs_match(|leg| crate::catalog::TypePattern::Binary.matches(leg)) {
+            return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH,
+                format!("{} requires binary geometry", self.name())));
+        }
+        Ok(LogicalType::Scalar(ScalarType::Binary).maybe())
+    }
+}
+
 fn list_output(input: &LogicalType) -> Result<LogicalType> { Ok(LogicalType::list(input.clone())) }
 
 fn percentile_disc_output(input: &LogicalType) -> Result<LogicalType> {

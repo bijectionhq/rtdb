@@ -6,6 +6,7 @@ use std::{collections::BTreeSet, mem::size_of, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
+use rtdb_lang::aggregate::SpatialAggregate;
 use rtdb_storage_encoding::numeric::number;
 use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileFraction, PercentileKind, Schema};
 use {rtdb_storage_encoding::{logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_value::error::Result};
@@ -760,6 +761,60 @@ fn validate_collection_order(aggregate: &AggregateExpr, types: &AggregateTypes, 
         }
     }
     Ok(())
+}
+
+/// Selected non-null positions share the page custody of list aggregates.
+/// Only one group at a time holds decoded geometry and its scratch lease.
+pub struct SpatialGroups {
+    operation: SpatialAggregate,
+    output: LogicalType,
+    vectors: CollectionVectors,
+}
+
+impl SpatialGroups {
+    pub fn new(operation: SpatialAggregate, input: &LogicalType, execution: &impl AggregateWork) -> Result<Self> {
+        let output = operation.output_type(input)?;
+        Ok(Self { operation, output, vectors: CollectionVectors::new(execution.memory(), None)? })
+    }
+
+    pub fn append(
+        &mut self, input: Rows<'_>, mapping: GroupMapping<'_>, selected: impl Fn(usize) -> bool,
+        groups: usize, argument: usize, execution: &impl AggregateWork,
+    ) -> Result<()> {
+        crate::column_at(input.batch, argument)?;
+        let _scratch = execution.memory().reserve(input.len())?;
+        let mut present = Vec::with_capacity(input.len());
+        for row in 0..input.len() {
+            execution.check_cancelled_at(row)?;
+            present.push(selected(row) && count_is_present(input, row, Some(argument))?);
+        }
+        self.vectors.shape = self.vectors.shape.merge(input.shape);
+        let picks = mapping.iter().zip(present.iter()).enumerate()
+            .filter_map(|(row, (group, keep))| keep.then_some((row, group)));
+        self.vectors.collect(input.batch, argument, picks, groups, execution)
+    }
+
+    pub fn finish(self, groups: usize, execution: &impl AggregateWork) -> Result<(Column, Arc<MemoryReservation>)> {
+        let memory = execution.memory();
+        let mut reservation = memory.reserve(groups.saturating_mul(size_of::<Value>()))?;
+        let mut values = Vec::with_capacity(groups);
+        for group in 0..groups {
+            execution.check_cancelled_at(group)?;
+            let picks = self.vectors.groups.get(group).map_or(&[][..], Vec::as_slice);
+            let rows = picks.iter().enumerate().map(|(index, &(page, row))| {
+                execution.check_cancelled_at(index)?;
+                let batch = self.vectors.batches.get(page).ok_or_else(|| crate::broken("Spatial aggregate page is absent"))?;
+                Rows { batch, shape: self.vectors.shape, memory }.value(row, Some(0))
+            });
+            let value = self.operation.reduce(rows, memory)?;
+            crate::sole(&mut reservation)?.extend(value.retained_bytes()?)?;
+            values.push(value);
+        }
+        let logical = self.output;
+        let field = Arc::new(rtdb_columnar::to_field(self.operation.name(), &logical)?);
+        let funded = rtdb_columnar::build_funded_column(&logical, &values, memory)?;
+        Ok((Column::Arrow { array: Arc::clone(funded.array()), field, logical: Some(logical) }, memory.reserve(0)?))
+    }
 }
 
 struct CollectionVectors {

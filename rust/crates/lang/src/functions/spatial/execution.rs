@@ -1,5 +1,8 @@
 use super::spatial_step;
 
+use std::sync::Arc;
+use rtdb_budget::memory::MemoryBudget;
+
 use rtdb_geometry::{
     Coords, Geometry, GeometrySpace, GeometryWork, Kind, LARGE, Pos, arcs,
     measure::{Measurement, measure}, operations::Overlay, predicates::{self, TopologyPredicate}, wkb, wkt,
@@ -11,6 +14,7 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     value::Value,
 }};
 
+use crate::aggregate::SpatialAggregate;
 use crate::catalog::ScalarId;
 use crate::context::EvalContext;
 
@@ -557,6 +561,56 @@ pub(super) fn envelope(geometry: &Geometry, work: &mut GeometryWork) -> Result<G
     let result = Geometry::new(kind, coords, geometry.space.clone());
     work.allocate(result.retained_bytes()).map_err(geometry_error)?;
     wkb::decode_with_work(&result.wkb(), &geometry.space, &LARGE, work).map_err(geometry_error)
+}
+
+impl SpatialAggregate {
+    /// Reduce one group's selected inputs under one scratch lease. The caller
+    /// retains the input pages and funds the result after this call.
+    pub fn reduce<T: AsRef<Value>>(
+        self, rows: impl ExactSizeIterator<Item = Result<T>>, budget: &Arc<MemoryBudget>,
+    ) -> Result<Value> {
+        if rows.len() == 0 { return Ok(Value::Null); }
+        let _lease = budget.reserve(WORK_BYTES)?;
+        let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
+        let result = work.scoped(|work| {
+            let mut members = Vec::new();
+            let mut present = false;
+            for row in rows {
+                let row = row?;
+                if is_null(row.as_ref()) { continue; }
+                let Value::Binary(bytes) = row.as_ref() else { return Err(invalid("Expected binary geometry")); };
+                let geometry = decode_geometry(bytes, work)?;
+                present = true;
+                if matches!(self, Self::Extent) && geometry.is_empty() {
+                    work.release(geometry.retained_bytes());
+                } else {
+                    if members.len() == members.capacity() {
+                        let more = members.len().max(1);
+                        work.allocate(more * size_of::<Geometry>()).map_err(geometry_error)?;
+                        members.reserve_exact(more);
+                    }
+                    members.push(geometry);
+                }
+            }
+            if !present { return Ok(None); }
+            let space = GeometrySpace::wgs84_xy();
+            let result = match self {
+                // A scratch collection lets the envelope visit every original arc
+                // and sample before choosing the widest gap, once for the group.
+                Self::Extent => match members.as_slice() {
+                    [only] => envelope(only, work)?,
+                    _ => envelope(&Geometry::new(Kind::GeometryCollection, Coords::Collection(members), space), work)?,
+                },
+                Self::Collect => {
+                    let collection = Geometry::new(Kind::GeometryCollection, Coords::Collection(members), space);
+                    work.allocate(collection.wkb_len()).map_err(geometry_error)?;
+                    wkb::decode_with_work(&collection.wkb(), &collection.space, &LARGE, work).map_err(geometry_error)?
+                }
+            };
+            Ok(Some(result))
+        })?;
+        result.map_or(Ok(Value::Null), |geometry| tagged_result(geometry, &mut work))
+    }
 }
 
 pub(super) fn eval_st_unary(

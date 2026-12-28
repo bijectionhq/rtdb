@@ -169,3 +169,56 @@ mod construction_tests {
         assert_eq!(call("st_isempty", &[difference]).unwrap(), Value::Bool(true));
     }
 }
+
+#[cfg(all(test, feature = "eval"))]
+mod aggregate_tests {
+    use super::execution::tests::call;
+    use crate::aggregate::SpatialAggregate::{self, Collect, Extent};
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_geometry::LARGE;
+    use super::Value;
+    use rtdb_value::error::Result;
+
+    fn geometry(wkt: &str) -> Value {
+        call("st_geomfromtext", &[Value::Utf8(wkt.into())]).unwrap()
+    }
+
+    fn reduce(operation: SpatialAggregate, inputs: &[Value]) -> Result<Value> {
+        operation.reduce(inputs.iter().map(|value| Ok(std::borrow::Cow::Borrowed(value))), &MemoryBudget::new(32 << 20))
+    }
+
+    #[test]
+    fn spatial_aggregates_distinguish_absence_and_typed_empty_members() {
+        for operation in [Extent, Collect] {
+            assert_eq!(reduce(operation, &[]).unwrap(), Value::Null);
+            assert_eq!(reduce(operation, &[Value::Null, Value::Undefined]).unwrap(), Value::Null);
+            assert!(reduce(operation, &[Value::Binary(vec![0])]).is_err());
+            assert!(reduce(operation, &[Value::I64(0)]).is_err());
+        }
+        let empty = [geometry("POINT EMPTY"), Value::Null, geometry("LINESTRING EMPTY")];
+        assert_eq!(reduce(Extent, &empty).unwrap(), geometry("POLYGON EMPTY"));
+        assert_eq!(reduce(Collect, &empty).unwrap(), geometry("GEOMETRYCOLLECTION(POINT EMPTY,LINESTRING EMPTY)"));
+        let point = geometry("POINT(3 4)");
+        let rows = [point.clone(), Value::Null, geometry("GEOMETRYCOLLECTION(POINT EMPTY)"), point];
+        assert_eq!(reduce(Collect, &rows).unwrap(),
+            geometry("GEOMETRYCOLLECTION(POINT(3 4),GEOMETRYCOLLECTION(POINT EMPTY),POINT(3 4))"));
+        assert!(reduce(Collect, &vec![geometry("POINT EMPTY"); LARGE.ring_coordinates + 1]).is_err());
+    }
+
+    #[test]
+    fn extent_uses_all_original_spans_samples_and_poles() {
+        for members in [
+            ["POINT(179 30)", "POINT(-179 30)", "POINT(180 30)"],
+            ["LINESTRING(-50 60,50 60)", "POINT(0 61)", "POINT EMPTY"],
+            ["POLYGON((-180 80,-90 80,0 80,90 80,-180 80))", "POINT(0 70)", "POINT(40 75)"],
+            ["POINT(0 0)", "POINT(150 0)", "POINT(-100 0)"],
+        ] {
+            let inputs = members.map(geometry);
+            let expected = call("st_envelope", &[geometry(&format!("GEOMETRYCOLLECTION({})", members.join(",")))]).unwrap();
+            assert_eq!(reduce(Extent, &inputs).unwrap(), expected);
+            assert_eq!(reduce(Extent, &[inputs[2].clone(), inputs[1].clone(), inputs[0].clone()]).unwrap(), expected);
+        }
+        let seam = [geometry("POINT(179 0)"), Value::Null, geometry("POINT(-179 0)")];
+        assert_eq!(reduce(Extent, &seam).unwrap(), geometry("LINESTRING(179 0,-179 0)"));
+    }
+}

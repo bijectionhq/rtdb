@@ -2604,3 +2604,85 @@ async fn repeated_group_keys_reduce_before_hash_spill_admission() {
     ]);
     assert_eq!(execution.context.spill_peak_bytes(), 0);
 }
+
+fn tagged_point(x: f64) -> Value {
+    let mut bytes = vec![0, 1, 1, 0, 0, 0];
+    bytes.extend(x.to_le_bytes());
+    bytes.extend(0.0_f64.to_le_bytes());
+    Value::Binary(bytes)
+}
+
+#[test]
+fn spatial_groups_preserve_seam_points_and_empty_members_across_pages() {
+    let execution = execution(4);
+    let memory = &execution.context.memory;
+    let input = LogicalType::Scalar(ScalarType::Binary).maybe();
+    let empty = Value::Binary(vec![0, 1, 3, 0, 0, 0, 0, 0, 0, 0]);
+    let first = ColumnBatch::from_rows(&[
+        vec![tagged_point(179.)], vec![Value::Null], vec![empty.clone()], vec![Value::Binary(vec![9])],
+    ], memory).unwrap();
+    let last = tagged_point(-179.);
+    let Value::Binary(bytes) = &last else { panic!() };
+    let second = ColumnBatch::settled(vec![Column::Arrow {
+        array: Arc::new(arrow_array::BinaryArray::from(vec![Some(bytes.as_slice()), None])),
+        field: Arc::new(ArrowField::new("g", DataType::Binary, true)), logical: Some(input.clone()),
+    }], 2, memory.reserve(1024).unwrap()).unwrap();
+    let collection = |members: &[Value]| {
+        let mut bytes = vec![0, 1, 7, 0, 0, 0];
+        bytes.extend((members.len() as u32).to_le_bytes());
+        for member in members {
+            let Value::Binary(value) = member else { panic!() };
+            bytes.extend_from_slice(&value[1..]);
+        }
+        Value::Binary(bytes)
+    };
+    let mut line = vec![0, 1, 2, 0, 0, 0, 2, 0, 0, 0];
+    for coordinate in [179_f64, 0., -179., 0.] { line.extend(coordinate.to_le_bytes()); }
+    for (operation, pair, empties) in [
+        (SpatialAggregate::Extent, Value::Binary(line), empty.clone()),
+        (SpatialAggregate::Collect, collection(&[tagged_point(179.), last]), collection(&[empty])),
+    ] {
+        let baseline = memory.used_bytes();
+        let mut groups = SpatialGroups::new(operation, &input, &execution).unwrap();
+        for (page, mapping) in [(&first, &[0, 1, 2, 0][..]), (&second, &[0, 1][..])] {
+            let rows = Rows::columns(page, &[0], BatchShape::Native, &execution).unwrap();
+            groups.append(rows, GroupMapping::Grouped(mapping), |row| row != 3, 3, 0, &execution).unwrap();
+        }
+        let (column, charge) = groups.finish(3, &execution).unwrap();
+        assert!(matches!(column, Column::Arrow { .. }));
+        assert_eq!(column.value(0).unwrap(), pair);
+        assert_eq!(column.value(1).unwrap(), Value::Null);
+        assert_eq!(column.value(2).unwrap(), empties);
+        drop((column, charge));
+        assert_eq!(memory.used_bytes(), baseline);
+    }
+}
+
+#[test]
+fn spatial_global_reduction_checks_types_input_and_scratch_lease() {
+    let input = LogicalType::Scalar(ScalarType::Binary);
+    let normal = execution(1);
+    let small = execution_with_budget(TestOptions::default(), 1 << 20);
+    for operation in [SpatialAggregate::Extent, SpatialAggregate::Collect] {
+        assert!(SpatialGroups::new(operation, &LogicalType::Scalar(ScalarType::I64), &normal).is_err());
+        let empty = SpatialGroups::new(operation, &LogicalType::Null, &normal).unwrap();
+        assert_eq!(empty.finish(1, &normal).unwrap().0.value(0).unwrap(), Value::Null);
+        let global = |execution: &TestExecution, value: Value| -> Result<Value> {
+            let page = ColumnBatch::from_rows(&[vec![Value::Null], vec![value]], &execution.context.memory)?;
+            let rows = Rows::columns(&page, &[0], BatchShape::Native, execution)?;
+            let mut groups = SpatialGroups::new(operation, &input, execution)?;
+            groups.append(rows, GroupMapping::Global(2), |_| true, 1, 0, execution)?;
+            groups.finish(1, execution)?.0.value(0)
+        };
+        assert!(global(&normal, Value::Binary(vec![0])).is_err());
+        assert!(global(&small, tagged_point(2.)).unwrap_err().is_memory_exhausted());
+        let result = global(&normal, tagged_point(2.)).unwrap();
+        match operation {
+            SpatialAggregate::Extent => assert_eq!(result, tagged_point(2.)),
+            SpatialAggregate::Collect => {
+                let Value::Binary(bytes) = result else { panic!() };
+                assert_eq!(&bytes[..10], &[0, 1, 7, 0, 0, 0, 1, 0, 0, 0]);
+            }
+        }
+    }
+}

@@ -21711,7 +21711,9 @@ rust/crates/lang/src/aggregate.rs	empty_input	shell	projects Nothing and Null fo
 rust/crates/lang/src/aggregate.rs	incomparable	shell	formats the incomparable input type with its EDN context
 rust/crates/lang/src/aggregate.rs	min_max_output	shell	maps extremum to the promoted type or the selected refusal
 rust/crates/lang/src/aggregate.rs	mixes_clocks	shell	folds projected legs with observe and asks aggregate_inputs about the clocks
+rust/crates/lang/src/aggregate.rs	name	shell	Maps each spatial reduction to its SQL spelling.
 rust/crates/lang/src/aggregate.rs	ordered_input	shell	projects numeric, temporal and lexical scalar families for ordered_input
+rust/crates/lang/src/aggregate.rs	output_type	shell	Checks the spatial input legs with the binary type pattern and builds the nullable binary answer.
 rust/crates/lang/src/aggregate.rs	output_type_for	shell	looks up the catalog rule and applies may_be_null to its answer
 rust/crates/lang/src/aggregate.rs	require_boolean_input	shell	applies boolean_leg to every leg and wraps a refusal
 rust/crates/lang/src/aggregate.rs	string_agg_output	shell	constructs the fixed UTF-8 output type
@@ -25779,7 +25781,7 @@ rust/crates/query-operators/src/aggregate.rs	accumulators	shell	Coordinates aggr
 rust/crates/query-operators/src/aggregate.rs	admit	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	admit_positions	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	aggregate	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
-rust/crates/query-operators/src/aggregate.rs	append	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
+rust/crates/query-operators/src/aggregate.rs	append	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step. Retains selected non-null spatial rows and collects page positions for each group.
 rust/crates/query-operators/src/aggregate.rs	append_ordered	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	append_result	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	append_scalar	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
@@ -25790,7 +25792,7 @@ rust/crates/query-operators/src/aggregate.rs	borrow_winners	shell	Coordinates ag
 rust/crates/query-operators/src/aggregate.rs	collect	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	contains	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	count_rows	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
-rust/crates/query-operators/src/aggregate.rs	finish	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
+rust/crates/query-operators/src/aggregate.rs	finish	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step. Reads charged group members, delegates geometry reduction and builds a funded Arrow result.
 rust/crates/query-operators/src/aggregate.rs	finish_groups	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	finish_spill	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	flags	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
@@ -25807,7 +25809,7 @@ rust/crates/query-operators/src/aggregate.rs	logical_type	shell	Coordinates aggr
 rust/crates/query-operators/src/aggregate.rs	map_rows	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	matches_declared_scalar	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	measure_admission	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
-rust/crates/query-operators/src/aggregate.rs	new	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
+rust/crates/query-operators/src/aggregate.rs	new	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step. Binds the spatial reduction output and allocates its page and group storage.
 rust/crates/query-operators/src/aggregate.rs	next_batch	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	nullable_result	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	ordered_rows	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
