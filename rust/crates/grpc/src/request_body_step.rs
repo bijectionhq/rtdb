@@ -222,7 +222,7 @@ fn fill_prefix(prefix: [u8; PREFIX], partial: usize, data: &[u8], at: usize, cou
     let mut i = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= count, partial + count <= PREFIX, at + count <= data@.len(),
+            i <= count, partial + count <= PREFIX, at + count <= data.len(),
             forall|j: int| 0 <= j < PREFIX ==> #[trigger] next@[j] ==
                 if partial <= j < partial + i { data@[at + j - partial] } else { prefix@[j] },
         decreases count - i,
