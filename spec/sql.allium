@@ -30,7 +30,7 @@
 -- ST_Buffer accepts finite nonnegative metres and preserves the geometry for zero distance or empty support.
 -- A positive buffer uses the nearest realization with maximum deviation the greater of one millimetre and one thousandth of the distance.
 -- ST_Intersection and ST_Difference use the great elliptic overlay with a one millimetre rounding budget.
--- ST_Union represents set union by normalized distinct nonempty leaves in a collection.
+-- ST_Union dissolves shared interior boundaries under the same rounding budget and returns a single polygon for two overlapping squares.
 -- ST_SymDifference takes the union of both directed differences under the same rounding budget.
 -- ST_Centroid and ST_Envelope return tagged geometry in the input space.
 -- ST_Envelope takes the shortest circular longitude span covering the geometry and includes great elliptic edge extrema and enclosed poles.

@@ -142,6 +142,23 @@ mod construction_tests {
     }
 
     #[test]
+    fn union_dissolves_overlapping_squares() {
+        let a = wkt("POLYGON((0 0,2 0,2 2,0 2,0 0))");
+        let b = wkt("POLYGON((1 1,3 1,3 3,1 3,1 1))");
+        let area = |g| {
+            let Value::F64(metres) = call("st_area", &[g]).unwrap() else { panic!() };
+            metres
+        };
+        let pair = [a.clone(), b.clone()];
+        let union = call("st_union", &pair).unwrap();
+        assert_eq!(call("st_geometrytype", &[union.clone()]).unwrap(), Value::Utf8("ST_Polygon".into()));
+        let overlap = area(call("st_intersection", &pair).unwrap());
+        assert!(overlap > 0.);
+        let expected = area(a) + area(b) - overlap;
+        assert!((area(union) - expected).abs() < expected * 1e-8);
+    }
+
+    #[test]
     fn overlays_keep_the_correct_members_and_propagate_null_before_decoding() {
         let a = wkt("MULTIPOINT((179 0),(180 0))");
         let b = wkt("MULTIPOINT((180 0),(-179 0))");

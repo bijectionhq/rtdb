@@ -1,4 +1,4 @@
-//! The gated overlay behind `realize`: intersection and difference of two
+//! The overlay kernel computes intersection, union and difference of two
 //! admitted values, and the ring assembly that turns oriented boundary
 //! pieces back into polygons.
 //!
@@ -372,12 +372,10 @@ fn unreached(frame: &CoordinateFrame, shapes: &[Shape; 2], operation: Overlay, l
     Ok(points)
 }
 
-/// Whether the point set of the result holds `p`. The second operand is only asked about what the first one holds.
+/// Whether the point set of the result holds `p`.
 fn is_held(shapes: &[Shape; 2], operation: Overlay, p: &Point, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
-    if !member(&shapes[0], p, work)? {
-        return Ok(false);
-    }
-    Ok(overlay_step::holds(operation, true, member(&shapes[1], p, work)?))
+    let first = member(&shapes[0], p, work)?;
+    Ok(overlay_step::holds(operation, first, member(&shapes[1], p, work)?))
 }
 
 /// The points that lie on no polygon and no line of the result.

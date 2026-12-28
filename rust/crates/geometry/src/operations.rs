@@ -28,7 +28,7 @@ use crate::{
     measure::Measurement,
     CoordinateFrame,
     Dimensions,
-    GeometrySpace,
+    Geometry, GeometryRefusal, GeometrySpace, GeometryWork,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +57,54 @@ pub enum Overlay {
     Union,
     Difference,
     SymmetricDifference,
+}
+
+/// Nearest offset of an admitted XY operand, in metres.
+/// The identity cases preserve the admitted input. New boundaries pass large-tier admission.
+pub fn buffer(
+    of: &Geometry, metres: f64, max_deviation_m: f64, work: &mut GeometryWork,
+) -> Result<Geometry, GeometryRefusal> {
+    of.space.validate_kernel()?;
+    if !of.space.is_ground() {
+        return Err(crate::unsupported_space("a buffer is defined on XY positions"));
+    }
+    if !crate::measurement_step::deviation(max_deviation_m.is_finite(), max_deviation_m >= 0.0) {
+        return Err(crate::invalid("A deviation bound is finite and non-negative metres"));
+    }
+    let (result, deviation, _) = crate::offset::buffer(
+        &of.space, of, metres, max_deviation_m, crate::generator::generator_step::Side::Nearest, work,
+    )?;
+    if deviation > max_deviation_m {
+        return Err(crate::offset::bound_refusal("the buffer exceeds its deviation bound"));
+    }
+    Ok(result)
+}
+
+/// Overlay admitted XY operands in one space, dissolving shared interior boundaries.
+pub fn overlay(
+    a: &Geometry, b: &Geometry, operation: Overlay, work: &mut GeometryWork,
+) -> Result<Geometry, GeometryRefusal> {
+    use crate::overlay::Overlay as Kernel;
+
+    a.space.validate_kernel()?;
+    if a.space != b.space || !a.space.is_ground() {
+        return Err(crate::unsupported_space("an overlay requires one XY space"));
+    }
+    let kernel = match operation {
+        Overlay::Intersection => Kernel::Intersection,
+        Overlay::Union => Kernel::Union,
+        Overlay::Difference => Kernel::Difference,
+        Overlay::SymmetricDifference => {
+            let left = overlay(a, b, Overlay::Difference, work)?;
+            let right = overlay(b, a, Overlay::Difference, work)?;
+            return overlay(&left, &right, Overlay::Union, work);
+        }
+    };
+    let (value, deviation, _) = crate::overlay::overlay(&a.space, a, b, kernel, work)?;
+    if deviation > a.space.numerics.distance_absolute_m.get() {
+        return Err(crate::offset::bound_refusal("the overlay exceeds the space's rounding bound"));
+    }
+    crate::overlay::construct(&a.space, value, work)
 }
 
 /// Finite binary64 constants normalize signed zero at semantic admission.
@@ -371,6 +419,31 @@ impl GeometryOperation {
 pub enum KernelResult {
     Geometry(crate::Geometry),
     Number(f64),
+}
+
+#[cfg(test)]
+#[test]
+fn direct_construction_checks_spaces_and_spends_the_supplied_allowance() {
+    use crate::{Coords, GeometryRefusalCode, Kind};
+
+    let point = Geometry::new(Kind::Point, Coords::Point([1., 2.]), GeometrySpace::wgs84_xy());
+    let sphere = Geometry::new(Kind::Point, Coords::Point([1., 2.]), GeometrySpace::wgs84_sphere(6_371_000.).unwrap());
+    let mut work = GeometryWork::default();
+    assert_eq!(overlay(&point, &sphere, Overlay::Union, &mut work).unwrap_err().code,
+        GeometryRefusalCode::UnsupportedCoordinateSpace);
+    assert!(buffer(&point, 10., f64::NAN, &mut work).is_err());
+    let mut invalid = point.clone();
+    invalid.space.segments = crate::SegmentModel::CoordinateLinear;
+    assert_eq!(buffer(&invalid, 0., 0., &mut work).unwrap_err().code,
+        GeometryRefusalCode::UnsupportedCoordinateSpace);
+    assert_eq!(overlay(&invalid, &invalid, Overlay::Difference, &mut work).unwrap_err().code,
+        GeometryRefusalCode::UnsupportedCoordinateSpace);
+    let mut exhausted = GeometryWork::with_limits(0, 0);
+    assert_eq!(buffer(&point, 0., 0., &mut exhausted).unwrap_err().code, GeometryRefusalCode::SpatialWorkLimit);
+    for operation in [Overlay::Intersection, Overlay::Union, Overlay::Difference, Overlay::SymmetricDifference] {
+        assert_eq!(overlay(&point, &point, operation, &mut exhausted).unwrap_err().code,
+            GeometryRefusalCode::SpatialWorkLimit);
+    }
 }
 
 #[cfg(test)]

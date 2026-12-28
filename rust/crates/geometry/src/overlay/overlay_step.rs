@@ -9,12 +9,13 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The two overlays `realize` gates (union is a collection and needs none).
+/// Set operations evaluated on both sides of each cut edge.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Overlay {
     Intersection,
+    Union,
     Difference,
 }
 
@@ -37,6 +38,7 @@ verus! {
 pub(super) open spec fn result_holds(operation: Overlay, first: bool, second: bool) -> bool {
     match operation {
         Overlay::Intersection => first && second,
+        Overlay::Union => first || second,
         Overlay::Difference => first && !second,
     }
 }
@@ -53,6 +55,7 @@ pub(super) open spec fn unparted(holds: Seq<Vec<bool>>, i: int, j: int, k: int) 
 pub(super) fn holds(operation: Overlay, first: bool, second: bool) -> bool {
     match operation {
         Overlay::Intersection => first && second,
+        Overlay::Union => first || second,
         Overlay::Difference => first && !second,
     }
 }
@@ -61,7 +64,7 @@ pub(super) fn holds(operation: Overlay, first: bool, second: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> operation is Difference && !of_first))]
 pub(super) fn may_stay(operation: Overlay, of_first: bool) -> bool {
     match operation {
-        Overlay::Intersection => true,
+        Overlay::Intersection | Overlay::Union => true,
         Overlay::Difference => of_first,
     }
 }
@@ -71,6 +74,7 @@ pub(super) fn may_stay(operation: Overlay, of_first: bool) -> bool {
 pub(super) fn may_touch(operation: Overlay) -> bool {
     match operation {
         Overlay::Intersection => true,
+        Overlay::Union => false,
         Overlay::Difference => false,
     }
 }

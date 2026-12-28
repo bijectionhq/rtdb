@@ -241,6 +241,7 @@ pub(crate) fn buffer(space: &GeometrySpace, of: &Geometry, metres: f64, budget: 
     }
     if offset_step::unchanged(metres == 0.0, of.is_empty()) {
         // The closed value is its own zero buffer.
+        work.allocate(of.retained_bytes())?;
         return Ok((of.clone(), 0.0, overlay::Created::default()));
     }
     if !space.is_ground() {

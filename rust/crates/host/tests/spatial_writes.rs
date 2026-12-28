@@ -481,6 +481,14 @@ async fn sql_constructive_geometry_preserves_nulls_and_set_membership() {
                  AND ST_Difference(NULL, b) IS NULL
                  AND ST_SymDifference(NULL, b) IS NULL";
     assert_eq!(read(&mut session, sql).await, [1]);
+    let dissolved = "SELECT 1 FROM (
+            SELECT ST_GeomFromText('POLYGON((0 0,2 0,2 2,0 2,0 0))') AS a,
+                   ST_GeomFromText('POLYGON((1 1,3 1,3 3,1 3,1 1))') AS b
+        ) AS squares
+        WHERE ST_GeometryType(ST_Union(a, b)) = 'ST_Polygon'
+          AND ABS(ST_Area(ST_Union(a, b)) + ST_Area(ST_Intersection(a, b))
+                  - ST_Area(a) - ST_Area(b)) < 1000";
+    assert_eq!(read(&mut session, dissolved).await, [1]);
     for (sql, arg) in [
         ("SELECT ST_Buffer(ST_MakePoint(0, 0), ?)", Value::I64(-1)),
         ("SELECT ST_Difference(?, ST_MakePoint(0, 0))", Value::Binary(vec![0])),

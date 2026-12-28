@@ -18746,6 +18746,7 @@ rust/crates/geometry/src/offset.rs	towards	shell	dispatches the coordinate frame
 rust/crates/geometry/src/offset.rs	walk	shell	dispatches a geometry by its type to its mapper
 rust/crates/geometry/src/operations.rs	admit_space	shell	operations_w29_step::space_refusal decides; told words the refusal
 rust/crates/geometry/src/operations.rs	arity	shell	counts the operands of the description
+rust/crates/geometry/src/operations.rs	buffer	shell	validates the XY kernel and deviation bound and runs the nearest offset
 rust/crates/geometry/src/operations.rs	description	shell	names the operands and result that the operation table declares for each variant
 rust/crates/geometry/src/operations.rs	deserialize	shell	geometry-spatial checks JSON number conversion hands its result to Finite::try_from or reports the conversion error
 rust/crates/geometry/src/operations.rs	evaluate_pure	shell	refuses a space or an operation without a kernel, then runs it
@@ -18753,6 +18754,7 @@ rust/crates/geometry/src/operations.rs	geometry_kinds	shell	names the kinds that
 rust/crates/geometry/src/operations.rs	mapped_space	shell	checks the mapping and the target, whose dimensions must be those of the space
 rust/crates/geometry/src/operations.rs	no_kernel	shell	constructs the refusal of an operation without a pure kernel
 rust/crates/geometry/src/operations.rs	output_space	shell	gives the target of a transformation, the ground of a projection, or the space itself after its checks
+rust/crates/geometry/src/operations.rs	overlay	shell	checks one XY space and admits the overlay, composing both differences for symmetric difference
 rust/crates/geometry/src/operations.rs	pure_kernel	shell	names the kernel that the operation table declares for each variant
 rust/crates/geometry/src/operations.rs	run_affine	shell	passes the matrix of the operation to the affine kernel
 rust/crates/geometry/src/operations.rs	run_destination	shell	passes the bearing and the distance of the operation to the destination kernel
@@ -39599,6 +39601,7 @@ rust/crates/lang/src/functions/session_info/execution.rs	writes_relation	shell	r
 rust/crates/lang/src/functions/spatial/execution.rs	band_parallel	shell	checks each expected position after the contracted parallel length check
 rust/crates/lang/src/functions/spatial/execution.rs	bound	shell	converts an optional number and reports a failed valid_bound check
 rust/crates/lang/src/functions/spatial/execution.rs	check_position	shell	refuses nonfinite or out-of-range WGS84 coordinates
+rust/crates/lang/src/functions/spatial/execution.rs	decode_geometry	shell	retains only admitted geometry after releasing decoder scratch
 rust/crates/lang/src/functions/spatial/execution.rs	decode_region	shell	decodes and validates the region selected by region_mode
 rust/crates/lang/src/functions/spatial/execution.rs	eastward_span	shell	computes a directed angular width without unwrapping either stored endpoint
 rust/crates/lang/src/functions/spatial/execution.rs	encode	shell	admits row and probe constructors identically and returns tagged WKB
@@ -39612,12 +39615,14 @@ rust/crates/lang/src/functions/spatial/execution.rs	eval_ordinate	shell	returns 
 rust/crates/lang/src/functions/spatial/execution.rs	eval_spatial_dispatch	shell	checks arity, nulls and bounds with spatial_step before invoking the predicate
 rust/crates/lang/src/functions/spatial/execution.rs	eval_spatial_distance	shell	dispatches the distance overload
 rust/crates/lang/src/functions/spatial/execution.rs	eval_spatial_match	shell	dispatches the match overload
+rust/crates/lang/src/functions/spatial/execution.rs	eval_st_buffer	shell	passes a finite distance and nearest deviation budget to the metered offset
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_contains	shell	binds the contains predicate
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_distance	shell	checks pair_null and evaluates distance under the geometry budget
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_dwithin	shell	evaluates ST_DWithin through rtdb_geometry::predicates
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_geomfromwkb	shell	decodes ISO WKB into a tagged SQL geometry value
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_intersects	shell	binds the intersects predicate
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_measure	shell	evaluates ST_Area and ST_Length through rtdb_geometry::measure
+rust/crates/lang/src/functions/spatial/execution.rs	eval_st_overlay	shell	decodes both operands and constructs the selected overlay under one lease
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_topology	shell	checks pair_null and passes decoded geometry to the selected topology kernel
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_unary	shell	evaluates unary ST_* accessors and conversions
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_within	shell	binds the within predicate
@@ -39632,6 +39637,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	longitude_cover	shell	select
 rust/crates/lang/src/functions/spatial/execution.rs	polygon_poles	shell	checks whether each pole remains inside every ring under the geometry work budget
 rust/crates/lang/src/functions/spatial/execution.rs	spatial_predicate	shell	translates operation names and reported_center into geometry predicates
 rust/crates/lang/src/functions/spatial/execution.rs	tagged	shell	tags a validated geometry as a SQL binary SpatialValue
+rust/crates/lang/src/functions/spatial/execution.rs	tagged_result	shell	charges retained geometry and both WKB buffers before encoding
 rust/crates/lang/src/functions/string/execution.rs	append_escaped_utf8_item	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/string/execution.rs	append_formatted_arg	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/string/execution.rs	append_list_item	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
