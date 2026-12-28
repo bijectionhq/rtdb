@@ -66,7 +66,6 @@
         "rust/crates/index/src/kept_total.rs",
         "rust/crates/index/src/projection.rs",
         "rust/crates/typed-memory/src/memory/decided.rs",
-        "rust/crates/typed-model/src/fence.rs",
         "rust/crates/typed-model/src/instant.rs",
         "rust/crates/typed-model/src/model.rs",
         "rust/crates/domain/src/typed_tables/table_name.rs",
@@ -93,9 +92,6 @@
             "encode": "fn encode ( & self ) - > Result < Vec < u8 > > { let mut out = FORM . to_vec ( ) ; let window = self . request . within . map ( | within | match within { HistoryWindow : : NotBefore ( not_before ) = > ( Some ( not_before ) , None ) , HistoryWindow : : Before ( before ) = > ( None , Some ( before ) ) , HistoryWindow : : Between { not_before , before } = > ( Some ( not_before ) , Some ( before ) ) } ) ; let recorded = self . recorded . checkpoint_bytes ( ) . map_err ( | _ | invalid ( ) ) ? ; snapshot_write ! ( & mut out , ( self . predecessor . 0 , self . principal , self . request . database_id , self . request . retry_key . as_bytes ( ) , window , & self . request . fence_lineage , & self . request . parts , self . cover , self . fingerprint ) ) ; snapshot_write ! ( & mut out , ( recorded , & self . writes , & self . arm , & self . units , & self . folded . tables , self . folded . any , self . withheld ) ) ; Ok ( out ) }",
             "Identity": "struct Identity { database_id : [ u8 ; 32 ] , retry_key : RetryIdentity , within : Option < HistoryWindow > , fence_lineage : Option < rtdb_typed_model : : fence : : FenceLineageName > , parts : Commitments }",
             "DecidedSubmit": "struct DecidedSubmit { predecessor : Ancestry , principal : Digest , request : Identity , cover : Option < u64 > , fingerprint : Digest , recorded : Recorded , writes : Vec < Write > , arm : ArmEffects , units : BTreeSet < KeyId > , folded : Folded , withheld : bool }"
-          },
-          "rust/crates/typed-model/src/fence.rs": {
-            "FenceLineageName": "Deserialize Serialize serde ( try_from = \" String \" ) struct FenceLineageName ( String ) ;"
           },
           "rust/crates/typed-model/src/instant.rs": {
             "Edit": "Deserialize Serialize struct Edit { table : TableName , place : Vec < u8 > , series_id : Vec < u8 > , op : Op , key_payload : Vec < u8 > , label : Vec < u8 > }",

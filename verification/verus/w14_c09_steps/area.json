@@ -6,7 +6,6 @@
     "rust/crates/value/src/calendar_value.rs",
     "rust/crates/session/src/admission.rs",
     "rust/crates/tx/src/family.rs",
-    "rust/crates/tx/src/family/fences.rs",
     "rust/crates/resolve/src/resolver/transaction_sql.rs"
   ],
   "flags": [

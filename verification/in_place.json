@@ -29733,7 +29733,6 @@
         "rtdb_erase_ledger::erase_ledger::limits::position_in_range": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
         "rtdb_erase_ledger::erase_ledger::limits::removal_due": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
         "rtdb_erase_ledger::erase_ledger::limits::same_continuation": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
-        "rtdb_erase_ledger::erase_ledger::limits::same_request": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
         "rtdb_erase_ledger::erase_ledger::limits::seal_group_valid": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
         "rtdb_erase_ledger::erase_ledger::limits::should_check_whole": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
         "rtdb_erase_ledger::erase_ledger::limits::suffix_reached_through": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
@@ -29869,12 +29868,6 @@
           "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
           "find": "=> issuer == other && at == position,",
           "replace": "=> at == position,"
-        },
-        "erase_limits_wrong_same_request": {
-          "function": "rtdb_erase_ledger::erase_ledger::limits::same_request",
-          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
-          "find": "(Some(a), Some(b)) => a == b,\n        (None, None) => true,\n        _ => false,",
-          "replace": "(Some(a), Some(b)) => a == b,\n        (None, None) => true,\n        _ => true,"
         },
         "erase_mark_wrong_resolution_issuer": {
           "function": "rtdb_erase_ledger::masking_mark::decision::same_resolutions",
@@ -108949,7 +108942,6 @@
         "rtdb_typed_memory::memory::purge_step::cut_needs_payload_purge": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::detach_is_singleton": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::direct_child": "rust/crates/typed-memory/src/memory/purge_step.rs",
-        "rtdb_typed_memory::memory::purge_step::erase_deadline_origin": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::erase_status_is_pending": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::full_snapshot_erase_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::history_retained": "rust/crates/typed-memory/src/memory/purge_step.rs",
@@ -112718,12 +112710,6 @@
           "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
           "find": "    removed_rows || affected_series_nonempty\n",
           "replace": "    removed_rows\n"
-        },
-        "w9_prg_deadline_origin_takes_max": {
-          "function": "rtdb_typed_memory::memory::purge_step::erase_deadline_origin",
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "        Some(req) => if req < system_time { req } else { system_time },",
-          "replace": "        Some(req) => if req > system_time { req } else { system_time },"
         },
         "w9_prg_detach_singleton_ignores_id": {
           "function": "rtdb_typed_memory::memory::purge_step::detach_is_singleton",
@@ -126582,7 +126568,6 @@
         "rtdb_cell_registers::records::domain_media::domain_media_step::separator": "rust/crates/cell-registers/src/records/domain_media_step.rs",
         "rtdb_cell_registers::records::domain_media::domain_media_step::still_running": "rust/crates/cell-registers/src/records/domain_media_step.rs",
         "rtdb_cell_registers::records::domain_media::domain_media_w45_step::move_step": "rust/crates/cell-registers/src/records/domain_media/domain_media_w45_step.rs",
-        "rtdb_cell_registers::records::drop::drop_step::check_restore": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
         "rtdb_cell_registers::records::drop::drop_step::label_fits": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
         "rtdb_cell_registers::records::drop_row_run::DropRowRun::on": "rust/crates/cell-registers/src/records/drop_row_run.rs",
         "rtdb_cell_registers::records::drop_row_run::DropRowRun::step": "rust/crates/cell-registers/src/records/drop_row_run.rs",
@@ -127307,18 +127292,6 @@
           "file": "rust/crates/cell-registers/src/records/restore_step.rs",
           "find": "        _ => Err(Refusal::OtherStanding),",
           "replace": "        _ => Ok(AdmittedRestore { database, ends_suspension: false, last_commit: None }),"
-        },
-        "drop_accepts_a_different_restore": {
-          "function": "rtdb_cell_registers::records::drop::drop_step::check_restore",
-          "file": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
-          "find": "if named == hidden { Ok(()) }",
-          "replace": "if named.is_some() == hidden.is_some() { Ok(()) }"
-        },
-        "drop_remedy_repeats_the_stale_decision": {
-          "function": "rtdb_cell_registers::records::drop::drop_step::check_restore",
-          "file": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
-          "find": "else { Err(hidden) }",
-          "replace": "else { Err(named) }"
         },
         "drop_target_allows_loss_successor": {
           "function": "rtdb_cell_registers::records::names::names_step::drop_target_unserved_admitted",
@@ -139939,7 +139912,6 @@
         "rtdb_typed_engine::judge::judge_w32_step::series_label_strays": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
         "rtdb_typed_engine::judge::judge_w32_step::undeclared_end": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
         "rtdb_typed_engine::judge::judge_w50_step::delta_limits": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
-        "rtdb_typed_engine::judge::judge_w50_step::erase_allowed": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
         "rtdb_typed_engine::judge::judge_w50_step::generation": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
         "rtdb_typed_engine::judge::judge_w50_step::reuse_stage": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
         "rtdb_typed_engine::judge::mutation_policy::invalid_delta_address": "rust/crates/typed-engine/src/judge/mutation_policy.rs",

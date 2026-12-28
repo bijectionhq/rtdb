@@ -12424,3 +12424,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Rebuild the affected Verus areas and in-place proof selections, run their controls and refresh trace indexes.
     Check mixed mounts, especially the value and storage encoding split, prefix ranges, and the retired selector and recovery APIs.
     Verify the recorded tenure fence and public lookup retirements against the cutover schemas.
+
+- fix(gates): retire deleted fence targets and follow the current operator schemas (unverified)
+  - [ ] Rebuild the remaining mixed Verus areas, run their controls and the in-place verification inventory, then regenerate the trace and check both reservation shells.
+    Check the current descriptor hashes and operator and transaction encodings against generated wire bindings.

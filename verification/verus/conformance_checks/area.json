@@ -2,13 +2,13 @@
   "summary": "Conformance observations preserve refusal evidence, row shapes, stage progress and transition counts.",
   "caller_sources": [
     "rust/crates/conformance/src/lib.rs",
-    "rust/crates/conformance/src/refusal.rs",
-    "rust/crates/conformance/src/adapter/submit.rs",
+    "rust/crates/acceptance/tests/family_conformance/refusal.rs",
+    "rust/crates/acceptance/tests/family_conformance/adapter/submit.rs",
     "rust/crates/acceptance/tests/family_conformance/adapter/mod.rs",
-    "rust/crates/conformance/src/adapter/work.rs",
-    "rust/crates/conformance/src/adapter/read_limits.rs",
-    "rust/crates/conformance/src/adapter/erased_address.rs",
-    "rust/crates/conformance/src/adapter/family.rs"
+    "rust/crates/acceptance/tests/family_conformance/adapter/work.rs",
+    "rust/crates/acceptance/tests/family_conformance/adapter/read_limits.rs",
+    "rust/crates/acceptance/tests/family_conformance/adapter/erased_address.rs",
+    "rust/crates/acceptance/tests/family_conformance/adapter/family.rs"
   ],
   "flags": [
     "--no-external-by-default"
