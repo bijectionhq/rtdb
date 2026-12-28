@@ -2,7 +2,6 @@
   "summary": "Pure decisions for fork ends, recovery reads, feed erases, box relations and witness changes.",
   "caller_sources": [
     "rust/crates/domain/src/lapse.rs",
-    "rust/crates/writer/src/recovery.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
     "rust/crates/geometry/src/predicates/box_relation.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs"

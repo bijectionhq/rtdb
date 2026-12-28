@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for recovery walks, the opener of databases, series windows, served claims, the metric registry and text tokens.",
   "caller_sources": [
-    "rust/crates/writer/src/recovery.rs",
     "rust/crates/writer/src/opener.rs",
     "rust/crates/series/src/series_buckets.rs",
     "rust/crates/series/src/series_frames.rs",

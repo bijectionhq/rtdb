@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/writer/src/pipeline/cut_evidence.rs",
     "rust/crates/cell/src/lifecycle/desk/admission.rs",
-    "rust/crates/writer/src/recovery.rs",
     "rust/crates/domain/src/table_versions.rs",
     "rust/crates/session/src/session_write/write_retry.rs"
   ],

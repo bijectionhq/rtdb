@@ -12154,9 +12154,9 @@ rust/crates/writer/src/pipeline/writer/writer_w32_step.rs	w32_c08_steps	verus	ke
 rust/crates/writer/src/record_protection.rs	w21_c01_steps	verus	keep	r-w1-core	Restore marker placement, record key release and kept votes (w21_c01_steps)	inferred	active
 rust/crates/writer/src/record_protection_step.rs	w21_c01_steps	verus	keep	r-w1-core	Restore marker placement, record key release and kept votes (w21_c01_steps)	design	active
 rust/crates/writer/src/recovery.rs	older_run	verus	retire	r-w1-core	Retired with the older_run area	design	retired
-rust/crates/writer/src/recovery.rs	w14_c06_steps	verus	keep	r-w1-core	W14-C06: Pure decisions for recovery walks, the opener of databases, series windows, served claims, the metric registry and text tokens. (w14_c06_steps)	inferred	active
-rust/crates/writer/src/recovery.rs	w33_c05_steps	verus	keep	r-w1-core	W33-C05: Pure decisions for relational windows, fork ends, recovery reads, feed erases, box relations and witness changes. (w33_c05_steps)	inferred	active
-rust/crates/writer/src/recovery.rs	w41_c04_steps	verus	keep	r-w1-core	W41-C04: Pure decisions for stored votes, fork orders and their plans, given-up heads, replaced roots, versions in effect and the receipts of session writes. (w41_c04_steps)	inferred	active
+rust/crates/writer/src/recovery.rs	w14_c06_steps	verus	retire	r-w1-core	No longer an input of w14_c06_steps	design	retired
+rust/crates/writer/src/recovery.rs	w33_c05_steps	verus	retire	r-w1-core	No longer an input of w33_c05_steps	design	retired
+rust/crates/writer/src/recovery.rs	w41_c04_steps	verus	retire	r-w1-core	No longer an input of w41_c04_steps	design	retired
 rust/crates/writer/src/recovery.rs	projection_replay	verus	keep	r-w1-core	What a recovery takes from the log when it rebuilds a projection from the installed root: every position once, up to a tip that covers each admitted claim (projection_replay)	design	active
 rust/crates/writer/src/recovery/replay_step.rs	projection_replay	verus	keep	r-w1-core	What a recovery takes from the log when it rebuilds a projection from the installed root: every position once, up to a tip that covers each admitted claim (projection_replay)	design	active
 rust/crates/writer/src/recovery/older_run.rs	older_run	verus	retire	r-w1-core	area older_run deleted: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	design	retired
