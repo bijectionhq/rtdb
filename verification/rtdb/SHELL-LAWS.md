@@ -312,7 +312,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`reclaim-wiring`](shells/reclaim-wiring.json) | 30 | 3 | - | `erasure`, `gc`, `log`, `unit-store`, every crate |
 | [`record-extension`](shells/record-extension.json) | 10 | 1 | - | `fold-persisted`, `format-keys`, `host`, `log`, `tx`, `writer` |
 | [`recorded-request`](shells/recorded-request.json) | 28 | 0 | - | `adapter-services`, `tx-contract`, `tx`, `typed-engine`, `typed-model` |
-| [`recovery-certificate`](shells/recovery-certificate.json) | 98 | 3 | - | `adapter-api`, `adapter-services`, `aws-dr`, `cell`, `dr-export`, `dr-recovery`, `fold-persisted`, `recovery-proof`, `writer` |
+| [`recovery-certificate`](shells/recovery-certificate.json) | 100 | 3 | - | `adapter-api`, `adapter-services`, `aws-dr`, `cell`, `dr-export`, `dr-recovery`, `fold-persisted`, `recovery-proof`, `writer` |
 | [`region-answer`](shells/region-answer.json) | 7 | 4 | - | `adapter-services`, `cell`, `database`, `host`, `writer`, every crate |
 | [`region-exposure`](shells/region-exposure.json) | 6 | 0 | - | `cell`, `writer` |
 | [`registered-retained-roots`](shells/registered-retained-roots.json) | 71 | 3 | - | `cell`, `erasure`, `fold-persisted`, `reclaim-ledger`, `tx`, `typed-memory`, `writer`, every crate |
@@ -395,7 +395,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`sql-pinned-capture`](shells/sql-pinned-capture.json) | 32 | 1 | - | `cell`, `engine`, `fold-persisted`, `plan`, `query-scan`, `query`, `sql-indexes` |
 | [`sql-preparation-handoff`](shells/sql-preparation-handoff.json) | 6 | 0 | - | `pgwire`, `session` |
 | [`stage-leases`](shells/stage-leases.json) | 21 | 1 | - | `fold-persisted`, `tx`, `typed-engine`, `writer-index`, `writer` |
-| [`staged-publication`](shells/staged-publication.json) | 136 | 4 | - | `adapter-api`, `adapter-services`, `database`, `domain`, `erasure`, `fold-persisted`, `maintenance`, `reclaim-ledger`, `tx`, `writer`, `writer-index` |
+| [`staged-publication`](shells/staged-publication.json) | 136 | 4 | - | `adapter-api`, `adapter-services`, `database`, `domain`, `erasure`, `fold-persisted`, `maintenance`, `reclaim-ledger`, `tx`, `writer-index`, `writer` |
 | [`staged-remote`](shells/staged-remote.json) | 1 | 0 | - | `writer-index` |
 | [`staging-disposal`](shells/staging-disposal.json) | 43 | 0 | - | `blob`, `cell`, `erasure`, `fork-staging`, `log`, `reclaim-ledger`, `s3`, `typed-memory`, `unit-store`, `writer` |
 | [`standing`](shells/standing.json) | 29 | 1 | - | `cell-registers`, `cell`, `log`, `tx`, `writer` |

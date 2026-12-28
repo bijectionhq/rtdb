@@ -12234,9 +12234,12 @@ rust/crates/storage-encoding/src/zone/zone_w35_step.rs	w35_c01_steps	verus	keep	
 rust/crates/storage-encoding/src/zone_label.rs	tag_marks	verus	keep	r-w1-core	Tag marks (no Lean rule): a page's marks are the union of its tags' marks, so a page is never skipped for a tag it holds [rtdb-value]	inferred	active
 rust/crates/storage-encoding/src/zone_label.rs	w41_c05_steps	verus	keep	r-w1-core	W41-C05: Pure decisions for the heads that a hold settles and reads, carried restore markers, hashed label lengths, scans of member advertisements, key home counters, deadline page starts, index routers, named versions and kept restore orders. (w41_c05_steps)	inferred	active
 rust/crates/storage-encoding/src/zone_label/zone_label_w41_step.rs	w41_c05_steps	verus	keep	r-w1-core	W41-C05: Pure decisions for the heads that a hold settles and reads, carried restore markers, hashed label lengths, scans of member advertisements, key home counters, deadline page starts, index routers, named versions and kept restore orders. (w41_c05_steps)	design	active
+rust/crates/typed-model/src/algebra.rs	tighter_limit	verus	keep	r-w1-core	The tighter of two optional limits admits exactly what both admit.	inferred	active
+rust/crates/typed-model/src/algebra.rs	w17_c03_steps	verus	keep	r-w1-core	W17-C03: Pure decisions for operator properties, read times, recovery barriers, folded successor chains and the shared read cache. (w17_c03_steps)	inferred	active
 rust/crates/typed-model/src/interest/ordered_key.rs	interest_keys	verus	keep	r-w1-core	Equal held values have the same order in the interest index (interest_keys)	design	active
 rust/crates/typed-model/src/interest/ordered_key.rs	join_key	verus	keep	r-w1-core	Interest keys have a total and transitive order that agrees with equality (join_key)	design	active
 rust/crates/typed-model/src/planning.rs	plan_properties	verus	keep	r-w4-query	Section planning preserves admitted properties and hides data-dependent rejection reasons from restricted readers (plan_properties)	inferred	active
+rust/crates/typed-model/src/planning.rs	w9_typed_mem_steps	verus	keep	r-w1-core	Pure state-machine decision steps carved from typed/{seek,planning,query_witness,query,read/primary} and typed-memory/memory/purge (w9_typed_mem_steps)	inferred	active
 rust/crates/value/src/errors/admission.rs	error_codes	verus	keep	r-w1-core	Admission errors bind each code to its name and kind (error_codes)	design	active
 rust/crates/value/src/model/charge.rs	w22_c04_steps	verus	keep	r-w1-core	Row charge and field ordering decisions (w22_c04_steps)	design	active
 rust/crates/value/src/model/decimal_type.rs	stored_column_types	verus	keep	r-w1-core	The type of a declared column is read as it was written (stored_column_types)	design	active
@@ -16872,9 +16875,6 @@ verification/verus/join_change/laws.rs	-	verus	retire	r-w1-core	JOIN-CHANGE-1..3
 verification/verus/join_change/laws.rs	join_change	verus	retire	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	retired
 verification/verus/join_change/proof.rs	-	verus	retire	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	retired
 verification/verus/join_change/proof.rs	join_change	verus	retire	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	retired
-verification/verus/join_frontier/area.json	-	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	design	active
-verification/verus/join_frontier/laws.rs	-	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	design	active
-verification/verus/join_frontier/proof.rs	-	verus	keep	r-w2-fold	What a reply settles of a join (no Lean rule): each open key is settled once, or open still	design	active
 verification/verus/join_key/area.json	-	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
 verification/verus/join_key/area.json	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
 verification/verus/join_key/laws.rs	-	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
@@ -16890,9 +16890,6 @@ verification/verus/join_push/area.json	-	verus	keep	r-w4-query	RTDB.Query.OuterJ
 verification/verus/join_push/area.json	join_push	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto/conditionPushesInto, JoinKind selectionMoves/conditionMoves (Semantics selection_on_left, condition_on_left), pushes_into_left, select_pushes_into_carried (link join_push)	design	active
 verification/verus/join_push/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto/conditionPushesInto, JoinKind selectionMoves/conditionMoves (Semantics selection_on_left, condition_on_left), pushes_into_left, select_pushes_into_carried (link join_push)	design	active
 verification/verus/join_push/proof.rs	join_push	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto/conditionPushesInto, JoinKind selectionMoves/conditionMoves (Semantics selection_on_left, condition_on_left), pushes_into_left, select_pushes_into_carried (link join_push)	design	active
-verification/verus/join_runs/area.json	-	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
-verification/verus/join_runs/laws.rs	-	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
-verification/verus/join_runs/proof.rs	-	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
 verification/verus/join_sides/area.json	-	verus	keep	r-w4-query	RTDB.Query.OuterJoin extendsProbe, probe_output_is_match; RTDB.Query.Semantics hash_join_is_joined (link join_sides)	design	active
 verification/verus/join_sides/area.json	join_sides	verus	keep	r-w4-query	RTDB.Query.OuterJoin extendsProbe, probe_output_is_match; RTDB.Query.Semantics hash_join_is_joined (link join_sides)	design	active
 verification/verus/join_sides/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.OuterJoin extendsProbe, probe_output_is_match; RTDB.Query.Semantics hash_join_is_joined (link join_sides)	design	active
@@ -16999,9 +16996,6 @@ verification/verus/key_purpose/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Operat
 verification/verus/key_purpose/laws.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
 verification/verus/key_purpose/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
 verification/verus/key_purpose/proof.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
-verification/verus/key_reach/area.json	-	verus	keep	r-w2-fold	The reach of a page of composite keys (no Lean rule): the rows before the bound are settled, and a page out of order is refused	design	active
-verification/verus/key_reach/laws.rs	-	verus	keep	r-w2-fold	The reach of a page of composite keys (no Lean rule): the rows before the bound are settled, and a page out of order is refused	design	active
-verification/verus/key_reach/proof.rs	-	verus	keep	r-w2-fold	The reach of a page of composite keys (no Lean rule): the rows before the bound are settled, and a page out of order is refused	design	active
 verification/verus/key_reading/area.json	-	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
 verification/verus/key_reading/area.json	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
 verification/verus/key_reading/laws.rs	-	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
@@ -17996,9 +17990,6 @@ verification/verus/paging/laws.rs	-	verus	keep	r-w1-core	Pages of a listing tell
 verification/verus/paging/laws.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
 verification/verus/paging/proof.rs	-	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
 verification/verus/paging/proof.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
-verification/verus/pair_page/area.json	-	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
-verification/verus/pair_page/laws.rs	-	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
-verification/verus/pair_page/proof.rs	-	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
 verification/verus/park_run/area.json	-	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active
 verification/verus/park_run/area.json	park_run	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active
 verification/verus/park_run/laws.rs	-	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active
@@ -19291,9 +19282,6 @@ verification/verus/run_limit/laws.rs	-	verus	keep	r-w1-core	a frame takes no mor
 verification/verus/run_limit/laws.rs	run_limit	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
 verification/verus/run_limit/proof.rs	-	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
 verification/verus/run_limit/proof.rs	run_limit	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
-verification/verus/run_order/area.json	-	verus	keep	r-w2-fold	The order of the relationships of a join (no Lean rule): each runs once, and behind every relation that it reads	design	active
-verification/verus/run_order/laws.rs	-	verus	keep	r-w2-fold	The order of the relationships of a join (no Lean rule): each runs once, and behind every relation that it reads	design	active
-verification/verus/run_order/proof.rs	-	verus	keep	r-w2-fold	The order of the relationships of a join (no Lean rule): each runs once, and behind every relation that it reads	design	active
 verification/verus/run_read/area.json	-	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
 verification/verus/run_read/area.json	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
 verification/verus/run_read/laws.rs	-	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
@@ -20423,9 +20411,6 @@ verification/verus/ts_value_tag/area.json	-	verus	keep	math-core-rtdb-coverage	T
 verification/verus/ts_value_tag/area.json	ts_value_tag	verus	keep	math-core-rtdb-coverage	Time series value-type byte (no Lean rule; a wire code): tag_of and read_tag round-trip both ways and every other byte is refused (ts_value_tag)	design	active
 verification/verus/ts_value_tag/proof.rs	-	verus	keep	math-core-rtdb-coverage	Time series value-type byte (no Lean rule; a wire code): tag_of and read_tag round-trip both ways and every other byte is refused (ts_value_tag)	design	active
 verification/verus/ts_value_tag/proof.rs	ts_value_tag	verus	keep	math-core-rtdb-coverage	Time series value-type byte (no Lean rule; a wire code): tag_of and read_tag round-trip both ways and every other byte is refused (ts_value_tag)	design	active
-verification/verus/tuple_condition/area.json	-	verus	keep	r-w1-core	The conditions of a typed join: what can fail, and which term decides (tuple_condition)	design	active
-verification/verus/tuple_condition/laws.rs	-	verus	keep	r-w1-core	The conditions of a typed join: what can fail, and which term decides (tuple_condition)	design	active
-verification/verus/tuple_condition/proof.rs	-	verus	keep	r-w1-core	The conditions of a typed join: what can fail, and which term decides (tuple_condition)	design	active
 verification/verus/typed_engine_steps/area.json	-	verus	keep	r-w1-core	Submit scope and refusal, read admission and paging, and memory-table feed, visibility, purge and receipt transitions.	design	active
 verification/verus/typed_engine_steps/area.json	typed_engine_steps	verus	keep	r-w1-core	Submit scope and refusal, read admission and paging, and memory-table feed, visibility, purge and receipt transitions.	design	active
 verification/verus/typed_engine_steps/laws.rs	-	verus	keep	r-w1-core	Submit scope and refusal, read admission and paging, and memory-table feed, visibility, purge and receipt transitions.	design	active
