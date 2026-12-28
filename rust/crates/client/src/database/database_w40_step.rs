@@ -57,3 +57,19 @@ pub(super) fn judge(asked: bool, held: bool) -> Judge {
 pub(super) fn makes_room(held: usize, most: usize) -> bool {
     held >= most
 }
+
+/// Only the requested pin's receipt can supply an outcome, including when its ID is zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if echoed == Some(requested) { outcome } else { None },
+))]
+pub(super) fn pin_receipt<T>(requested: u64, echoed: Option<u64>, outcome: Option<T>) -> Option<T> {
+    match echoed {
+        Some(id) if id == requested => outcome,
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> after < recorded))]
+pub(super) fn pin_advances(after: u64, recorded: u64) -> bool {
+    recorded > after
+}

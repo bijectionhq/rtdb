@@ -721,6 +721,9 @@
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/client/src/connections.rs::admin_and_database_calls_take_ready_replies_at_the_deadline_and_refuse_silence"
     },
+    "rust/crates/client/src/database/pins.rs::spawn_release": {
+      "test": "rust/crates/client/src/database/pins.rs::release_from_another_thread_runs_on_the_captured_runtime"
+    },
     "rust/crates/client/src/feed/shared.rs::hear": {
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/client/src/feed/shared.rs::a_silent_opening_breaks_the_feed_at_its_deadline"

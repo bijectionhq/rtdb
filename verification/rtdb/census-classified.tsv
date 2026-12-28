@@ -8164,6 +8164,7 @@ rust/crates/client/src/database.rs	drop	shell	hands the feed of a wait that was 
 rust/crates/client/src/database.rs	fmt	shell	Formats the speculative position while leaving the private generation out of debug output.
 rust/crates/client/src/database.rs	follow_once	shell	opens a feed where none is idle and measures how long it stood
 rust/crates/client/src/database.rs	hear	shell	hears a feed until it tells something; keeps it after a page
+rust/crates/client/src/database.rs	history_pins	shell	Delegates pin store construction to pins::capture with the hosted database as its authority.
 rust/crates/client/src/database.rs	id	shell	reads a field
 rust/crates/client/src/database.rs	id_bytes	shell	copies the id of the database
 rust/crates/client/src/database.rs	in_time	shell	races a call against the patience of the handle
@@ -8211,6 +8212,13 @@ rust/crates/client/src/database/evidenced.rs	told	shell	maps each end of a page 
 rust/crates/client/src/database/evidenced.rs	verifier	shell	uses the configured trust anchors for each evidence judgment
 rust/crates/client/src/database/evidenced.rs	verify_raise	shell	hands a raised floor to the verifier where a seal is owed, and marks an error as one after the raise
 rust/crates/client/src/database/evidenced.rs	verify_retained	shell	hands a retained floor to the verifier where a seal is owed
+rust/crates/client/src/database/pins.rs	capture	shell	Captures the current runtime for release and wraps it with the database or reports the missing runtime.
+rust/crates/client/src/database/pins.rs	database	shell	Reads the database identity through the hosted handle.
+rust/crates/client/src/database/pins.rs	fresh_id	shell	Draws host entropy and uses its low little-endian word as the pin ID.
+rust/crates/client/src/database/pins.rs	order	shell	Sends the repeated pin RPC, checks the database with from_database and binds its outcome to the requested ID with pin_receipt.
+rust/crates/client/src/database/pins.rs	place	shell	Encodes each pin class as its hold action, decodes the recorded cut and applies pin_advances.
+rust/crates/client/src/database/pins.rs	release	shell	Sends the release action and decodes only the Released reply arm.
+rust/crates/client/src/database/pins.rs	release_on_drop	shell	Transfers the pin ID and the retained store to spawn_release on the runtime captured at placement.
 rust/crates/client/src/evidence.rs	account	shell	Uses configured_account to derive the receipt namespace from the name and incarnation and pairs its owner ID with the supplied anchors.
 rust/crates/client/src/evidence.rs	commitment	shell	passes each recorded outcome to the check of its own name
 rust/crates/client/src/evidence.rs	decision	shell	makes the receipt of a verified commitment

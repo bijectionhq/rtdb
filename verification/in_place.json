@@ -20225,6 +20225,8 @@
     },
     "rust/crates/client": {
       "required": {
+        "rtdb_client::database::database_w40_step::pin_receipt": "rust/crates/client/src/database/database_w40_step.rs",
+        "rtdb_client::database::database_w40_step::pin_advances": "rust/crates/client/src/database/database_w40_step.rs",
         "rtdb_client::admin::admin_step::account_fits": "rust/crates/client/src/admin/admin_step.rs",
         "rtdb_client::admin::admin_step::key_fits": "rust/crates/client/src/admin/admin_step.rs",
         "rtdb_client::admin::admin_step::key_millis": "rust/crates/client/src/admin/admin_step.rs",
@@ -20357,6 +20359,20 @@
         "rtdb_client::window_step::registration": "rust/crates/client/src/window_step.rs"
       },
       "controls": {
+        "client_pin_receipt": {
+          "function": "rtdb_client::database::database_w40_step::pin_receipt",
+          "file": "rust/crates/client/src/database/database_w40_step.rs",
+          "find": "Some(id) if id == requested => outcome,",
+          "replace": "Some(id) if id != requested => outcome,",
+          "defect": "Accept the outcome for a different history pin."
+        },
+        "client_pin_advances": {
+          "function": "rtdb_client::database::database_w40_step::pin_advances",
+          "file": "rust/crates/client/src/database/database_w40_step.rs",
+          "find": "    recorded > after\n",
+          "replace": "    recorded >= after\n",
+          "defect": "Allow a pin to be recorded at the cut it protects."
+        },
         "client_retries_unscoped_retirement": {
           "function": "rtdb_client::answers::answers_w40_step::retry_writer",
           "file": "rust/crates/client/src/answers/answers_w40_step.rs",

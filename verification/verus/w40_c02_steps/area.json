@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for the reads of a hosted database, the readings, ranges and pages of a series, the writers of a table and the admission of a reply.",
   "caller_sources": [
+    "rust/crates/client/src/database/pins.rs",
     "rust/crates/client/src/database.rs",
     "rust/crates/typed-model/src/series_query.rs",
     "rust/crates/typed-model/src/read/series/range.rs",
@@ -16,6 +17,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::database_w40_step::pin_receipt": "rust/crates/client/src/database/database_w40_step.rs",
+    "proof::database_w40_step::pin_advances": "rust/crates/client/src/database/database_w40_step.rs",
     "proof::series_w40_step::occurrences": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
     "proof::database_w40_step::asks_twice": "rust/crates/client/src/database/database_w40_step.rs",
     "proof::database_w40_step::judge": "rust/crates/client/src/database/database_w40_step.rs",
@@ -55,6 +58,40 @@
     "proof::typed_tables_w40_step::admits_untyped": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs"
   },
   "controls": {
+    "client_pin_receipt": {
+      "defect": "Accept the outcome for a different history pin.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/database/database_w40_step.rs",
+          "find": "Some(id) if id == requested => outcome,",
+          "replace": "Some(id) if id != requested => outcome,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/database/database_w40_step.rs",
+          "function": "pin_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_pin_advances": {
+      "defect": "Allow a pin to be recorded at the cut it protects.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/database/database_w40_step.rs",
+          "find": "    recorded > after\n",
+          "replace": "    recorded >= after\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/database/database_w40_step.rs",
+          "function": "pin_advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w40_c02_database_asks_twice": {
       "defect": "Asks twice for a read that records its answer.",
       "mutate": [

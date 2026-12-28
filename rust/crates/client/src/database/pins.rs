@@ -6,7 +6,7 @@ use rtdb_adapter_api::v1::tables::{self as proto, history_pin_order::{Action, Ho
 use rtdb_client_api::{Anomaly, Cut, Database, DatabaseId, Pin, PinClass, PinStore};
 use tokio::runtime::Handle;
 
-use super::{HostedDatabase, answers, malformed};
+use super::{HostedDatabase, answers, database_w40_step as step, malformed};
 
 struct HostedPins {
     database: Arc<HostedDatabase>,
@@ -29,8 +29,7 @@ impl HostedPins {
             let mut client = database.connections.call(database.connections.turn());
             let receipt = client.history_pin(request).await.map_err(answers::failed)?.into_inner();
             answers::from_database(database.id(), &receipt.database_id)?;
-            if receipt.id != Some(id) { return Err(malformed()); }
-            receipt.outcome.ok_or_else(malformed)
+            step::pin_receipt(id, receipt.id, receipt.outcome).ok_or_else(malformed)
         })).await
     }
 }
@@ -49,7 +48,7 @@ impl PinStore for HostedPins {
         let action = match pin.class { PinClass::Read => Action::Read(hold), PinClass::Durable => Action::Durable(hold) };
         let Outcome::Recorded(cut) = self.order(pin.id, action).await? else { return Err(malformed()) };
         let recorded = answers::cut(self.database.id(), &cut)?;
-        if recorded.basis.version() <= pin.after { return Err(malformed()); }
+        if !step::pin_advances(pin.after.0, recorded.basis.version().0) { return Err(malformed()); }
         Ok(recorded.into())
     }
 
@@ -59,8 +58,41 @@ impl PinStore for HostedPins {
     }
 
     fn release_on_drop(self: Arc<Self>, id: u64) {
-        let runtime = self.runtime.clone();
-        let _entered = runtime.enter();
-        drop(rtdb_effects::task::spawn(async move { let _ = self.release(id).await; }));
+        spawn_release(self.runtime.clone(), async move { self.release(id).await });
+    }
+}
+
+fn spawn_release(runtime: Handle, release: impl Future<Output = Result<(), Anomaly>> + Send + 'static) {
+    let _entered = runtime.enter();
+    drop(rtdb_effects::task::spawn(release));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_matching_receipt_after_the_pinned_version_counts() {
+        assert_eq!(step::pin_receipt(0, None, Some(7)), None);
+        assert_eq!(step::pin_receipt(0, Some(1), Some(7)), None);
+        assert_eq!(step::pin_receipt(0, Some(0), None::<u64>), None);
+        assert_eq!(step::pin_receipt(0, Some(0), Some(7)), Some(7));
+        assert!(!step::pin_advances(7, 7));
+        assert!(step::pin_advances(7, 8));
+        assert!(!step::pin_advances(u64::MAX, 0));
+    }
+
+    #[tokio::test]
+    async fn release_from_another_thread_runs_on_the_captured_runtime() {
+        let runtime = Handle::current();
+        let (send, receive) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            assert!(Handle::try_current().is_err());
+            spawn_release(runtime, async move {
+                send.send(Handle::current().id()).unwrap();
+                Ok(())
+            });
+        }).join().unwrap();
+        assert_eq!(receive.await.unwrap(), Handle::current().id());
     }
 }
