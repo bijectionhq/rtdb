@@ -8604,6 +8604,11 @@
    "EntityId::Keyword",
    "EntityId::String",
    "EntityId::Uuid",
+   "Entry::Answers",
+   "Entry::Collection",
+   "Entry::Register",
+   "Entry::Transaction",
+   "Entry::Witness",
    "EraseProgress::AuditFailed",
    "EraseProgress::Audited",
    "EraseProgress::AuditedBatch",
@@ -8986,9 +8991,6 @@
    "LogicalType::Scalar",
    "LogicalType::Struct",
    "LogicalType::Union",
-   "Loss::Checkpoint",
-   "Loss::Collected",
-   "Loss::Retired",
    "LossReason::BelowFloor",
    "LossReason::Inherited",
    "LossReason::Unsigned",
@@ -9940,9 +9942,6 @@
    "SqlTextWriteEdit::Initialize",
    "Standing::Ended",
    "Standing::Live",
-   "State::Resumed",
-   "State::Serving",
-   "State::Suspended",
    "Statement::Control",
    "Statement::Ddl",
    "Statement::Dml",
@@ -10171,10 +10170,6 @@
    "Write::SetGlobal",
    "WriterCommitEnd::Complete",
    "WriterCommitEnd::Receipt",
-   "WriterImage::Registered",
-   "WriterImage::Standalone",
-   "WriterMode::Registered",
-   "WriterMode::Standalone",
    "WriterRecord::Retired",
    "WriterRecord::Serving"
   ],
@@ -24457,6 +24452,21 @@
     "serde.variant SeekPhase::Null"
    ],
    "reason": "ecd7f576248 removes the typed operator resume strategies, fallback reasons and seek phases when consolidating section execution."
+  },
+  {
+   "names": [
+    "serde.variant Loss::Checkpoint",
+    "serde.variant Loss::Collected",
+    "serde.variant Loss::Retired",
+    "serde.variant State::Resumed",
+    "serde.variant State::Serving",
+    "serde.variant State::Suspended",
+    "serde.variant WriterImage::Registered",
+    "serde.variant WriterImage::Standalone",
+    "serde.variant WriterMode::Registered",
+    "serde.variant WriterMode::Standalone"
+   ],
+   "reason": "The embedded journal now records shared transaction-fold Entry decisions. The retired typed-memory replication Loss and typed-engine suspension State, WriterImage and WriterMode were private to the removed engines. Local stores reset at this cutover."
   }
  ]
 }
