@@ -80,6 +80,7 @@ use rtdb_identity::network_caps::{CellChannel, RelaySession};
 use rtdb_database::delivery::adapter::AdapterReadDelivery;
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use bijection_effects::{Monotonic, RelayAnchor, Tick, WallClock};
+use rtdb_query::scan_admission::DEFAULT_MAX_CONCURRENT_SCANS;
 use rtdb_query::sections::read::ReadReport;
 use {rtdb_storage_encoding::coord::{Cut, DatabaseId}, rtdb_value::{ending::{Stop, WriteState}, error::Anomaly}, rtdb_domain::scope::{ScopeFilter}};
 use rtdb_wire::pool_relay::OWNER_RELAY_FEATURE;
@@ -102,7 +103,6 @@ use rtdb_adapter_api::typed::ReadAt;
 pub const MAX_MESSAGE_BYTES: usize = crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES;
 const READ_INDEX_HEADER: &str = "x-rtdb-read-index-bin";
 const READ_INDEX_SIGNED_CUT_HEADER: &str = "x-rtdb-read-index-signed-cut-bin";
-const DEFAULT_DATA_SCAN_CONCURRENCY: usize = 64;
 
 type PageDelivery = Arc<Mutex<Option<Arc<dyn AdapterReadDelivery>>>>;
 
@@ -242,7 +242,7 @@ impl RtdbService {
             wall,
             routes,
             bearers,
-            LaneConcurrencyGate::with_total(DEFAULT_DATA_SCAN_CONCURRENCY),
+            LaneConcurrencyGate::with_total(DEFAULT_MAX_CONCURRENT_SCANS),
             read_time,
         )
     }
@@ -1230,24 +1230,57 @@ impl RtdbService {
         }))
     }
 
-    async fn read(&self, mut request: Request<v1::QueryRequest>) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
+    /// Admit the operation before either frontend can bind a database or submit work.
+    /// The original request retains the authenticated extensions for session binding.
+    fn admit_program<T>(&self, request: &Request<T>, verb: Verb) -> Result<(Admitted, RequestControls), Status> {
+        self.require_features(request.metadata())?;
+        let admitted = Admitted::of(request)?;
+        let controls = self.admit_controls(&admitted, request.metadata(), verb == Verb::Query)?;
+        Ok((admitted, controls))
+    }
+
+    async fn query(&self, mut request: Request<v1::QueryRequest>) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
+        use v1::QueryProgram;
+        let body = request.get_ref();
+        body.check_bytes(body.encoded_len())?;
+        let program = body.program().ok_or_else(|| invalid_request_status("Query requires one program with its own options"))?;
         if let Some(lookup) = request.get_mut().lookup.take() {
             return self.lookup(request, lookup).await;
         }
+
         let report = ReadReport::from(request.get_ref().report_work);
         let continues = rtdb_adapter_api::typed::continues(&request.get_ref().queries);
-        self.read_with_report(request, &report).await
-            .map_err(|error| continuation::told_status(Verb::Query, continues, read_status(error, &report)))
+        let refused = |error| continuation::told_status(Verb::Query, continues, read_status(error, &report));
+        let (admitted, controls) = self.admit_program(&request, Verb::Query).map_err(refused)?;
+        let deadline = controls.deadline;
+        let response = match program {
+            QueryProgram::Statement => self.statements()?.query(request).await?,
+            QueryProgram::Structured => {
+                let (metadata, _, mut body) = request.into_parts();
+                let bytes = read_reservation(read_request_bytes(&mut body), body.resume_bytes()).map_err(refused)?;
+                let charged = charge(admitted.memory(), bytes, 1).map_err(refused)?;
+                self.route_read(admitted, metadata, body, &report, deadline).await.map_err(refused)?
+                    .map(|replies| Self::read_replies(replies, charged, report, continues))
+            }
+        };
+        Ok(response.map(|replies| Self::query_replies(replies, controls)))
     }
 
-    // One admission per ingress read, including a relay. Keep it
-    // through the last yield even when the inner stream has already finished.
+    /// Keep a single lane permit across every page, including a relay or an Arrow stream.
+    fn query_replies(mut replies: Replies<v1::QueryFrame>, controls: RequestControls) -> Replies<v1::QueryFrame> {
+        Box::pin(async_stream::stream! {
+            let _controls = controls;
+            while let Some(reply) = replies.next().await { yield reply; }
+        })
+    }
+
+    // The section request owns its charge until its last projected page leaves.
     fn read_replies(
-        replies: Replies<v1::QueryFrame>, controls: RequestControls, charged: Arc<MemoryReservation>,
+        replies: Replies<v1::QueryFrame>, charged: Arc<MemoryReservation>,
         report: ReadReport, continues: bool,
     ) -> Replies<v1::QueryFrame> {
         Box::pin(async_stream::try_stream! {
-            let _admission = (controls, charged);
+            let _charged = charged;
             let mut replies = replies;
             use v1::query_frame::Outcome;
             while let Some(reply) = replies.next().await {
@@ -1270,23 +1303,6 @@ impl RtdbService {
                 yield reply;
             }
         })
-    }
-
-    async fn read_with_report(
-        &self, request: Request<v1::QueryRequest>, report: &ReadReport,
-    ) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let controls = self.admit_controls(&admitted, request.metadata(), true)?;
-        let deadline = controls.deadline;
-        let (request_metadata, _, mut body) = request.into_parts();
-        let continues = rtdb_adapter_api::typed::continues(&body.queries);
-        body.check_bytes(body.encoded_len())?;
-        let resume_bytes = body.resume_bytes();
-        let bytes = read_reservation(read_request_bytes(&mut body), resume_bytes)?;
-        let charged = charge(admitted.memory(), bytes, 1)?;
-        let response = self.route_read(admitted, request_metadata, body, report, deadline).await?;
-        Ok(response.map(|replies| Self::read_replies(replies, controls, charged, report.clone(), continues)))
     }
 
     fn bind_read_role(admitted: Admitted, request: &DecodedRead) -> Result<Admitted, Status> {
@@ -1505,15 +1521,13 @@ impl RtdbService {
     /// index, each under its own authority, charged to the call's memory. Every reply is re-checked against the feed's
     /// attachment before it leaves.
     async fn changes(&self, request: Request<Streaming<v1::ChangesRequest>>) -> Result<Response<Replies<Delivery>>, Status> {
-        self.require_features(request.metadata())?;
         use rtdb_adapter_api::v1::changes_request::Command;
-        let admitted = Admitted::of(&request)?;
+        let (admitted, controls) = self.admit_program(&request, Verb::Changes)?;
         // A caller-supplied delegation header alone cannot select the peer codec.
         let peer = service_step::change_delivery(
             admitted.routed_delivery(), admitted.origin().relayed,
             request.extensions().get::<rtdb_grpc::origin::CellIngressConnection>().is_some(),
         ).ok_or_else(relay_read_deadline)?;
-        let controls = self.admit_controls(&admitted, request.metadata(), false)?;
         let deadline = controls.deadline;
         let origin = admitted.origin();
         let (metadata, extensions, mut commands) = request.into_parts();
@@ -1812,14 +1826,12 @@ impl RtdbService {
         ).await
     }
 
-    async fn batch(&self, request: Request<rtdb_adapter_api::v1::TransactRequest>) -> Result<Result<Response<v1::Receipt>, WriteStatus>, Status> {
+    async fn batch(
+        &self, admitted: Admitted, deadline: Option<Tick>, request: Request<v1::TransactRequest>,
+    ) -> Result<Result<Response<v1::Receipt>, WriteStatus>, Status> {
         if rtdb_buggify::buggify!("adapter_server.data.yield_before_submit", 100_000) {
             rtdb_effects::yield_now().await;
         }
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let controls = self.admit_controls(&admitted, request.metadata(), false)?;
-        let deadline = controls.deadline;
         let (metadata, _, first) = request.into_parts();
         let asked = rtdb_adapter_api::v1::transact_request::Bound::told(first.bound.as_ref()).map_err(rtdb_adapter_api::status::field_refused)?;
         let (name, writer_epoch) = (first.database.clone(), asked.copied());
@@ -1873,9 +1885,7 @@ impl RtdbService {
         Ok(Ok(Response::new(receipt)))
     }
 
-    async fn history_pin(&self, request: Request<proto::HistoryPinOrder>) -> Result<Response<proto::HistoryPinReceipt>, WriteStatus> {
-        let request = self.unary_request(request, UnaryBudget::Message(32))
-            .map_err(|status| WriteStatus::before(Verb::Transact, status))?;
+    async fn history_pin(&self, request: UnaryRequest<proto::HistoryPinOrder>) -> Result<Response<proto::HistoryPinReceipt>, WriteStatus> {
         let route = WriterRoute { verb: WriterVerb::Submit { writes: true }, name: request.body.database.clone(), epoch: None };
         self.unary_write(
             request, route,
@@ -1891,35 +1901,30 @@ impl RtdbService {
 
     async fn transact(&self, request: Request<v1::TransactRequest>) -> Result<Response<v1::Receipt>, Status> {
         use v1::TransactionProgram;
-        match request.get_ref().program() {
-            Some(TransactionProgram::Structured) => self.batch(request).await.map_err(WriteStatus::unappended)
-                .and_then(|result| result).map_err(WriteStatus::into_status),
-            Some(TransactionProgram::HistoryPin) => {
-                let (metadata, extensions, body) = request.into_parts();
-                let order = body.history_pin.ok_or_else(|| invalid_request_status("Missing history pin"))?;
-                let reply = self.history_pin(Request::from_parts(metadata, extensions, order)).await?;
+        let program = request.get_ref().program().ok_or_else(|| {
+            WriteStatus::unappended(invalid_request_status("Missing or mixed transaction")).into_status()
+        })?;
+        let (admitted, controls) = self.admit_program(&request, Verb::Transact)
+            .map_err(|error| WriteStatus::unappended(error).into_status())?;
+        match program {
+            TransactionProgram::Structured => self.batch(admitted, controls.deadline, request).await
+                .map_err(WriteStatus::unappended).and_then(|result| result).map_err(WriteStatus::into_status),
+            TransactionProgram::HistoryPin => {
+                let (metadata, _, body) = request.into_parts();
+                let body = body.history_pin.ok_or_else(|| invalid_request_status("Missing history pin"))?;
+                let held = charge(admitted.memory(), body.encoded_len(), 32)
+                    .map_err(|status| WriteStatus::before(Verb::Transact, status))?;
+                let reply = self.history_pin(UnaryRequest { admitted, metadata, body, controls, _charge: Some(held) }).await?;
                 Ok(reply.map(|pin| v1::Receipt {
                     outcome: Some(v1::receipt::Outcome::HistoryPin(pin)), ..Default::default()
                 }))
             }
-            Some(TransactionProgram::Statement) => self.statements()?.transact(request).await,
-            None => Err(WriteStatus::unappended(invalid_request_status("Missing or mixed transaction")).into_status()),
+            TransactionProgram::Statement => self.statements()?.transact(request).await,
         }
     }
 
     async fn tx_status(&self, request: Request<v1::TxStatusRequest>) -> Result<Response<v1::Receipt>, Status> {
         self.statements()?.tx_status(request).await
-    }
-
-    async fn query(&self, request: Request<v1::QueryRequest>) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
-        use v1::QueryProgram;
-        let body = request.get_ref();
-        body.check_bytes(body.encoded_len())?;
-        match body.program() {
-            Some(QueryProgram::Statement) => self.statements()?.query(request).await,
-            Some(QueryProgram::Structured) => self.read(request).await,
-            None => Err(invalid_request_status("Query requires one program with its own options")),
-        }
     }
 
     async fn retained_floor(&self, request: Request<proto::RetainedFloorRequest>) -> Result<Response<proto::RetainedFloorReply>, Status> {
@@ -2382,7 +2387,7 @@ mod tests {
             ..Default::default()
         };
         for request in [mixed, wrong_table] {
-            let error = service.read(Request::new(request)).await.err().unwrap();
+            let error = service.query(Request::new(request)).await.err().unwrap();
             assert_eq!(error.code(), tonic::Code::InvalidArgument);
         }
     }
@@ -3433,7 +3438,7 @@ mod tests {
             };
             let charged = memory.reserve_with_backing(512, [Arc::clone(&backing)].into_iter()).unwrap();
             let replies = futures::stream::iter([Ok(v1::QueryFrame::default())]).boxed();
-            RtdbService::read_replies(replies, controls, charged, ReadReport::default(), false)
+            RtdbService::query_replies(RtdbService::read_replies(replies, charged, ReadReport::default(), false), controls)
         };
         let cancelled = open();
         let mut stalled = open();
@@ -3461,7 +3466,9 @@ mod tests {
             _scan_permit: Some(gate.try_acquire(TrafficLane::Interactive).unwrap()),
         };
         let replies = futures::stream::iter([Ok(v1::QueryFrame::default())]).chain(futures::stream::pending()).boxed();
-        let mut stream = RtdbService::read_replies(replies, controls, charge(&memory, 32, 1).unwrap(), ReadReport::default(), false);
+        let mut stream = RtdbService::query_replies(
+            RtdbService::read_replies(replies, charge(&memory, 32, 1).unwrap(), ReadReport::default(), false), controls,
+        );
         assert!(stream.next().await.unwrap().is_ok());
         assert!(gate.try_acquire(TrafficLane::Interactive).is_err());
         assert!(charge(&memory, 32, 1).is_err());
@@ -3555,6 +3562,31 @@ mod tests {
         }
         let outer = <RtdbService as AdmittedRoutes>::stopped(Stop::StatementTime, WriteState::Reads);
         assert_eq!(outer.message(), read_time_status(RefusalEffect::NotApplied).message());
+    }
+
+    #[tokio::test]
+    async fn statements_and_sections_share_listener_requirements_and_scan_capacity() {
+        let gate = LaneConcurrencyGate::with_total(1);
+        let service = RtdbService::with_scan_admission(
+            Arc::new(NoDatabases), rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
+            DataRoutes::Catalog, None, Arc::clone(&gate), Duration::from_secs(300),
+        );
+        let admitted = admitted_root().await;
+        let _busy = gate.try_acquire(TrafficLane::Interactive).unwrap();
+        for body in [
+            v1::QueryRequest { queries: vec![v1::tables::Query::statement("select 1")], ..Default::default() },
+            v1::QueryRequest { identity: Some(v1::query_request::Identity::ByName(proto::Empty {})), ..Default::default() },
+        ] {
+            let mut request = Request::new(body.clone());
+            request.metadata_mut().insert(REQUIRE_HEADER, "typed.future".parse().unwrap());
+            let missing = service.query(request).await.err().unwrap();
+            assert_eq!(missing.code(), tonic::Code::FailedPrecondition);
+
+            let mut request = Request::new(body);
+            request.extensions_mut().insert(admitted.clone());
+            let full = service.query(request).await.err().unwrap();
+            assert_eq!(full.code(), tonic::Code::ResourceExhausted);
+        }
     }
 
     #[tokio::test]

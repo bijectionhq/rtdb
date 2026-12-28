@@ -12586,3 +12586,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
     Qualify the dependency edge with and without Arrow, section cursor refusal order, fusion registries, staged expiry and scope-sensitive spatial and ordered seeks.
   - [ ] Run `dev/check-static.sh`, `python3 tools/crate-graph/ideal.py` and `python3 verification/verify_queue.py --emit-commands`.
     Complete deferred build, type, lint, code generation, lockfile, census, Verus, Lean, link, mutation and shell checks for the planner and moved decisions.
+
+- [ ] fix(adapter-services): share v1 admission and query stream capacity across frontends (unverified)
+  - [ ] Run `cargo check --locked -p rtdb-adapter-services`, `cargo test --locked -p rtdb-adapter-services data::service`, `cargo test --locked -p rtdb-native-api grpc` and `cargo test --locked -p rtdb-host --features native-api`.
+    Exercise both query forms under a full lane, cancellation through the last page, unknown required features, malformed mixed programs, peer changes, history pins and keyed write errors before and after handoff.
+  - [ ] Run `dev/check-static.sh` and `python3 verification/verify_queue.py --emit-commands`.
+    Include deferred build, type, lint, protocol code generation, admission proofs, shell census, mutation controls and end-to-end wire checks.
