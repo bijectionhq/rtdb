@@ -79,3 +79,60 @@ fn admission_refuses_separators_crossings_shared_edges_and_self_touches() {
         assert_eq!(planar(&text).expect_err(&text).code, GeometryRefusalCode::InvalidGeometry);
     }
 }
+
+#[test]
+fn symmetric_difference_evaluates_in_one_arrangement_and_releases_scratch() -> Result<(), GeometryRefusal> {
+    let a = planar("POLYGON ((0 0,2 0,2 2,0 2,0 0))")?;
+    let b = planar("POLYGON ((1 1,3 1,3 3,1 3,1 1))")?;
+    let ab = overlay(&a, &b, Overlay::SymmetricDifference, &mut GeometryWork::default())?;
+    let ba = overlay(&b, &a, Overlay::SymmetricDifference, &mut GeometryWork::default())?;
+    assert_eq!(ab.kind, Kind::MultiPolygon);
+    assert_eq!(area(&ab)?, 6.0);
+    assert_eq!(area(&ba)?, 6.0);
+    assert!(crate::predicates::topology(
+        &ab,
+        &ba,
+        crate::predicates::TopologyPredicate::Equals,
+        &mut GeometryWork::default(),
+    )?);
+
+    let self_diff = overlay(&a, &a, Overlay::SymmetricDifference, &mut GeometryWork::default())?;
+    assert!(self_diff.is_empty());
+
+    // Edge-adjacent squares dissolve their shared interior edge into one rectangle.
+    let adjacent = planar("POLYGON ((2 0,4 0,4 2,2 2,2 0))")?;
+    let merged = overlay(&a, &adjacent, Overlay::SymmetricDifference, &mut GeometryWork::default())?;
+    assert_eq!(merged.kind, Kind::Polygon);
+    assert_eq!(area(&merged)?, 8.0);
+
+    // An inner square becomes a hole in the outer square.
+    let outer = planar("POLYGON ((0 0,4 0,4 4,0 4,0 0))")?;
+    let inner = planar("POLYGON ((1 1,3 1,3 3,1 3,1 1))")?;
+    let holed = overlay(&outer, &inner, Overlay::SymmetricDifference, &mut GeometryWork::default())?;
+    assert_one_hole(&holed);
+    assert_eq!(area(&holed)?, 12.0);
+
+    // Repeated calls reuse one scoped work account without accumulating scratch.
+    let mut once = GeometryWork::default();
+    let _ = overlay(&a, &b, Overlay::SymmetricDifference, &mut once)?;
+    let single_peak = once.usage().peak_allocated_bytes;
+    let mut repeated = GeometryWork::default();
+    for _ in 0..4 {
+        let _ = overlay(&a, &b, Overlay::SymmetricDifference, &mut repeated)?;
+    }
+    assert_eq!(repeated.usage().peak_allocated_bytes, single_peak);
+    Ok(())
+}
+
+#[test]
+fn symmetric_difference_survives_a_sub_rounding_sliver_on_one_side() -> Result<(), GeometryRefusal> {
+    // `a \ b` collapses below binary64 resolution at x = 12.999999999999998 while `b \ a` has area ~8.
+    let a = planar("POLYGON ((10 0.9999999999999998,13 1,10 1,10 0.9999999999999998))")?;
+    let b = planar("POLYGON ((9 0,12.999999999999998 0,12.999999999999998 2,9 2,9 0))")?;
+    for (left, right) in [(&a, &b), (&b, &a)] {
+        let result = overlay(left, right, Overlay::SymmetricDifference, &mut GeometryWork::default())?;
+        assert_eq!(result.kind, Kind::Polygon);
+        assert!((area(&result)? - 8.0).abs() < 1e-9);
+    }
+    Ok(())
+}

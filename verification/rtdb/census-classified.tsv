@@ -18883,7 +18883,7 @@ rust/crates/geometry/src/operations.rs	geometry_kinds	shell	names the kinds that
 rust/crates/geometry/src/operations.rs	mapped_space	shell	checks the mapping and the target, whose dimensions must be those of the space
 rust/crates/geometry/src/operations.rs	no_kernel	shell	constructs the refusal of an operation without a pure kernel
 rust/crates/geometry/src/operations.rs	output_space	shell	gives the target of a transformation, the ground of a projection, or the space itself after its checks
-rust/crates/geometry/src/operations.rs	overlay	shell	checks one XY space and admits the overlay, composing both differences for symmetric difference
+rust/crates/geometry/src/operations.rs	overlay	shell	checks one XY space and the single arrangement rounding bound and scopes admission scratch
 rust/crates/geometry/src/operations.rs	pure_kernel	shell	names the kernel that the operation table declares for each variant
 rust/crates/geometry/src/operations.rs	run_affine	shell	passes the matrix of the operation to the affine kernel
 rust/crates/geometry/src/operations.rs	run_destination	shell	passes the bearing and the distance of the operation to the destination kernel
@@ -18910,7 +18910,7 @@ rust/crates/geometry/src/overlay.rs	heading	shell	computes one angle in floating
 rust/crates/geometry/src/overlay.rs	inside	shell	Ring::locate_point decides at the first edge off the other ring; vertex_after of the verified overlay_step names its end
 rust/crates/geometry/src/overlay.rs	is_held	shell	holds of the verified overlay_step decides from the membership in both operands
 rust/crates/geometry/src/overlay.rs	key	shell	the bits of the embedded position, with one zero
-rust/crates/geometry/src/overlay.rs	lasting	shell	drops each piece whose ends have one key, and widens the deviation by it
+rust/crates/geometry/src/overlay.rs	lasting	shell	drops collapsed pieces and opposite rounded sides while accounting for their width
 rust/crates/geometry/src/overlay.rs	member	shell	Shape::area_relation decides, then on_edge for each candidate
 rust/crates/geometry/src/overlay.rs	neighbours	shell	collects the candidates of both operands, without the edge itself and collapsed ones
 rust/crates/geometry/src/overlay.rs	of_one_kind	shell	writes no part, one part or several as JSON

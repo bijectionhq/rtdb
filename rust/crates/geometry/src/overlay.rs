@@ -1,6 +1,5 @@
-//! The overlay kernel computes intersection, union and difference of two
-//! admitted values, and the ring assembly that turns oriented boundary
-//! pieces back into polygons.
+//! Intersection, union, difference and symmetric difference use one
+//! arrangement of the two operands and one rounding of each new vertex.
 //!
 //! Every edge of both operands is cut where any edge meets it (on the exact
 //! predicates of `arcs`). A sample strictly inside each piece decides,
@@ -462,7 +461,7 @@ fn heading(frame: &CoordinateFrame, from: Pos, to: Pos) -> f64 {
 /// or ring that rounds to nothing, for which `collapsed` is set.
 pub(crate) fn rings(frame: &CoordinateFrame, pieces: Vec<Piece>, deviation: &mut f64, collapsed: &mut bool, work: &mut GeometryWork) -> Result<Vec<Vec<Pos>>, GeometryRefusal> {
     let count = pieces.len();
-    let pieces = lasting(frame, pieces, deviation);
+    let pieces = work.scoped(|work| lasting(frame, pieces, deviation, work))?;
     *collapsed |= pieces.len() < count;
     let next = successors(frame, &pieces, work)?;
     let mut prev = vec![0; pieces.len()];
@@ -487,17 +486,38 @@ pub(crate) fn rings(frame: &CoordinateFrame, pieces: Vec<Piece>, deviation: &mut
     Ok(out)
 }
 
-/// The pieces whose ends stay two vertices. The width of any other counts as `deviation`.
-fn lasting(frame: &CoordinateFrame, pieces: Vec<Piece>, deviation: &mut f64) -> Vec<Piece> {
-    pieces.into_iter()
-        .filter(|p| {
-            let kept = key(frame, p.start) != key(frame, p.end);
-            if !kept {
-                *deviation = deviation.max(p.start_error_m + p.end_error_m);
-            }
-            kept
-        })
-        .collect()
+/// A tip that rounds flat can leave two opposite pieces at a junction.
+/// Cancel them before choosing turns, or they compete with a real ring for
+/// the same successor. Their width still counts against the single bound.
+fn lasting(
+    frame: &CoordinateFrame, mut pieces: Vec<Piece>, deviation: &mut f64, work: &mut GeometryWork,
+) -> Result<Vec<Piece>, GeometryRefusal> {
+    pieces.retain(|p| {
+        let kept = key(frame, p.start) != key(frame, p.end);
+        if !kept {
+            *deviation = deviation.max(p.start_error_m + p.end_error_m);
+        }
+        kept
+    });
+    if !pieces.iter().any(|p| p.start_error_m > 0.0 || p.end_error_m > 0.0) {
+        return Ok(pieces);
+    }
+    work.charge(pieces.len())?;
+    work.allocate(pieces.len().saturating_mul(160))?;
+    let mut pending: BTreeMap<_, Vec<usize>> = BTreeMap::new();
+    let mut cancelled = vec![false; pieces.len()];
+    for (i, piece) in pieces.iter().enumerate() {
+        let (a, b) = (key(frame, piece.start), key(frame, piece.end));
+        if let Some(j) = pending.get_mut(&(b, a)).and_then(Vec::pop) {
+            cancelled[i] = true;
+            cancelled[j] = true;
+            *deviation = deviation.max(piece.start_error_m + pieces[j].end_error_m)
+                .max(piece.end_error_m + pieces[j].start_error_m);
+        } else {
+            pending.entry((a, b)).or_default().push(i);
+        }
+    }
+    Ok(pieces.into_iter().zip(cancelled).filter_map(|(p, gone)| (!gone).then_some(p)).collect())
 }
 
 /// The piece that follows each piece on its ring.

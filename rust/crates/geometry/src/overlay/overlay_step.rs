@@ -16,6 +16,7 @@ use vstd::prelude::*;
 pub(crate) enum Overlay {
     Intersection,
     Union,
+    SymmetricDifference,
     Difference,
 }
 
@@ -39,6 +40,7 @@ pub(super) open spec fn result_holds(operation: Overlay, first: bool, second: bo
     match operation {
         Overlay::Intersection => first && second,
         Overlay::Union => first || second,
+        Overlay::SymmetricDifference => first != second,
         Overlay::Difference => first && !second,
     }
 }
@@ -56,6 +58,7 @@ pub(super) fn holds(operation: Overlay, first: bool, second: bool) -> bool {
     match operation {
         Overlay::Intersection => first && second,
         Overlay::Union => first || second,
+        Overlay::SymmetricDifference => first != second,
         Overlay::Difference => first && !second,
     }
 }
@@ -64,7 +67,7 @@ pub(super) fn holds(operation: Overlay, first: bool, second: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> operation is Difference && !of_first))]
 pub(super) fn may_stay(operation: Overlay, of_first: bool) -> bool {
     match operation {
-        Overlay::Intersection | Overlay::Union => true,
+        Overlay::Intersection | Overlay::Union | Overlay::SymmetricDifference => true,
         Overlay::Difference => of_first,
     }
 }
@@ -74,7 +77,7 @@ pub(super) fn may_stay(operation: Overlay, of_first: bool) -> bool {
 pub(super) fn may_touch(operation: Overlay) -> bool {
     match operation {
         Overlay::Intersection => true,
-        Overlay::Union => false,
+        Overlay::Union | Overlay::SymmetricDifference => false,
         Overlay::Difference => false,
     }
 }
@@ -82,6 +85,7 @@ pub(super) fn may_touch(operation: Overlay) -> bool {
 /// What a piece is in the result, by whether the result holds its left side, its right side and the piece itself.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out is Dropped <==> (left && right) || (!left && !right && !held),
         out is Line <==> !left && !right && held,
         out is Along <==> left && !right,
         out is Against <==> right && !left,

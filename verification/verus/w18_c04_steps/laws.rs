@@ -1,6 +1,7 @@
 //! Composition laws for the decisions used by the production callers.
 
 use crate::{facts_step, overlay_step, page_step, revocation_step::news};
+use crate::overlay_step::{Overlay, result_holds};
 use vstd::prelude::*;
 
 verus! {
@@ -34,6 +35,29 @@ proof fn an_intersection_ignores_the_order(one: bool, other: bool)
     ensures
         overlay_step::result_holds(overlay_step::Overlay::Intersection, one, other)
             == overlay_step::result_holds(overlay_step::Overlay::Intersection, other, one),
+{
+}
+
+/// Union is commutative and idempotent.
+proof fn union_ignores_order_and_repetition(a: bool, b: bool)
+    ensures
+        result_holds(Overlay::Union, a, b) == result_holds(Overlay::Union, b, a),
+        result_holds(Overlay::Union, a, a) == a,
+        result_holds(Overlay::Union, a, false) == a,
+{
+}
+
+/// Exclusive membership partitions the union with its intersection.
+/// The two differences here are predicates on one exact arrangement.
+proof fn symmetric_difference_is_the_exclusive_part_of_union(a: bool, b: bool)
+    ensures
+        result_holds(Overlay::SymmetricDifference, a, b) == result_holds(Overlay::SymmetricDifference, b, a),
+        !result_holds(Overlay::SymmetricDifference, a, a),
+        result_holds(Overlay::SymmetricDifference, a, false) == a,
+        result_holds(Overlay::SymmetricDifference, a, b) == result_holds(Overlay::Union,
+            result_holds(Overlay::Difference, a, b), result_holds(Overlay::Difference, b, a)),
+        result_holds(Overlay::SymmetricDifference, a, b) ==
+            (result_holds(Overlay::Union, a, b) && !result_holds(Overlay::Intersection, a, b)),
 {
 }
 

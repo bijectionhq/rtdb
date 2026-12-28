@@ -54,6 +54,8 @@
     "proof::overlay_step::vertex_after": "rust/crates/geometry/src/overlay/overlay_step.rs",
     "proof::overlay_step::bound_together": "rust/crates/geometry/src/overlay/overlay_step.rs",
     "proof::laws::an_intersection_ignores_the_order": "verification/verus/w18_c04_steps/laws.rs",
+    "proof::laws::union_ignores_order_and_repetition": "verification/verus/w18_c04_steps/laws.rs",
+    "proof::laws::symmetric_difference_is_the_exclusive_part_of_union": "verification/verus/w18_c04_steps/laws.rs",
     "proof::laws::the_two_overlays_part_the_first_operand": "verification/verus/w18_c04_steps/laws.rs",
     "proof::laws::a_ring_parts_two_in_either_order": "verification/verus/w18_c04_steps/laws.rs",
     "proof::laws::a_text_spells_one_key": "verification/verus/w18_c04_steps/laws.rs",

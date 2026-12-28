@@ -94,17 +94,15 @@ pub fn overlay(
         Overlay::Intersection => Kernel::Intersection,
         Overlay::Union => Kernel::Union,
         Overlay::Difference => Kernel::Difference,
-        Overlay::SymmetricDifference => {
-            let left = overlay(a, b, Overlay::Difference, work)?;
-            let right = overlay(b, a, Overlay::Difference, work)?;
-            return overlay(&left, &right, Overlay::Union, work);
-        }
+        Overlay::SymmetricDifference => Kernel::SymmetricDifference,
     };
-    let (value, deviation, _) = crate::overlay::overlay(&a.space, a, b, kernel, work)?;
-    if deviation > a.space.numerics.distance_absolute_m.get() {
-        return Err(crate::offset::bound_refusal("the overlay exceeds the space's rounding bound"));
-    }
-    crate::overlay::construct(&a.space, value, work)
+    work.scoped(|work| {
+        let (value, deviation, _) = crate::overlay::overlay(&a.space, a, b, kernel, work)?;
+        if deviation > a.space.numerics.distance_absolute_m.get() {
+            return Err(crate::offset::bound_refusal("the overlay exceeds the space's rounding bound"));
+        }
+        crate::overlay::construct(&a.space, value, work)
+    })
 }
 
 /// Finite binary64 constants normalize signed zero at semantic admission.
