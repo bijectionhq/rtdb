@@ -143484,12 +143484,12 @@
           "replace": "let upper = i64::MAX;",
           "defect": "Ignores an explicit upper counter bound."
         },
-        "w50-a16-erase-allowed": {
+        "w50-a16-erase-empty-scope": {
           "function": "rtdb_typed_engine::judge::judge_w50_step::erase_allowed",
           "file": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
-          "find": "if ancestor { return false; }",
-          "replace": "if ancestor { return true; }",
-          "defect": "Admits erasure below an open ancestor."
+          "find": "!ancestor && keys != 0",
+          "replace": "!ancestor",
+          "defect": "Accepts a root erasure that names no scope keys."
         },
         "w50-a16-generation": {
           "function": "rtdb_typed_engine::judge::judge_w50_step::generation",

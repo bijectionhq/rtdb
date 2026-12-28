@@ -1245,7 +1245,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
         let view = judged.view;
         let BatchEffects { erased, named, erasures, .. } = effects;
         // An erase is issued at the root of its fork family, whence its ledger entry reaches every descendant.
-        if view.has_open_ancestor() || erase.scope_keys.is_empty() {
+        if !judge_w50_step::erase_allowed(view.has_open_ancestor(), erase.scope_keys.len()) {
             return Err(Refusal::InvalidMutation { mutation: self.ordinal as usize });
         }
         // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time

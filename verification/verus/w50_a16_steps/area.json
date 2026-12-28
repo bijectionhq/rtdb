@@ -1,5 +1,5 @@
 {
-  "summary": "Submission refusal classes, stage reuse, erasure timing and counter limits.",
+  "summary": "Submission refusal classes, stage reuse, erasure scope admission and counter limits.",
   "caller_sources": [
     "rust/crates/client-api/src/decision.rs",
     "rust/crates/typed-engine/src/judge.rs"
@@ -19,7 +19,7 @@
     "proof::judge_w50_step::delta_limits": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
     "proof::laws::moved_index_keeps_generation": "verification/verus/w50_a16_steps/laws.rs",
     "proof::laws::retry_never_forgets_a_reservation": "verification/verus/w50_a16_steps/laws.rs",
-    "proof::laws::erase_stays_timely": "verification/verus/w50_a16_steps/laws.rs"
+    "proof::laws::enlarging_a_scope_preserves_root_admission": "verification/verus/w50_a16_steps/laws.rs"
   },
   "controls": {
     "w50-a16-report": {
@@ -78,8 +78,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
-          "find": "if ancestor { return false; }",
-          "replace": "if ancestor { return true; }"
+          "find": "!ancestor && keys != 0",
+          "replace": "keys != 0"
         }
       ],
       "expect": [

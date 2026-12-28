@@ -1,7 +1,7 @@
 //! A stage belongs to its ordinal, while a begun bound belongs to its seed.
 
 use crate::decision_w50_step::{Failure, forgotten};
-use crate::judge_w50_step::{same_stage, seed_position, timely};
+use crate::judge_w50_step::{admits_scope, same_stage, seed_position};
 use vstd::prelude::*;
 
 verus! {
@@ -20,9 +20,9 @@ proof fn retry_never_forgets_a_reservation(failure: Failure)
 {
 }
 
-proof fn erase_stays_timely(requested: Option<i64>, earlier: i64, later: i64)
-    requires timely(requested, earlier), earlier <= later,
-    ensures timely(requested, later),
+proof fn enlarging_a_scope_preserves_root_admission(ancestor: bool, keys: usize, more: usize)
+    requires admits_scope(ancestor, keys), keys <= more,
+    ensures admits_scope(ancestor, more), !admits_scope(true, more), !admits_scope(ancestor, 0),
 {
 }
 
