@@ -60,7 +60,7 @@ impl LostEnd {
             return Err(Anomaly::from_code(crate::errors::MULTI_NOT_LOST, format!("{db} has not ended in a declared loss naming a successor, so its roots stay")));
         };
         Ok(Self {
-            issuer: EndedIssuer::from_head(db, &head.value).ok_or_else(|| crate::log_error(Refusal::Corrupted))?,
+            issuer: EndedIssuer::from_head(db, &head.value).ok_or_else(|| crate::log_error(Cause::Corrupted))?,
             successor: successor.db, end: cut.through.0, last_masking: last_masking.0,
             durable: evidence::survives_to(head.value.unrooted_segment().is_some(), durable.through().0),
             sealed_at_end: seals(durable, certificate.segment),
@@ -321,7 +321,7 @@ fn seals(durable: &DurablePoint, lost: SegmentId) -> bool {
 mod tests {
     use logkeeper_contract::{FenceCertificate, NO_ROOT, Signer};
 
-    use crate::{ended::fixtures::{closed, cut, head, lost, lost_at, sealed, split}, seal_pack::tests::test_genesis, terminal_memo::TerminalMemo};
+    use crate::{ended::fixtures::lost_at, seal_pack::tests::test_genesis};
 
     use super::*;
 
@@ -415,7 +415,10 @@ mod tests {
         let end = |durable: DurablePoint| LostEnd::checked(Uuid::from_u128(7), &lost_at(durable, &gone, Some(2))).unwrap();
         let at = |of: &SegmentGenesis| DurablePoint::Checkpoint(Box::new(fenced(of, 3, [1; 32])));
         let wrong_database = lost_at(at(&gone), &gone, Some(2));
-        assert!(LostEnd::checked(Uuid::from_u128(1), &wrong_database).is_err());
+        assert_eq!(
+            LostEnd::checked(Uuid::from_u128(1), &wrong_database).unwrap_err().code,
+            crate::log_error(Cause::Corrupted).code,
+        );
         assert!(end(at(&gone)).sealed_at_end());
         assert!(!end(at(&older)).sealed_at_end());
         assert!(!end(DurablePoint::Empty).sealed_at_end());

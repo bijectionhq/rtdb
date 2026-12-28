@@ -887,7 +887,7 @@ class StorageShellTests(ShellCase):
     def test_the_waits_and_the_caches_share_the_key_watch(self):
         self.check_rejected_replacements(
             "keyring-lease", "every wait for a retired key counts the watch of its caches",
-            "logkeeper_contract::L_KEY.saturating_add(logkeeper_contract::KEY_WATCH);", ("logkeeper_contract::L_KEY;",))
+            "logkeeper_primitives::L_KEY.saturating_add(logkeeper_primitives::KEY_WATCH);", ("logkeeper_primitives::L_KEY;",))
         self.check_rejected_replacements(
             "keyring-lease", "cleanup wakes on the scheduler and evicts only by the safety clock",
             "(*until - now).min(LEASE_WATCH)", ("*until - now",))

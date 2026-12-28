@@ -579,6 +579,9 @@ class LogShellTests(ShellCase):
 
     def test_loss_witness_refuses_every_head_but_a_checked_loss_as_a_caller_error(self):
         law = "the loss witness requires a checked loss naming a successor"
+        self.check_rejected_replacements("lost-roots", law, "EndedIssuer::from_head(db, &head.value)", (
+            "EndedIssuer::from_head(successor.db, &head.value)",
+        ))
         refusal = "return Err(Anomaly::from_code(crate::errors::MULTI_NOT_LOST,"
         self.check_rejected_replacements("lost-roots", law, refusal, (
             "return Err(Anomaly::from_code(crate::errors::LOG_UNAVAILABLE,",
