@@ -1,5 +1,5 @@
 {
-  "summary": "What a read opens for its reader is chosen by the table's label before a row is read. A place is read whole only where the reader may see each of its rows, so no router, statistic, count or work limit tells of a hidden row.",
+  "summary": "The reader scope determines which rows require filtering, whether fields are clear and whether replay finishes at its recorded cut.",
   "caller_sources": [
     "rust/crates/query/src/sections/read.rs"
   ],
@@ -7,125 +7,75 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::reader_reach::opens": "rust/crates/typed-model/src/read/reader_reach.rs",
-    "proof::reader_reach::serves_in_order": "rust/crates/typed-model/src/read/reader_reach.rs"
+    "proof::read_w42_step::access_flags": "rust/crates/query/src/sections/read/read_w42_step.rs",
+    "proof::read_w42_step::empty_replay": "rust/crates/query/src/sections/read/read_w42_step.rs",
+    "proof::replay_obeys_scope": "verification/verus/reader_reach/proof.rs"
   },
   "controls": {
-    "a_label_inside_a_place_opens_it_whole": {
-      "defect": "A reader of labels gets a place whole although its rows have labels of their own. Its statistics count hidden rows.",
+    "hidden_reader_sees_fields": {
+      "defect": "A hidden reader receives clear fields.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/reader_reach.rs",
-          "find": "ScopeReach::Labelled => if place_is_label { Opens::AdmittedPlaces } else { Opens::AdmittedVersions },",
-          "replace": "ScopeReach::Labelled => Opens::AdmittedPlaces,"
+          "file": "rust/crates/query/src/sections/read/read_w42_step.rs",
+          "find": "ScopeReach::Nothing => (true, false),",
+          "replace": "ScopeReach::Nothing => (true, true),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/reader_reach.rs",
-          "function": "opens",
+          "file": "rust/crates/query/src/sections/read/read_w42_step.rs",
+          "function": "access_flags",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "a_reader_of_labels_opens_every_place": {
-      "defect": "A reader of labels opens the places of others where the place is the label.",
+    "all_rows_are_filtered": {
+      "defect": "A reader of every row is marked for filtering.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/reader_reach.rs",
-          "find": "if place_is_label { Opens::AdmittedPlaces }",
-          "replace": "if place_is_label { Opens::Every }"
+          "file": "rust/crates/query/src/sections/read/read_w42_step.rs",
+          "find": "ScopeReach::Every => (false, true),",
+          "replace": "ScopeReach::Every => (true, true),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/reader_reach.rs",
-          "function": "opens",
+          "file": "rust/crates/query/src/sections/read/read_w42_step.rs",
+          "function": "access_flags",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "public_readers_read_versions": {
-      "defect": "A reader who may see nothing of the table reads its versions.",
+    "replay_loses_its_cut": {
+      "defect": "A hidden replay discards its recorded cut.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/reader_reach.rs",
-          "find": "ScopeReach::Nothing => Opens::Nothing",
-          "replace": "ScopeReach::Nothing => Opens::AdmittedVersions"
+          "file": "rust/crates/query/src/sections/read/read_w42_step.rs",
+          "find": "ScopeReach::Nothing => recorded,",
+          "replace": "ScopeReach::Nothing => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/reader_reach.rs",
-          "function": "opens",
+          "file": "rust/crates/query/src/sections/read/read_w42_step.rs",
+          "function": "empty_replay",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "a_ranking_leaves_the_places_of_its_reader_out": {
-      "defect": "A reader who may see each row at a place never gets it whole.",
+    "visible_rows_are_skipped": {
+      "defect": "A visible replay skips its sections.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/reader_reach.rs",
-          "find": "if place_is_label { Opens::AdmittedPlaces }",
-          "replace": "if place_is_label { Opens::AdmittedVersions }"
+          "file": "rust/crates/query/src/sections/read/read_w42_step.rs",
+          "find": "ScopeReach::Every => None,",
+          "replace": "ScopeReach::Every => recorded,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/reader_reach.rs",
-          "function": "opens",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_ordered_page_looks_at_a_foreign_place": {
-      "defect": "An ordered page serves a request that names a place whose label the reader does not have. Its work limit tells of the rows there.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/read/reader_reach.rs",
-          "find": "ScopeReach::Labelled => place_is_label && closed && all_labelled",
-          "replace": "ScopeReach::Labelled => place_is_label && closed"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/read/reader_reach.rs",
-          "function": "serves_in_order",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_ordered_page_looks_at_hidden_versions": {
-      "defect": "An ordered page serves a reader of labels although the label is a column.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/read/reader_reach.rs",
-          "find": "ScopeReach::Labelled => place_is_label && closed && all_labelled",
-          "replace": "ScopeReach::Labelled => closed && all_labelled"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/read/reader_reach.rs",
-          "function": "serves_in_order",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "no_ordered_page_for_a_reader_of_labels": {
-      "defect": "A reader of labels gets no ordered page of his own places.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/read/reader_reach.rs",
-          "find": "ScopeReach::Labelled => place_is_label && closed && all_labelled",
-          "replace": "ScopeReach::Labelled => false"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/read/reader_reach.rs",
-          "function": "serves_in_order",
+          "file": "rust/crates/query/src/sections/read/read_w42_step.rs",
+          "function": "empty_replay",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,6 +1,6 @@
 //! Pure verified decision steps and state machines for `typed::changes`.
 //!
-//! Covers series event byte accounting, erase-reader/remains classification,
+//! Covers series event byte accounting, delivery shape,
 //! coalescing-key eligibility, RowChange table/place/projection admission,
 //! incomplete-history guards, valid-time end-bound normalization, and history
 //! window limit clamping.

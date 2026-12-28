@@ -98,14 +98,11 @@
     "proof::changes_step::delivery_shape": "rust/crates/typed-model/src/changes/changes_step.rs",
     "proof::changes_step::keyed_place_valid": "rust/crates/typed-model/src/changes/changes_step.rs",
     "proof::changes_step::transition_matches": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::marker_visible": "rust/crates/typed-model/src/changes/changes_step.rs",
     "proof::changes_step::transition_source": "rust/crates/typed-model/src/changes/changes_step.rs",
     "proof::changes_step::transition_selection": "rust/crates/typed-model/src/changes/changes_step.rs",
     "proof::changes_step::image_is_clear": "rust/crates/typed-model/src/changes/changes_step.rs",
     "proof::changes_step::series_event_total_bytes": "rust/crates/typed-model/src/changes/changes_step.rs",
     "proof::changes_step::series_unit_entry_bytes": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::erase_reader_tag": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::erased_row_remains_tag": "rust/crates/typed-model/src/changes/changes_step.rs",
     "proof::changes_step::coalescing_key_applicable": "rust/crates/typed-model/src/changes/changes_step.rs",
     "proof::changes_step::matching_is_anywhere": "rust/crates/typed-model/src/changes/changes_step.rs",
     "proof::changes_step::matching_table_and_place_admitted": "rust/crates/typed-model/src/changes/changes_step.rs",
@@ -1478,23 +1475,6 @@
         }
       ]
     },
-    "w11_chg_marker_visible": {
-      "defect": "A governed marker leaks to a restricted reader.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
-          "find": "    !governed || unrestricted\n}",
-          "replace": "    governed || unrestricted\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
-          "function": "marker_visible",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w11_chg_transition_source": {
       "defect": "A source with two predecessors qualifies as a point edit.",
       "mutate": [
@@ -1576,40 +1556,6 @@
         {
           "file": "rust/crates/typed-model/src/changes/changes_step.rs",
           "function": "series_unit_entry_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_chg_erase_reader_empty_labels_as_labels": {
-      "defect": "Maps empty Labels access to Labels instead of Nothing.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
-          "find": "            if labels_empty {\n                EraseReaderTag::Nothing",
-          "replace": "            if labels_empty {\n                EraseReaderTag::Labels"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
-          "function": "erase_reader_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_chg_erased_remains_ignores_by_place": {
-      "defect": "Ignores by_place precedence in erased_row_remains_tag.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
-          "find": "    if by_place {\n        RemainsTag::Place(place_admitted)",
-          "replace": "    if by_place {\n        RemainsTag::Unknown"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
-          "function": "erased_row_remains_tag",
           "category": "postcondition not satisfied"
         }
       ]

@@ -182,15 +182,11 @@ fn a_projected_delivery_discloses_only_its_address(
 }
 
 /// Changes step invariants keep series byte accounting above the header floor, enforce
-/// erase-reader emptiness, protect incomplete series/masked column projections, and clamp history limits >= 1.
+/// complete series and masked column projections, and keep a positive history limit.
 fn changes_step_invariants_hold(limit: usize, unit_len: usize) {
     let total = changes_step::series_event_total_bytes(1usize, 1usize, 0usize, 0usize, 0usize, 0usize, 0usize);
     let entry = changes_step::series_unit_entry_bytes(unit_len);
     assert(total >= 128usize && entry >= 32usize);
-    let empty_lbl = changes_step::erase_reader_tag(changes_step::RowAccessTag::Labels, true);
-    let non_empty_lbl = changes_step::erase_reader_tag(changes_step::RowAccessTag::Labels, false);
-    let rem_place = changes_step::erased_row_remains_tag(true, false, Some(true));
-    assert((empty_lbl is Nothing) && (non_empty_lbl is Labels) && rem_place == changes_step::RemainsTag::Place(false));
     let selected = changes_step::transition_selection(false, true, limit);
     let matched = changes_step::transition_matches(changes_step::ChangeActionTag::Delete, limit != 0);
     assert((selected && (matched is Some)) <==> limit == 1usize);

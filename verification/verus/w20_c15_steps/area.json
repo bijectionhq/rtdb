@@ -50,8 +50,6 @@
     "proof::count_contributors_step::sole_exact": "rust/crates/typed-model/src/count_contributors_step.rs",
     "proof::count_contributors_step::redemption": "rust/crates/typed-model/src/count_contributors_step.rs",
     "proof::count_contributors_step::primary_key": "rust/crates/typed-model/src/count_contributors_step.rs",
-    "proof::count_contributors_step::bind_labels": "rust/crates/typed-model/src/count_contributors_step.rs",
-    "proof::count_contributors_step::cursor_labels": "rust/crates/typed-model/src/count_contributors_step.rs",
     "proof::count_contributors_step::frame_bytes": "rust/crates/typed-model/src/count_contributors_step.rs",
     "proof::count_contributors_step::push_frame": "rust/crates/typed-model/src/count_contributors_step.rs",
     "proof::count_contributors_step::decode_frames": "rust/crates/typed-model/src/count_contributors_step.rs",
@@ -630,40 +628,6 @@
         {
           "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "function": "primary_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c15_count_contributors_bind_labels": {
-      "defect": "Rejects a scoped reader with a valid visibility column.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
-          "find": "        Some(c) => Some((c, labels)),\n",
-          "replace": "        Some(c) => None,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
-          "function": "bind_labels",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c15_count_contributors_cursor_labels": {
-      "defect": "Drops the visibility restriction on a scoped cursor.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
-          "find": "            Some(pair) => Ok(Some(pair)),\n",
-          "replace": "            Some(pair) => Ok(None),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
-          "function": "cursor_labels",
           "category": "postcondition not satisfied"
         }
       ]

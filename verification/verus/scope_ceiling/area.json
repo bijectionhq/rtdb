@@ -20,8 +20,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/submit/scope_ceiling.rs",
-          "find": "!writes || (writes_every_label && reads_every_label)",
-          "replace": "!writes || writes_every_label"
+          "find": "!writes || (may_write && may_read)",
+          "replace": "!writes || may_write"
         }
       ],
       "expect": [
@@ -37,8 +37,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/submit/scope_ceiling.rs",
-          "find": "!writes || (writes_every_label && reads_every_label)",
-          "replace": "!writes || reads_every_label"
+          "find": "!writes || (may_write && may_read)",
+          "replace": "!writes || may_read"
         }
       ],
       "expect": [

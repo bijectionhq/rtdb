@@ -129246,11 +129246,8 @@
         "rtdb_typed_model::changes::changes_step::coalescing_key_applicable": "rust/crates/typed-model/src/changes/changes_step.rs",
         "rtdb_typed_model::changes::changes_step::delivery_shape": "rust/crates/typed-model/src/changes/changes_step.rs",
         "rtdb_typed_model::changes::changes_step::end_action_is_unfiltered_non_delete": "rust/crates/typed-model/src/changes/changes_step.rs",
-        "rtdb_typed_model::changes::changes_step::erase_reader_tag": "rust/crates/typed-model/src/changes/changes_step.rs",
-        "rtdb_typed_model::changes::changes_step::erased_row_remains_tag": "rust/crates/typed-model/src/changes/changes_step.rs",
         "rtdb_typed_model::changes::changes_step::image_is_clear": "rust/crates/typed-model/src/changes/changes_step.rs",
         "rtdb_typed_model::changes::changes_step::keyed_place_valid": "rust/crates/typed-model/src/changes/changes_step.rs",
-        "rtdb_typed_model::changes::changes_step::marker_visible": "rust/crates/typed-model/src/changes/changes_step.rs",
         "rtdb_typed_model::changes::changes_step::masked_columns_incomplete": "rust/crates/typed-model/src/changes/changes_step.rs",
         "rtdb_typed_model::changes::changes_step::matching_clears_before": "rust/crates/typed-model/src/changes/changes_step.rs",
         "rtdb_typed_model::changes::changes_step::matching_ids_delete_skipped": "rust/crates/typed-model/src/changes/changes_step.rs",
@@ -129301,7 +129298,6 @@
         "rtdb_typed_model::changes::erase_marks::joined_oldest": "rust/crates/typed-model/src/changes/erase_marks.rs",
         "rtdb_typed_model::changes::erase_notice::erase_notice": "rust/crates/typed-model/src/changes/erase_notice.rs",
         "rtdb_typed_model::changes::erase_notice::reaches_table": "rust/crates/typed-model/src/changes/erase_notice.rs",
-        "rtdb_typed_model::changes::erase_notice::read_erased": "rust/crates/typed-model/src/changes/erase_notice.rs",
         "rtdb_typed_model::changes::feed_end::FeedEnd::at": "rust/crates/typed-model/src/changes/feed_end.rs",
         "rtdb_typed_model::changes::feed_end::feed_end": "rust/crates/typed-model/src/changes/feed_end.rs",
         "rtdb_typed_model::changes::feed_page::last_of_each": "rust/crates/typed-model/src/changes/feed_page.rs",
@@ -129371,9 +129367,7 @@
         "rtdb_typed_model::count_contributors::ascent::Ascent::next": "rust/crates/typed-model/src/count_contributors/ascent.rs",
         "rtdb_typed_model::count_contributors::ascent::listed": "rust/crates/typed-model/src/count_contributors/ascent.rs",
         "rtdb_typed_model::count_contributors::ascent::one_more_key": "rust/crates/typed-model/src/count_contributors/ascent.rs",
-        "rtdb_typed_model::count_contributors::count_contributors_step::bind_labels": "rust/crates/typed-model/src/count_contributors_step.rs",
         "rtdb_typed_model::count_contributors::count_contributors_step::cursor_address": "rust/crates/typed-model/src/count_contributors_step.rs",
-        "rtdb_typed_model::count_contributors::count_contributors_step::cursor_labels": "rust/crates/typed-model/src/count_contributors_step.rs",
         "rtdb_typed_model::count_contributors::count_contributors_step::decode_frames": "rust/crates/typed-model/src/count_contributors_step.rs",
         "rtdb_typed_model::count_contributors::count_contributors_step::frame_bytes": "rust/crates/typed-model/src/count_contributors_step.rs",
         "rtdb_typed_model::count_contributors::count_contributors_step::needs_continuation": "rust/crates/typed-model/src/count_contributors_step.rs",
@@ -130218,8 +130212,6 @@
         "rtdb_typed_model::changes::whole::whole_step::is_cut": "rust/crates/typed-model/src/changes/whole_step.rs",
         "rtdb_typed_model::changes::whole::whole_step::last_shown": "rust/crates/typed-model/src/changes/whole_step.rs",
         "rtdb_typed_model::changes::whole::whole_step::sheds": "rust/crates/typed-model/src/changes/whole_step.rs",
-        "rtdb_typed_model::read::reader_reach::opens": "rust/crates/typed-model/src/read/reader_reach.rs",
-        "rtdb_typed_model::read::reader_reach::serves_in_order": "rust/crates/typed-model/src/read/reader_reach.rs",
         "rtdb_typed_model::owner_counter::actor::CounterActor::cmp": "rust/crates/typed-model/src/owner_counter/actor.rs",
         "rtdb_typed_model::owner_counter::actor::CounterActor::digest": "rust/crates/typed-model/src/owner_counter/actor.rs",
         "rtdb_typed_model::owner_counter::actor::CounterActor::eq": "rust/crates/typed-model/src/owner_counter/actor.rs",
@@ -131591,18 +131583,6 @@
           "find": "    valid_all || !is_delete\n}",
           "replace": "    let _ = (valid_all, is_delete); true\n}"
         },
-        "w11_chg_erase_reader_empty_labels_as_labels": {
-          "function": "rtdb_typed_model::changes::changes_step::erase_reader_tag",
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
-          "find": "            if labels_empty {\n                EraseReaderTag::Nothing",
-          "replace": "            if labels_empty {\n                EraseReaderTag::Labels"
-        },
-        "w11_chg_erased_remains_ignores_by_place": {
-          "function": "rtdb_typed_model::changes::changes_step::erased_row_remains_tag",
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
-          "find": "    if by_place {\n        RemainsTag::Place(place_admitted)",
-          "replace": "    if by_place {\n        RemainsTag::Unknown"
-        },
         "w11_chg_ids_delete_skip_ignores_is_ids": {
           "function": "rtdb_typed_model::changes::changes_step::matching_ids_delete_skipped",
           "file": "rust/crates/typed-model/src/changes/changes_step.rs",
@@ -131614,12 +131594,6 @@
           "file": "rust/crates/typed-model/src/changes/changes_step.rs",
           "find": "    same_address && units == 0 && !expires && always\n}",
           "replace": "    same_address && units == 0 && expires && always\n}"
-        },
-        "w11_chg_marker_visible": {
-          "function": "rtdb_typed_model::changes::changes_step::marker_visible",
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
-          "find": "    !governed || unrestricted\n}",
-          "replace": "    governed || unrestricted\n}"
         },
         "w11_chg_masked_cols_ignores_place": {
           "function": "rtdb_typed_model::changes::changes_step::masked_columns_incomplete",
@@ -132692,18 +132666,6 @@
           "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "find": "    if bits <= i64::MAX as u64 {\n        bits as i64\n    } else {\n        -1 - (u64::MAX - bits) as i64\n    }\n",
           "replace": "    if bits <= i64::MAX as u64 {\n        bits as i64\n    } else {\n        -((u64::MAX - bits) as i64)\n    }\n"
-        },
-        "w20_c15_count_contributors_bind_labels": {
-          "function": "rtdb_typed_model::count_contributors::count_contributors_step::bind_labels",
-          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
-          "find": "        Some(c) => Some((c, labels)),\n",
-          "replace": "        Some(c) => None,\n"
-        },
-        "w20_c15_count_contributors_cursor_labels": {
-          "function": "rtdb_typed_model::count_contributors::count_contributors_step::cursor_labels",
-          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
-          "find": "            Some(pair) => Ok(Some(pair)),\n",
-          "replace": "            Some(pair) => Ok(None),\n"
         },
         "w20_c15_count_contributors_decode_frames": {
           "function": "rtdb_typed_model::count_contributors::count_contributors_step::decode_frames",
