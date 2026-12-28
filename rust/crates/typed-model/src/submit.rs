@@ -10,6 +10,10 @@ mod row_support;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod edit_time;
 mod envelope;
+#[allow(clippy::indexing_slicing, reason = "The incarnation has exactly 24 bytes.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod incarnation;
+pub use incarnation::DatabaseIncarnation;
 mod ordinal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod order;
@@ -55,7 +59,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
-use rtdb_storage_encoding::{coord::{DatabaseId, LogCut, LogId, SpeculativeGeneration, TimedCut, Version}, hash::Digest};
+use rtdb_storage_encoding::{coord::{LogCut, LogId, SpeculativeGeneration, TimedCut, Version}, hash::Digest};
 use {rtdb_value::{error::Result as AnomalyResult, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 use rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter};
 
@@ -171,29 +175,6 @@ pub enum Guard {
 pub enum GlobalRef {
     Definition(TableName),
     Named(Vec<u8>),
-}
-
-/// Identifies the database incarnation even when a name has moved to a different history line.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
-pub struct DatabaseIncarnation {
-    pub database: DatabaseId,
-    pub marker: Version,
-}
-
-impl DatabaseIncarnation {
-    pub fn from_bytes(bytes: [u8; 24]) -> Self {
-        let (mut database, mut marker) = ([0; 16], [0; 8]);
-        database.copy_from_slice(&bytes[..16]);
-        marker.copy_from_slice(&bytes[16..]);
-        Self { database: DatabaseId(database), marker: Version(u64::from_be_bytes(marker)) }
-    }
-
-    pub fn bytes(self) -> [u8; 24] {
-        let mut bytes = [0; 24];
-        bytes[..16].copy_from_slice(&self.database.0);
-        bytes[16..].copy_from_slice(&self.marker.0.to_be_bytes());
-        bytes
-    }
 }
 
 /// Generation observations together with the cut and incarnation they describe.

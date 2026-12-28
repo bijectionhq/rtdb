@@ -990,7 +990,7 @@ The table says what is registered. A run record says what passed.
 | [`cursor_binding`](../verus/cursor_binding/area.json) | 9 | 9 | `rust/crates/typed-model/src/query/binding.rs` |
 | [`cut_attempt`](../verus/cut_attempt/area.json) | 14 | 10 | `rust/crates/writer/src/pipeline/writer/cut_attempt.rs`, `rust/crates/writer/src/pipeline/writer/cut_slot.rs` |
 | [`cut_census`](../verus/cut_census/area.json) | 8 | 10 | `rust/crates/fold-persisted/src/census/counted.rs` |
-| [`cut_line`](../verus/cut_line/area.json) | 17 | 7 | `rust/crates/storage-encoding/src/coord/basis.rs`, `rust/crates/storage-encoding/src/coord/cut_line.rs`, `rust/crates/storage-encoding/src/coord/terminal.rs`, `rust/crates/value/src/database/identity.rs`, `rust/crates/value/src/record_field.rs` |
+| [`cut_line`](../verus/cut_line/area.json) | 20 | 9 | `rust/crates/storage-encoding/src/coord/basis.rs`, `rust/crates/storage-encoding/src/coord/cut_line.rs`, `rust/crates/storage-encoding/src/coord/terminal.rs`, `rust/crates/typed-model/src/submit/incarnation.rs`, `rust/crates/value/src/database/identity.rs`, `rust/crates/value/src/record_field.rs` |
 | [`cut_tick`](../verus/cut_tick/area.json) | 2 | 3 | `rust/crates/storage-encoding/src/cut_tick.rs` |
 | [`cut_view`](../verus/cut_view/area.json) | 14 | 7 | `rust/crates/domain/src/cut_selection.rs` |
 | [`damaged_cell`](../verus/damaged_cell/area.json) | 3 | 6 | `rust/crates/format/src/batch/damaged_cell.rs` |

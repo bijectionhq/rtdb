@@ -10426,6 +10426,7 @@ rust/crates/typed-model/src/series_resample.rs	w14_c06_steps	verus	keep	r-w1-cor
 rust/crates/typed-model/src/series_resample.rs	w24_c19_steps	verus	keep	r-w1-core	W24-C19: Replay counters, resampling, retirement reachability, point transitions and ordered range scratch. (w24_c19_steps)	inferred	active
 rust/crates/typed-model/src/series_resample_step.rs	w24_c19_steps	verus	keep	r-w1-core	W24-C19: Replay counters, resampling, retirement reachability, point transitions and ordered range scratch. (w24_c19_steps)	design	active
 rust/crates/typed-model/src/shown_sum.rs	shown_sum	verus	keep	r-w4-query	RTDB.Query.Aggregates measured, fits (matched by reading): a live query shows the sum or the mean that a fresh read shows, or refuses (shown_sum)	design	active
+rust/crates/typed-model/src/submit.rs	cut_line	verus	keep	r-w1-core	Global generation observations identify the incarnation by database and marker.	inferred	active
 rust/crates/typed-model/src/submit.rs	adapter_submit_judge	verus	keep	pass-A	Caller input for the typed erasure receipt position, operation ordinal and exact reserved suffix [P6]	design	active
 rust/crates/typed-model/src/submit.rs	arm_row_support	verus	keep	r-w1-core	What the answer to an arm tells of rows that its request does not give	inferred	active
 rust/crates/typed-model/src/submit.rs	counter	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	design	active
@@ -10467,6 +10468,7 @@ rust/crates/typed-model/src/submit/erasure.rs	adapter_submit_judge	verus	keep	pa
 rust/crates/typed-model/src/submit/erasure.rs	system_time	verus	keep	r-w4-temporal	Canonical erasures of the original operations at the ordered receipt position in replay_erasures [P6]	design	active
 rust/crates/typed-model/src/submit/evidence.rs	decision_encoding	verus	keep	r-w10-system	Shared input of decision_encoding: the evidence that a typed submission keeps or returns	inferred	active
 rust/crates/typed-model/src/submit/evidence.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome typed original receipt and request-only evidence at the staged cut	design	active
+rust/crates/typed-model/src/submit/incarnation.rs	cut_line	verus	keep	r-w1-core	A submission incarnation preserves its database identity and big-endian marker.	design	active
 rust/crates/typed-model/src/submit/instant.rs	valid_selection	verus	keep	r-w4-query	RTDB.Query.IndexBounds: an index window meets the stored slices of exactly the versions that a valid-time selection admits	design	active
 rust/crates/typed-model/src/submit/instant.rs	w26_c07_steps	verus	keep	r-w1-core	W26-C07: Pure decisions for the valid time of an edit, record field framing, widened columns and snapshot token databases. (w26_c07_steps)	inferred	active
 rust/crates/typed-model/src/submit/order.rs	submit_order	verus	keep	r-w1-core	Stable lane selection partitions the original slots of each submitted arm [spec/transaction.allium]	design	active

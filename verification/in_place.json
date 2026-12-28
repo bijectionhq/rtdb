@@ -130258,7 +130258,9 @@
         "rtdb_typed_model::seek::prefix::consumed": "rust/crates/typed-model/src/seek/prefix.rs",
         "rtdb_typed_model::seek::keys::posted_key": "rust/crates/typed-model/src/seek/keys.rs",
         "rtdb_typed_model::seek::keys::unit_row": "rust/crates/typed-model/src/seek/keys.rs",
-        "rtdb_typed_model::seek::keys::whole_range": "rust/crates/typed-model/src/seek/keys.rs"
+        "rtdb_typed_model::seek::keys::whole_range": "rust/crates/typed-model/src/seek/keys.rs",
+        "rtdb_typed_model::submit::incarnation::DatabaseIncarnation::from_bytes": "rust/crates/typed-model/src/submit/incarnation.rs",
+        "rtdb_typed_model::submit::incarnation::DatabaseIncarnation::bytes": "rust/crates/typed-model/src/submit/incarnation.rs"
       },
       "areas_only": [
         "rust/crates/typed-model/src/changes/prior_slices.rs",
@@ -135066,6 +135068,20 @@
           "find": "(Vec::new(), Vec::new())",
           "replace": "(Vec::new(), vec![0u8])",
           "defect": "Ends a full scan at the first zero byte."
+        },
+        "incarnation_drops_high_byte": {
+          "function": "rtdb_typed_model::submit::incarnation::DatabaseIncarnation::from_bytes",
+          "file": "rust/crates/typed-model/src/submit/incarnation.rs",
+          "find": "(b[16] as u64) << 56 | (b[17] as u64) << 48",
+          "replace": "(b[17] as u64) << 48",
+          "defect": "Discards the high byte of the incarnation marker."
+        },
+        "incarnation_forgets_marker": {
+          "function": "rtdb_typed_model::submit::incarnation::DatabaseIncarnation::bytes",
+          "file": "rust/crates/typed-model/src/submit/incarnation.rs",
+          "find": "version: self.marker }.to_bytes()",
+          "replace": "version: Version(0) }.to_bytes()",
+          "defect": "Writes the genesis marker for every incarnation."
         }
       }
     },

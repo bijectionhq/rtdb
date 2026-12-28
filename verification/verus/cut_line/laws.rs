@@ -36,6 +36,19 @@ pub fn a_basis_reads_back(home: [u8; 16], version: u64) {
     }
 }
 
+/// An incarnation retains both its database identity and the marker on that line.
+pub fn an_incarnation_reads_back(original: crate::incarnation::DatabaseIncarnation) {
+    let bytes = original.bytes();
+    let read = crate::incarnation::DatabaseIncarnation::from_bytes(bytes);
+    proof {
+        assert(bytes@.take(16) =~= original.database.0@);
+        assert(bytes@.skip(16) =~= big_endian::bytes(original.marker.0));
+        big_endian::value_bytes(original.marker.0);
+    }
+    assert(read.database.0@ == original.database.0@);
+    assert(read.marker.0 == original.marker.0);
+}
+
 /// Two logs have no order, whatever their versions are.
 pub fn versions_of_two_logs_have_no_order(left: u64, right: u64) {
     let found = order(false, left, right);

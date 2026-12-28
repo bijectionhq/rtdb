@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_storage_encoding;
 
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;
@@ -16,6 +17,7 @@ mod line;
 use line::Lsn;
 use database::Version;
 mod coord {
+    pub use crate::cut::Cut;
     pub use crate::database::Version;
 }
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
@@ -28,6 +30,9 @@ use database::DatabaseId;
 mod basis;
 #[path = "../../../rust/crates/storage-encoding/src/coord/terminal.rs"]
 mod terminal;
+
+#[path = "../../../rust/crates/typed-model/src/submit/incarnation.rs"]
+mod incarnation;
 
 mod laws;
 
