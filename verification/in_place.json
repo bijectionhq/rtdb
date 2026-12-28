@@ -87894,9 +87894,11 @@
         "rtdb_reclaim_ledger::collection::disposal_step::DisposalEnd::log_end": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::DisposalEnd::loss_end": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::agreed": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+        "rtdb_reclaim_ledger::collection::disposal_step::child_tombstone_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::completion": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::late_root_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::publication_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+        "rtdb_reclaim_ledger::collection::disposal_step::settlement_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::publishable": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
         "rtdb_reclaim_ledger::collection::drop_step::seals_require_replace": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
@@ -88091,6 +88093,34 @@
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs"
       },
       "controls": {
+        "disposal_skips_withdrawal": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::settlement_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "Some(0) => Some(record),\n        Some(_) | None => None,",
+          "replace": "Some(0) | None => Some(record),\n        Some(_) => None,",
+          "defect": "Accepts a missing listing when withdrawal has to wait."
+        },
+        "disposal_overlooks_one_root": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::settlement_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "Some(0) => Some(record),",
+          "replace": "Some(0) | Some(1) => Some(record),",
+          "defect": "Accepts a listing with a remaining root."
+        },
+        "disposal_unfenced_child": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::child_tombstone_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "Some(owner) => ready && owner == parent,",
+          "replace": "Some(owner) => owner == parent,",
+          "defect": "Lets the parent remove a tombstone without a permanent receipt."
+        },
+        "disposal_foreign_parent": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::child_tombstone_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "Some(owner) => ready && owner == parent,",
+          "replace": "Some(_) => ready,",
+          "defect": "Removes a tombstone belonging to another parent."
+        },
         "late_root_ignores_listed_birth": {
           "function": "rtdb_reclaim_ledger::collection::disposal_step::late_root_step",
           "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",

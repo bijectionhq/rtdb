@@ -25,6 +25,30 @@ pub(super) fn late_root_step(closed: bool, is_birth: bool, birth_listed: bool) -
     if is_birth && !birth_listed { LateRoot::UnlistedBirth } else { LateRoot::Held }
 }
 
+/// Only an empty listing after successful withdrawal lets the prepared receipt advance.
+/// A withdrawal that must wait supplies no listing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> roots == Some(0usize),
+    out is Some ==> out == Some(record),
+))]
+pub(super) fn settlement_step<R>(record: R, roots: Option<usize>) -> Option<R> {
+    match roots {
+        Some(0) => Some(record),
+        Some(_) | None => None,
+    }
+}
+
+/// After unlink and birth removal, only the named parent may forget a fenced child's tombstone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (ready && recorded == Some(parent)),
+))]
+pub(super) fn child_tombstone_step(ready: bool, recorded: Option<u128>, parent: u128) -> bool {
+    match recorded {
+        Some(owner) => ready && owner == parent,
+        None => false,
+    }
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "snake_case", deny_unknown_fields))]
@@ -253,7 +277,23 @@ pub(super) fn publication_step(bound: Completion, fresh: Option<Completion>) -> 
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::{Completion, publication_step};
+    use super::{Completion, child_tombstone_step, publication_step, settlement_step};
+
+    #[test]
+    fn only_a_fresh_empty_listing_releases_the_prepared_receipt() {
+        let record = Completion { end: 9, until: 11 };
+        assert_eq!(settlement_step(record, None), None);
+        assert_eq!(settlement_step(record, Some(1)), None);
+        assert_eq!(settlement_step(record, Some(0)), Some(record));
+    }
+
+    #[test]
+    fn a_child_tombstone_needs_both_readiness_and_its_own_parent() {
+        assert!(!child_tombstone_step(false, Some(7), 7));
+        assert!(!child_tombstone_step(true, None, 7));
+        assert!(!child_tombstone_step(true, Some(8), 7));
+        assert!(child_tombstone_step(true, Some(7), 7));
+    }
 
     #[test]
     fn the_post_sweep_read_must_keep_the_end_and_carry_the_latest_deadline() {

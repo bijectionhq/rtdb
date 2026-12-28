@@ -19,6 +19,7 @@
     "proof::disposal_step::Completion::at": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::disposal_step::Completion::joined": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::disposal_step::Completion::ready_write_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+    "proof::disposal_step::child_tombstone_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::disposal_step::completion": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::disposal_step::late_root_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::laws::a_dropped_log_has_no_receipt_without_its_proof": "verification/verus/disposal_step/laws.rs",
@@ -27,10 +28,79 @@
     "proof::laws::no_lease_outlasts_the_receipt": "verification/verus/disposal_step/laws.rs",
     "proof::laws::two_endings_are_none": "verification/verus/disposal_step/laws.rs",
     "proof::disposal_step::publication_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+    "proof::disposal_step::settlement_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::disposal_step::publishable": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::laws::the_final_read_covers_the_seal": "verification/verus/disposal_step/laws.rs"
   },
   "controls": {
+    "skips_withdrawal": {
+      "defect": "Accepts a missing listing when withdrawal has to wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "Some(0) => Some(record),\n        Some(_) | None => None,",
+          "replace": "Some(0) | None => Some(record),\n        Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "settlement_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overlooks_one_root": {
+      "defect": "Accepts a listing with a remaining root.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "Some(0) => Some(record),",
+          "replace": "Some(0) | Some(1) => Some(record),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "settlement_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unfenced_child": {
+      "defect": "Lets the parent remove a tombstone without a permanent receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "Some(owner) => ready && owner == parent,",
+          "replace": "Some(owner) => owner == parent,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "child_tombstone_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_parent": {
+      "defect": "Removes a tombstone belonging to another parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "Some(owner) => ready && owner == parent,",
+          "replace": "Some(_) => ready,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "child_tombstone_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unborn_releases_a_lost_log": {
       "defect": "An unborn fence of the same database releases a declared loss.",
       "mutate": [

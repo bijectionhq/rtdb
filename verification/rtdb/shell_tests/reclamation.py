@@ -469,8 +469,11 @@ class ReclamationShellTests(ShellCase):
         law = "a child tombstone stays while the parent names the child"
         children = " || lineage::has_child(self.store, parent, child).await?"
         self.check_rejected_replacements("disposal-tombstone", law, children, ("",))
-        ready = " || self.read_disposal_completion(CollectionKey::DisposalReady { database: child }).await?.is_none()"
-        self.check_rejected_replacements("disposal-tombstone", law, ready, ("",))
+        ready = "disposal_step::child_tombstone_step(ready.is_some(), tombstone.parent().map(|id| id.as_u128()), parent.as_u128())"
+        self.check_rejected_replacements("disposal-tombstone", law, ready, (
+            "disposal_step::child_tombstone_step(true, tombstone.parent().map(|id| id.as_u128()), parent.as_u128())",
+            "disposal_step::child_tombstone_step(ready.is_some(), Some(parent.as_u128()), parent.as_u128())",
+        ))
 
     def test_disposal_preserves_the_child_manifest_and_retries_the_tombstone(self):
         for law, original, replacement in (

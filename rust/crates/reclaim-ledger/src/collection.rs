@@ -1762,12 +1762,15 @@ impl<'a> CollectionRecords<'a> {
         if self.is_disposed(database).await?
             || self.has_final_retirement(database).await?
             || self.read_root_register(database).await?.is_some()
-            || !self.withdraw_late_birth(database, retirement).await?
-            || !self.store.list(Some(&Passthrough::roots(database)?)).await?.is_empty()
         {
             return Ok(None);
         }
-        Ok(Some(record))
+        let roots = if self.withdraw_late_birth(database, retirement).await? {
+            Some(self.store.list(Some(&Passthrough::roots(database)?)).await?.len())
+        } else {
+            None
+        };
+        Ok(disposal_step::settlement_step(record, roots))
     }
 
     /// Ends the hold of `child`'s disposal on `parent`'s family once that disposal is settled. Answers false, and changes
@@ -1830,11 +1833,13 @@ impl<'a> CollectionRecords<'a> {
             || lineage::has_child(self.store, parent, child).await?
             || lineage::exists(self.store, child).await?
             || birth_records::has_birth(self.store, child).await?
-            || self.read_disposal_completion(CollectionKey::DisposalReady { database: child }).await?.is_none()
         {
             return Ok(());
         }
-        let observed = observed.into_iter().filter(|tombstone| tombstone.parent() == Some(parent)).collect();
+        let ready = self.read_disposal_completion(CollectionKey::DisposalReady { database: child }).await?;
+        let observed = observed.into_iter().filter(|tombstone| {
+            disposal_step::child_tombstone_step(ready.is_some(), tombstone.parent().map(|id| id.as_u128()), parent.as_u128())
+        }).collect();
         self.forget_tombstones(observed).await
     }
 }
