@@ -5141,6 +5141,12 @@ class WriterShellTests(ShellCase):
     def test_a_decision_is_staged_right_after_its_lookup(self):
         shell = "decision-lookup"
         for law, original, mutants in (
+            ("the embedded writer dispatches and extends reads at the same head",
+             "prefetch(self.head(), self.buffers(), &more, reads, &mut admission)",
+             ("prefetch(self.head(), self.buffers(), &more, self.cut(), &mut admission)",)),
+            ("the embedded writer encodes and adopts the same prepared decision on a clone",
+             "let receipt = next.state.adopt_prepared(&prepared)?;",
+             ("let receipt = next.state.adopt_prepared(&other)?;",)),
             ("a slot is vacant only where a lookup of the view found nothing in it",
              "            Some(stored) => Self::Taken(stored),\n",
              ("            Some(stored) if !stored.is_redacted() => Self::Taken(stored),\n            Some(_) => Self::Vacant(Vacant { anchor, namespace, key: key.clone(), view: PhantomData }),\n",)),
@@ -5226,7 +5232,10 @@ class WriterShellTests(ShellCase):
              ("fn again() -> Result<Option<UnpublishedDecision>> { try_resolve_preresolved(pipeline) }\n\nfn build_repair(",)),
             ("no other module moves a decision", "    let decision = writer.pipeline.stage_decided(candidate)?;",
              ("    let decision = writer.pipeline.judge_preresolved(resolved, reads)?;",)),
-            ("only the speculative head dispatches a decision", "    let decision = writer.pipeline.stage_decided(candidate)?;",
+            ("the embedded writer has one dispatch site",
+             "let mut admission = Admission::read(memory)?;",
+             ("let mut admission = Admission::read(memory)?; dispatch_request(self.head(), memory, &other, &request, context)?;",)),
+            ("only the speculative and embedded heads dispatch decisions", "    let decision = writer.pipeline.stage_decided(candidate)?;",
              ("    let decision = dispatch_request(&head, memory, reads, request, context, facts)?;",)),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)

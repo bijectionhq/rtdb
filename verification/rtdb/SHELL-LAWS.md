@@ -101,7 +101,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`dated-unit-frame`](shells/dated-unit-frame.json) | 5 | 0 | - | `tx` |
 | [`dated-work-admission`](shells/dated-work-admission.json) | 6 | 0 | - | `tx`, `typed-engine` |
 | [`decimal-spelling`](shells/decimal-spelling.json) | 9 | 0 | - | `storage-encoding`, `tx` |
-| [`decision-lookup`](shells/decision-lookup.json) | 18 | 8 | - | `fold-persisted`, `restore-plan`, `tx`, `writer`, every crate |
+| [`decision-lookup`](shells/decision-lookup.json) | 20 | 9 | - | `embedded`, `fold-persisted`, `restore-plan`, `tx`, `writer`, every crate |
 | [`decisions-refuse`](shells/decisions-refuse.json) | 18 | 0 | - | `adapter-services`, `domain`, `query`, `resolve`, `session`, `tx`, `typed-engine` |
 | [`default-writer`](shells/default-writer.json) | 0 | 1 | - | `log` |
 | [`deletion-sites`](shells/deletion-sites.json) | 18 | 11 | - | `blob`, `cell-registers`, `cell`, `reclaim-ledger`, `store`, `unit-store`, every crate |
@@ -448,6 +448,12 @@ Every section after this one records what became of an earlier law at the commit
 | [`xact-grouped`](shells/xact-grouped.json) | 2 | 0 | - | `writer` |
 
 <!-- end index: live-shells -->
+
+## Embedded decision lookup
+
+The embedded writer began dispatching through the shared transaction fold in 317f8b8f67a.
+The `decision-lookup` rule binds its single dispatch site to the reads prefetched at the engine head.
+Further reads extend that set, and only the prepared decision encoded for the journal is adopted on the cloned engine.
 
 ## Embedded witness and read coverage
 
