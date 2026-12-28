@@ -177,6 +177,23 @@
     "proof::live_runs::Charged::of": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs"
   },
   "controls": {
+    "a_fresh_walk_has_a_previous_row": {
+      "defect": "A fresh walk treats the first single-row page as a repeat of an earlier page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "find": "named, last_row: None, end: None, passed: None",
+          "replace": "named, last_row: Some([0; 16]), end: None, passed: None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "point_end_skips_ids": {
       "defect": "End a point range past ids that extend the key by a zero byte.",
       "mutate": [
@@ -1402,7 +1419,7 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
           "function": "new",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

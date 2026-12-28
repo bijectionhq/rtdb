@@ -1,8 +1,8 @@
 //! One range of a seek: its live keys, its pages and the keys that wait, and the moves between them. The Verus area is
 //! `primary_walk`.
 //!
-//! What the proof takes from the caller is [`Stored`]: which rows each page has to name, and that one row has one key. From
-//! that it follows, for every sequence of moves, that each stored row is given out once, in the order of the walk, and that
+//! For each [`Stored`] consistent with the pages and live keys, the walk starts with every stored row available.
+//! For every sequence of moves, each stored row is given out once, in the order of the walk, and
 //! a walk that stops has left out no row up to the last one it gave (`RangeWalk::a_stop_leaves_nothing_out`).
 
 #![allow(unexpected_cfgs)]
@@ -118,6 +118,24 @@ pub open spec fn pages_hold(t: Stored, pages: Seq<NominationPage>, from: int, ii
 #[verifier::prophetic]
 pub open spec fn runs_hold<'k, L: Iterator<Item = LiveKey<'k>>>(live: LiveRuns<'k, L>, iid: [u8; 16]) -> bool {
     exists|run: int, i: int| 0 <= run < live.count() && 0 <= i < live.left(run).len() && (#[trigger] live.left(run)[i]).1 == iid
+}
+
+/// The initial sources agree with the store and cover every row of the range.
+#[verifier::prophetic]
+pub open spec fn sources_cover<'k, L: Iterator<Item = LiveKey<'k>>>(
+    t: Stored, tag: u8, live: Seq<L>, found: Seq<Named>, pages: Seq<NominationPage>,
+) -> bool {
+    &&& t.sound()
+    &&& keyed(t, found)
+    &&& forall|run: int, i: int| 0 <= run < live.len() && 0 <= i < IteratorSpec::remaining(&live[run]).len()
+        ==> live_is_true(t, tag, #[trigger] IteratorSpec::remaining(&live[run])[i])
+    &&& forall|p: int| 0 <= p < pages.len() ==> page_is_true(t, #[trigger] pages[p])
+    &&& forall|iid: [u8; 16]| #[trigger] (t.stored)(iid) ==> {
+        ||| pages_hold(t, pages, 0, iid)
+        ||| waits(found, iid)
+        ||| exists|run: int, i: int| 0 <= run < live.len() && 0 <= i < IteratorSpec::remaining(&live[run]).len()
+            && (#[trigger] IteratorSpec::remaining(&live[run])[i]).1 == iid
+    }
 }
 
 /// The bounds of the first unread page, if there is one.
@@ -944,20 +962,12 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
     /// `found` are the live keys of a table whose live runs are not ordered by key. `pages` are the pages that may
     /// hold a key of the range, in any order.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(t): Ghost<Stored>
-        requires
-            t.sound(), keyed(t, found@),
-            forall|run: int| 0 <= run < live@.len() ==> is_run(reverse, #[trigger] live@[run]),
-            forall|run: int, i: int| 0 <= run < live@.len() && 0 <= i < IteratorSpec::remaining(&live@[run]).len()
-                ==> live_is_true(t, tag, #[trigger] IteratorSpec::remaining(&live@[run])[i]),
-            forall|p: int| 0 <= p < pages@.len() ==> page_is_true(t, #[trigger] pages@[p]),
-            forall|iid: [u8; 16]| #[trigger] (t.stored)(iid) ==> {
-                ||| pages_hold(t, pages@, 0, iid)
-                ||| waits(found@, iid)
-                ||| exists|run: int, i: int| 0 <= run < live@.len() && 0 <= i < IteratorSpec::remaining(&live@[run]).len()
-                    && (#[trigger] IteratorSpec::remaining(&live@[run])[i]).1 == iid
-            },
-        ensures out.well(), out.stands(t), out.reverse() == reverse, out.given() == Set::<[u8; 16]>::empty(), out.end() is None,
+        requires forall|run: int| 0 <= run < live@.len() ==> is_run(reverse, #[trigger] live@[run]),
+        ensures
+            out.well(), out.reverse() == reverse, out.given() == Set::<[u8; 16]>::empty(),
+            out.place() == 0, out.end() is None, out.passed() is None, out.last_row() is None,
+            forall|iid: [u8; 16]| #[trigger] out.has_named(iid) <==> waits(found@, iid),
+            forall|t: Stored| sources_cover(t, tag, live@, found@, pages@) ==> #[trigger] out.stands(t),
     ))]
     pub fn new(reverse: bool, tag: u8, live: Vec<L>, found: Vec<Named>, pages: Vec<NominationPage>) -> Self {
         #[cfg(verus_keep_ghost)]
@@ -980,36 +990,39 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
             let none = Seq::<Named>::empty();
             the_rows_of_a_join(reverse, fresh, first, out.waiting.items());
             let joined = out.waiting.items();
-            assert forall|i: int| 0 <= i < joined.len() implies (t.key)((#[trigger] joined[i]).1) == joined[i].0@ by {
-                assert(first.contains(joined[i]));
-                let k = choose|k: int| 0 <= k < first.len() && first[k] == joined[i];
-                assert((t.key)(first[k].1) == first[k].0@);
-            }
-            assert forall|p: int| 0 <= p < out.pages@.len() implies page_is_true(t, #[trigger] out.pages@[p]) by {
-                let k = choose|k: int| 0 <= k < listed.len() && listed[k] == out.pages@[p];
-                assert(page_is_true(t, listed[k]));
-            }
-            assert forall|run: int, i: int| 0 <= run < out.live.count() && 0 <= i < out.live.left(run).len()
-                implies live_is_true(t, tag, #[trigger] out.live.left(run)[i]) by {
-                assert(out.live.left(run)[i] == IteratorSpec::remaining(&runs[run])[i]);
-            }
-            assert forall|iid: [u8; 16]| #[trigger] (t.stored)(iid) implies out.is_left(t, none, iid) by {
-                if pages_hold(t, listed, 0, iid) {
-                    let p = choose|p: int| 0 <= p < listed.len() && #[trigger] page_holds(t, listed[p], iid);
-                    assert(is_listed(out.pages@, listed[p].trie, listed[p].page));
-                    let k = choose|k: int| 0 <= k < out.pages@.len() && (#[trigger] out.pages@[k]).trie == listed[p].trie
-                        && out.pages@[k].page == listed[p].page;
-                    assert(page_holds(t, out.pages@[k], iid));
-                } else if waits(first, iid) {
-                    assert(waits(joined, iid));
-                } else {
-                    let (run, i) = choose|run: int, i: int| 0 <= run < runs.len() && 0 <= i < IteratorSpec::remaining(&runs[run]).len()
-                        && (#[trigger] IteratorSpec::remaining(&runs[run])[i]).1 == iid;
-                    assert(out.live.left(run) == IteratorSpec::remaining(&runs[run]));
-                    assert(out.live.left(run)[i].1 == iid);
+            assert(out.resolved@ =~= Set::<[u8; 16]>::empty());
+            assert(in_turn(reverse, out.pages@));
+            assert forall|t: Stored| sources_cover(t, tag, runs, first, listed) implies #[trigger] out.stands(t) by {
+                assert forall|i: int| 0 <= i < joined.len() implies (t.key)((#[trigger] joined[i]).1) == joined[i].0@ by {
+                    assert(first.contains(joined[i]));
+                    let k = choose|k: int| 0 <= k < first.len() && first[k] == joined[i];
+                    assert((t.key)(first[k].1) == first[k].0@);
+                }
+                assert forall|p: int| 0 <= p < out.pages@.len() implies page_is_true(t, #[trigger] out.pages@[p]) by {
+                    let k = choose|k: int| 0 <= k < listed.len() && listed[k] == out.pages@[p];
+                    assert(page_is_true(t, listed[k]));
+                }
+                assert forall|run: int, i: int| 0 <= run < out.live.count() && 0 <= i < out.live.left(run).len()
+                    implies live_is_true(t, tag, #[trigger] out.live.left(run)[i]) by {
+                    assert(out.live.left(run)[i] == IteratorSpec::remaining(&runs[run])[i]);
+                }
+                assert forall|iid: [u8; 16]| #[trigger] (t.stored)(iid) implies out.is_left(t, none, iid) by {
+                    if pages_hold(t, listed, 0, iid) {
+                        let p = choose|p: int| 0 <= p < listed.len() && #[trigger] page_holds(t, listed[p], iid);
+                        assert(is_listed(out.pages@, listed[p].trie, listed[p].page));
+                        let k = choose|k: int| 0 <= k < out.pages@.len() && (#[trigger] out.pages@[k]).trie == listed[p].trie
+                            && out.pages@[k].page == listed[p].page;
+                        assert(page_holds(t, out.pages@[k], iid));
+                    } else if waits(first, iid) {
+                        assert(waits(joined, iid));
+                    } else {
+                        let (run, i) = choose|run: int, i: int| 0 <= run < runs.len() && 0 <= i < IteratorSpec::remaining(&runs[run]).len()
+                            && (#[trigger] IteratorSpec::remaining(&runs[run])[i]).1 == iid;
+                        assert(out.live.left(run) == IteratorSpec::remaining(&runs[run]));
+                        assert(out.live.left(run)[i].1 == iid);
+                    }
                 }
             }
-            assert(out.resolved@ =~= Set::<[u8; 16]>::empty());
         }
         out
     }
@@ -1735,6 +1748,16 @@ mod tests {
         }
         assert!(walk.exhausted());
         out
+    }
+
+    #[test]
+    fn a_new_walk_knows_the_collected_keys_before_reading_any_page() {
+        let pages = vec![NominationPage { trie: 1, page: 0, keys: None, row: Some(iid(4)) }];
+        let keys = vec![(vec![TAG, 4], iid(4)), (vec![TAG, 4], iid(4))];
+        let walk = RangeWalk::new(false, TAG, Vec::<std::iter::Empty<_>>::new(), keys, pages);
+        assert!(walk.untouched());
+        assert_eq!(walk.at(), 0);
+        assert!(walk.is_named(walk.pages().first().unwrap()));
     }
 
     #[test]
