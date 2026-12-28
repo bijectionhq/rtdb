@@ -10990,7 +10990,6 @@ rust/crates/embedded/src/journal.rs	incarnation	shell	Forwards the incarnation o
 rust/crates/embedded/src/journal.rs	installation	shell	Projects each site kind to the matching registration and hashes its domain byte and identity.
 rust/crates/embedded/src/journal.rs	object_limit	shell	names the object limit of the local log
 rust/crates/embedded/src/journal.rs	open	shell	Opens the registered site and rebuilds the digest list from carried decisions and assembled records.
-rust/crates/embedded/src/journal.rs	refused	shell	Wraps the supplied I/O error kind and message in a log refusal.
 rust/crates/embedded/src/journal.rs	rekey	shell	Passes the new key to the log and translates each failure into the corresponding journal error.
 rust/crates/embedded/src/journal.rs	replay	shell	Delivers carried and assembled decisions at successor ordinals and checks replays_whole.
 rust/crates/embedded/src/journal.rs	root	shell	Returns the installed position and the image prefix of the current root.
@@ -11000,7 +10999,6 @@ rust/crates/embedded/src/journal/object.rs	carried	shell	Reads each length and d
 rust/crates/embedded/src/journal/object.rs	carry	shell	appends a length-prefixed decision to the root buffer
 rust/crates/embedded/src/journal/object.rs	finish	shell	appends the covered position and image length to the root buffer
 rust/crates/embedded/src/journal/object.rs	image	shell	borrows the recorded image prefix or an empty slice when it is unavailable
-rust/crates/embedded/src/journal/object.rs	invalid	shell	Wraps the supplied record error message as invalid data.
 rust/crates/embedded/src/journal/object.rs	new	shell	copies the root image and retains its length and covered position
 rust/crates/embedded/src/journal/object.rs	read	shell	Projects the root from the checked split.
 rust/crates/embedded/src/journal/object.rs	records	shell	Copies chunks into tagged records using chunk_room, record_count and record_tag.
