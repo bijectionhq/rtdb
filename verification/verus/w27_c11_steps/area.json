@@ -16,17 +16,19 @@
     "silent"
   ],
   "required_functions": {
+    "proof::hash::ValueHash::hash_bytes_64": "rust/crates/value/src/hash.rs",
+    "proof::hash::ValueHash::catalog_oid": "rust/crates/value/src/hash.rs",
     "proof::journal_step::needs_compaction": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
     "proof::journal_step::accepts_turn": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-    "proof::hash_step::mix_first": "rust/crates/value/src/hash_step.rs",
-    "proof::hash_step::mix_second": "rust/crates/value/src/hash_step.rs",
-    "proof::hash_step::mix": "rust/crates/value/src/hash_step.rs",
-    "proof::hash_step::initial": "rust/crates/value/src/hash_step.rs",
-    "proof::hash_step::append_byte": "rust/crates/value/src/hash_step.rs",
-    "proof::hash_step::fold_bytes": "rust/crates/value/src/hash_step.rs",
-    "proof::hash_step::with_length": "rust/crates/value/src/hash_step.rs",
-    "proof::hash_step::finish": "rust/crates/value/src/hash_step.rs",
-    "proof::hash_step::catalog_id": "rust/crates/value/src/hash_step.rs",
+    "proof::hash::hash_step::mix_first": "rust/crates/value/src/hash_step.rs",
+    "proof::hash::hash_step::mix_second": "rust/crates/value/src/hash_step.rs",
+    "proof::hash::hash_step::mix": "rust/crates/value/src/hash_step.rs",
+    "proof::hash::hash_step::initial": "rust/crates/value/src/hash_step.rs",
+    "proof::hash::hash_step::append_byte": "rust/crates/value/src/hash_step.rs",
+    "proof::hash::hash_step::fold_bytes": "rust/crates/value/src/hash_step.rs",
+    "proof::hash::hash_step::with_length": "rust/crates/value/src/hash_step.rs",
+    "proof::hash::hash_step::finish": "rust/crates/value/src/hash_step.rs",
+    "proof::hash::hash_step::catalog_id": "rust/crates/value/src/hash_step.rs",
     "proof::store_admission_step::needs_round": "rust/crates/cell/src/control/store_admission_step.rs",
     "proof::store_admission_step::same_edit": "rust/crates/cell/src/control/store_admission_step.rs",
     "proof::store_admission_step::pool_limit": "rust/crates/cell/src/control/store_admission_step.rs",
@@ -71,6 +73,40 @@
     "proof::laws::compatible_slots_need_a_name_comparison_or_a_word": "verification/verus/w27_c11_steps/laws.rs"
   },
   "controls": {
+    "catalog_omits_seed": {
+      "defect": "Discards the incoming catalog hash when hashing the next name.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/hash.rs",
+          "find": "hash_step::initial(seed)",
+          "replace": "hash_step::initial(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/hash.rs",
+          "function": "hash_bytes_64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalog_flips_last_bit": {
+      "defect": "Changes the low bit of the projected catalog identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/hash.rs",
+          "find": "hash_step::catalog_id(h)",
+          "replace": "hash_step::catalog_id(h) ^ 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/hash.rs",
+          "function": "catalog_oid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w27_c11_journal_needs_compaction": {
       "defect": "Compact only an empty suffix.",
       "mutate": [

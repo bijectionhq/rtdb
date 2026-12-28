@@ -1,7 +1,6 @@
 //! Writing and reading an Arrow extension preserve both its type and its exact spelling.
 
-use crate::extension_type::ExtensionType;
-use crate::extension_w43_step::{canonical, recognized};
+use crate::extension::{ExtensionType, extension_w43_step::{canonical, recognized}};
 use vstd::prelude::*;
 
 verus! {

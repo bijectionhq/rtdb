@@ -2,8 +2,8 @@
 
 #[path = "../../../rust/crates/typed-memory/src/durable/local/family/journal_step.rs"]
 mod journal_step;
-#[path = "../../../rust/crates/value/src/hash_step.rs"]
-mod hash_step;
+#[path = "../../../rust/crates/value/src/hash.rs"]
+mod hash;
 #[path = "../../../rust/crates/cell/src/control/store_admission_step.rs"]
 mod store_admission_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs"]

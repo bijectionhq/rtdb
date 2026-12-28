@@ -11,12 +11,48 @@
     "silent"
   ],
   "required_functions": {
-    "proof::extension_w43_step::parse": "rust/crates/value/src/extension_w43_step.rs",
-    "proof::extension_w43_step::spelling": "rust/crates/value/src/extension_w43_step.rs",
+    "proof::extension::extension_type::ExtensionType::name": "rust/crates/value/src/extension.rs",
+    "proof::extension::extension_type::ExtensionType::from_name": "rust/crates/value/src/extension.rs",
+    "proof::extension::extension_w43_step::parse": "rust/crates/value/src/extension_w43_step.rs",
+    "proof::extension::extension_w43_step::spelling": "rust/crates/value/src/extension_w43_step.rs",
     "proof::laws::every_type_round_trips": "verification/verus/w43_a05_steps/laws.rs",
     "proof::laws::every_accepted_name_is_canonical": "verification/verus/w43_a05_steps/laws.rs"
   },
   "controls": {
+    "extension_always_uuid": {
+      "defect": "Reports the UUID spelling for every type.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/extension.rs",
+          "find": "extension_w43_step::spelling(self)",
+          "replace": "extension_w43_step::spelling(Self::Uuid)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/extension.rs",
+          "function": "name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extension_absent": {
+      "defect": "Refuses even a canonical Arrow extension.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/extension.rs",
+          "find": "extension_w43_step::parse(name)",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/extension.rs",
+          "function": "from_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w43-a05-extension-parse": {
       "defect": "Reads the canonical Arrow UUID name as a URI.",
       "mutate": [

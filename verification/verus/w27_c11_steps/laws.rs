@@ -1,6 +1,6 @@
 //! Composition across the decisions made by each production caller.
 
-use crate::{hash_step, journal_step, providers_step, slot_order_step, stamp_step, store_admission_step};
+use crate::{hash::hash_step, journal_step, providers_step, slot_order_step, stamp_step, store_admission_step};
 use providers_step::{Role, RoutingRole, StorageRole};
 use stamp_step::Rise;
 use std::cmp::Ordering;

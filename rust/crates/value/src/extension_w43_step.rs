@@ -9,7 +9,7 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) open spec fn canonical(kind: ExtensionType) -> Seq<char> {
+pub(crate) open spec fn canonical(kind: ExtensionType) -> Seq<char> {
     match kind {
         ExtensionType::Uuid => "arrow.uuid"@,
         ExtensionType::Keyword => "rtdb.keyword"@,
@@ -23,7 +23,7 @@ pub(super) open spec fn canonical(kind: ExtensionType) -> Seq<char> {
     }
 }
 
-pub(super) open spec fn recognized(name: Seq<char>) -> Option<ExtensionType> {
+pub(crate) open spec fn recognized(name: Seq<char>) -> Option<ExtensionType> {
     if name == canonical(ExtensionType::Uuid) { Some(ExtensionType::Uuid) }
     else if name == canonical(ExtensionType::Keyword) { Some(ExtensionType::Keyword) }
     else if name == canonical(ExtensionType::Uri) { Some(ExtensionType::Uri) }

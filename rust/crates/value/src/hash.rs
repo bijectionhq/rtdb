@@ -5,7 +5,7 @@
 
 #[path = "hash_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod hash_step;
+pub(crate) mod hash_step;
 
 /// A 32-byte digest used by persisted and wire encodings.
 pub type Digest = [u8; 32];

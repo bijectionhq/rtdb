@@ -10,12 +10,13 @@ pub const EXTENSION_NAME_KEY: &str = "ARROW:extension:name";
 /// Standard Arrow schema metadata key for extension type metadata.
 pub const EXTENSION_METADATA_KEY: &str = "ARROW:extension:metadata";
 
+#[path = "extension/extension_type.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod extension_type;
 
 #[path = "extension_w43_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod extension_w43_step;
+pub(crate) mod extension_w43_step;
 
 pub use extension_type::ExtensionType;
 
