@@ -178,7 +178,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "the seat reports lost or fenced once and never retries the failed roll": "let\\s+overtaken\\s+=\\s+matches!\\(error,\\s+WriteFailure::Definite\\(Cause::HeadMoved\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Cause::Fenced\\)\\);\\s+match\\s+after_failure\\(seat\\.writer\\.holds\\(\\)\\.await,\\s+quarantined,\\s+overtaken\\)\\s+\\{\\s+AfterFailure::Lost\\s+=>\\s+Ok\\(Roll::Lost\\),[\\s\\S]*?AfterFailure::TearDown\\s+=>\\s+Ok\\(Roll::Fenced\\),\\s+AfterFailure::Stay\\s+=>\\s+Err\\(write_anomaly\\(error\\)\\),"
+        "the seat reports lost or fenced once and never retries the failed roll": "let kind = error\\.kind\\(\\);\\s+let quarantined = kind == RecoveryRefusal::Quarantined;\\s+let overtaken = kind == RecoveryRefusal::Superseded;\\s+match after_failure\\(seat\\.writer\\.holds\\(\\)\\.await, quarantined, overtaken\\) \\{\\s+AfterFailure::Lost => Ok\\(Roll::Lost\\),\\s+AfterFailure::Withdraw => \\{ self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\); Ok\\(Roll::Lost\\) \\}\\s+AfterFailure::TearDown => Ok\\(Roll::Fenced\\),\\s+AfterFailure::Stay => Err\\(error\\.into_writer_anomaly\\(\\)\\),\\s+\\}"
       }
     },
     {

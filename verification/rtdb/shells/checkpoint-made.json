@@ -158,7 +158,7 @@
         "rust/crates/writer/src/pipeline/writer/recovery.rs"
       ],
       "require": {
-        "a recovery roll hands over the newest root published in the segment it leaves": "let from = from\\.ok_or_else\\(no_writer\\)\\?;\\s*let handover = crate::recovery::newest_rooted\\(self\\.database\\.store\\.as_ref\\(\\), self\\.database\\.options\\.database, from\\)\\.await\\?;\\s*let outcome = match seat\\.writer\\.roll\\(from, handover\\)\\.await \\{"
+        "a recovery roll hands over the newest root published in the segment it leaves": "let SeatRun \\{ target, roll_error, \\.\\. \\} = run;\\s+let RecoveryTarget \\{ seat, opening \\} = target\\.as_ref\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s+let from = opening\\.segment\\.id;\\s*let handover = crate::recovery::newest_rooted\\(self\\.database\\.store\\.as_ref\\(\\), self\\.database\\.options\\.database, from\\)\\.await\\?;\\s*let outcome = match seat\\.writer\\.roll\\(from, handover\\)\\.await \\{"
       }
     },
     {

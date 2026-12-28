@@ -10,6 +10,15 @@ from shell_tests.base import ShellCase
 
 
 class WriterShellTests(ShellCase):
+    def test_failed_roll_uses_the_log_refusal_and_current_capability(self):
+        law = "the seat reports lost or fenced once and never retries the failed roll"
+        for original, mutant in (
+            ("let overtaken = kind == RecoveryRefusal::Superseded;", "let overtaken = false;"),
+            ("after_failure(seat.writer.holds().await, quarantined, overtaken)", "after_failure(true, quarantined, overtaken)"),
+            ("AfterFailure::TearDown => Ok(Roll::Fenced)", "AfterFailure::TearDown => Ok(Roll::NotDue)"),
+        ):
+            self.check_rejected_replacements("seat-roll", law, original, (mutant,))
+
     def test_resolution_keeps_the_opening_and_propagates_the_outcome(self):
         law = "the writer drives one exclusive resolution and checks settlement against its opening"
         for original, mutant in (
@@ -120,9 +129,9 @@ class WriterShellTests(ShellCase):
         for law, original, mutant in (
             (refusal, "admission_step::refused_database(state.quarantined, db)", "admission_step::refused_database(false, db)"),
             (withdraw, "self.writes().withdraw_writer();", ""),
-            (withdraw, "bound::bounds(acknowledged, sent.previous_last.0)", "true"),
+            (withdraw, "bound::bounds(acknowledged, evidence.predecessor_end())", "true"),
             (withdraw, "self.clear_exact_mirror();", ""),
-            (withdraw, "held: held.map(bytes)", "held: Some(bytes(sent))"),
+            (withdraw, "held,\n                sent: evidence.sent_bytes()", "held: Some(evidence.sent_bytes()),\n                sent: evidence.sent_bytes()"),
             (withdraw, "self.seat.admission.quarantined = quarantined;", "self.seat.admission.quarantined = false;"),
             (record, "Ok(()) => self.seat.equivocation.recorded()", "Ok(()) => ()"),
             (record, "Err(error) => tracing::error!", "Err(error) => self.seat.equivocation.recorded(), _ => tracing::error!"),
@@ -3381,7 +3390,7 @@ class WriterShellTests(ShellCase):
             ("only a definite segment refusal reaches the key wait or reseal projection",
              "Err(SegmentLogError::KeyUnavailable) => Self::Unsent,", "Err(SegmentLogError::KeyUnavailable) => Self::Expired,"),
             ("the log reports uncertainty before the seat sees a fence or quarantine",
-             "WriteFailure::Unknown(_) => Self::Unknown,", "WriteFailure::Unknown(_) => Self::Taken,"),
+             "RecoveryRefusal::Unknown => Self::Unknown,", "RecoveryRefusal::Unknown => Self::Taken,"),
             ("the seat distinguishes quarantine and both pressure signals before recovery",
              "Some(public::LOG_FULL) => Self::LogFull,", "Some(public::LOG_FULL) => Self::FlushPressure,"),
             ("the batch disposition uses the original attempt before any withdrawal and its own mapped anomaly",

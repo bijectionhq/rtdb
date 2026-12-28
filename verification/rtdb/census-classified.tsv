@@ -41873,7 +41873,7 @@ rust/crates/writer/src/pipeline/seat.rs	finish_rolled_in_place	shell	thin seat-l
 rust/crates/writer/src/pipeline/seat.rs	first_record	shell	Stores a required empty birth and turns prepare_birth_append or segment_opening into the first log record.
 rust/crates/writer/src/pipeline/seat.rs	generation	shell	reads the generation and refuses another epoch
 rust/crates/writer/src/pipeline/seat.rs	hand_off	shell	passes the call on with its own arguments; open callees: leave_seat (this file)
-rust/crates/writer/src/pipeline/seat.rs	handle_roll_error	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	handle_roll_error	shell	Projects the log refusal and current capability into roll_step::after_failure and carries out its withdrawal, loss, fence or error result.
 rust/crates/writer/src/pipeline/seat.rs	hold_birth_erases	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	hydrate_reader	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	install_opening	shell	Installs observed state, validates the birth basis and executes the opening work selected from founder and claim evidence.
@@ -42611,15 +42611,14 @@ rust/crates/writer/src/pipeline/writer/recovery.rs	ask	shell	recovery_step::stil
 rust/crates/writer/src/pipeline/writer/recovery.rs	at	shell	recovery_step::clock_nanos decides; keeps the first tick as the origin
 rust/crates/writer/src/pipeline/writer/recovery.rs	began	shell	stores the first refusal and starts the watch
 rust/crates/writer/src/pipeline/writer/recovery.rs	begin	shell	Captures the seat and its opening together and projects the opening flags and the writer’s reseal request.
-rust/crates/writer/src/pipeline/writer/recovery.rs	begin_write_recovery	shell	AttemptFailureKind::disposition and cause_after_resume decide; applies their answers to the seat; open callee: ends_writer (this file)
+rust/crates/writer/src/pipeline/writer/recovery.rs	begin_write_recovery	shell	Captures the attempt before withdrawal. Applies the disposition for the mapped anomaly detail and the recovery cause after a local resume.
 rust/crates/writer/src/pipeline/writer/recovery.rs	check_unfenced	shell	recovery_step::is_fenced decides; withdraws the writer of a quarantined log before it asks the keepers
 rust/crates/writer/src/pipeline/writer/recovery.rs	claim_head	shell	recovery_step::sealed_end and cursor::claimed decide; reads the head once
 rust/crates/writer/src/pipeline/writer/recovery.rs	discard_carried_above	shell	passes the acknowledged place on where there is one and a seat
 rust/crates/writer/src/pipeline/writer/recovery.rs	elapsed	shell	reads the clock of the watch under its lock
 rust/crates/writer/src/pipeline/writer/recovery.rs	ended	shell	passes the outcome of an attempt to judge, or marks that the writer serves
 rust/crates/writer/src/pipeline/writer/recovery.rs	ends_writer	shell	projects the refusal with LogRefusal::of; recovery_w36_step::ends_writer decides
-rust/crates/writer/src/pipeline/writer/recovery.rs	equivocated	shell	raises the incident and quarantines the writer
-rust/crates/writer/src/pipeline/writer/recovery.rs	equivocation	shell	unpacks the two seals of an equivocation refusal and passes every other error on
+rust/crates/writer/src/pipeline/writer/recovery.rs	equivocated	shell	Raises the incident and passes the same conflict evidence to quarantine_writer.
 rust/crates/writer/src/pipeline/writer/recovery.rs	judge	shell	lasting::after decides whether to tell and recovery_step::lasted how long; stores both under the lock
 rust/crates/writer/src/pipeline/writer/recovery.rs	keep_head	shell	cursor::kept decides; withdraws the writer for either refusal
 rust/crates/writer/src/pipeline/writer/recovery.rs	note_recovery_began	shell	starts the watch of a writer that has an epoch to recover
@@ -42643,7 +42642,7 @@ rust/crates/writer/src/pipeline/writer/recovery.rs	runs	shell	passes one unfinis
 rust/crates/writer/src/pipeline/writer/recovery.rs	serve_recovered	shell	Kept::serving and resume_position decide; installs the pipeline and the resume position of the token
 rust/crates/writer/src/pipeline/writer/recovery.rs	serves	shell	lasting::after decides; stores its answer under the lock
 rust/crates/writer/src/pipeline/writer/recovery.rs	settle_append	shell	Calls resolve_claims with the opening cursor and recovery epoch. answers::after_append handles refusal and answers::settled_here checks the recorded roll end or the resumed cursor before installation.
-rust/crates/writer/src/pipeline/writer/recovery.rs	settlement_refused	shell	settlement_stops_writer and recovery_w36_step::after_settlement decide; one act for each answer, and an equivocation goes to its incident
+rust/crates/writer/src/pipeline/writer/recovery.rs	settlement_refused	shell	Forwards conflict evidence to equivocated. Applies recovery_w36_step::after_settlement to the log’s stop decision and the current recovery state.
 rust/crates/writer/src/pipeline/writer/recovery.rs	successor_pipeline	shell	cursor::Serving::captures decides; refuses another head
 rust/crates/writer/src/pipeline/writer/recovery.rs	tell	shell	records one incident and one log line; recovery_step::whole_seconds rounds the time
 rust/crates/writer/src/pipeline/writer/recovery.rs	told	shell	recovery_step::operator_knows decides; reads the watch under its lock
