@@ -60,7 +60,7 @@ EMBEDDED_USES = {
 }
 # The store of an embedded database: Logkeeper's local log, and the values and ports that it keeps.
 LOCAL_LOG_USES = {
-    'rtdb-effects', 'rtdb-frame-evidence', 'rtdb-journal', 'rtdb-storage-encoding', 'rtdb-value',
+    'rtdb-effects', 'rtdb-frame-evidence', 'rtdb-journal', 'rtdb-log', 'rtdb-storage-encoding', 'rtdb-value',
     'bijection-effects',
 }
 # What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the engine,
@@ -477,9 +477,12 @@ def stream_problems(packages):
             if dep['name'] != 'rtdb-log' or dep['kind'] == 'dev':
                 continue
             alias = dep.get('rename') or dep['name']
-            forwarded = {f'{alias}/stream', f'{alias}?/stream'}
-            if 'stream' in dep.get('features', ()) or any(
-                    forwarded.intersection(items) for items in package.get('features', {}).values()):
+            requested = set(dep.get('features', ()))
+            requested.update(item.split('/', 1)[1] for items in package.get('features', {}).values()
+                             for item in items if item.startswith((f'{alias}/', f'{alias}?/')))
+            if src == 'rtdb-local-log' and requested != {'local'}:
+                problems.append('rtdb-local-log must request only rtdb-log/local')
+            elif 'stream' in requested:
                 problems.append(f'{src} enables rtdb-log/stream outside a process root')
     return problems
 

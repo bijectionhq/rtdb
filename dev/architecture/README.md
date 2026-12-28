@@ -369,6 +369,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 
   It takes the evidence that a cell's region still answers from `rtdb-domain`, so nothing that checks a release links the log.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes.
+- `rtdb-local-log -> rtdb-log` uses only the `local` feature for verified append and commit reads over the directory writer.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
 - `rtdb-keys-fs`, `rtdb-read-tiers`, `rtdb-store-fs` and `rtdb-ffi-core` use `rtdb-blob::durable` for file publication barriers.
   On Apple targets `rtdb-blob` uses `rustix` for the explicit `fsync` policy.

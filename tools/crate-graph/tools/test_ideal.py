@@ -35,6 +35,20 @@ QUARANTINE = '## Logkeeper quarantine\n**Quarantined crates.** ' + ', '.join(f'`
 
 
 class Architecture(unittest.TestCase):
+    def test_local_writer_uses_only_the_local_log_port(self):
+        dep = dict(name='rtdb-log', kind=None, rename='journal', features=['local'])
+        adapter = dict(dependencies=[dep])
+        packages = {'rtdb-local-log': adapter, 'rtdb-log': package()}
+        self.assertEqual(ideal.inversions(packages), set())
+        self.assertEqual(ideal.stream_problems(packages), [])
+        adapter['features'] = {'extra': ['journal?/memory']}
+        self.assertTrue(ideal.stream_problems(packages))
+        adapter['features'] = {}
+        dep['features'].append('stream')
+        self.assertTrue(ideal.stream_problems(packages))
+        dep['kind'] = 'build'
+        self.assertEqual(ideal.inversions(packages), {('build', 'rtdb-local-log', 'rtdb-log')})
+
     def test_log_stream_is_root_or_test_only(self):
         dep = dict(name='rtdb-log', kind=None, features=['stream'])
         for root in ('rtdb-host', 'rtdb-deploy'):
