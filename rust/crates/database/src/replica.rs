@@ -47,7 +47,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use rtdb_log::physical::{Lsn, SegmentId};
+use rtdb_log::physical::SegmentId;
 use bijection_effects::{Monotonic, Tick};
 use rtdb_effects::HeldSince;
 use rtdb_domain::plaintext_hold::{PlaintextPlace, fits};
@@ -61,7 +61,7 @@ use rtdb_log::{
     served::{SERVED_CLAIM_LEASE, ServedStanding},
 };
 use rtdb_tx::follower::Follower;
-use rtdb_storage_encoding::coord::{Cut as Basis, DatabaseId, WriterEpoch};
+use rtdb_storage_encoding::coord::{Cut as Basis, DatabaseId, Lsn, WriterEpoch};
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use rtdb_writer::{
     FollowerSeed,
