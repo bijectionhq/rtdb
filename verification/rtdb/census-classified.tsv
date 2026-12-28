@@ -32100,6 +32100,122 @@ rust/crates/sql/src/window.rs	specification	shell	thin SQL planner/AST shell del
 rust/crates/sql/src/window.rs	try_append	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	window_arguments	shell	Projects call syntax through window_argument and passes the admitted function and expressions to window_call
 rust/crates/sql/src/window.rs	window_refusal	shell	Renders each typed call refusal as the existing SQL anomaly
+rust/crates/storage-encoding/src/aligned.rs	build	shell	aligned-directory checks that the adapter lifts infallible rows into the checked builder
+rust/crates/storage-encoding/src/aligned.rs	fmt	shell	aligned-directory checks that the adapter formats the typed frame error
+rust/crates/storage-encoding/src/aligned.rs	is_empty	shell	aligned-directory checks that the adapter reports whether the stored directory count is zero
+rust/crates/storage-encoding/src/aligned.rs	parse	shell	aligned-directory binds the base alignment and magic to header_count and returns the original borrow only after check_directory consumes the frame
+rust/crates/storage-encoding/src/aligned.rs	reserve	shell	growth and relocation decide the sizes; moves the frame to the aligned base
+rust/crates/storage-encoding/src/aligned.rs	row	shell	aligned-directory checks that borrow_row receives the frame, count and index and that the epoch slice alone becomes a fixed-size reference
+rust/crates/storage-encoding/src/aligned.rs	rows	shell	aligned-directory checks that the adapter iterates validated directory indices and borrows their rows
+rust/crates/storage-encoding/src/aligned.rs	try_build	shell	writes each row at the offsets of field_limit, aligned, epoch_end and wire_offset
+rust/crates/storage-encoding/src/aligned.rs	write_entry	shell	aligned-directory checks that the adapter copies the four wire offsets to the selected directory entry
+rust/crates/storage-encoding/src/cbor_record.rs	decode	shell	Decodes one CBOR value and formats the trailing byte count refused by record_end
+rust/crates/storage-encoding/src/coord.rs	fmt	shell	formats the number or the identity that it wraps
+rust/crates/storage-encoding/src/coord.rs	from_bytes	shell	canonical-outputs checks the exact log bytes and the database and version returned by the basis decoder
+rust/crates/storage-encoding/src/coord.rs	hex	shell	spells the identity as a simple UUID
+rust/crates/storage-encoding/src/coord.rs	invalid_basis	shell	one typed refusal
+rust/crates/storage-encoding/src/exact_sum.rs	add_decimal	shell	addend_sign, scale_gap, product and widened make the addend that add_limbs adds
+rust/crates/storage-encoding/src/exact_sum.rs	add_float	shell	Both accumulators pass the original value, signed weight and f64::to_bits to add_float_by.
+rust/crates/storage-encoding/src/exact_sum.rs	aligned	shell	Uses addend_sign for zero and polarity, then multiplies by the power of ten from scale_gap and widens the product.
+rust/crates/storage-encoding/src/exact_sum.rs	at_scale	shell	Applies both exact divisions selected by scale_parts to the magnitude from signed_size and restores its sign.
+rust/crates/storage-encoding/src/exact_sum.rs	average	shell	reads the double of the proved mean_bits
+rust/crates/storage-encoding/src/exact_sum.rs	changed	shell	Applies changed_count and resets an empty sum. Otherwise composes scaled, weighted_negative, limb addition and sum_fits on a private copy.
+rust/crates/storage-encoding/src/exact_sum.rs	exact_text	shell	names the case that chosen gives; for a decimal, whole_digits splits the digits and shows_point judges the fraction
+rust/crates/storage-encoding/src/exact_sum.rs	fits_scale	shell	Reports whether at_scale returned an exact coefficient.
+rust/crates/storage-encoding/src/exact_sum.rs	is_special	shell	asks the proved chosen and special
+rust/crates/storage-encoding/src/exact_sum.rs	signed_size	shell	is_negative, negated and is_zero read the limbs for signed_or_zero
+rust/crates/storage-encoding/src/exact_sum.rs	special_name	shell	writes the name that sum_step::special_text chooses
+rust/crates/storage-encoding/src/exact_sum.rs	text	shell	writes each limb with the width of digit_width beside the exponent of exponent_of
+rust/crates/storage-encoding/src/exact_sum.rs	to_decimal_128	shell	zeros_after, narrowed_digits and signed_number choose the digits, the scale and the number
+rust/crates/storage-encoding/src/exact_sum.rs	total	shell	names the case that the proved chosen gives
+rust/crates/storage-encoding/src/exact_sum.rs	unscaled_at	shell	Forwards an exact rescale to the coefficient narrowing operation.
+rust/crates/storage-encoding/src/exact_sum/wide.rs	at_least	shell	compares two whole numbers by one num_bigint call; the exact_sum area states its result as trusted
+rust/crates/storage-encoding/src/exact_sum/wide.rs	bits	shell	reads the bit length by one num_bigint call; the exact_sum area states its result as trusted
+rust/crates/storage-encoding/src/exact_sum/wide.rs	of	shell	passes the four digits of wide_step::halves to of_halves
+rust/crates/storage-encoding/src/exact_sum/wide.rs	of_halves	shell	reads 32-bit digits by one num_bigint call; the exact_sum area states its result as trusted
+rust/crates/storage-encoding/src/exact_sum/wide.rs	quotient	shell	divides by one num_bigint call and passes the limbs to wide_step::one_limb; exact_sum proves that its one caller asks for a quotient of 64 bits
+rust/crates/storage-encoding/src/exact_sum/wide.rs	remainder	shell	takes the remainder by one num_bigint call; the exact_sum area states its result as trusted
+rust/crates/storage-encoding/src/exact_sum/wide.rs	shifted	shell	shifts by one num_bigint call; the exact_sum area states its result as trusted
+rust/crates/storage-encoding/src/format_tag.rs	named	shell	Turns the verified tag check into compile-time assertions and returns the original bytes.
+rust/crates/storage-encoding/src/hashing.rs	finish	shell	Takes the SHA-256 digest from sha2. The area reply_inputs states its contract on a stand-in.
+rust/crates/storage-encoding/src/hashing.rs	new	shell	Begins a SHA-256 hash of sha2 with the domain. The area reply_inputs states its contract on a stand-in.
+rust/crates/storage-encoding/src/hashing.rs	part	shell	Hands the bytes to sha2 unchanged. The area reply_inputs states its contract on a stand-in.
+rust/crates/storage-encoding/src/hll.rs	combine_hll_registers	shell	Maps a refusal from registers::union_of to the corrupt sketch anomaly.
+rust/crates/storage-encoding/src/hll.rs	combined	shell	Wraps the merged registers in a checked sketch.
+rust/crates/storage-encoding/src/hll.rs	default	shell	Allocates a zeroed sketch of the default register count.
+rust/crates/storage-encoding/src/hll.rs	estimate	shell	Accumulates floating-point weights and evaluates the formula selected by hll_step::estimator using unseen_after.
+rust/crates/storage-encoding/src/hll.rs	from_bytes	shell	Wraps bytes accepted by registers::check and reports its refusal as CORRUPT_HLL.
+rust/crates/storage-encoding/src/hll.rs	insert_hash	shell	Loads and stores the big-endian register selected by register_step::place and updated by raise.
+rust/crates/storage-encoding/src/hll.rs	invalid	shell	Formats the invalid sketch anomaly with its caller-supplied message.
+rust/crates/storage-encoding/src/hll.rs	new	shell	Allocates zero registers after index_bits and sketch_length validate the count.
+rust/crates/storage-encoding/src/id.rs	at	shell	passes the requested place and the home IID to row_address::of_row
+rust/crates/storage-encoding/src/id.rs	cell	shell	reads the first eight bytes of the iid as a big-endian number (shells/one-placer.json)
+rust/crates/storage-encoding/src/id.rs	derived	shell	joins the cell of the base row and eight bytes of the digest (shells/one-placer.json)
+rust/crates/storage-encoding/src/id.rs	eq	shell	certified: keys_alike decides; compares the tables and the keyings
+rust/crates/storage-encoding/src/id.rs	from_slice	shell	certified: exactly decides; words the refusal
+rust/crates/storage-encoding/src/id.rs	from_subkey	shell	certified: seed_word and seed_half take the bytes; reads each as a number
+rust/crates/storage-encoding/src/id.rs	hll_hash	shell	certified: low_word takes the word; runs the keyed hash
+rust/crates/storage-encoding/src/id.rs	iid	shell	certified: of_row decides; words the refusal
+rust/crates/storage-encoding/src/id.rs	iid_at	shell	forwards the requested place and entity to TableIids::at
+rust/crates/storage-encoding/src/id.rs	iid_for_handle	shell	forwards the unchanged tag and payload to TableIids::of_handle
+rust/crates/storage-encoding/src/id.rs	of	shell	TableIids forwards the tag and payload from handle_parts, and RowIids uses placing::locality to select the home, placed or missing result
+rust/crates/storage-encoding/src/id.rs	of_handle	shell	binds the table reference and passes the typed handle to LineageKeying::table_iid
+rust/crates/storage-encoding/src/id.rs	place	shell	RowKeying forwards to RowIids, which passes its placement class and the supplied locality to TableIids::place_of
+rust/crates/storage-encoding/src/id.rs	place_of	shell	TableIids forwards the class and locality to LineageKeying, where PlacementClass::place decides whether to request a prefix
+rust/crates/storage-encoding/src/id.rs	placed	shell	passes the supplied four-byte prefix and the home IID to Iid::placed
+rust/crates/storage-encoding/src/id.rs	states	shell	is_stated decides; reads the place where the locality is known
+rust/crates/storage-encoding/src/id.rs	validate	shell	certified: declarable decides; words the refusal
+rust/crates/storage-encoding/src/id.rs	validate_catalog	shell	certified: declarable_in_catalog decides; words the refusal
+rust/crates/storage-encoding/src/index_key.rs	split_ordered_field	shell	gives the proved split of the key and the reader of ordered floats to the proved first value
+rust/crates/storage-encoding/src/index_key.rs	split_retained_field	shell	gives the proved split of the key and the reader of retained floats to the proved first value
+rust/crates/storage-encoding/src/index_key.rs	utf8	shell	gives the UTF-8 answer of the standard library to the proved choice of an undamaged text
+rust/crates/storage-encoding/src/index_key/ranges.rs	from	shell	Passes one range to of.
+rust/crates/storage-encoding/src/index_key/ranges.rs	of	shell	Sorts the open ranges and appends or lengthens the last one as touches and ends_later say.
+rust/crates/storage-encoding/src/key_id.rs	attached	shell	reads the listed units; key_id_step::carried decides what the cell says of its row
+rust/crates/storage-encoding/src/key_id.rs	intersects	shell	one library comparison of two sets
+rust/crates/storage-encoding/src/key_id.rs	names_receipt_dependency	shell	one comparison with the reserved prefix
+rust/crates/storage-encoding/src/key_id.rs	new	shell	Wraps the nonempty set returned by key_id_step::protected.
+rust/crates/storage-encoding/src/key_id.rs	of	shell	Hashes the complete unit under the erased-unit domain.
+rust/crates/storage-encoding/src/key_id.rs	of_marker_id	shell	takes an id of 32 bytes as the digest that it is
+rust/crates/storage-encoding/src/key_id.rs	require_application_column	shell	one comparison with the reserved name, then its refusal
+rust/crates/storage-encoding/src/key_id.rs	untyped_row_keeps_units	shell	one fixed refusal
+rust/crates/storage-encoding/src/keyed.rs	enter	shell	keyed-adapters checks the wiring only, the adapter forwards the stored item to set_enter or decodes the displaced persistent item with is_new
+rust/crates/storage-encoding/src/keyed.rs	first_where	shell	Passes both cuts to bounds and lends the map range to first_in_bounds, which handles rejection and scans for the first match.
+rust/crates/storage-encoding/src/keyed.rs	get	shell	keyed-adapters checks the wiring only, the adapter passes the requested key to map_probe or lends its stored form to OrdMap::get
+rust/crates/storage-encoding/src/keyed.rs	holds	shell	keyed-adapters checks the wiring only, the adapter lends the stored item to set_probe or the persistent membership query
+rust/crates/storage-encoding/src/keyed.rs	is_none	shell	keyed-adapters checks the wiring only, the adapter forwards persistent group emptiness to OrdSet::is_empty
+rust/crates/storage-encoding/src/keyed.rs	leave	shell	keyed-adapters checks the wiring only, the adapter lends the stored item to set_leave or decodes the persistent removal with was_present
+rust/crates/storage-encoding/src/keyed.rs	none	shell	keyed-adapters checks the wiring only, the adapter constructs an empty persistent group with OrdSet::new
+rust/crates/storage-encoding/src/keyed.rs	set	shell	keyed-adapters checks the wiring only, the adapter passes the supplied entry to map_replace or inserts it under the stored form of its key
+rust/crates/storage-encoding/src/keyed.rs	take	shell	keyed-adapters checks the wiring only, the adapter returns the entry removed by OrdMap at the supplied key
+rust/crates/storage-encoding/src/keyed.rs	with_ref	shell	lends the stored form of a key to one call
+rust/crates/storage-encoding/src/object.rs	fmt	shell	writes the database and lex_hex of the sequence behind the root
+rust/crates/storage-encoding/src/object.rs	from_str	shell	preserves both parts from physical::read_key and maps absence to invalid_storage_key
+rust/crates/storage-encoding/src/object.rs	published_object_key	shell	formats the recovered object or reports UNRESOLVABLE_OBJECT_NAME
+rust/crates/storage-encoding/src/page_layout.rs	chunk_count	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/storage-encoding/src/page_layout.rs	fixed	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/storage-encoding/src/page_layout.rs	invalid	shell	Wraps the supplied layout diagnostic in the PAGE_LAYOUT anomaly.
+rust/crates/storage-encoding/src/page_layout.rs	layout	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/storage-encoding/src/page_layout.rs	layout_bytes	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/storage-encoding/src/page_layout.rs	length	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/storage-encoding/src/page_layout.rs	new	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/storage-encoding/src/position.rs	capped_at	shell	projects instants to ordered seconds and nanos and collects capped partition times
+rust/crates/storage-encoding/src/position.rs	fmt	shell	delegates position display to its underlying integer
+rust/crates/storage-encoding/src/position.rs	merge	shell	joins database maps with same_width checking each shared partition count and later_tx choosing each position
+rust/crates/storage-encoding/src/record_reader.rs	ascending	shell	needs_order, ascends and is_ordered decide; words the refusal
+rust/crates/storage-encoding/src/record_reader.rs	fixed	shell	adapts the fixed-width byte check to the record refusal
+rust/crates/storage-encoding/src/record_reader.rs	once	shell	attaches the record diagnostic to the uniqueness verdict
+rust/crates/storage-encoding/src/record_reader.rs	refused	shell	formats the selected field failure under the record code
+rust/crates/storage-encoding/src/record_reader.rs	required	shell	attaches the record diagnostic to the required field verdict
+rust/crates/storage-encoding/src/record_reader.rs	set	shell	once decides on the insertion of each member
+rust/crates/storage-encoding/src/row_key.rs	with_row_key	shell	borrows scratch storage for the key and passes it to the lookup
+rust/crates/storage-encoding/src/schema.rs	behind_schema	shell	words one refusal and its context
+rust/crates/storage-encoding/src/schema.rs	decode	shell	open_as of the verified frame decides; words its refusals
+rust/crates/storage-encoding/src/schema.rs	encode	shell	frames what the schema encodes under its name and identity
+rust/crates/storage-encoding/src/scratch.rs	with_bytes	shell	Takes a thread-local buffer, runs the lookup and returns cleared storage when retain_buffer permits reuse.
+rust/crates/storage-encoding/src/zone_label.rs	label_bit	shell	passes the tag of the label on to the proved tag_mark
+rust/crates/storage-encoding/src/zone_label.rs	label_mask	shell	folds the marks of the labels with the proved union of tag_marks
+rust/crates/storage-encoding/src/zone_label.rs	label_tag	shell	hashes the salt, the length that zone_label_w41_step gives and the label
 rust/crates/store-fs/src/blob_store.rs	abort	shell	decodes token, revokes stage file via abort_stage, and inspects durable metadata
 rust/crates/store-fs/src/blob_store.rs	abort_stage	shell	unlinks one stage marker and syncs the stage directory
 rust/crates/store-fs/src/blob_store.rs	allocate_fork	shell	creates and syncs a fork stage marker file and mints its token
@@ -40873,15 +40989,6 @@ rust/crates/unit-store/src/unit_store.rs	with_read_context_source	shell	delegate
 rust/crates/unit-store/src/unit_store.rs	with_recovery_history	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	withdraw_recovery_point	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	withdrawn	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
-rust/crates/value/src/aligned.rs	build	shell	aligned-directory checks that the adapter lifts infallible rows into the checked builder
-rust/crates/value/src/aligned.rs	fmt	shell	aligned-directory checks that the adapter formats the typed frame error
-rust/crates/value/src/aligned.rs	is_empty	shell	aligned-directory checks that the adapter reports whether the stored directory count is zero
-rust/crates/value/src/aligned.rs	parse	shell	aligned-directory binds the base alignment and magic to header_count and returns the original borrow only after check_directory consumes the frame
-rust/crates/value/src/aligned.rs	reserve	shell	growth and relocation decide the sizes; moves the frame to the aligned base
-rust/crates/value/src/aligned.rs	row	shell	aligned-directory checks that borrow_row receives the frame, count and index and that the epoch slice alone becomes a fixed-size reference
-rust/crates/value/src/aligned.rs	rows	shell	aligned-directory checks that the adapter iterates validated directory indices and borrows their rows
-rust/crates/value/src/aligned.rs	try_build	shell	writes each row at the offsets of field_limit, aligned, epoch_end and wire_offset
-rust/crates/value/src/aligned.rs	write_entry	shell	aligned-directory checks that the adapter copies the four wire offsets to the selected directory entry
 rust/crates/value/src/array_text.rs	copy	shell	copies the text up to a character that is left out
 rust/crates/value/src/array_text.rs	escape	shell	copies up to the backslash and marks it
 rust/crates/value/src/array_text.rs	finish	shell	gathers the inputs and acts on the result; array_text_step::null_member decides
@@ -40931,7 +41038,6 @@ rust/crates/value/src/canonical_size.rs	unsigned_number	shell	widens each unsign
 rust/crates/value/src/canonical_size.rs	value_bytes	shell	measures from depth zero
 rust/crates/value/src/canonical_size.rs	value_to_diagnostic_json	shell	renders from depth zero
 rust/crates/value/src/canonical_size.rs	value_to_diagnostic_json_inner	shell	size_step::child_depth decides the depth; tries the leaf forms, then renders the content
-rust/crates/value/src/cbor_record.rs	decode	shell	Decodes one CBOR value and formats the trailing byte count refused by record_end
 rust/crates/value/src/client_input.rs	at	shell	Formats the coercion refusal using its code and the unsigned width supplied by unsigned_bits.
 rust/crates/value/src/client_input.rs	first_refused	shell	Projects unsigned scalar variants into the coercion judge and passes containers to nested_refusal.
 rust/crates/value/src/client_input.rs	judged	shell	Pairs the coercion judge’s refusal with its original input through with_cause.
@@ -40972,10 +41078,6 @@ rust/crates/value/src/compat/type_edn.rs	validate_type_form	shell	walks the elem
 rust/crates/value/src/compat/type_edn.rs	vector_type_data	shell	diagnostic-forms checks the type tag around the original JSON form
 rust/crates/value/src/compat/type_edn.rs	write_map	shell	diagnostic-forms checks entry order and forwarding of the index to separator
 rust/crates/value/src/compat/type_edn.rs	write_sequence	shell	diagnostic-forms checks the set marker and forwarding to delimiters and separator
-rust/crates/value/src/coord.rs	fmt	shell	formats the number or the identity that it wraps
-rust/crates/value/src/coord.rs	from_bytes	shell	canonical-outputs checks the exact log bytes and the database and version returned by the basis decoder
-rust/crates/value/src/coord.rs	hex	shell	spells the identity as a simple UUID
-rust/crates/value/src/coord.rs	invalid_basis	shell	one typed refusal
 rust/crates/value/src/cosine_range.rs	distance	shell	converts the floating point difference to bits for in_range and converts its answer back
 rust/crates/value/src/decimal_arrow.rs	annotated	shell	is_canonical and settles decide; parses the text of one annotation
 rust/crates/value/src/decimal_arrow.rs	decimal_field_parameters	shell	is_stray and settles decide; reads the storage and the two annotations of a field
@@ -41091,75 +41193,18 @@ rust/crates/value/src/error/storage.rs	unapplied_class	shell	Passes the stored k
 rust/crates/value/src/error/write_end.rs	from	shell	wraps the anomaly that MayStand already marked
 rust/crates/value/src/errors.rs	entropy_failed	shell	host-effects checks the error code and the entropy_message text source
 rust/crates/value/src/errors.rs	from	shell	Forwards the conversion to Refusal::anomaly, which supplies the declared code and message.
-rust/crates/value/src/exact_sum.rs	add_decimal	shell	addend_sign, scale_gap, product and widened make the addend that add_limbs adds
-rust/crates/value/src/exact_sum.rs	add_float	shell	Both accumulators pass the original value, signed weight and f64::to_bits to add_float_by.
-rust/crates/value/src/exact_sum.rs	aligned	shell	Uses addend_sign for zero and polarity, then multiplies by the power of ten from scale_gap and widens the product.
-rust/crates/value/src/exact_sum.rs	at_scale	shell	Applies both exact divisions selected by scale_parts to the magnitude from signed_size and restores its sign.
-rust/crates/value/src/exact_sum.rs	average	shell	reads the double of the proved mean_bits
-rust/crates/value/src/exact_sum.rs	changed	shell	Applies changed_count and resets an empty sum. Otherwise composes scaled, weighted_negative, limb addition and sum_fits on a private copy.
-rust/crates/value/src/exact_sum.rs	exact_text	shell	names the case that chosen gives; for a decimal, whole_digits splits the digits and shows_point judges the fraction
-rust/crates/value/src/exact_sum.rs	fits_scale	shell	Reports whether at_scale returned an exact coefficient.
-rust/crates/value/src/exact_sum.rs	is_special	shell	asks the proved chosen and special
-rust/crates/value/src/exact_sum.rs	signed_size	shell	is_negative, negated and is_zero read the limbs for signed_or_zero
-rust/crates/value/src/exact_sum.rs	special_name	shell	writes the name that sum_step::special_text chooses
-rust/crates/value/src/exact_sum.rs	text	shell	writes each limb with the width of digit_width beside the exponent of exponent_of
-rust/crates/value/src/exact_sum.rs	to_decimal_128	shell	zeros_after, narrowed_digits and signed_number choose the digits, the scale and the number
-rust/crates/value/src/exact_sum.rs	total	shell	names the case that the proved chosen gives
-rust/crates/value/src/exact_sum.rs	unscaled_at	shell	Forwards an exact rescale to the coefficient narrowing operation.
-rust/crates/value/src/exact_sum/wide.rs	at_least	shell	compares two whole numbers by one num_bigint call; the exact_sum area states its result as trusted
-rust/crates/value/src/exact_sum/wide.rs	bits	shell	reads the bit length by one num_bigint call; the exact_sum area states its result as trusted
-rust/crates/value/src/exact_sum/wide.rs	of	shell	passes the four digits of wide_step::halves to of_halves
-rust/crates/value/src/exact_sum/wide.rs	of_halves	shell	reads 32-bit digits by one num_bigint call; the exact_sum area states its result as trusted
-rust/crates/value/src/exact_sum/wide.rs	quotient	shell	divides by one num_bigint call and passes the limbs to wide_step::one_limb; exact_sum proves that its one caller asks for a quotient of 64 bits
-rust/crates/value/src/exact_sum/wide.rs	remainder	shell	takes the remainder by one num_bigint call; the exact_sum area states its result as trusted
-rust/crates/value/src/exact_sum/wide.rs	shifted	shell	shifts by one num_bigint call; the exact_sum area states its result as trusted
-rust/crates/value/src/format_tag.rs	named	shell	Turns the verified tag check into compile-time assertions and returns the original bytes.
-rust/crates/value/src/hashing.rs	finish	shell	Takes the SHA-256 digest from sha2. The area reply_inputs states its contract on a stand-in.
-rust/crates/value/src/hashing.rs	new	shell	Begins a SHA-256 hash of sha2 with the domain. The area reply_inputs states its contract on a stand-in.
-rust/crates/value/src/hashing.rs	part	shell	Hands the bytes to sha2 unchanged. The area reply_inputs states its contract on a stand-in.
-rust/crates/value/src/hll.rs	combine_hll_registers	shell	Maps a refusal from registers::union_of to the corrupt sketch anomaly.
-rust/crates/value/src/hll.rs	combined	shell	Wraps the merged registers in a checked sketch.
-rust/crates/value/src/hll.rs	default	shell	Allocates a zeroed sketch of the default register count.
-rust/crates/value/src/hll.rs	estimate	shell	Accumulates floating-point weights and evaluates the formula selected by hll_step::estimator using unseen_after.
-rust/crates/value/src/hll.rs	from_bytes	shell	Wraps bytes accepted by registers::check and reports its refusal as CORRUPT_HLL.
-rust/crates/value/src/hll.rs	insert_hash	shell	Loads and stores the big-endian register selected by register_step::place and updated by raise.
-rust/crates/value/src/hll.rs	invalid	shell	Formats the invalid sketch anomaly with its caller-supplied message.
-rust/crates/value/src/hll.rs	new	shell	Allocates zero registers after index_bits and sketch_length validate the count.
 rust/crates/value/src/id.rs	as_value	shell	maps each kind of id to its value
-rust/crates/value/src/id.rs	at	shell	passes the requested place and the home IID to row_address::of_row
 rust/crates/value/src/id.rs	between	shell	certified: among decides; words the refusal
-rust/crates/value/src/id.rs	cell	shell	reads the first eight bytes of the iid as a big-endian number (shells/one-placer.json)
-rust/crates/value/src/id.rs	derived	shell	joins the cell of the base row and eight bytes of the digest (shells/one-placer.json)
-rust/crates/value/src/id.rs	eq	shell	certified: keys_alike decides; compares the tables and the keyings
 rust/crates/value/src/id.rs	fmt	shell	writes the text of the value
 rust/crates/value/src/id.rs	from	shell	Converts between String and Keyword through from_name and into_text.
 rust/crates/value/src/id.rs	from_handle_bytes	shell	certified: split and uuid_bytes decide; reads the text of a name
 rust/crates/value/src/id.rs	from_name	shell	Passes the owned spelling from Wording to Keyword::named without parsing it.
-rust/crates/value/src/id.rs	from_slice	shell	certified: exactly decides; words the refusal
-rust/crates/value/src/id.rs	from_subkey	shell	certified: seed_word and seed_half take the bytes; reads each as a number
-rust/crates/value/src/id.rs	hll_hash	shell	certified: low_word takes the word; runs the keyed hash
-rust/crates/value/src/id.rs	iid	shell	certified: of_row decides; words the refusal
-rust/crates/value/src/id.rs	iid_at	shell	forwards the requested place and entity to TableIids::at
-rust/crates/value/src/id.rs	iid_for_handle	shell	forwards the unchanged tag and payload to TableIids::of_handle
 rust/crates/value/src/id.rs	invalid	shell	builds one refusal
 rust/crates/value/src/id.rs	new	shell	certified: stated decides a typed range; words the refusal
-rust/crates/value/src/id.rs	of	shell	TableIids forwards the tag and payload from handle_parts, and RowIids uses placing::locality to select the home, placed or missing result
-rust/crates/value/src/id.rs	of_handle	shell	binds the table reference and passes the typed handle to LineageKeying::table_iid
 rust/crates/value/src/id.rs	parse	shell	certified: keyword_spelled, at_most_once and part_spelled decide; splits the text
-rust/crates/value/src/id.rs	place	shell	RowKeying forwards to RowIids, which passes its placement class and the supplied locality to TableIids::place_of
-rust/crates/value/src/id.rs	place_of	shell	TableIids forwards the class and locality to LineageKeying, where PlacementClass::place decides whether to request a prefix
-rust/crates/value/src/id.rs	placed	shell	passes the supplied four-byte prefix and the home IID to Iid::placed
 rust/crates/value/src/id.rs	retained_bytes	shell	reads the capacity of the value
 rust/crates/value/src/id.rs	schema_and_table	shell	Displays the stored schema and table separated by a slash.
-rust/crates/value/src/id.rs	states	shell	is_stated decides; reads the place where the locality is known
 rust/crates/value/src/id.rs	uuid	shell	parse_str decides; words the refusal
-rust/crates/value/src/id.rs	validate	shell	certified: declarable decides; words the refusal
-rust/crates/value/src/id.rs	validate_catalog	shell	certified: declarable_in_catalog decides; words the refusal
-rust/crates/value/src/index_key.rs	split_ordered_field	shell	gives the proved split of the key and the reader of ordered floats to the proved first value
-rust/crates/value/src/index_key.rs	split_retained_field	shell	gives the proved split of the key and the reader of retained floats to the proved first value
-rust/crates/value/src/index_key.rs	utf8	shell	gives the UTF-8 answer of the standard library to the proved choice of an undamaged text
-rust/crates/value/src/index_key/ranges.rs	from	shell	Passes one range to of.
-rust/crates/value/src/index_key/ranges.rs	of	shell	Sorts the open ranges and appends or lengthens the last one as touches and ends_later say.
 rust/crates/value/src/instant_text.rs	as_micros	shell	hands both parts of an instant to Timestamp::from_epoch_parts
 rust/crates/value/src/instant_text.rs	exact_ticks	shell	names the refusal of exact_ticks over calendar_step::epoch_nanos_at
 rust/crates/value/src/instant_text.rs	from	shell	Copies an instant into its serialization fields or uses Timestamp::epoch_parts and iso_step::unsigned_nanos for the two fields.
@@ -41172,26 +41217,8 @@ rust/crates/value/src/instant_text.rs	parse_iso	shell	splits a text into date, c
 rust/crates/value/src/instant_text.rs	parse_offset	shell	reads Z or the offset that iso_step::is_numeric_offset admits
 rust/crates/value/src/instant_text.rs	to_iso_string	shell	formats the parts that iso_step::civil_parts, time_of_day and shown_fraction and calendar_step::form_of give
 rust/crates/value/src/instant_text.rs	try_from	shell	hands both parts to Instant::new
-rust/crates/value/src/key_id.rs	attached	shell	reads the listed units; key_id_step::carried decides what the cell says of its row
-rust/crates/value/src/key_id.rs	intersects	shell	one library comparison of two sets
-rust/crates/value/src/key_id.rs	names_receipt_dependency	shell	one comparison with the reserved prefix
-rust/crates/value/src/key_id.rs	new	shell	Wraps the nonempty set returned by key_id_step::protected.
-rust/crates/value/src/key_id.rs	of	shell	Hashes the complete unit under the erased-unit domain.
-rust/crates/value/src/key_id.rs	of_marker_id	shell	takes an id of 32 bytes as the digest that it is
-rust/crates/value/src/key_id.rs	require_application_column	shell	one comparison with the reserved name, then its refusal
-rust/crates/value/src/key_id.rs	untyped_row_keeps_units	shell	one fixed refusal
 rust/crates/value/src/key_range.rs	from	shell	Moves both range endpoints into the Serde fields without altering the optional end.
 rust/crates/value/src/key_range.rs	try_from	shell	key-range requires decoded fields to pass through the checked constructor
-rust/crates/value/src/keyed.rs	enter	shell	keyed-adapters checks the wiring only, the adapter forwards the stored item to set_enter or decodes the displaced persistent item with is_new
-rust/crates/value/src/keyed.rs	first_where	shell	Passes both cuts to bounds and lends the map range to first_in_bounds, which handles rejection and scans for the first match.
-rust/crates/value/src/keyed.rs	get	shell	keyed-adapters checks the wiring only, the adapter passes the requested key to map_probe or lends its stored form to OrdMap::get
-rust/crates/value/src/keyed.rs	holds	shell	keyed-adapters checks the wiring only, the adapter lends the stored item to set_probe or the persistent membership query
-rust/crates/value/src/keyed.rs	is_none	shell	keyed-adapters checks the wiring only, the adapter forwards persistent group emptiness to OrdSet::is_empty
-rust/crates/value/src/keyed.rs	leave	shell	keyed-adapters checks the wiring only, the adapter lends the stored item to set_leave or decodes the persistent removal with was_present
-rust/crates/value/src/keyed.rs	none	shell	keyed-adapters checks the wiring only, the adapter constructs an empty persistent group with OrdSet::new
-rust/crates/value/src/keyed.rs	set	shell	keyed-adapters checks the wiring only, the adapter passes the supplied entry to map_replace or inserts it under the stored form of its key
-rust/crates/value/src/keyed.rs	take	shell	keyed-adapters checks the wiring only, the adapter returns the entry removed by OrdMap at the supplied key
-rust/crates/value/src/keyed.rs	with_ref	shell	lends the stored form of a key to one call
 rust/crates/value/src/lawful_keys.rs	from	shell	Wraps the sixteen bytes supplied by Uuid::into_bytes in UuidKey.
 rust/crates/value/src/list_value.rs	admit_signed	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/value/src/list_value.rs	all_f32_or_null	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
@@ -41393,9 +41420,6 @@ rust/crates/value/src/numeric_list.rs	supported	shell	thin Arrow numeric list co
 rust/crates/value/src/numeric_list.rs	supported_decimal_metadata	shell	thin Arrow numeric list codec/builder wrapper delegating pure decimal-width, sign-fill, span-bounds, union-tag, and nullable-pair decisions to numeric_list_step
 rust/crates/value/src/numeric_list.rs	supported_scalar	shell	thin Arrow numeric list codec/builder wrapper delegating pure decimal-width, sign-fill, span-bounds, union-tag, and nullable-pair decisions to numeric_list_step
 rust/crates/value/src/numeric_list.rs	value	shell	thin Arrow numeric list codec/builder wrapper delegating pure decimal-width, sign-fill, span-bounds, union-tag, and nullable-pair decisions to numeric_list_step
-rust/crates/value/src/object.rs	fmt	shell	writes the database and lex_hex of the sequence behind the root
-rust/crates/value/src/object.rs	from_str	shell	preserves both parts from physical::read_key and maps absence to invalid_storage_key
-rust/crates/value/src/object.rs	published_object_key	shell	formats the recovered object or reports UNRESOLVABLE_OBJECT_NAME
 rust/crates/value/src/order.rs	arrow_duration_ticks	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	arrow_time32_ticks	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	arrow_time64_ticks	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
@@ -41477,7 +41501,6 @@ rust/crates/value/src/order.rs	not_distinct	shell	thin OrderKey wrapper delegati
 rust/crates/value/src/order.rs	number_in	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	partial_cmp	shell	Returns the total comparison of the two TotalF64 operands in Some.
 rust/crates/value/src/order.rs	place	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
-rust/crates/value/src/order.rs	precedes	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	predicate	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	same_kind	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	same_sql_group	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
@@ -41516,13 +41539,6 @@ rust/crates/value/src/ordered.rs	with_capacity	shell	thin ordered-collection wra
 rust/crates/value/src/ordered_hex.rs	invalid_storage_key	shell	attaches the invalid key text to the fixed INVALID_KEY refusal
 rust/crates/value/src/ordered_hex.rs	parse_lex_hex	shell	shortest::read_either_case decides on every input byte and its absence maps to invalid_storage_key
 rust/crates/value/src/ordered_hex.rs	parse_simple_uuid	shell	Passes the original bytes to fixed::decode_id and wraps the accepted array in a UUID.
-rust/crates/value/src/page_layout.rs	chunk_count	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/value/src/page_layout.rs	fixed	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/value/src/page_layout.rs	invalid	shell	Wraps the supplied layout diagnostic in the PAGE_LAYOUT anomaly.
-rust/crates/value/src/page_layout.rs	layout	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/value/src/page_layout.rs	layout_bytes	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/value/src/page_layout.rs	length	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/value/src/page_layout.rs	new	shell	thin shell delegating paging layout rules to verified layout_step
 rust/crates/value/src/period_relation.rs	try_from	shell	Passes both stored bounds to Period::new and maps refusal to INVALID_TEMPORAL_RANGE.
 rust/crates/value/src/pg_type.rs	accepts_result	shell	supplies the resolved type and empty-list evidence to accepts_bind
 rust/crates/value/src/pg_type.rs	data_type	shell	maps array and user-defined types to information schema names
@@ -41542,18 +41558,7 @@ rust/crates/value/src/pg_type.rs	logical_type	shell	constructs Arrow null, list,
 rust/crates/value/src/pg_type.rs	non_numeric_type	shell	constructs the Arrow time, interval and duration types
 rust/crates/value/src/pg_type.rs	plain_type	shell	maps the remaining scalar catalog entries to Arrow types
 rust/crates/value/src/pg_type.rs	scalar_type	shell	maps PostgreSQL numeric widths to Arrow scalars
-rust/crates/value/src/place.rs	admits	shell	dispatches to set membership or the verified family comparison
-rust/crates/value/src/place.rs	with_row_key	shell	borrows scratch storage for the key and passes it to the lookup
-rust/crates/value/src/position.rs	capped_at	shell	projects instants to ordered seconds and nanos and collects capped partition times
-rust/crates/value/src/position.rs	fmt	shell	delegates position display to its underlying integer
-rust/crates/value/src/position.rs	merge	shell	joins database maps with same_width checking each shared partition count and later_tx choosing each position
 rust/crates/value/src/proto_field.rs	fmt	shell	Formats each field error using field_number for the key and passes through the formatter result.
-rust/crates/value/src/record_reader.rs	ascending	shell	needs_order, ascends and is_ordered decide; words the refusal
-rust/crates/value/src/record_reader.rs	fixed	shell	adapts the fixed-width byte check to the record refusal
-rust/crates/value/src/record_reader.rs	once	shell	attaches the record diagnostic to the uniqueness verdict
-rust/crates/value/src/record_reader.rs	refused	shell	formats the selected field failure under the record code
-rust/crates/value/src/record_reader.rs	required	shell	attaches the record diagnostic to the required field verdict
-rust/crates/value/src/record_reader.rs	set	shell	once decides on the insertion of each member
 rust/crates/value/src/scalar_list.rs	active_cell	shell	follows the tag of a union to its leg
 rust/crates/value/src/scalar_list.rs	admit_signed	shell	numeric_list::signed_layout decides; replaces the field and the array together
 rust/crates/value/src/scalar_list.rs	binary	shell	lends_cell decides; lends the bytes
@@ -41579,10 +41584,6 @@ rust/crates/value/src/scalar_list.rs	time_ticks	shell	reads the array that time_
 rust/crates/value/src/scalar_list.rs	timestamp_ticks	shell	reads the timestamp array of the unit
 rust/crates/value/src/scalar_list.rs	utf8	shell	lends_cell decides; lends the text
 rust/crates/value/src/scalar_list.rs	value	shell	reads a plain list by its own scalar type and a leg by its reader
-rust/crates/value/src/schema.rs	behind_schema	shell	words one refusal and its context
-rust/crates/value/src/schema.rs	decode	shell	open_as of the verified frame decides; words its refusals
-rust/crates/value/src/schema.rs	encode	shell	frames what the schema encodes under its name and identity
-rust/crates/value/src/scratch.rs	with_bytes	shell	Takes a thread-local buffer, runs the lookup and returns cleared storage when retain_buffer permits reuse.
 rust/crates/value/src/spatial_geometry.rs	admitted	shell	is_accuracy decides on the bits; words the refusal
 rust/crates/value/src/spatial_geometry.rs	decode	shell	cuts the tag off; layout decides what stands behind it, and measured reads the accuracy
 rust/crates/value/src/spatial_geometry.rs	encode	shell	hands each value with its layout to framed, and a stated accuracy through admitted
@@ -41822,9 +41823,6 @@ rust/crates/value/src/zone.rs	tzdb_version	shell	reads one field
 rust/crates/value/src/zone.rs	unit	shell	reads one unit, or zero
 rust/crates/value/src/zone.rs	unknown_region	shell	certified: is_region_name decides which refusal is told
 rust/crates/value/src/zone.rs	utc	shell	puts each value in the field that names it
-rust/crates/value/src/zone_label.rs	label_bit	shell	passes the tag of the label on to the proved tag_mark
-rust/crates/value/src/zone_label.rs	label_mask	shell	folds the marks of the labels with the proved union of tag_marks
-rust/crates/value/src/zone_label.rs	label_tag	shell	hashes the salt, the length that zone_label_w41_step gives and the label
 rust/crates/wire-build/src/lib.rs	*	out-of-scope	build helper used by wire/build.rs and through adapter_bindings.rs by adapter-api/build.rs
 rust/crates/wire/src/analytical.rs	default	shell	Constructs the read-write settings with SINGLE_SLICE and an empty endpoint list.
 rust/crates/wire/src/analytical.rs	endpoints	shell	Borrows the endpoint slice selected by analytical_w46_step::resolve.
