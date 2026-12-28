@@ -47,6 +47,39 @@ pub fn fork_depth_matches(fold_depth: u32, root_depth: u32) -> bool {
     fold_depth == root_depth
 }
 
+/// A record of at most one MiB leaves room for framing within one append.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> bytes <= 1_048_576,
+))]
+pub(super) fn small_record(bytes: usize) -> bool {
+    bytes <= 1024 * 1024
+}
+
+/// Keep the exact prefix size only while it can still avoid full measurement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if prefix + section <= 1_048_576 {
+        Some((prefix + section) as usize)
+    } else { None },
+))]
+pub(super) fn extend_small_record(prefix: usize, section: usize) -> Option<usize> {
+    let Some(total) = prefix.checked_add(section) else { return None; };
+    if small_record(total) { Some(total) } else { None }
+}
+
+/// Only a batch eligible for deferred encoding has a size estimate here.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match eligible_bytes {
+        Some(bytes) => bytes <= 1_048_576,
+        None => false,
+    },
+))]
+pub(super) fn defer_record(eligible_bytes: Option<usize>) -> bool {
+    match eligible_bytes {
+        Some(bytes) => small_record(bytes),
+        None => false,
+    }
+}
+
 /// Whether settling erased staging preserves the receipt and renews the section binding.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

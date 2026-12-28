@@ -25,7 +25,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a decision whose record no append carries is refused where its record is made, before it is staged": "fn require_fits\\(body: &rtdb_history::Entry\\) -> Result<\\(\\)> \\{\\s*let bytes = [^\\n]+\\n\\s*if bytes <= SMALL_RECORD_BYTES \\{ return Ok\\(\\(\\)\\); \\}\\s*rtdb_log::segment_log::require_record_fits\\(&crate::log_entry::encode_continuing\\(&Record::Beacon, body\\)\\?\\)\\s*\\}[\\s\\S]*?pub fn from_decision\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let held = if defers && tx\\.recorded_bytes\\(rows\\) <= SMALL_RECORD_BYTES \\{(?:(?!\\n    \\}\\n)[\\s\\S])*?if let Some\\(body\\) = held\\.current\\(\\) \\{\\s*require_fits\\(body\\)\\.map_err\\([^\\n]+\\)\\?;\\s*\\}\\s*Ok\\(\\("
+        "a decision whose record no append carries is refused where its record is made, before it is staged": "fn require_fits\\(body: &rtdb_history::Entry\\) -> Result<\\(\\)> \\{\\s*let small = body\\.sections\\(\\)\\.iter\\(\\)\\.try_fold\\(0, \\|prefix, section\\| \\{\\s*replay_step::extend_small_record\\(prefix, section\\.bytes\\(\\)\\.len\\(\\)\\)\\s*\\}\\);\\s*if small\\.is_some\\(\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*rtdb_log::segment_log::require_record_fits\\(&crate::log_entry::encode_continuing\\(&Record::Beacon, body\\)\\?\\)\\s*\\}[\\s\\S]*?pub fn from_decision\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let eligible = prepared\\.can_defer_entry\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let held = if replay_step::defer_record\\(eligible\\.then\\(\\|\\| tx\\.recorded_bytes\\(rows\\)\\)\\) \\{(?:(?!\\n    \\}\\n)[\\s\\S])*?if let Some\\(body\\) = held\\.current\\(\\) \\{\\s*require_fits\\(body\\)\\.map_err\\([^\\n]+\\)\\?;\\s*\\}\\s*Ok\\(\\("
       }
     },
     {

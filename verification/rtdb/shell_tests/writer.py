@@ -369,7 +369,11 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a decision whose record no append carries is refused where its record is made, before it is staged",
-            "if defers && tx.recorded_bytes(rows) <= SMALL_RECORD_BYTES {", ("if defers {",),
+            "if replay_step::defer_record(eligible.then(|| tx.recorded_bytes(rows))) {", ("if eligible {",),
+        )
+        self.check_rejected_replacements(
+            shell, "a decision whose record no append carries is refused where its record is made, before it is staged",
+            "replay_step::extend_small_record(prefix, section.bytes().len())", ("replay_step::extend_small_record(0, section.bytes().len())",),
         )
 
     def test_signed_position_cutover_mutants(self):

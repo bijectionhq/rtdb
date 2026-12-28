@@ -33903,7 +33903,7 @@ rust/crates/tx/src/replay.rs	from_cold_empty	shell	thin orchestration shell dele
 rust/crates/tx/src/replay.rs	from_cold_imported	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	from_cold_kind	shell	Dispatches on the decoded root and uses the registered fork birth and opened catalog to seed the inherited state
 rust/crates/tx/src/replay.rs	from_cold_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	from_decision	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	from_decision	shell	Supplies the size estimate only for an eligible batch and follows replay_step::defer_record, checking each encoded body with require_fits before staging.
 rust/crates/tx/src/replay.rs	from_root_object	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	hash_bound_prefix	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	holds_unrooted	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
@@ -33965,7 +33965,7 @@ rust/crates/tx/src/replay.rs	replay_scan_failure	shell	thin orchestration shell 
 rust/crates/tx/src/replay.rs	replayed_anchor	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	require_base_entry	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	require_depth	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
-rust/crates/tx/src/replay.rs	require_fits	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	require_fits	shell	Feeds section lengths to replay_step::extend_small_record and asks the log to check the full encoding if the small record bound is exceeded.
 rust/crates/tx/src/replay.rs	require_opening	shell	Binds the retained checkpoint or certified birth to the physical log and maps replay refusals.
 rust/crates/tx/src/replay.rs	require_prepared	shell	Checks the frame against the prepared transition, segment and genesis evidence before dispatch.
 rust/crates/tx/src/replay.rs	resume_warm	shell	Drives the retained log reader, propagating trim, anchor and extension outcomes through the replay order checks.

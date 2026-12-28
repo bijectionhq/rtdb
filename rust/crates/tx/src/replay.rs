@@ -355,13 +355,12 @@ impl RecordedDecision {
     }
 }
 
-/// A record of at most this many bytes needs no measure: with its framing it is far below what one append carries.
-const SMALL_RECORD_BYTES: usize = 1024 * 1024;
-
 /// Refuses the body of a decision whose record no append of the log can carry.
 fn require_fits(body: &rtdb_history::Entry) -> Result<()> {
-    let bytes = body.sections().iter().fold(0, |sum: usize, section| sum.saturating_add(section.bytes().len()));
-    if bytes <= SMALL_RECORD_BYTES { return Ok(()); }
+    let small = body.sections().iter().try_fold(0, |prefix, section| {
+        replay_step::extend_small_record(prefix, section.bytes().len())
+    });
+    if small.is_some() { return Ok(()); }
     rtdb_log::segment_log::require_record_fits(&crate::log_entry::encode_continuing(&Record::Beacon, body)?)
 }
 
@@ -383,14 +382,14 @@ impl StagedBatch {
     /// A decision whose record no append of the log can carry is refused here. Nothing is staged on it yet, so the
     /// refusal ends this request alone, and no other write of the burst and not the writer.
     pub fn from_decision(prepared: PreparedAppend) -> Result<(Self, RecordedDecision)> {
-        let defers = prepared.can_defer_entry();
+        let eligible = prepared.can_defer_entry();
         let (judged, sections) = prepared.into_parts();
         let rows = judged.rows().retained_batch_bytes();
         let judged = judged.held(|TransactionRecord::Tx(tx)| Arc::new(tx));
         let tx = Arc::clone(judged.record());
         tx.check_opens()?;
         let binding = Binding::default();
-        let held = if defers && tx.recorded_bytes(rows) <= SMALL_RECORD_BYTES {
+        let held = if replay_step::defer_record(eligible.then(|| tx.recorded_bytes(rows))) {
             decided::Decided::later(tx, sections)
         } else {
             let held = decided::Decided::encoded(
@@ -2977,6 +2976,22 @@ fn require_base_entry(entry: &Entry<Record>) -> Result<()> {
 
 pub(crate) fn invalid(message: &str) -> Anomaly {
     Anomaly::from_code(rtdb_tx_contract::errors::MULTI_REPLAY, message)
+}
+
+#[cfg(test)]
+#[test]
+fn only_eligible_small_records_can_defer_encoding() {
+    use replay_step::{defer_record, extend_small_record};
+
+    let limit = 1 << 20;
+    assert!(!defer_record(None));
+    assert!(defer_record(Some(0)));
+    assert!(defer_record(Some(limit)));
+    assert!(!defer_record(Some(limit + 1)));
+    assert_eq!(extend_small_record(limit - 1, 1), Some(limit));
+    assert_eq!(extend_small_record(limit, 0), Some(limit));
+    assert_eq!(extend_small_record(limit, 1), None);
+    assert_eq!(extend_small_record(1, usize::MAX), None);
 }
 
 #[cfg(test)]

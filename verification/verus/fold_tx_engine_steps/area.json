@@ -62,6 +62,9 @@
     "proof::replay_step::root_covered_at_or_above_floor": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::root_releases_log": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::fork_depth_matches": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::defer_record": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::extend_small_record": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::small_record": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::renews_staged_binding": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::fence_enrollment_valid": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::custody_edep_admits": "rust/crates/tx/src/replay/replay_step.rs",
@@ -919,6 +922,74 @@
         {
           "file": "rust/crates/tx/src/replay/replay_step.rs",
           "function": "fork_depth_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_small_record_excludes_limit": {
+      "defect": "Reject a record exactly at the one MiB boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "    bytes <= 1024 * 1024\n}",
+          "replace": "    bytes < 1024 * 1024\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "small_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_extend_small_record_ignores_prefix": {
+      "defect": "Check the last section alone even when the accumulated record is too large.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "if small_record(total) { Some(total) } else { None }",
+          "replace": "if small_record(section) { Some(total) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "extend_small_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_extend_small_record_wraps_overflow": {
+      "defect": "Treat a section length overflow as an empty record.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "let Some(total) = prefix.checked_add(section) else { return None; };",
+          "replace": "let Some(total) = prefix.checked_add(section) else { return Some(0); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "extend_small_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_defer_record_without_eligibility": {
+      "defect": "Defer encoding even when the batch is ineligible.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "Some(bytes) => small_record(bytes),\n        None => false,",
+          "replace": "Some(bytes) => small_record(bytes),\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "defer_record",
           "category": "postcondition not satisfied"
         }
       ]
