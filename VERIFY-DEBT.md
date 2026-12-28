@@ -926,6 +926,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
     Run `python3 tools/crate-graph/ideal.py`, `dev/check-static.sh` and `python3 verification/verify_queue.py --emit-commands`.
     Complete deferred build, feature, type, lockfile, lint, code generation, inventory, Verus, Lean, TLA+, link, mutation and shell checks for the log, local barrier and restore paths.
 
+- [ ] fix(features): separate owned value helpers from Arrow (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-storage-encoding --no-default-features --features owned attachments_require_a_list_of_binaries`, `cargo test --locked -p rtdb-domain --no-default-features --features owned scope_labels_require_nonempty_binary_cells` and `cargo test --locked -p rtdb-storage-encoding --features arrow key_id::`.
+  - [ ] Run `cargo check --locked -p rtdb-keys -p rtdb-host -p rtdb-sim --all-targets`, `cargo test --locked -p rtdb-keys --test identity`, `cargo check --locked -p rtdb-adapter-feeds -p rtdb-database -p rtdb-fold-persisted -p rtdb-tx` and `cargo check --locked -p rtdb-cell-custody -p rtdb-keys-fs --features verus`.
+    Confirm Arrow isolation at each library default and qualify the affected Verus areas, feature combinations and shell controls with `python3 verification/verify_queue.py --emit-commands`.
+
 - [ ] fix(manifests): validate feature targets and restore production imports (unverified)
   - [ ] Run `cargo metadata --locked --format-version 1`, `cargo check --locked -p rtdb-cell-registers -p rtdb-history`, `cargo test --locked -p rtdb-cell-registers --features founder` and `cargo test --locked -p rtdb-history --features proto-tests`.
     Confirm default and opted-in code generation and wire parity.

@@ -12,7 +12,7 @@ verify = true
 [features]
 test-support = []
 # A scope reads the label of a row from the values of its cells.
-arrow = ["rtdb-storage-encoding/arrow"]
+owned = ["rtdb-storage-encoding/owned"]
 verus = ["logkeeper-law/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]

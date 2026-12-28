@@ -2,7 +2,7 @@ use rtdb_value::error::public;
 use std::collections::BTreeSet;
 
 use {rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result}, crate::id::EntityId};
-#[cfg(feature = "arrow")]
+#[cfg(feature = "owned")]
 use crate::value::Value;
 use sha2::{Digest, Sha256};
 
@@ -11,7 +11,7 @@ pub const UNITS: &str = "_units";
 
 /// The units that an attachment cell lists, each through `of`: none for a cell that is absent or null. `None` for any other
 /// cell that is not a list of binaries. Its row may carry a unit that nobody can read, so it is not a row without units.
-#[cfg(feature = "arrow")]
+#[cfg(feature = "owned")]
 pub fn attached<T>(cell: Option<&Value>, mut of: impl FnMut(&[u8]) -> T) -> Option<Vec<T>> {
     let absent = matches!(cell, None | Some(Value::Null | Value::Undefined));
     let listed = if let Some(Value::List(units)) = cell { Some(units) } else { None };
@@ -97,6 +97,16 @@ impl ProtectedUnits {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "owned")]
+    #[test]
+    fn attachments_require_a_list_of_binaries() {
+        let listed = Value::list(vec![Value::Binary(vec![1])]);
+        let malformed = Value::list(vec![Value::Binary(vec![1]), Value::Null]);
+        assert_eq!(attached(Some(&listed), KeyId::of), Some(vec![KeyId::of(&[1])]));
+        assert_eq!(attached(Some(&malformed), KeyId::of), None);
+        assert_eq!(attached(None, KeyId::of), Some(Vec::new()));
+    }
 
     #[test]
     fn protected_units_are_never_empty_and_intersect_only_their_own() {

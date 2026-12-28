@@ -37,7 +37,7 @@ rtdb-format-keys.workspace = true
 rtdb-adapter-feeds.workspace = true
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true
-rtdb-domain = { workspace = true, features = ["arrow"] }
+rtdb-domain.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-index-witness.workspace = true

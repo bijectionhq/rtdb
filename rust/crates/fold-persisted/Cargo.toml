@@ -20,7 +20,7 @@ rtdb-tx-contract.workspace = true
 async-lock = "3.5"
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true
-rtdb-domain = { workspace = true, features = ["arrow"] }
+rtdb-domain = { workspace = true, features = ["owned"] }
 rtdb-dr-recovery.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-frame-evidence.workspace = true

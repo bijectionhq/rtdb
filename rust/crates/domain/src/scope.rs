@@ -3,7 +3,7 @@ use rtdb_value::error::public;
 use serde::{Deserialize, Serialize};
 
 use rtdb_value::error::Anomaly;
-#[cfg(feature = "arrow")]
+#[cfg(feature = "owned")]
 use rtdb_storage_encoding::value::Value;
 
 /// The opaque scope that a row carries. The caller chose its bytes, and RTDB compares them and nothing else.
@@ -171,6 +171,21 @@ impl DecisionScope {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "owned")]
+    #[test]
+    fn scope_labels_require_nonempty_binary_cells() {
+        let column = ScopeTagColumn { column: "tag".into() };
+        let cells = rtdb_storage_encoding::ordered::StructFields::from([
+            ("tag".into(), Value::Binary(vec![1])),
+            ("fixed".into(), Value::FixedSizeBinary(vec![2])),
+            ("empty".into(), Value::Binary(Vec::new())),
+        ]);
+        assert_eq!(column.label(&cells), Some([1].as_slice()));
+        assert_eq!(ScopeTagColumn::label_in("fixed", &cells), Some([2].as_slice()));
+        assert_eq!(ScopeTagColumn::label_in("empty", &cells), None);
+        assert_eq!(ScopeTagColumn::label_in("absent", &cells), None);
+    }
+
     #[test]
     fn database_roles_apply_independently_of_the_row_contents() {
         let read = StatementScope::Query(ScopeFilter::Database);
@@ -183,7 +198,7 @@ mod tests {
     }
 }
 
-#[cfg(feature = "arrow")]
+#[cfg(feature = "owned")]
 fn binary_label(value: Option<&Value>) -> Option<&[u8]> {
     match value {
         Some(Value::Binary(label) | Value::FixedSizeBinary(label)) => Some(label),
@@ -197,14 +212,13 @@ pub struct ScopeTagColumn {
     pub column: String,
 }
 
+#[cfg(feature = "owned")]
 impl ScopeTagColumn {
-    #[cfg(feature = "arrow")]
-    pub fn label<'a>(&self, cells: &'a rtdb_storage_encoding::ordered::StructFields<rtdb_storage_encoding::value::Value>) -> Option<&'a [u8]> {
+    pub fn label<'a>(&self, cells: &'a rtdb_storage_encoding::ordered::StructFields<Value>) -> Option<&'a [u8]> {
         Self::label_in(&self.column, cells)
     }
 
     /// The label a stored row carries in `column`.
-    #[cfg(feature = "arrow")]
     pub fn label_in<'a>(column: &str, cells: &'a rtdb_storage_encoding::ordered::StructFields<Value>) -> Option<&'a [u8]> {
         binary_label(cells.get(column)).filter(|label| !label.is_empty())
     }
