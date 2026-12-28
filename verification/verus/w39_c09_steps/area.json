@@ -208,8 +208,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
-          "find": "        Stated::Fork => 2,\n    }\n}\n\n/// The basis",
-          "replace": "        Stated::Fork => 1,\n    }\n}\n\n/// The basis"
+          "find": "Stated::Fork => 2,",
+          "replace": "Stated::Fork => 1,"
         }
       ],
       "expect": [

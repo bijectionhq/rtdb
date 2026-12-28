@@ -1,5 +1,5 @@
 {
-  "summary": "Whether an image is the root that a name, a register or a checkpoint means. The database, the position and the catalog are compared before an image is taken (owned_by, ends_at, stands_as, is_parent_root, an_image_is_one_root, a_retained_image_is_its_own), and an object lies under its own name (misfiled, an_own_root_needs_its_checkpoint). A seal preserves the publication check (publication_checks, all_and_only_requested_names), a park needs a direct checkpoint and Home root (parked_checkpoint), a registered put binds the certified image to its staged name under the epoch fence (uncertified, a_registered_put_matches_its_certificate), an imported root starts at its certified cut (Import::is_at_its_cut), and a capped fork reads as of its requested time (reads_as_of).",
+  "summary": "Whether an image is the root that a name, a register or a checkpoint means. The database, the position and the catalog are compared before an image is taken (owned_by, ends_at, stands_as, is_parent_root, an_image_is_one_root, a_retained_image_is_its_own), and an object lies under its own name (misfiled, an_own_root_needs_its_checkpoint). A seal preserves the publication check (publication_checks, all_and_only_requested_names), a park needs a direct cut and Home root (parked_cut), a registered put binds the certified image to its staged name under the epoch fence (uncertified, a_registered_put_matches_its_certificate), an imported root starts at its certified cut (Import::is_at_its_cut), and a capped fork reads as of its requested time (reads_as_of).",
   "flags": [
     "--edition",
     "2024",
@@ -17,7 +17,7 @@
   "required_functions": {
     "proof::root_identity::owned_by": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::publication_checks": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
-    "proof::root_identity::parked_checkpoint": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::parked_cut": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::ends_at": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::stands_as": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::is_parent_root": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
@@ -53,7 +53,7 @@
       ]
     },
     "a_non_root_can_be_parked": {
-      "defect": "A direct checkpoint suffices even when its bytes do not decode as a Home root.",
+      "defect": "A direct cut suffices even when its bytes do not decode as a Home root.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
@@ -64,7 +64,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
-          "function": "parked_checkpoint",
+          "function": "parked_cut",
           "category": "postcondition not satisfied"
         }
       ]
@@ -87,12 +87,12 @@
       ]
     },
     "a_checkpoint_of_another_database_ends_the_root": {
-      "defect": "A checkpoint of another database at the same position is taken.",
+      "defect": "A cut of another database at the same position is taken.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
-          "find": "-> bool { checkpoint_of == db && through == at }",
-          "replace": "-> bool { let _ = (checkpoint_of, db); through == at }"
+          "find": "-> bool { cut_of_basis == db && through == at }",
+          "replace": "-> bool { let _ = (cut_of_basis, db); through == at }"
         }
       ],
       "expect": [

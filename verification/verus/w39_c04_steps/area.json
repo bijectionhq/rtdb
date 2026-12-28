@@ -323,12 +323,12 @@
       ]
     },
     "w39_c04_fetch_confirms": {
-      "defect": "Confirms a checkpoint on the root of another database.",
+      "defect": "Confirms a cut on the root of another database.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/fetch_w39_step.rs",
-          "find": "    own_checkpoint && owned\n",
-          "replace": "    own_checkpoint\n"
+          "find": "    own_cut && owned\n",
+          "replace": "    own_cut\n"
         }
       ],
       "expect": [

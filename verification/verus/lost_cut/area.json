@@ -36,23 +36,6 @@
         }
       ]
     },
-    "a_lost_seal_is_no_longer_checked": {
-      "defect": "A stored assertion of no later acknowledgement survives a missing seal.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
-          "find": "if sealed != no_later_ack { return false; }",
-          "replace": "if sealed && !no_later_ack { return false; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
-          "function": "corroborates",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_loss_can_be_reopened_on_a_different_line": {
       "defect": "A matching durable position is enough despite a different imported end version.",
       "mutate": [

@@ -108,12 +108,12 @@
       ]
     },
     "receipt_depth": {
-      "defect": "A receipt that carries all 64 tags is refused.",
+      "defect": "A receipt that carries all 4096 tags is refused.",
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "tags.len() > u64::BITS as usize",
-          "replace": "tags.len() >= u64::BITS as usize"
+          "find": "tags.len() > 4096",
+          "replace": "tags.len() >= 4096"
         }
       ],
       "expect": [
@@ -197,18 +197,18 @@
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "tags.len() > u64::BITS as usize",
-          "replace": "tags.len() >= u64::BITS as usize"
+          "find": "tags.len() > 4096",
+          "replace": "tags.len() >= 4096"
         },
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "tags@.len() > 64",
-          "replace": "tags@.len() >= 64"
+          "find": "tags@.len() > 4096",
+          "replace": "tags@.len() >= 4096"
         },
         {
           "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
-          "find": "tags@.len() <= 64",
-          "replace": "tags@.len() < 64"
+          "find": "tags@.len() <= 4096",
+          "replace": "tags@.len() < 4096"
         }
       ],
       "expect": [

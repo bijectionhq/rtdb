@@ -1,5 +1,5 @@
 {
-  "summary": "Replay orders control records by the history horizon, planned root, fork or restore position, and custody dependency. The follower checks its latched fault before reading, keeps a loaded head without a seat, resumes from the precise prefix replay supplies, and latches every log regression or equivocation.",
+  "summary": "Replay orders control records by the history horizon, planned root, fork or restore position, and custody dependency. The follower checks its latched fault before reading, resumes from the precise prefix replay supplies, and latches every log regression or equivocation.",
   "caller_sources": [
     "rust/crates/tx/src/replay.rs",
     "rust/crates/tx/src/follower.rs"
@@ -9,7 +9,6 @@
   ],
   "required_functions": {
     "proof::step::permit": "rust/crates/tx/src/follower/step.rs",
-    "proof::step::head": "rust/crates/tx/src/follower/step.rs",
     "proof::step::recovery": "rust/crates/tx/src/follower/step.rs",
     "proof::control_order::horizon": "rust/crates/tx/src/replay/control_order.rs",
     "proof::control_order::follows_its_plan": "rust/crates/tx/src/replay/control_order.rs",
@@ -31,23 +30,6 @@
         {
           "file": "rust/crates/tx/src/follower/step.rs",
           "function": "permit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_seated_follower_skips_the_head": {
-      "defect": "The follower keeps an older prefix without consulting its seat.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/follower/step.rs",
-          "find": "Some(held) if !seated => Head::Stay(held),",
-          "replace": "Some(held) if seated => Head::Stay(held),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/follower/step.rs",
-          "function": "head",
           "category": "postcondition not satisfied"
         }
       ]

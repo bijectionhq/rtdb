@@ -66,9 +66,7 @@
     "proof::reader_step::requires_page_directory": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
     "proof::replay_step::staged_carrier": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::staged_coordinates": "rust/crates/tx/src/replay/replay_step.rs",
-    "proof::replay_step::staged_boundary": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::resume_state_seeded": "rust/crates/tx/src/replay/replay_step.rs",
-    "proof::replay_step::root_covered_at_or_above_floor": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::root_releases_log": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::fork_depth_matches": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::defer_record": "rust/crates/tx/src/replay/replay_step.rs",
@@ -80,7 +78,6 @@
     "proof::replay_step::names_newest_root_state": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::publication_reusable_at": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::holds_non_upkeep_work": "rust/crates/tx/src/replay/replay_step.rs",
-    "proof::replay_step::zero_offset_genesis_fixed": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::fork_materialization_ready": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::census_transition_kind": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::restore_marker_order": "rust/crates/tx/src/replay/replay_step.rs",
@@ -336,23 +333,6 @@
         }
       ]
     },
-    "tx_staged_boundary": {
-      "defect": "Cross a segment boundary during promotion.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_step.rs",
-          "find": "    !boundary && same_staging\n",
-          "replace": "    same_staging\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_step.rs",
-          "function": "staged_boundary",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "empty_birth_lineage_allows_ledger_successor": {
       "defect": "Ledger database with loss predecessor is classified as Ledger instead of InvalidImmutableSuccessor.",
       "mutate": [
@@ -473,12 +453,12 @@
       ]
     },
     "cut_basis_kind_allows_own_on_empty": {
-      "defect": "Own root without checkpoint basis is treated as OwnedCheckpoint.",
+      "defect": "Own root without a cut basis is treated as OwnedCut.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
-          "find": "(RootKindTag::Own, _) => CutBasisDecision::OwnedNeedsCheckpoint,",
-          "replace": "(RootKindTag::Own, _) => CutBasisDecision::OwnedCheckpoint,"
+          "find": "(RootKindTag::Own, _) => CutBasisDecision::OwnedNeedsCut,",
+          "replace": "(RootKindTag::Own, _) => CutBasisDecision::OwnedCut,"
         }
       ],
       "expect": [
@@ -1016,23 +996,6 @@
         }
       ]
     },
-    "root_covered_at_or_above_floor_strict": {
-      "defect": "RootCovered at exact floor position is dropped.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_step.rs",
-          "find": "{\n    publication >= floor\n}",
-          "replace": "{\n    publication > floor\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_step.rs",
-          "function": "root_covered_at_or_above_floor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "root_releases_log_releases_times_live": {
       "defect": "TimesLive root releases log segments.",
       "mutate": [
@@ -1233,23 +1196,6 @@
         {
           "file": "rust/crates/tx/src/replay/replay_step.rs",
           "function": "holds_non_upkeep_work",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "zero_offset_genesis_fixed_ignores_fork": {
-      "defect": "Forked birth at floor 1 is treated as zero-offset genesis.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_step.rs",
-          "find": "{\n    floor_lsn == 1 && !has_root && !has_forked\n}",
-          "replace": "{\n    let _ = has_forked; floor_lsn == 1 && !has_root\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_step.rs",
-          "function": "zero_offset_genesis_fixed",
           "category": "postcondition not satisfied"
         }
       ]

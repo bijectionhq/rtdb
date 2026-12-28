@@ -135,7 +135,7 @@ fn writer_receipt(
     let answer = crate::placement::open_receipt(segment, batch, header, index, siblings, 1u8, 2u8, decode, verify);
     let span = 0 < base && base - 1 <= previous && previous < last && last <= allowed
         && index < last - previous && (!birth || last == base);
-    if segment != batch || siblings.len() > 64 {
+    if segment != batch || siblings.len() > 4096 {
         assert(answer == Err(1u8));
     } else if !decodes || !same {
         assert(answer == Err(2u8));

@@ -38,8 +38,6 @@
     "proof::log_entry_step::hold_mask": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::control_stream_body_admitted": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::can_use_continuing_hints": "rust/crates/tx/src/log_entry_step.rs",
-    "proof::log_entry_step::idle_beacon_encode_valid": "rust/crates/tx/src/log_entry_step.rs",
-    "proof::log_entry_step::idle_witness_valid": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::created_birth_matches": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::beacon_sections_allowed": "rust/crates/tx/src/log_entry_step.rs",
     "proof::log_entry_step::extension_singleton_valid": "rust/crates/tx/src/log_entry_step.rs",
@@ -547,40 +545,6 @@
         {
           "file": "rust/crates/tx/src/log_entry_step.rs",
           "function": "can_use_continuing_hints",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "log_entry_step_idle_beacon_encode_valid_breaks_postcondition": {
-      "defect": "Idle beacon allows non-empty sections.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/log_entry_step.rs",
-          "find": "    is_beacon && sections_empty\n}",
-          "replace": "    is_beacon\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/log_entry_step.rs",
-          "function": "idle_beacon_encode_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "log_entry_step_idle_witness_valid_breaks_postcondition": {
-      "defect": "Idle witness skips max_lower match check.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/log_entry_step.rs",
-          "find": "    is_beacon && sections_empty && last_through_matches && max_lower_matches\n}",
-          "replace": "    is_beacon && sections_empty && last_through_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/log_entry_step.rs",
-          "function": "idle_witness_valid",
           "category": "postcondition not satisfied"
         }
       ]

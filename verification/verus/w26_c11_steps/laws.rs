@@ -73,18 +73,6 @@ proof fn a_full_buffer_cannot_lose_its_charge_to_overhead(bytes: usize, value: u
 {
 }
 
-proof fn replaying_to_an_earlier_cut_never_advances_the_start(floor: u64, early: u64, late: u64)
-    requires early <= late,
-    ensures compared_step::floor_at(compared_step::floor_at(floor, late), early)
-        == compared_step::floor_at(floor, early),
-{
-}
-
-fn comparison_cannot_excuse_an_ordinary_failure<E>(failure: E) {
-    let ordinary = compared_step::replay_failure(false, failure);
-    assert(ordinary == Err(failure));
-}
-
 proof fn an_erase_conflict_is_independent_of_comparison_order(
     own: Option<compared_step::Notice>, replay: Option<compared_step::Notice>,
 )

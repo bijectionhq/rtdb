@@ -1,9 +1,8 @@
 {
-  "summary": "Pure decisions for birth markers, sealed portable records, request arms and replay floors.",
+  "summary": "Pure decisions for birth markers, sealed portable records and request arms.",
   "caller_sources": [
     "rust/crates/session/src/portable.rs",
-    "rust/crates/tx/src/transact/decide.rs",
-    "rust/crates/tx/src/replay.rs"
+    "rust/crates/tx/src/transact/decide.rs"
   ],
   "flags": [
     "--edition",
@@ -19,9 +18,7 @@
     "proof::decide_w31_step::can_append": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
     "proof::decide_w31_step::judgment_time": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
     "proof::decide_w31_step::is_undecided": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
-    "proof::decide_w31_step::takes_then": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
-    "proof::replay_w31_step::raises_floor": "rust/crates/tx/src/replay/replay_w31_step.rs",
-    "proof::replay_w31_step::inherits_base": "rust/crates/tx/src/replay/replay_w31_step.rs"
+    "proof::decide_w31_step::takes_then": "rust/crates/tx/src/transact/decide/decide_w31_step.rs"
   },
   "controls": {
     "tx_deadline_fits": {
@@ -139,40 +136,6 @@
         {
           "file": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
           "function": "takes_then",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c08_replay_raises_floor": {
-      "defect": "Lets go of the prefix where the floor stands still.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_w31_step.rs",
-          "find": "    floor > held\n",
-          "replace": "    floor >= held\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_w31_step.rs",
-          "function": "raises_floor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c08_replay_inherits_base": {
-      "defect": "Builds over the catalog of the parent though the child has a root.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_w31_step.rs",
-          "find": "    !has_root && has_fork\n",
-          "replace": "    has_fork\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_w31_step.rs",
-          "function": "inherits_base",
           "category": "postcondition not satisfied"
         }
       ]

@@ -6,13 +6,12 @@ use vstd::prelude::*;
 verus! {
 
 fn an_opening_checks_the_version_beside_the_position(
-    checked: (u128, u128, u64), stored: (u128, u128, u64), fenced: bool, no_later_ack: bool,
-    version: u64, supplied: u64,
+    checked: (u128, u128, u64), stored: (u128, u128, u64), version: u64, supplied: u64,
 ) {
     let same = same_loss_name(checked, stored);
-    let read = corroborates(fenced, no_later_ack, version, None);
-    let opened = corroborates(fenced, no_later_ack, version, Some(supplied));
-    assert((same && opened) <==> (checked == stored && fenced == no_later_ack && version == supplied));
+    let read = corroborates(version, None);
+    let opened = corroborates(version, Some(supplied));
+    assert((same && opened) <==> (checked == stored && version == supplied));
     assert(opened ==> read);
 }
 

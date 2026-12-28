@@ -1234,12 +1234,12 @@
       ]
     },
     "w13_c01_seal_archive_same_pack": {
-      "defect": "Confuses distinct segments sharing the same endpoints.",
+      "defect": "Takes a pack with another end for the same one.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
-          "find": "    first == a && last == b && segment == id",
-          "replace": "    first == a && last == b"
+          "find": "    first == a && last == b\n",
+          "replace": "    first == a\n"
         }
       ],
       "expect": [

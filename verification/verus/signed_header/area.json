@@ -317,7 +317,7 @@
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
-          "find": "Ok(coordinates) => coordinates.address(rtdb_storage_encoding::coord::Lsn(at.0)),",
+          "find": "Ok(coordinates) => coordinates.address(at),",
           "replace": "Ok(_) => Err(super::extension_unsupported()),"
         }
       ],

@@ -174,12 +174,12 @@
       ]
     },
     "a_fork_stands_above_its_parent_s_root": {
-      "defect": "A fork root stands below the end of the parent's checkpoint.",
+      "defect": "A fork root stands below the end of the parent's cut.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
-          "find": "    checkpoint_of == parent && through == at\n}",
-          "replace": "    checkpoint_of == parent && through >= at\n}"
+          "find": "    cut_of == parent && through == at\n}",
+          "replace": "    cut_of == parent && through >= at\n}"
         }
       ],
       "expect": [

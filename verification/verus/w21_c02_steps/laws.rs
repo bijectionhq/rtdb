@@ -4,7 +4,7 @@ use crate::{
     CellRange, PlacedRange, big_endian::{bytes, value32}, carriers_step, cell::Cell, coord_step,
     id::Place, interval::{end_of, top}, record_step,
 };
-use crate::step::{self, Head, Recovery, Stop};
+use crate::step::{self, Recovery, Stop};
 use vstd::prelude::*;
 
 verus! {
@@ -173,13 +173,10 @@ fn the_order_of_two_faults_does_not_matter(regression: u64, equivocation: u64, r
 }
 
 /// A plain read failure preserves the safe prefix and the exact coordinates visible on retry.
-fn a_plain_failure_is_not_latched(resume: Option<(u64, u64)>, seated: bool) {
+fn a_plain_failure_is_not_latched(resume: Option<(u64, u64)>) {
     let result = step::recovery(Stop::Failed { equivocated: false, resume });
     assert(result == Recovery::Retry(resume));
     if let Recovery::Retry(prefix) = result {
-        let state = step::head(prefix, seated);
-        assert(state is Stay <==> resume is Some && !seated);
-        assert(state matches Head::Read(held) ==> held == resume);
         let reported = step::progress(prefix);
         assert(resume matches Some(pair) ==> reported == pair);
         assert(resume is None ==> reported == (0u64, 0u64));

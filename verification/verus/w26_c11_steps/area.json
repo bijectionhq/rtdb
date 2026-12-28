@@ -36,14 +36,12 @@
     "proof::binding_step::point_limit": "rust/crates/geometry/src/binding_step.rs",
     "proof::binding_step::geodesic_steps": "rust/crates/geometry/src/binding_step.rs",
     "proof::binding_step::accuracy_bits": "rust/crates/geometry/src/binding_step.rs",
-    "proof::compared_step::replay_start": "rust/crates/tx/src/replay/compared_step.rs",
     "proof::compared_step::end_differs": "rust/crates/tx/src/replay/compared_step.rs",
     "proof::compared_step::version_differs": "rust/crates/tx/src/replay/compared_step.rs",
     "proof::compared_step::prior_differs": "rust/crates/tx/src/replay/compared_step.rs",
     "proof::compared_step::notice_differs": "rust/crates/tx/src/replay/compared_step.rs",
     "proof::compared_step::conflict": "rust/crates/tx/src/replay/compared_step.rs",
     "proof::compared_step::head_differences": "rust/crates/tx/src/replay/compared_step.rs",
-    "proof::compared_step::replay_failure": "rust/crates/tx/src/replay/compared_step.rs",
     "proof::laws::the_sweep_stops_exactly_after_the_last_deadline": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::a_due_entry_stays_due": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::swapping_the_first_different_bytes_reverses_their_order": "verification/verus/w26_c11_steps/laws.rs",
@@ -52,8 +50,6 @@
     "proof::laws::only_the_same_preference_ties": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::encoding_reserves_the_fixed_room_even_for_no_bytes": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::a_full_buffer_cannot_lose_its_charge_to_overhead": "verification/verus/w26_c11_steps/laws.rs",
-    "proof::laws::replaying_to_an_earlier_cut_never_advances_the_start": "verification/verus/w26_c11_steps/laws.rs",
-    "proof::laws::comparison_cannot_excuse_an_ordinary_failure": "verification/verus/w26_c11_steps/laws.rs",
     "proof::laws::an_erase_conflict_is_independent_of_comparison_order": "verification/verus/w26_c11_steps/laws.rs"
   },
   "controls": {
@@ -444,23 +440,6 @@
         }
       ]
     },
-    "w26_c11_compared_replay_start": {
-      "defect": "Starts beyond the requested end.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/compared_step.rs",
-          "find": "    if floor < through { floor } else { through }\n}",
-          "replace": "    floor\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/compared_step.rs",
-          "function": "replay_start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w26_c11_compared_end_differs": {
       "defect": "Misses a shorter replay.",
       "mutate": [
@@ -559,23 +538,6 @@
         {
           "file": "rust/crates/tx/src/replay/compared_step.rs",
           "function": "head_differences",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c11_compared_replay_failure": {
-      "defect": "Silences replay failures other than a collected root.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/compared_step.rs",
-          "find": "    if collected { Ok(()) } else { Err(failure) }\n}",
-          "replace": "    Ok(())\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/compared_step.rs",
-          "function": "replay_failure",
           "category": "postcondition not satisfied"
         }
       ]

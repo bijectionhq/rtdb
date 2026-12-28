@@ -12,7 +12,7 @@ verus! {
 /// An own root never accepts a birth-only basis, and an empty/imported birth never accepts a fork basis.
 proof fn cut_basis_pairing_is_exclusive(root_kind: RootKindTag, basis_kind: BasisKindTag)
     ensures
-        !(root_kind is Own && basis_kind is Empty && (basis_kind is Checkpoint)),
+        !(root_kind is Own && basis_kind is Empty && (basis_kind is Own)),
         !((root_kind is Empty || root_kind is Imported) && basis_kind is Fork && (basis_kind is Empty)),
 {
 }

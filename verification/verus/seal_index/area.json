@@ -265,30 +265,13 @@
         }
       ]
     },
-    "coverage_crosses_segments": {
-      "defect": "Accepts a matching range in an unrelated segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
-          "find": "self.range.segment == range.segment && self.range.first.0",
-          "replace": "self.range.first.0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
-          "function": "covers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "coverage_ignores_range_end": {
       "defect": "Claims coverage beyond the last kept record.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
-          "find": "self.range.segment == range.segment && self.range.first.0 <= range.first.0 && range.last.0 <= self.range.last.0",
-          "replace": "self.range.segment == range.segment && self.range.first.0 <= range.first.0"
+          "find": "self.range.first.0 <= range.first.0 && range.last.0 <= self.range.last.0",
+          "replace": "self.range.first.0 <= range.first.0"
         }
       ],
       "expect": [
@@ -304,8 +287,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
-          "find": "self.range.segment == range.segment && self.range.first.0 <= range.first.0 && range.last.0 <= self.range.last.0",
-          "replace": "self.range.segment == range.segment && self.range.first.0 < range.first.0 && range.last.0 <= self.range.last.0"
+          "find": "self.range.first.0 <= range.first.0 && range.last.0 <= self.range.last.0",
+          "replace": "self.range.first.0 < range.first.0 && range.last.0 <= self.range.last.0"
         }
       ],
       "expect": [
