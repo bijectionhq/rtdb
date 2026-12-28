@@ -109975,6 +109975,8 @@
         "rtdb_unit_store::lineage::fork_fence::gate::gate_step::settles_more": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
         "rtdb_unit_store::lineage::fork_fence::gate::gate_step::stops_all": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
         "rtdb_unit_store::lineage::fork_fence::gate::gate_step::wakes_recovery": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::eraser_action": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+        "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::renew_observed": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
         "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::must_open": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
         "rtdb_unit_store::lineage::fork_retention::fork_retention_step::accept_page": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
         "rtdb_unit_store::lineage::fork_retention::fork_retention_step::allows_cut": "rust/crates/unit-store/src/lineage/fork_retention_step.rs",
@@ -111953,6 +111955,27 @@
           "file": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
           "find": "!link && listed\n",
           "replace": "listed\n"
+        },
+        "w33_c09_gate_eraser_unanswered": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::eraser_action",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "Lease::Standing | Lease::Unanswered => EraserAction::Renew,",
+          "replace": "Lease::Standing => EraserAction::Renew,\n        Lease::Unanswered => EraserAction::Read,",
+          "defect": "Trusts a read while an unanswered write may still land."
+        },
+        "w33_c09_gate_eraser_epoch": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::renew_observed",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "stored_epoch == epoch && !ended",
+          "replace": "stored_epoch <= epoch && !ended",
+          "defect": "Renews a lease left by a previous epoch."
+        },
+        "w33_c09_gate_eraser_ended": {
+          "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::renew_observed",
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "stored_epoch == epoch && !ended",
+          "replace": "stored_epoch == epoch",
+          "defect": "Reopens an ended lease of the same epoch."
         },
         "w33_c09_gate_must_open": {
           "function": "rtdb_unit_store::lineage::fork_fence::gate::gate_w33_step::must_open",

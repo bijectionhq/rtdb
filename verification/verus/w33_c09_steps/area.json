@@ -28,6 +28,8 @@
     "proof::replication_w33_step::advance": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
     "proof::routes_w33_step::settles_absence": "rust/crates/cell-registers/src/records/routes/routes_w33_step.rs",
     "proof::head_evidence_w33_step::bound_to": "rust/crates/cell/src/head_evidence_w33_step.rs",
+    "proof::gate_w33_step::eraser_action": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+    "proof::gate_w33_step::renew_observed": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
     "proof::gate_w33_step::must_open": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
     "proof::merge_w33_step::keeps_retry_horizons": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
     "proof::merge_w33_step::resolves_predecessors": "rust/crates/maintenance/src/merge/merge_w33_step.rs",
@@ -246,6 +248,57 @@
         {
           "file": "rust/crates/cell/src/head_evidence_w33_step.rs",
           "function": "bound_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_gate_eraser_unanswered": {
+      "defect": "Trusts a read while an unanswered write may still land.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "Lease::Standing | Lease::Unanswered => EraserAction::Renew,",
+          "replace": "Lease::Standing => EraserAction::Renew,\n        Lease::Unanswered => EraserAction::Read,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "function": "eraser_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_gate_eraser_epoch": {
+      "defect": "Renews a lease left by a previous epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "stored_epoch == epoch && !ended",
+          "replace": "stored_epoch <= epoch && !ended"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "function": "renew_observed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c09_gate_eraser_ended": {
+      "defect": "Reopens an ended lease of the same epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "find": "stored_epoch == epoch && !ended",
+          "replace": "stored_epoch == epoch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs",
+          "function": "renew_observed",
           "category": "postcondition not satisfied"
         }
       ]

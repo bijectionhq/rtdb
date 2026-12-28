@@ -23,6 +23,7 @@ mod gate_step;
 use gate_step::Lease;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod gate_w33_step;
+use gate_w33_step::EraserAction;
 
 /// L: the lease interval, one setting everywhere (H.15.11).
 pub const FENCE_LEASE: Duration = Duration::from_secs(1);
@@ -391,14 +392,16 @@ impl FenceGate {
     /// that the stream sent has settled, so that the eraser's next look can end its wait.
     pub async fn renew_for_eraser(&self) -> Result<bool> {
         let mut state = self.state.write().await;
-        let ended = |lease: &FenceLease| matches!(lease.state, FenceLeaseState::Ended { .. });
-        let open = match &state.lease {
-            LeaseStand::Held(lease, _) => !ended(lease),
-            LeaseStand::Unanswered => true,
-            LeaseStand::Absent => FenceLease::read(&self.store, self.family, self.stream).await?
-                .is_some_and(|(lease, _)| lease.epoch == self.epoch && !ended(&lease)),
+        let renew = match gate_w33_step::eraser_action(state.lease.lease()) {
+            EraserAction::Read => {
+                let observed = FenceLease::read(&self.store, self.family, self.stream).await?
+                    .map(|(lease, _)| (lease.epoch, matches!(lease.state, FenceLeaseState::Ended { .. })));
+                gate_w33_step::renew_observed(self.epoch, observed)
+            }
+            EraserAction::Renew => true,
+            EraserAction::Skip => false,
         };
-        if open {
+        if renew {
             state.read_at = None;
             self.renew_held(&mut state).await?;
         }
@@ -852,6 +855,25 @@ mod tests {
         gate.settle_recovered(KeeperLsn(4)).await.unwrap();
         assert!(matches!(stored(&gate).await.state, FenceLeaseState::Opening { sent_through: Lsn(4) }));
         assert!(!gate.current(&*gate.state.read().await));
+    }
+
+    #[tokio::test]
+    async fn an_eraser_renews_only_a_live_stored_lease_of_this_epoch() {
+        let opening = FenceLeaseState::Opening { sent_through: Lsn(0) };
+        let ended = FenceLeaseState::Ended { last: Lsn(0) };
+        for (epoch, state, renew) in [(0, opening, false), (2, opening, false), (1, ended, false), (1, opening, true)] {
+            let gate = gate(Duration::from_secs(3600));
+            let before = FenceLease { epoch, seq: 7, state };
+            before.write(&gate.store, FAMILY, STREAM, None).await.unwrap().unwrap();
+            assert!(gate.renew_for_eraser().await.unwrap());
+            let after = stored(&gate).await;
+            if renew {
+                assert_eq!((after.epoch, after.seq), (epoch, before.seq + 1));
+                assert!(matches!(after.state, FenceLeaseState::Open { .. }));
+            } else {
+                assert_eq!(after, before);
+            }
+        }
     }
 
     #[tokio::test]
