@@ -32769,11 +32769,11 @@ rust/crates/testkit/src/lib.rs	endpoint	shell	builds the connections, login and 
 rust/crates/testkit/src/lib.rs	fail_disk_writes	shell	switches the simulated write failure of every keeper disk
 rust/crates/testkit/src/lib.rs	heal	shell	removes the stream fault of this client process
 rust/crates/testkit/src/lib.rs	invalid	shell	reports the message under INVALID_NODE_CONFIG
-rust/crates/testkit/src/lib.rs	keeper_at	shell	Delegates the member lookup to slice::get and maps a missing index to INVALID_NODE_CONFIG.
+rust/crates/testkit/src/lib.rs	keeper_at	shell	maps a missing scenario_step::member to INVALID_NODE_CONFIG
 rust/crates/testkit/src/lib.rs	keeper_count	shell	counts the members of the simulated keepers
 rust/crates/testkit/src/lib.rs	placeable	shell	awaits the serving node and then the capacity of its pool within the fixed limit
 rust/crates/testkit/src/lib.rs	restart_keeper	shell	starts the keeper at this index on its retained media
-rust/crates/testkit/src/lib.rs	run	shell	orders the start of control and nodes, the scenario, the healing of faults and the drain on one simulated runtime
+rust/crates/testkit/src/lib.rs	run	shell	starts the cell, runs the scenario, heals faults and drains the hosts before passing both results to scenario_step::finish
 rust/crates/testkit/src/lib.rs	serving	shell	awaits the serving state of the host within the fixed limit
 rust/crates/testkit/src/lib.rs	sleep	shell	sleeps on the virtual clock of the runtime
 rust/crates/testkit/src/lib.rs	start_control	shell	assembles the control process with the configured access and spawns its driver

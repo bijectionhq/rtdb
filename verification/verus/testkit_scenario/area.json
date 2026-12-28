@@ -1,0 +1,41 @@
+{
+  "summary": "A keeper index selects exactly its member when in bounds. A scenario failure survives shutdown. A successful scenario returns its value only after a successful drain.",
+  "caller_sources": [
+    "rust/crates/testkit/src/lib.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::scenario_step::member": "rust/crates/testkit/src/scenario_step.rs",
+    "proof::scenario_step::finish": "rust/crates/testkit/src/scenario_step.rs"
+  },
+  "controls": {
+    "testkit_wrong_keeper": {
+      "defect": "Routes every in-range operation to the first keeper.",
+      "mutate": [{
+        "file": "rust/crates/testkit/src/scenario_step.rs",
+        "find": "members.get(index)",
+        "replace": "if index < members.len() { members.get(0) } else { None }"
+      }],
+      "expect": [{
+        "file": "rust/crates/testkit/src/scenario_step.rs",
+        "function": "member",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "testkit_drain_masks_scenario": {
+      "defect": "Reports the drain error when both the scenario and the drain failed.",
+      "mutate": [{
+        "file": "rust/crates/testkit/src/scenario_step.rs",
+        "find": "(Err(cause), _) => Err(cause),",
+        "replace": "(Err(_), Err(drain)) => Err(drain), (Err(cause), Ok(())) => Err(cause),"
+      }],
+      "expect": [{
+        "file": "rust/crates/testkit/src/scenario_step.rs",
+        "function": "finish",
+        "category": "postcondition not satisfied"
+      }]
+    }
+  }
+}

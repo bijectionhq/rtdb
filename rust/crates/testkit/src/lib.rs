@@ -4,6 +4,8 @@
 //! Each endpoint owns a separate client link into one shared pool. The addresses exist only on its memory network.
 #![forbid(unsafe_code)]
 
+mod scenario_step;
+
 use std::{net::{Ipv4Addr, SocketAddr}, num::NonZeroU16, sync::Arc, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -78,7 +80,7 @@ pub struct Cluster {
 }
 
 fn keeper_at<T>(members: &[T], index: usize) -> Result<&T> {
-    members.get(index).ok_or_else(|| invalid("Unknown keeper index"))
+    scenario_step::member(members, index).ok_or_else(|| invalid("Unknown keeper index"))
 }
 
 impl Cluster {
@@ -244,6 +246,6 @@ pub fn run<T>(
         cluster.endpoints.clear();
         cluster.fail_disk_writes(false);
         let drained = drain_all(&mut processes, &mut control).await;
-        result.and_then(|value| drained.map(|()| value))
+        scenario_step::finish(result, drained)
     })
 }

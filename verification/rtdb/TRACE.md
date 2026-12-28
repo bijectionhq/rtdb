@@ -1784,6 +1784,7 @@ The table says what is registered. A run record says what passed.
 | [`terminal_step`](../verus/terminal_step/area.json) | 7 | 5 | `rust/crates/cell/src/decide/terminal_step.rs` |
 | [`test_places`](../verus/test_places/area.json) | 5 | 8 | `rust/crates/plan/src/test_places.rs` |
 | [`test_stages`](../verus/test_stages/area.json) | 5 | 9 | `rust/crates/plan/src/test_stages.rs` |
+| [`testkit_scenario`](../verus/testkit_scenario/area.json) | 2 | 2 | `rust/crates/testkit/src/scenario_step.rs` |
 | [`tests_beneath`](../verus/tests_beneath/area.json) | 13 | 16 | `rust/crates/plan/src/tests_beneath.rs` |
 | [`text_chunk`](../verus/text_chunk/area.json) | 3 | 3 | `rust/crates/query/src/sections/text/chunk_step.rs` |
 | [`text_counts`](../verus/text_counts/area.json) | 23 | 30 | `rust/crates/text/src/score/counts.rs` |
