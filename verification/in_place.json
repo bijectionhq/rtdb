@@ -111705,9 +111705,9 @@
         "trust_operator_step_operator_admitted": {
           "function": "rtdb_trust::operator_step::operator_admitted",
           "file": "rust/crates/trust/src/operator_step.rs",
-          "find": "    same_cell && granted\n",
-          "replace": "    granted\n",
-          "defect": "An operation grant admits the operator in another cell."
+          "find": "=> certified == requested,",
+          "replace": "=> true,",
+          "defect": "Admits a typed operation in another cell."
         },
         "advance_a_different_use": {
           "function": "rtdb_trust::authorization::decision::advance",
@@ -111743,6 +111743,20 @@
           "find": "self.cell >= required.cell && self.signer >= required.signer",
           "replace": "self.cell >= required.cell",
           "defect": "Accepts a rollback of the signer register."
+        },
+        "the_revocations_of_another_cell_will_do": {
+          "function": "rtdb_trust::operator_step::permit_use",
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "find": "observed != certified || revoked",
+          "replace": "revoked",
+          "defect": "Accepts an observation of another cell."
+        },
+        "a_revoked_operator_goes_on": {
+          "function": "rtdb_trust::operator_step::permit_use",
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "find": "observed != certified || revoked",
+          "replace": "observed != certified",
+          "defect": "Allows a revoked operator to use its permit."
         }
       },
       "areas_only": [

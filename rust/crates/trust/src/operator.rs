@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{errors::OPERATOR_DENIED, operator_step::{self, Use}};
 
-pub use crate::operator_step::OperatorEffect;
+pub use crate::operator_step::{OperatorEffect, OperatorTarget};
 
 /// A named operator of one cell, as its admitted mTLS channel proved it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,30 +65,6 @@ impl OperatorActor {
     }
 }
 
-/// The exact Cell, founder, database, route or extension target an operation names.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum OperatorTarget {
-    Accounts { account: Option<String> },
-    Recovery { source: String },
-    RetirePool { pool: String },
-    /// The member advertisements of one pool, or the Cell's list of pools.
-    Members { pool: Option<String> },
-    Node { pool: String, node: String },
-    ReservationLimits { database: [u8; 16] },
-    StoreAdmission,
-    FounderTrust,
-    Founder { founder: [u8; 16] },
-    Create { pool: String, name: String },
-    Fork { parent: String, child: String },
-    Database { name: String },
-    Quarantine { name: String, database: Option<[u8; 16]> },
-    Move { name: String, to_pool: String },
-    Route { name: String, pool: String },
-    PoolSigner { name: String, pool: String },
-    /// The key-encryption key generations of one pool.
-    PoolKek { pool: String },
-}
-
 /// Hash the compact UTF-8 administrative wire value with every object recursively sorted by key.
 /// Array order is significant. An encoding failure denies admission before a permit can be made.
 pub fn request_digest(request: &impl serde::Serialize) -> Result<[u8; 32]> {
@@ -120,27 +96,12 @@ pub struct Permit {
 pub fn authorize(
     cell: &CellName, actor: OperatorActor, operation: OperatorOperation, accepted: &PrincipalRevocations, now: WallTime,
 ) -> Result<Permit> {
-    if !operator_step::operator_admitted(actor.cell == *cell, operator_grant(&operation)) {
+    if !operator_step::operator_admitted(actor.cell.as_str(), cell.as_str(), &operation.target) {
         return Err(denied("The operator holds no authority for this operation"));
     }
     let permit = Permit { actor, operation };
     permit.advance(accepted, now)?;
     Ok(permit)
-}
-
-/// A named operator of the exact cell holds Cell control for every typed target and effect.
-/// The match is exhaustive so that a new target needs its own decision here.
-fn operator_grant(operation: &OperatorOperation) -> bool {
-    match &operation.target {
-        OperatorTarget::Accounts { .. } | OperatorTarget::Recovery { .. }
-        | OperatorTarget::RetirePool { .. }
-        | OperatorTarget::Members { .. }
-        | OperatorTarget::Node { .. } | OperatorTarget::ReservationLimits { .. } | OperatorTarget::StoreAdmission
-        | OperatorTarget::FounderTrust | OperatorTarget::Founder { .. }
-        | OperatorTarget::Create { .. } | OperatorTarget::Fork { .. } | OperatorTarget::Database { .. }
-        | OperatorTarget::Quarantine { .. } | OperatorTarget::Move { .. } | OperatorTarget::Route { .. }
-        | OperatorTarget::PoolSigner { .. } | OperatorTarget::PoolKek { .. } => true,
-    }
 }
 
 impl Permit {
@@ -149,7 +110,7 @@ impl Permit {
     pub fn advance(&self, accepted: &PrincipalRevocations, now: WallTime) -> Result<()> {
         let cutoff = certificate_cutoff(self.actor.not_after);
         let revoked = accepted.get(&self.actor.revocation_principal()).is_some();
-        match operator_step::permit_use(now.as_micros(), cutoff.as_micros(), accepted.cell() == self.actor.cell.as_str(), revoked) {
+        match operator_step::permit_use(now.as_micros(), cutoff.as_micros(), accepted.cell(), self.actor.cell.as_str(), revoked) {
             Use::Ended => Err(certificate_expired()),
             Use::Withdrawn => Err(denied("The operator's authority is not current")),
             Use::Stands => Ok(()),
@@ -212,8 +173,14 @@ mod tests {
     }
 
     #[test]
-    fn even_a_local_operator_needs_an_operation_grant() {
-        assert!(!operator_step::operator_admitted(true, false));
+    fn operator_targets_and_revocations_require_the_exact_certified_cell() {
+        for target in [OperatorTarget::StoreAdmission, OperatorTarget::Members { pool: None },
+            OperatorTarget::Database { name: "orders".into() }] {
+            assert!(operator_step::operator_admitted("cell-one", "cell-one", &target));
+            assert!(!operator_step::operator_admitted("cell-one", "cell-one-a", &target));
+        }
+        assert!(matches!(operator_step::permit_use(1, 2, "cell-one", "cell-one-a", false), Use::Withdrawn));
+        assert!(matches!(operator_step::permit_use(2, 2, "cell-one", "cell-one-a", true), Use::Ended));
     }
 
     #[test]

@@ -990,7 +990,7 @@ class ControlPlaneShellTests(ShellCase):
             ("only a same-cell operator certificate admits a connection",
              'let actor = CertifiedOperator::verify(self.control.trust(), chain, now)?;', 'unchecked'),
             ("administration requires a live operator of the exact cell",
-             'actor.cell == *cell', 'true'),
+             'actor.cell.as_str(), cell.as_str(), &operation.target', 'cell.as_str(), cell.as_str(), &operation.target'),
             ("administration requires a live operator of the exact cell",
              'permit.advance(accepted, now)?;', 'unchecked'),
             ("expired authority is refused at equality",
