@@ -19,12 +19,12 @@
   },
   "controls": {
     "w37_c01_registered_clock_work": {
-      "defect": "Asks a barrier of its own for a turn in a group.",
+      "defect": "Consumes a sequence number for a repeated or stale sample.",
       "mutate": [
         {
           "file": "rust/crates/embedded/src/registered/registered_step.rs",
-          "find": "{ ClockWork::Group } else",
-          "replace": "{ ClockWork::Alone } else"
+          "find": "else { Some(sequence) }",
+          "replace": "else { sequence.checked_add(1) }"
         }
       ],
       "expect": [

@@ -11030,26 +11030,20 @@ rust/crates/embedded/src/reference.rs	submit	shell	Asks the engine to decide, sa
 rust/crates/embedded/src/reference.rs	verdict	shell	maps the memory database witness verdict to the invalidation version or the next recheck time
 rust/crates/embedded/src/reference.rs	watch	shell	Registers the query dependency with the supplied scope as an unpositioned witness and wraps the result.
 rust/crates/embedded/src/reference.rs	witness_time	shell	forwards the witnessed time to the local writer
-rust/crates/embedded/src/registered.rs	checkpoint_host_bytes	shell	hands on the bound that the projection of the host states
-rust/crates/embedded/src/registered.rs	compact	shell	asks the directory for a checkpoint and hands its result to finish
-rust/crates/embedded/src/registered.rs	create	shell	registers each root and creates the directory of the family over them
-rust/crates/embedded/src/registered.rs	finish	shell	turns the error of the directory into an error of the host and marks the writer for a new opening
-rust/crates/embedded/src/registered.rs	is_erase_pending	shell	Reads the guarded session or family status, passes it to erase_work and wraps any anomaly as an I/O error.
-rust/crates/embedded/src/registered.rs	live	shell	lends the writer, opened again if it has to be
-rust/crates/embedded/src/registered.rs	maintain	shell	lends the session to one turn of maintenance; Maintenance::turn and registered_w46_step::reopens decide
-rust/crates/embedded/src/registered.rs	observe	shell	reads the projection under the guard of the installed session or of the linked directory
-rust/crates/embedded/src/registered.rs	open	shell	opens the site and tries once more where the first try left a publication to settle
-rust/crates/embedded/src/registered.rs	project	shell	names which installed steps carry a contribution and acts on the answer; registered_w46_step::replayed decides
-rust/crates/embedded/src/registered.rs	publish	shell	publishes the family through its directory at the clock of the installation
-rust/crates/embedded/src/registered.rs	recover	shell	opens the installation or the family and settles the publication that it was given; the durable layer decides
-rust/crates/embedded/src/registered.rs	release_history	shell	projects the state of the session and the probe; registered_w41_step::needs_collection decides
-rust/crates/embedded/src/registered.rs	resume	shell	opens the writer again where it waits for that, and lends it
-rust/crates/embedded/src/registered.rs	rotate	shell	encodes the projection, finishes the rotation and sorts its error; the installed session decides
-rust/crates/embedded/src/registered.rs	rotation_due	shell	projects the state of the session and the limit; registered_w41_step::needs_maintenance and checkpoint_due decide
-rust/crates/embedded/src/registered.rs	withhold	shell	discards the answers of a failed group and keeps its uncertain append; GroupFailure::discard tells the outcomes
-rust/crates/embedded/src/registered.rs	witness	shell	runs one group and marks the writer for a new opening after any error
-rust/crates/embedded/src/registered.rs	witness_group	shell	runs each sample as a turn of one group and releases the answers behind its barrier; the session decides
-rust/crates/embedded/src/registered.rs	witness_one	shell	begins, witnesses and defers one turn; registered_step::clock_work decides who waits for the barrier
+rust/crates/embedded/src/registered.rs	compact	shell	Checkpoints the encoded roster and marks the writer for reopen on journal error.
+rust/crates/embedded/src/registered.rs	create	shell	Encodes the founding roster, creates the family journal and recovers the member engines.
+rust/crates/embedded/src/registered.rs	engine	shell	Opens the host engine using the installation identity and token key.
+rust/crates/embedded/src/registered.rs	is_erase_pending	shell	Reads the engine erase status under the journal answer guard.
+rust/crates/embedded/src/registered.rs	live	shell	Lends a live writer through resume, reopening the installation or family journal as needed.
+rust/crates/embedded/src/registered.rs	maintain	shell	Hands the checked sample count to needs_maintenance and runs the scheduled rotation through the maintenance driver.
+rust/crates/embedded/src/registered.rs	observe	shell	Reads the installed projection or member evidence while holding the journal answer guard.
+rust/crates/embedded/src/registered.rs	open	shell	Opens the selected journal, settles any pending expectation and recovers the installed image or roster.
+rust/crates/embedded/src/registered.rs	publish	shell	Checks member floors with advances and applies evidence edits to a roster clone before append and guarded installation.
+rust/crates/embedded/src/registered.rs	recover	shell	Decodes a journal root and replays witness groups through replay_advances or checks roster root identity before rebuilding members.
+rust/crates/embedded/src/registered.rs	resume	shell	Recovers a writer awaiting reopen and lends the live instance.
+rust/crates/embedded/src/registered.rs	rotate	shell	Applies fits to host metadata and journal image sizes, then checkpoints the encoded projection.
+rust/crates/embedded/src/registered.rs	uncertain	shell	Extracts the expectation carried by a journal commit error of unknown outcome.
+rust/crates/embedded/src/registered.rs	witness	shell	Folds newer samples, advances their sequence through clock_work, appends the batch and obtains the answer guard.
 rust/crates/embedded/src/replica.rs	admit_rows	shell	Looks up the position table among the requested tables and maps replica_step::admission to the submission result.
 rust/crates/embedded/src/replica.rs	bytes	shell	one arm for a binary value
 rust/crates/embedded/src/replica.rs	definition	shell	states the two columns of the position table

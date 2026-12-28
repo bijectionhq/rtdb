@@ -9,9 +9,11 @@ use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::{NodePorts, engine::Engine, local::{decode, encode}, maintenance::{Failure, Maintenance}};
+use crate::{NodePorts, engine::Engine, fold_step, local::{decode, encode}, maintenance::{Failure, Maintenance}};
 
+mod registered_step;
 mod registered_w41_step;
+mod registered_w46_step;
 
 type Id = [u8; 16];
 
@@ -99,7 +101,8 @@ impl<P: HostProjection> Installed<P> {
         let checkpoint = image.sequence;
         journal.replay(&mut |_, bytes| {
             let (sequence, lower): (u64, i64) = decode(bytes)?;
-            if sequence <= image.sequence || image.lower.is_some_and(|held| lower <= held) {
+            let newer = fold_step::newer(image.lower, lower);
+            if !registered_w46_step::replay_advances(image.sequence, sequence, newer) {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             image.sequence = sequence;
@@ -114,19 +117,17 @@ impl<P: HostProjection> Installed<P> {
         Ok(Self { journal, image, checkpoint, db, projection })
     }
 
-    fn since_checkpoint(&self) -> u64 { self.image.sequence - self.checkpoint }
-
     fn witness(&mut self, samples: &[WitnessedLower]) -> io::Result<Vec<bool>> {
         let mut next = self.db.clone();
         let mut sequence = self.image.sequence;
         let mut replies = Vec::with_capacity(samples.len());
         for sample in samples {
             let at = sample.as_timestamp();
-            let changed = next.storage_witness().is_none_or(|held| at > held);
+            let changed = fold_step::newer(next.storage_witness().map(|held| held.0), at.0);
             if changed {
                 next.state.fold_control(|head| Ok(head.witnessed(at))).map_err(io::Error::other)?;
-                sequence = sequence.checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
             }
+            sequence = registered_step::clock_work(sequence, changed).ok_or(io::ErrorKind::InvalidData)?;
             replies.push(changed);
         }
         if sequence != self.image.sequence {
@@ -143,10 +144,10 @@ impl<P: HostProjection> Installed<P> {
     fn rotate(&mut self) -> Result<(), Failure<io::Error>> {
         let bound = self.projection.bound().map_err(Failure::Other)?;
         let metadata = self.projection.encode().map_err(Failure::Other)?;
-        if metadata.len() > bound { return Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())); }
+        if !fold_step::fits(metadata.len() as u64, bound as u64) { return Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())); }
         self.image.metadata = metadata;
         let image = encode(&self.image).map_err(Failure::Other)?;
-        if image.len() > self.journal.object_limit() { return Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())); }
+        if !fold_step::fits(image.len() as u64, self.journal.object_limit() as u64) { return Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())); }
         self.journal.checkpoint(self.journal.end(), &image).map_err(Failure::Other)?;
         self.checkpoint = self.image.sequence;
         Ok(())
@@ -203,7 +204,8 @@ impl<P: HostProjection> Registered<P> {
         let site = &self.site;
         let live = self.writer.resume(|pending| Installed::recover(site.id, site.open(Kind::Installation, pending)?))?;
         let sequence = live.image.sequence;
-        let due = registered_w41_step::needs_maintenance(false, false, live.since_checkpoint(), limit.get());
+        let since = registered_w41_step::since_checkpoint(sequence, live.checkpoint).ok_or(io::ErrorKind::InvalidData)?;
+        let due = registered_w41_step::needs_maintenance(since, limit.get());
         let (pause, result) = self.maintenance.turn(|| Ok(due.then_some(sequence)), |_| Ok(sequence), || live.rotate());
         if let Err(error) = &result { self.writer = Writer::Reopen(uncertain(error)); }
         result.map(|()| pause)
@@ -287,7 +289,7 @@ impl Linked {
         let live = self.live()?;
         for (id, target) in floors {
             let member = live.members.get(&id).ok_or(io::ErrorKind::NotFound)?;
-            if target > member.cut().basis.version() { return Err(io::ErrorKind::InvalidInput.into()); }
+            if fold_step::advances(target.0, member.cut().basis.position()) { return Err(io::ErrorKind::InvalidInput.into()); }
         }
         let mut next = live.roster.clone();
         next.metadata = metadata;
@@ -318,6 +320,25 @@ impl Linked {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grouped_witnesses_count_only_advances_toward_rotation() {
+        use registered_step::clock_work;
+        use registered_w41_step::{needs_maintenance, since_checkpoint};
+        use registered_w46_step::replay_advances;
+
+        assert_eq!(clock_work(u64::MAX, false), Some(u64::MAX));
+        assert_eq!(clock_work(u64::MAX, true), None);
+        let sequence = [true, false, true].into_iter().try_fold(7, clock_work).unwrap();
+        assert_eq!(sequence, 9);
+        assert!(replay_advances(7, sequence, true));
+        assert!(!replay_advances(7, sequence, false));
+        assert!(!replay_advances(sequence, sequence, true));
+        assert_eq!(since_checkpoint(7, sequence), None);
+        let since = since_checkpoint(sequence, 7).unwrap();
+        assert!(needs_maintenance(since, 2));
+        assert!(!needs_maintenance(since, 3));
+    }
 
     struct Projection(Vec<u8>);
 

@@ -9,17 +9,15 @@ use vstd::prelude::*;
 
 verus! {
 
-/// A writer that goes on because of an erase both maintains its image and collects its history.
-proof fn an_outstanding_erase_asks_for_both(stopped: bool, capacity: bool, since: u64, limit: u64)
-    ensures registered_w41_step::maintains(stopped, true, since, limit) <==> registered_w41_step::collects(stopped, capacity, true),
+/// Every accepted sample since installation counts, even when several share one append.
+fn rotation_at_limit(sequence: u64, checkpoint: u64, limit: u64) -> (out: bool)
+    requires checkpoint <= sequence,
+    ensures out <==> checkpoint as int + limit <= sequence,
 {
-}
-
-/// More decisions never make maintenance that is due less so.
-proof fn maintenance_stays_due(stopped: bool, outstanding: bool, since: u64, later: u64, limit: u64)
-    requires registered_w41_step::maintains(stopped, outstanding, since, limit), since <= later,
-    ensures registered_w41_step::maintains(stopped, outstanding, later, limit),
-{
+    match registered_w41_step::since_checkpoint(sequence, checkpoint) {
+        Some(count) => registered_w41_step::needs_maintenance(count, limit),
+        None => false,
+    }
 }
 
 /// Either marker of the requested profile and every image belong to this creation.

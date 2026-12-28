@@ -22,17 +22,16 @@
     "proof::simulation_w41_step::is_foreign": "rust/crates/local-log/src/simulation/simulation_w41_step.rs",
     "proof::tenancy_w41_step::stated_or_nothing": "rust/crates/history/src/attachment/tenancy/tenancy_w41_step.rs",
     "proof::registered_w41_step::needs_maintenance": "rust/crates/embedded/src/registered/registered_w41_step.rs",
-    "proof::registered_w41_step::needs_collection": "rust/crates/embedded/src/registered/registered_w41_step.rs",
     "proof::simplify_w41_step::turn": "rust/crates/geometry/src/trajectory/simplify/simplify_w41_step.rs",
     "proof::settings_w41_step::standing": "rust/crates/session/src/settings/settings_w41_step.rs",
-    "proof::laws::an_outstanding_erase_asks_for_both": "verification/verus/w41_c03_steps/laws.rs",
-    "proof::laws::maintenance_stays_due": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::a_file_of_ours_is_never_foreign": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::a_succession_undoes_no_position": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::a_split_leaves_shorter_spans": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::a_levelled_span_keeps_its_ends": "verification/verus/w41_c03_steps/laws.rs",
     "proof::laws::a_typed_name_is_told_first": "verification/verus/w41_c03_steps/laws.rs",
-    "proof::laws::no_statement_is_the_empty_one": "verification/verus/w41_c03_steps/laws.rs"
+    "proof::laws::no_statement_is_the_empty_one": "verification/verus/w41_c03_steps/laws.rs",
+    "proof::registered_w41_step::since_checkpoint": "rust/crates/embedded/src/registered/registered_w41_step.rs",
+    "proof::laws::rotation_at_limit": "verification/verus/w41_c03_steps/laws.rs"
   },
   "controls": {
     "w41-c03-reservation-fixed-refusal": {
@@ -99,40 +98,6 @@
         {
           "file": "rust/crates/history/src/attachment/tenancy/tenancy_w41_step.rs",
           "function": "stated_or_nothing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c03-registered-needs-maintenance": {
-      "defect": "Leaves an erase outstanding until the journal is long.",
-      "mutate": [
-        {
-          "file": "rust/crates/embedded/src/registered/registered_w41_step.rs",
-          "find": "    !stopped && (outstanding || since >= limit)\n",
-          "replace": "    !stopped && since >= limit\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/embedded/src/registered/registered_w41_step.rs",
-          "function": "needs_maintenance",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c03-registered-needs-collection": {
-      "defect": "Collects through a writer that is stopped.",
-      "mutate": [
-        {
-          "file": "rust/crates/embedded/src/registered/registered_w41_step.rs",
-          "find": "    !stopped && (capacity || outstanding)\n",
-          "replace": "    capacity || outstanding\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/embedded/src/registered/registered_w41_step.rs",
-          "function": "needs_collection",
           "category": "postcondition not satisfied"
         }
       ]
@@ -252,6 +217,57 @@
         {
           "file": "verification/verus/w41_c03_steps/laws.rs",
           "function": "no_statement_is_the_empty_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-registered-needs-maintenance": {
+      "defect": "Rotation waits for one sample beyond the configured limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/registered/registered_w41_step.rs",
+          "find": "    since >= limit\n",
+          "replace": "    since > limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/registered/registered_w41_step.rs",
+          "function": "needs_maintenance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-registered-since-checkpoint": {
+      "defect": "A checkpoint ahead of the journal is treated as an empty interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/registered/registered_w41_step.rs",
+          "find": "sequence.checked_sub(checkpoint)",
+          "replace": "Some(sequence.saturating_sub(checkpoint))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/registered/registered_w41_step.rs",
+          "function": "since_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rotation_includes_checkpoint": {
+      "defect": "Rotation counts the entire journal instead of the suffix.",
+      "mutate": [
+        {
+          "file": "verification/verus/w41_c03_steps/laws.rs",
+          "find": "needs_maintenance(count, limit)",
+          "replace": "needs_maintenance(sequence, limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w41_c03_steps/laws.rs",
+          "function": "rotation_at_limit",
           "category": "postcondition not satisfied"
         }
       ]

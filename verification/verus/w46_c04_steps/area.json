@@ -1,5 +1,5 @@
 {
-  "summary": "What a replay does with the host bytes of an installed step, and when a registered writer has to be opened again.",
+  "summary": "Registered witness replay advances both sequence and time, and counts all accepted samples toward rotation.",
   "caller_sources": [
     "rust/crates/embedded/src/registered.rs"
   ],
@@ -11,79 +11,57 @@
     "silent"
   ],
   "required_functions": {
-    "proof::registered_w46_step::replayed": "rust/crates/embedded/src/registered/registered_w46_step.rs",
-    "proof::registered_w46_step::reopens": "rust/crates/embedded/src/registered/registered_w46_step.rs",
-    "proof::laws::a_kept_step_had_nothing_to_apply": "verification/verus/w46_c04_steps/laws.rs",
-    "proof::laws::a_contribution_is_always_applied": "verification/verus/w46_c04_steps/laws.rs",
-    "proof::laws::a_writer_with_upkeep_reopens_only_for_a_claim": "verification/verus/w46_c04_steps/laws.rs",
-    "proof::laws::a_writer_that_collects_reopens_only_for_a_claim": "verification/verus/w46_c04_steps/laws.rs",
-    "proof::laws::a_stopped_writer_is_opened_again": "verification/verus/w46_c04_steps/laws.rs"
+    "proof::registered_w46_step::replay_advances": "rust/crates/embedded/src/registered/registered_w46_step.rs",
+    "proof::laws::replay_maintenance": "verification/verus/w46_c04_steps/laws.rs"
   },
   "controls": {
-    "w46-c04-registered-replayed": {
-      "defect": "Passes over the bytes of a step that carries no contribution.",
+    "replay_repeated_sequence": {
+      "defect": "A repeated sequence passes replay when its time advances.",
       "mutate": [
         {
           "file": "rust/crates/embedded/src/registered/registered_w46_step.rs",
-          "find": "(false, false) => Replayed::Refused",
-          "replace": "(false, false) => Replayed::Kept"
+          "find": "sequence > prior && newer",
+          "replace": "sequence >= prior && newer"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/embedded/src/registered/registered_w46_step.rs",
-          "function": "replayed",
+          "function": "replay_advances",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w46-c04-registered-reopens": {
-      "defect": "Goes on with a writer that stopped, or whose last publication is uncertain, unless both hold.",
+    "replay_ignores_lower": {
+      "defect": "A later sequence with a stale lower bound counts toward maintenance.",
       "mutate": [
         {
-          "file": "rust/crates/embedded/src/registered/registered_w46_step.rs",
-          "find": "    uncertain || stopped\n",
-          "replace": "    uncertain && stopped\n"
+          "file": "verification/verus/w46_c04_steps/laws.rs",
+          "find": "replay_advances(prior, next, newer)",
+          "replace": "replay_advances(prior, next, true)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/embedded/src/registered/registered_w46_step.rs",
-          "function": "reopens",
+          "file": "verification/verus/w46_c04_steps/laws.rs",
+          "function": "replay_maintenance",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "empty_contribution_skips_projection": {
-      "defect": "Replay mistakes empty bytes for an absent contribution.",
+    "replay_skips_group": {
+      "defect": "The accepted group does not count toward maintenance.",
       "mutate": [
         {
           "file": "verification/verus/w46_c04_steps/laws.rs",
-          "find": "replayed(true, empty)",
-          "replace": "replayed(!empty, empty)"
+          "find": "since_checkpoint(next, checkpoint)",
+          "replace": "since_checkpoint(prior, checkpoint)"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/w46_c04_steps/laws.rs",
-          "function": "a_contribution_is_always_applied",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "stopped_writer_reopens_only_when_uncertain": {
-      "defect": "The restart decision forgets that the writer stopped.",
-      "mutate": [
-        {
-          "file": "verification/verus/w46_c04_steps/laws.rs",
-          "find": "reopens(uncertain, true)",
-          "replace": "reopens(uncertain, false)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w46_c04_steps/laws.rs",
-          "function": "a_stopped_writer_is_opened_again",
+          "function": "replay_maintenance",
           "category": "postcondition not satisfied"
         }
       ]

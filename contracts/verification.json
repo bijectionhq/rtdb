@@ -5736,6 +5736,10 @@
       "status": "unproved"
     },
     {
+      "id": "verus/embedded_fold",
+      "status": "unproved"
+    },
+    {
       "id": "verus/embedded_wal",
       "status": "unproved"
     },

@@ -6,6 +6,7 @@
     "rust/crates/embedded/src/feeds.rs",
     "rust/crates/embedded/src/local.rs",
     "rust/crates/embedded/src/reference.rs",
+    "rust/crates/embedded/src/registered.rs",
     "rust/crates/embedded/src/session.rs"
   ],
   "flags": [

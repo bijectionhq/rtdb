@@ -1,26 +1,14 @@
-//! How a registered writer settles its clock work before it projects a turn.
-//!
-//! `verification/verus/w37_c01_steps` mounts this file.
-
+//! Sequence allocation within a group of clock samples.
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Which barrier the clock work of a turn waits for.
-pub(super) enum ClockWork {
-    /// The group writes it, and its answers stay deferred.
-    Group,
-    /// It is durable before the turn goes on.
-    Alone,
-}
-
-/// A turn in a group leaves its barrier to the group. Any other turn has one of its own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Group <==> grouping,
-    out is Alone <==> !grouping,
+    (out is None) <==> (changed && sequence == u64::MAX),
+    out matches Some(next) ==> next as int == sequence as int + (if changed { 1 } else { 0 }),
 ))]
-pub(super) fn clock_work(grouping: bool) -> ClockWork {
-    if grouping { ClockWork::Group } else { ClockWork::Alone }
+pub(super) fn clock_work(sequence: u64, changed: bool) -> Option<u64> {
+    if changed { sequence.checked_add(1) } else { Some(sequence) }
 }
