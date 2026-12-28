@@ -2,28 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-memory/src/memory.rs"
-      ],
-      "require": {
-        "an embedded receipt slot holds the digest of its key and never the key": "receipts: imbl::OrdMap<rtdb_domain::retry_identity::RetryIdentity, MemoryReceipt>,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory/decided.rs"
-      ],
-      "require": {
-        "a live decision and its record leave the engine through the same two steps": "let\\s+\\(state,\\s+effects\\)\\s+=\\s+self\\.stage\\(decided,\\s+&advance,\\s+carries,\\s+&erased\\)\\?;\\s+self\\.commit\\(decided,\\s+state,\\s+effects,\\s+&mut\\s+family\\)\\?;",
-        "the issuer records erasures before publication and settles at the decision time after storing the receipt": "let erasures = decided\\.own_erasures\\(\\);\\s+let \\(redact, settle_at\\) = evidence_step::commit_effects\\(\\s+head\\.time\\.map\\(\\|time\\| time\\.0\\), erasures\\.is_some\\(\\), decided\\.withheld,\\s+\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;\\s+let own_closed = match erasures \\{\\s+Some\\(erasures\\) => self\\.record_erase\\(decided, &state, &mut effects, family, erasures\\)\\?,\\s+None => BTreeSet::new\\(\\),\\s+\\};\\s+self\\.publish\\(position\\.0, state, effects, &Step::Decided \\{[^}]*\\}\\);\\s+let receipt = if redact \\{\\s+MemoryReceipt::Redacted \\{ position \\}\\s+\\} else \\{\\s+MemoryReceipt::Comparable \\{[^}]*\\}\\s+\\};\\s+self\\.receipts\\.insert\\(decided\\.receipt_key\\(\\), receipt\\);\\s+if let Some\\(time\\) = settle_at \\{ self\\.settle_issued\\(family, position, Timestamp\\(time\\)\\); \\}",
-        "an installed record is of this database, of the next position and under a free key": "let matches_log = evidence_step::same_log\\(\\s+decided\\.request\\.database_id == LogId::of\\(DatabaseId\\(self\\.id\\)\\)\\.bytes\\(\\),\\s+head\\.cut\\.log\\.bytes\\(\\) == decided\\.request\\.database_id,\\s+\\);\\s+match evidence_step::admission\\(self\\.member\\.is_some\\(\\), matches_log, self\\.receipts\\.contains_key\\(&decided\\.receipt_key\\(\\)\\)\\) \\{\\s+Admission::Unavailable => return Err\\(Refusal::EvidenceUnavailable\\),\\s+Admission::Regressed => return Err\\(regressed\\(self\\)\\),\\s+Admission::Conflict => return Err\\(Refusal::KeyConflict\\),\\s+Admission::Ready => \\{\\}\\s+\\}[\\s\\S]*?self\\.resolve_before_write\\(time\\)\\.map_err\\(unavailable\\)\\?;\\s+if !evidence_step::can_install\\(\\s+evidence_step::successor\\(self\\.head, head\\.cut\\.through\\.0\\),\\s+!decided_w29_step::is_not_later\\(time\\.0, self\\.state\\.time\\.map\\(\\|last\\| last\\.0\\)\\),\\s+decided\\.predecessor == self\\.state\\.ancestry,\\s+\\) \\{\\s+return Err\\(regressed\\(self\\)\\);\\s+\\}",
-        "a record opens whole or not at all, and its fingerprint is that of its own parts": "if\\s+form\\s+!=\\s+FORM\\s+\\{\\s+if\\s+!form\\.starts_with\\(FORMS\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+return\\s+Err\\([^;]*;\\s+\\}[\\s\\S]*?if\\s+!input\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}[\\s\\S]*?if\\s+decided\\.coherent\\(\\)\\s+\\{\\s+Ok\\(decided\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(invalid\\(\\)\\)\\s+\\}[\\s\\S]*?self\\.request\\.fingerprint\\(\\)\\.is_ok_and\\(\\|fingerprint\\|\\s+fingerprint\\s+==\\s+self\\.fingerprint\\)",
-        "an embedded receipt depends on the units of the arm its bound denied": "units\\.extend\\(request\\.denied_units\\(prepared\\.outcome\\(\\)\\)\\.iter\\(\\)\\.map\\(\\|unit\\|\\s+KeyId::of\\(unit\\)\\)\\);",
-        "the embedded commitments are taken under the blinding of their own part": "let\\s+blinding\\s+=\\s+submit\\.blinding\\.map\\(\\|blinding\\|\\s+blinding\\.of_part\\(part\\)\\);[\\s\\S]*?part\\.commit\\(b\"rtdb\\.memory/typed-submit/v3/\",\\s+&submit\\.retry_key,\\s+blinding\\.as_ref\\(\\)\\)",
-        "an installed record continues the log it was decided on": "if !evidence_step::can_install\\(\\s+evidence_step::successor\\(self\\.head, head\\.cut\\.through\\.0\\),\\s+!decided_w29_step::is_not_later\\(time\\.0, self\\.state\\.time\\.map\\(\\|last\\| last\\.0\\)\\),\\s+decided\\.predecessor == self\\.state\\.ancestry,\\s+\\) \\{\\s+return Err\\(regressed\\(self\\)\\);\\s+\\}\\s+Ok\\(time\\)[\\s\\S]*?fn install_decided\\([^{]+\\{\\s+let time = self\\.admit_installation\\(decided\\)\\?;[\\s\\S]*?self\\.commit\\(decided, state, effects, &mut family\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed-model/src/reservation.rs"
       ],
       "require": {
@@ -33,124 +11,10 @@
     },
     {
       "paths": [
-        "rust/crates/typed-memory/src/memory/submissions.rs"
-      ],
-      "forbid": {
-        "no fresh key closes against its assigned commit stamp": "request\\.retry_key\\.expired\\("
-      },
-      "require": {
-        "both branches consume the same native admission lower bound": "submissions_step::submission_lower\\(\\s*stamp\\.0, self\\.retention\\.witnessed_lower\\(\\)\\.map\\(\\|t\\| t\\.0\\), incoming\\.map\\(\\|t\\| t\\.as_micros\\(\\)\\),\\s*\\)",
-        "a deferred attempt publishes neither a receipt nor the candidate state": "let \\(state, effects\\) = self\\.stage\\(&decided, &advance, reflected, &erased\\)\\?;\\s+let check = self\\.reservations\\.check\\(turn\\);\\s+if let Some\\(until\\) = check\\.defer\\(&effects\\.changes, &effects\\.delta\\) \\{\\s+return Ok\\(OrderedDecision::Deferred \\{ until \\}\\);\\s+\\}\\s+self\\.commit\\(&decided, state, effects, &mut family\\)\\?;",
-        "answer footprints come only from an authenticated observation of the conflicting submission": "(?s)Guard::Query\\(dependency\\) => \\{\\s*let erased = self\\.erasures\\.lock\\(\\)\\.expect\\(\"memory erase ledger\"\\)\\.closed_units\\(DatabaseId\\(self\\.id\\)\\);\\s*let answer = self\\.open_query_replay\\(dependency, &erased\\)\\.map_err\\(invalid\\)\\?;.*?witness\\.check_context\\(self\\.id, self\\.state\\.incarnation, scope\\)\\.map_err\\(invalid\\)\\?;.*?self\\.retained\\(witness\\.cut\\(\\)\\.basis\\.position\\(\\)\\)\\.map_err\\(invalid\\)\\?;.*?dependency: witness\\.footprint\\(\\)\\.clone\\(\\).*?Err\\(refusal @ Refusal::AssertFailed.*?AfterConflict::new\\(\\s*self\\.id,\\s*principal,\\s*self\\.state\\.incarnation,\\s*self\\.reservation_footprint\\(request, guard, visibility\\.read_scope\\(\\)\\),\\s*\\)",
-        "the folded bound dominates absence and occupied slots bypass reservation admission": "(?s)let\\s+expired\\s+=\\s+key\\.expired\\(self\\.retention\\.witnessed_lower\\(\\)\\.max\\(witnessed\\)\\);\\s+retry_route\\(expired,\\s+!expired\\s+&&\\s+self\\.receipts\\.contains_key\\(&rtdb_typed_model::submit::receipt_key\\(&principal,\\s+key\\)\\)\\).*?let\\s+route\\s+=\\s+self\\.order_route\\(request,\\s+principal,\\s+at\\);\\s+match\\s+route\\s+\\{\\s+RetryRoute::Expired\\s+=>\\s+return\\s+unrecorded\\(SubmitOrder::Refused\\(Refusal::KeyExpired\\)\\),\\s+RetryRoute::Retained\\s+=>\\s+return\\s+unrecorded\\(self\\.replay_ordered\\(request,\\s+principal\\)\\),\\s+RetryRoute::Fresh\\s+=>\\s+\\{\\}\\s+\\}\\s+if\\s+let\\s+Some\\(reason\\)\\s+=\\s+self\\.admit_fresh_order\\(prepared,\\s+at\\.stamp,\\s+expected\\)\\?\\s+\\{\\s+return\\s+unrecorded\\(SubmitOrder::Refused\\(reason\\)\\);\\s+\\}\\s+let\\s+turn\\s+=\\s+match\\s+self\\.reservations\\.admit\\(self\\.id,\\s+principal,\\s+order\\.attempt,\\s+at\\.stamp\\)\\s+\\{\\s+Ok\\(turn\\)\\s+=>\\s+turn,\\s+Err\\(refusal\\)\\s+=>\\s+return\\s+unrecorded\\(SubmitOrder::ReservationRefused\\(refusal\\)\\),\\s+\\};\\s+let\\s+decided\\s+=\\s+self\\.decide_ordered\\(request,\\s+principal,\\s+visibility,\\s+at,\\s+turn\\);\\s+Ok\\(self\\.finish_order\\(request,\\s+principal,\\s+visibility,\\s+turn,\\s+decided\\)\\).*?fn\\s+order_route\\(&self,\\s+request:\\s+&Submit,\\s+principal:\\s+Digest,\\s+at:\\s+SubmissionTime\\)\\s+->\\s+RetryRoute\\s+\\{\\s+let\\s+route\\s+=\\s+self\\.retry_route\\(principal,\\s+&request\\.retry_key,\\s+Some\\(at\\.lower\\)\\);.*?if\\s+!prepared\\.admits_fresh\\(expected\\.is_some\\(\\)\\)\\s+\\{\\s+return\\s+Ok\\(Some\\(Refusal::EvidenceUnavailable\\)\\);\\s+\\}\\s+let\\s+scope\\s+=\\s+self\\.require_submit_scope\\(prepared\\.request\\(\\)\\);\\s+match\\s+submissions_step::resolution_scope\\(scope,\\s+expected\\.is_some\\(\\)\\)\\s+\\{\\s+Err\\(reason\\)\\s+=>\\s+return\\s+Ok\\(Some\\(reason\\)\\),\\s+Ok\\(false\\)\\s+=>\\s+return\\s+Ok\\(None\\),\\s+Ok\\(true\\)\\s+=>\\s+\\{\\}\\s+\\}\\s+if\\s+self\\.resolve_before_write\\(time\\)\\.is_err\\(\\)\\s+\\{\\s+return\\s+Ok\\(Some\\(Refusal::EvidenceUnavailable\\)\\);\\s+\\}\\s+if\\s+let\\s+Some\\(expected\\)\\s+=\\s+expected\\s+\\{\\s+let\\s+family\\s+=\\s+self\\.erasures\\.lock\\(\\)\\.expect\\(\"memory\\s+erase\\s+ledger\"\\);\\s+let\\s+id\\s+=\\s+DatabaseId\\(self\\.id\\);\\s+if\\s+!family\\.open\\(id\\)\\s+\\{\\s+return\\s+Ok\\(Some\\(Refusal::EvidenceUnavailable\\)\\);\\s+\\}\\s+self\\.state\\.table_versions\\.require\\(expected,\\s+family\\.independent\\(id\\)\\)\\?;.*?let\\s+spent\\s+=\\s+submissions_step::spent_turn\\(turn,\\s+matches!\\(&decided,\\s+Ok\\(OrderedDecision::Deferred\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\);\\s+let\\s+answer\\s+=\\s+match\\s+decided\\s+\\{\\s+Ok\\(OrderedDecision::Decided\\(decided\\)\\)\\s+=>\\s+\\{\\s+self\\.reservations\\.finish\\(spent\\);\\s+return\\s+\\(decided\\.answer\\(\\),\\s+Some\\(\\*decided\\)\\);.*?Ok\\(OrderedDecision::Deferred\\s+\\{\\s+until\\s+\\}\\)\\s+=>\\s+SubmitOrder::Deferred\\s+\\{\\s+until\\s+\\},.*?self\\.reservations\\.finish\\(spent\\);\\s+\\(answer,\\s+None\\)",
-        "the native replay supplies the refusal head before fresh application": "(?s)fn replay_ordered\\(.*?self\\.require_submit_scope\\(request\\).*?let family = self\\.erasures\\.lock\\(\\).*?let erased = family\\.closed_units\\(id\\);\\s*let retained = self\\.retained_receipt\\(&principal, &request\\.retry_key, &family, &erased\\);\\s*match SubmitJudge::compare_receipt\\(retained, None, \\|\\| \\{\\s*let normalized = Self::normalized_submit\\(request\\);\\s*fingerprint\\(normalized\\.as_ref\\(\\)\\.unwrap_or\\(request\\)\\)\\s*\\}\\)\\.map\\(\\|selected\\| selected\\.cloned\\(\\)\\) \\{\\s*Ok\\(Some\\(rtdb_typed_model::submit::Recorded::Refused \\{ head, cause \\}\\)\\) => SubmitOrder::RecordedRefusal \\{ head, cause \\},.*?Ok\\(None\\) => SubmitOrder::Refused\\(Refusal::EvidenceUnavailable\\),.*?fn decide_ordered\\(.*?self\\.stage"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx-contract/src/errors.rs"
       ],
       "require": {
         "the serving order boundary preserves the lapsed turn's expiry kind": "RESERVATION_EXPIRED: Code = public::EXPIRED\\.named\\(\"rtdb.tx/reservation-expired\"\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory/submissions.rs"
-      ],
-      "require": {
-        "each position takes its name from the one before it and from what took it": "fn publish\\(&mut self, position: u64, mut state: State, effects: Effects, step: &ancestry::Step<'_>\\) \\{\\s*state\\.ancestry = self\\.state\\.ancestry\\.after\\(&self\\.key, &self\\.id, position, state\\.time, step\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/index/src/kept_total.rs",
-        "rust/crates/index/src/projection.rs",
-        "rust/crates/typed-memory/src/memory/decided.rs",
-        "rust/crates/typed-model/src/instant.rs",
-        "rust/crates/typed-model/src/model.rs",
-        "rust/crates/typed-model/src/model/primary_key.rs",
-        "rust/crates/value/src/model.rs",
-        "rust/crates/domain/src/typed_tables/table_name.rs",
-        "rust/crates/value/src/valid_time.rs",
-        "rust/crates/typed-model/src/submit.rs",
-        "rust/crates/typed-model/src/submit/recorded.rs",
-        "rust/crates/storage-encoding/src/id/table.rs",
-        "rust/crates/domain/src/scope.rs",
-        "rust/crates/value/src/timestamp.rs",
-        "rust/crates/storage-encoding/src/key_id/stored.rs"
-      ],
-      "positional_form": {
-        "name": "rtdb.memory/decided-submit/v8",
-        "writer": "rust/crates/typed-memory/src/memory/decided.rs",
-        "items": {
-          "rust/crates/index/src/kept_total.rs": {
-            "KeptGroup": "Deserialize Serialize serde ( try_from = \" ( Vec < u8 > , Vec < i128 > ) \" , into = \" ( Vec < u8 > , Vec < i128 > ) \" ) struct KeptGroup { key : Vec < u8 > , sums : Vec < i128 > }"
-          },
-          "rust/crates/index/src/projection.rs": {
-            "VersionId": "Deserialize Serialize struct VersionId { iid : [ u8 ; 16 ] , system_from : i64 , version : u64 , ordinal : u64 }"
-          },
-          "rust/crates/typed-memory/src/memory/decided.rs": {
-            "encode": "fn encode ( & self ) - > Result < Vec < u8 > > { let mut out = FORM . to_vec ( ) ; let window = self . request . within . map ( | within | match within { HistoryWindow : : NotBefore ( not_before ) = > ( Some ( not_before ) , None ) , HistoryWindow : : Before ( before ) = > ( None , Some ( before ) ) , HistoryWindow : : Between { not_before , before } = > ( Some ( not_before ) , Some ( before ) ) } ) ; let recorded = self . recorded . checkpoint_bytes ( ) . map_err ( | _ | invalid ( ) ) ? ; snapshot_write ! ( & mut out , ( self . predecessor . 0 , self . principal , self . request . database_id , self . request . retry_key . as_bytes ( ) , window , & self . request . parts , self . fingerprint ) ) ; snapshot_write ! ( & mut out , ( recorded , & self . writes , & self . arm , & self . units , & self . folded . tables , self . folded . any , self . withheld ) ) ; Ok ( out ) }",
-            "Identity": "struct Identity { database_id : [ u8 ; 32 ] , retry_key : RetryIdentity , within : Option < HistoryWindow > , parts : Commitments }",
-            "DecidedSubmit": "struct DecidedSubmit { predecessor : Ancestry , principal : Digest , request : Identity , fingerprint : Digest , recorded : Recorded , writes : Vec < Write > , arm : ArmEffects , units : BTreeSet < KeyId > , folded : Folded , withheld : bool }"
-          },
-          "rust/crates/typed-model/src/instant.rs": {
-            "Edit": "Deserialize Serialize struct Edit { table : TableName , place : Vec < u8 > , series_id : Vec < u8 > , op : Op , key_payload : Vec < u8 > , label : Vec < u8 > }",
-            "Op": "Deserialize Serialize enum Op { Put ( Sample ) , Point ( i64 ) , Span { from : i64 , to : Option < i64 > } }",
-            "Sample": "Deserialize Serialize struct Sample { at_micros : i64 , accepted_micros : Option < i64 > , expires_after_micros : Option < i64 > , expires_micros : Option < i64 > , value : Vec < u8 > , label : Vec < u8 > , units : BTreeSet < Vec < u8 > > }"
-          },
-          "rust/crates/typed-model/src/model.rs": {
-            "Row": "Deserialize Serialize struct Row { key : PrimaryKey , units : BTreeSet < Vec < u8 > > , valid : ValidTime , expires : Option < i64 > , columns : BTreeMap < String , Value > }"
-          },
-          "rust/crates/typed-model/src/model/primary_key.rs": {
-            "PrimaryKey": "Deserialize Serialize struct PrimaryKey { prefix : Vec < u8 > , suffix : Vec < u8 > }"
-          },
-          "rust/crates/domain/src/typed_tables/table_name.rs": {
-            "TableName": "Deserialize Serialize serde ( try_from = \" String \" , into = \" String \" ) struct TableName { schema : String , name : String }"
-          },
-          "rust/crates/value/src/valid_time.rs": {
-            "ValidTime": "Deserialize Serialize struct ValidTime { from : i64 , to : Option < i64 > }"
-          },
-          "rust/crates/typed-model/src/submit.rs": {
-            "Write": "Deserialize Serialize enum Write { InstantSeries ( crate : : instant : : Edit ) , Define { serde ( with = \" crate : : checkpoint : : self_describing \" ) def : TableDef , serde ( with = \" crate : : checkpoint : : self_describing \" ) lineage : Lineage , visibility : Option < rtdb_domain : : scope : : ScopeTagColumn > , uncovered_fields : BTreeSet < String > } , Drop ( TableName ) , Put { table : TableName , row : Row } , Delete { table : TableName , key : Vec < u8 > , valid : DeleteValidTime , units : BTreeSet < Vec < u8 > > } , EndExpiries { table : TableName , key : Vec < u8 > , expiries : BTreeSet < i64 > } , FoldExpired { table : TableName , place : Vec < u8 > , projection : Digest , events : BTreeSet < ExpiredEvent > } , Erase { table : TableName , key : Vec < u8 > , units : BTreeSet < Vec < u8 > > , versions : Vec < VersionAt > , ends_visible : bool , expiries : BTreeSet < i64 > } , SetGlobal { key : Vec < u8 > , value_digest : Digest } }",
-            "DeleteValidTime": "Deserialize Serialize enum DeleteValidTime { FromCommit , All , Interval ( crate : : model : : ValidTime ) }",
-            "ExpiredEvent": "Deserialize Serialize struct ExpiredEvent { key : Vec < u8 > , version : rtdb_index : : projection : : VersionId , deadline : i64 , group : Option < rtdb_index : : kept_total : : KeptGroup > }",
-            "VersionAt": "Deserialize Serialize struct VersionAt { system_from : Timestamp , version : u64 , ordinal : u64 }",
-            "Key": "Deserialize Serialize struct Key { table : TableRef , bytes : Bytes }"
-          },
-          "rust/crates/typed-model/src/submit/recorded.rs": {
-            "Commitments": "Deserialize Serialize struct Commitments { premises : Option < Digest > , primary : Digest }",
-            "ArmEffects": "Deserialize Serialize struct ArmEffects { closed : BTreeSet < KeyId > }"
-          },
-          "rust/crates/storage-encoding/src/id/table.rs": {
-            "TableRef": "Deserialize Serialize struct TableRef { schema : String , table : String }"
-          },
-          "rust/crates/domain/src/scope.rs": {
-            "ScopeTagColumn": "Deserialize Serialize struct ScopeTagColumn { column : String }"
-          },
-          "rust/crates/value/src/timestamp.rs": {
-            "Timestamp": "Deserialize Serialize struct Timestamp ( i64 ) ;"
-          },
-          "rust/crates/storage-encoding/src/key_id/stored.rs": {
-            "KeyId": "Deserialize Serialize struct KeyId ( [ u8 ;"
-          },
-          "rust/crates/value/src/model.rs": {
-            "Value": "Deserialize Serialize enum Value { Null , Bool ( bool ) , Int64 ( i64 ) , Float64 ( F64 ) , Utf8 ( String ) , Binary ( Vec < u8 > ) , Timestamp ( i64 ) , Id ( Vec < u8 > ) , Vector ( Vec < F32 > ) , Point { lon : F64 , lat : F64 } , List ( Vec < Value > ) , Struct ( BTreeMap < String , Value > ) , Decimal { scale : u8 , unscaled : i128 } , Geometry ( Vec < u8 > ) }",
-            "total_float": "macro_rules ! total_float { ( $ ( ) * $ name : ident , $ float : ty ) = > { $ ( ) * struct $ name ( $ float ) ; impl $ name { fn order_key ( self ) - > u64 { crate : : float_order : : f64_key ( f64 : : from ( self . 0 ) ) } } impl Serialize for $ name { fn serialize < S : serde : : Serializer > ( & self , serializer : S ) - > Result < S : : Ok , S : : Error > { if serializer . is_human_readable ( ) { serializer . serialize_str ( & format ! ( \" { : 016x } \" , self . order_key ( ) ) ) } else { self . 0 . serialize ( serializer ) } } } impl < ' de > Deserialize < ' de > for $ name { fn deserialize < D : serde : : Deserializer < ' de > > ( decoder : D ) - > Result < Self , D : : Error > { if ! decoder . is_human_readable ( ) { return < $ float > : : deserialize ( decoder ) . map ( Self ) ; } let text = String : : deserialize ( decoder ) ? ; if text . len ( ) ! = 16 | | ! text . bytes ( ) . all ( | c | c . is_ascii_digit ( ) | | ( b ' a ' . . = b ' f ' ) . contains ( & c ) ) { return Err ( serde : : de : : Error : : custom ( \" expected a 16 - digit lowercase float key \" ) ) ; } let key = u64 : : from_str_radix ( & text , 16 ) . map_err ( serde : : de : : Error : : custom ) ? ; let value = Self ( crate : : float_order : : f64_from_key ( key ) as $ float ) ; if value . order_key ( ) ! = key { return Err ( serde : : de : : Error : : custom ( \" invalid typed float order key \" ) ) ; } Ok ( value ) } } impl PartialEq for $ name { fn eq ( & self , other : & Self ) - > bool { self . cmp ( other ) . is_eq ( ) } } impl Eq for $ name { } impl std : : hash : : Hash for $ name { fn hash < H : std : : hash : : Hasher > ( & self , state : & mut H ) { std : : hash : : Hash : : hash ( & self . order_key ( ) , state ) ; } } impl Ord for $ name { fn cmp ( & self , other : & Self ) - > Ordering { self . order_key ( ) . cmp ( & other . order_key ( ) ) } } impl PartialOrd for $ name { fn partial_cmp ( & self , other : & Self ) - > Option < Ordering > { Some ( self . cmp ( other ) ) } } } ; }"
-          }
-        },
-        "opaque": [
-          "Digest",
-          "F32",
-          "F64",
-          "Infallible",
-          "Lineage",
-          "Offset",
-          "InterestEdit",
-          "TableDef",
-          "Uuid"
-        ]
       }
     }
   ]

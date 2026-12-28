@@ -2,33 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-memory/src/memory/purge.rs"
-      ],
-      "require": {
-        "embedded reflection admits each ancestor's mask at the original erase time in family order": "(?s)let lineage: BTreeSet<_> = self\\.lineage\\(id\\).*?filter\\(\\|\\(\\(issuer, _\\), _\\)\\| lineage\\.contains\\(issuer\\)\\).*?masks\\.sort_unstable_by_key\\(\\|\\(_, erase\\)\\| erase\\.sequence\\);.*?if \\*issuer != id && erase\\.sequence > state\\.carries\\.reflected_erases \\{\\s*state\\.admit_inherited_carries\\(&mut reflected, erase\\.erased\\.system_time, &erase\\.units, &previous\\)\\?;",
-        "the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage": "(?s)fn unit_row_keys\\(&self, units: &BTreeSet<KeyId>\\) -> BTreeSet<Vec<u8>> \\{\\s*units\\.iter\\(\\)\\.flat_map\\(\\|unit\\| \\{\\s*self\\.unit_keys\\.range\\(unit\\.0\\.to_vec\\(\\)\\.\\.\\)\\.take_while\\(move \\|key\\| key\\.starts_with\\(&unit\\.0\\)\\)\\s*\\.filter_map\\(\\|key\\| rtdb_typed_model::seek::unit_row\\(key\\)\\)\\s*\\}\\)\\.collect\\(\\)\\s*\\}.*?for history in table\\.unit_row_keys\\(units\\)\\.into_iter\\(\\)\\.filter_map\\(\\|key\\| table\\.rows\\.get\\(&key\\)\\) \\{\\s*Self::admit_history_inherited_carries\\(table, &projections, history, carries, time, units, previous\\)\\?;.*?fn admit_history_inherited_carries\\(.*?let source = history\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|event\\| event\\.version\\.system_from < time\\.0 && event\\.valid\\.contains\\(time\\.0\\)\\);\\s*let Some\\(image\\) = source\\.filter\\(\\|event\\| event\\.erased\\(units\\) && !event\\.erased\\(previous\\)\\)\\.and_then\\(\\|event\\| event\\.image\\(&table\\.def\\)\\) else \\{ return Ok\\(\\(\\)\\); \\};\\s*for \\(_, projection, added, section\\) in projections \\{\\s*if counts_ended\\(projection, image\\.row\\.expires, time\\.0\\) \\{.*?let group = kept_group\\(&table\\.def, projection, &image\\.project\\(added\\)\\)\\?;\\s*carries\\.admit\\(section\\.clone\\(\\), &image\\.row\\.key\\.prefix, image\\.version, group\\.as_ref\\(\\), time\\)\\?;",
-        "embedded member purge reflects every retained cut before it removes any source payload": "(?s)self\\.reflect_history\\(family\\)\\?;\\s*for key in pending \\{.*?self\\.purge_payloads\\(&erase\\.units\\);.*?fn reflect_history\\(.*?self\\.history\\.iter\\(\\)\\.filter_map\\(\\|\\(position, entry\\)\\| match family\\.reflect\\(own, &entry\\.state\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory/reads.rs"
-      ],
-      "require": {
-        "embedded read capture takes the mask and grouped residue from the same family view": "(?s)async fn read_at.*?let \\(erased, carries\\) = \\{\\s*let family = self\\.erasures\\.lock\\(\\).*?\\(family\\.closed_units\\(id\\), family\\.reflect\\(id, state\\)\\?\\)\\s*\\};\\s*let [^;]*;\\s*let mut source = source::MemorySections::new\\(self, cut, scope, state, &carries, &erased\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory.rs"
-      ],
-      "require": {
-        "embedded settlement is shared by live erase, expiry and reflection and executes once per exact event and projection": "(?s)chain_update\\(version\\.iid\\)\\s*\\.chain_update\\(version\\.system_from\\.to_be_bytes\\(\\)\\)\\.chain_update\\(version\\.version\\.to_be_bytes\\(\\)\\)\\.chain_update\\(version\\.ordinal\\.to_be_bytes\\(\\)\\).*?let event = \\(section\\.clone\\(\\), place\\.to_vec\\(\\), digest\\);\\s*if self\\.settled\\.contains_key\\(&event\\) \\{ return Ok\\(false\\); \\}.*?self\\.admit_group\\(section, group, time\\)\\?;.*?self\\.settled\\.insert\\(event, time\\);",
-        "embedded forks keep only the inherited carry admissions through the selected time": "(?s)let\\s+through\\s+=\\s+state\\.time\\.unwrap_or\\(Timestamp::MIN\\);\\s+if\\s+state\\.carries\\.settled\\.values\\(\\)\\.any\\(\\|time\\|\\s+!family_step::carry_in_cut\\(time\\.0,\\s+through\\.0\\)\\)\\s+\\{\\s+let\\s+state\\s+=\\s+Arc::make_mut\\(&mut\\s+state\\);\\s+Arc::make_mut\\(&mut\\s+state\\.carries\\)\\.cap\\(through\\);.*?fn\\s+cap\\(&mut\\s+self,\\s+through:\\s+Timestamp\\)\\s+\\{\\s+self\\.kept_counts\\.retain\\(\\|\\(_,\\s+_,\\s+at\\),\\s+_\\|\\s+family_step::carry_in_cut\\(at\\.0,\\s+through\\.0\\)\\);\\s+self\\.grouped\\.retain\\(\\|\\(_,\\s+_,\\s+at\\),\\s+_\\|\\s+family_step::carry_in_cut\\(at\\.0,\\s+through\\.0\\)\\);\\s+self\\.settled\\.retain\\(\\|_,\\s+at\\|\\s+family_step::carry_in_cut\\(at\\.0,\\s+through\\.0\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {

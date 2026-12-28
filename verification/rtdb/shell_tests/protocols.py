@@ -1836,14 +1836,6 @@ class ProtocolsShellTests(ShellCase):
             "cut-verifier", "the wire verifier is the one verifier (R79 §3.3)",
             "core::judge(evidence, database, v, selection, kind, state, None).map_err(Invalid::anomaly)",
             ("Ok(Verdict::Embedded)",))
-        self.check_rejected_replacements(
-            "cut-verifier", "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)",
-            "Ok(MemoryRead { cut, result, witnesses, query_dependencies, fuse_records, evidence: CutEvidence::Embedded { cut }, cut_token })",
-            ("Ok(MemoryRead { cut, result, witnesses, query_dependencies, fuse_records, evidence: CutEvidence::SingleLog(Box::new(todo!())), cut_token })",))
-        self.check_rejected_replacements(
-            "cut-verifier", "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)",
-            "evidence: CutEvidence::Embedded { cut }, cut_token,",
-            ("evidence: CutEvidence::SingleLog(Box::new(todo!())), cut_token,",))
 
     def test_live_feed_observes_an_inherited_mask_while_idle(self):
         shell = "change-feed"
@@ -1888,49 +1880,10 @@ class ProtocolsShellTests(ShellCase):
             read, (read.replace("&head", "&other_head"),),
         )
 
-    def test_embedded_feed_keeps_bounded_event_slots_through_purge(self):
-        law = "the embedded feed bounds each event and resumes at its original ordinal"
-        for original, replacement in (
-            ("entry.feed.iter().enumerate().skip(skip)", "entry.feed.iter().skip(skip).enumerate()"),
-            ("NativeBudget::new(limits)", "NativeBudget::new(ChangeLimits::default())"),
-            ("feeds::feed_step::resume_skip(at, after, ordinal)", "ordinal"),
-            ("memory_w50_step::schema_first(defined.peek().copied(), keys.peek().copied())", "true"),
-            ("!budget.reserve(groups.len() + usize::from(new_group), charge)", "!budget.reserve(groups.len(), charge)"),
-            ("!budget.reserve(groups.len() + usize::from(new_group), charge)", "!budget.reserve(groups.len() + usize::from(new_group), 0)"),
-            ("bytes.saturating_add(change_bytes(&held.change))", "bytes"),
-            ("NonZeroU64::new(ordinal).expect(\"one-based event ordinal\")", "NonZeroU64::MIN"),
-            ("self.expired_feed(cursor, scope, WhyEnded::Erased)", "self.expired_feed(cursor, scope, WhyEnded::Unread { readable: self.head })"),
-        ):
-            self.check_rejected_replacements("change-feed", law, original, (replacement,))
-        self.check_rejected_replacements(
-            "change-feed", "embedded purge masks each event slot in place",
-            "feed.purge(units, &series, &cut);", ("entry.feed.clear();",),
-        )
-
     def test_covered_cursor_progress_needs_no_control_cut(self):
         self.check_rejected_replacements(
             "change-feed", "the register covers equal and earlier acknowledged commits",
             "Some(current) => requested.0 <= current", ("Some(current) => requested.0 < current", "Some(current) => requested.0 >= current"),
-        )
-        law = "embedded covered progress precedes control ordering and forward progress uses the durable fold"
-        self.check_rejected_replacements(
-            "change-feed", law, "held.covers_acknowledgement(cursor.version())", ("false",),
-        )
-        self.check_rejected_replacements(
-            "change-feed", law, "self.cursor_pin_cut(cursor)?;\n                self.retention.stand(&pin.name, cursor);\n                pin.cursor = cursor;",
-            ("pin.cursor = cursor;", "self.cursor_pin_cut(cursor)?;"),
-        )
-
-    def test_embedded_cursor_acknowledgement_keeps_its_deadline(self):
-        law = "embedded cursor acknowledgements move the existing pin without renewing it"
-        for original, replacement in (
-            ("if !cursor.covers(pin.cursor)", "if false"),
-            ("after: Some(cursor.version().0), ..held", "after: Some(cursor.version().0), expires: time, ..held"),
-        ):
-            self.check_rejected_replacements("change-feed", law, original, (replacement,))
-        self.check_rejected_replacements(
-            "change-feed", "the embedded held feed warns from witnessed time",
-            "self.retention.witnessed_time() >= pin.window.warn_at", ("self.cut().system_time >= pin.window.warn_at",),
         )
 
     def test_delivery_order_and_invalidation_preserve_the_registered_coordinates(self):

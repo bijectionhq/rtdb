@@ -195,34 +195,10 @@
     },
     {
       "paths": [
-        "rust/crates/typed-memory/src/memory/reads.rs"
-      ],
-      "require": {
-        "embedded count redemption uses the same page and checks the family before delivery": "(?s)fn\\s+redeemed_read\\(\\s+&self,\\s+redemption:\\s+&Redemption<'_>,\\s+cut:\\s+TimedCut,\\s+cut_token:\\s+Vec<u8>,\\s+result:\\s+ReadResult,\\s+recorded:\\s+bool,\\s+\\)\\s+->\\s+Result<MemoryRead>\\s+\\{\\s+let\\s+family\\s+=\\s+self\\.erasures\\.lock\\(\\)\\.expect\\(\"memory\\s+erase\\s+ledger\"\\);\\s+let\\s+id\\s+=\\s+DatabaseId\\(self\\.id\\);\\s+let\\s+current\\s+=\\s+family\\.closed_units\\(id\\);\\s+redemption\\.observation\\(\\)\\.erasure\\(\\)\\.check\\(\\|unit\\|\\s+current\\.contains\\(unit\\),\\s+\\|_,\\s+_\\|\\s+false\\)\\?;.*?let\\s+result\\s+=\\s+match\\s+redemption\\s+\\{\\s+Some\\(redemption\\)\\s+=>\\s+MemoryStorage::redeem\\(source,\\s+budget,\\s+batch,\\s+redemption\\)\\.await\\?,.*?let\\s+observation\\s+=\\s+self\\.open_query_replay\\(&request\\.witness,\\s+&erased\\)\\?;\\s+Redemption::admit\\(observation,\\s+query,\\s+request,\\s+cut\\.basis,\\s+self\\.state\\.incarnation,\\s+scope\\).*?let\\s+mut\\s+result\\s+=\\s+Self::evaluate_batch\\(&mut\\s+source,\\s+&mut\\s+budget,\\s+&batch,\\s+&mut\\s+redemption,\\s+queries\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(redemption\\)\\s+=\\s+&redemption\\s+\\{\\s+return\\s+self\\.redeemed_read\\(redemption,\\s+cut,\\s+cut_token,\\s+result,\\s+recorded\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/query/src/sections/batch.rs"
       ],
       "require": {
         "a redemption is admitted under its recording and answers with the counted page of its contributors": "let\\s+query\\s+=\\s+count_contributors::query_at\\(\\&observation,\\s+query,\\s+cut,\\s+incarnation,\\s+scope\\)\\?;\\s+Ok\\(Self\\s+\\{\\s+query:\\s+\\[query\\],\\s+observation,\\s+request\\s+\\}\\)[\\s\\S]*?count_contributors::rebind_cursor\\(view,\\s+defined,\\s+batch\\.scope,\\s+batch\\.erasures,\\s+batch\\.incarnation,\\s+asked\\)\\?;[\\s\\S]*?answer\\.count_contributors\\s+=\\s+Some\\(count_contributors::page\\(\\s+view,\\s+defined,\\s+budget,\\s+batch\\.scope,\\s+asked,\\s+batch\\.cut,\\s+answer,\\s+observation,\\s+request,\\s+\\)\\.await\\?\\);\\s+answer\\.check_page_bytes\\(batch\\.max_page_bytes\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory/source.rs"
-      ],
-      "require": {
-        "embedded signed section replay applies the captured version mask": "(?s)let mask = EraseMask::for_sections\\(&sections, \\|version\\| \\{.*?self\\.section_mask\\.get_or_init\\(\\|\\| \\{.*?self\\.state\\.erased_events\\(self\\.erased\\)\\.map\\(\\|event\\| event\\.version\\)\\.collect\\(\\).*?\\}\\)\\.contains\\(version\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory/predecessor.rs"
-      ],
-      "require": {
-        "embedded ranked replay uses admitted sections and the assigned clock only after a possible change": "(?s)fn compare_ranked_answer.*?TimedCut \\{ system_time: time, \\.\\.self\\.db\\.cut\\(\\) \\}.*?let source = source::MemorySections::new\\(self\\.db, cut, self\\.scope, state, self\\.reflected, self\\.erased\\);.*?let ranked = read::ServingRanked\\(&source\\);.*?answer\\.replays\\(&ranked, cut, defined, &places, &mut budget, access\\).*?Ok\\(agrees\\).*?if !possible \\{ return Ok\\(None\\); \\}.*?if answer\\.replays_sections\\(&table\\.def\\.def, access, label\\) \\{.*?PartitionSeeks::of\\(&query\\.predicate\\)\\.with_members\\(.*?self\\.compare_ranked_answer\\(&answer, &table\\.def, places, time, access\\)"
       }
     },
     {
@@ -373,14 +349,6 @@
       "require": {
         "purge reads the cut and erasure evidence only from a recognized and bounded answer body": "pub fn is_recorded_body\\(body: &\\[u8\\]\\) -> bool \\{\\s*\\[HELD_ENCODING, AGGREGATE_PAGE_ENCODING, LIVE_AGGREGATE_ENCODING\\]\\.iter\\(\\)\\.any\\(\\|tag\\| body\\.starts_with\\(tag\\)\\)\\s*\\}\\s*pub fn recorded_erasure\\(body: &\\[u8\\]\\) -> Result<\\(TimedCut, AnswerErasure\\)> \\{\\s*let \\(held, _\\) = decode_recorded_body\\(body\\)\\?;\\s*Ok\\(\\(held\\.witness\\.cut\\(\\), held\\.erasure\\)\\)\\s*\\}\\s*fn decode_recorded_body\\(body: &\\[u8\\]\\) -> Result<\\(RecordedBody, RecordedKind\\)> \\{\\s*let \\(body, kind\\) = \\[\\s*\\(HELD_ENCODING, RecordedKind::Ordinary\\),\\s*\\(AGGREGATE_PAGE_ENCODING, RecordedKind::AggregatePage\\),\\s*\\(LIVE_AGGREGATE_ENCODING, RecordedKind::LiveAggregate\\),\\s*\\]\\.into_iter\\(\\)\\.find_map\\(\\|\\(tag, kind\\)\\| body\\.strip_prefix\\(tag\\)\\.map\\(\\|body\\| \\(body, kind\\)\\)\\)\\s*\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*let held: RecordedBody = witness_encoding\\(\\)\\.with_limit\\(body\\.len\\(\\) as u64\\)\\.deserialize\\(body\\)\\.map_err\\(\\|_\\| AnswerReadToken::invalid\\(\\)\\)\\?;\\s*Ok\\(\\(held, kind\\)\\)\\s*\\}",
         "the recorded body authenticates both its original address and its recorded position": "(?s)impl RecordedBody \\{\\s*(?:pub )?fn open\\(handle: AnswerHandle, body: &\\[u8\\]\\) -> Result<\\(Self, RecordedKind\\)> \\{\\s*if AnswerHandle::from_body\\(handle\\.position, body\\) != handle \\{\\s*return Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\}\\s*let \\(held, kind\\) = decode_recorded_body\\(body\\)\\?;\\s*if held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\) != handle\\.position \\{\\s*return Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\}\\s*Ok\\(\\(held, kind\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory.rs"
-      ],
-      "require": {
-        "embedded registration authenticates both tokens and admits the scoped held cut through the shared live opener": "(?s)pub fn register_query_witness.*?let replay = self\\.open_query_replay\\(dependency, &erased\\)\\?;\\s*let \\(witness, filter\\) = replay\\.into_live_witness\\(\\|erasure, _\\| erasure\\.check\\(\\|unit\\| erased\\.contains\\(unit\\), \\|_, _\\| false\\)\\)\\?;\\s*self\\.admit_witness_interest\\(WitnessInterest::new\\(witness, filter, positioned\\), scope\\).*?interest\\.evidence\\.check_context\\(self\\.id, self\\.state\\.incarnation, scope\\)\\?;.*?sealer\\.open::<AnswerReadToken>\\(0, &self\\.key, GuardToken::open\\(&dependency\\.sealed\\)\\?\\)\\?;.*?sealer\\.open::<AnswerRecipeToken>\\(0, &self\\.key, &dependency\\.recipe\\)\\?;"
       }
     },
     {
@@ -611,46 +579,11 @@
     },
     {
       "paths": [
-        "rust/crates/typed-memory/src/memory/predecessor.rs"
-      ],
-      "require": {
-        "embedded aggregate replay resolves registry intervals before constructing the page": "(?s)for membership in memberships.*?registry_replay\\.take_members.*?members\\.extend\\(places\\);.*?if answer.is_aggregate_page\\(\\).*?AggregateReplay::new\\(.*?members.as_ref\\(\\).unwrap_or\\(&query.predicate.partition_in\\).*?answer.agrees_signed_answer",
-        "embedded total replay admits carries only from current cleared members": "(?s)let mut memberships = witness\\.footprint\\(\\)\\.memberships\\(\\)\\.peekable\\(\\);.*?registry\\.visible\\(events, \\|event\\| event\\.erased\\(self\\.erased\\)\\).*?registry_replay\\.take_members\\(&registry\\.def\\.def, registry\\.generation, membership, rows\\.iter\\(\\), self\\.scope\\.access\\(\\), label\\).*?(?:members\\.extend\\(places\\);).*?agrees_total\\(&table\\.def, table\\.generation, rows\\.iter\\(\\), members\\.as_ref\\(\\), time, access, label, .*?key == section && admitted\\(place\\) && \\*at <= through.*?kept_total\\(carries, until\\)\\?.*?let places = if let Some\\(members\\) = &members \\{\\s*members\\.clone\\(\\).*?places\\.into_iter\\(\\)\\.filter\\(\\|place\\| admitted\\(place\\)\\).*?let through = self\\.db\\.cut\\(\\)\\.system_time;\\s*let \\(carry, _\\) = self\\.reflected\\.grouped_carries_at\\(section, &prefix, through, until, width\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed-model/src/query_witness.rs",
         "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
         "shared page recording retains each answer and each fused component with its own dependencies": "(?s)if queries\\.len\\(\\) != self\\.answers\\.len\\(\\) \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\}.*?slot != index.*?windows\\.len\\(\\) != components\\.len\\(\\).*?footprints\\.len\\(\\) != windows\\.len\\(\\).*?window\\.read_footprint\\(\\) != Some\\(footprint\\).*?inputs\\.next\\(\\)\\.is_some\\(\\).*?for \\(index, \\(query, answer\\)\\) in queries\\.iter\\(\\)\\.zip\\(&self\\.answers\\)\\.enumerate\\(\\) \\{\\s*let recorded = QueryReplay::record\\(source, budget, definitions, cut, incarnation, scope, query, answer\\)\\.await\\?;\\s*if recorded\\.is_none\\(\\) && let Some\\(queries\\) = query\\.fuse_queries\\(\\) \\{\\s*let inputs = self\\.fuse_inputs\\.get\\(&index\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*let mut components = Vec::with_capacity\\(inputs\\.len\\(\\)\\);\\s*for \\(component, input\\) in queries\\.zip\\(inputs\\) \\{\\s*let record = QueryReplay::record\\(source, budget, definitions, cut, incarnation, scope, &component, input\\)\\.await\\?;\\s*components\\.push\\(record\\.map\\(&mut retain\\)\\.transpose\\(\\)\\?\\);\\s*\\}\\s*records\\.components\\.insert\\(index, components\\);\\s*\\}\\s*records\\.answers\\.push\\(recorded\\.map\\(&mut retain\\)\\.transpose\\(\\)\\?\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory/reads.rs"
-      ],
-      "require": {
-        "journaled answers cannot be recorded by a volatile read": "(?s)if\\s+reads_w31_step::check_owner\\(recorded,\\s+matches!\\(target,\\s+AnswerTarget::Journal\\(_\\)\\)\\)\\s+&&\\s+self\\.publication\\.is_journaled\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(Kind::Incorrect\\(IncorrectKind::Invalid\\)\\.code\\(\\),\\s+\"Recorded\\s+reads\\s+require\\s+the\\s+owning\\s+durable\\s+session\"\\)\\);.*?let\\s+\\(unwitnessed,\\s+recorded\\)\\s+=\\s+\\(options\\.witness\\s+==\\s+AnswerWitness::Unasked,\\s+options\\.witness\\s+==\\s+AnswerWitness::Recorded\\);\\s+self\\.admit_answer_target\\(&target,\\s+recorded,\\s+unwitnessed,\\s+held\\.is_some\\(\\)\\)\\?;",
-        "the staged page and answer bytes belong to one journal evaluation": "let mut batch = None;\\s+let page = self\\.read_at\\(queries, at, scope, budget, options, now, clock, &report, AnswerTarget::Journal\\(&mut batch\\)\\)\\s+\\.await\\.map_err\\(\\|reason\\| report\\.refusal\\(reason\\)\\)\\?;\\s+Ok\\(\\(page, batch\\)\\)",
-        "embedded held custody binds its address to its own unit dependencies": "(?s)fn\\s+stage_read_answer\\(\\s+&self,\\s+answer:\\s+QueryReplay,\\s+pending:\\s+&mut\\s+Vec<\\(AnswerHandle,\\s+HeldAnswer\\)>,\\s+\\)\\s+->\\s+Result<QueryWitness>\\s+\\{\\s+let\\s+\\(handle,\\s+body,\\s+recipe\\)\\s+=\\s+answer\\.record_parts\\(\\)\\?;\\s+let\\s+sealer\\s+=\\s+TokenSealer::new\\(self\\.id\\);\\s+let\\s+sealed\\s+=\\s+GuardToken::sealed\\(sealer\\.seal::<AnswerReadToken>\\(0,\\s+&self\\.key,\\s+&handle\\.to_bytes\\(\\)\\)\\?\\.into_bytes\\(\\)\\)\\.encode\\(\\);\\s+let\\s+recipe\\s+=\\s+sealer\\.seal::<AnswerRecipeToken>\\(0,\\s+&self\\.key,\\s+&recipe\\)\\?\\.into_bytes\\(\\);\\s+pending\\.push\\(\\(handle,\\s+HeldAnswer\\s+\\{\\s+body,\\s+erasure:\\s+answer\\.erasure\\(\\)\\.clone\\(\\)\\s+\\}\\)\\);\\s+Ok\\(QueryWitness\\s+\\{\\s+sealed,\\s+recipe\\s+\\}\\).*?fn\\s+publish_answers\\(&self,\\s+pending:\\s+Vec<\\(AnswerHandle,\\s+HeldAnswer\\)>,\\s+target:\\s+AnswerTarget<'_>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+pending\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}.*?let\\s+family\\s+=\\s+self\\.erasures\\.lock\\(\\)\\.expect\\(\"memory\\s+erase\\s+ledger\"\\);\\s+let\\s+id\\s+=\\s+DatabaseId\\(self\\.id\\);\\s+let\\s+closed\\s+=\\s+family\\.closed_units\\(id\\);\\s+for\\s+\\(_,\\s+held\\)\\s+in\\s+&pending\\s+\\{\\s+held\\.erasure\\.check\\(\\|unit\\|\\s+closed\\.contains\\(unit\\),\\s+\\|_,\\s+_\\|\\s+false\\)\\?;\\s+\\}\\s+if\\s+let\\s+AnswerTarget::Journal\\(record\\)\\s+=\\s+target\\s+\\{.*?\\*record\\s+=\\s+self\\.encode_answer_batch\\(pending\\)\\?;\\s+\\}\\s+else\\s+\\{.*?let\\s+mut\\s+answers\\s+=\\s+self\\.answers\\.lock\\(\\)\\.expect\\(\"memory\\s+answer\\s+holds\"\\);\\s+for\\s+\\(handle,\\s+held\\)\\s+in\\s+pending\\s+\\{\\s+if\\s+!answers\\.contains_key\\(&handle\\)\\s+\\{\\s+answers\\.insert\\(handle,\\s+Arc::new\\(held\\)\\);.*?let\\s+mut\\s+pending\\s+=\\s+Vec::new\\(\\);\\s+let\\s+records\\s+=\\s+result\\.record_pages\\(\\s+&source,\\s+&mut\\s+budget,\\s+definitions,\\s+cut,\\s+self\\.state\\.incarnation,\\s+scope,\\s+queries,\\s+recorded,\\s+\\|record\\|\\s+self\\.stage_read_answer\\(record,\\s+&mut\\s+pending\\),\\s+\\)\\.await\\?;\\s+let\\s+query_dependencies\\s+=\\s+records\\.answers;\\s+let\\s+fuse_records\\s+=\\s+records\\.components;\\s+self\\.publish_answers\\(pending,\\s+target\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory.rs"
-      ],
-      "require": {
-        "embedded held answers refuse a closure intersecting the admitted digests": "(?s)fn open_query_replay.*?let held = answers\\.get\\(&handle\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*held\\.erasure\\.check\\(\\|unit\\| erased\\.contains\\(unit\\), \\|_, _\\| false\\)\\?;\\s*QueryReplay::open_recorded\\(handle, &held\\.body, &recipe\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory/purge.rs"
-      ],
-      "require": {
-        "embedded purge retires exactly the intersecting held answers": "self\\.answers\\.get_mut\\(\\)\\.expect\\(\"memory answer holds\"\\)\\.retain\\(\\|_, held\\| !held\\.erasure\\.intersects\\(\\|unit\\| units\\.contains\\(unit\\), \\|_, _\\| false\\)\\);"
       }
     },
     {

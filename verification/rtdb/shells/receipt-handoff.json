@@ -43,14 +43,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-memory/src/memory/decided.rs"
-      ],
-      "require": {
-        "the embedded host keeps no digest of an erase it withholds": "decided\\.withheld\\s+=\\s+decided\\.erases\\(\\)\\s+&&\\s+!Evidence::from\\(decided\\.recorded\\.clone\\(\\)\\)\\.acknowledges_only\\(request\\);[\\s\\S]*?let \\(redact, settle_at\\) = evidence_step::commit_effects\\(\\s+head\\.time\\.map\\(\\|time\\| time\\.0\\), erasures\\.is_some\\(\\), decided\\.withheld,\\s+\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;[\\s\\S]*?let\\s+receipt\\s+=\\s+if\\s+redact\\s+\\{\\s+MemoryReceipt::Redacted\\s+\\{\\s+position\\s+\\}\\s+\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/outcome.rs"
       ],
       "require": {

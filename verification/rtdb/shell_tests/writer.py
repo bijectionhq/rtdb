@@ -1164,10 +1164,6 @@ class WriterShellTests(ShellCase):
     def test_unit_binding_retirement_mutants(self):
         shell = "unit-binding-retirement"
         for law, original, mutant in (
-            ("the embedded predecessor takes its mask, family, principal and clock from the admitted submission",
-             'at, (family, &erased, &reflected))?;', 'at, (family, &BTreeSet::new(), &reflected))?;'),
-            ("the embedded predecessor takes its mask, family, principal and clock from the admitted submission",
-             'family, visibility, principal, time)?;', 'family, visibility, principal, Timestamp(0))?;'),
             ("AD1 hosted creation carries its own witness even with retirement disabled",
              "BindingTime::new(witnessed_lower,", "BindingTime::new(None,"),
             ("AD1 the record decodes each dated unit at the receipt basis and checks all mints before returning",
@@ -3586,12 +3582,6 @@ class WriterShellTests(ShellCase):
             ("a branch is born with every epoch of its parent's head advanced",
              "TableVersionHistory::inherited(table_versions.head().advanced_all())",
              "TableVersionHistory::inherited(table_versions.head().clone())"),
-            ("a branch and a restore of the embedded engine advance every version of its head",
-             "        state.table_versions = Arc::new(self.state.table_versions.advanced_all());",
-             "        state.table_versions = Arc::clone(&self.state.table_versions);"),
-            ("a branch and a restore of the embedded engine advance every version of its head",
-             "Arc::make_mut(&mut state).table_versions = Arc::new(self.state.table_versions.advanced_all());",
-             ""),
             ("later version checks cannot share the wave predecessor",
              "if resolution_step::needs_staged_versions(index, input.premises.versions.is_some()) { break; }", ""),
             ("an ended basis preserves the typed reason with an indeterminate key effect",

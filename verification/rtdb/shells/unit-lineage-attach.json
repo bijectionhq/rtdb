@@ -16,22 +16,6 @@
       "require": {
         "LW replay requires the exact recorded anchor-owner verdict": "BindingIntent::Attach \\{ unit, descendant \\} => \\{[\\s\\S]*?expected\\.insert\\(\\(unit, descendant\\)\\);[\\s\\S]*?if recorded != expected \\{ return Err\\(invalid_record\\(\\)\\); \\}"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory/predecessor.rs"
-      ],
-      "require": {
-        "embedded unit evidence follows the requested postings and excludes masked versions": "let keys: BTreeSet<_> = requested\\.iter\\(\\)\\.flat_map\\(\\|unit\\| \\{\\s+data\\.posted_keys\\(&rtdb_query::sections::seek::unit_entries\\(unit\\)\\)\\s+\\}\\)\\.collect\\(\\);\\s+for \\(key, events\\) in probed_rows\\(&data\\.rows, &keys\\) \\{\\s+Self::collect_row_unit_versions\\(table, key, events, requested, erased, &mut units\\);[\\s\\S]*?units\\.extend\\(events\\.iter\\(\\)\\.filter\\(\\|event\\| !event\\.erased\\(erased\\)\\)\\.filter_map\\(\\|event\\| \\{\\s+let carried = event\\.units\\(\\)\\.filter\\(\\|carried\\| !carried\\.is_disjoint\\(requested\\)\\)\\?;\\s+Some\\(UnitVersion \\{\\s+table: table\\.clone\\(\\), key: key\\.clone\\(\\), version: version_at\\(event\\.version\\), units: carried\\.clone\\(\\),\\s+expires: event\\.row\\(\\)\\.and_then\\(\\|row\\| row\\.expires\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory/purge.rs"
-      ],
-      "require": {
-        "embedded erasure reaches exactly retained members whose lineage includes the issuer": "let members = self\\.members\\.iter\\(\\)\\.filter\\(\\|\\(id, member\\)\\| purge_step::history_retained\\(member\\.lease\\.strong_count\\(\\)\\)\\s+&& self\\.lineage\\(\\*\\*id\\)\\.any\\(\\|\\(ancestor, _\\)\\| ancestor == issuer\\)\\)\\s+\\.map\\(\\|\\(id, member\\)\\| \\(\\*id, MemberPurge::Awaiting\\(member\\.lease\\.clone\\(\\)\\)\\)\\)\\.collect\\(\\);[\\s\\S]*?let receipt = CommittedErase \\{\\s+published_at: None,\\s+sequence: self\\.epoch,\\s+erased, ids: ids\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\), units, tables, kept_totals, members,\\s+target, erase_by,\\s+\\};\\s+self\\.erases\\.insert\\(\\(issuer, Version\\(erased\\.basis\\.position\\(\\)\\)\\), receipt\\);"
-      }
     }
   ]
 }

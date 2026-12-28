@@ -55,14 +55,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-memory/src/memory/predecessor.rs"
-      ],
-      "require": {
-        "every retained position through the embedded head is consumed before a quiet verdict": "(?s)fn unchanged_changes[(].*?let mut through = since;.*?for [(]&at, entry[)] in history\\s*\\{\\s*if\\s*through.checked_add[(]1[)] != Some[(]at[)].*?return Err[(]ChangeError::Unavailable[)].*?through = at;.*?entry.changes.get.*?row.live_at[(]since_time[)].*?if through != db.head [{] return Err[(]ChangeError::Unavailable[)]"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/query/src/judge.rs"
       ],
       "require": {
@@ -83,14 +75,6 @@
       ],
       "require": {
         "indexed guards replay scoped registry histories at their retained basis and require the owning topology": "pub\\(super\\)\\s*fn\\s*indexed_guard_selection\\(\\s*view:\\s*&View<'_>,\\s*definitions:\\s*&BTreeMap<TableName,\\s*Defined>,\\s*predicate:\\s*&Predicate,\\s*since:\\s*Option<Version>,\\s*scope:\\s*&rtdb_domain::scope::ScopeFilter,\\s*\\)\\s*->\\s*Result<std::result::Result<IndexedGuardSelection,\\s*IndexedGuardError>>\\s*\\{\\s*use\\s*IndexedGuardError::History;\\s*if\\s*rtdb_fold_persisted::index::require_read_owner\\(view\\.head,\\s*view\\.cut\\.basis\\)\\.is_err\\(\\)\\s*\\{\\s*return\\s*Ok\\(Err\\(History\\(ChangeError::Unavailable\\)\\)\\);\\s*\\}[\\s\\S]*?change_basis_time\\(view,\\s*&predicate\\.table\\.table_ref\\(\\),\\s*since\\)\\?[\\s\\S]*?indexed_guard_basis\\(view,\\s*basis_definitions,\\s*predicate,\\s*cut,\\s*scope\\)\\?[\\s\\S]*?witnessed_changes\\(view,\\s*definitions,\\s*&basis\\.registry,\\s*scope,\\s*None\\)\\?[\\s\\S]*?fn\\s*indexed_guard_basis\\([\\s\\S]*?else\\s*\\{\\s*rows_since\\(view,\\s*&table,\\s*&range,\\s*cut\\.basis\\.version\\(\\)\\)\\?\\s*\\};[\\s\\S]*?let\\s*access\\s*=\\s*scope\\.for_table\\(label\\.is_some\\(\\)\\);[\\s\\S]*?let\\s*history\\s*=\\s*unmasked_generation\\(view,\\s*&table,\\s*generation,\\s*events\\);[\\s\\S]*?cut\\s*==\\s*view\\.cut\\s*\\|\\|\\s*!event_after\\(event,\\s*cut\\)[\\s\\S]*?replay\\.take_members\\(&defined\\.def,\\s*generation,\\s*&dependency,\\s*rows\\.iter\\(\\),\\s*access,\\s*label\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory/predecessor.rs"
-      ],
-      "require": {
-        "embedded indexed guards capture the same retained registry basis and judge its ordered dependency": "(?s)fn indexed_guard\\(.*?let at = since\\.map_or\\(db\\.head, \\|version\\| version\\.0\\);\\s*if at < db\\.retention\\.floor \\{.*?db\\.retained\\(at\\).*?IndexedGuardBasis::capture\\(predicate, cut, db\\.state\\.incarnation, scope,.*?table\\.visible\\(events, \\|event\\| event\\.erased\\(erased\\)\\).*?replay\\.take_members\\(&table\\.def\\.def, table\\.generation, &dependency, rows\\.iter\\(\\), access, label\\)\\?;.*?let registry_changed = if since\\.is_some\\(\\) \\{\\s*db\\.match_witness\\(&basis\\.registry, Use::Unchanged, scope, cut\\.system_time, false, erased\\)"
       }
     },
     {

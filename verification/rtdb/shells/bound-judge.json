@@ -132,15 +132,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-memory/src/memory/predecessor.rs"
-      ],
-      "require": {},
-      "forbid": {
-        "embedded clearance never walks signed postings (R85)": "fn bound_group_clears\\((?s:(?!\\n    fn ).)*\\.(?:entries|in_range|summary_slices)\\("
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed-model/src/bound/ledger.rs", "rust/crates/query/src/bound/ledger.rs"
       ],
       "require": {

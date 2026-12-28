@@ -3330,12 +3330,6 @@ class ControlPlaneShellTests(ShellCase):
         )
         shell = "staging-disposal"
         for law, original, mutant in (
-            ("embedded fork publication registers the checked child at the retained parent cut",
-             'self.check_child(child.id)?;', ''),
-            ("embedded fork publication registers the checked child at the retained parent cut",
-             'parent.fork_with_birth_locked(child.id, at, child.token_key, &mut family, now)?', 'parent.fork_with_birth_locked(parent.id, at, child.token_key, &mut family, now)?'),
-            ("embedded fork publication registers the checked child at the retained parent cut",
-             'self.begin()?.register(&db, Birth::Fork { source, feed_key })?;', ''),
             ("a drain preserves each attached upload with an unproved outcome",
              ".filter(|(_, upload)| owes(upload.fence.custody()))", ""),
             ("a drain preserves each attached upload with an unproved outcome",

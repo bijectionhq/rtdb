@@ -47,14 +47,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-memory/src/memory.rs"
-      ],
-      "require": {
-        "a branch and a restore of the embedded engine advance every version of its head": "Arc::make_mut\\(&mut state\\)\\.table_versions = Arc::new\\(self\\.state\\.table_versions\\.advanced_all\\(\\)\\);[\\s\\S]*?state\\.table_versions = Arc::new\\(self\\.state\\.table_versions\\.advanced_all\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {

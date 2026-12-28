@@ -29,14 +29,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-memory/src/memory/purge.rs"
-      ],
-      "require": {
-        "embedded purge visits the selected unit prefixes and checks actual event membership": "units\\.iter\\(\\)\\.flat_map\\(\\|unit\\| \\{\\s+self\\.unit_keys\\.range\\(unit\\.0\\.to_vec\\(\\)\\.\\.\\)\\.take_while\\(move \\|key\\| key\\.starts_with\\(&unit\\.0\\)\\)\\s+\\.filter_map\\(\\|key\\| rtdb_typed_model::seek::unit_row\\(key\\)\\)\\s+\\}\\)\\.collect\\(\\)\\s+\\}\\s+fn unit_events<'a>\\(&'a self, units: &BTreeSet<KeyId>\\) -> impl Iterator<Item = &'a Event> \\{\\s+self\\.unit_row_keys\\(units\\)\\.into_iter\\(\\)\\.filter_map\\(move \\|key\\| self\\.rows\\.get\\(&key\\)\\)\\.flat_map\\(EventList::iter\\)[\\s\\S]*?self\\.unit_events\\(units\\)\\.filter\\(move \\|event\\| event\\.erased\\(units\\)\\)[\\s\\S]*?for key in table\\.unit_row_keys\\(units\\) \\{\\s+let Some\\(history\\) = table\\.rows\\.get\\(&key\\) else \\{ continue \\};\\s+if !history\\.iter\\(\\)\\.any\\(\\|event\\| event\\.erased\\(units\\)\\) \\{ continue; \\}\\s+for event in history\\.iter\\(\\)\\.filter\\(\\|event\\| event\\.erased\\(units\\)\\) \\{"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
       ],
       "require": {

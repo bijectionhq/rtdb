@@ -7,14 +7,6 @@
       "require": {
         "index images are projected for active and live staged indexes (SHARD-v2 R60)": "(?s)pub fn maintained_keys\\(.*?let active = defined\\.def\\.indexes\\.iter\\(\\)\\.flat_map\\(move \\|index\\| projections\\(&defined\\.def, index\\)\\.map\\(.*?let staged = defined\\.live_staged\\(now_micros\\)\\.flat_map\\(move \\|stage\\| staged_projections\\(&defined\\.def, stage\\)\\.map\\(.*?active\\.chain\\(staged\\)\\.filter\\(.*?pub fn index_targets\\(.*?maintained_keys\\(defined, generation, now_micros\\)\\.map\\("
       }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory/state.rs"
-      ],
-      "require": {
-        "memory staged backfill derives index entries from stored images (SHARD-v2 R60)": "(?s)Write::Define \\{ def, lineage, visibility, uncovered_fields \\} => \\{\\s*self\\.apply_definition\\(def,\\s+lineage,\\s+visibility,\\s+uncovered_fields,\\s+commit,\\s+effects\\);[\\s\\S]*?fn\\s+apply_definition\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Self::backfill_definition\\(table,\\s+time,\\s+erased,\\s+&previous,\\s+&mut\\s+self\\.sections,\\s+delta\\);\\s*changes\\.entry\\(def\\.table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.wholesale = Some\\(Version\\(at\\)\\);[\\s\\S]*?fn\\s+backfill_definition\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let missing = index_targets\\(&table\\.def, table\\.generation, time\\)\\.filter\\(\\|target\\| !previous\\.contains\\(&target\\.key\\)\\)\\.collect::<Vec<_>>\\(\\);.*?for events in table\\.rows\\.values\\(\\) \\{\\s*let mut held = Vec::new\\(\\);\\s*for event in events \\{\\s*let image = \\(!event\\.erased\\(erased\\)\\)\\.then\\(\\|\\| event\\.image\\(&table\\.def\\)\\)\\.flatten\\(\\);\\s*derive_event\\(&mut held, span\\(event\\.valid\\), image, Some\\(\\(event\\.at, event\\.version\\.system_from\\)\\), &missing, delta\\);"
-      }
     }
   ]
 }

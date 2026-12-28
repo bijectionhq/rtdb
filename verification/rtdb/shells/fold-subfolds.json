@@ -238,14 +238,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-memory/src/memory.rs"
-      ],
-      "require": {
-        "an embedded restore takes the tables that survive it from the head": "let mut state = retained\\.clone\\(\\);\\s*state\\.keep_surviving\\(&self\\.state\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/storage-encoding/src/id/receipts.rs"
       ],
       "require": {

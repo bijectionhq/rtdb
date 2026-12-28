@@ -125,14 +125,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-memory/src/memory/retention.rs"
-      ],
-      "require": {
-        "embedded indexed sealed changes share the window and project only its affirmative prefix": "let window = indexed_change_window\\(after, through, expected, &mut history\\)\\.await\\?;\\s+let page = self\\.read_change_page\\(\\s+super::FeedOpening::Sealed\\(now\\), ChangeCursor::Commit\\(Version\\(after\\)\\), Some\\(window\\.through\\.basis\\.position\\(\\)\\),\\s+limits, window\\.opening\\.rows\\(interest\\.0\\)\\.map\\(super::FeedSelection::Derived\\), ValidSelect::All, scope,\\s+\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {

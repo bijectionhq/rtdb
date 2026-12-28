@@ -30,19 +30,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-memory/src/durable/local/family/journal.rs"
-      ],
-      "require": {
-        "the family keeper opens under its scope and key and replays its selected suffix": "let storage = dir\\.open\\(Kind::Family, scope, key\\)\\?;\\s+let mut replayed = Replayed::begin\\(storage\\.root\\(\\)\\.1\\)\\?;\\s+storage\\.replay\\(&mut \\|_, bytes\\| replayed\\.follow\\(bytes\\)\\)\\?;\\s+let Replayed \\{ base, sequence, suffix, replaces, image \\} = replayed;",
-        "the family root has a published base, a root tag, no predecessor and the decoded digest": "let \\(kind, base, prior, digest, body\\) = decode\\(root\\)\\?;\\s+let begins = journal_w40_step::begins\\(tagged_record\\(kind\\), prior == \\[0; 32\\], family_step::is_published\\(base\\)\\);\\s+require!\\(begins, \"invalid family root\"\\);\\s+let image = Image::read\\(body, None\\)\\?;\\s+require!\\(image\\.digest\\(\\) == digest, \"divergent family root\"\\);",
-        "each family suffix record names its predecessor and the image reconstructed at the admitted turn": "require!\\(!self\\.replaces, \"unretired family replacement\"\\);\\s+let \\(kind, next, prior, digest, body\\) = decode\\(bytes\\)\\?;\\s+require!\\(prior == self\\.image\\.digest\\(\\), \"wrong family predecessor\"\\);\\s+self\\.replaces = self\\.admit\\(tagged_record\\(kind\\), next\\)\\?;\\s+self\\.suffix = journal_w40_step::grown\\(self\\.suffix, bytes\\.len\\(\\) as u64\\)\\.ok_or_else\\(\\|\\| invalid\\(\"family extent overflow\"\\)\\)\\?;\\s+let generation = family_step::journal_generation\\(self\\.base, next, MAX_TURNS\\);\\s+require!\\(journal_w40_step::is_bounded\\(self\\.replaces, generation, self\\.suffix, JOURNAL_LIMIT\\), \"oversize family suffix\"\\);\\s+self\\.image = Image::read\\(body, \\(!self\\.replaces\\)\\.then_some\\(&self\\.image\\)\\)\\?;\\s+require!\\(self\\.image\\.digest\\(\\) == digest, \"divergent family replay\"\\);\\s+self\\.sequence = next;",
-        "a family receipt names the requested position, the selected end and any checkpoint bytes": "let Held\\(receipt\\) = self\\.storage\\.commit\\(Write \\{ position, bytes \\}\\)\\?;\\s+#\\[cfg\\(test\\)\\]\\s+if self\\.lose_reply == Some\\(position\\) \\{\\s+return Err\\(CommitError::Unknown\\(receipt, io::ErrorKind::Interrupted\\.into\\(\\)\\)\\);\\s+\\}\\s+let end = \\(receipt\\.position == position\\)\\.then_some\\(self\\.storage\\.end\\(\\)\\);\\s+let selected = match position \\{\\s+Position::Decision\\(at\\) => local_step::receipt_through\\(end, at\\),\\s+Position::Checkpoint\\(at\\) => local_step::receipt_through\\(end, at\\) && self\\.storage\\.root\\(\\) == \\(at, bytes\\),\\s+\\};\\s+if !selected \\{\\s+return Err\\(CommitError::Unknown\\(receipt, invalid\\(\"wrong family publication\"\\)\\)\\);\\s+\\}\\s+Ok\\(receipt\\)",
-        "the family checkpoint covers the selected end before resetting the suffix": "let through = self\\.storage\\.end\\(\\);\\s+if !journal_step::needs_compaction\\(through, self\\.storage\\.root\\(\\)\\.0\\) \\{ return Ok\\(\\(\\)\\); \\}\\s+let bytes = root\\(self\\.sequence, &self\\.image\\)\\.map_err\\(CommitError::Refused\\)\\?;\\s+self\\.commit\\(Position::Checkpoint\\(through\\), &bytes\\)\\?;\\s+self\\.base = self\\.sequence;\\s+self\\.suffix = 0;",
-        "the family image advances only after the next decision is held": "let next = self\\.storage\\.end\\(\\)\\.checked_add\\(1\\)\\s+\\.ok_or_else\\(\\|\\| CommitError::Refused\\(invalid\\(\"family ordinal exhausted\"\\)\\)\\)\\?;\\s+let receipt = self\\.commit\\(Position::Decision\\(next\\), bytes\\)\\?;\\s+if !replacement \\{ self\\.suffix \\+= bytes\\.len\\(\\) as u64; \\}\\s+self\\.sequence = sequence;\\s+self\\.image = image;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/unit-store/src/ephemeral.rs"
       ],
       "require": {

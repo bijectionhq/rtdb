@@ -10,19 +10,6 @@ from shell_tests.base import ShellCase
 
 
 class HistoryShellTests(ShellCase):
-    def test_refused_pins_keep_the_original_register_and_exact_post_image(self):
-        record = "stationary pin settlement captures the proposal against the original register"
-        reuse = "register reuse compares all three shared maps and the closed names"
-        for law, original, mutant in (
-            (record, "proposal.retention.armed.contains_key(&request)", "false"),
-            (record, "self.head, proposal.head, self.state.ancestry", "self.head, self.head, self.state.ancestry"),
-            (record, "proposal.journal_register(self.register_basis()?)", "self.journal_register(self.register_basis()?)"),
-            (record, "proposal.journal_register(self.register_basis()?)", "proposal.journal_register(proposal.register_basis()?)"),
-            (reuse, "Arc::ptr_eq(&self.refused.0, &next.refused.0)", "true"),
-            (reuse, " && self.closed == next.closed", ""),
-        ):
-            self.check_rejected_replacements("pin-floor", law, original, (mutant,))
-
     def test_publication_bounds_keep_their_own_fields(self):
         for law, original, mutant in (
             ("the record returns the receipt floor from its own publication",
@@ -100,10 +87,6 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(
             "pin-floor", "both folded placements absorb closed names before admission",
             "self.closed.rejects(&name, pin.expires, witnessed_lo)", ("false",), occurrences=2,
-        )
-        self.check_rejected_replacements(
-            "pin-floor", "embedded feed refuses through the same close register",
-            "self.retention.closed.rejection(", ("false",),
         )
 
     def test_a_top_page_hides_behind_its_own_salt(self):
@@ -1828,17 +1811,6 @@ class HistoryShellTests(ShellCase):
              "for (owner, through, digest) in retained.fork_pins"),
             ("cold restore prepares its frontier and resolves time through the registry check",
              "        self.checked_restore_root(db, head).await?;\n", ""),
-            ("a historical fork takes its child stamp and state from the admitted parent cut",
-             "self.fork_locked(id, at, token_key, retained, family, now)?", "self.fork_locked(id, at, token_key, &self.state, family, now)?"),
-            ("embedded fork and restore use admitted history entries",
-             "let retained = basis.into_coverage();",
-             "let retained = &self.state;"),
-            ("embedded fork and restore use admitted history entries",
-             "let retained = basis.into_coverage().as_ref();",
-             "let retained = self.state.as_ref();"),
-            ("an embedded read uses the cut and time from the opened basis",
-             "system_time: basis.recorded_time().unwrap_or(Timestamp::MIN) };",
-             "system_time: self.cut().system_time };"),
             ("a fork adoption binds both root bytes and the basis",
              "birth.image.object() == expected.object()",
              "birth.image.object().through == expected.object().through"),
@@ -2284,8 +2256,6 @@ class HistoryShellTests(ShellCase):
              "file_cap(rtdb_storage_encoding::id::survives_restore(table), capped_at)", "file_cap(false, capped_at)"),
             ("fold-subfolds", "a rebuilt census counts every row of a table that survives a restore",
              "if rtdb_storage_encoding::id::survives_restore(table) { head.cut() } else { cut }", "cut"),
-            ("fold-subfolds", "an embedded restore takes the tables that survive it from the head",
-             "state.keep_surviving(&self.state);", ""),
             ("fold-subfolds", "only the retry receipts table survives a restore",
              "table.schema.as_str() == RECEIPTS_SCHEMA && table.table.as_str() == RECEIPTS_NAME",
              "table.schema.as_str() == RECEIPTS_SCHEMA || table.table.as_str() == RECEIPTS_NAME"),
@@ -4136,39 +4106,6 @@ class HistoryShellTests(ShellCase):
              "let applying = self.head();", "let applying = Cut { basis: rtdb_value::coord::Cut::new(self.head().basis.database_id(), at.0), ..self.head() };"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_embedded_inherited_carries_follow_mask_admission_and_settle_once(self):
-        for law, original, replacement in (
-            ("embedded reflection admits each ancestor's mask at the original erase time in family order",
-             "erase.erased.system_time, &erase.units, &previous", "state.time.unwrap_or(Timestamp::MIN), &erase.units, &previous"),
-            ("embedded reflection admits each ancestor's mask at the original erase time in family order",
-             "masks.sort_unstable_by_key(|(_, erase)| erase.sequence);", ""),
-            ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
-             "event.version.system_from < time.0 && event.valid.contains(time.0)", "event.valid.contains(time.0)"),
-            ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
-             "self.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))",
-             "self.unit_keys.range(unit.0.to_vec()..).take_while(move |_| true)"),
-            ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
-             "for history in table.unit_row_keys(units).into_iter()", "for history in table.unit_row_keys(previous).into_iter()"),
-            ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
-             "event.erased(units) && !event.erased(previous)", "event.erased(units)"),
-            ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
-             "counts_ended(projection, image.row.expires, time.0)", "counts_ended(projection, None, time.0)"),
-            ("the embedded mask moves the exact visible predecessor into only the entitled projection using birth coverage",
-             "kept_group(&table.def, projection, &image.project(added))?", "None"),
-            ("embedded member purge reflects every retained cut before it removes any source payload",
-             "self.reflect_history(family)?;\n        for key in pending", "for key in pending"),
-            ("embedded read capture takes the mask and grouped residue from the same family view",
-             "(family.closed_units(id), family.reflect(id, state)?)\n        };\n        let definitions = state.definitions.as_ref();\n        let mut source = source::MemorySections::new(self,",
-             "(family.closed_units(id), Cow::Borrowed(&state.carries))\n        };\n        let definitions = state.definitions.as_ref();\n        let mut source = source::MemorySections::new(self,"),
-            ("embedded settlement is shared by live erase, expiry and reflection and executes once per exact event and projection",
-             "if self.settled.contains_key(&event) { return Ok(false); }", ""),
-            ("embedded settlement is shared by live erase, expiry and reflection and executes once per exact event and projection",
-             "self.settled.insert(event, time);", ""),
-            ("embedded forks keep only the inherited carry admissions through the selected time",
-             "Arc::make_mut(&mut state.carries).cap(through);", ""),
-        ):
-            self.check_rejected_replacements("kept-settlement", law, original, (replacement,))
 
     def test_no_object_reachable_from_any_image_of_the_newest_root_of_roots_is_retired_or_collected(self):
         # SHARD-v2 §2, K11 (gc-shared-fix): a split receiver lists the giver's files by reference and a merge re-admits the

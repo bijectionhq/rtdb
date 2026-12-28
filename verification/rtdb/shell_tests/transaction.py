@@ -1,8 +1,5 @@
 """Mutation controls for the transaction shells (spec/transaction.allium): typed transactions, submission and sessions."""
 
-import json
-
-from shell_gate import REPOSITORY, RULES, positional_form_failures
 from shell_tests.base import ShellCase
 
 
@@ -775,19 +772,6 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
 
-    def test_embedded_purge_checks_unit_postings_and_event_membership(self):
-        for law, original, mutant in (
-            ("embedded purge visits the selected unit prefixes and checks actual event membership",
-             'self.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))', 'self.unit_keys.range(unit.0.to_vec()..)'),
-            ("embedded purge visits the selected unit prefixes and checks actual event membership",
-             'self.unit_row_keys(units).into_iter().filter_map(move |key| self.rows.get(&key))', 'self.rows.values()'),
-            ("embedded purge visits the selected unit prefixes and checks actual event membership",
-             'self.unit_events(units).filter(move |event| event.erased(units))', 'self.unit_events(units)'),
-            ("embedded purge visits the selected unit prefixes and checks actual event membership",
-             'for key in table.unit_row_keys(units) {', 'for key in table.rows.keys().cloned() {'),
-        ):
-            self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
-
     def test_an_erase_by_unit_reaches_the_rows_that_no_live_table_shows(self):
         for shell, law, original, mutants in (
             ("erased-units", "only a selected put at the erase cut supplies the ended row and its stored interval",
@@ -1083,10 +1067,6 @@ class TransactionShellTests(ShellCase):
              "if !interests.witness_invalidated(id) { continue; }", ("let _ = interests.witness_invalidated(id);",)),
             ("partial positioned cursors still owe rows at the invalidating commit",
              "scan::told_through(position, partial, observed)", ("scan::told_through(position, false, observed)",)),
-            ("embedded positioned pages judge the witness and drain its selected rows at the observed cut",
-             "interest.drained(cursor.version().0, cursor.ordinal().is_some(), at.0)", ("cursor.version() >= at",)),
-            ("embedded positioned pages judge the witness and drain its selected rows at the observed cut",
-             "interest.rows(), interest.evidence.selection().valid, scope", ("interest.rows(), ValidSelect::All, scope",)),
             ("positioned pages without row interests preserve the cursor and read progress at the witness head",
              "adapter_changes_progress(head, request.after, request.after_event.is_some()",
              ("adapter_changes_progress(head, request.after, false",)),
@@ -1708,16 +1688,6 @@ class TransactionShellTests(ShellCase):
              "erasure_id(self.identity.position, self.ordinal)", "erasure_id(self.identity.position, 0)"),
             ("LW replay requires the exact recorded anchor-owner verdict",
              "if recorded != expected { return Err(invalid_record()); }", "if false { return Err(invalid_record()); }"),
-            ("embedded unit evidence follows the requested postings and excludes masked versions",
-             'data.posted_keys(&rtdb_query::sections::seek::unit_entries(unit))', 'BTreeSet::new()'),
-            ("embedded unit evidence follows the requested postings and excludes masked versions",
-             'units.extend(events.iter().filter(|event| !event.erased(erased))', 'units.extend(events.iter()'),
-            ("embedded unit evidence follows the requested postings and excludes masked versions",
-             '!carried.is_disjoint(requested)', 'true'),
-            ("embedded erasure reaches exactly retained members whose lineage includes the issuer",
-             'purge_step::history_retained(member.lease.strong_count())\n            && self.lineage(**id)', 'true\n            && self.lineage(**id)'),
-            ("embedded erasure reaches exactly retained members whose lineage includes the issuer",
-             'self.lineage(**id).any(|(ancestor, _)| ancestor == issuer)', 'true'),
         ):
             self.check_rejected_replacements("unit-lineage-attach", law, original, (mutant,))
 
@@ -2503,10 +2473,6 @@ class TransactionShellTests(ShellCase):
              "submit.ops.iter().any(|op| op.answers(Ask::Erase))"),
             ("every other erase, a native one included, withholds its receipt",
              "            _ => false,", "            _ => true,"),
-            ("the embedded host keeps no digest of an erase it withholds",
-             "let receipt = if redact {", "let receipt = if false {"),
-            ("the embedded host keeps no digest of an erase it withholds",
-             "decided.withheld = decided.erases() && !Evidence::from(decided.recorded.clone()).acknowledges_only(request);", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
@@ -3807,12 +3773,6 @@ class TransactionShellTests(ShellCase):
             ("index images are projected for active and live staged indexes (SHARD-v2 R60)",
              "active.chain(staged).filter(move |(.., key)| seen.insert(key.identity))",
              ("active.filter(move |(.., key)| seen.insert(key.identity))",)),
-            ("memory staged backfill derives index entries from stored images (SHARD-v2 R60)",
-             "let image = (!event.erased(erased)).then(|| event.image(&table.def)).flatten();",
-             ("let image = event.image(&table.def);",)),
-            ("memory staged backfill derives index entries from stored images (SHARD-v2 R60)",
-             "Some((event.at, event.version.system_from)), &missing, delta",
-             ("Some((at, time)), &missing, delta",)),
         ):
             self.check_rejected_replacements("version-ordinal-index", law, original, mutants)
 
@@ -4556,18 +4516,6 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("adapter-judge-step", law, original, (replacement,))
 
-    def test_embedded_indexed_guard_uses_the_retained_registry_dependency(self):
-        law = "embedded indexed guards capture the same retained registry basis and judge its ordered dependency"
-        for original, mutant in (
-            ("let at = since.map_or(db.head, |version| version.0);", "let at = db.head;"),
-            ("if at < db.retention.floor {", "if false {"),
-            ("table.rows.range::<Vec<u8>, _>(lo..hi).flat_map(|(_, events)| table.visible(events, |event| event.erased(erased)))",
-             "table.rows.range::<Vec<u8>, _>(lo..hi).flat_map(|(_, events)| table.visible(events, |_| false))"),
-            ("db.match_witness(&basis.registry, Use::Unchanged, scope, cut.system_time, false, erased)",
-             "Ok(None)"),
-        ):
-            self.check_rejected_replacements("adapter-judge-step", law, original, (mutant,))
-
     def test_indexed_guards_use_one_retained_selection(self):
         shell = "adapter-judge-step"
         for law, original, replacement in (
@@ -4713,26 +4661,12 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
-    def test_embedded_held_answers_follow_the_answer_units(self):
+    def test_shared_page_recording_retains_component_dependencies(self):
         for law, original, replacement in (
-            ("journaled answers cannot be recorded by a volatile read",
-             "reads_w31_step::check_owner(recorded, matches!(target, AnswerTarget::Journal(_))) && self.publication.is_journaled()", "false"),
-            ("the staged page and answer bytes belong to one journal evaluation",
-             "AnswerTarget::Journal(&mut batch)", "AnswerTarget::Memory"),
-            ("embedded held custody binds its address to its own unit dependencies",
-             "*record = self.encode_answer_batch(pending)?;", "*record = None;"),
-            ("embedded held answers refuse a closure intersecting the admitted digests",
-             "held.erasure.check(|unit| erased.contains(unit), |_, _| false)?;", ""),
-            ("embedded held custody binds its address to its own unit dependencies",
-             "let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();\n        pending.push((handle, HeldAnswer { body, erasure: answer.erasure().clone() }));", "let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();\n        pending.push((handle, HeldAnswer { body, erasure: AnswerErasure::default() }));"),
-            ("embedded held custody binds its address to its own unit dependencies",
-             "|record| self.stage_read_answer(record, &mut pending),", "|_| Ok(None),"),
             ("shared page recording retains each answer and each fused component with its own dependencies",
              "scope, &component, input).await?;", "scope, query, answer).await?;"),
             ("shared page recording retains each answer and each fused component with its own dependencies",
              "components.push(record.map(&mut retain).transpose()?);", "components.push(None);"),
-            ("embedded purge retires exactly the intersecting held answers",
-             ".retain(|_, held| !held.erasure.intersects(|unit| units.contains(unit), |_, _| false));", ".clear();"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -4746,10 +4680,6 @@ class TransactionShellTests(ShellCase):
              "dependency, |body, recipe| {", "dependency.recipe"),
             ("a recipe-backed interest authenticates the recipe and opens the retained answer",
              "charge.extend(recipe.saturating_mul(4))", ""),
-            ("embedded registration authenticates both tokens and admits the scoped held cut through the shared live opener",
-             "interest.evidence.check_context(self.id, self.state.incarnation, scope)?;", ""),
-            ("embedded registration authenticates both tokens and admits the scoped held cut through the shared live opener",
-             "erasure.check(|unit| erased.contains(unit), |_, _| false))?;", "Ok(()))?;"),
             ("indexed registration charges membership at the resume cut",
              "let basis = admission_step::indexed_basis(after.position, after.event.is_some());", "let basis = after.position;"),
             ("derived registration checks the interest authority",
@@ -4800,8 +4730,6 @@ class TransactionShellTests(ShellCase):
              "&request.witness.recipe).await?;", ("&request.witness.sealed).await?;",)),
             ("hosted count redemption checks erasure before the shared scoped page",
              "head.fold().check_answer_erasure(observation.erasure(), observation.witness().cut().basis.version())?;", ("",)),
-            ("embedded count redemption uses the same page and checks the family before delivery",
-             "redemption.observation().erasure().check(|unit| current.contains(unit), |_, _| false)?;", ("",)),
             ("a redemption is admitted under its recording and answers with the counted page of its contributors",
              "count_contributors::query_at(&observation, query, cut, incarnation, scope)?", ("query.clone()",)),
         ):
@@ -4999,8 +4927,6 @@ class TransactionShellTests(ShellCase):
             ("unlimited typed seeks resolve a bounded live prefix at a time (R75)",
              "reader_w48_step::batch_room(seek.wanted, result.counted, SEEK_HISTORY_BATCH, spent.then_some(search))",
              "reader_w48_step::batch_room(seek.wanted, result.counted, usize::MAX, spent.then_some(search))"),
-            ("embedded unit postings seek the retained unit index without enumerating rows (R75)",
-             "entries.extend(table.unit_keys.range(range.0.clone()..)", "entries.extend(table.rows.keys()"),
             ("recorded unit answers gather their erasure dependencies by the same unit seek (R75)",
              "if let Some(unit) = crate::read::query_posting(&self.query)", "if let Some(unit) = None"),
             ("recorded unit answers gather their erasure dependencies by the same unit seek (R75)",
@@ -5072,7 +4998,7 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
 
-    def test_primary_row_page_stops_after_the_window_in_both_sources(self):
+    def test_primary_row_page_stops_after_the_window(self):
         for law, original, replacement in (
             ("primary Rows seek a bounded window after the storage key",
              "key, valid_start.is_some());", "key, true);"),
@@ -5089,11 +5015,6 @@ class TransactionShellTests(ShellCase):
              "match after_window(more_keys, restricted) {", "match after_window(more_keys, false) {"),
             ("primary Rows seek a bounded window after the storage key",
              "takes = owed_ranges(&takes, &frontier, false);", "let _ = &frontier;"),
-            ("embedded primary Rows charge the selected history and defer overflow to the page rule",
-             "source_step::history_overflow_step(walk.end(), page.restricted, error)?",
-             "source_step::history_overflow_step(walk.end(), false, error)?"),
-            ("embedded primary Rows roll back every slice of a key that does not fit",
-             "page.window.truncate(held);", ""),
             ("primary Rows seek a bounded window after the storage key",
              "window_end(more_keys, last.is_some())",
              "window_end(false, last.is_some())"),
@@ -5105,8 +5026,6 @@ class TransactionShellTests(ShellCase):
              "wanted: Some(remaining.get()) };\n            let found", "wanted: None };\n            let found"),
             ("hosted primary Rows share one allowance across ranges and stop after one lookahead",
              "if !found.exhausted {\n                walk.end();\n                break;\n            }\n            walk.drained(range)?;", ""),
-            ("embedded primary Rows hydrate only the bounded ordered prefix",
-             "if walk.current().is_none() { return Ok(page.window); }", ""),
             ("ordinary Rows selects a bounded row plan before the scalar read ranges",
              "if matches!(operators[number], PageOperator::PrimaryRows) {", "if false {"),
             ("ordinary Rows selects a bounded row plan before the scalar read ranges",
@@ -5120,19 +5039,8 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
 
-    def test_embedded_ranked_answer_uses_the_serving_source_after_the_matcher(self):
+    def test_staged_custody_and_expiry_share_the_admitted_corpus(self):
         for law, original, replacement in (
-            ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
-             "let cut = TimedCut { system_time: time, ..self.db.cut() };", "let cut = self.db.cut();"),
-            ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
-             "MemorySections::new(self.db, cut, self.scope, state, self.reflected, self.erased)",
-             "MemorySections::new(self.db, cut, self.scope, state, self.reflected, &no_erases)"),
-            ("embedded signed section replay applies the captured version mask",
-             "                    self.state.erased_events(self.erased)", "                    self.state.events().filter(|_| false)"),
-            ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
-             "answer.replays(&ranked, cut, defined, &places, &mut budget, access)", "answer_without_replay()"),
-            ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",
-             "if !possible { return Ok(None); }", "if false { return Ok(None); }"),
             ("staged custody and expiry share the admitted corpus before residual filtering",
              "!tests.as_ref().is_ok_and(|tests| matches!(tests.check(row), Ok(false)))", "predicate.matches(row)"),
             ("staged custody and expiry share the admitted corpus before residual filtering",
@@ -5140,26 +5048,6 @@ class TransactionShellTests(ShellCase):
             ("staged custody and expiry share the admitted corpus before residual filtering",
              "Shape::Fuse { components, .. } => components.first().map(|component| &component.staged),\n",
              ""),
-        ):
-            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
-
-    def test_embedded_total_replay_uses_current_cleared_members(self):
-        for law, original, replacement in (
-            ("embedded total replay admits carries only from current cleared members",
-             "rows.iter(), members.as_ref(), time, access, label, |section", "rows.iter(), None, time, access, label, |section"),
-            ("embedded total replay admits carries only from current cleared members",
-             " && *at <= through", ""),
-            ("embedded total replay admits carries only from current cleared members",
-             "registry.visible(events, |event| event.erased(self.erased))",
-             "registry.visible(events, |_| false)"),
-            ("embedded total replay admits carries only from current cleared members",
-             "key == section && admitted(place)", "key == section"),
-            ("embedded total replay admits carries only from current cleared members",
-             "places.into_iter().filter(|place| admitted(place))",
-             "places.into_iter()"),
-            ("embedded total replay admits carries only from current cleared members",
-             "self.reflected.grouped_carries_at(section, &prefix, through, until, width)?",
-             "self.reflected.grouped_carries_at(section, &prefix, Timestamp::MAX, until, width)?"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -5516,12 +5404,6 @@ class TransactionShellTests(ShellCase):
              "after.generation_floors().purged()"),
             ("a write below its current generation floor never commits",
              "publication.map(|live| live.0), units", "None, units"),
-            ("embedded adjudication carries the ordered timestamp and witnessed lower bound through both settlement paths",
-             '&view, visibility, admitted, at.lower, |request|', '&view, visibility, admitted, time, |request|'),
-            ("embedded adjudication carries the ordered timestamp and witnessed lower bound through both settlement paths",
-             'previous && time.0 <= previous', 'previous && time.0 < previous'),
-            ("embedded adjudication carries the ordered timestamp and witnessed lower bound through both settlement paths",
-             'self.check_pin_fence(&principal, &request.retry_key, request.within)?;', ''),
             ("the ordered generation decision uses a live clock observation",
              "request.publication_live_until().map(|t| t.0), request.has_generation_lease()", "request.publication_live_until().map(|t| t.0), false"),
         ):
@@ -5715,47 +5597,7 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_positional_form_changes_its_name_with_its_shape(self):
-        check, = (check for check in json.loads((RULES / "embedded-reservation.json").read_text())["checks"] if "positional_form" in check)
-        form = check["positional_form"]
-        sources = {path: REPOSITORY.read(path) for path in REPOSITORY.paths(check["paths"])}
-
-        def failures(path, original, replacement):
-            changed = REPOSITORY.root / path
-            self.assertIn(original, sources[changed])
-            return list(positional_form_failures(
-                REPOSITORY.root, {**sources, changed: sources[changed].replace(original, replacement, 1)}, "form", form))
-
-        writer, submit, model = form["writer"], "rust/crates/typed-model/src/submit.rs", "rust/crates/typed-model/src/model.rs"
-        table, recorded = "rust/crates/storage-encoding/src/id/table.rs", "rust/crates/typed-model/src/submit/recorded.rs"
-        # What decides no byte may change under one name.
-        for path, original, replacement in (
-            (submit, "/// A whole row version, commit terms filled.", "/// Another comment."),
-            (recorded, "pub closed: BTreeSet<KeyId>,", "pub(crate) closed: BTreeSet<KeyId>,"),
-            (table, "    pub schema: String,", "    pub(crate) schema: String,"),
-        ):
-            with self.subTest(harmless=replacement):
-                self.assertEqual(failures(path, original, replacement), [])
-        for item, path, original, replacement in (
-            ("Write", submit, "    Drop(TableName),\n    /// A whole row version", "    /// A whole row version"),
-            ("Write", submit, "expiries: BTreeSet<i64>,\n    },\n    SetGlobal", "expiries: BTreeSet<i64>,\n        at: u64,\n    },\n    SetGlobal"),
-            ("Row", model, "    pub key: PrimaryKey,\n    pub units: BTreeSet<Vec<u8>>,", "    pub units: BTreeSet<Vec<u8>>,\n    pub key: PrimaryKey,"),
-            ("encode", writer, "self.predecessor.0, self.principal,", "self.principal, self.predecessor.0,"),
-            ("DeleteValidTime", submit, "pub enum DeleteValidTime {\n    FromCommit,", "pub enum DeleteValidTime {\n    FromCommit(u64),"),
-            ("PrimaryKey", "rust/crates/typed-model/src/model/primary_key.rs", "    pub prefix: Vec<u8>,\n    pub suffix: Vec<u8>,", "    pub suffix: Vec<u8>,\n    pub prefix: Vec<u8>,"),
-            ("ArmEffects", recorded, "pub closed: BTreeSet<KeyId>,", "pub closed: Vec<KeyId>,"),
-            ("ArmEffects", recorded, "Serialize, Deserialize)]\npub struct ArmEffects", "Deserialize)]\npub struct ArmEffects"),
-            ("TableRef", table, "    pub schema: String,", "    #[serde(default)]\n    pub schema: String,"),
-            ("TableRef", table, "Hash, serde::Serialize, serde::Deserialize))]", 'Hash, serde::Serialize, serde::Deserialize), serde(into = "String"))]'),
-        ):
-            with self.subTest(replacement=replacement):
-                found, = failures(path, original, replacement)
-                self.assertIn(f"{item} is stored as", found)
-        self.assertIn("holds Unlisted", failures(submit, "    FromCommit,", "    FromCommit(Unlisted),")[1])
-        # The name in the source and the name of the stated shape are one.
-        self.assertIn("does not write", failures(writer, form["name"], form["name"][:-1] + "9")[0])
-
-    def test_embedded_reservations_defer_in_one_direction_and_expire_without_publication(self):
+    def test_reservations_check_rival_footprints_and_signed_dependencies(self):
         shell = "embedded-reservation"
         for law, original, replacement in (
             ("only a turn whose footprint the decision changes blocks a reserved attempt",
@@ -5766,65 +5608,10 @@ class TransactionShellTests(ShellCase):
              "reservation_step::posting_read(at.map(|instant| instant.0), expires)", "true"),
             ("a guard matches its signed dependency",
              "dependency.matcher(Use::Unchanged).commit(delta, read) == Effect::Recheck", "false"),
-            ("answer footprints come only from an authenticated observation of the conflicting submission",
-             "self.reservation_footprint(request, guard, visibility.read_scope()),", "Ok(Vec::new()),"),
-            ("answer footprints come only from an authenticated observation of the conflicting submission",
-             "let answer = self.open_query_replay(dependency, &erased).map_err(invalid)?;",
-             "let answer = self.decode_query_witness(sealed, recipe).map_err(invalid)?;"),
-            ("answer footprints come only from an authenticated observation of the conflicting submission",
-             "self.id, principal, self.state.incarnation,\n                    self.reservation_footprint(request, guard, visibility.read_scope()),",
-             "self.id, principal, 0,\n                    self.reservation_footprint(request, guard, visibility.read_scope()),"),
             ("the serving order boundary preserves the lapsed turn's expiry kind",
              'public::EXPIRED.named("rtdb.tx/reservation-expired")',
              'Code::new("rtdb.tx/reservation-expired", Kind::Conflict(ConflictKind::Conflict))'),
-            ("a deferred attempt publishes neither a receipt nor the candidate state",
-             "return Ok(OrderedDecision::Deferred { until });", ""),
-            ("a deferred attempt publishes neither a receipt nor the candidate state",
-             "        let (state, effects) = self.stage(&decided, &advance, reflected, &erased)?;\n",
-             "        let (state, effects) = self.stage(&decided, &advance, reflected, &erased)?;\n        self.commit(&decided, state.clone(), effects.clone(), &mut family)?;\n"),
-            ("a deferred attempt publishes neither a receipt nor the candidate state",
-             "let check = self.reservations.check(turn);", "let check = reservation::Check::default();"),
-            ("the folded bound dominates absence and occupied slots bypass reservation admission",
-             "RetryRoute::Retained => return unrecorded(self.replay_ordered(request, principal)),",
-             "RetryRoute::Retained => {}"),
-            ("the folded bound dominates absence and occupied slots bypass reservation admission",
-             "self.state.table_versions.require(expected, family.independent(id))?;", ""),
-            ("the folded bound dominates absence and occupied slots bypass reservation admission",
-             "self.state.table_versions.require(expected, family.independent(id))?;",
-             "self.state.table_versions.require(expected, true)?;"),
-            ("the native replay supplies the refusal head before fresh application",
-             "SubmitJudge::compare_receipt(retained, None, || {", "SubmitJudge::compare_receipt(None, None, || {"),
-            ("the native replay supplies the refusal head before fresh application",
-             "Ok(Some(rtdb_typed_model::submit::Recorded::Refused { head, cause })) => SubmitOrder::RecordedRefusal { head, cause },",
-             "Ok(Some(rtdb_typed_model::submit::Recorded::Refused { cause, .. })) => SubmitOrder::Refused(cause),"),
             # A record that installs by another way than the live decision, or without its place in this history.
-            ("a live decision and its record leave the engine through the same two steps",
-             "let (state, effects) = self.stage(decided, &advance, carries, &erased)?;",
-             "let (state, effects) = (self.state.as_ref().clone(), Effects::default());"),
-            ("an installed record is of this database, of the next position and under a free key",
-             "self.receipts.contains_key(&decided.receipt_key())", "false"),
-            ("an installed record is of this database, of the next position and under a free key",
-             "evidence_step::successor(self.head, head.cut.through.0)", "true"),
-            ("the issuer records erasures before publication and settles at the decision time after storing the receipt",
-             "erasures.is_some(), decided.withheld,", "erasures.is_some(), false,"),
-            ("the issuer records erasures before publication and settles at the decision time after storing the receipt",
-             "if let Some(time) = settle_at { self.settle_issued(family, position, Timestamp(time)); }",
-             "if let Some(time) = settle_at.filter(|_| !redact) { self.settle_issued(family, position, Timestamp(time)); }"),
-            ("an installed record continues the log it was decided on",
-             "decided.predecessor == self.state.ancestry", "true"),
-            ("each position takes its name from the one before it and from what took it",
-             "        state.ancestry = self.state.ancestry.after(&self.key, &self.id, position, state.time, step);\n", ""),
-            ("a record opens whole or not at all, and its fingerprint is that of its own parts",
-             "        if !input.is_empty() { return Err(invalid()); }\n", ""),
-            ("a record opens whole or not at all, and its fingerprint is that of its own parts",
-             "self.request.fingerprint().is_ok_and(|fingerprint| fingerprint == self.fingerprint)", "true"),
-            ("an embedded receipt depends on the units of the arm its bound denied",
-             "        units.extend(request.denied_units(prepared.outcome()).iter().map(|unit| KeyId::of(unit)));\n", ""),
-            ("the embedded commitments are taken under the blinding of their own part",
-             "&submit.retry_key, blinding.as_ref())", "&submit.retry_key, None)"),
-            ("an embedded receipt slot holds the digest of its key and never the key",
-             "receipts: imbl::OrdMap<rtdb_domain::retry_identity::RetryIdentity, MemoryReceipt>,",
-             "receipts: imbl::OrdMap<(Digest, rtdb_domain::retry_identity::RetryIdentity), MemoryReceipt>,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

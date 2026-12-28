@@ -1,14 +1,6 @@
 {
   "checks": [
     {
-      "paths": [
-        "rust/crates/typed-memory/src/memory/family/transition.rs"
-      ],
-      "require": {
-        "embedded fork publication registers the checked child at the retained parent cut": "let ForkOrder \\{ child, feed_key \\} = order;\\s+self\\.require_published\\(parent\\.id\\)\\?;\\s+self\\.check_member\\(parent\\)\\?;\\s+self\\.check_child\\(child\\.id\\)\\?;\\s+self\\.check_turn\\(\\)\\?;\\s+let source = FamilyCut \\{ database: parent\\.id, position: at, time: parent\\.retained\\(at\\)\\?\\.time \\};\\s+let db = \\{\\s+let mut family = parent\\.erasures\\.lock\\(\\)\\.expect\\(\"memory erase ledger\"\\);\\s+parent\\.fork_with_birth_locked\\(child\\.id, at, child\\.token_key, &mut family, now\\)\\?\\s+\\};\\s+self\\.begin\\(\\)\\?\\.register\\(&db, Birth::Fork \\{ source, feed_key \\}\\)\\?;"
-      }
-    },
-    {
       "paths": ["rust/crates/fork-staging/src/staging_step.rs"],
       "require": {
         "an attempt holds at most 64 uploads at a time": "pub\\(super\\) const MAX_LIVE_UPLOADS: usize = 64;"

@@ -635,15 +635,6 @@ class ReadShellTests(ShellCase):
             ("the durable single-owner guard uses the shared verdict and the ordered count (R77)",
              "let judgment = predecessor.judge(&table, premise, since, |generation, since| {",
              ("let judgment = bypass(&table, premise, since, |generation, since| {",)),
-            ("every embedded retained put contributes an occupancy posting inside the commit delta (R77)",
-             "delta.entry(rtdb_index::occupancy::key(table.table_ref())).or_default().push(posting);",
-             ("drop(posting);",)),
-            ("every embedded retained put contributes an occupancy posting inside the commit delta (R77)",
-             "self.unit_keys.extend(event.posted()",
-             ("self.unit_keys.extend(std::iter::empty::<[u8; 32]>()",)),
-            ("every embedded retained put contributes an occupancy posting inside the commit delta (R77)",
-             "EventOperation::Put(row) => Some(row),",
-             ("EventOperation::Put(_) => None,",)),
             ("a prefetched count binds the range and dependencies to the same reader cut",
              "shown.count(table, range, &mut counted).await?",
              ("0", "reader.count(table, range, &mut counted).await?")),
@@ -1512,15 +1503,6 @@ class ReadShellTests(ShellCase):
              "same_database && fresh && in_range && within_window(at, after, window)"),
             ("a replacement pin must be timed and carry a different full digest",
              "    timed && digest == 32 && !same\n}", "    timed && digest == 32\n}"),
-            ("embedded indexed sealed changes share the window and project only its affirmative prefix",
-             "Some(window.through.basis.position()),",
-             "Some(through),"),
-            ("embedded indexed sealed changes share the window and project only its affirmative prefix",
-             "super::FeedOpening::Sealed(now), ChangeCursor::Commit(Version(after)),",
-             "super::FeedOpening::Sealed(now), ChangeCursor::Commit(Version(0)),"),
-            ("embedded indexed sealed changes share the window and project only its affirmative prefix",
-             "window.opening.rows(interest.0).map(super::FeedSelection::Derived)",
-             "None"),
             ("hosted registry windows use the retained floor and restore bound before opening the registry",
              "inside: false }, Some(through), min_floor, Follows::Every(&[scope])).await?",
              "inside: false }, Some(through), 0, Follows::Every(&[scope])).await?"),
@@ -2015,15 +1997,6 @@ class ReadShellTests(ShellCase):
             with self.subTest(law=law):
                 self.check_rejected_replacements("interval-cut", law, original, (mutant,))
 
-    def test_embedded_submit_authenticates_the_unchanged_witness(self):
-        for law, original, mutant in (
-            ("the embedded judge authenticates the unchanged witness before matching its scope, clock and erasures",
-             'witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| WitnessError::Invalid)?;', ''),
-            ("the embedded judge authenticates the unchanged witness before matching its scope, clock and erasures",
-             'Use::Unchanged, self.scope, time, false, self.erased', 'Use::Unchanged, self.scope, time, false, &BTreeSet::new()'),
-        ):
-            self.check_rejected_replacements("place-census", law, original, (mutant,))
-
     def test_held_answer_lifetime_and_authentication(self):
         self.check_rejected_replacements(
             "view-cache", "the cell captures the buffer pool of the same residence as the writer",
@@ -2049,8 +2022,6 @@ class ReadShellTests(ShellCase):
              "read.confirm_answers(tokens).await.map_err(|error| refusal_of(&error))?;", ("",)),
             ("lease retirement confirms absence at the same mount",
              "is_absent(custody.head_fresh(key).await)", ("is_absent(stale_head)",)),
-            ("embedded held custody binds its address to its own unit dependencies",
-             "erasure.check(|unit| closed.contains(unit), |_, _| false)?;", ("",)),
             ("a durable purge fence precedes the first page",
              "if &self.key(address)? != key { return Ok(true); }", ("",)),
             ("a fresh reservation replaces an older marker before spending its tag",
