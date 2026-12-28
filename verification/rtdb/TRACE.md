@@ -1069,7 +1069,7 @@ The table says what is registered. A run record says what passed.
 | [`ended_answers`](../verus/ended_answers/area.json) | 17 | 21 | `rust/crates/reclaim-ledger/src/held_answers/ended.rs`, `rust/crates/reclaim-ledger/src/held_answers_step.rs` |
 | [`ended_label_step`](../verus/ended_label_step/area.json) | 6 | 4 | `rust/crates/tx/src/ended_label_step.rs` |
 | [`ended_name`](../verus/ended_name/area.json) | 7 | 3 | `rust/crates/cell-registers/src/ended_name.rs` |
-| [`ended_node`](../verus/ended_node/area.json) | 13 | 20 | `rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs`, `rust/crates/log/src/ended_node/covered_end.rs` |
+| [`ended_node`](../verus/ended_node/area.json) | 17 | 21 | `rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs`, `rust/crates/log/src/ended_node/covered_end.rs` |
 | [`ended_page`](../verus/ended_page/area.json) | 1 | 3 | `rust/crates/query/src/sections/read/ended_page.rs` |
 | [`ended_slices`](../verus/ended_slices/area.json) | 5 | 7 | `rust/crates/index/src/derive/ended.rs` |
 | [`entity_handle`](../verus/entity_handle/area.json) | 10 | 5 | `rust/crates/storage-encoding/src/id/entity.rs`, `rust/crates/storage-encoding/src/id/handle.rs`, `rust/crates/storage-encoding/src/signed_word.rs` |
@@ -1683,7 +1683,7 @@ The table says what is registered. A run record says what passed.
 | [`series_window`](../verus/series_window/area.json) | 7 | 6 | `rust/crates/typed-model/src/read/series/window.rs` |
 | [`served_break`](../verus/served_break/area.json) | 10 | 10 | `rust/crates/served/src/served/breaks.rs`, `rust/crates/served/src/served/settle_step.rs` |
 | [`served_claim`](../verus/served_claim/area.json) | 5 | 3 | `rust/crates/log/src/segment_log/served_step.rs` |
-| [`served_exit`](../verus/served_exit/area.json) | 11 | 12 | `rust/crates/cell-custody/src/logkeeper_logs/give_up.rs`, `rust/crates/cell-registers/src/probe/pace.rs`, `rust/crates/cell-registers/src/records/exit_limit.rs` |
+| [`served_exit`](../verus/served_exit/area.json) | 11 | 13 | `rust/crates/cell-custody/src/logkeeper_logs/give_up.rs`, `rust/crates/cell-registers/src/probe/pace.rs`, `rust/crates/cell-registers/src/records/exit_limit.rs` |
 | [`served_settling`](../verus/served_settling/area.json) | 2 | 4 | `rust/crates/cell-custody/src/logkeeper_logs/settling.rs` |
 | [`serving_cut`](../verus/serving_cut/area.json) | 11 | 8 | `rust/crates/database/src/serving/cut_step.rs` |
 | [`session_access`](../verus/session_access/area.json) | 7 | 9 | `rust/crates/session/src/txn/access_step.rs` |

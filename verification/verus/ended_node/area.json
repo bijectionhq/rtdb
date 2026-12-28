@@ -13,6 +13,10 @@
   ],
   "required_functions": {
     "proof::settle_node::begin": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+    "proof::settle_node::ask": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+    "proof::settle_node::begin_close": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+    "proof::settle_node::pass_over": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
+    "proof::settle_node::end_log": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
     "proof::settle_node::SettleNode::on": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
     "proof::settle_node::SettleNode::step": "rust/crates/cell-custody/src/logkeeper_logs/settle_node.rs",
     "proof::covered_end::covered_end": "rust/crates/log/src/ended_node/covered_end.rs",
