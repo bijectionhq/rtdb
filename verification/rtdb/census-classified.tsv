@@ -32171,6 +32171,7 @@ rust/crates/storage-encoding/src/value/opened.rs	of	shell	pushes the value onto 
 rust/crates/storage-encoding/src/value/opened.rs	push	shell	lists the members of an entry by its kind; opened_step::append_entry appends it
 rust/crates/storage-encoding/src/value/opened.rs	push_members	shell	pushes each member in its order
 rust/crates/storage-encoding/src/zone.rs	beyond	shell	builds one refusal
+rust/crates/storage-encoding/src/zone.rs	calm	shell	certified: is_calm decides; asks it of each zone and names the first that fails
 rust/crates/storage-encoding/src/zone.rs	database	shell	decodes the bundled database once
 rust/crates/storage-encoding/src/zone.rs	eq	shell	compares the names
 rust/crates/storage-encoding/src/zone.rs	fixed_offset	shell	reads the offset of a zone that has only one

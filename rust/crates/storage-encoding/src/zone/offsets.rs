@@ -83,7 +83,7 @@ pub open spec fn one_change(zone: Zone, from: int) -> bool {
 
 /// The changes of the zone lie three days apart, and its offsets are those of a clock. Three days hold every instant at
 /// which a clock can show one of two readings that lie within 36 hours. LAW `a_calm_zone_is_steady` in `yearly.rs` derives
-/// it from a finite check of the data, and a test makes that check of every zone. A new edition of the data must pass it.
+/// it from a finite check of the data, which every zone passes before the zone database answers anything.
 pub open spec fn steady(zone: Zone) -> bool {
     &&& forall|at: int| -64_800 <= #[trigger] zone(at) <= 64_800
     &&& forall|from: int| #[trigger] one_change(zone, from)

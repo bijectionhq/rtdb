@@ -43,7 +43,7 @@ Admission recursively visits nested values without allocating.
 Durable Arrow schemas retain their existing physical date types.
 
 `ZoneId` uses the process's zone database, decoded from an OpenJDK `tzdb.dat` on the first region lookup, including historical offsets and recurring future rules.
-A replacement that cannot be read or decoded fails every region lookup with `xtdb/tzdb-unavailable`; fixed offsets still resolve.
+A database that cannot be decoded, or in which a zone changes twice within three days or breaks another premise of the zone laws (`calm` in `src/zone/yearly.rs`), fails every region lookup with `rtdb/tzdb-unavailable`; fixed offsets still resolve.
 Overlaps prefer the earlier offset unless a valid preferred offset is supplied; gaps move forward, and start-of-day uses the first valid instant of the date.
 `ZoneId::offset_at` accepts every signed 64-bit second for fixed offsets and fixed-rule regions; regions with transitions retain Java Instant and calendar bounds.
 The default bundle, source archive checksum, license files and override contract are in link:data/tzdb/README.adoc[timezone data provenance].

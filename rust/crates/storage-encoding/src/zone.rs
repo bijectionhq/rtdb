@@ -250,8 +250,19 @@ static BUNDLED_TZDB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tzdb.dat"
 
 static DATABASE: OnceLock<Result<Database>> = OnceLock::new();
 
+/// The database, if the laws of [`yearly`] and [`offsets`] hold of each zone in it.
+fn calm(database: Database) -> std::result::Result<Database, String> {
+    let restless = database.zones.iter().find(|zone| database.rules.get(zone.rules).is_none_or(|rules| {
+        !yearly::is_calm(rules.initial, &rules.transitions, &rules.recurring)
+    }));
+    match restless {
+        Some(zone) => Err(format!("The changes of {} do not lie three days apart or do not recur as its last listed one", zone.name)),
+        None => Ok(database),
+    }
+}
+
 fn database() -> Result<&'static Database> {
-    DATABASE.get_or_init(|| tzdb::decode(BUNDLED_TZDB).map_err(|message| {
+    DATABASE.get_or_init(|| tzdb::decode(BUNDLED_TZDB).and_then(calm).map_err(|message| {
         Anomaly::from_code(rtdb_value::errors::TZDB_UNAVAILABLE, format!("Unable to load TZDB time-zone rules from the bundled tzdb.dat: {message}"))
     })).as_ref().map_err(Clone::clone)
 }
@@ -277,13 +288,17 @@ mod tests {
         assert_eq!(tzdb_version().unwrap(), TZDB_VERSION);
     }
 
-    /// The premise of the laws in `yearly` and `offsets`, asked of each zone that ships. A new edition of the data must pass it.
-    #[test]
-    fn every_zone_changes_at_most_once_within_three_days() {
-        let database = database().unwrap();
-        for zone in &database.zones {
-            let rules = &database.rules[zone.rules];
-            assert!(yearly::is_calm(rules.initial, &rules.transitions, &rules.recurring), "{}", zone.name);
+    fn one_zone(transitions: Vec<(i64, i32)>) -> Database {
+        Database {
+            version: "test".into(),
+            zones: vec![tzdb::Zone { name: "Test/Zone".into(), rules: 0 }],
+            rules: vec![Rules { initial: 0, fixed: false, transitions, recurring: Vec::new() }],
         }
+    }
+
+    #[test]
+    fn a_database_with_a_zone_that_changes_twice_within_three_days_is_refused() {
+        assert!(calm(one_zone(vec![(0, 3_600), (259_200, 0)])).is_ok());
+        assert!(calm(one_zone(vec![(0, 3_600), (259_199, 0)])).unwrap_err().contains("Test/Zone"));
     }
 }

@@ -1,8 +1,8 @@
 //! The offset at an instant, from the changes of a zone that its data lists and from those that recur every year.
 //!
 //! [`offset_at`] reads the instant and the data of the zone and nothing else ([`zone_of`]). LAW `a_calm_zone_is_steady`: a
-//! zone whose data is [`calm`] changes at most once within any three days, in every year. That premise is finite, so a
-//! test asks it of each zone that ships.
+//! zone whose data is [`calm`] changes at most once within any three days, in every year. That premise is finite, and
+//! [`is_calm`] decides it for each zone before the zone database answers anything.
 
 #![allow(unexpected_cfgs)]
 
@@ -591,8 +591,7 @@ pub(super) fn offset_at(initial: i32, listed: &[(i64, i32)], yearly: &[Rule], se
     Ok(yearly[yearly.len() - 1].after)
 }
 
-/// Whether the data of a zone is [`calm`]. The test over the zones that ship asks it.
-#[cfg(any(test, verus_keep_ghost))]
+/// Whether the data of a zone is [`calm`]. The zone database is refused if one of its zones is not.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out ==> calm(initial, listed@, yearly@)))]
 pub(super) fn is_calm(initial: i32, listed: &[(i64, i32)], yearly: &[Rule]) -> bool {
     if initial < -64_800 || 64_800 < initial { return false; }
