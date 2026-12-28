@@ -1575,6 +1575,30 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
+    def test_unborn_receipt_keeps_the_complete_retirement(self):
+        shell = "fork-discard-fence"
+        self.check_forbidden_replacements(
+            shell, "the fence adapter cannot revive the retired keyed fork discard protocol",
+            "pub struct FenceClaim {", ("pub struct DiscardOrder {",),
+        )
+        encode = "an unborn receipt writes the child, feed key, reservation and decision in order"
+        decode = "an unborn receipt reads its own tag and both commitments with no trailing bytes"
+        lengths = "the receipt counts each name and the feed key in two bytes"
+        child = "the receipt opens the cell, domain, pool and database in order"
+        for law, original, mutants in (
+            (encode, "cell.as_str(), domain.as_str(), name.as_str()", ("cell.as_str(), name.as_str()",)),
+            (encode, "out.extend_from_slice(db.as_bytes());", ("",)),
+            (encode, "put(&mut out, feed_key.as_bytes());", ("",)),
+            (encode, "out.extend_from_slice(decision);", ("out.extend_from_slice(reservation);",)),
+            (decode, "bytes.strip_prefix(TAG)?", ("bytes",)),
+            (decode, "let (reservation, decision) =", ("let (decision, reservation) =",)),
+            (decode, "if !step::is_whole(rest.len())", ("if false",)),
+            (lengths, "step::length_bytes(part.len())", ("step::length_bytes(0)",)),
+            (lengths, "step::length_of(high, low)", ("step::length_of(low, high)",)),
+            (child, "let (cell, domain, pool) =", ("let (cell, pool, domain) =",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_publication_keeps_fork_evidence_and_discard_bound_to_their_authority(self):
         for law, original, mutants in (
             ("the hosted discard passes its routed child and original feed and retry keys",
@@ -1583,27 +1607,9 @@ class ControlPlaneShellTests(ShellCase):
             ("both hosted order digests come from the same reservation inputs",
              "feed_key: &req.feed_key, retry_key: req.retry_key.wire_bytes()",
              ("feed_key: &[], retry_key: req.retry_key.wire_bytes()", "feed_key: &req.feed_key, retry_key: [0; 32]")),
-            ("the discard order is derived from the reservation's identity",
-             ".chain_update(self.source.parent)", ("",)),
-            ("the discard order is derived from the reservation's identity",
-             ".chain_update(self.source.cut.position.to_be_bytes())", ("",)),
-            ("the discard order is derived from the reservation's identity",
-             ".chain_update([u8::from(stamp.is_some())])", ("",)),
-            ("the discard order is derived from the reservation's identity",
-             ".chain_update([u8::from(self.source.filtered)])", ("",)),
             ("both hosted order digests come from the same reservation inputs",
              "reservation: digests.reservation, decision: digests.decision",
              ("reservation: digests.decision, decision: digests.reservation",)),
-            ("the discard order is derived from the reservation's identity",
-             ".chain_update(self.pool.as_bytes())", (".chain_update(self.cell.as_bytes())", "")),
-            ("the discard order is derived from the reservation's identity",
-             ".chain_update(reservation)", (".chain_update(self.retry_key)",)),
-            ("the discard order is derived from the reservation's identity",
-             "rtdb/fork-discard/v2", ("rtdb/fork-reservation/v2",)),
-            ("the reservation binds the original fork retry key",
-             ".chain_update(self.retry_key)", (".chain_update([0; 32])",)),
-            ("an unborn retirement names the ordered home child feed and decision",
-             "fence.child.db.into_bytes() != child", ("false",)),
         ):
             self.check_rejected_replacements("fork-discard-fence", law, original, mutants)
         for original in (
