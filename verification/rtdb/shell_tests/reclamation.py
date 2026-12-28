@@ -179,11 +179,11 @@ class ReclamationShellTests(ShellCase):
              ".all(|mark| mask_step::source_prefix_covers(mark.version, through))",
              (".any(|mark| mask_step::source_prefix_covers(mark.version, through))",)),
             ("the data and section audits cache content under the authenticated source cut",
-             "let name = source.audit_name(table, &key);\n        let name = match role",
-             ("let name = audited_name(table, &key);\n        let name = match role",)),
+             "let name = source.audit_name(table, &key);",
+             ("let name = audited_name(table, &key);",)),
             ("the data and section audits cache content under the authenticated source cut",
-             "let name = source.audit_name(table, &key);\n        let",
-             ("let name = audited_name(table, &key);\n        let",)),
+             'let name = format!("section:{}", source.audit_name(table, &key));',
+             ('let name = format!("section:{}", audited_name(table, &key));',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -751,8 +751,8 @@ class ReclamationShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             "complete-listing", "collection closes no name without its readings",
-            "if !probe.close_after(store.as_ref(), unneeded).await? { continue; }",
-            ("if !probe.close(store.as_ref()).await? { continue; }",),
+            "for (key, probe, unneeded) in decided {\n            if !probe.close_after(store, unneeded).await?",
+            ("for (key, probe, unneeded) in decided {\n            if !probe.close(store).await?",),
         )
 
     def test_retained_custody_and_republication(self):
