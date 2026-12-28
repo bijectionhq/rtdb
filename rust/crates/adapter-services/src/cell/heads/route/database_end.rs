@@ -27,6 +27,28 @@ fn wire_cut(cut: StatedLostCut) -> proto::LostCut {
     }
 }
 
+enum Signable {
+    Live(rtdb_cell::head_access::Pool),
+    Ended(Box<StatedEnd>),
+}
+
+fn signable(answer: EndAnswer, db: uuid::Uuid, incidents: &dyn rtdb_observe::IncidentSink) -> Reply<Signable> {
+    match answer {
+        EndAnswer::Unknown => Err(Reason::Unauthorized(Default::default())),
+        EndAnswer::AskAgain(error) => {
+            if let Some(error) = error { tracing::warn!(database = %db, code = %error.code.name, "The head of a database could not be read for a signed end"); }
+            Err(Reason::Unavailable(Empty {}))
+        }
+        EndAnswer::Unexplained => Err(gone(GoneCause::Unspecified)),
+        EndAnswer::Disagreement(detail) => {
+            incidents.record(rtdb_observe::Incident::new(END_DISAGREES_TOTAL, TERMINAL_EVIDENCE_UNSETTLED.name, detail).with_database(db.to_string()));
+            Err(Reason::Unavailable(Empty {}))
+        }
+        EndAnswer::NotEnded { pool } => Ok(Signable::Live(pool)),
+        EndAnswer::Ended(stated) => Ok(Signable::Ended(stated)),
+    }
+}
+
 impl BoundHeads {
     /// What this pool states of how the database ended, as a signed envelope, and `None` while it lives. A capability hears
     /// it where a route question would tell it the end. A node that cannot report a contradiction signs nothing.
@@ -44,19 +66,9 @@ impl BoundHeads {
         let db = database.uuid();
         let answer = access.stated_end(db, self.principal.tenant_member(), covers(capability, db, now), &birth_key, self.heads.database_opener.as_ref())
             .await.map_err(|error| refusal(&error))?;
-        let (pool, end) = match answer {
-            EndAnswer::Unknown => return Err(Reason::Unauthorized(Default::default())),
-            EndAnswer::AskAgain(error) => {
-                if let Some(error) = error { tracing::warn!(database = %db, code = %error.code.name, "The head of a database could not be read for a signed end"); }
-                return Err(Reason::Unavailable(Empty {}));
-            }
-            EndAnswer::Unexplained => return Err(gone(GoneCause::Unspecified)),
-            EndAnswer::Disagreement(detail) => {
-                incidents.record(rtdb_observe::Incident::new(END_DISAGREES_TOTAL, TERMINAL_EVIDENCE_UNSETTLED.name, detail).with_database(db.to_string()));
-                return Err(Reason::Unavailable(Empty {}));
-            }
-            EndAnswer::NotEnded { pool } => (pool, None),
-            EndAnswer::Ended(stated) => {
+        let (pool, end) = match signable(answer, db, incidents.as_ref())? {
+            Signable::Live(pool) => (pool, None),
+            Signable::Ended(stated) => {
                 let StatedEnd {
                     pool, end, head_version, position, unreadable_by_micros, dropped_at_micros, ordered, recorded_at_millis, lost_cut,
                 } = *stated;

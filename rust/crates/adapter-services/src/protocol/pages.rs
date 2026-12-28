@@ -463,6 +463,41 @@ fn same_delivery(left: &SharedChange, right: &SharedChange) -> bool {
     delivery_position(left) == delivery_position(right)
 }
 
+fn delivery_prefix(
+    groups: &BTreeMap<u64, Vec<SharedChange>>, limit: usize,
+) -> Outcome<(Vec<(Version, &[SharedChange])>, usize)> {
+    let internal = || Reason::Internal(proto::Empty {});
+    let mut remaining = limit;
+    let mut prefix = Vec::new();
+    for (&at, events) in groups.iter() {
+        if remaining == 0 { break; }
+        let mut end = 0;
+        for delivery in events.chunk_by(same_delivery).take(remaining) {
+            (end, remaining) = pages_step::take_delivery(end, remaining, delivery.len(), events.len())
+                .ok_or_else(internal)?;
+        }
+        if end > 0 { prefix.push((Version(at), events.split_at(end).0)); }
+    }
+    let count = limit - remaining;
+    Ok((prefix, count))
+}
+
+fn prefix_cursor(
+    groups: &BTreeMap<u64, Vec<SharedChange>>, prefix: &[(Version, &[SharedChange])], count: usize, total: usize, through: u64,
+) -> Outcome<(u64, Option<proto::ChangeEventPosition>)> {
+    let internal = || Reason::Internal(proto::Empty {});
+    let tail = prefix.last().and_then(|(at, events)| {
+        let held = groups.get(&at.0)?;
+        let (key, interest) = delivery_position(events.last()?);
+        Some(pages_step::Tail {
+            at: at.0, shown: events.len(), held: held.len(), delivery: key.map(|key| (key, interest)),
+        })
+    });
+    let (at, cursor) = pages_step::prefix_end(count, total, through, tail).ok_or_else(internal)?;
+    let cursor = cursor.map(|(key, interest)| proto::ChangeEventPosition { event_key: key.to_vec().into(), interest });
+    Ok((at, cursor))
+}
+
 fn bounded_groups<'p>(
     groups: &mut BTreeMap<u64, Vec<SharedChange>>, tables: &BTreeMap<TableName, Defined>,
     limits: ChangeLimits, transport_bytes: usize, through: u64,
@@ -476,18 +511,7 @@ fn bounded_groups<'p>(
     let mut limit = limits.event_limit().min(total);
     let internal = || Reason::Internal(proto::Empty {});
     loop {
-        let mut remaining = limit;
-        let mut prefix = Vec::new();
-        for (&at, events) in groups.iter() {
-            if remaining == 0 { break; }
-            let mut end = 0;
-            for delivery in events.chunk_by(same_delivery).take(remaining) {
-                (end, remaining) = pages_step::take_delivery(end, remaining, delivery.len(), events.len())
-                    .ok_or_else(internal)?;
-            }
-            if end > 0 { prefix.push((Version(at), events.split_at(end).0)); }
-        }
-        let count = limit - remaining;
+        let (prefix, count) = delivery_prefix(groups, limit)?;
         let wire = encode_groups(prefix.iter().copied(), tables, projection)?;
         let bytes = wire.encoded_len();
         match delivery_budget(count, bytes, limits.byte_limit(), transport_bytes) {
@@ -502,15 +526,7 @@ fn bounded_groups<'p>(
                 return Err(row_item_bytes_refusal(receipt, event.interest, transport_bytes));
             }
         }
-        let tail = prefix.last().and_then(|(at, events)| {
-            let held = groups.get(&at.0)?;
-            let (key, interest) = delivery_position(events.last()?);
-            Some(pages_step::Tail {
-                at: at.0, shown: events.len(), held: held.len(), delivery: key.map(|key| (key, interest)),
-            })
-        });
-        let (at, cursor) = pages_step::prefix_end(count, total, through, tail).ok_or_else(internal)?;
-        let cursor = cursor.map(|(key, interest)| proto::ChangeEventPosition { event_key: key.to_vec().into(), interest });
+        let (at, cursor) = prefix_cursor(groups, &prefix, count, total, through)?;
         return Ok((wire, at, cursor, count));
     }
 }

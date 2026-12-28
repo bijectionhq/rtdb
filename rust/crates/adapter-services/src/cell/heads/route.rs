@@ -63,6 +63,18 @@ mod owner_feed;
 pub use owner_feed::{OwnerFeedOpen, OwnerFeedPort};
 mod sealed_read;
 
+fn imported_head(reply: &proto::HeadEvidence) -> Reply<bool> {
+    // Only a database restored from another region has a head that the pool seals. Every other birth answers unsealed.
+    Ok(match reply.birth.as_ref().and_then(|birth| birth.birth.as_ref()) {
+        Some(proto::birth_evidence::Birth::Forked(frame)) => {
+            let has_root = crate::protocol::seal_evidence::verify_fork_birth(frame)
+                .map_err(|_| Reason::Unavailable(Empty {}))?.imported_root().is_some();
+            fork_birth_is_imported(true, has_root)
+        }
+        _ => fork_birth_is_imported(false, false),
+    })
+}
+
 /// How many databases of one read are answered at once.
 const IN_FLIGHT: usize = 32;
 
@@ -128,47 +140,11 @@ impl NodeHeads {
     async fn answer_one(
         &self, principal: &Principal, query: HeadQuery, database_id: Bytes, writer_epoch: Option<u64>, challenge: Option<[u8; 32]>,
     ) -> Reply<proto::HeadEvidence> {
+        if let Some(capability) = principal.role_session() {
+            return self.answer_capable(principal, capability, query, database_id, writer_epoch, challenge).await;
+        }
         let db = uuid::Uuid::from_bytes(query.database.0);
         let name = query.incarnation_name.as_ref().map(|name| name.as_str());
-        if let Some(capability) = principal.role_session() {
-            let watch = self.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            let pool = watch.serving_pool();
-            let binding = self.capable_binding(watch, principal, capability, db).await?;
-            let published = binding.name.as_deref();
-            // A grant names a database by its id, so the id stands for the published name. No other name does.
-            let name = match name {
-                None => None,
-                Some(name) if capability_name_matches(Some(name) == published, name == db.to_string()) => Some(published.ok_or(Reason::Unavailable(Empty {}))?),
-                Some(other) => return Err(self.unnamed(other, published, pool, db).await),
-            };
-            let named = match name {
-                Some(name) => Some((name, self.name_birth(name, published, pool, db).await?)),
-                None => None,
-            };
-            // The clock is read first, so the head is no older than the time says.
-            let observation = challenge.map(|challenge| Observation { challenge, at: Timestamp(watch.wall.now().as_micros()) });
-            let confirmed = self.access.read(pool, binding.database, writer_epoch, self.seal_history.get())
-                .await.map_err(|error| refusal(&error))?;
-            let mut reply = super::confirmed(database_id, pool, self.access.cell(), confirmed)?;
-            if let Some((name, birth)) = named {
-                reply.incarnation_generation = Some(self.incarnation(&reply, name, birth, published, pool, db).await?);
-            }
-            // Only a database restored from another region has a head that the pool seals. Every other birth answers unsealed.
-            let imported = match reply.birth.as_ref().and_then(|birth| birth.birth.as_ref()) {
-                Some(proto::birth_evidence::Birth::Forked(frame)) => {
-                    let has_root = crate::protocol::seal_evidence::verify_fork_birth(frame)
-                        .map_err(|_| Reason::Unavailable(Empty {}))?.imported_root().is_some();
-                    fork_birth_is_imported(true, has_root)
-                }
-                _ => fork_birth_is_imported(false, false),
-            };
-            if imported {
-                let signer = capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
-                seal_regional_head(&mut reply, observation, &signer).map_err(|error| refusal(&error))?;
-            }
-            watch.release_sealed_page(self, principal, db, Duration::ZERO).await.map_err(|error| refusal(&error))?;
-            return Ok(reply);
-        }
         let binding = if let Some(name) = name {
             principal.authorize_whole(name, Right::Read).map_err(|error| refusal(&error))?;
             self.access.binding(db, principal.tenant_member(), |birth_name| Ok(configured_birth(birth_name.map(|birth| birth == name))))
@@ -188,6 +164,42 @@ impl NodeHeads {
             reply.incarnation_generation = Some(self.incarnation(&reply, name, birth, published.as_deref(), &pool, db).await?);
         }
         configured_whole_release(self.renewed(principal).await?, name.or(published.as_deref()))?;
+        Ok(reply)
+    }
+
+    async fn answer_capable(
+        &self, principal: &Principal, capability: &DatabaseSession, query: HeadQuery, database_id: Bytes,
+        writer_epoch: Option<u64>, challenge: Option<[u8; 32]>,
+    ) -> Reply<proto::HeadEvidence> {
+        let db = uuid::Uuid::from_bytes(query.database.0);
+        let name = query.incarnation_name.as_ref().map(|name| name.as_str());
+        let watch = self.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        let pool = watch.serving_pool();
+        let binding = self.capable_binding(watch, principal, capability, db).await?;
+        let published = binding.name.as_deref();
+        // A grant names a database by its id, so the id stands for the published name. No other name does.
+        let name = match name {
+            None => None,
+            Some(name) if capability_name_matches(Some(name) == published, name == db.to_string()) => Some(published.ok_or(Reason::Unavailable(Empty {}))?),
+            Some(other) => return Err(self.unnamed(other, published, pool, db).await),
+        };
+        let named = match name {
+            Some(name) => Some((name, self.name_birth(name, published, pool, db).await?)),
+            None => None,
+        };
+        // The clock is read first, so the head is no older than the time says.
+        let observation = challenge.map(|challenge| Observation { challenge, at: Timestamp(watch.wall.now().as_micros()) });
+        let confirmed = self.access.read(pool, binding.database, writer_epoch, self.seal_history.get())
+            .await.map_err(|error| refusal(&error))?;
+        let mut reply = super::confirmed(database_id, pool, self.access.cell(), confirmed)?;
+        if let Some((name, birth)) = named {
+            reply.incarnation_generation = Some(self.incarnation(&reply, name, birth, published, pool, db).await?);
+        }
+        if imported_head(&reply)? {
+            let signer = capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
+            seal_regional_head(&mut reply, observation, &signer).map_err(|error| refusal(&error))?;
+        }
+        watch.release_sealed_page(self, principal, db, Duration::ZERO).await.map_err(|error| refusal(&error))?;
         Ok(reply)
     }
 

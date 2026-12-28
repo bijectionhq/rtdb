@@ -1762,7 +1762,8 @@ rust/crates/adapter-services/src/cell/heads/route.rs	access	shell	gives a refere
 rust/crates/adapter-services/src/cell/heads/route.rs	admitted_here	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	admitted_scope	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	answer	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-services/src/cell/heads/route.rs	answer_one	shell	Resolves the principal, reads a bound head and releases under renewed authority after configured_birth or capability_name_matches and fork_birth_is_imported
+rust/crates/adapter-services/src/cell/heads/route.rs	answer_capable	shell	Reads under capable_binding, binds the optional name and signs imported heads before release_sealed_page.
+rust/crates/adapter-services/src/cell/heads/route.rs	answer_one	shell	Dispatches capability reads to answer_capable and checks configured_birth and renewed authority around a configured head read.
 rust/crates/adapter-services/src/cell/heads/route.rs	authorize_whole_name	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	bind	shell	joins the heads with the principal and the epoch of the call
 rust/crates/adapter-services/src/cell/heads/route.rs	bind_seal_history	shell	sets the history once; a second binding changes nothing
@@ -1782,6 +1783,7 @@ rust/crates/adapter-services/src/cell/heads/route.rs	frame_facts	shell	gives a r
 rust/crates/adapter-services/src/cell/heads/route.rs	granted	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	heads	shell	passes the call on with its own arguments; open callees: answer (this file)
 rust/crates/adapter-services/src/cell/heads/route.rs	holds	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
+rust/crates/adapter-services/src/cell/heads/route.rs	imported_head	shell	Passes the fork tag and root presence from the verified birth frame to fork_birth_is_imported.
 rust/crates/adapter-services/src/cell/heads/route.rs	in_ceiling	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	incarnation	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	name_birth	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -1817,7 +1819,8 @@ rust/crates/adapter-services/src/cell/heads/route.rs	told	shell	thin cell-heads 
 rust/crates/adapter-services/src/cell/heads/route.rs	unnamed	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	within_ceiling	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	writer_continuation	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-services/src/cell/heads/route/database_end.rs	database_end	shell	Signs only HeadAccess's stated end with the observation and end_micros time, records contradictions and renews the route release under the covered key
+rust/crates/adapter-services/src/cell/heads/route/database_end.rs	database_end	shell	Encodes and signs the stated end with end_micros and releases the answer only after renewed route access.
+rust/crates/adapter-services/src/cell/heads/route/database_end.rs	signable	shell	Relays the live pool or stated end, records disagreement and maps the other head-access outcomes to directory refusals.
 rust/crates/adapter-services/src/cell/heads/route/database_end.rs	wire_cut	shell	projects a recorded cut onto its wire form and leaves the log position out
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	covered_binding	shell	answers the binding in the pool asked, or the route to its pool; in_pool and confirm_database_route decide
 rust/crates/adapter-services/src/cell/heads/route/footprint.rs	floors_at	shell	reads the floors and gives them their wire form
@@ -2653,6 +2656,7 @@ rust/crates/adapter-services/src/protocol/pages.rs	changes_reply_bytes	shell	add
 rust/crates/adapter-services/src/protocol/pages.rs	cursor_expired	shell	maps the end and the missed restores to their wire variants
 rust/crates/adapter-services/src/protocol/pages.rs	cut_evidence	shell	builds the record or genesis anchor
 rust/crates/adapter-services/src/protocol/pages.rs	delivery_position	shell	gives back what it holds
+rust/crates/adapter-services/src/protocol/pages.rs	delivery_prefix	shell	Walks whole delivery chunks, using take_delivery to advance the fragment boundary and remaining allowance.
 rust/crates/adapter-services/src/protocol/pages.rs	encode_groups	shell	passes the groups on to the wire encoder
 rust/crates/adapter-services/src/protocol/pages.rs	executor_to_wire	shell	maps each executor to its wire variant
 rust/crates/adapter-services/src/protocol/pages.rs	fallback_to_wire	shell	maps each fallback to its wire variant
@@ -2660,6 +2664,7 @@ rust/crates/adapter-services/src/protocol/pages.rs	frame_sealed_exactly	shell	en
 rust/crates/adapter-services/src/protocol/pages.rs	keyed_touches	shell	refuses a feed that this source does not serve
 rust/crates/adapter-services/src/protocol/pages.rs	of	shell	maps the opening of a cut to what its page shows, or refuses it
 rust/crates/adapter-services/src/protocol/pages.rs	oversized_row_page	shell	names the first event of the page in the refusal
+rust/crates/adapter-services/src/protocol/pages.rs	prefix_cursor	shell	Passes the final event, version and group sizes to prefix_end and encodes the resulting cursor.
 rust/crates/adapter-services/src/protocol/pages.rs	project_typed_changes	shell	projects windows until one gives an answer, and reads again after a restore
 rust/crates/adapter-services/src/protocol/pages.rs	query_work	shell	copies the counters of the work to the wire
 rust/crates/adapter-services/src/protocol/pages.rs	read_cut	shell	passes the call on with its own arguments; open callees: timed_cut_to_wire (this file)
