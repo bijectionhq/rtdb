@@ -5,7 +5,7 @@
         "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
-        "capability provenance has one stable-actor derivation": "pub fn capability_actor\\(&self\\) -> Option<rtdb_domain::tenant::TenantSelector> \\{\\s*self\\.stable_actor\\(self\\.capability\\(\\)\\?\\.cell\\(\\)\\)\\s*\\}[\\s\\S]*?pub fn stable_actor\\(&self, realm: &rtdb_domain::names::CellName\\) -> Option<rtdb_domain::tenant::TenantSelector> \\{\\s*rtdb_domain::tenant::TenantSelector::from_member\\(realm, self\\.tenant_member\\(\\)\\?\\)\\s*\\}"
+        "capability provenance has one stable-actor derivation": "(?s)pub fn tenant_member\\(&self\\).*?if proof\\.identifies_member\\(\\) \\{ account_member\\(account\\) \\} else \\{ None \\}.*?pub fn stable_actor\\(&self, realm: &rtdb_domain::names::CellName\\) -> Option<rtdb_domain::tenant::PrincipalIdentity> \\{\\s*rtdb_domain::tenant::PrincipalIdentity::from_member\\(realm, self\\.tenant_member\\(\\)\\?\\)\\s*\\}"
       }
     },
     {

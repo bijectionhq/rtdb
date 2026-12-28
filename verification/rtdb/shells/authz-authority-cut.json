@@ -127,7 +127,7 @@
         "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
-        "a cell node decides no configured read, write or revalidation at a drifted policy": "(?s)Authority::Configured \\{ account, policy, cell, \\.\\. \\} => \\{\\s*if let Some\\(cell\\) = cell \\{\\s*cell\\.position\\(\\)\\?;\\s*\\}\\s*let grant = policy\\.grant_on\\(database\\);.*?if let Authority::Configured \\{ policy, cell, \\.\\. \\} = &self\\.authority \\{\\s*if let Some\\(cell\\) = cell \\{\\s*cell\\.position\\(\\)\\?;\\s*\\}.*?Authority::Configured \\{ account, refresh, cell, \\.\\. \\} => \\{\\s*if let Some\\(cell\\) = cell \\{\\s*cell\\.position\\(\\)\\?;\\s*\\}",
+        "a cell node decides no configured read, write or revalidation at a drifted policy": "(?s)Authority::Configured \\{ account, policy, cell, \\.\\. \\} => \\{\\s*if let Some\\(cell\\) = cell \\{\\s*cell\\.check\\(\\)\\?;\\s*\\}\\s*let grant = policy\\.grant_on\\(database\\);.*?pub fn authorize_control\\(.*?if let Some\\(cell\\) = cell \\{\\s*cell\\.check\\(\\)\\?;\\s*\\}\\s*let grant = policy\\.grant_on\\(database\\);\\s*if principal_step::over_whole_database.*?pub async fn revalidate\\(.*?if let Some\\(cell\\) = cell \\{\\s*cell\\.check\\(\\)\\?;\\s*\\}\\s*if let Some\\(credentials\\) = refresh \\{",
         "a configured write Permit records its grant id at the recorded policy position": "(?s)pub fn configured_provenance\\(.*?let position = cell\\.position\\(\\)\\?;.*?let actor = self\\.stable_actor\\(&cell\\.realm\\)\\.ok_or_else\\(authentication_required\\)\\?;\\s*let grant = policy\\.grant_id_on\\(&actor, database\\);\\s*let actor = actor\\.actor_key\\(&cell\\.realm\\)\\.ok_or_else\\(authentication_required\\)\\?;"
       }
     },

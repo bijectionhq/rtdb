@@ -65,10 +65,10 @@
         "rust/crates/trust/src/authorization.rs"
       ],
       "require": {
-        "read release consumes the permit and requires the Read effect on the advanced chain": "pub fn into_answer_release\\(self, capability: &AdmittedCapability, sampled: Tick, wall: WallTime\\) -> Result<AnswerRelease> \\{\\s*if !self\\.target\\.needed\\.contains\\(Right::Read\\) \\|\\| self\\.target\\.chain_digest != capability\\.chain_digest\\(\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}",
-        "read release is bounded by both proof deadlines": "bounded_release\\(self\\.target\\.fresh_until, capability\\.expires_at\\(\\), sampled, wall\\)[\\s\\S]*?impl Authorized<MemberPageTarget> \\{[\\s\\S]*?bounded_release\\(self\\.target\\.fresh_until, self\\.target\\.expires_at, sampled, wall\\)[\\s\\S]*?ThroughSuspend\\(self\\.judged\\.counted\\(\\)\\?\\),\\s*allowance: self\\.tick\\.checked_duration_since\\(self\\.judged\\.tick\\(\\)\\)\\?[\\s\\S]*?fn bounded_release\\(fresh_until: FreshUntil, expires_at: WallTime, sampled: Tick, wall: WallTime\\) -> Result<AnswerRelease> \\{\\s*let allowance = fresh_until\\.tick\\(\\)\\.checked_duration_since\\(sampled\\)\\.ok_or_else\\(invalid_grant\\)\\?\\s*\\.min\\(expires_at\\.duration_since\\(wall\\)\\.ok_or_else\\(invalid_grant\\)\\?\\);\\s*if allowance\\.is_zero\\(\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}\\s*let through_suspend = fresh_until\\.window\\(\\)\\.ok_or_else\\(invalid_grant\\)\\?;\\s*Ok\\(AnswerRelease::bounded\\(ReleaseWindow \\{ sampled, clock: SuspendSample::Wall\\(wall\\), allowance, relay_owner: None \\}\\)\\s*\\.and\\(AnswerRelease::bounded\\(through_suspend\\)\\)\\)",
-        "a footprint permit requires whole labels and ReadFootprint on the exact birth": "if capability\\.label_coverage\\(\\) != &crate::capability::LabelCoverage::All \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}\\s*let expires_at = capability\\.expires_at\\(\\);\\s*let permit = authorize\\(observation, pool, id, birth_key, &rtdb_domain::tenant::ExplicitCeilings::NONE,\\s*RightSet::only\\(Right::ReadFootprint\\)\\)\\?;\\s*Ok\\(Authorized \\{ target: FootprintTarget \\{ fresh_until: permit\\.fresh_until\\(\\), expires_at \\} \\}\\)",
-        "the footprint release consumes its permit under both proof deadlines": "impl Authorized<FootprintTarget> \\{\\s*(?://[^\\n]*\\s*)*pub fn into_answer_release\\(self, sampled: Tick, wall: WallTime\\) -> Result<AnswerRelease> \\{\\s*let FootprintTarget \\{ fresh_until, expires_at \\} = self\\.target;\\s*bounded_release\\(fresh_until, expires_at, sampled, wall\\)"
+        "a database page consumes a Read permit for the same signed token": "pub fn check_page\\(self, role: &DatabaseSession, sampled: Tick, wall: WallTime\\) -> Result<\\(\\)> \\{\\s*if !authorization_w46_step::read_bound\\(\\s*self\\.target\\.needed\\.contains\\(Right::Read\\), self\\.target\\.token_digest == role\\.token_digest\\(\\),\\s*\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);",
+        "read release is bounded by both proof deadlines": "(?s)check_freshness\\(self\\.target\\.fresh_until, role\\.expires_at\\(\\), sampled, wall\\).*?impl Authorized<MemberPageTarget>.*?pub fn check_page\\(self, sampled: Tick, wall: WallTime\\).*?check_freshness\\(self\\.target\\.fresh_until, self\\.target\\.expires_at, sampled, wall\\).*?fn check_freshness\\(.*?if !authorization_w46_step::page_fresh\\(sampled < fresh_until\\.tick\\(\\), wall\\.as_micros\\(\\), expires_at\\.as_micros\\(\\)\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);",
+        "a footprint requires ReadFootprint on the exact birth without extensions": "(?s)fn authorize_footprint\\(.*?let expires_at = role\\.expires_at\\(\\);\\s*let permit = authorize\\(observation, pool, id, birth_key, &rtdb_domain::tenant::KeyGrants::NONE,\\s*RightSet::only\\(Right::ReadFootprint\\)\\)\\?;\\s*Ok\\(Authorized \\{ target: FootprintTarget \\{ fresh_until: permit\\.fresh_until\\(\\), expires_at \\} \\}\\)",
+        "the footprint release consumes its permit under both proof deadlines": "(?s)impl Authorized<FootprintTarget> \\{.*?pub fn check_page\\(self, sampled: Tick, wall: WallTime\\) -> Result<\\(\\)> \\{\\s*let FootprintTarget \\{ fresh_until, expires_at \\} = self\\.target;\\s*check_freshness\\(fresh_until, expires_at, sampled, wall\\)"
       }
     },
     {
@@ -316,10 +316,10 @@
     },
     {
       "paths": [
-        "rust/crates/trust/src/trust_roots.rs"
+        "rust/crates/trust/src/session.rs"
       ],
       "require": {
-        "a footprint permit requires the current root observation": "authorization::authorize_footprint\\(self\\.observed_roots\\(now\\)\\?, pool, id, birth_key\\)"
+        "a footprint permit requires the current root observation": "authorization::authorize_footprint\\(self\\.observation\\(now\\)\\?, pool, id, birth_key\\)"
       }
     },
     {
@@ -327,7 +327,7 @@
         "rust/crates/trust/src/principal/mod.rs"
       ],
       "require": {
-        "a configured footprint release consumes a current whole footprint grant": "impl ConfiguredFootprint \\{\\s*pub fn into_answer_release\\(self\\) -> AnswerRelease \\{\\s*AnswerRelease::for_configured_read\\(\\)[\\s\\S]*?pub fn configured_footprint\\(&self, database: &str\\) -> Result<ConfiguredFootprint> \\{\\s*self\\.authorize_whole\\(database, Right::ReadFootprint\\)\\?;\\s*Ok\\(ConfiguredFootprint \\{ _private: \\(\\) \\}\\)"
+        "a configured footprint release consumes a current whole footprint grant": "(?s)pub fn configured_footprint\\(.*?self\\.authorize_whole\\(database, Right::ReadFootprint\\)\\?;\\s*Ok\\(ConfiguredFootprint \\{ _private: \\(\\) \\}\\)"
       }
     },
     {
@@ -378,10 +378,10 @@
     },
     {
       "paths": [
-        "rust/crates/trust/src/trust_roots.rs"
+        "rust/crates/trust/src/session.rs"
       ],
       "require": {
-        "a directory page admits the requested selection at current roots": "fn\\s+authorize_directory_page\\([\\s\\S]*?authorization::authorize_directory_page\\(self\\.observed_roots\\(now\\)\\?,\\s+cell,\\s+page\\)"
+        "a directory page admits the requested selection at current roots": "authorization::authorize_directory_page\\(self\\.observation\\(now\\)\\?, cell, page\\)"
       }
     },
     {
@@ -397,8 +397,8 @@
         "rust/crates/trust/src/authorization.rs"
       ],
       "require": {
-        "the directory permit releases by value under both observation and chain deadlines": "impl\\s+Authorized<DirectoryPageTarget>\\s+\\{\\s+pub\\s+fn\\s+into_answer_release\\(self,\\s+sampled:\\s+Tick,\\s+wall:\\s+WallTime\\)\\s+\\->\\s+Result<AnswerRelease>\\s+\\{\\s+let\\s+DirectoryPageTarget\\s+\\{\\s+fresh_until,\\s+expires_at\\s+\\}\\s+=\\s+self\\.target;\\s+bounded_release\\(fresh_until,\\s+expires_at,\\s+sampled,\\s+wall\\)[\\s\\S]*?if\\s+cell\\s+!=\\s+capability\\.cell\\(\\)\\.as_str\\(\\)\\s+\\|\\|\\s+!admitted\\s+\\{\\s+return\\s+Err\\(invalid_grant\\(\\)\\);\\s+\\}\\s+Ok\\(Authorized\\s+\\{\\s+target:\\s+DirectoryPageTarget\\s+\\{\\s+fresh_until:\\s+observation\\.fresh_until\\(\\),\\s+expires_at:\\s+capability\\.expires_at\\(\\),",
-        "directory coverage checks feed intervals, every disclosed deadline birth, the routed pool or the whole cell": "let\\s+reads\\s+=\\s+\\|target\\|\\s+observation\\.rights_on\\(target\\)\\.contains\\(Right::Read\\);[\\s\\S]*?DirectoryRead::Feed\\s+\\{\\s+pool,\\s+ranges\\s+\\}\\s+=>\\s+\\{\\s+pool\\s+==\\s+capability\\.pool\\(\\)\\.as_str\\(\\)\\s+\\&\\&\\s+!ranges\\.is_empty\\(\\)\\s+\\&\\&\\s+reads\\(AccessTarget::Feed\\(ranges\\)\\)\\s+\\}[\\s\\S]*?DirectoryRead::Deadlines\\s+\\{\\s+pool,\\s+births\\s+\\}\\s+=>\\s+\\{\\s+pool\\s+==\\s+capability\\.pool\\(\\)\\.as_str\\(\\)\\s+\\&\\&\\s+capability\\.reader_scope\\(\\)\\s+==\\s+ScopeFilter::Unrestricted\\s+\\&\\&\\s+capability\\.rights\\(\\)\\.contains\\(Right::Read\\)\\s+\\&\\&\\s+births\\.iter\\(\\)\\.all\\(\\|\\(id,\\s+key\\)\\|\\s+!key\\.is_empty\\(\\)\\s+\\&\\&\\s+reads\\(AccessTarget::FeedOf\\s+\\{\\s+id:\\s+\\*id,\\s+birth_key:\\s+key\\s+\\}\\)\\)\\s+\\}[\\s\\S]*?DirectoryRead::Route\\s+\\{\\s+pool,\\s+id,\\s+birth_key\\s+\\}\\s+=>\\s+\\{\\s+capability\\.leaf\\(\\)\\.pool_ceiling\\.admits\\(pool\\)\\s+\\&\\&\\s+!birth_key\\.is_empty\\(\\)\\s+\\&\\&\\s+reads\\(AccessTarget::Database\\s+\\{\\s+id,\\s+birth_key,\\s+labels:\\s+\\&LabelCoverage::All\\s+\\}\\)\\s+\\}[\\s\\S]*?DirectoryRead::Journal\\s+=>\\s+\\{\\s+matches!\\(capability\\.leaf\\(\\)\\.pool_ceiling,\\s+PoolCeiling::CellWide\\)\\s+\\&\\&\\s+reads\\(AccessTarget::Cell\\)\\s+\\}"
+        "a directory permit binds the cell and consumes both deadlines": "(?s)impl Authorized<DirectoryPageTarget> \\{\\s*pub fn check_page\\(self, sampled: Tick, wall: WallTime\\) -> Result<\\(\\)> \\{\\s*let DirectoryPageTarget \\{ fresh_until, expires_at \\} = self\\.target;\\s*check_freshness\\(fresh_until, expires_at, sampled, wall\\).*?let facts = page\\.facts\\(&observation\\);\\s*if !decision::directory_admitted\\(cell == role\\.cell\\(\\)\\.as_str\\(\\), facts\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);.*?fresh_until: observation\\.fresh_until\\(\\), expires_at: role\\.expires_at\\(\\),",
+        "directory checks bind feed ranges, route births and whole-cell journal coverage": "(?s)let reads = \\|target\\| observation\\.rights_on\\(target\\)\\.contains\\(Right::Read\\);.*?same_pool: pool == role\\.pool\\(\\)\\.as_str\\(\\), ranges: ranges\\.len\\(\\), readable: reads\\(AccessTarget::Feed\\(ranges\\)\\),.*?pool_allowed: role\\.pool_ceiling\\(\\)\\.admits\\(pool\\), key_len: birth_key\\.len\\(\\),\\s*readable: reads\\(AccessTarget::Database \\{ id, birth_key \\}\\),.*?cell_wide: matches!\\(role\\.pool_ceiling\\(\\), PoolCeiling::CellWide\\), readable: reads\\(AccessTarget::Cell\\),"
       }
     },
     {
