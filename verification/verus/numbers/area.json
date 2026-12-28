@@ -31,7 +31,8 @@
     "proof::laws::joined_packs_have_no_gap": "verification/verus/numbers/laws.rs",
     "proof::laws::chunks_lose_nothing": "verification/verus/numbers/laws.rs",
     "proof::laws::a_deadline_never_comes_early": "verification/verus/numbers/laws.rs",
-    "proof::laws::a_window_keeps_what_it_covers": "verification/verus/numbers/laws.rs"
+    "proof::laws::a_window_keeps_what_it_covers": "verification/verus/numbers/laws.rs",
+    "proof::database::DatabaseId::from_slice": "rust/crates/value/src/database/identity.rs"
   },
   "controls": {
     "the_end_below_is_the_position": {
@@ -489,6 +490,23 @@
         {
           "file": "rust/crates/storage-encoding/src/stretch.rs",
           "function": "past",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replace_a_valid_database_identity": {
+      "defect": "Checks the width but discards the identity bytes of every valid database.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/database/identity.rs",
+          "find": "Some(Self(crate::record_field::fixed(bytes)?))",
+          "replace": "if bytes.len() == 16 { Some(Self([0; 16])) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/database/identity.rs",
+          "function": "from_slice",
           "category": "postcondition not satisfied"
         }
       ]

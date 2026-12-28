@@ -220,7 +220,8 @@
     "proof::owned::one_owner": "verification/verus/page_reach/owned.rs",
     "proof::owned::a_name_stays_with_its_owner": "verification/verus/page_reach/owned.rs",
     "proof::path::ObjectKey::child_listing_name": "rust/crates/blob/src/key/path.rs",
-    "proof::path::ObjectKey::directory_bounds": "rust/crates/blob/src/key/path.rs"
+    "proof::path::ObjectKey::directory_bounds": "rust/crates/blob/src/key/path.rs",
+    "proof::path::ObjectKey::clone": "rust/crates/blob/src/key/path.rs"
   },
   "controls": {
     "the_latest_is_the_first_operand": {
@@ -3032,6 +3033,23 @@
         {
           "file": "rust/crates/blob/src/key/path.rs",
           "function": "directory_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clone_a_different_valid_key": {
+      "defect": "Substitutes a fixed valid key when copying a path.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "Self(self.0.clone())",
+          "replace": "match Self::validated(\"x\".to_owned()) {\n            Ok(other) => other,\n            Err(_) => Self(self.0.clone()),\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "clone",
           "category": "postcondition not satisfied"
         }
       ]

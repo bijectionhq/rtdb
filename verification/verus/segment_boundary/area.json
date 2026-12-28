@@ -143,7 +143,11 @@
     "proof::cursor::Serving::replayed": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::segment": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::settled": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::laws::a_group_continues_the_line": "verification/verus/segment_boundary/laws.rs"
+    "proof::laws::a_group_continues_the_line": "verification/verus/segment_boundary/laws.rs",
+    "proof::diagnostics::Diagnostics::retry_after": "rust/crates/value/src/error/diagnostics.rs",
+    "proof::diagnostics::Diagnostics::set_retry_after": "rust/crates/value/src/error/diagnostics.rs",
+    "proof::diagnostics::Diagnostics::take_busy_code": "rust/crates/value/src/error/diagnostics.rs",
+    "proof::diagnostics::Diagnostics::set_busy_code": "rust/crates/value/src/error/diagnostics.rs"
   },
   "controls": {
     "capture_contract_without_row": {
@@ -2274,6 +2278,74 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "replayed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hide_retry_delay_when_busy": {
+      "defect": "Hides the retry delay whenever a busy code is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "find": "        self.retry_after\n    }",
+          "replace": "        if self.busy_code.is_some() { None } else { self.retry_after }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "function": "retry_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retry_delay_clears_busy_code": {
+      "defect": "Drops the busy code while recording a retry delay.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "find": "self.retry_after = Some(retry_after);",
+          "replace": "self.retry_after = Some(retry_after);\n        self.busy_code = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "function": "set_retry_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "taking_busy_code_forgets_uncertainty": {
+      "defect": "Clears the prior-use warning while extracting the busy code.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "find": "        self.busy_code.take()",
+          "replace": "        self.prior_use_unknown = false;\n        self.busy_code.take()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "function": "take_busy_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "busy_code_clears_retry_delay": {
+      "defect": "Drops the retry delay when setting the busy code.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "find": "self.busy_code = busy_code;",
+          "replace": "self.busy_code = busy_code;\n        self.retry_after = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/diagnostics.rs",
+          "function": "set_busy_code",
           "category": "postcondition not satisfied"
         }
       ]
