@@ -24,6 +24,7 @@ proof fn buffers_add_up(one: Seq<usize>, other: Seq<usize>)
     ensures pages_step::total(one + other) == pages_step::total(one) + pages_step::total(other),
     decreases other.len(),
 {
+    reveal(pages_step::total);
     if other.len() == 0 {
         assert(one + other =~= one);
     } else {

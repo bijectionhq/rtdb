@@ -14,6 +14,7 @@ verus! {
 /// A magic of six bytes padded to eight, the end marker of the stream, and the footer length with the closing magic.
 pub open spec fn least_file() -> int { 2int * 8 + 10 }
 
+#[verifier::opaque]
 pub open spec fn total(counts: Seq<usize>) -> nat
     decreases counts.len(),
 {
@@ -24,7 +25,9 @@ pub proof fn one_count_more(counts: Seq<usize>, at: int)
     requires 0 <= at < counts.len(),
     ensures total(counts.take(at + 1)) == total(counts.take(at)) + counts[at],
 {
+    reveal(total);
     assert(counts.take(at + 1).drop_last() =~= counts.take(at));
+    assert(counts.take(at + 1).last() == counts[at]);
 }
 
 pub proof fn a_part_is_no_more(counts: Seq<usize>, at: int)
@@ -68,6 +71,11 @@ pub(crate) fn summed(one: usize, other: usize) -> Option<usize> {
 pub(crate) fn total_buffers(counts: &[usize]) -> Option<usize> {
     let mut held = 0usize;
     let mut next = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(total);
+        assert(total(counts@.take(0)) == 0);
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant next <= counts@.len(), held == total(counts@.take(next as int)),
         decreases counts@.len() - next,
