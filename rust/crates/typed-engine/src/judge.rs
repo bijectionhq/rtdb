@@ -235,7 +235,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     }
 
     fn clear(&self, predicate: &Predicate, written: &WrittenKeys) -> Result<(), Refusal> {
-        let writes = predicate.closed_places().zip(predicate.pinned_ids())
+        let writes = predicate.closed_partitions().zip(predicate.pinned_ids())
             .is_some_and(|(places, ids)| written.covers(&predicate.table, places, &ids));
         let support = if writes { DecisionSupport::Written } else { DecisionSupport::Open };
         self.visibility.clear(support).map_err(|_| Refusal::ProtectedRowUnreadable)?;
@@ -1012,7 +1012,6 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
     ) -> Result<(), Refusal> {
         let overlay = self.overlay;
         let judged = overlay.view;
-        let identity = self.identity;
         let mutation = self.ordinal as usize;
         let def = overlay.defined(table)?;
         if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
