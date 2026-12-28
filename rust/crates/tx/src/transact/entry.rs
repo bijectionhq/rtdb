@@ -540,10 +540,8 @@ impl TransactionRecord {
     /// The transaction of a record that carries its message, and beside it the owner sections that the message leaves out.
     pub fn from_carried(carried: rtdb_format::log_record::TransactionPayloadRef<'_>) -> Result<Self> {
         let Self::Tx(mut tx) = Self::decode(carried.payload).map_err(|error| {
-            if error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED {
-                return error;
-            }
-            Anomaly::from_code(crate::errors::CARRIED_INVALID, "A carried payload must be one resolved transaction")
+            entry_step::carried_error(error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED, error)
+                .unwrap_or_else(|| Anomaly::from_code(crate::errors::CARRIED_INVALID, "A carried payload must be one resolved transaction"))
         })?;
         let entry = Entry::new(carried.sections.to_vec())?;
         tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed_model::submit::decision::Binding::from_bytes(&binding.0));
@@ -641,14 +639,15 @@ impl EntryBatch {
             Self::check_no_orphan_qualifiers(entry)?;
             return Ok(None);
         };
-        if entry.section(rtdb_history::lineage::Restored::NAME).is_some() {
-            return Err(invalid_record());
+        let restored = entry.section(rtdb_history::lineage::Restored::NAME).is_some();
+        match entry_step::batch_route(restored, has_trust_authority(&batch)) {
+            entry_step::BatchRoute::InvalidRestore => Err(invalid_record()),
+            entry_step::BatchRoute::Trust => {
+                admit_trust()?;
+                Ok(Some(Self::Trust(open_trust_batch(entry, &batch)?)))
+            }
+            entry_step::BatchRoute::Application => Ok(Some(Self::Application(Self::open_application_batch(entry, &batch)?))),
         }
-        if has_trust_authority(&batch) {
-            admit_trust()?;
-            return Ok(Some(Self::Trust(open_trust_batch(entry, &batch)?)));
-        }
-        Ok(Some(Self::Application(Self::open_application_batch(entry, &batch)?)))
     }
 }
 
@@ -683,6 +682,5 @@ fn has_trust_authority(batch: &TxBatch) -> bool {
 fn open_trust_batch(entry: &Entry, batch: &TxBatch) -> Result<TrustRevocations> {
     let rows = batch.record.authority.as_ref().and_then(|authority| authority.trust_revocations.clone()).ok_or_else(invalid_record)?;
     let edit = super::outcome::trust_of(rows)?;
-    if &trust_only_entry(&edit)? != entry { return Err(invalid_record()); }
-    Ok(edit)
+    entry_step::canonical_trust(&trust_only_entry(&edit)? == entry, edit).map_err(|()| invalid_record())
 }

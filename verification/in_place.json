@@ -103925,7 +103925,10 @@
         "rtdb_tx::transact::entry::entry_step::carried_definitions": "rust/crates/tx/src/transact/entry/entry_step.rs",
         "rtdb_tx::transact::entry::entry_step::qualifiers_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
         "rtdb_tx::transact::entry::entry_step::application_events": "rust/crates/tx/src/transact/entry/entry_step.rs",
-        "rtdb_tx::transact::entry::entry_step::erasure_release": "rust/crates/tx/src/transact/entry/entry_step.rs"
+        "rtdb_tx::transact::entry::entry_step::erasure_release": "rust/crates/tx/src/transact/entry/entry_step.rs",
+        "rtdb_tx::transact::entry::entry_step::batch_route": "rust/crates/tx/src/transact/entry/entry_step.rs",
+        "rtdb_tx::transact::entry::entry_step::carried_error": "rust/crates/tx/src/transact/entry/entry_step.rs",
+        "rtdb_tx::transact::entry::entry_step::canonical_trust": "rust/crates/tx/src/transact/entry/entry_step.rs"
       },
       "controls": {
         "candidate_step_column_name_valid_breaks_postcondition": {
@@ -108095,6 +108098,24 @@
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
           "find": "    if timed || after >= before || !ledger || !changed { return false; }",
           "replace": "    if timed || after >= before || !ledger || !changed { return after == before; }"
+        },
+        "tx_batch_route": {
+          "function": "rtdb_tx::transact::entry::entry_step::batch_route",
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    if restored { BatchRoute::InvalidRestore }",
+          "replace": "    if restored && !trust { BatchRoute::InvalidRestore }"
+        },
+        "tx_carried_error": {
+          "function": "rtdb_tx::transact::entry::entry_step::carried_error",
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    if unsupported { Some(error) } else { None }",
+          "replace": "    None"
+        },
+        "tx_canonical_trust": {
+          "function": "rtdb_tx::transact::entry::entry_step::canonical_trust",
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    if singleton_matches { Ok(edit) } else { Err(()) }",
+          "replace": "    Ok(edit)"
         }
       }
     },

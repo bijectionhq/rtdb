@@ -104,7 +104,10 @@
     "proof::entry_step::carried_definitions": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::qualifiers_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::application_events": "rust/crates/tx/src/transact/entry/entry_step.rs",
-    "proof::entry_step::erasure_release": "rust/crates/tx/src/transact/entry/entry_step.rs"
+    "proof::entry_step::erasure_release": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::batch_route": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::carried_error": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::canonical_trust": "rust/crates/tx/src/transact/entry/entry_step.rs"
   },
   "controls": {
     "tx_home_counter": {
@@ -1514,6 +1517,57 @@
         {
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
           "function": "erasure_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_batch_route": {
+      "defect": "A trust batch bypasses the exclusion of restore entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    if restored { BatchRoute::InvalidRestore }",
+          "replace": "    if restored && !trust { BatchRoute::InvalidRestore }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "batch_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_carried_error": {
+      "defect": "A carried record hides an unsupported extension behind the generic payload error.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    if unsupported { Some(error) } else { None }",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "carried_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_canonical_trust": {
+      "defect": "A trust batch with extra sections is admitted as a singleton.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    if singleton_matches { Ok(edit) } else { Err(()) }",
+          "replace": "    Ok(edit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "canonical_trust",
           "category": "postcondition not satisfied"
         }
       ]

@@ -199,3 +199,41 @@ pub(super) fn erasure_release<F: FnOnce() -> bool>(
     if timed || after >= before || !ledger || !changed { return false; }
     closes()
 }
+
+/// A restore is its own entry and cannot be combined with either batch kind.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum BatchRoute {
+    InvalidRestore,
+    Trust,
+    Application,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is InvalidRestore) <==> restored,
+        (out is Trust) <==> (!restored && trust),
+        (out is Application) <==> (!restored && !trust),
+))]
+pub(super) fn batch_route(restored: bool, trust: bool) -> BatchRoute {
+    if restored { BatchRoute::InvalidRestore }
+    else if trust { BatchRoute::Trust }
+    else { BatchRoute::Application }
+}
+
+/// Only an unsupported extension keeps its specific decoding error across the payload boundary.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if unsupported { Some(error) } else { None },
+))]
+pub(super) fn carried_error<E>(unsupported: bool, error: E) -> Option<E> {
+    if unsupported { Some(error) } else { None }
+}
+
+/// A decoded trust edit stands only when its singleton encoding accounts for the complete entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if singleton_matches { Ok(edit) } else { Err(()) },
+))]
+pub(super) fn canonical_trust<T>(singleton_matches: bool, edit: T) -> Result<T, ()> {
+    if singleton_matches { Ok(edit) } else { Err(()) }
+}
