@@ -190,6 +190,8 @@
         "rtdb_adapter_api::founder::step::order_fault": "rust/crates/adapter-api/src/founder/step.rs",
         "rtdb_adapter_api::founder::step::answers_raise": "rust/crates/adapter-api/src/founder/step.rs",
         "rtdb_adapter_api::founder::step::valid_key": "rust/crates/adapter-api/src/founder/step.rs",
+        "rtdb_adapter_api::message_step::statement_alone": "rust/crates/adapter-api/src/message_step.rs",
+        "rtdb_adapter_api::message_step::query_list": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::query_program": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::include_operation": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::transaction_program": "rust/crates/adapter-api/src/message_step.rs",
@@ -461,6 +463,20 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "adapter_statement_alone": {
+          "function": "rtdb_adapter_api::message_step::statement_alone",
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "!(predicate || staged || after)",
+          "replace": "!(predicate || staged)",
+          "defect": "A SQL statement admits a section continuation."
+        },
+        "adapter_query_list": {
+          "function": "rtdb_adapter_api::message_step::query_list",
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "(_, false, false) => Some(QueryList::Sections)",
+          "replace": "(_, _, false) => Some(QueryList::Sections)",
+          "defect": "A mixed SQL list is routed as sections."
+        },
         "adapter_visible_ties": {
           "function": "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::visible_ties",
           "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",

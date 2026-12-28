@@ -60,6 +60,8 @@
     "proof::retired_wire_step::request_memory": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::retired_wire_step::admit_evidence": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::retired_wire_step::unread_effect_unknown": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::message_step::statement_alone": "rust/crates/adapter-api/src/message_step.rs",
+    "proof::message_step::query_list": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::query_program": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::include_operation": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::transaction_program": "rust/crates/adapter-api/src/message_step.rs",
@@ -99,6 +101,40 @@
     "proof::laws::a_hash_goes_on_from_its_beginning": "verification/verus/w17_c05_steps/laws.rs"
   },
   "controls": {
+    "adapter_statement_alone": {
+      "defect": "A SQL statement admits a section continuation.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "!(predicate || staged || after)",
+          "replace": "!(predicate || staged)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "function": "statement_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_query_list": {
+      "defect": "A mixed SQL list is routed as sections.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "(_, false, false) => Some(QueryList::Sections)",
+          "replace": "(_, _, false) => Some(QueryList::Sections)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "function": "query_list",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "adapter_query_program": {
       "defect": "Admits a statement on a speculative cut.",
       "mutate": [

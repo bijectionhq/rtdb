@@ -50,11 +50,11 @@ pub mod v1 {
         }
 
         pub fn statement_text(queries: &[Self]) -> Option<&str> {
-            match queries {
-                [Self { shape: Some(tables::query::Shape::Sql(sql)), predicate: None, staged: None, section_after: None }]
-                    if !sql.is_empty() => Some(sql),
-                _ => None,
-            }
+            let item = queries.first()?;
+            let tables::query::Shape::Sql(sql) = item.shape.as_ref()? else { return None };
+            message_step::statement_alone(
+                queries.len(), sql.len(), item.predicate.is_some(), item.staged.is_some(), item.section_after.is_some(),
+            ).then_some(sql.as_str())
         }
     }
 
@@ -67,26 +67,41 @@ pub mod v1 {
                 expect_versions, lookup, params_ipc, track, page, require_clear_rank_input,
                 observe_applied_position, verify_ranked_artefacts, scoped_hold,
             } = self;
-            let sql = tables::Query::statement_text(queries).is_some();
-            if !sql && queries.iter().any(|q| matches!(q.shape, Some(tables::query::Shape::Sql(_)))) {
-                return None;
-            }
+            let list = message_step::query_list(
+                queries.len(),
+                queries.iter().any(|q| matches!(q.shape, Some(tables::query::Shape::Sql(_)))),
+                tables::Query::statement_text(queries).is_some(),
+            )?;
             use query_request::Selector;
             use message_step::Selector as CutSelector;
             message_step::query_program(QueryFields {
                 identity: identity.is_some(),
                 selector: selector.as_ref().map(|cut| tag!(cut, Selector => CutSelector, At, MinCut, Speculative, Latest, AsOfMicros)),
-                queries: !sql && !queries.is_empty(), require_cut_evidence: *require_cut_evidence,
+                list, require_cut_evidence: *require_cut_evidence,
                 writer_epoch: writer_epoch.is_some(), wait_millis: *wait_millis, report_work: *report_work,
                 require_audit_proof: *require_audit_proof, max_page_bytes: max_page_bytes.is_some(),
                 request_query_witnesses: *request_query_witnesses, signed_cut: signed_cut.is_some(),
                 unwitnessed: *unwitnessed, expect_versions: expect_versions.is_some(),
-                lookup: lookup.is_some(), sql, params_ipc: params_ipc.is_some(),
+                lookup: lookup.is_some(), params_ipc: params_ipc.is_some(),
                 track: *track, page: page.is_some(), require_clear_rank_input: require_clear_rank_input.is_some(),
                 observe_applied_position: *observe_applied_position, verify_ranked_artefacts: verify_ranked_artefacts.is_some(),
                 scoped_hold: scoped_hold.is_some(),
             })
         }
+    }
+
+    #[test]
+    fn a_later_sql_item_cannot_turn_sections_into_a_statement() {
+        let mut query = QueryRequest { queries: vec![tables::Query::default()], ..Default::default() };
+        assert_eq!(query.program(), Some(QueryProgram::Structured));
+        query.queries.push(tables::Query::statement("select 1"));
+        assert_eq!(tables::Query::statement_text(&query.queries), None);
+        assert_eq!(query.program(), None);
+        query.queries.remove(0);
+        assert_eq!(tables::Query::statement_text(&query.queries), Some("select 1"));
+        assert_eq!(query.program(), Some(QueryProgram::Statement));
+        query.queries.push(tables::Query::statement("select 2"));
+        assert_eq!(query.program(), None);
     }
 
     #[test]

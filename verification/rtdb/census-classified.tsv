@@ -305,9 +305,10 @@ rust/crates/adapter-api/src/lib.rs	new	shell	a refusal without a recorded cut
 rust/crates/adapter-api/src/lib.rs	of	shell	one variant for a value and one for none
 rust/crates/adapter-api/src/lib.rs	open	shell	asks for a window without either end
 rust/crates/adapter-api/src/lib.rs	placed	shell	gives each argument the field of its own name
-rust/crates/adapter-api/src/lib.rs	program	shell	Projects query fields and selector to query_program, or folds every guard and mutation tag with include_operation before transaction_program checks the transaction fields.
+rust/crates/adapter-api/src/lib.rs	program	shell	Projects query_list and the selector into query_program, or folds every guard and mutation with include_operation for transaction_program.
 rust/crates/adapter-api/src/lib.rs	recorded	shell	a refusal with its recorded cut, which is never uncertain
 rust/crates/adapter-api/src/lib.rs	said	shell	effect_tag decides the effect from recording and uncertainty, leaving the other fields empty
+rust/crates/adapter-api/src/lib.rs	statement_text	shell	Extracts the first SQL payload and returns it only when statement_alone admits its length and section fields.
 rust/crates/adapter-api/src/lib.rs	told	shell	hands the variant that was said to the proved `limit_of`
 rust/crates/adapter-api/src/lib.rs	whole	shell	asks the proved `present` and `agrees` with what `entries` answers
 rust/crates/adapter-api/src/proof.rs	batch	shell	encodes the id, genesis and seal under the batch kind

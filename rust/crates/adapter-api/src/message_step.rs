@@ -77,12 +77,43 @@ pub(crate) enum Selector {
     At, MinCut, Speculative, Latest, AsOfMicros,
 }
 
+/// A SQL statement occupies the whole query list and carries no section inputs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (count == 1 && bytes > 0 && !predicate && !staged && !after),
+))]
+pub(crate) fn statement_alone(count: usize, bytes: usize, predicate: bool, staged: bool, after: bool) -> bool {
+    count == 1 && bytes != 0 && !(predicate || staged || after)
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum QueryList {
+    Empty,
+    Sections,
+    Statement,
+}
+
+/// A malformed or mixed SQL list cannot fall through to section routing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(QueryList::Empty) <==> (count == 0 && !contains_sql && !standalone),
+    out == Some(QueryList::Sections) <==> (count > 0 && !contains_sql && !standalone),
+    out == Some(QueryList::Statement) <==> (count == 1 && contains_sql && standalone),
+))]
+pub(crate) fn query_list(count: usize, contains_sql: bool, standalone: bool) -> Option<QueryList> {
+    match (count, contains_sql, standalone) {
+        (1, true, true) => Some(QueryList::Statement),
+        (0, false, false) => Some(QueryList::Empty),
+        (_, false, false) => Some(QueryList::Sections),
+        _ => None,
+    }
+}
+
 /// Presence of every query field that affects routing, including explicitly supplied defaults.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct QueryFields {
     pub identity: bool,
     pub selector: Option<Selector>,
-    pub queries: bool,
+    pub list: QueryList,
     pub require_cut_evidence: bool,
     pub writer_epoch: bool,
     pub wait_millis: u32,
@@ -94,7 +125,6 @@ pub(crate) struct QueryFields {
     pub unwitnessed: bool,
     pub expect_versions: bool,
     pub lookup: bool,
-    pub sql: bool,
     pub params_ipc: bool,
     pub track: bool,
     pub page: bool,
@@ -107,34 +137,35 @@ pub(crate) struct QueryFields {
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(crate) open spec fn structured_query(q: QueryFields) -> bool {
-    q.queries || q.require_cut_evidence || q.writer_epoch || q.wait_millis != 0 || q.report_work
+    (q.list is Sections) || q.require_cut_evidence || q.writer_epoch || q.wait_millis != 0 || q.report_work
         || q.require_audit_proof || q.max_page_bytes || q.request_query_witnesses || q.signed_cut
         || q.unwitnessed || q.expect_versions || q.lookup
 }
 
 pub(crate) open spec fn statement_query(q: QueryFields) -> bool {
-    q.sql || q.params_ipc || q.track || q.page || q.require_clear_rank_input
+    (q.list is Statement) || q.params_ipc || q.track || q.page || q.require_clear_rank_input
         || q.observe_applied_position || q.verify_ranked_artefacts || q.scoped_hold
 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == Some(QueryProgram::Statement) <==> (q.sql && !structured_query(q)
+    out == Some(QueryProgram::Statement) <==> ((q.list is Statement) && !structured_query(q)
         && q.selector != Some(Selector::Speculative)),
     out == Some(QueryProgram::Structured) <==> (!statement_query(q)
         && (structured_query(q) || q.identity || q.selector is Some)
         && q.selector != Some(Selector::Latest) && q.selector != Some(Selector::AsOfMicros)),
 ))]
 pub(crate) fn query_program(q: QueryFields) -> Option<QueryProgram> {
-    let structured = q.queries || q.require_cut_evidence || q.writer_epoch || q.wait_millis != 0
+    let structured = matches!(q.list, QueryList::Sections) || q.require_cut_evidence || q.writer_epoch || q.wait_millis != 0
         || q.report_work || q.require_audit_proof || q.max_page_bytes || q.request_query_witnesses
         || q.signed_cut || q.unwitnessed || q.expect_versions || q.lookup;
-    let statement = q.sql || q.params_ipc || q.track || q.page || q.require_clear_rank_input
+    let sql = matches!(q.list, QueryList::Statement);
+    let statement = sql || q.params_ipc || q.track || q.page || q.require_clear_rank_input
         || q.observe_applied_position || q.verify_ranked_artefacts || q.scoped_hold;
     match (structured, statement, q.selector) {
         (true, true, _) | (_, true, Some(Selector::Speculative)) => None,
         (_, false, Some(Selector::Latest | Selector::AsOfMicros)) => None,
-        (false, true, _) => q.sql.then_some(QueryProgram::Statement),
+        (false, true, _) => if sql { Some(QueryProgram::Statement) } else { None },
         (false, false, None) if !q.identity => None,
         (_, false, _) => Some(QueryProgram::Structured),
     }
