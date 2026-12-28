@@ -8,6 +8,19 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The lifecycle state reported by the database's administrator.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum DatabaseStatus {
+    Serving,
+    Suspending,
+    Suspended,
+    Resuming,
+    Quarantined,
+    Ended,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -39,6 +52,31 @@ pub(super) fn is_same(told: &[u8], asked: &[u8]) -> bool {
         at += 1;
     }
     true
+}
+
+/// A lifecycle reply names the requested database and a defined, nonzero state.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (told@ =~= asked@ && 1 <= state <= 6),
+    out matches Some(status) ==> state == match status {
+        DatabaseStatus::Serving => 1,
+        DatabaseStatus::Suspending => 2,
+        DatabaseStatus::Suspended => 3,
+        DatabaseStatus::Resuming => 4,
+        DatabaseStatus::Quarantined => 5,
+        DatabaseStatus::Ended => 6,
+    },
+))]
+pub(super) fn status_for(told: &[u8], asked: &[u8], state: i32) -> Option<DatabaseStatus> {
+    if !is_same(told, asked) { return None; }
+    match state {
+        1 => Some(DatabaseStatus::Serving),
+        2 => Some(DatabaseStatus::Suspending),
+        3 => Some(DatabaseStatus::Suspended),
+        4 => Some(DatabaseStatus::Resuming),
+        5 => Some(DatabaseStatus::Quarantined),
+        6 => Some(DatabaseStatus::Ended),
+        _ => None,
+    }
 }
 
 /// Whether both parts of an answer are those of the order.

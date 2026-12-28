@@ -20190,6 +20190,7 @@
     },
     "rust/crates/client": {
       "required": {
+        "rtdb_client::admin::messages::messages_w40_step::status_for": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
         "rtdb_client::credentials::token_step::token_byte": "rust/crates/client/src/credentials/token_step.rs",
         "rtdb_client::credentials::token_step::token_shape": "rust/crates/client/src/credentials/token_step.rs",
         "rtdb_client::interests::interests_step::refresh_floor": "rust/crates/client/src/interests/interests_step.rs",
@@ -20336,6 +20337,13 @@
         "rtdb_client::window_step::registration": "rust/crates/client/src/window_step.rs"
       },
       "controls": {
+        "client_status_for": {
+          "function": "rtdb_client::admin::messages::messages_w40_step::status_for",
+          "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+          "find": "3 => Some(DatabaseStatus::Suspended),",
+          "replace": "3 => Some(DatabaseStatus::Serving),",
+          "defect": "Report a suspended database as serving."
+        },
         "client_token_byte": {
           "function": "rtdb_client::credentials::token_step::token_byte",
           "file": "rust/crates/client/src/credentials/token_step.rs",

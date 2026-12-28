@@ -9,7 +9,7 @@ use rtdb_wire::disposal::v1 as disposal;
 
 use super::{
     CreateDatabase, DeleteDatabase, DropCoverage, DropStatement, ErasureProof, FailoverRegion, ForkDatabase, Restored,
-    RestoreDatabase, ResumeDatabase, Resumed, Rewind, Standing, DatabaseStatus, SuspendDatabase, Suspension, proto,
+    RestoreDatabase, ResumeDatabase, Resumed, Rewind, Standing, SuspendDatabase, Suspension, proto,
 };
 use crate::answers::malformed;
 
@@ -17,20 +17,10 @@ use crate::answers::malformed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod messages_w40_step;
 use messages_w40_step as step;
+pub use messages_w40_step::DatabaseStatus;
 
 pub(super) fn status(database: DatabaseId, told: proto::DatabaseStatus) -> Result<DatabaseStatus, Anomaly> {
-    use proto::database_status::State;
-
-    if !step::is_same(&told.database_id, &database.0) { return Err(malformed()); }
-    match State::try_from(told.state).map_err(|_| malformed())? {
-        State::Serving => Ok(DatabaseStatus::Serving),
-        State::Suspending => Ok(DatabaseStatus::Suspending),
-        State::Suspended => Ok(DatabaseStatus::Suspended),
-        State::Resuming => Ok(DatabaseStatus::Resuming),
-        State::Quarantined => Ok(DatabaseStatus::Quarantined),
-        State::Ended => Ok(DatabaseStatus::Ended),
-        State::Unspecified => Err(malformed()),
-    }
+    step::status_for(&told.database_id, &database.0, told.state).ok_or_else(malformed)
 }
 
 pub(super) fn create(order: &CreateDatabase) -> proto::CreateDatabaseRequest {
@@ -234,11 +224,22 @@ mod tests {
 
     #[test]
     fn status_requires_a_known_state_of_the_requested_database() {
-        let told = proto::DatabaseStatus { database_id: DB.0.to_vec(), state: proto::database_status::State::Suspended as i32 };
-        assert_eq!(status(DB, told.clone()), Ok(DatabaseStatus::Suspended));
-        assert_eq!(status(DatabaseId([8; 16]), told.clone()), Err(malformed()));
-        for state in [0, 100] {
-            assert_eq!(status(DB, proto::DatabaseStatus { state, ..told.clone() }), Err(malformed()));
+        use proto::database_status::State;
+
+        let reply = |state| proto::DatabaseStatus { database_id: DB.0.to_vec(), state };
+        for (wire, expected) in [
+            (State::Serving, DatabaseStatus::Serving),
+            (State::Suspending, DatabaseStatus::Suspending),
+            (State::Suspended, DatabaseStatus::Suspended),
+            (State::Resuming, DatabaseStatus::Resuming),
+            (State::Quarantined, DatabaseStatus::Quarantined),
+            (State::Ended, DatabaseStatus::Ended),
+        ] {
+            assert_eq!(status(DB, reply(wire as i32)), Ok(expected));
+            assert_eq!(status(DatabaseId([8; 16]), reply(wire as i32)), Err(malformed()));
+        }
+        for state in [State::Unspecified as i32, -1, 7, i32::MAX] {
+            assert_eq!(status(DB, reply(state)), Err(malformed()));
         }
     }
 

@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::messages_w40_step::status_for": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
     "proof::messages_w40_step::is_same": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
     "proof::messages_w40_step::is_pair": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
     "proof::messages_w40_step::is_proof": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
@@ -52,6 +53,23 @@
     "proof::laws::a_page_before_the_last_is_full": "verification/verus/w40_c05_steps/laws.rs"
   },
   "controls": {
+    "client_status_for": {
+      "defect": "Report a suspended database as serving.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+          "find": "3 => Some(DatabaseStatus::Suspended),",
+          "replace": "3 => Some(DatabaseStatus::Serving),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
+          "function": "status_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w40_c05_interest_names_deadline": {
       "defect": "Takes an address with an empty key.",
       "mutate": [],

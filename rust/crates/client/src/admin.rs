@@ -6,6 +6,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admin_step;
 mod messages;
+pub use messages::DatabaseStatus;
 
 use std::{future::Future, sync::Arc, time::Duration};
 
@@ -91,17 +92,6 @@ pub struct Suspension {
     key: OrderKey,
     fence: Standing,
     token: Vec<u8>,
-}
-
-/// The lifecycle state reported by the database's administrator.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DatabaseStatus {
-    Serving,
-    Suspending,
-    Suspended,
-    Resuming,
-    Quarantined,
-    Ended,
 }
 
 impl Suspension {

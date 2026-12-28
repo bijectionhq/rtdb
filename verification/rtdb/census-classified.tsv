@@ -8047,6 +8047,7 @@ rust/crates/client/src/admin.rs	addressed	shell	addresses a message to the targe
 rust/crates/client/src/admin.rs	admit	shell	Copies the sensitive login value into the request authorization header.
 rust/crates/client/src/admin.rs	caller	shell	asks the entry pool once for the capabilities of the account
 rust/crates/client/src/admin.rs	create_database	shell	sends a create to the entry pool; messages::named judges the answer
+rust/crates/client/src/admin.rs	database_status	shell	Orders the addressed status request on the database session and passes the reply to messages::status.
 rust/crates/client/src/admin.rs	delete_database	shell	sends a delete to its database; messages::deleted judges the answer
 rust/crates/client/src/admin.rs	failover_region	shell	passes the certified digest to the takeover and its reply to the evidence verifier
 rust/crates/client/src/admin.rs	fmt	shell	formats a redacted login or the public database, key and fence of a suspension
@@ -8078,6 +8079,7 @@ rust/crates/client/src/admin/messages.rs	resume	shell	projects the order into it
 rust/crates/client/src/admin/messages.rs	resumed	shell	reads the scope and the head
 rust/crates/client/src/admin/messages.rs	standing	shell	is_same decides over the database, then reads the position and the time
 rust/crates/client/src/admin/messages.rs	statement	shell	gives each coverage its own variant on the wire
+rust/crates/client/src/admin/messages.rs	status	shell	Passes the two database IDs and wire state to status_for and reports malformed on refusal.
 rust/crates/client/src/admin/messages.rs	suspend	shell	projects the order into its request
 rust/crates/client/src/admin/messages.rs	suspended	shell	is_same decides over the key, then reads the scope and the fence
 rust/crates/client/src/admin/messages.rs	suspension	shell	projects a suspension as it was answered
