@@ -657,13 +657,13 @@
         }
       ]
     },
-    "classify_head_step_admits_ended_hot": {
-      "defect": "Ended standing with a non-End head is accepted as Ended.",
+    "classify_head_step_ends_a_live_database": {
+      "defect": "The closed log of a database that lives is told as its end.",
       "mutate": [
         {
           "file": "rust/crates/pool-feed/src/feed_step.rs",
-          "find": "StandingTag::Ended => match head {\n            HeadShape::End => Some(ClassifiedChange::Ended),\n            HeadShape::Hot | HeadShape::Cold => None,\n        },",
-          "replace": "StandingTag::Ended => Some(ClassifiedChange::Ended),"
+          "find": "(HeadShape::Closed, _) => return None,",
+          "replace": "(HeadShape::Closed, _) => return Some(ClassifiedChange::Ended),"
         }
       ],
       "expect": [

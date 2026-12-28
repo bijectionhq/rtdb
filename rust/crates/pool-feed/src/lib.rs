@@ -66,7 +66,7 @@ pub enum HeadEnd {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FeedChangeKind {
-    Hot { writer_epoch: u64 },
+    Hot,
     Cold { through: u64 },
     Suspended,
     Resuming,
@@ -85,18 +85,34 @@ pub enum FeedStanding {
     Ended(HeadEnd),
 }
 
+/// What the log and the standing of a database say together ([`feed_step::classify_head_step`]).
 pub fn classify_head(state: &State, standing: &FeedStanding) -> Result<FeedChangeKind> {
+    use feed_step::{HeadShape, StandingTag};
+
+    let shape = match state {
+        State::Writing(_) => HeadShape::Hot,
+        State::Parked { .. } => HeadShape::Cold,
+        State::Closed { .. } => HeadShape::Closed,
+        State::Lost { .. } => HeadShape::Lost,
+    };
+    let tag = match standing {
+        FeedStanding::Serving => StandingTag::Serving,
+        FeedStanding::Suspended => StandingTag::Suspended,
+        FeedStanding::Resuming => StandingTag::Resuming,
+        FeedStanding::Quarantined => StandingTag::Quarantined,
+        FeedStanding::Ended(HeadEnd::Lost { .. }) => StandingTag::Lost,
+        FeedStanding::Ended(HeadEnd::Dropped | HeadEnd::Decided { .. }) => StandingTag::Ended,
+    };
     let invalid = || Anomaly::from_code(errors::POOL_FEED_CODEC, "The log and cell register disagree on the database end");
-    match (state, standing) {
-        (State::Closed { .. }, FeedStanding::Ended(end @ (HeadEnd::Dropped | HeadEnd::Decided { .. })))
-        | (State::Lost { .. }, FeedStanding::Ended(end @ HeadEnd::Lost { .. })) => Ok(FeedChangeKind::Ended(end.clone())),
-        (State::Closed { .. } | State::Lost { .. }, _) | (_, FeedStanding::Ended(_)) => Err(invalid()),
-        (_, FeedStanding::Quarantined) => Ok(FeedChangeKind::Quarantined),
-        (_, FeedStanding::Suspended) => Ok(FeedChangeKind::Suspended),
-        (_, FeedStanding::Resuming) => Ok(FeedChangeKind::Resuming),
-        (State::Writing(generation), FeedStanding::Serving) => Ok(FeedChangeKind::Hot { writer_epoch: generation.epoch().0 }),
-        (State::Parked { through, .. }, FeedStanding::Serving) => Ok(FeedChangeKind::Cold { through: through.0 }),
-    }
+    Ok(match (feed_step::classify_head_step(shape, tag).ok_or_else(invalid)?, state, standing) {
+        (feed_step::ClassifiedChange::Ended, _, FeedStanding::Ended(end)) => FeedChangeKind::Ended(end.clone()),
+        (feed_step::ClassifiedChange::Cold, State::Parked { through, .. }, _) => FeedChangeKind::Cold { through: through.0 },
+        (feed_step::ClassifiedChange::Hot, ..) => FeedChangeKind::Hot,
+        (feed_step::ClassifiedChange::Quarantined, ..) => FeedChangeKind::Quarantined,
+        (feed_step::ClassifiedChange::Suspended, ..) => FeedChangeKind::Suspended,
+        (feed_step::ClassifiedChange::Resuming, ..) => FeedChangeKind::Resuming,
+        (feed_step::ClassifiedChange::Ended | feed_step::ClassifiedChange::Cold, ..) => return Err(invalid()),
+    })
 }
 
 /// One classified head change delivered in a [`FeedPage`].
@@ -105,6 +121,8 @@ pub struct FeedChange {
     pub db: DbRef,
     pub feed_key: Bytes,
     pub head_version: u64,
+    /// The epoch at which the last writer that had the seat opened. A roll of its log does not change it.
+    pub writer_epoch: u64,
     pub state: State,
     pub through: Lsn,
     /// The low half of the id of the keeper that named the commit, and 0 for a head that was read without one.
@@ -382,5 +400,16 @@ mod tests {
         assert!(classify_head(&loss, &FeedStanding::Serving).is_err());
         assert!(classify_head(&loss, &FeedStanding::Ended(HeadEnd::Dropped)).is_err());
         assert_eq!(classify_head(&loss, &lost).unwrap(), FeedChangeKind::Ended(HeadEnd::Lost { successor: None }));
+    }
+
+    #[test]
+    fn a_dropped_database_is_told_while_its_log_is_still_parked() {
+        let parked = State::Parked { through: Lsn(3), digest: [1; 32] };
+        let closed = State::Closed { through: Lsn(3) };
+        for state in [&parked, &closed] {
+            assert_eq!(classify_head(state, &FeedStanding::Ended(HeadEnd::Dropped)).unwrap(), FeedChangeKind::Ended(HeadEnd::Dropped));
+        }
+        assert!(classify_head(&closed, &FeedStanding::Serving).is_err());
+        assert_eq!(classify_head(&parked, &FeedStanding::Serving).unwrap(), FeedChangeKind::Cold { through: 3 });
     }
 }

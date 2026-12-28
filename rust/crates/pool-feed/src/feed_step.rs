@@ -6,14 +6,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Pure shape tag for a committed database head.
+/// What the log says of its own end.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum HeadShape {
     Hot,
     Cold,
-    End,
+    Closed,
+    Lost,
 }
 
 /// Pure tag for projected database standing.
@@ -26,6 +27,8 @@ pub(crate) enum StandingTag {
     Resuming,
     Quarantined,
     Ended,
+    /// Ended by a declared loss.
+    Lost,
 }
 
 /// Pure classification outcome for a committed head transition.
@@ -50,43 +53,36 @@ pub(crate) struct PageDisposition {
     pub caught_up: bool,
 }
 
-/// Classifies a committed head transition. Refuses any disagreement on whether the head ended.
+/// Classifies a committed head transition. The standing alone says that a database ended. Its log may still be parked or open
+/// then. Only a loss shows in both. A closed or lost log of a database that lives is refused.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is None <==> ((standing is Ended) != (head is End)),
-    out == Some(ClassifiedChange::Ended) <==> (standing is Ended && head is End),
-    out == Some(ClassifiedChange::Quarantined) <==> (standing is Quarantined && !(head is End)),
-    out == Some(ClassifiedChange::Suspended) <==> (standing is Suspended && !(head is End)),
-    out == Some(ClassifiedChange::Resuming) <==> (standing is Resuming && !(head is End)),
+    out is None <==> match standing {
+        StandingTag::Lost => !(head is Lost),
+        StandingTag::Ended => head is Lost,
+        _ => head is Lost || head is Closed,
+    },
+    out == Some(ClassifiedChange::Ended) <==> out is Some && (standing is Ended || standing is Lost),
+    out == Some(ClassifiedChange::Quarantined) <==> out is Some && standing is Quarantined,
+    out == Some(ClassifiedChange::Suspended) <==> out is Some && standing is Suspended,
+    out == Some(ClassifiedChange::Resuming) <==> out is Some && standing is Resuming,
     out == Some(ClassifiedChange::Hot) <==> (standing is Serving && head is Hot),
     out == Some(ClassifiedChange::Cold) <==> (standing is Serving && head is Cold),
 ))]
-pub(crate) fn classify_head_step(
-    head: HeadShape,
-    standing: StandingTag,
-) -> Option<ClassifiedChange> {
-    match standing {
-        StandingTag::Ended => match head {
-            HeadShape::End => Some(ClassifiedChange::Ended),
-            HeadShape::Hot | HeadShape::Cold => None,
-        },
-        StandingTag::Quarantined => match head {
-            HeadShape::End => None,
-            HeadShape::Hot | HeadShape::Cold => Some(ClassifiedChange::Quarantined),
-        },
-        StandingTag::Suspended => match head {
-            HeadShape::End => None,
-            HeadShape::Hot | HeadShape::Cold => Some(ClassifiedChange::Suspended),
-        },
-        StandingTag::Resuming => match head {
-            HeadShape::End => None,
-            HeadShape::Hot | HeadShape::Cold => Some(ClassifiedChange::Resuming),
-        },
-        StandingTag::Serving => match head {
-            HeadShape::End => None,
-            HeadShape::Hot => Some(ClassifiedChange::Hot),
-            HeadShape::Cold => Some(ClassifiedChange::Cold),
-        },
-    }
+pub(crate) fn classify_head_step(head: HeadShape, standing: StandingTag) -> Option<ClassifiedChange> {
+    let live = match (head, standing) {
+        (HeadShape::Lost, StandingTag::Lost) => return Some(ClassifiedChange::Ended),
+        (HeadShape::Lost, _) | (_, StandingTag::Lost) => return None,
+        (_, StandingTag::Ended) => return Some(ClassifiedChange::Ended),
+        (HeadShape::Closed, _) => return None,
+        (HeadShape::Hot, _) => ClassifiedChange::Hot,
+        (HeadShape::Cold, _) => ClassifiedChange::Cold,
+    };
+    Some(match standing {
+        StandingTag::Quarantined => ClassifiedChange::Quarantined,
+        StandingTag::Suspended => ClassifiedChange::Suspended,
+        StandingTag::Resuming => ClassifiedChange::Resuming,
+        StandingTag::Serving | StandingTag::Ended | StandingTag::Lost => live,
+    })
 }
 
 /// Exponential backoff shift capped at 16 (`2^16`), zero-safe for any refusal count.

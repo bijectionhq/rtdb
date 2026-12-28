@@ -56,20 +56,20 @@ fn crypto_guards_separate_algorithms_and_bound_payloads(len: usize, max_payload:
     assert(!missing_detached);
 }
 
-/// Pool-feed head classification refuses any head/standing mismatch on endedness, backoff shifts
+/// A dropped database is told as ended while its log is still open, a closed log never ends one that lives, backoff shifts
 /// remain bounded by 16, and every non-empty backward time-scan window stays within 32 records.
 fn pool_feed_classification_and_scan_windows_stay_bounded(
     refusals: u32, floor: u64, through: u64,
 ) {
-    let ended_mismatch = feed_step::classify_head_step(
+    let dropped = feed_step::classify_head_step(
         feed_step::HeadShape::Hot, feed_step::StandingTag::Ended,
     );
     let unended_mismatch = feed_step::classify_head_step(
-        feed_step::HeadShape::End, feed_step::StandingTag::Serving,
+        feed_step::HeadShape::Closed, feed_step::StandingTag::Serving,
     );
     let shift = feed_step::backoff_shift(refusals);
     let window = feed_step::time_at_window(floor, through);
-    assert(ended_mismatch is None && unended_mismatch is None);
+    assert(dropped == Some(feed_step::ClassifiedChange::Ended) && unended_mismatch is None);
     assert(shift <= 16);
     match window {
         Some((from, count)) => {

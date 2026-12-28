@@ -88,6 +88,7 @@ pub async fn read_feed_change(
     let kind = classify_head(&state, &standing)?;
     Ok(Some(FeedChange {
         birth: observed.value.birth().map(bytes::Bytes::copy_from_slice),
-        db, feed_key, head_version: observed.value.revision(), state, through, kind, source_id: 0, source_seq: 0,
+        db, feed_key, head_version: observed.value.revision(), writer_epoch: observed.value.last_epoch(),
+        state, through, kind, source_id: 0, source_seq: 0,
     }))
 }

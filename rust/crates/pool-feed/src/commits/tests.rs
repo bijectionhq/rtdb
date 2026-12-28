@@ -126,6 +126,7 @@ impl CommitSource for Pool {
             }.db(db),
             feed_key,
             head_version: version,
+            writer_epoch: 1,
             state: State::Parked { through: Lsn(version), digest: [1; 32] },
             through: Lsn(version),
             source_id: 0,
