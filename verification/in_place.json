@@ -69176,6 +69176,12 @@
           "find": "    pub const fn as_micros(self) -> i64 {\n        self.0.0\n    }",
           "replace": "    pub const fn as_micros(self) -> i64 {\n        0\n    }"
         },
+        "trim_cut_checkpoint_claims_genesis": {
+          "function": "rtdb_log::release_evidence::trim_cut::TrimCut::checkpoint",
+          "file": "rust/crates/log/src/release_evidence/trim_cut.rs",
+          "find": "ensures *out == self.named()",
+          "replace": "ensures *out == self.named(), out.through.0 == 0"
+        },
         "trim_cut_covers_ignores_the_log": {
           "function": "rtdb_log::release_evidence::trim_cut::TrimCut::covers",
           "file": "rust/crates/log/src/release_evidence/trim_cut.rs",

@@ -1,5 +1,4 @@
 hazard	path	verdict	items	basis	reason
-control	rust/crates/log/src/release_evidence/trim_cut.rs	accepted	TrimCut::checkpoint		It lends the only value of that type that it holds, so no body here has another one to lend.
 control	verification/rtdb/dependencies/packet_cover/natives.rs	accepted	Checkpoint::genesis		A copy of the function of Logkeeper, with its contract and its body. Logkeeper controls the original.
 control	verification/verus/answer_delivery/proof.rs	accepted	Authorized::reader_scope		It lends the only scope that the permit holds, so no body here has another one to lend.
 control	verification/verus/interest_keys/proof.rs	accepted	F64::get		Stands for the float reader in `typed/src/model.rs`. The body never answers here and names the float it holds, so no wrong body can break the promise.
