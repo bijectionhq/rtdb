@@ -36,9 +36,9 @@ use read_step::{each_tested, takes_every_row};
 use witnesses::{Witnesses, premise};
 pub use witnesses::{Recheck, WatchedWitness};
 
-use rtdb_typed_model::summary_witness::SummaryWitness;
+use rtdb_read::summary_witness::SummaryWitness;
 use rtdb_adapter_feeds::feeds::PlaceRows;
-use rtdb_typed_model::filter::{Filter, PartitionSelection, ValidSelect, WitnessSelection};
+use rtdb_read::filter::{Filter, PartitionSelection, ValidSelect, WitnessSelection};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -769,7 +769,7 @@ mod tests {
 
     #[test]
     fn membership_posts_absent_ids_once_and_unregisters_each_posting() {
-        use rtdb_typed_model::filter::{Column, Filter};
+        use rtdb_read::filter::{Column, Filter};
         use rtdb_schema::model::{Row, ValidTime, Value};
 
         let mut index = InterestIndex::with_scope(ScopeFilter::Database);
@@ -828,7 +828,7 @@ mod tests {
     #[test]
     fn shaped_candidates_preserve_the_linear_projection_for_generated_puts() {
         use rtdb_changes::changes::{ChangeAction, PutOrigin, RowChange};
-        use rtdb_typed_model::filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey};
+        use rtdb_read::filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey};
         use rtdb_schema::model::{Row, ValidTime, Value};
 
         let row = |id, score, name: &str| Arc::new(Row {
@@ -886,7 +886,7 @@ mod tests {
     #[test]
     fn before_images_probe_intervals_and_residuals_still_decide_delivery() {
         use rtdb_changes::changes::{ChangeAction, PutOrigin, RowChange};
-        use rtdb_typed_model::filter::{Column, Filter, Keyset, KeysetSide, OrderKey};
+        use rtdb_read::filter::{Column, Filter, Keyset, KeysetSide, OrderKey};
         use rtdb_schema::model::{Row, ValidTime, Value};
         let row = |score| Arc::new(Row {
             key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
@@ -983,7 +983,7 @@ mod tests {
 
     #[test]
     fn a_row_reaches_every_interest_whose_number_it_equals_or_follows() {
-        use rtdb_typed_model::filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey};
+        use rtdb_read::filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey};
         use rtdb_schema::model::{Row, ValidTime, Value};
 
         let field = || Column::Field("n".into());
@@ -1017,7 +1017,7 @@ mod tests {
 
     #[test]
     fn a_place_pins_its_rows_only_while_every_interest_of_it_pins_one() {
-        use rtdb_typed_model::filter::{Column, Compare, Filter};
+        use rtdb_read::filter::{Column, Compare, Filter};
         use rtdb_schema::model::Value;
 
         let id = |id: &[u8]| Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()) };
@@ -1203,7 +1203,7 @@ mod tests {
 
     #[test]
     fn only_the_interests_that_a_new_definition_cannot_answer_are_named() {
-        use rtdb_typed_model::filter::{Column, Compare, Filter};
+        use rtdb_read::filter::{Column, Compare, Filter};
         use rtdb_changes::interest::ChangeProjection;
         use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, Value};
 

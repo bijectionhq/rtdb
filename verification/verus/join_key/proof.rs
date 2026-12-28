@@ -4,7 +4,7 @@ extern crate self as rtdb_schema;
 
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 
 extern crate self as rtdb_scalar;
 
@@ -111,14 +111,14 @@ pub mod filter {
     pub enum Compare { Eq, Ne, Lt, Le, Gt, Ge }
     }
 }
-#[path = "../../../rust/crates/typed-model/src/filter/term.rs"]
+#[path = "../../../rust/crates/read/src/filter/term.rs"]
 pub mod term;
 
-#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/alike.rs"]
+#[path = "../../../rust/crates/read/src/query/tuple_expr/alike.rs"]
 pub mod alike;
 use alike::alike;
 pub mod leaf { pub use crate::alike::settled; }
-#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/value_order.rs"]
+#[path = "../../../rust/crates/read/src/query/tuple_expr/value_order.rs"]
 pub mod value_order;
 
 #[path = "../typed_value_order/outside.rs"]
@@ -157,7 +157,7 @@ pub mod join_key;
 pub mod comparison;
 #[path = "../../../rust/crates/scalar/src/lookup.rs"]
 pub mod lookup;
-#[path = "../../../rust/crates/typed-model/src/query/group_total/counts.rs"]
+#[path = "../../../rust/crates/read/src/query/group_total/counts.rs"]
 pub mod counts;
 mod laws;
 

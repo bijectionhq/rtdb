@@ -7,8 +7,8 @@
 //! Its record carries its submit frame, which a follower checks the record against instead of resolving it again.
 
 use std::borrow::Cow;
-use rtdb_typed_model::summary_witness::SummaryWitness;
-use rtdb_typed_model::filter::WitnessSelection;
+use rtdb_read::summary_witness::SummaryWitness;
+use rtdb_read::filter::WitnessSelection;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_storage_encoding::index_key::{KeyRange, split_ordered_component};
 use rtdb_storage_encoding::coord::{LogCut, LogId, Version};
@@ -34,7 +34,7 @@ use rtdb_submit::submit::{
 use rtdb_query::submit::Predecessor;
 use crate::typed::cells;
 use rtdb_index::lifecycle::SectionCoverage;
-use rtdb_typed_model::filter::Predicate;
+use rtdb_read::filter::Predicate;
 use rtdb_typed_index::seek as index;
 use rtdb_typed_index::seek::Index;
 use rtdb_schema::model::{self as typed, Defined, TableDef, TableName};

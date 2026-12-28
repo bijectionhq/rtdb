@@ -5,7 +5,7 @@
 //! incomplete-history guards, valid-time end-bound normalization, and history
 //! window limit clamping.
 //!
-//! `verification/verus/w11_ttqel_steps` mounts this file and `rust/crates/typed-model` verifies it in place.
+//! `verification/verus/w11_ttqel_steps` mounts this file and `rust/crates/read` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 

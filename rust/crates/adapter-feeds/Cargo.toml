@@ -45,7 +45,7 @@ verus = [
     "rtdb-tx-contract/verus",
     "rtdb-tx/verus",
     "rtdb-typed-index/verus",
-    "rtdb-typed-model/verus",
+    "rtdb-read/verus",
     "rtdb-typed-plan/verus",
     "rtdb-unit-store/verus",
     "rtdb-value/verus",
@@ -92,7 +92,7 @@ rtdb-tx-contract.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
 rtdb-typed-index.workspace = true
-rtdb-typed-model = { workspace = true, features = ["execution", "arrow"] }
+rtdb-read = { workspace = true, features = ["execution", "arrow"] }
 rtdb-unit-store = { workspace = true, features = ["arrow"] }
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true

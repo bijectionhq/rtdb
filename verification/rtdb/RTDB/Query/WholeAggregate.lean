@@ -30,7 +30,7 @@ Two profiles choose `canon` and `same`, and they differ (`a_typed_group_keeps_th
 a float's order word, `Binary64.word`, so the two zeros are two groups. SQL takes its numeric form, `Binary64.numeric`, so
 they are one. Both have one NaN. This module serves the native typed read.
 
-Rust refinement: `rtdb_typed_model::query::{AggregateFold, AggregateMerger}` and `read::minimum::ordered_minimum`. All three
+Rust refinement: `rtdb_read::query::{AggregateFold, AggregateMerger}` and `read::minimum::ordered_minimum`. All three
 take an extremum by `rtdb_scalar::extremum::replaces` (Verus and link area `extremum`).
 -/
 

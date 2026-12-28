@@ -5,7 +5,7 @@
 //! row-window slice allowance, examined-end accounting, access-path selection,
 //! and budget release calculation.
 //!
-//! `verification/verus/w9_typed_mem_steps` mounts this file and `rust/crates/typed-model` verifies it in place.
+//! `verification/verus/w9_typed_mem_steps` mounts this file and `rust/crates/read` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 

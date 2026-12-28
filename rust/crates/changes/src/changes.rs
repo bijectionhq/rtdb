@@ -10,7 +10,7 @@ use rtdb_value::timestamp::Timestamp;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_index::derive::{Edit, Timeline};
 use rtdb_storage_encoding::request_limit::request_limit;
-use rtdb_typed_model::filter::ValidSelect;
+use rtdb_read::filter::ValidSelect;
 use crate::interest::{ChangeProjection, Selection};
 use rtdb_schema::model::{Row, TableDef, TableName, ValidTime, Value};
 
@@ -485,9 +485,9 @@ impl<Image> RowChange<Image> {
             MatchingPrecheck::Emit(selected) => return Ok(Some(selected)),
             MatchingPrecheck::Continue(this) => this,
         };
-        let predicate = selection.filter.as_ref().is_some_and(rtdb_typed_model::filter::Filter::has_spatial)
+        let predicate = selection.filter.as_ref().is_some_and(rtdb_read::filter::Filter::has_spatial)
             .then(|| selection.predicate());
-        let tests = predicate.as_ref().map(rtdb_typed_model::filter::SpatialTests::new).transpose().map_err(rtdb_typed_model::read::invalid_predicate)?;
+        let tests = predicate.as_ref().map(rtdb_read::filter::SpatialTests::new).transpose().map_err(rtdb_read::read::invalid_predicate)?;
         let selects = |image: &Image| {
             let row = row(image);
             valid.admits(&row.valid) && tests.as_ref().map_or_else(|| selection.matches(row), |tests| tests.matches(row))
@@ -931,7 +931,7 @@ pub fn change_before_images<T: Clone>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::filter::{Column, Compare, Filter};
+    use rtdb_read::filter::{Column, Compare, Filter};
     use rtdb_schema::model::Value;
 
     /// A follower that clears a key at its erase marker and applies the puts after it holds what the history shows.
@@ -958,7 +958,7 @@ mod tests {
     #[test]
     fn spatial_change_reports_an_unreadable_before_image() {
         use rtdb_schema::model::F64;
-        use rtdb_typed_model::query::SpatialArea;
+        use rtdb_read::query::SpatialArea;
         let table = TableName::new("app", "shops").unwrap();
         let selection = Selection {
             table: table.clone(), partition_in: [vec![2]].into(), partition_prefixes: BTreeSet::new(), projection: ChangeProjection::Full,

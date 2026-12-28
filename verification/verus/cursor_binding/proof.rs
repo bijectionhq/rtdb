@@ -27,7 +27,7 @@ pub mod index_key {
 #[path = "../../../rust/crates/storage-encoding/src/row_key/key.rs"]
 pub mod row_key;
 
-#[path = "../../../rust/crates/typed-model/src/query/binding.rs"]
+#[path = "../../../rust/crates/read/src/query/binding.rs"]
 mod binding;
 
 fn main() {}

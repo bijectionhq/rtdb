@@ -4,7 +4,7 @@
     "rust/crates/geometry/src/predicates/prepared.rs",
     "rust/crates/log/src/refusal.rs",
     "rust/crates/tx/src/transact/adapter_resolve/lowering.rs",
-    "rust/crates/typed-model/src/query.rs",
+    "rust/crates/read/src/query.rs",
     "rust/crates/fold-persisted/src/obligations.rs"
   ],
   "flags": [
@@ -21,10 +21,10 @@
     "proof::lowering_w35_step::table_placement": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
     "proof::lowering_w35_step::names_place": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
     "proof::lowering_w35_step::valid_end": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
-    "proof::query_w35_step::joined_size": "rust/crates/typed-model/src/query/query_w35_step.rs",
-    "proof::query_w35_step::group_size": "rust/crates/typed-model/src/query/query_w35_step.rs",
-    "proof::query_w35_step::key_charge": "rust/crates/typed-model/src/query/query_w35_step.rs",
-    "proof::query_w35_step::distinct_charge": "rust/crates/typed-model/src/query/query_w35_step.rs",
+    "proof::query_w35_step::joined_size": "rust/crates/read/src/query/query_w35_step.rs",
+    "proof::query_w35_step::group_size": "rust/crates/read/src/query/query_w35_step.rs",
+    "proof::query_w35_step::key_charge": "rust/crates/read/src/query/query_w35_step.rs",
+    "proof::query_w35_step::distinct_charge": "rust/crates/read/src/query/query_w35_step.rs",
     "proof::due_w35_step::disposal_time": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",
     "proof::laws::a_placed_table_stays_placed": "verification/verus/w35_c06_steps/laws.rs",
     "proof::laws::an_open_row_ends_last": "verification/verus/w35_c06_steps/laws.rs",
@@ -139,14 +139,14 @@
       "defect": "Charges nothing for a size that leaves its range.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_w35_step.rs",
+          "file": "rust/crates/read/src/query/query_w35_step.rs",
           "find": "{ left + right } else { usize::MAX }",
           "replace": "{ left + right } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_w35_step.rs",
+          "file": "rust/crates/read/src/query/query_w35_step.rs",
           "function": "joined_size",
           "category": "postcondition not satisfied"
         }
@@ -156,14 +156,14 @@
       "defect": "Leaves the measures of a group out of its charge.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_w35_step.rs",
+          "file": "rust/crates/read/src/query/query_w35_step.rs",
           "find": "joined_size(joined_size(entry, group), bytes)",
           "replace": "joined_size(entry, group)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_w35_step.rs",
+          "file": "rust/crates/read/src/query/query_w35_step.rs",
           "function": "group_size",
           "category": "postcondition not satisfied"
         }
@@ -173,14 +173,14 @@
       "defect": "Charges a key once for the two forms that a group can hold.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_w35_step.rs",
+          "file": "rust/crates/read/src/query/query_w35_step.rs",
           "find": "{ shown + shown } else",
           "replace": "{ shown } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_w35_step.rs",
+          "file": "rust/crates/read/src/query/query_w35_step.rs",
           "function": "key_charge",
           "category": "postcondition not satisfied"
         }
@@ -190,14 +190,14 @@
       "defect": "Forgets what the set of distinct values held.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_w35_step.rs",
+          "file": "rust/crates/read/src/query/query_w35_step.rs",
           "find": "{ held + entry } else",
           "replace": "{ entry } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_w35_step.rs",
+          "file": "rust/crates/read/src/query/query_w35_step.rs",
           "function": "distinct_charge",
           "category": "postcondition not satisfied"
         }

@@ -38,8 +38,8 @@ impl<'a> Cursor<'a> {
     }
 }
 
-impl rtdb_typed_model::read::series::Seek for Cursor<'_> {
-    fn index(&self) -> Option<&rtdb_typed_model::read::series::range::Index> {
+impl rtdb_read::read::series::Seek for Cursor<'_> {
+    fn index(&self) -> Option<&rtdb_read::read::series::range::Index> {
         self.store.evidence.as_ref().filter(|view| sample_retention_step::index_available(self.cut.version().0, view.since.0)).map(|view| &view.index)
     }
 
@@ -459,7 +459,7 @@ mod tests {
 
     #[test]
     fn primary_instant_winners_agree_on_memory_and_reopened_blocks() -> Result<()> {
-        use rtdb_typed_model::{
+        use rtdb_read::{
             filter::{Predicate, ValidSelect},
             query::{Query, Shape},
             read::series::{self, IndexedTimeline, Purpose},
@@ -489,7 +489,7 @@ mod tests {
         let mut query = Query {
             predicate: Predicate { table: old.table.clone(), partition_in: [old.place.clone()].into(),
                 partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [old.series_id.clone()].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_read::query::SeriesDirection::Ascending, ids: [old.series_id.clone()].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let mut staged = old.clone();
@@ -517,7 +517,7 @@ mod tests {
 
     #[test]
     fn repeated_run_splits_keep_guard_dependencies() -> Result<()> {
-        use rtdb_typed_model::{
+        use rtdb_read::{
             filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose,
         };
         use rtdb_budget::workspace::Workspace;
@@ -537,7 +537,7 @@ mod tests {
         let query = Query {
             predicate: Predicate { table: first.table.clone(), partition_in: [vec![1]].into(), partition_prefixes: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_read::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let read = |image: &InstantSeriesManifest, at, purpose| image.select_samples(
@@ -590,7 +590,7 @@ mod tests {
 
     #[test]
     fn checkpoint_index_skips_masked_slots() -> Result<()> {
-        use rtdb_typed_model::{
+        use rtdb_read::{
             filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose,
         };
         use rtdb_budget::workspace::Workspace;
@@ -620,7 +620,7 @@ mod tests {
         let mut query = Query {
             predicate: Predicate { table: old.table.clone(), partition_in: [vec![1]].into(), partition_prefixes: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_read::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let branch = image.through(Version(2))?;
@@ -901,7 +901,7 @@ mod tests {
 
     #[test]
     fn native_seek_matches_retained_scan_across_replacement_rewind_and_slot_remap() -> Result<()> {
-        use rtdb_typed_model::read::series::Seek;
+        use rtdb_read::read::series::Seek;
         use rtdb_budget::workspace::Workspace;
         let edit = put(5, 1);
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
@@ -918,7 +918,7 @@ mod tests {
                 let live = manifest.live_samples(&key, cut, |_| false)?;
                 let zones = rtdb_format::zone_map::ZoneMapQuery::unrestricted();
                 let mut cursor = super::Cursor::new(&manifest.series[&key], manifest.check_retained_version(cut)?, &zones);
-                let mut expected = rtdb_typed_model::read::series::range::Index::default();
+                let mut expected = rtdb_read::read::series::range::Index::default();
                 for (version, row) in live.values() { expected.put(*version, row); }
                 if cut >= since {
                     assert_eq!(cursor.index(), Some(&expected));
@@ -950,7 +950,7 @@ mod tests {
 
     #[test]
     fn raised_floor_reopens_like_memory_and_refuses_retired_anchors() -> Result<()> {
-        use rtdb_typed_model::{
+        use rtdb_read::{
             filter::{Keyset, Predicate, ValidSelect},
             query::{Query, Shape},
             read::series::{self, IndexedTimeline, Purpose},
@@ -964,7 +964,7 @@ mod tests {
         let mut query = Query {
             predicate: Predicate { table: edit.table.clone(), partition_in: [vec![1]].into(), partition_prefixes: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_read::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let mut source = InstantSeriesManifest::new();
@@ -1042,7 +1042,7 @@ mod tests {
     #[test]
     fn restored_line_rejects_an_undone_origin_inside_a_later_packed_block() -> Result<()> {
         use crate::history::Restore;
-        use rtdb_typed_model::{
+        use rtdb_read::{
             filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose,
         };
         use rtdb_budget::workspace::Workspace;
@@ -1052,7 +1052,7 @@ mod tests {
         let query = Query {
             predicate: Predicate { table: first.table.clone(), partition_in: [vec![1]].into(), partition_prefixes: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_read::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let tx = |v, mut edits: Vec<Edit>| {
@@ -1268,7 +1268,7 @@ mod tests {
 
     #[test]
     fn packed_page_requires_its_own_peak_but_covered_replay_needs_no_block() -> Result<()> {
-        use rtdb_typed_model::{
+        use rtdb_read::{
             filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose,
         };
         use rtdb_budget::workspace::Workspace;
@@ -1278,7 +1278,7 @@ mod tests {
         let query = Query {
             predicate: Predicate { table: large.table.clone(), partition_in: [vec![1]].into(), partition_prefixes: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_read::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let source = InstantSeriesManifest::replay(&[
@@ -1348,7 +1348,7 @@ mod tests {
 
     #[test]
     fn native_page_skips_large_unrelated_blocks_and_refuses_a_required_block() -> Result<()> {
-        use rtdb_typed_model::{
+        use rtdb_read::{
             filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose,
         };
         use rtdb_budget::workspace::Workspace;
@@ -1358,7 +1358,7 @@ mod tests {
         let query = Query {
             predicate: Predicate { table: large.table.clone(), partition_in: [vec![1]].into(), partition_prefixes: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_read::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let mut history = InstantSeriesManifest::default();

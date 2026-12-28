@@ -1,7 +1,7 @@
 {
   "summary": "Spatial relation dispatch, point containment and distance admission.",
   "caller_sources": [
-    "rust/crates/typed-model/src/query/spatial.rs"
+    "rust/crates/read/src/query/spatial.rs"
   ],
   "flags": [
     "--edition",
@@ -11,24 +11,24 @@
     "silent"
   ],
   "required_functions": {
-    "proof::spatial_w45_step::SpatialRelation::accepts_distance": "rust/crates/typed-model/src/query/spatial/spatial_w45_step.rs",
-    "proof::spatial_w45_step::SpatialRelation::point_predicate": "rust/crates/typed-model/src/query/spatial/spatial_w45_step.rs",
-    "proof::spatial_w45_step::SpatialRelation::predicate": "rust/crates/typed-model/src/query/spatial/spatial_w45_step.rs",
-    "proof::spatial_w45_step::admits_centre": "rust/crates/typed-model/src/query/spatial/spatial_w45_step.rs"
+    "proof::spatial_w45_step::SpatialRelation::accepts_distance": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
+    "proof::spatial_w45_step::SpatialRelation::point_predicate": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
+    "proof::spatial_w45_step::SpatialRelation::predicate": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
+    "proof::spatial_w45_step::admits_centre": "rust/crates/read/src/query/spatial/spatial_w45_step.rs"
   },
   "controls": {
     "w45-a05-spatial-accepts-distance": {
       "defect": "Accepts a distance on CoveredBy.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_w45_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
           "find": "!supplied || matches!(self, Self::Intersects)",
           "replace": "!supplied || matches!(self, Self::Intersects | Self::CoveredBy)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_w45_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
           "function": "accepts_distance",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "Requires full topology for a point covered by the region.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_w45_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
           "find": "Self::Intersects | Self::CoveredBy => None,",
           "replace": "Self::Intersects => None,\n            Self::CoveredBy => Some(self.predicate()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_w45_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
           "function": "point_predicate",
           "category": "postcondition not satisfied"
         }
@@ -55,14 +55,14 @@
       "defect": "Reverses the operands of Within.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_w45_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
           "find": "Self::Within => TopologyPredicate::Within,",
           "replace": "Self::Within => TopologyPredicate::Contains,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_w45_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
           "function": "predicate",
           "category": "postcondition not satisfied"
         }
@@ -72,14 +72,14 @@
       "defect": "Admits a centre outside the coordinate range when its radius is valid.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_w45_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
           "find": "Some(valid) => in_range && valid,",
           "replace": "Some(valid) => in_range || valid,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_w45_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
           "function": "admits_centre",
           "category": "postcondition not satisfied"
         }

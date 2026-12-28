@@ -1,42 +1,42 @@
 [
   {
     "name": "a_second_retraction_coalesces",
-    "file": "rust/crates/typed-model/src/query/staged/admission.rs",
+    "file": "rust/crates/read/src/query/staged/admission.rs",
     "find": "prior == None || (prior == Some(false) && adding)",
     "replace": "prior == None || prior == Some(false)",
     "theorem": "link_accepts_edit_spec"
   },
   {
     "name": "retractions_are_free",
-    "file": "rust/crates/typed-model/src/query/staged/admission.rs",
+    "file": "rust/crates/read/src/query/staged/admission.rs",
     "find": "added + removed <= limit",
     "replace": "added <= limit",
     "theorem": "link_edits_fit_spec"
   },
   {
     "name": "charge_discounts_prior_fields",
-    "file": "rust/crates/typed-model/src/query/staged/admission.rs",
+    "file": "rust/crates/read/src/query/staged/admission.rs",
     "find": "used + more <= cap { Some(used + more)",
     "replace": "more <= cap { Some(used + more)",
     "theorem": "link_charge_bytes_spec"
   },
   {
     "name": "a_foreign_place_reports_a_payload_fault",
-    "file": "rust/crates/typed-model/src/query/staged/admission.rs",
+    "file": "rust/crates/read/src/query/staged/admission.rs",
     "find": "if !address || !selected { Some(EditIssue::Address) }",
     "replace": "if !address { Some(EditIssue::Address) }",
     "theorem": "link_edit_issue_spec"
   },
   {
     "name": "instant_table_takes_rows",
-    "file": "rust/crates/typed-model/src/query/staged/admission.rs",
+    "file": "rust/crates/read/src/query/staged/admission.rs",
     "find": "(!instant || rows == 0) && (instant || series == 0)",
     "replace": "(instant || series == 0)",
     "theorem": "link_storage_fits_spec"
   },
   {
     "name": "relative_expiry_without_lifetime",
-    "file": "rust/crates/typed-model/src/query/staged/admission.rs",
+    "file": "rust/crates/read/src/query/staged/admission.rs",
     "find": "!accepted && (expires || (!absolute && !relative))",
     "replace": "!accepted && (expires || !absolute)",
     "theorem": "link_sample_fits_spec"

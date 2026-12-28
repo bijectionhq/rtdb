@@ -11,7 +11,7 @@
 //! were asserted when it was put and are hidden by the erase from then on, never retracted.
 //! A version written before its table's generation belongs to an earlier table, whose entries a reader never reads.
 
-use rtdb_typed_model::summary_witness::SummaryWitness;
+use rtdb_read::summary_witness::SummaryWitness;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::occupancy;
@@ -1487,9 +1487,9 @@ fn witness_entry_slice_excluded(entry: &SignedEntry, current_text: bool, window:
 }
 
 fn witness_section_window(
-    valid: Option<rtdb_typed_model::filter::ValidSelect>, moving_valid_time: bool,
+    valid: Option<rtdb_read::filter::ValidSelect>, moving_valid_time: bool,
 ) -> Option<ValidSlice> {
-    valid.map(|valid| if moving_valid_time { rtdb_typed_model::filter::ValidSelect::All } else { valid }.section_window())
+    valid.map(|valid| if moving_valid_time { rtdb_read::filter::ValidSelect::All } else { valid }.section_window())
 }
 
 fn witness_index_targets<'d>(
@@ -1518,7 +1518,7 @@ fn witness_admitted_versions(events: &[&StoredEvent], access: RowAccess, label_c
 
 pub fn witness_commits(
     defined: &Defined, generation: u64, events: Vec<impl std::borrow::Borrow<StoredEvent>>, after: TimedCut,
-    valid: Option<rtdb_typed_model::filter::ValidSelect>, access: RowAccess, label_column: Option<&str>, footprint: &rtdb_index_witness::witness::DerivedFootprint<SummaryWitness>,
+    valid: Option<rtdb_read::filter::ValidSelect>, access: RowAccess, label_column: Option<&str>, footprint: &rtdb_index_witness::witness::DerivedFootprint<SummaryWitness>,
 ) -> Result<BTreeMap<u64, IndexDelta>> {
     let events = events.iter().map(std::borrow::Borrow::borrow).collect::<Vec<_>>();
     let time = footprint.total_time();
@@ -1596,7 +1596,7 @@ mod tests {
     use rtdb_text_epochs::epochs::CorpusDelta;
     use rtdb_index::ranked_sections::RankedSectionsAtPlace;
     use rtdb_index::section::{EraseMask, IndexRead, Section};
-    use rtdb_typed_model::query::Staged;
+    use rtdb_read::query::Staged;
     use rtdb_typed_index::index_projection::{projection, section_key, section_keys};
     use rtdb_query::sections::text::{ScoredText, TextRead};
     use rtdb_storage_encoding::{position::TxId, time::EventPosition};
@@ -1604,7 +1604,7 @@ mod tests {
 
     use super::*;
     use rtdb_schema::model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, TableDef, ValidTime, Value};
-    use rtdb_typed_model::filter::ordered_key::ordered_prefix;
+    use rtdb_read::filter::ordered_key::ordered_prefix;
 
     fn rank_text<'r>(
         text: &TextRead<'_>, partitions: &[(&BTreeSet<Vec<u8>>, IndexRead<'_>)],
@@ -1851,7 +1851,7 @@ mod tests {
 
     #[test]
     fn total_retractions_preserve_the_valid_fragments_and_respect_expiry_and_erase() {
-        use rtdb_typed_model::filter::ValidSelect;
+        use rtdb_read::filter::ValidSelect;
         use rtdb_index::total;
 
         let mut defined = parts();
@@ -2097,7 +2097,7 @@ mod tests {
 
     #[test]
     fn text_retractions_respect_valid_slices_expiry_and_erase_masks() {
-        use rtdb_typed_model::{filter::ValidSelect, query::Staged};
+        use rtdb_read::{filter::ValidSelect, query::Staged};
         use rtdb_schema::model::TextAnalyzer;
         use rtdb_query::sections::text::{Document, TextRead};
 
@@ -2213,7 +2213,7 @@ mod tests {
     #[test]
     fn repaired_rankings_share_the_split_source_across_gaps_and_hidden_replacements() {
         use rtdb_query::sections::query::RankQuery;
-        use rtdb_typed_model::{
+        use rtdb_read::{
             filter::{Predicate, ValidSelect},
             query::{Answer, Nearness, Projection, Query, Shape, SpatialArea},
         };
@@ -2332,7 +2332,7 @@ mod tests {
 
     #[test]
     fn text_combines_partition_statistics_before_ranking_any_postings() {
-        use rtdb_typed_model::{filter::{Column, Compare, Filter, ValidSelect}, query::Staged};
+        use rtdb_read::{filter::{Column, Compare, Filter, ValidSelect}, query::Staged};
         use rtdb_schema::model::TextAnalyzer;
         use rtdb_query::sections::text::{Document, TextRead};
 
@@ -2451,7 +2451,7 @@ mod tests {
 
     #[test]
     fn vector_entries_apply_the_covered_filter_at_each_cut_before_hydration() {
-        use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, query::{Projection, Query, Shape, Staged}};
+        use rtdb_read::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, query::{Projection, Query, Shape, Staged}};
         use rtdb_schema::model::F32;
         use rtdb_query::sections::query::RankQuery;
 
@@ -2533,7 +2533,7 @@ mod tests {
 
     #[test]
     fn text_statistics_include_staged_nonhits_and_exclude_retractions_and_other_places() {
-        use rtdb_typed_model::{filter::ValidSelect, query::Staged};
+        use rtdb_read::{filter::ValidSelect, query::Staged};
         use rtdb_schema::model::TextAnalyzer;
         use rtdb_query::sections::text::TextRead;
 
@@ -2583,7 +2583,7 @@ mod tests {
 
     #[test]
     fn an_empty_text_result_witnesses_later_exact_and_previously_unseen_pattern_terms() {
-        use rtdb_typed_model::{filter::ValidSelect, query::Staged};
+        use rtdb_read::{filter::ValidSelect, query::Staged};
         use rtdb_schema::model::TextAnalyzer;
         use rtdb_query::sections::text::TextRead;
         use rtdb_index_witness::footprint::{Effect, Use};
@@ -2644,7 +2644,7 @@ mod tests {
 
     #[test]
     fn ordered_witnesses_match_committed_valid_slices_at_the_selected_instant() {
-        use rtdb_typed_model::filter::ValidSelect;
+        use rtdb_read::filter::ValidSelect;
         use rtdb_index_witness::witness::DerivedFootprint;
         use rtdb_index_witness::footprint::{Effect, Use};
 
@@ -2675,7 +2675,7 @@ mod tests {
     #[test]
     fn a_text_witness_ignores_the_withdrawal_of_a_row_expired_when_it_was_read() {
         use rtdb_index_witness::witness::DerivedFootprint;
-        use rtdb_typed_model::filter::ValidSelect;
+        use rtdb_read::filter::ValidSelect;
         use rtdb_schema::model::TextAnalyzer;
 
         let mut defined = parts();

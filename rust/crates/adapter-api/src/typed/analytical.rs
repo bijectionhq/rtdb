@@ -5,7 +5,7 @@
 use bytes::Bytes;
 use prost::Message as _;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_typed_model::{query::Query, read::TypedAnswer};
+use rtdb_read::{query::Query, read::TypedAnswer};
 use rtdb_storage_encoding::coord::TimedCut;
 use rtdb_wire::status::Status;
 
@@ -142,7 +142,7 @@ mod tests {
                 expires: false, primary_key: vec!["_id".into()], partition_by: None,
             }.into(),
             visibility_column: None, uncovered_fields: Default::default(),
-            answer: rtdb_typed_model::query::Answer::Rows { rows: vec![], resume: None },
+            answer: rtdb_read::query::Answer::Rows { rows: vec![], resume: None },
             section_footprint: None, series_digest: None, row_erasure: None,
             count_contributors: None, row_system_from: None,
         };

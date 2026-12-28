@@ -1,6 +1,6 @@
 //! Which tables have a version that the commits which write them advance.
 //!
-//! `verification/verus/w41_c10_steps` mounts this file and `rust/crates/typed-model` verifies it in place.
+//! `verification/verus/w41_c10_steps` mounts this file and `rust/crates/bounds` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

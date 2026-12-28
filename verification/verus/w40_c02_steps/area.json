@@ -4,7 +4,7 @@
     "rust/crates/client/src/database/pins.rs",
     "rust/crates/client/src/database.rs",
     "rust/crates/series/src/series_query.rs",
-    "rust/crates/typed-model/src/read/series/range.rs",
+    "rust/crates/read/src/read/series/range.rs",
     "rust/crates/fold-persisted/src/catalog/pages/series.rs",
     "rust/crates/domain/src/typed_tables.rs",
     "rust/crates/adapter-api/src/typed/read_admission.rs"
@@ -34,8 +34,8 @@
     "proof::series_query_w40_step::selects_support": "rust/crates/series/src/series_query/series_query_w40_step.rs",
     "proof::series_query_w40_step::answers_every": "rust/crates/series/src/series_query/series_query_w40_step.rs",
     "proof::series_query_w40_step::rows_bytes": "rust/crates/series/src/series_query/series_query_w40_step.rs",
-    "proof::range_w40_step::shared_range": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
-    "proof::range_w40_step::is_last": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
+    "proof::range_w40_step::shared_range": "rust/crates/read/src/read/series/range/range_w40_step.rs",
+    "proof::range_w40_step::is_last": "rust/crates/read/src/read/series/range/range_w40_step.rs",
     "proof::series_w40_step::is_paged": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
     "proof::series_w40_step::part_of": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
     "proof::series_w40_step::scratch": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
@@ -337,14 +337,14 @@
       "defect": "Lets the share of two ranges run on past the end of the first.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_w40_step.rs",
           "find": "    let hi = if one.1 < other.1 { one.1 } else { other.1 };",
           "replace": "    let hi = other.1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_w40_step.rs",
           "function": "shared_range",
           "category": "postcondition not satisfied"
         }
@@ -354,14 +354,14 @@
       "defect": "Shows an instant that an edit masks.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_w40_step.rs",
           "find": "    hi == end && !masked\n",
           "replace": "    hi == end\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_w40_step.rs",
           "function": "is_last",
           "category": "postcondition not satisfied"
         }

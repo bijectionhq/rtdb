@@ -11,7 +11,7 @@ use prost::Message as _;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_frame_evidence::certificate::{Invalid, Selection};
 use rtdb_crypto::evidence::{PoolSigner, PoolSignerSlot};
-use rtdb_typed_model::read::{ReadBinding, RowCell};
+use rtdb_read::read::{ReadBinding, RowCell};
 use rtdb_value::error::Result;
 use rtdb_domain::cell::CellRange;
 use sha2::{Digest as _, Sha256};
@@ -187,7 +187,7 @@ fn open_binding(
         .map(|range| CellRange::new(range.start.ok_or_else(invalid)?, range.end))
         .collect::<Result<Vec<_>>>()?;
     let exact = match &query.shape {
-        rtdb_typed_model::query::Shape::StrictScan { cells, .. } => Some(selection_step::sole_window(&windows) == Some(cells)),
+        rtdb_read::query::Shape::StrictScan { cells, .. } => Some(selection_step::sole_window(&windows) == Some(cells)),
         _ => None,
     };
     selection_step::admit_binding(

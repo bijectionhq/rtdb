@@ -1,7 +1,7 @@
 //! The ranked windows that a query opens over candidates.
 
 use rtdb_schema::model::{IndexKind, Row, TableDef, TableName};
-use rtdb_typed_model::query::{
+use rtdb_read::query::{
         fuse::{invalid_fuse_legs, largest_fuse_key, scored_candidates, FuseLegs}, other_shape,
         ranked::{ranked_step::RankOrder, After}, Answer, FusedHit, Nearness, Projection, Query, RankedPage,
         ReadFootprint, Shape,
@@ -57,7 +57,7 @@ impl RankQuery for Query {
         let Shape::Spatial { project, limit, after, .. } = &self.shape else { return Err(other_shape()) };
         let valid = self.predicate.valid;
         let footprint = (&self.predicate).into();
-        if !rank_windows_w40_step::resumes_at_version(def.valid_time(), matches!(valid, rtdb_typed_model::filter::ValidSelect::At(_))) {
+        if !rank_windows_w40_step::resumes_at_version(def.valid_time(), matches!(valid, rtdb_read::filter::ValidSelect::At(_))) {
             return Ok(RankedWindow::replay(RankOrder::Spatial, cut, after.as_ref(), project, *limit, footprint, valid));
         }
         // Spatial ties order by origin before valid start, so a later hit can have an earlier start.
@@ -98,7 +98,7 @@ impl RankQuery for Query {
     ) -> Result<Answer<(Row, R)>> {
         let Shape::Fuse { components, limit, after } = &self.shape else { return Err(other_shape()) };
         let ceilings = Query::fuse_ceilings(components, column)?;
-        let report_slot = size_of::<Option<rtdb_typed_model::query::VectorServed>>() + size_of::<bool>() + size_of::<ReadFootprint>();
+        let report_slot = size_of::<Option<rtdb_read::query::VectorServed>>() + size_of::<bool>() + size_of::<ReadFootprint>();
         budget.charge((components.len() * report_slot) as u64)?;
         let FuseLegs { candidates, footprints, served, truncated } = collect_fuse_legs(components, answers.into_iter(), budget)?;
         let candidates = scored_candidates(components, &ceilings, candidates)?;
@@ -141,8 +141,8 @@ fn vector_rank_in<'q, R: Clone>(
     let mode = Nearness::resolve(*near, *recall);
     let window = match generation {
         Some(generation) => {
-            let cursor_layout = rtdb_typed_model::query::query_step::vector_cursor_layout(
-                def.valid_time(), matches!(query.predicate.valid, rtdb_typed_model::filter::ValidSelect::At(_)),
+            let cursor_layout = rtdb_read::query::query_step::vector_cursor_layout(
+                def.valid_time(), matches!(query.predicate.valid, rtdb_read::filter::ValidSelect::At(_)),
             );
             let ranking = query.ranked_digest(cut, project, *limit, (cursor_layout, index, vector, mode, within));
             RankedWindow::new(RankOrder::Ascending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&query.predicate).into())?
@@ -152,7 +152,7 @@ fn vector_rank_in<'q, R: Clone>(
     let candidates = VectorCandidates::new(&query.predicate, filter_fields, cut.system_time.0, vector.len(), &query.staged);
     Ok((candidates, VectorRanking {
         column, probe: rtdb_index::router::CosineProbe::new(vector), mode, window, examined: 0,
-        tests: rtdb_typed_model::filter::SpatialTests::new(&query.predicate).map_err(rtdb_typed_model::read::invalid_predicate)?,
+        tests: rtdb_read::filter::SpatialTests::new(&query.predicate).map_err(rtdb_read::read::invalid_predicate)?,
         within: *within, beyond: 0,
         budget: if mode.requires_exact() { VectorBudget::Exact } else { VectorBudget::Flat },
     }))

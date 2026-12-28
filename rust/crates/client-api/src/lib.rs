@@ -27,8 +27,8 @@ pub mod schema;
 mod view;
 
 use async_trait::async_trait;
-pub use rtdb_schema::model;
-pub use rtdb_typed_model::{
+pub use rtdb_schema::{errors::READ_PAGE_BYTES, model};
+pub use rtdb_read::{
     filter,
     read::{AdapterOrigin, AdapterRow, Described, ExactFallback},
     query_witness::QueryWitness,

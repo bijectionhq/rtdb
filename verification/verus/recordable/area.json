@@ -7,21 +7,21 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::recordable::recordable": "rust/crates/typed-model/src/query_witness/recordable.rs"
+    "proof::recordable::recordable": "rust/crates/read/src/query_witness/recordable.rs"
   },
   "controls": {
     "an_answer_over_a_whole_table_is_held": {
       "defect": "An answer over every place is held, so each commit of the table would replay it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/recordable.rs",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
           "find": " || (asked.every_place && !asked.whole_series)",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/recordable.rs",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
           "function": "recordable",
           "category": "postcondition not satisfied"
         }
@@ -31,14 +31,14 @@
       "defect": "A page of an aggregate with staged rows is held, and its replay reads none of them.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/recordable.rs",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
           "find": "let replays_part = !asked.staged && asked.bounded;",
           "replace": "let replays_part = asked.bounded;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/recordable.rs",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
           "function": "recordable",
           "category": "postcondition not satisfied"
         }
@@ -48,14 +48,14 @@
       "defect": "A count that starts at a cursor over unbounded places is held as if it were whole.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/recordable.rs",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
           "find": "!(stopped || asked.resumes_section)",
           "replace": "!stopped"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/recordable.rs",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
           "function": "recordable",
           "category": "postcondition not satisfied"
         }
@@ -65,14 +65,14 @@
       "defect": "A fused answer whose components select different rows is held under one selection.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/recordable.rs",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
           "find": "!stopped && shared",
           "replace": "!stopped"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/recordable.rs",
+          "file": "rust/crates/read/src/query_witness/recordable.rs",
           "function": "recordable",
           "category": "postcondition not satisfied"
         }

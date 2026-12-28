@@ -4,7 +4,7 @@
 pub mod access;
 
 use crate::section_access::{self, OrderRefusal, PageAccess, PageShape};
-use rtdb_typed_model::{filter::{Predicate, sought::Posting}, query::{Query, Shape, other_shape}, read::{invalid_predicate, read_step}};
+use rtdb_read::{filter::{Predicate, sought::Posting}, query::{Query, Shape, other_shape}, read::{invalid_predicate, read_step}};
 use rtdb_domain::typed_tables::TableName;
 use rtdb_value::error::Result;
 use std::collections::BTreeSet;
@@ -57,7 +57,7 @@ impl<'a, Ordered> PageAccess<&'a Posting, Ordered> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::filter::ValidSelect;
+    use rtdb_read::filter::ValidSelect;
 
     #[test]
     fn spatial_residual_precedes_order_and_a_complete_group_needs_an_index() {

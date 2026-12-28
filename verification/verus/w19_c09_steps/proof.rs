@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
@@ -9,7 +9,7 @@ pub mod lex;
 pub mod byte_order_keys;
 #[path = "../../../rust/crates/scalar/src/lex_native.rs"]
 pub mod lex_native;
-#[path = "../../../rust/crates/typed-model/src/filter/byte_match.rs"]
+#[path = "../../../rust/crates/read/src/filter/byte_match.rs"]
 pub mod byte_match;
 pub mod filter { pub use crate::byte_match; }
 

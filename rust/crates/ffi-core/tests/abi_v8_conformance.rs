@@ -10,7 +10,7 @@ use arrow_schema::{Schema, ffi::FFI_ArrowSchema};
 use common::*;
 use prost::Message;
 use rtdb_ffi_core::{RtdbAbi, ephemeral_abi};
-use rtdb_typed_model::query::Shape;
+use rtdb_read::query::Shape;
 
 const SLOTS: usize = 35;
 
@@ -385,7 +385,7 @@ fn a_cursor_gives_its_schema_first_pages_at_one_cut_and_ends() {
     assert!(next(cursor).is_none());
     release(cursor);
 
-    let count = query(database, &rtdb_typed_model::query::Query { shape: Shape::Count, ..notes(1) });
+    let count = query(database, &rtdb_read::query::Query { shape: Shape::Count, ..notes(1) });
     let (rows, _) = next(count).unwrap();
     assert_eq!(rows.column(0).as_any().downcast_ref::<arrow_array::Int64Array>().unwrap().value(0), 6);
     release(count);

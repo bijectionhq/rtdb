@@ -211,7 +211,7 @@ impl Seats {
     ) -> Result<impl std::future::Future<Output = Result<Vec<(i64, u64)>>> + 'a> {
         use rtdb_database::serving::HostedDatabase;
         use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
-        use rtdb_typed_model::{
+        use rtdb_read::{
             filter::{Predicate, ValidSelect}, query::{Answer, Query, Shape}, read::{AdapterOrigin, TypedAnswer},
         };
         use rtdb_domain::scope::ScopeFilter;
@@ -223,7 +223,7 @@ impl Seats {
                 table: history_table(), partition_in: [b"public".to_vec()].into(), partition_prefixes: Default::default(),
                 valid: ValidSelect::All, filter: None,
             },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [id.to_vec()].into(), prefix: None, limit: 8, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_read::query::SeriesDirection::Ascending, ids: [id.to_vec()].into(), prefix: None, limit: 8, after: None },
             staged: Default::default(), section_after: None,
         };
         let cancel = CancellationToken::new();

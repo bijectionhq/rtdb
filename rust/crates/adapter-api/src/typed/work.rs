@@ -13,7 +13,7 @@ use rtdb_typed_plan::{
         SelectionBasis,
     },
 };
-use rtdb_typed_model::read::{AccessPath, ExactFallback, Executor};
+use rtdb_read::read::{AccessPath, ExactFallback, Executor};
 use rtdb_wire::status::Status;
 
 use super::{invalid, proto};

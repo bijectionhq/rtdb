@@ -1,6 +1,6 @@
 use super::{Standalone, common::{KEY_PREFIX, table, wait}};
 use rtdb_domain::scope::ScopeFilter;
-use rtdb_typed_model::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}};
+use rtdb_read::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}};
 use rtdb_schema::model::Value;
 
 /// The texts of the notes, by their ids.

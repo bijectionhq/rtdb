@@ -129,7 +129,7 @@ class ProtocolsShellTests(ShellCase):
             (forms, "$to::$name $payload", "$to::Count(0)"),
             (forms, "fused_answer(fused, summary)?", "fused_answer(fused, None)?"),
             (forms, "step::fused_header(summary.is_some(), fused.components.len()", "step::fused_header(false, fused.components.len()"),
-            (fusion, "step::fused_columns(footprints, served, truncated, rtdb_typed_model::query::MAX_FUSE_COMPONENTS)",
+            (fusion, "step::fused_columns(footprints, served, truncated, rtdb_read::query::MAX_FUSE_COMPONENTS)",
              "step::fused_columns(footprints, served, truncated, usize::MAX)"),
             (fusion, ".zip(columns.truncated)", ".zip(columns.truncated.iter().rev())"),
             (fusion, "truncated: Some(*truncated)", "truncated: Some(false)"),

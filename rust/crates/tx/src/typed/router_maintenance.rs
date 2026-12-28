@@ -21,7 +21,7 @@ use super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions}
 use rtdb_fold_persisted::router_rows::{committed_routers, decode_generation, router_row_id};
 use rtdb_index::generation::{router_generations_table, router_models_table};
 use rtdb_index::{router::{invalid_record as invalid_router_record, CommittedRouter, MAX_CALIBRATION_SAMPLE, RouterCalibration}, derive::sliced_entry_key};
-use rtdb_typed_model::filter::ValidSelect;
+use rtdb_read::filter::ValidSelect;
 use rtdb_typed_index::index_projection::section_keys;
 use rtdb_schema::model::{Defined, UNITS, Value};
 use {rtdb_storage_encoding::key_id::KeyId, crate::record_effect::whole_table};

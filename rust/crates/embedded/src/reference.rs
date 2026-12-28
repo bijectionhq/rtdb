@@ -10,12 +10,12 @@ use crate::decision_log::OpenLog;
 use rtdb_tx::transact::TransactState;
 use rtdb_fold_persisted::{HeadState, history::restore::Restore};
 use rtdb_index_witness::witness::WitnessEvidence;
-use rtdb_typed_model::{filter::WitnessSelection, summary_witness::SummaryWitness};
+use rtdb_read::{filter::WitnessSelection, summary_witness::SummaryWitness};
 use rtdb_changes::{
     changes::{ChangeCursor, ChangeLimits, Changes},
     interest::Selection,
 };
-use rtdb_typed_model::{
+use rtdb_read::{
     query::Query,
     query_witness::QueryWitness,
 };
@@ -129,7 +129,7 @@ impl Model {
 }
 
 impl observation::Capture for Engine {
-    type Cursor = rtdb_typed_model::filter::Keyset;
+    type Cursor = rtdb_read::filter::Keyset;
 
     fn frontier(&self) -> rtdb_history::replication::Frontier {
         let database = self.id().0;
@@ -168,13 +168,13 @@ impl observation::Capture for Engine {
 
     async fn rows(
         &self, position: u64, population: observation::Population<'_, Self::Cursor>,
-    ) -> Result<(Vec<rtdb_schema::model::Row>, Option<rtdb_typed_model::filter::Keyset>), archive::Refusal> {
+    ) -> Result<(Vec<rtdb_schema::model::Row>, Option<rtdb_read::filter::Keyset>), archive::Refusal> {
         let cut = self.stamp(Version(position)).await.map_err(|_| archive::Refusal::OutsideArchive)?;
         let query = rtdb_adapter_feeds::read::population_page(population);
         let page = self.read(&[query], Some(position), &ScopeFilter::Database, 64 << 20, cut.system_time, None).await
             .map_err(|_| archive::Refusal::InvalidHistory)?;
         match page.result.answers.into_iter().next().map(|answer| answer.answer) {
-            Some(rtdb_typed_model::query::Answer::Rows { rows, resume }) if page.cut == cut =>
+            Some(rtdb_read::query::Answer::Rows { rows, resume }) if page.cut == cut =>
                 Ok((rows.into_iter().map(|(row, _)| row).collect(), resume)),
             _ => Err(archive::Refusal::InvalidHistory),
         }

@@ -15,7 +15,7 @@ use rtdb_journal::AnswerGuard;
 use rtdb_query::sections::read::{ReadRefusal, WorkClock};
 use rtdb_storage_encoding::{coord::{LogId, TimedCut, Version}, hash::Digest, schema::{Framed, Schema}};
 use rtdb_domain::row_ends::ShownEnd;
-use rtdb_typed_model::query::Query;
+use rtdb_read::query::Query;
 use rtdb_submit::submit::{Evidence, ExpiryEntry, Head, Mutation, Refusal, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, Submit, maintenance_key};
 use rtdb_schema::model::TableName;
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};

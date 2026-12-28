@@ -20,9 +20,9 @@ pub mod text_order;
 #[path = "model.rs"]
 pub mod model;
 
-#[path = "../../../rust/crates/typed-model/src/count_contributors/frame.rs"]
+#[path = "../../../rust/crates/read/src/count_contributors/frame.rs"]
 mod frame;
-#[path = "../../../rust/crates/typed-model/src/count_contributors/value_bytes.rs"]
+#[path = "../../../rust/crates/read/src/count_contributors/value_bytes.rs"]
 mod value_bytes;
 
 mod laws;

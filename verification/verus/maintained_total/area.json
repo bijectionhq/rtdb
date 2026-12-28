@@ -1,27 +1,27 @@
 {
   "summary": "A maintained decimal sum adds each term exactly, at the scale that it shares with the total, and refuses where 384 signed bits do not hold the answer. A count of rows never wraps and never falls below zero.",
   "caller_sources": [
-    "rust/crates/typed-model/src/query/group_total/coverage.rs"
+    "rust/crates/read/src/query/group_total/coverage.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::counts::counted": "rust/crates/typed-model/src/query/group_total/counts.rs",
-    "proof::counts::next_count": "rust/crates/typed-model/src/query/group_total/counts.rs",
-    "proof::counts::count_patch": "rust/crates/typed-model/src/query/group_total/counts.rs",
-    "proof::counts::install_patch": "rust/crates/typed-model/src/query/group_total/counts.rs",
-    "proof::counts::advance": "rust/crates/typed-model/src/query/group_total/counts.rs",
-    "proof::counts::checked_add_u64": "rust/crates/typed-model/src/query/group_total/counts.rs",
-    "proof::counts::checked_mul_u64": "rust/crates/typed-model/src/query/group_total/counts.rs",
+    "proof::counts::counted": "rust/crates/read/src/query/group_total/counts.rs",
+    "proof::counts::next_count": "rust/crates/read/src/query/group_total/counts.rs",
+    "proof::counts::count_patch": "rust/crates/read/src/query/group_total/counts.rs",
+    "proof::counts::install_patch": "rust/crates/read/src/query/group_total/counts.rs",
+    "proof::counts::advance": "rust/crates/read/src/query/group_total/counts.rs",
+    "proof::counts::checked_add_u64": "rust/crates/read/src/query/group_total/counts.rs",
+    "proof::counts::checked_mul_u64": "rust/crates/read/src/query/group_total/counts.rs",
     "proof::limbs::low_is_below_its_place": "rust/crates/scalar/src/limbs.rs",
     "proof::limbs::low_reads_its_limbs": "rust/crates/scalar/src/limbs.rs",
     "proof::tens::tens_rise": "rust/crates/scalar/src/tens.rs",
-    "proof::counts::RowsMoved::none": "rust/crates/typed-model/src/query/group_total/counts.rs",
-    "proof::counts::RowsMoved::add": "rust/crates/typed-model/src/query/group_total/counts.rs",
-    "proof::counts::HeldRows::within": "rust/crates/typed-model/src/query/group_total/counts.rs",
-    "proof::counts::HeldRows::take_row": "rust/crates/typed-model/src/query/group_total/counts.rs",
-    "proof::counts::HeldRows::take": "rust/crates/typed-model/src/query/group_total/counts.rs",
+    "proof::counts::RowsMoved::none": "rust/crates/read/src/query/group_total/counts.rs",
+    "proof::counts::RowsMoved::add": "rust/crates/read/src/query/group_total/counts.rs",
+    "proof::counts::HeldRows::within": "rust/crates/read/src/query/group_total/counts.rs",
+    "proof::counts::HeldRows::take_row": "rust/crates/read/src/query/group_total/counts.rs",
+    "proof::counts::HeldRows::take": "rust/crates/read/src/query/group_total/counts.rs",
     "proof::exact_sum::decimal_words::scaled": "rust/crates/storage-encoding/src/exact_sum/decimal_words.rs",
     "proof::exact_sum::decimal_words::divided": "rust/crates/storage-encoding/src/exact_sum/decimal_words.rs",
     "proof::exact_sum::state::ExactSum::default": "rust/crates/storage-encoding/src/exact_sum.rs",
@@ -33,14 +33,14 @@
       "defect": "The last removal leaves the previous multiplicity in the dependency map.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "find": "if rows == 0 { Ok(CountPatch::Remove) }",
           "replace": "if rows == 0 { Ok(CountPatch::Unchanged) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "function": "count_patch",
           "category": "postcondition not satisfied"
         }
@@ -50,14 +50,14 @@
       "defect": "A rejected observation still replaces the captured root.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "find": "    if !accepted { return false; }\n    *seed = candidate;",
           "replace": "    *seed = candidate;\n    if !accepted { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "function": "install_patch",
           "category": "postcondition not satisfied"
         }
@@ -67,14 +67,14 @@
       "defect": "A batch may take one row more than there is, and the count falls below zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "find": "            if next < 0 {\n                Err(",
           "replace": "            if next < -1 {\n                Err("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "function": "next_count",
           "category": "postcondition not satisfied"
         }
@@ -84,14 +84,14 @@
       "defect": "A count falls below zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "find": "Some(next) => if next < 0 {",
           "replace": "Some(next) => if next < -1 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "function": "counted",
           "category": "postcondition not satisfied"
         }
@@ -101,14 +101,14 @@
       "defect": "A relation holds more rows than its bound.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "find": "        if next > self.max as i128 {\n            return Err(Refusal::RowBound);\n        }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -118,14 +118,14 @@
       "defect": "`add` answers `Err(Refusal::Overflow)` where it must answer `{ self.by = by; Ok(()) }` for `Some(by)`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "find": "Some(by) => {\n                self.by = by;\n                Ok(())\n            },",
           "replace": "Some(by) => Err(Refusal::Overflow),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "function": "add",
           "category": "postcondition not satisfied"
         }
@@ -135,14 +135,14 @@
       "defect": "`take_row` always ends with the answer `Ok(())`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "find": "pub fn take_row(&mut self, weight: i64) -> Result<(), Refusal> { self.take(RowsMoved { by: weight as i128 }) }",
           "replace": "pub fn take_row(&mut self, weight: i64) -> Result<(), Refusal> { Ok(()) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "function": "take_row",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "`checked_add_u64` answers `Err(Refusal::MemoryBound)` where it must answer `Ok(sum)` for `Some(sum)`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "find": "Some(sum) => Ok(sum),",
           "replace": "Some(sum) => Err(Refusal::MemoryBound),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "function": "checked_add_u64",
           "category": "postcondition not satisfied"
         }
@@ -169,14 +169,14 @@
       "defect": "`checked_mul_u64` answers `Err(Refusal::MemoryBound)` where it must answer `Ok(product)` for `Some(product)`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "find": "Some(product) => Ok(product),",
           "replace": "Some(product) => Err(Refusal::MemoryBound),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "function": "checked_mul_u64",
           "category": "postcondition not satisfied"
         }
@@ -186,14 +186,14 @@
       "defect": "A changed multiplicity is judged and not kept.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "find": "    *count = counted(*count, delta)?;\n",
           "replace": "    counted(*count, delta)?;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -203,14 +203,14 @@
       "defect": "A group is bounded at no rows, whatever bound it was given.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "find": "{ Self { live: 0, max } }",
           "replace": "{ Self { live: 0, max: 0 } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "function": "within",
           "category": "postcondition not satisfied"
         }
@@ -220,14 +220,14 @@
       "defect": "A batch counts a row before it takes one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "find": "{ Self { by: 0 } }",
           "replace": "{ Self { by: 1 } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
           "function": "none",
           "category": "postcondition not satisfied"
         }

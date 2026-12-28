@@ -1,7 +1,7 @@
 {
   "summary": "Spatial queries, bound accounting, grouped and vectorized reductions and scan partitions.",
   "caller_sources": [
-    "rust/crates/typed-model/src/query/spatial.rs",
+    "rust/crates/read/src/query/spatial.rs",
     "rust/crates/query/src/judge/bounds.rs",
     "rust/crates/query-operators/src/group_table.rs",
     "rust/crates/query-operators/src/reduction.rs",
@@ -16,19 +16,19 @@
     "silent"
   ],
   "required_functions": {
-    "proof::spatial_step::area_is_region": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
-    "proof::spatial_step::rank_cell_for_area": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
-    "proof::spatial_step::effective_leaf_cell": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
-    "proof::spatial_step::leaf_continuation_action": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
-    "proof::spatial_step::resumes_at_order": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
-    "proof::spatial_step::region_meets_here": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
-    "proof::spatial_step::classify_meet_before": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
-    "proof::spatial_step::resolve_meet_outcome": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
-    "proof::spatial_step::cell_in_leaf_range": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
-    "proof::spatial_step::split_entry_id_valid": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
-    "proof::spatial_step::map_geometry_refusal": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
-    "proof::spatial_step::prepare_intersects_valid": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
-    "proof::spatial_step::distance_score_decision": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::area_is_region": "rust/crates/read/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::rank_cell_for_area": "rust/crates/read/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::effective_leaf_cell": "rust/crates/read/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::leaf_continuation_action": "rust/crates/read/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::resumes_at_order": "rust/crates/read/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::region_meets_here": "rust/crates/read/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::classify_meet_before": "rust/crates/read/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::resolve_meet_outcome": "rust/crates/read/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::cell_in_leaf_range": "rust/crates/read/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::split_entry_id_valid": "rust/crates/read/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::map_geometry_refusal": "rust/crates/read/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::prepare_intersects_valid": "rust/crates/read/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::distance_score_decision": "rust/crates/read/src/query/spatial/spatial_step.rs",
     "proof::bounds_step::block_row_identity_matches": "rust/crates/query/src/judge/bounds/bounds_step.rs",
     "proof::bounds_step::stays_charged_applies": "rust/crates/query/src/judge/bounds/bounds_step.rs",
     "proof::bounds_step::goes_uncounted_applicable": "rust/crates/query/src/judge/bounds/bounds_step.rs",
@@ -110,14 +110,14 @@
       "defect": "Treats Distance area as a region.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "find": "        AreaKind::Distance => false,",
           "replace": "        AreaKind::Distance => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "function": "area_is_region",
           "category": "postcondition not satisfied"
         }
@@ -127,14 +127,14 @@
       "defect": "Keeps non-zero leaf cell for Distance rank.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "find": "        AreaKind::Distance => 0,",
           "replace": "        AreaKind::Distance => leaf_cell,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "function": "rank_cell_for_area",
           "category": "postcondition not satisfied"
         }
@@ -144,14 +144,14 @@
       "defect": "Returns leaf cell even when below floor.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "find": "    if leaf >= floor {\n        leaf\n    } else {\n        floor\n    }",
           "replace": "    if leaf >= floor {\n        leaf\n    } else {\n        leaf\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "function": "effective_leaf_cell",
           "category": "postcondition not satisfied"
         }
@@ -161,14 +161,14 @@
       "defect": "Keeps at id instead of advancing successor at u64::MAX version.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "find": "        LeafContinuationAction::AdvanceSuccessor",
           "replace": "        LeafContinuationAction::KeepAtId"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "function": "leaf_continuation_action",
           "category": "postcondition not satisfied"
         }
@@ -178,14 +178,14 @@
       "defect": "Allows resuming at equal order when after_version == u64::MAX.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "find": "        OrderCmp::Equal => after_version != u64::MAX,",
           "replace": "        OrderCmp::Equal => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "function": "resumes_at_order",
           "category": "postcondition not satisfied"
         }
@@ -195,14 +195,14 @@
       "defect": "Meets region even when resumes is false.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "find": "    match meeting {\n        Some(cell) => cell == order_cell && resumes,\n        None => false,\n    }\n}",
           "replace": "    match meeting {\n        Some(cell) => cell == order_cell,\n        None => false,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "function": "region_meets_here",
           "category": "postcondition not satisfied"
         }
@@ -212,14 +212,14 @@
       "defect": "Classifies same_leaf as Another instead of Itself.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "find": "        MeetBeforeKind::Itself",
           "replace": "        MeetBeforeKind::Another"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "function": "classify_meet_before",
           "category": "postcondition not satisfied"
         }
@@ -229,14 +229,14 @@
       "defect": "Returns Left on Leave even when has_last is false.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "find": "            if has_last {\n                MeetOutcome::Left\n            } else {\n                MeetOutcome::Taken\n            }",
           "replace": "            if has_last {\n                MeetOutcome::Left\n            } else {\n                MeetOutcome::Left\n            }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "function": "resolve_meet_outcome",
           "category": "postcondition not satisfied"
         }
@@ -246,14 +246,14 @@
       "defect": "Omits upper leaf bound check.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "find": "    first <= cell && cell <= last\n}",
           "replace": "    first <= cell\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "function": "cell_in_leaf_range",
           "category": "postcondition not satisfied"
         }
@@ -263,14 +263,14 @@
       "defect": "Admits entry with trailing bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "find": "    !id_empty && rest_empty\n}",
           "replace": "    !id_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "function": "split_entry_id_valid",
           "category": "postcondition not satisfied"
         }
@@ -280,14 +280,14 @@
       "defect": "Maps bounded refusal to GeometryError instead of RowCountLimit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "find": "        RefusalMapping::RowCountLimit",
           "replace": "        RefusalMapping::GeometryError"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "function": "map_geometry_refusal",
           "category": "postcondition not satisfied"
         }
@@ -297,14 +297,14 @@
       "defect": "Ignores MAX_WKB_BYTES limit on WKB payload.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "find": "    wkb_len <= MAX_WKB_BYTES && (!has_distance || distance_valid)\n}",
           "replace": "    !has_distance || distance_valid\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "function": "prepare_intersects_valid",
           "category": "postcondition not satisfied"
         }
@@ -314,14 +314,14 @@
       "defect": "Accepts negative measured distance instead of Invalid.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "find": "    if !is_finite || !non_negative {",
           "replace": "    if !is_finite {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/spatial/spatial_step.rs",
+          "file": "rust/crates/read/src/query/spatial/spatial_step.rs",
           "function": "distance_score_decision",
           "category": "postcondition not satisfied"
         }

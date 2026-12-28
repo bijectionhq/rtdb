@@ -197,7 +197,7 @@ Three things keep it in this repository.
 - `rtdb-client-api::archive` is the facade over it, and moves with it.
 - Bijection still pins the crate, and has to own it in the commit that moves the pin.
 
-What stays is what an archive reads: the sealed rows, the cuts and the erasure observations of `rtdb-typed-model`, and the ordered index of `rtdb_history::archive`.
+What stays is what an archive reads: the sealed rows, the cuts and the erasure observations of `rtdb-read`, and the ordered index of `rtdb_history::archive`.
 
 ## The order of the cut
 

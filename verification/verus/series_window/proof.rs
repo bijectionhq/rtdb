@@ -18,7 +18,7 @@ pub mod section {
     }
 }
 
-#[path = "../../../rust/crates/typed-model/src/filter/instants.rs"]
+#[path = "../../../rust/crates/read/src/filter/instants.rs"]
 pub mod instants;
 
 pub mod filter { pub use crate::{instants, valid, valid::ValidSelect}; }
@@ -31,13 +31,13 @@ pub mod model {
     pub use crate::valid_time::ValidTime;
 }
 
-#[path = "../../../rust/crates/typed-model/src/filter/valid.rs"]
+#[path = "../../../rust/crates/read/src/filter/valid.rs"]
 pub mod valid;
 
 #[path = "../../../rust/crates/series/src/instant/displaced.rs"]
 pub mod instant;
 
-#[path = "../../../rust/crates/typed-model/src/read/series/window.rs"]
+#[path = "../../../rust/crates/read/src/read/series/window.rs"]
 pub mod window;
 
 mod laws;

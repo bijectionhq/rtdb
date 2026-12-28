@@ -82,7 +82,7 @@ pub mod filter {
     }
 }
 
-#[path = "../../../rust/crates/typed-model/src/filter/term.rs"]
+#[path = "../../../rust/crates/read/src/filter/term.rs"]
 pub mod term;
 
 #[path = "../../../rust/crates/typed-index/src/seek/reach.rs"]

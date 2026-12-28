@@ -1,7 +1,6 @@
-//! The typed tables, queries, submissions, change pages and erasures of RTDB as data.
+//! The read contract of RTDB: predicates, queries, answers, witnesses and views as data, and the pure decisions over them.
 //!
-//! A client, a catalog and an index fold name these values and the pure decisions over them.
-//! The planner and shared folds work on disclosed inputs.
+//! A client, a catalog and an index fold name these values. `rtdb-client-api` exports what a caller of a database needs.
 //! `rtdb-query` judges writes and evaluates sections.
 //!
 //! The proof harnesses that mount the modules listed under `areas_only` set `typed_area`.

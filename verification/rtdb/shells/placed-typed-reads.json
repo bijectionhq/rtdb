@@ -29,16 +29,16 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/read/src/read.rs",
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
-        "unit pages resume past the row key with a bounded index seek and point hydration (R75)": "(?s)async fn unit_page<.*?let wanted = read_w29_step::page_lookahead\\(limit\\);.*?let mut ranges = unit_ranges\\(source, \\&query\\.predicate, unit, destinations, budget\\)\\.await\\?;\\s*resume_unit_ranges\\(\\&mut ranges, unit, after\\.as_ref\\(\\)\\);.*?for mut unread in ranges \\{\\s*loop \\{\\s*let entries = source\\.keys\\(KeyIndex::Units, \\&query\\.predicate\\.table, vec!\\[unread\\.clone\\(\\)\\], Some\\(wanted\\), budget\\)\\.await\\?;\\s*let keys: BTreeSet<_> = entries\\.iter\\(\\)\\.filter_map\\(\\|entry\\| rtdb_typed_index::seek::unit_row\\(entry\\)\\)\\.collect\\(\\);\\s*let exhausted = bound_step::unit_exhausted\\(keys\\.len\\(\\), wanted\\);\\s*let keys: BTreeSet<_> = keys\\.into_iter\\(\\)\\.take\\(wanted\\)\\.collect\\(\\);\\s*let Some\\(next\\) = keys\\.last\\(\\) else \\{ break; \\};\\s*unread = key_walk::after\\(false, unread, \\&rtdb_typed_index::seek::posted_key\\(\\&unit\\.digest\\(\\), next\\), false\\);\\s*let hydrated = unit_point_rows\\(source, defined, \\&query\\.predicate, keys, destinations, budget\\)\\.await\\?;\\s*if !page\\.append\\(hydrated, \\&tests, project, limit, work\\.as_deref_mut\\(\\)\\)\\? \\{\\s*return Ok\\(Answer::Rows \\{ rows: page\\.rows, resume: page\\.last \\}\\);\\s*\\}\\s*if exhausted \\{ break; \\}\\s*\\}\\s*\\}\\s*Ok\\(Answer::Rows \\{ rows: page\\.rows, resume: None \\}\\).*?fn resume_unit_ranges\\(.*?if let Some\\(after\\) = after\\.and_then\\(rtdb_typed_model::query::unit_page_key\\) \\{\\s*let cursor = rtdb_typed_index::seek::posted_key\\(\\&unit\\.digest\\(\\), after\\);\\s*for range in ranges\\.iter_mut\\(\\) \\{ \\*range = key_walk::after\\(false, std::mem::take\\(range\\), \\&cursor, false\\); \\}\\s*ranges\\.retain\\(\\|range\\| key_walk::open\\(\\&range\\.0, \\&range\\.1\\)\\);.*?impl UnitPage.*?let next = Keyset\\(vec!\\[TypedValue::Binary\\(key\\)\\]\\);.*?self\\.last = Some\\(next\\);"
+        "unit pages resume past the row key with a bounded index seek and point hydration (R75)": "(?s)async fn unit_page<.*?let wanted = read_w29_step::page_lookahead\\(limit\\);.*?let mut ranges = unit_ranges\\(source, \\&query\\.predicate, unit, destinations, budget\\)\\.await\\?;\\s*resume_unit_ranges\\(\\&mut ranges, unit, after\\.as_ref\\(\\)\\);.*?for mut unread in ranges \\{\\s*loop \\{\\s*let entries = source\\.keys\\(KeyIndex::Units, \\&query\\.predicate\\.table, vec!\\[unread\\.clone\\(\\)\\], Some\\(wanted\\), budget\\)\\.await\\?;\\s*let keys: BTreeSet<_> = entries\\.iter\\(\\)\\.filter_map\\(\\|entry\\| rtdb_typed_index::seek::unit_row\\(entry\\)\\)\\.collect\\(\\);\\s*let exhausted = bound_step::unit_exhausted\\(keys\\.len\\(\\), wanted\\);\\s*let keys: BTreeSet<_> = keys\\.into_iter\\(\\)\\.take\\(wanted\\)\\.collect\\(\\);\\s*let Some\\(next\\) = keys\\.last\\(\\) else \\{ break; \\};\\s*unread = key_walk::after\\(false, unread, \\&rtdb_typed_index::seek::posted_key\\(\\&unit\\.digest\\(\\), next\\), false\\);\\s*let hydrated = unit_point_rows\\(source, defined, \\&query\\.predicate, keys, destinations, budget\\)\\.await\\?;\\s*if !page\\.append\\(hydrated, \\&tests, project, limit, work\\.as_deref_mut\\(\\)\\)\\? \\{\\s*return Ok\\(Answer::Rows \\{ rows: page\\.rows, resume: page\\.last \\}\\);\\s*\\}\\s*if exhausted \\{ break; \\}\\s*\\}\\s*\\}\\s*Ok\\(Answer::Rows \\{ rows: page\\.rows, resume: None \\}\\).*?fn resume_unit_ranges\\(.*?if let Some\\(after\\) = after\\.and_then\\(rtdb_read::query::unit_page_key\\) \\{\\s*let cursor = rtdb_typed_index::seek::posted_key\\(\\&unit\\.digest\\(\\), after\\);\\s*for range in ranges\\.iter_mut\\(\\) \\{ \\*range = key_walk::after\\(false, std::mem::take\\(range\\), \\&cursor, false\\); \\}\\s*ranges\\.retain\\(\\|range\\| key_walk::open\\(\\&range\\.0, \\&range\\.1\\)\\);.*?impl UnitPage.*?let next = Keyset\\(vec!\\[TypedValue::Binary\\(key\\)\\]\\);.*?self\\.last = Some\\(next\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/read/src/read.rs",
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
@@ -47,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/query_witness.rs",
+        "rust/crates/read/src/query_witness.rs",
         "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
@@ -75,7 +75,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/read/src/read.rs",
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
@@ -93,7 +93,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/read/src/read.rs",
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {

@@ -47,7 +47,7 @@ impl InterestChange {
         let cut = receipt.commit.as_ref().ok_or_else(invalid)?.told().map_err(field_refused)?;
         let HostedChange::Row(row) = &self.change else { return Err(invalid()); };
         if cut.database != commit.database_id() || cut.position != commit.position()
-            || row.transition(selection, rtdb_typed_model::filter::ValidSelect::All, commit, self.interest, &receipt.event_key)
+            || row.transition(selection, rtdb_read::filter::ValidSelect::All, commit, self.interest, &receipt.event_key)
                 != Some(transition)
         {
             return Err(invalid());

@@ -27,7 +27,7 @@ verus = [
     "rtdb-keys/verus",
     "rtdb-tx-contract/verus",
     "rtdb-query/verus",
-    "rtdb-typed-model/verus", "rtdb-changes/verus", "rtdb-submit/verus",
+    "rtdb-read/verus", "rtdb-changes/verus", "rtdb-submit/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
     "rtdb-reclaim-ledger/verus",
@@ -71,7 +71,7 @@ rtdb-reclaim.workspace = true
 rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true
 rtdb-query.workspace = true
-rtdb-typed-model.workspace = true
+rtdb-read.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true

@@ -1,6 +1,6 @@
 //! Where a frame reduction looks behind its window, which edits meet that window, and which samples are staged.
 //!
-//! `verification/verus/w40_c03_steps` mounts this file, and `rust/crates/typed-model` verifies it in place.
+//! `verification/verus/w40_c03_steps` mounts this file, and `rust/crates/read` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

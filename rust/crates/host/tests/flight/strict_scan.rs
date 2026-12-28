@@ -15,7 +15,7 @@ use rtdb_trust::{
     rights::{Right, RightSet}
 };
 use rtdb_schema::model::{TableDef, TableName};
-use rtdb_typed_model::query::Answer;
+use rtdb_read::query::Answer;
 use rtdb_submit::submit::{Mutation, PutRow, Submit};
 use rtdb_storage_encoding::coord::LogId;
 use rtdb_value::timestamp::Timestamp;

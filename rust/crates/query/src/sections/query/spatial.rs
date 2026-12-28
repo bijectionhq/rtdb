@@ -1,4 +1,4 @@
-use rtdb_typed_model::query::{
+use rtdb_read::query::{
         spatial::{
             cover_cell_in, of_row, point_leaf, posting_meeting, score_geometry_value, shape_cell_in,
             spatial_step::{self, LeafContinuationAction, MeetBeforeKind, MeetNextKind, MeetOutcome, OrderCmp}, split,
@@ -29,7 +29,7 @@ use super::{
 /// decides each shape.
 pub struct SpatialProbe<'a> {
     query: &'a Query,
-    tests: rtdb_typed_model::filter::SpatialTests<'a>,
+    tests: rtdb_read::filter::SpatialTests<'a>,
     column: &'a str,
     area: Area,
     filter: CoveredFilter<'a>,
@@ -70,7 +70,7 @@ impl<'a> SpatialProbe<'a> {
         let SpatialPremise { column, area, filter_fields, shapes } = premise;
         let filter = CoveredFilter::new(filter_fields, query.predicate.row_filter());
         Ok(Self {
-            tests: rtdb_typed_model::filter::SpatialTests::new(&query.predicate)?,
+            tests: rtdb_read::filter::SpatialTests::new(&query.predicate)?,
             query, column, area, filter, work: Fuel::new(MAX_SPATIAL_CANDIDATES as u64),
             leaves: Vec::new(), sought: Vec::new(), envelope: None, reach: None, shapes, full: Vec::new(),
         })

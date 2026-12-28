@@ -6,7 +6,7 @@
     "rust/crates/storage-encoding/src/column_type.rs",
     "rust/crates/cell/src/lifecycle/acts/reads.rs",
     "rust/crates/deploy/src/providers/key_home.rs",
-    "rust/crates/typed-model/src/summary_witness.rs"
+    "rust/crates/read/src/summary_witness.rs"
   ],
   "flags": [
     "--edition",
@@ -19,7 +19,7 @@
     "proof::floors_w41_step::wrote_nothing": "rust/crates/cell/src/head_access/floors/floors_w41_step.rs",
     "proof::column_type_w41_step::zone_or": "rust/crates/storage-encoding/src/column_type/column_type_w41_step.rs",
     "proof::reads_w41_step::course": "rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs",
-    "proof::summary_witness_w41_step::outcome": "rust/crates/typed-model/src/summary_witness/summary_witness_w41_step.rs"
+    "proof::summary_witness_w41_step::outcome": "rust/crates/read/src/summary_witness/summary_witness_w41_step.rs"
   },
   "controls": {
     "w41_c06_floors_wrote_nothing": {
@@ -77,14 +77,14 @@
       "defect": "Keeps an answer that a commit changed.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/summary_witness/summary_witness_w41_step.rs",
+          "file": "rust/crates/read/src/summary_witness/summary_witness_w41_step.rs",
           "find": "if changed { Outcome::Asked } else { Outcome::Stands }",
           "replace": "if changed { Outcome::Stands } else { Outcome::Stands }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/summary_witness/summary_witness_w41_step.rs",
+          "file": "rust/crates/read/src/summary_witness/summary_witness_w41_step.rs",
           "function": "outcome",
           "category": "postcondition not satisfied"
         }

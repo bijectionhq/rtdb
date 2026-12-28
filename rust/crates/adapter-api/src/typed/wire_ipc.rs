@@ -20,7 +20,7 @@ use rtdb_schema::model::{
         self, ColumnType, EXPIRES, F64, FieldType, ID, Row, TableName, UNITS, VALID_FROM, VALID_TO, ValidTime,
         Value,
     };
-use rtdb_typed_model::{query::{FusedHit, Group, MAX_FUSE_WINDOW, MAX_STAGED_BYTES, MAX_STAGED_EDITS, ReadFootprint, Staged}, read::AdapterOrigin};
+use rtdb_read::{query::{FusedHit, Group, MAX_FUSE_WINDOW, MAX_STAGED_BYTES, MAX_STAGED_EDITS, ReadFootprint, Staged}, read::AdapterOrigin};
 use rtdb_wire::status::Status;
 
 use super::{invalid, proto, rows};

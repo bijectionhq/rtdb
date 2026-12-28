@@ -1,5 +1,5 @@
-use rtdb_typed_model::summary_witness::SummaryWitness;
-use rtdb_typed_model::filter::WitnessSelection;
+use rtdb_read::summary_witness::SummaryWitness;
+use rtdb_read::filter::WitnessSelection;
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeSet, sync::Arc};
@@ -745,7 +745,7 @@ impl AdapterWitnessHead {
 
     pub fn incarnation(&self) -> u64 { self.head.incarnation_at(self.cut.basis.position()) }
 
-    pub fn check_answer_erasure(&self, erasure: &rtdb_typed_model::query_witness::AnswerErasure, at: rtdb_storage_encoding::coord::Version) -> Result<()> {
+    pub fn check_answer_erasure(&self, erasure: &rtdb_read::query_witness::AnswerErasure, at: rtdb_storage_encoding::coord::Version) -> Result<()> {
         self.head.fold().check_answer_erasure(erasure, at)
     }
 }

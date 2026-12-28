@@ -1,7 +1,7 @@
 //! A spatial predicate nominates row versions. Only the resolved images decide the answer.
 //! A count, group or independently ordered page depends on the entire cover, including empty ranges.
 
-use rtdb_typed_model::{
+use rtdb_read::{
     query::{Answer, Query, ReadFootprint, Shape},
     read::{invalid_predicate, AccessPath, AdapterOrigin, AdapterRow},
     query_witness::{AnswerErasure, RowEvidence},
@@ -193,7 +193,7 @@ pub(super) async fn answer<S: SectionSource>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::{filter::{Filter, Predicate, ValidSelect}, query::SpatialArea};
+    use rtdb_read::{filter::{Filter, Predicate, ValidSelect}, query::SpatialArea};
     use rtdb_budget::workspace::Workspace;
     use rtdb_schema::model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, TableDef, TableName, ValidTime};
 

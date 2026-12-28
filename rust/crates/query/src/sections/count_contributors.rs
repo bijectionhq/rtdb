@@ -2,7 +2,7 @@
 
 use rtdb_storage_encoding::primary_order::primary_cmp;
 use crate::sections::index_seek as seek;
-use rtdb_typed_model::{
+use rtdb_read::{
     count_contributors::{
         count_contributors_step as step, cursor, row::Projected, Contributor, Occurrence, PAGE_BYTES, PAGE_OCCURRENCES,
         Page, Position, Request,
@@ -124,7 +124,7 @@ pub async fn page<S: SectionSource>(
     } else {
         None
     };
-    let tests = rtdb_typed_model::filter::SpatialTests::new(&query.predicate).map_err(rtdb_typed_model::read::invalid_predicate)?;
+    let tests = rtdb_read::filter::SpatialTests::new(&query.predicate).map_err(rtdb_read::read::invalid_predicate)?;
     let selection = Selection {
         live_at: query.predicate.expiry_instant(source.expiry_at()),
         query, observation, table: table_ref, visibility, access, after: request.after.as_ref(), order, lower, upper, tests,
@@ -175,7 +175,7 @@ struct Selection<'a> {
     order: Option<&'a [String]>,
     lower: Option<&'a [u8]>,
     upper: Option<&'a [u8]>,
-    tests: rtdb_typed_model::filter::SpatialTests<'a>,
+    tests: rtdb_read::filter::SpatialTests<'a>,
 }
 
 impl Selection<'_> {
@@ -183,7 +183,7 @@ impl Selection<'_> {
         self.after.is_none_or(|after| after.precedes(row))
     }
 
-    fn collect(&self, selected: &mut Vec<Selected>, (version, (row, origin)): (VersionId, rtdb_typed_model::read::AdapterRow)) -> Result<()> {
+    fn collect(&self, selected: &mut Vec<Selected>, (version, (row, origin)): (VersionId, rtdb_read::read::AdapterRow)) -> Result<()> {
         let readable = row.live_at(self.live_at.0)
             && self.access.is_allowed();
         cursor::collect(selected, row, readable,
@@ -217,7 +217,7 @@ impl Selection<'_> {
         let mut selected = Vec::new();
         if self.access == RowAccess::Hidden { return Ok((selected, true)); }
         let mut staged = self.staged(budget)?;
-        let exhausted = if rtdb_typed_model::read::query_posting(self.query).is_some() {
+        let exhausted = if rtdb_read::read::query_posting(self.query).is_some() {
             // A unit's rows can lie at any place, so replay the entire unit.
             for row in self.observation.admitted_data_rows(source, defined, budget).await? {
                 self.collect(&mut selected, row)?;
@@ -322,7 +322,7 @@ fn in_fragment(row: &Row, order: Option<&[String]>, lower: Option<&[u8]>, upper:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::count_contributors::{Contributor, Occurrence, PAGE_BYTES, Page};
+    use rtdb_read::count_contributors::{Contributor, Occurrence, PAGE_BYTES, Page};
     use rtdb_schema::model::ValidTime;
     use rtdb_storage_encoding::row_key::row_key;
 
@@ -380,7 +380,7 @@ mod tests {
             (stored, None)
         };
         let fixed = measure(&filled(0), None, &names).unwrap() as usize;
-        let fill = |rows: &[Selected]| rtdb_typed_model::count_contributors::cursor::fill(rows, PAGE_BYTES as u64, |row| measure(row, None, &names)).unwrap();
+        let fill = |rows: &[Selected]| rtdb_read::count_contributors::cursor::fill(rows, PAGE_BYTES as u64, |row| measure(row, None, &names)).unwrap();
         assert_eq!(fill(&[filled(PAGE_BYTES - fixed)]), Some((1, PAGE_BYTES as u64)));
         assert_eq!(fill(&[filled(PAGE_BYTES - fixed + 1)]), None);
         assert_eq!(fill(&[filled(PAGE_BYTES - 2 * fixed), filled(0)]), Some((2, PAGE_BYTES as u64)));
@@ -401,7 +401,7 @@ mod tests {
         assert!(measure(&nested(100), None, &names).is_ok());
         assert!(measure(&nested(101), None, &names).is_err());
         let rows = [plain.clone(), plain, nested(101)];
-        let fill = |limit| rtdb_typed_model::count_contributors::cursor::fill(&rows, limit, |row| measure(row, None, &names));
+        let fill = |limit| rtdb_read::count_contributors::cursor::fill(&rows, limit, |row| measure(row, None, &names));
         assert_eq!(fill(2 * fits - 1).unwrap(), Some((1, fits)));
         assert!(fill(2 * fits).is_err());
     }

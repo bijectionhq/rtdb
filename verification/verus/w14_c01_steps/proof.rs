@@ -18,11 +18,11 @@ mod mover_step;
 mod read_admission_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/answer_step.rs"]
 mod answer_step;
-#[path = "../../../rust/crates/typed-model/src/query/answer_admission.rs"]
+#[path = "../../../rust/crates/read/src/query/answer_admission.rs"]
 mod answer_admission;
-#[path = "../../../rust/crates/typed-model/src/query/row_admission_step.rs"]
+#[path = "../../../rust/crates/read/src/query/row_admission_step.rs"]
 mod row_admission_step;
-#[path = "../../../rust/crates/typed-model/src/query/staged/admission.rs"]
+#[path = "../../../rust/crates/read/src/query/staged/admission.rs"]
 mod staged_admission;
 
 mod laws;

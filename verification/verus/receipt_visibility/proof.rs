@@ -9,7 +9,7 @@ extern crate self as rtdb_scalar;
 pub mod sequence;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_tx_contract;
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 extern crate self as rtdb_query;
 extern crate self as rtdb_domain;
 

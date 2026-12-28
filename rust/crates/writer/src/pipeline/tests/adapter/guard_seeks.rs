@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_typed_model::filter::{Column, Compare, Filter, Predicate, ValidSelect};
+use rtdb_read::filter::{Column, Compare, Filter, Predicate, ValidSelect};
 use rtdb_schema::model::{Defined, IndexDef, IndexKind, Row, TableDef, Value as CellValue};
 
 use super::*;

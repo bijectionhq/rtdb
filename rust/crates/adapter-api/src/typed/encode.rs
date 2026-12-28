@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{Column, Filter, IndexedMembership, Keyset, KeysetSide, MembershipRegistry, MembershipSelector, OrderKey, KeySource, Predicate, ValidSelect},
     query::{FuseComponent, FuseRank, JoinLeft, JoinRight, Measure, Nearness, Projection, Query, Shape, SpatialArea, SpatialRelation, Staged},
 };
@@ -241,7 +241,7 @@ pub fn guard_to_wire(guard: &Guard) -> Result<proto::Guard, rtdb_wire::status::S
             predicate: Some(predicate_to_wire(predicate)), since: *since,
         }),
         Guard::Witnessed { sealed } => Wire::Witnessed(Bytes::copy_from_slice(sealed)),
-        Guard::Query(rtdb_typed_model::query_witness::QueryWitness { sealed, recipe }) => Wire::Query(proto::QueryWitness {
+        Guard::Query(rtdb_read::query_witness::QueryWitness { sealed, recipe }) => Wire::Query(proto::QueryWitness {
             token: Bytes::copy_from_slice(sealed), recipe: Bytes::copy_from_slice(recipe),
         }),
         Guard::Global { .. } => return Err(invalid("a guard on a typed global is judged only by the embedded library")),
@@ -282,7 +282,7 @@ pub(super) fn join_left_to_wire(left: &JoinLeft) -> proto::RankedCursor {
     }
 }
 
-pub(crate) fn join_cursor_to_wire(cursor: &rtdb_typed_model::query::JoinCursor) -> proto::query::JoinCursor {
+pub(crate) fn join_cursor_to_wire(cursor: &rtdb_read::query::JoinCursor) -> proto::query::JoinCursor {
     proto::query::JoinCursor {
         cut: Some(proto::Cut {
             database_id: Bytes::copy_from_slice(&cursor.cut.database_id()),
@@ -444,7 +444,7 @@ fn join_selection_to_wire(query: &Query, shape: &Shape) -> Result<proto::query::
     use proto::query::nearest_join::Left;
     match shape {
         Shape::Rows { project, order, limit, after }
-            if encode_step::nearest_rows(*limit, rtdb_typed_model::query::JOIN_LEFT_ROWS, after.is_some()) =>
+            if encode_step::nearest_rows(*limit, rtdb_read::query::JOIN_LEFT_ROWS, after.is_some()) =>
             Ok(Left::Text(proto::query::Text {
                 index: super::JOIN_ROWS.into(),
                 query: serde_json::to_string(order).map_err(|_| invalid("invalid join row order"))?,
@@ -566,8 +566,8 @@ fn aggregate_shape(shape: &Shape) -> Option<proto::query::Shape> {
         Shape::InstantSeries { ids, prefix, limit, after, direction, reduction } => q::Shape::InstantSeries(q::InstantSeries {
             reduction: reduction.as_ref().map(super::series::encode),
             direction: encode_step::series_direction(match direction {
-                rtdb_typed_model::query::SeriesDirection::Ascending => false,
-                rtdb_typed_model::query::SeriesDirection::Descending => true,
+                rtdb_read::query::SeriesDirection::Ascending => false,
+                rtdb_read::query::SeriesDirection::Descending => true,
             }),
             ids: ids.iter().cloned().map(Into::into).collect(),
             prefix: prefix.clone().map(Into::into),
@@ -650,7 +650,7 @@ fn join_shape(query: &Query) -> Result<Option<proto::query::Shape>, Status> {
 
 fn correlated_join_to_wire(
     query: &Query, left: &Shape, origin: String, right: &JoinRight,
-    radius: Option<super::F64>, per: u32, after: Option<&rtdb_typed_model::query::JoinCursor>,
+    radius: Option<super::F64>, per: u32, after: Option<&rtdb_read::query::JoinCursor>,
 ) -> Result<proto::query::Shape, Status> {
     Ok(proto::query::Shape::NearestJoin(proto::query::NearestJoin {
         left: Some(join_selection_to_wire(query, left)?),
@@ -696,7 +696,7 @@ mod tests {
     #[test]
     fn nearest_ordered_rows_are_bounded_and_unpaged() {
         use encode_step::nearest_rows;
-        use rtdb_typed_model::query::JOIN_LEFT_ROWS as MAX;
+        use rtdb_read::query::JOIN_LEFT_ROWS as MAX;
         assert!(!nearest_rows(0, MAX, false));
         assert!(nearest_rows(1, MAX, false));
         assert!(nearest_rows(MAX, MAX, false));
@@ -711,7 +711,7 @@ mod tests {
         use rtdb_storage_encoding::coord::Version;
 
         let sealed = vec![1, 2];
-        let answer = guard_to_wire(&Guard::Query(rtdb_typed_model::query_witness::QueryWitness { sealed: sealed.clone(), recipe: vec![3, 4] })).unwrap();
+        let answer = guard_to_wire(&Guard::Query(rtdb_read::query_witness::QueryWitness { sealed: sealed.clone(), recipe: vec![3, 4] })).unwrap();
         assert_eq!(answer.guard, Some(Wire::Query(proto::QueryWitness {
             token: Bytes::from_static(&[1, 2]), recipe: Bytes::from_static(&[3, 4]),
         })));

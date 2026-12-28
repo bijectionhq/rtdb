@@ -81,9 +81,9 @@ Only a head opening can report a witnessed interval for causal ordering.
 
 ### Scans as Arrow
 
-The default features of `rtdb-client-api` and `rtdb-typed-model` link no Arrow crates.
+The default features of `rtdb-client-api` and `rtdb-read` link no Arrow crates.
 Enable `rtdb-client-api/arrow` for scans.
-It enables `rtdb-typed-model/arrow` for columnar submissions, row batches and their logical page charges.
+It enables `rtdb-read/arrow` for columnar submissions, row batches and their logical page charges.
 Native reads, primary cursor validation and materialized page charges remain available without that feature.
 
 `AnalyticalReader` answers the rows of one table as Arrow, a page at a time, and every implementation of `Database` answers it too.

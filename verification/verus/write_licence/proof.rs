@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 extern crate self as rtdb_bounds;
 #[path = "../../../rust/crates/bounds/src/client_write/gate.rs"]
 pub mod gate;

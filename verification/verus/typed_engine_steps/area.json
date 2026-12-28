@@ -12,24 +12,24 @@
     "proof::laws::dense_join_probe_stops_before_exhaustion": "verification/verus/typed_engine_steps/laws.rs",
     "proof::laws::final_stage_failure_is_sticky": "verification/verus/typed_engine_steps/laws.rs",
     "proof::laws::valid_membership_table_has_no_expiry": "verification/verus/typed_engine_steps/laws.rs",
-    "proof::read_step::admits_describe_scope": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::admits_ordered_operator": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::admits_page_byte_cap": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::admits_point_key_query": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::aggregate_batch_splits": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::check_membership_table": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::coverage_is_unbounded": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::join_cursor_in_bounds": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::join_probe_step": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::join_resume_mode": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::opens_candidate_directly": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::ranked_meta_admitted": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::restricts_primary": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::seek_outcome_kind": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::seek_stops_early": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::stage_failure_replaces": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::stage_blocker_step": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::read_step::text_meta_admitted": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::admits_describe_scope": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::admits_ordered_operator": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::admits_page_byte_cap": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::admits_point_key_query": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::aggregate_batch_splits": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::check_membership_table": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::coverage_is_unbounded": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::join_cursor_in_bounds": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::join_probe_step": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::join_resume_mode": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::opens_candidate_directly": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::ranked_meta_admitted": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::restricts_primary": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::seek_outcome_kind": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::seek_stops_early": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::stage_failure_replaces": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::stage_blocker_step": "rust/crates/read/src/read/read_step.rs",
+    "proof::read_step::text_meta_admitted": "rust/crates/read/src/read/read_step.rs",
     "proof::submit_step::admits_canonical_page": "rust/crates/submit/src/submit/submit_step.rs",
     "proof::submit_step::admits_stage_expiry": "rust/crates/submit/src/submit/submit_step.rs",
     "proof::submit_step::decision_record_total": "rust/crates/submit/src/submit/submit_step.rs",
@@ -42,14 +42,14 @@
       "defect": "Reports a permanent failure for a build without a failure.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": "FailureSeverity::Waits | FailureSeverity::None => None,",
           "replace": "FailureSeverity::Waits => None, FailureSeverity::None => Some(build),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "stage_blocker_step",
           "category": "postcondition not satisfied"
         }
@@ -161,14 +161,14 @@
       "defect": "A scoped reader is allowed to describe tables.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": ") -> bool {\n    !has_describe || is_unrestricted\n}",
           "replace": ") -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "admits_describe_scope",
           "category": "postcondition not satisfied"
         }
@@ -178,14 +178,14 @@
       "defect": "A zero max_page_bytes cap is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": "        Some(cap) => cap > 0,",
           "replace": "        Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "admits_page_byte_cap",
           "category": "postcondition not satisfied"
         }
@@ -195,14 +195,14 @@
       "defect": "A query requiring an ordered operator accepts a non-ordered one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": ") -> bool {\n    !needs_ordered || is_ordered\n}",
           "replace": ") -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "admits_ordered_operator",
           "category": "postcondition not satisfied"
         }
@@ -212,14 +212,14 @@
       "defect": "Treats an open place set as eligible for point lookup.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": "    placed && has_closed_partitions && is_row_shape",
           "replace": "    placed && is_row_shape"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "admits_point_key_query",
           "category": "postcondition not satisfied"
         }
@@ -229,14 +229,14 @@
       "defect": "A waiting failure replaces a final stage failure.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": "    matches!(held, FailureSeverity::None)\n        || (matches!(held, FailureSeverity::Waits) && matches!(next, FailureSeverity::Final))",
           "replace": "    true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "stage_failure_replaces",
           "category": "postcondition not satisfied"
         }
@@ -246,14 +246,14 @@
       "defect": "Candidate opens directly when width equals max_prefixes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": ") -> bool {\n    width > max_prefixes\n}",
           "replace": ") -> bool {\n    width >= max_prefixes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "opens_candidate_directly",
           "category": "postcondition not satisfied"
         }
@@ -263,14 +263,14 @@
       "defect": "A zero count reports StaticOrder instead of CompleteZero.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": "        Some(0) => SeekOutcomeKind::CompleteZero,",
           "replace": "        Some(0) => SeekOutcomeKind::StaticOrder,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "seek_outcome_kind",
           "category": "postcondition not satisfied"
         }
@@ -280,14 +280,14 @@
       "defect": "A zero-count seek fails to stop early.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": "    matches!(count, None | Some(0))",
           "replace": "    count.is_none()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "seek_stops_early",
           "category": "postcondition not satisfied"
         }
@@ -297,14 +297,14 @@
       "defect": "A first place with an unchanged window is treated as a restricted primary seek.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": "points || matches!(narrowed, Some(true))",
           "replace": "points || narrowed.is_some()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "restricts_primary",
           "category": "postcondition not satisfied"
         }
@@ -314,14 +314,14 @@
       "defect": "A query with staged edits emits RankedPageMeta.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": ") -> bool {\n    unrestricted && no_visibility && !valid_time && !expires && staged_empty && !has_membership\n}",
           "replace": ") -> bool {\n    unrestricted && no_visibility && !valid_time && !expires && !has_membership\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "ranked_meta_admitted",
           "category": "postcondition not satisfied"
         }
@@ -331,14 +331,14 @@
       "defect": "A text query with wildcard patterns emits RankedPageMeta.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": ") -> bool {\n    base_admitted && all_access && !has_patterns\n}",
           "replace": ") -> bool {\n    base_admitted && all_access\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "text_meta_admitted",
           "category": "postcondition not satisfied"
         }
@@ -348,14 +348,14 @@
       "defect": "A skip at or past total passes cursor bounds check.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": ") -> bool {\n    (skip == 0 && !has_right) || skip < total\n}",
           "replace": ") -> bool {\n    (skip == 0 && !has_right) || skip <= total\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "join_cursor_in_bounds",
           "category": "postcondition not satisfied"
         }
@@ -365,14 +365,14 @@
       "defect": "A dense right page continues instead of stopping at the current fact.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": "    if has_dense {\n        JoinProbeStep::StopDense",
           "replace": "    if false {\n        JoinProbeStep::StopDense"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "join_probe_step",
           "category": "postcondition not satisfied"
         }
@@ -382,14 +382,14 @@
       "defect": "An in-page stop jumps past the rest of the left page.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": "        Some(next) if next < total => JoinResumeMode::WithinLeftPage(next),",
           "replace": "        Some(next) if next < total => JoinResumeMode::AfterLeftPage,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "join_resume_mode",
           "category": "postcondition not satisfied"
         }
@@ -399,14 +399,14 @@
       "defect": "A membership table with row expiry passes validation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": "    if expires {\n        MembershipTableCheck::HasExpiry",
           "replace": "    if false {\n        MembershipTableCheck::HasExpiry"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "check_membership_table",
           "category": "postcondition not satisfied"
         }
@@ -416,14 +416,14 @@
       "defect": "An explicit CellRange::ALL fails to collapse coverage.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": ") -> bool {\n    windows_empty || contains_all\n}",
           "replace": ") -> bool {\n    windows_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "coverage_is_unbounded",
           "category": "postcondition not satisfied"
         }
@@ -433,14 +433,14 @@
       "defect": "An empty aggregate batch splits on a single large prefix.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "find": ") -> bool {\n    next_bytes > byte_limit && !batch_empty\n}",
           "replace": ") -> bool {\n    next_bytes > byte_limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "file": "rust/crates/read/src/read/read_step.rs",
           "function": "aggregate_batch_splits",
           "category": "postcondition not satisfied"
         }

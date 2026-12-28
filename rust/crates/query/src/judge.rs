@@ -1,7 +1,7 @@
 //! Resolves adapter submissions against one authenticated log predecessor.
 
 use rtdb_schema::model::ColumnRules;
-use rtdb_typed_model::filter::{places::each_pair, Predicate, ValidSelect};
+use rtdb_read::filter::{places::each_pair, Predicate, ValidSelect};
 use rtdb_bounds::bound::own_write::Ended;
 use rtdb_submit::{
     submit::{
@@ -212,7 +212,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// a whole place's change history. Only inspect the residual filter after visibility succeeds.
     fn guard_matcher<'a>(&'a self, predicate: &'a Predicate) -> impl Fn(&Row) -> Result<bool, Refusal> + 'a {
         let addresses = predicate.erased_addresses();
-        let tests = rtdb_typed_model::filter::SpatialTests::new(predicate);
+        let tests = rtdb_read::filter::SpatialTests::new(predicate);
         move |row| {
             if !addresses.admits_row(row) {
                 return Ok(false);
@@ -1441,7 +1441,7 @@ impl UniqueChecks {
 
 fn held_tuple_keys(rows: &[Row], time: i64, columns: &[String]) -> BTreeSet<Vec<u8>> {
     rows.iter().filter(|row| row.valid.contains(time) && row.live_at(time)).filter_map(|row| {
-        rtdb_typed_model::filter::ordered_key::ordered_tuple_key(&row.key.prefix, columns.iter().map(|column| match row.columns.get(column) {
+        rtdb_read::filter::ordered_key::ordered_tuple_key(&row.key.prefix, columns.iter().map(|column| match row.columns.get(column) {
             Some(value) => value,
             None => &Value::Null,
         }))
@@ -1509,7 +1509,7 @@ fn check_unique<V: Predecessor>(changed: &mut ChangedHolders<'_, '_, V>, conditi
     let IndexKind::Ordered { columns } = &index.kind else { return Err(invalid()); };
     if place.is_empty() || place.len() > MAX_KEY_BYTES { return Err(invalid()); }
     if !admits_tuple(&def, columns, values) { return Err(invalid()); }
-    let prefix = rtdb_typed_model::filter::ordered_key::ordered_tuple_key(place, values).ok_or_else(invalid)?;
+    let prefix = rtdb_read::filter::ordered_key::ordered_tuple_key(place, values).ok_or_else(invalid)?;
     overlay.view.visibility.require_read().map_err(|_| Refusal::ConstraintAboveWriter)?;
     let count = if overlay.fresh.contains(table) { 0 } else {
         overlay.view.view.unique_holders(&UniqueRead { table: table.clone(), projection, prefix: prefix.clone(), time: Timestamp(time), sliced })?

@@ -14,7 +14,7 @@
   ],
   "required_functions": {
     "proof::spatial_w43_step::intrinsically_nullable": "rust/crates/lang/src/functions/spatial/spatial_w43_step.rs",
-    "proof::query_w43_step::expiry_order": "rust/crates/typed-model/src/query/query_w43_step.rs",
+    "proof::query_w43_step::expiry_order": "rust/crates/read/src/query/query_w43_step.rs",
     "proof::laws::expiry_key_domain": "verification/verus/w43_a19_steps/laws.rs",
     "proof::laws::nullable_distance_domain": "verification/verus/w43_a19_steps/laws.rs"
   },
@@ -40,14 +40,14 @@
       "defect": "Accepts an extra ordering key after expiry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_w43_step.rs",
+          "file": "rust/crates/read/src/query/query_w43_step.rs",
           "find": "    expires && !descending && keys == 1",
           "replace": "    expires && !descending && keys >= 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_w43_step.rs",
+          "file": "rust/crates/read/src/query/query_w43_step.rs",
           "function": "expiry_order",
           "category": "postcondition not satisfied"
         }

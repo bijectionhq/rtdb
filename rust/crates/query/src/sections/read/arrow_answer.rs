@@ -9,8 +9,8 @@ use rtdb_schema::model::{
         ColumnDef, ColumnType, EXPIRES, ID, MAX_KEY_BYTES, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime,
         Value,
     };
-use rtdb_typed_model::read::{arrow_answer::SCORE, arrow_read_schema, ARROW_ORIGIN, ARROW_ORIGIN_DATABASE};
-use rtdb_typed_model::read::arrow_value::{arrow_value_at, column_type_from_field, validate_column_array};
+use rtdb_read::read::{arrow_answer::SCORE, arrow_read_schema, ARROW_ORIGIN, ARROW_ORIGIN_DATABASE};
+use rtdb_read::read::arrow_value::{arrow_value_at, column_type_from_field, validate_column_array};
 use arrow_array::{Array, BinaryArray, Float64Array, RecordBatch, TimestampMicrosecondArray};
 use arrow_schema::{DataType, Field, Schema};
 
@@ -55,7 +55,7 @@ pub fn value_at(field: &Field, array: &dyn Array, index: usize) -> Result<Value,
 
 /// Physical value admission is shared with the writer. Required fields depend on the caller's projection.
 pub fn validate_column(ty: &ColumnType, array: &dyn Array) -> Result<(), &'static str> {
-    if &rtdb_typed_model::read::arrow_data_type(ty) != array.data_type() { return Err("wrong Arrow answer column type"); }
+    if &rtdb_read::read::arrow_data_type(ty) != array.data_type() { return Err("wrong Arrow answer column type"); }
     validate_column_array(ty, array)
 }
 
@@ -104,17 +104,17 @@ pub fn scores(batch: &RecordBatch) -> Result<&[f64], &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::read::arrow_answer::SCORE;
+    use rtdb_read::read::arrow_answer::SCORE;
     use std::sync::Arc;
     use arrow_array::ArrayRef;
 
     #[test]
     fn typed_markers_are_judged_before_nulls_and_out_of_bounds_cells() {
         let array = BinaryArray::from(vec![None, Some(&b"abc"[..])]);
-        let field = rtdb_typed_model::read::arrow_field("id", &ColumnType::Id, true);
+        let field = rtdb_read::read::arrow_field("id", &ColumnType::Id, true);
         assert_eq!(value_at(&field, &array, 1), Ok(Value::Id(b"abc".to_vec())));
         assert!(value_at(&field, &array, 2).is_err());
-        let bad = field.with_metadata([(rtdb_typed_model::read::ARROW_TYPED_KEY, "unknown")]);
+        let bad = field.with_metadata([(rtdb_read::read::ARROW_TYPED_KEY, "unknown")]);
         assert!(value_at(&bad, &array, 0).is_err());
         assert!(validate_column(&ColumnType::Int64, &BinaryArray::from(vec![None::<&[u8]>])).is_err());
     }

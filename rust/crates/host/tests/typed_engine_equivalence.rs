@@ -7,7 +7,7 @@ use rtdb_changes::{
     changes::{ChangeCursor, ChangeLimits, Changes, Selected},
     interest::Selection,
 };
-use rtdb_typed_model::{
+use rtdb_read::{
     query::Query,
     query_witness::QueryWitness,
 };

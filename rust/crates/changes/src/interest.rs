@@ -12,7 +12,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::scope::ScopeFilter;
 use sha2::Digest as _;
 
-use rtdb_typed_model::filter::{places::{self, Stands}, Filter, PartitionSelection, Predicate, ValidSelect};
+use rtdb_read::filter::{places::{self, Stands}, Filter, PartitionSelection, Predicate, ValidSelect};
 use rtdb_schema::model::{Row, TableDef, TableName};
 
 use interest_step::{Adds, Delivers};
@@ -79,7 +79,7 @@ impl Selection {
             return Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "Series changes require an unfiltered full or ids selection"));
         }
         self.projection.check(def)?;
-        rtdb_typed_model::filter::check_partitions(&self.partition_in, &self.partition_prefixes).map_err(|detail| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, detail))?;
+        rtdb_read::filter::check_partitions(&self.partition_in, &self.partition_prefixes).map_err(|detail| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, detail))?;
         if let Some(filter) = &self.filter {
             filter.check(def).map_err(|detail| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, detail))?;
         }
@@ -102,7 +102,7 @@ impl Selection {
             names.extend(columns.iter().cloned());
         }
         if let Some(filter) = &self.filter {
-            rtdb_typed_model::filter::collect_filter_fields(filter, names);
+            rtdb_read::filter::collect_filter_fields(filter, names);
         }
     }
 

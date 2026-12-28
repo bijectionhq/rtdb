@@ -1,6 +1,6 @@
 //! Candidate selection from the same signed sections as text and ordered reads.
 
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::Predicate,
     query::{Answer, Nearness, RankedPageMeta, ReadFootprint, Staged, VectorServed},
 };
@@ -143,7 +143,7 @@ impl<'q> VectorCandidates<'q> {
 pub struct VectorRanking<'q, R> {
     pub(super) column: &'q str,
     pub(super) probe: CosineProbe<'q, F32>,
-    pub(super) tests: rtdb_typed_model::filter::SpatialTests<'q>,
+    pub(super) tests: rtdb_read::filter::SpatialTests<'q>,
     pub(super) mode: Nearness,
     pub(super) window: RankedWindow<'q, R>,
     pub(super) examined: u64,
@@ -186,7 +186,7 @@ impl<R: Clone> VectorRanking<'_, R> {
     /// Whether every candidate at or past `omitted_bound` lies beyond the distance ceiling, so the omitted cells
     /// cannot hold a hit and the ranking is exact under the ceiling whatever its recall target.
     pub fn excludes_omitted(&self, omitted_bound: f64) -> bool {
-        (0.0..=2.0).contains(&omitted_bound) && rtdb_typed_model::query::beyond_ceiling(F64(omitted_bound), self.within)
+        (0.0..=2.0).contains(&omitted_bound) && rtdb_read::query::beyond_ceiling(F64(omitted_bound), self.within)
     }
 
     /// RouterModel::probe orders one place by conservative distance.
@@ -236,7 +236,7 @@ impl<R: Clone> VectorRanking<'_, R> {
             return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The vector population without a learned router exceeds the flat ranking bound"));
         }
         self.examined += 1;
-        if rtdb_typed_model::query::beyond_ceiling(distance, self.within) {
+        if rtdb_read::query::beyond_ceiling(distance, self.within) {
             self.beyond += 1;
             return Ok(());
         }
@@ -263,7 +263,7 @@ impl<R: Clone> VectorRanking<'_, R> {
 
     fn served(&self, exact: bool, bound: f64) -> VectorServed {
         VectorServed {
-            route: rtdb_typed_model::query::VectorRoute::Unknown, mode: self.mode, exact, bound: F64(bound),
+            route: rtdb_read::query::VectorRoute::Unknown, mode: self.mode, exact, bound: F64(bound),
             examined: self.examined, beyond: self.beyond, after_approximate: self.window.after_approximate(),
         }
     }

@@ -2,7 +2,7 @@
   "summary": "Interest keys have a total and transitive order that agrees with their equality.",
   "caller_sources": [
     "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
-    "rust/crates/typed-model/src/query/tuple_expr.rs"
+    "rust/crates/read/src/query/tuple_expr.rs"
   ],
   "flags": [
     "--cfg",

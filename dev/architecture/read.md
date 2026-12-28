@@ -98,10 +98,10 @@ The executor records dependencies for replay before returning a witnessed result
 
 ## Admission of projected answers
 
-[Series admission](../../rust/crates/typed-model/src/query/series_admission.rs) shares selection, cursor parsing and the exclusive sample endpoint with execution.
+[Series admission](../../rust/crates/read/src/query/series_admission.rs) shares selection, cursor parsing and the exclusive sample endpoint with execution.
 A present-time read can cross the horizon once per address, including across pages.
 A client can check the digest pair and last sample, while only the serving database recomputes the digest at the requested cut.
-[Page admission](../../rust/crates/typed-model/src/query/page_admission.rs) checks rank ceilings, aggregate order, arities and expiry windows.
+[Page admission](../../rust/crates/read/src/query/page_admission.rs) checks rank ceilings, aggregate order, arities and expiry windows.
 A caller supplies value representability and checks issuance and disclosure after projection.
 
 ## Admission of strict scans
@@ -113,7 +113,7 @@ It checks the returned rows against its own projection and disclosure rules befo
 
 ## Admission of ranked answers
 
-The [native answer rules](../../rust/crates/typed-model/src/query/answer_admission.rs) govern vector coverage, fused ranks and join continuation.
+The [native answer rules](../../rust/crates/read/src/query/answer_admission.rs) govern vector coverage, fused ranks and join continuation.
 A scorer can report coverage without a physical observation.
 A transported report must also pass `VectorServed::observed_page`, which requires a route and permits a prior approximate page only on the router.
 The receiving client checks `VectorServed::answers` with the original recall override and closed distance ceiling.
@@ -309,7 +309,7 @@ The evaluator offers each query without families and memberships to `TypedReadVi
 Every other query of the batch goes to one shared evaluation.
 The evaluator joins both in request order and accounts for the finished queries of a refused batch.
 Persisted pages answer directly from covering indexes and from the columns of the primary order.
-The evaluator builds the Arrow columns of answered rows with `rtdb_typed_model::read::arrow_rows`.
+The evaluator builds the Arrow columns of answered rows with `rtdb_read::read::arrow_rows`.
 
 A change feed page asks `TypedChangeStream` for its window, then for the events of the window.
 Its page is the events, the cap of a restore that undid the interval of the cursor, or the end of an expired feed.
@@ -1064,7 +1064,7 @@ A quiet advance carries coverage. Only a disclosed retirement strictly ahead of 
 A restore must cover the cursor or meet it at its cap, even when the marker is beyond the requested ceiling.
 For a consumer with an independent source commitment, `Frontier::plan` takes the writer, birth, head and floor from one held observation.
 The backend authenticates the retained predecessor there. Intersecting its disclosed dependencies with current closures takes precedence over both idle and budget replies.
-The passive `rtdb_typed_model::changes::whole::WholeWindow` merges admitted per-interest walks for consumers that acknowledge only complete commits.
+The passive `rtdb_changes::changes::whole::WholeWindow` merges admitted per-interest walks for consumers that acknowledge only complete commits.
 It clips at the shortest covered prefix, limits the union by group count and retained native bytes, and keeps quiet coverage after a full page unless a later covered group was omitted.
 Projected equality and receipt identity govern overlap coalescing.
 The memory database drives that fold with `merged_changes` under one opening and one work allowance.
@@ -1079,7 +1079,7 @@ It judges the versions after its last commit by their headers alone, so a feed t
 A page over a range that the owner signed no addresses for finds its rows by the headers of the files in reach of its window.
 Range repairs and surviving images use the declarations and row versions of that receiving cut.
 An expired Changes cursor reports the first version that satisfies both the position and time floors.
-The floor of a feed that ends always lies after the refused cursor (`rtdb_typed_model::changes::floor_after`), so a follower that takes a new read there does not meet the same end again.
+The floor of a feed that ends always lies after the refused cursor (`rtdb_changes::changes::floor_after`), so a follower that takes a new read there does not meet the same end again.
 The time floor refuses a cursor only if it passed a version that a page from the cursor can show (`floor_drops_a_version`), so a follower at the newest version of a quiet database never expires by time.
 History projects the time floor onto the surviving line, so a floor in an undone interval advances to the authenticated restore marker.
 The time floor includes the first version at its timestamp, and a positional floor can retire a prefix of that tie.
@@ -1238,7 +1238,7 @@ The original Count and its signed section boundaries must replay before the Stor
 The held observation names the immutable row versions, and the projection returns each qualifying contributor's place, label, unit references, and the declared fields requested for authority and release checks.
 A committed contributor also carries an occurrence identity and effective valid slice for strict reuse.
 Staged contributors carry the same projected metadata with no committed occurrence identity.
-The Store caps a page at 128 occurrences and 1 MiB of frames, where a frame is the canonical bytes of one contributor (`rtdb_typed_model::count_contributors`, `row.rs`).
+The Store caps a page at 128 occurrences and 1 MiB of frames, where a frame is the canonical bytes of one contributor (`rtdb_read::count_contributors`, `row.rs`).
 One traversal measures a borrowed row and encodes its built contributor, so `Page.charge` is the exact sum of the frame lengths, and a page that differs from it does not leave.
 The wire carries those frames unchanged in `CountContributorPage.frames`, and the receiver checks both caps before it decodes one.
 Protobuf and gRPC framing and the `next` position come on top of the cap.
@@ -1861,7 +1861,7 @@ A caller that waits for a staged index repeats a `Describe` query of `Read`, who
 
 ### Operator state
 
-Operators charge the state they hold to one `rtdb_typed_model::read::Admission` before they allocate it.
+Operators charge the state they hold to one `rtdb_budget::admission::Admission` before they allocate it.
 RTDB passes one workspace or hierarchical account to the operators of a request.
 `Account` issues owned RAII `Hold` leases that release charged bytes exactly once on completion, refusal, retry or async cancellation, and `RetainedBudget` bounds standing state (retained continuation pages, maintained views) under `RetainedEntry` leases outside any single request future.
 `Admission::headroom` exposes remaining admitted headroom without consulting undisclosed rows so adaptive operators can size windows safely.
@@ -2047,7 +2047,7 @@ An advisory sample can advance during staging while the returned page still belo
 
 ## Page admission
 
-The typed [page validator](../../rust/crates/typed-model/src/query/page_admission.rs) checks the source, rank slots, uniqueness, weighted score, ranking order and continuation of a fused result.
+The typed [page validator](../../rust/crates/read/src/query/page_admission.rs) checks the source, rank slots, uniqueness, weighted score, ranking order and continuation of a fused result.
 A decoder without the request can check row identity and rank attribution against the returned component footprints for either transport.
 A client with the request additionally supplies its projection and staged origin checks.
 Spatial joins use the same validator to bind left rows to their probes, count pairs with checked arithmetic and advance both cursors.

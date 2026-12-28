@@ -4,7 +4,7 @@
 //! clipping and resumption, leaf-order elevation, meeting/work-budget resolution,
 //! sought-cell admission, entry-key validation, and geometry refusal mapping.
 //!
-//! `verification/verus/w10_qqt_steps` mounts this file and `rust/crates/typed-model` verifies it in place.
+//! `verification/verus/w10_qqt_steps` mounts this file and `rust/crates/read` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 

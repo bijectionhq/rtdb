@@ -56,7 +56,7 @@ impl WitnessCheck {
 /// The images of one row that its commits after `at` ended or put, from its versions newest first. A commit without a
 /// position stands at `unplaced`.
 fn row_images(
-    events: &[Cow<'_, StoredEvent>], at: Cut, unplaced: u64, valid: rtdb_typed_model::filter::ValidSelect, reads: impl Fn(&StoredEvent) -> bool,
+    events: &[Cow<'_, StoredEvent>], at: Cut, unplaced: u64, valid: rtdb_read::filter::ValidSelect, reads: impl Fn(&StoredEvent) -> bool,
 ) -> Vec<woken::Image> {
     let mut images = Vec::new();
     let mut older = events;
@@ -72,7 +72,7 @@ fn row_images(
 /// Adds the images that `event`, at `commit`, ended or put, over the older versions `rest` of its row.
 fn commit_images(
     images: &mut Vec<woken::Image>, event: &StoredEvent, rest: &[Cow<'_, StoredEvent>], commit: u64,
-    valid: rtdb_typed_model::filter::ValidSelect, reads: &impl Fn(&StoredEvent) -> bool,
+    valid: rtdb_read::filter::ValidSelect, reads: &impl Fn(&StoredEvent) -> bool,
 ) {
     let mut push = |shown: ValidTime, version: &StoredEvent| images.push(woken::Image {
         at: commit, asked: valid.admits(&shown), read: reads(version),
@@ -108,7 +108,7 @@ fn a_row_shows_its_reader_the_images_that_each_commit_ended_or_put() {
             if matches!(cells.get("label"), Some(Value::Binary(label)) if label == &[1]));
         first_woken(&row_images(&events, at, 9, valid, reads), 4)
     };
-    let (always, all) = ((i64::MIN, i64::MAX), rtdb_typed_model::filter::ValidSelect::All);
+    let (always, all) = ((i64::MIN, i64::MAX), rtdb_read::filter::ValidSelect::All);
     // The reader lost the row before the answer, and each later commit is hidden from it.
     assert_eq!(first(vec![put(6, always, 2), put(3, always, 2), put(1, always, 1)], all), None);
     assert_eq!(first(vec![put(7, always, 1), put(6, always, 2), put(3, always, 2)], all), Some(7));
@@ -117,7 +117,7 @@ fn a_row_shows_its_reader_the_images_that_each_commit_ended_or_put() {
     assert_eq!(first(vec![event(6, always, StoredOperation::Erase), put(3, always, 1)], all), Some(6));
     assert_eq!(first(vec![put(6, always, 2), event(5, always, StoredOperation::Erase), put(3, always, 2), put(1, always, 1)], all), None);
     // Only the slice that a commit changes, and only where the answer looks.
-    let at_five = rtdb_typed_model::filter::ValidSelect::At(5);
+    let at_five = rtdb_read::filter::ValidSelect::At(5);
     assert_eq!(first(vec![put(6, (0, 10), 2), put(3, (0, 10), 2), put(1, (0, 20), 1)], all), None);
     assert_eq!(first(vec![put(6, (15, 20), 2), put(3, (0, 10), 2), put(1, (0, 20), 1)], at_five), None);
     assert_eq!(first(vec![put(6, (15, 20), 2), put(1, (0, 20), 1)], at_five), Some(6), "the row that is shown ends earlier");
@@ -277,7 +277,7 @@ pub(super) fn answer_changed(
     let table = &query.predicate.table;
     let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
     let access = scope.access();
-    if matches!(query.shape, rtdb_typed_model::query::Shape::InstantSeries { .. }) {
+    if matches!(query.shape, rtdb_read::query::Shape::InstantSeries { .. }) {
         return series_changed(view, definitions, answer, scope, time, first);
     }
     if witness_w33_step::before_expiry(first.is_some(), expiry.map(|end| end.0), answer.clock_at_ordering(time).0) && !answer.staged_expired_at(time, access, label) {
@@ -397,7 +397,7 @@ impl AnswerComparison<'_, '_> {
             },
             None => seek(&selection)?,
         };
-        if matches!(query.shape, rtdb_typed_model::query::Shape::Total { .. }) {
+        if matches!(query.shape, rtdb_read::query::Shape::Total { .. }) {
             return self.compare_total(defined, &rows, members);
         }
         Ok(self.verdict(!answer.agrees(&defined.def, rows.iter().map(|(row, position)| (row, *position)), time, access, label)?))
@@ -451,7 +451,7 @@ fn registry_place_rows<'a>(
         std::collections::btree_map::Entry::Vacant(slot) => {
             let registry_predicate = Predicate {
                 table: name, partition_in: BTreeSet::from([place.to_vec()]),
-                partition_prefixes: BTreeSet::new(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+                partition_prefixes: BTreeSet::new(), valid: rtdb_read::filter::ValidSelect::All, filter: None,
             };
             slot.insert(sought_rows(view, registry, &registry_predicate)?)
         }
@@ -479,7 +479,7 @@ fn series_changed(
     let masks = view.head.snapshot().lineage_erasures();
     let selected = manifest.select_samples(query, view.cut.basis.version(), time,
         scope.access(), label, |unit| masks.closes_in_memory(&unit.0), &mut rtdb_budget::workspace::Workspace::default(),
-        rtdb_typed_model::read::series::Purpose::Replay)?;
+        rtdb_read::read::series::Purpose::Replay)?;
     let agrees = answer.agrees_series(&selected, time);
     let edited = first_series_edit(view, answer, scope, &selected, agrees);
     Ok(WitnessCheck::Checked {
@@ -490,7 +490,7 @@ fn series_changed(
 /// The version of the first edit since the answer that reaches what was `selected` again and that the reader may see.
 fn first_series_edit(
     view: &View<'_>, answer: &QueryReplay, scope: &rtdb_domain::scope::ScopeFilter,
-    selected: &rtdb_typed_model::read::series::Selection, agrees: bool,
+    selected: &rtdb_read::read::series::Selection, agrees: bool,
 ) -> Option<u64> {
     let query = answer.query();
     let since = answer.witness().cut().basis.version();
@@ -1129,7 +1129,7 @@ fn membership_commits(
     if !has_sections(defined, generation, memberships) { return ended(vec![None]); }
     let predicate = Predicate {
         table: name.clone(), partition_in: memberships.iter().map(|membership| membership.place.clone()).collect(), partition_prefixes: BTreeSet::new(),
-        valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+        valid: rtdb_read::filter::ValidSelect::All, filter: None,
     };
     let mut erases = inherited_erases(view, table, &predicate, at.basis.version());
     let mut keys = changed_rows(view, &name, &predicate, at.basis.version())?;

@@ -1845,7 +1845,7 @@ class WriterShellTests(ShellCase):
              "Some(_) => history.clone(),"),
             ("a decision reads of each sought key the versions that it judges",
              "let versions = SeekVersions::decided_on(table, reader.cut.system_time);",
-             "let versions = SeekVersions::VisibleWithin(rtdb_typed_model::filter::ValidSelect::At(reader.cut.system_time.0));"),
+             "let versions = SeekVersions::VisibleWithin(rtdb_read::filter::ValidSelect::At(reader.cut.system_time.0));"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
 

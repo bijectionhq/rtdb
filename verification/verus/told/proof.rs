@@ -4,7 +4,7 @@ extern crate self as rtdb_storage_encoding;
 extern crate self as bytes;
 extern crate self as rtdb_catalog;
 extern crate self as rtdb_fold_persisted;
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 extern crate self as rtdb_submit;
 extern crate self as rtdb_value;
 extern crate self as rtdb_wire;

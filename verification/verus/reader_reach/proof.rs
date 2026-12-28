@@ -1,8 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 
-#[path = "../../../rust/crates/typed-model/src/read/reader_reach.rs"]
+#[path = "../../../rust/crates/read/src/read/reader_reach.rs"]
 pub(crate) mod reader_reach;
 mod read {
     pub(crate) use crate::reader_reach;

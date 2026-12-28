@@ -228,12 +228,12 @@ class Architecture(unittest.TestCase):
         self.assertTrue(ideal.permits('rtdb-resolve', 'rtdb-tx', 'normal'))
         self.assertFalse(ideal.permits('rtdb-resolve', 'rtdb-writer', 'normal'))
 
-    def test_a_contract_and_an_index_take_the_typed_model_and_never_the_query_engine(self):
-        self.assertEqual(ideal.MAP['rtdb-typed-model'], 'Data models and wire contracts')
+    def test_a_contract_and_an_index_take_the_read_contract_and_never_the_query_engine(self):
+        self.assertEqual(ideal.MAP['rtdb-read'], 'Data models and wire contracts')
         self.assertEqual(ideal.MAP['rtdb-query'], 'Query engine')
-        self.assertFalse(ideal.permits('rtdb-typed-model', 'rtdb-query', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-read', 'rtdb-query', 'normal'))
         for name in ('client-api', 'erase-ledger', 'fold-persisted', 'erasure', 'cell-records', 'adapter-api', 'client'):
-            self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-typed-model', 'normal'), name)
+            self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-read', 'normal'), name)
             self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-query', 'normal'), name)
         for name in ('tx', 'writer', 'database', 'embedded', 'adapter-services'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-query', 'normal'), name)
@@ -277,13 +277,13 @@ class Architecture(unittest.TestCase):
     def test_client_api_only_takes_contracts_and_evidence(self):
         facade = 'rtdb-client-api'
         self.assertEqual(ideal.MAP[facade], 'Data models and wire contracts')
-        for name in ('domain', 'frame-evidence', 'history', 'index', 'storage-encoding', 'typed-model', 'value'):
+        for name in ('domain', 'frame-evidence', 'history', 'index', 'storage-encoding', 'read', 'value'):
             self.assertTrue(ideal.permits(facade, f'rtdb-{name}', 'normal'), name)
         for kind in ('normal', 'build', 'dev'):
             for name in ('budget', 'plan', 'query-operators', 'query', 'sql', 'store', 'database',
                          'writer', 'client', 'wire'):
                 self.assertFalse(ideal.permits(facade, f'rtdb-{name}', kind), (name, kind))
-        for name in ('typed-model', 'query', 'sql', 'sql-indexes', 'session', 'store', 'adapter-api'):
+        for name in ('read', 'query', 'sql', 'sql-indexes', 'session', 'store', 'adapter-api'):
             self.assertFalse(ideal.permits(f'rtdb-{name}', facade, 'normal'), name)
 
     def test_coverage_guidance_is_only_for_tests(self):
@@ -294,7 +294,7 @@ class Architecture(unittest.TestCase):
     def test_only_the_directory_adapter_opens_local_logkeeper(self):
         packages = {name: package() for name in ideal.MAP}
         packages['rtdb-embedded'] = package([
-            ('effects', 'dev'), ('frame-evidence', None), ('history', None), ('journal', None), ('local-log', None), ('query', None), ('typed-model', None), ('tx', None), ('value', None),
+            ('effects', 'dev'), ('frame-evidence', None), ('history', None), ('journal', None), ('local-log', None), ('query', None), ('read', None), ('tx', None), ('value', None),
             ('log', None),
             ('tx', 'dev'),
         ])
@@ -338,7 +338,7 @@ class Architecture(unittest.TestCase):
             self.assertTrue(ideal.permits(f'rtdb-{consumer}', 'rtdb-embedded', 'dev'))
 
     def test_the_simulation_facade_links_the_embedded_database_and_no_server(self):
-        for name in ('client-api', 'effects', 'embedded', 'storage-encoding', 'typed-model', 'value'):
+        for name in ('client-api', 'effects', 'embedded', 'storage-encoding', 'read', 'value'):
             self.assertTrue(ideal.permits('rtdb-sim', f'rtdb-{name}', 'normal'), name)
         for name in ('host', 'cell', 'tx', 'log', 'keys', 'blob', 'adapter-server', 'history'):
             self.assertFalse(ideal.permits('rtdb-sim', f'rtdb-{name}', 'normal'), name)
@@ -368,7 +368,7 @@ class Architecture(unittest.TestCase):
     def test_another_repository_reaches_the_storage_model_through_the_facade(self):
         target = '## Internal crates\n**Internal to RTDB.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.INTERNAL)) + '.'
         self.assertEqual(ideal.check_internal(target, '# comment\nrtdb-client-api\tanother\tpinned'), [])
-        for name in ('bounds', 'budget', 'changes', 'conformance', 'frame-evidence', 'history', 'series', 'storage-encoding', 'submit', 'typed-index', 'typed-model', 'typed-plan'):
+        for name in ('bounds', 'budget', 'changes', 'conformance', 'frame-evidence', 'history', 'series', 'storage-encoding', 'submit', 'typed-index', 'read', 'typed-plan'):
             self.assertEqual(len(ideal.check_internal(target, f'rtdb-{name}\tanother\tpinned')), 1, name)
         self.assertEqual(len(ideal.check_internal('', '')), len(ideal.INTERNAL))
 
@@ -388,21 +388,8 @@ class Architecture(unittest.TestCase):
             for kind in ('normal', 'build'):
                 self.assertFalse(ideal.permits('rtdb-ffi', f'rtdb-{name}', kind), f'{kind} rtdb-ffi -> rtdb-{name}')
 
-    def test_client_cannot_reexport_execution_through_the_typed_model(self):
-        with tempfile.TemporaryDirectory() as directory:
-            repo = Path(directory)
-            packages = {'rtdb-client-api': dict(manifest_path=str(repo / 'Cargo.toml'))}
-            source = repo / 'lib.rs'
-            source.write_text('// count_contributors\npub use rtdb_typed_model::query::Query; fn show(count_contributors: bool) {}')
-            self.assertEqual(ideal.module_uses(packages, repo), set())
-            for module in sorted(ideal.CLIENT_INTERNAL_MODULES):
-                source.write_text(f'use rtdb_typed_model as model; pub use model::{{query::Query, {module} as leaked}};')
-                edge = ('module', 'lib.rs', f'rtdb-typed-model::{module}')
-                self.assertEqual(ideal.module_uses(packages, repo), {edge})
-                self.assertEqual(ideal.outright_reason(edge), ideal.CLIENT_MODULE_REASON)
-
     def test_no_contract_and_no_client_reaches_the_index_of_a_typed_table(self):
-        for name in ('client-api', 'client', 'changes', 'submit', 'tx-contract', 'typed-model', 'embedded', 'plan'):
+        for name in ('client-api', 'client', 'changes', 'submit', 'tx-contract', 'read', 'embedded', 'plan'):
             for kind in ('normal', 'build'):
                 self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-typed-index', kind), f'{kind} {name}')
         for name in ('adapter-feeds', 'erasure', 'fold-persisted', 'maintenance', 'query', 'tx', 'writer'):
@@ -561,7 +548,7 @@ class Architecture(unittest.TestCase):
             ('rtdb-cell-records', 'rtdb-reclaim-ledger'),
             ('rtdb-cell-records', 'rtdb-tx'),
             ('rtdb-cell-records', 'rtdb-query'),
-            ('rtdb-cell-records', 'rtdb-typed-model'),
+            ('rtdb-cell-records', 'rtdb-read'),
             ('rtdb-cell-records', 'rtdb-unit-store'),
             ('rtdb-cell-records', 'rtdb-writer'),
             ('rtdb-cell-records', 'tokio'),
@@ -695,9 +682,9 @@ class Architecture(unittest.TestCase):
 
     def test_client_contract_cannot_enable_operator_memory_through_an_optional_feature(self):
         packages = {
-            'rtdb-client-api': dict(dependencies=[dict(name='rtdb-typed-model', kind=None)],
-                                   features={'arrow': ['rtdb-typed-model/execution']}),
-            'rtdb-typed-model': dict(dependencies=[dict(name='rtdb-budget', kind=None, optional=True)],
+            'rtdb-client-api': dict(dependencies=[dict(name='rtdb-read', kind=None)],
+                                   features={'arrow': ['rtdb-read/execution']}),
+            'rtdb-read': dict(dependencies=[dict(name='rtdb-budget', kind=None, optional=True)],
                                     features={'execution': ['dep:rtdb-budget']}),
         }
         self.assertEqual(ideal.forbidden_edges(packages), {('normal', 'rtdb-client-api', 'rtdb-budget')})

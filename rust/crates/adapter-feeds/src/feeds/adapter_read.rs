@@ -35,13 +35,13 @@ use rtdb_tx::typed::{cells, derive::{RoutedDerivation, TypedDerivation}};
 use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, require_read_owner, section_coverage};
 use rtdb_fold_persisted::persisted::{ProjectedEvent, RowWindowAllowance};
 use rtdb_index::{derive::{Edit, Timeline}, projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey, front::{RangeFront, Reading}}};
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::Predicate,
     query::Query,
     read::{self, AdapterOrigin, AdapterRow, OwnerSectionSource, TypedAnswer},
 };
 use rtdb_changes::interest::IndexedSelection;
-use rtdb_typed_model::read::arrow_value::arrow_value_at;
+use rtdb_read::read::arrow_value::arrow_value_at;
 use rtdb_schema::model::{Defined, ID, Row, TableName, ValidTime};
 use rtdb_query::sections::read as engine_read;
 use rtdb_plan::sections::access::ShownReceipt;
@@ -82,12 +82,12 @@ pub struct AdapterRows {
     pub local_sections: bool,
     pub answers: Vec<TypedAnswer>,
     /// Zero-copy columnar Arrow row pages (by query index) for eligible primary/scan queries.
-    pub columnar_answers: BTreeMap<usize, rtdb_typed_model::read::ColumnarRows>,
+    pub columnar_answers: BTreeMap<usize, rtdb_read::read::ColumnarRows>,
     pub query_dependencies: Vec<Option<QueryReplay>>,
     pub fuse_records: BTreeMap<usize, Vec<Option<QueryReplay>>>,
     /// The read itself never fills it in: whoever serves the read asks the log.
     pub commit: Option<CutCommit>,
-    pub read_bindings: Vec<rtdb_typed_model::read::ReadBinding>,
+    pub read_bindings: Vec<rtdb_read::read::ReadBinding>,
     pub scan: Option<ScanPage>,
     pub work: Vec<QueryWork>,
     /// Holds the read's memory admission through response projection.
@@ -148,7 +148,7 @@ impl AdapterRows {
 
     pub async fn hold_answer(
         &mut self, tokens: &crate::read_tokens::ReadTokens, answer: &rtdb_query::sections::query_witness::QueryReplay,
-    ) -> Result<rtdb_typed_model::query_witness::QueryWitness> {
+    ) -> Result<rtdb_read::query_witness::QueryWitness> {
         use rtdb_storage_encoding::read_token::{AnswerReadToken, TokenPayload};
         let admission = self.custody.as_mut().ok_or_else(AnswerReadToken::invalid)?;
         tokens.seal_answer(admission, answer).await
@@ -414,7 +414,7 @@ fn append_series_columns(
 ) -> Result<()> {
     for (index, answer) in answers.iter().enumerate() {
         if read_policy::series_columns(prefer_columnar, answer.def.instant_series())
-            && let rtdb_typed_model::query::Answer::Rows { rows, resume } = &answer.answer
+            && let rtdb_read::query::Answer::Rows { rows, resume } = &answer.answer
         {
             // Only the authorized page crosses into the adapter schema.
             // Physical blocks may include masked rows, other labels and unit metadata.
@@ -763,7 +763,7 @@ pub(crate) fn build_zone_map_query(
     cut: Cut,
 ) -> rtdb_format::zone_map::ZoneMapQuery {
     use rtdb_format::zone_map::{ValidTimeRange, ZoneMapQuery};
-    use rtdb_typed_model::filter::ValidSelect;
+    use rtdb_read::filter::ValidSelect;
 
     let mut query = ZoneMapQuery::unrestricted();
     if let Some(places) = predicate.closed_partitions() {
@@ -853,7 +853,7 @@ impl DurableSections<'_> {
                 cut: self.cut, scope: batch.scope.read_fingerprint(), erasures: batch.erasures, incarnation: batch.incarnation,
             };
             frame.context(query, &planned.section_key)?;
-            let rtdb_typed_model::query::SectionPosition::Rows { suffix, place } = &after.position else {
+            let rtdb_read::query::SectionPosition::Rows { suffix, place } = &after.position else {
                 return Err(Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "Expected a row section cursor"));
             };
             planned.ordered_page.as_mut().ok_or_else(|| broken_read("Only ordered rows resume at a row cursor"))?
@@ -886,7 +886,7 @@ impl DurableSections<'_> {
             IndexCoveragePlan::IndexOnlyExists | IndexCoveragePlan::IndexOnlyProject { .. } =>
                 ordered_rows::evaluate_rows(self, *read, &planned, visibility, access, ordered_rows::Fetch::Index, started, &now, budget).await?,
             IndexCoveragePlan::LateMaterialize { residual_columns, output_columns, .. }
-                if read_policy::materializes_rows(matches!(query.shape, rtdb_typed_model::query::Shape::Rows { .. }), planned.ordered_page.is_some()) =>
+                if read_policy::materializes_rows(matches!(query.shape, rtdb_read::query::Shape::Rows { .. }), planned.ordered_page.is_some()) =>
                 ordered_rows::evaluate_rows(
                     self, *read, &planned, visibility, access,
                     ordered_rows::Fetch::Base { residual: residual_columns, output: output_columns }, started, &now, budget,
@@ -930,7 +930,7 @@ impl DurableSections<'_> {
             def: Arc::new(defined.def.clone()),
             visibility_column: visibility.map(|v| v.column.clone()),
             uncovered_fields: defined.uncovered_fields.clone(),
-            answer: rtdb_typed_model::query::Answer::Rows { rows, resume: columnar.resume.clone() },
+            answer: rtdb_read::query::Answer::Rows { rows, resume: columnar.resume.clone() },
             section_footprint: None,
             series_digest: None, row_erasure: erasure,
             count_contributors: None,
@@ -1103,7 +1103,7 @@ impl SectionSource for DurableSections<'_> {
     }
 
     async fn primary_rows(
-        &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: rtdb_typed_model::filter::ValidSelect,
+        &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: rtdb_read::filter::ValidSelect,
         live_at: Option<Timestamp>, budget: &mut ReadBudget,
     ) -> Result<RowWindow> {
         // A page can read many windows, and the deadline of its read ends it between them.
@@ -1218,7 +1218,7 @@ fn is_unbounded(error: &Anomaly) -> bool { error.code == rtdb_value::errors::ROW
 
 /// The least valid time a read of `def`'s rows selecting `valid` shows at `cut`. A row of a table without valid time holds
 /// over all of it, so the version shown at the cut is the one shown at every instant.
-fn shown_from(def: &Defined, valid: rtdb_typed_model::filter::ValidSelect, cut: Cut) -> Timestamp {
+fn shown_from(def: &Defined, valid: rtdb_read::filter::ValidSelect, cut: Cut) -> Timestamp {
     if def.def.valid_time() { Timestamp(valid.section_window().from) } else { cut.system_time }
 }
 
@@ -1236,8 +1236,8 @@ async fn seek_rank_rows(
     let visibility = scope_column_at_cut(head, &table, cut.basis);
     let access = scope.access();
     let found = captured.seek_projected(
-        &table, &seeks, rtdb_typed_model::filter::ValidSelect::All,
-        shown_from(def, rtdb_typed_model::filter::ValidSelect::All, cut), &|_| true, None,
+        &table, &seeks, rtdb_read::filter::ValidSelect::All,
+        shown_from(def, rtdb_read::filter::ValidSelect::All, cut), &|_| true, None,
         zone_map, stats, budget, holds.put(typed_put(def, visibility, access)), put_bytes,
     ).await?.entries;
     let mut entries = Vec::with_capacity(found.len());
@@ -2009,9 +2009,9 @@ fn build_wire_batch_from_slices(
 fn mask_unprojected_columns(
     batch: arrow_array::RecordBatch,
     def: &rtdb_schema::model::TableDef,
-    project: &rtdb_typed_model::query::Projection,
+    project: &rtdb_read::query::Projection,
 ) -> Result<arrow_array::RecordBatch> {
-    if matches!(project, rtdb_typed_model::query::Projection::All) {
+    if matches!(project, rtdb_read::query::Projection::All) {
         return Ok(batch);
     }
     let schema = batch.schema();
@@ -2229,7 +2229,7 @@ fn release_unused_window_charge(
 
 fn record_window_erasure(
     track_erasure: bool,
-    erasure: &mut rtdb_typed_model::query_witness::AnswerErasure,
+    erasure: &mut rtdb_read::query_witness::AnswerErasure,
     table: &TableRef,
     slices: &[ColumnarSlice],
     examined_end: usize,
@@ -2253,8 +2253,8 @@ fn append_columnar_part(parts: &mut Vec<arrow_array::RecordBatch>, limited: arro
 /// The end of a page before a window that was refused with `error`. A row whose own slices fill a window is one that the
 /// reader may see, so the page ends before it. Any other error is the answer.
 fn page_before(
-    plan: &engine_read::PrimaryColumnarPlan<'_>, error: Anomaly, erasure: Option<rtdb_typed_model::query_witness::AnswerErasure>,
-) -> Result<(Option<rtdb_typed_model::filter::Keyset>, Option<rtdb_typed_model::query_witness::RowEvidence>)> {
+    plan: &engine_read::PrimaryColumnarPlan<'_>, error: Anomaly, erasure: Option<rtdb_read::query_witness::AnswerErasure>,
+) -> Result<(Option<rtdb_read::filter::Keyset>, Option<rtdb_read::query_witness::RowEvidence>)> {
     let shown = plan.last_shown();
     if !plan_page_step::ends_before(is_unbounded(&error), shown.is_some()) { return Err(error); }
     Ok((shown.cloned(), erasure.map(Into::into)))
@@ -2268,12 +2268,12 @@ async fn eval_primary_columnar(
     access: RowAccess,
     track_erasure: bool,
     budget: &mut ReadBudget,
-) -> Result<(read::ColumnarRows, Option<rtdb_typed_model::query_witness::RowEvidence>, u64)> {
+) -> Result<(read::ColumnarRows, Option<rtdb_read::query_witness::RowEvidence>, u64)> {
     let defined = first.defined();
     let table = defined.def.table.table_ref();
     let needed_cols = first.project().input_columns(&defined.def, first.predicate().row_filter());
     let mut examined = 0u64;
-    let mut erasure = rtdb_typed_model::query_witness::AnswerErasure::default();
+    let mut erasure = rtdb_read::query_witness::AnswerErasure::default();
     let mut parts: Vec<arrow_array::RecordBatch> = Vec::new();
     let mut following = None;
     let (resume, row_erasure) = loop {
@@ -2306,13 +2306,13 @@ async fn eval_primary_columnar(
 pub fn project_event_batch_columnar(
     batch: &rtdb_format::batch::EventBatch,
     defined: &Defined,
-    project: &rtdb_typed_model::query::Projection,
-    filter: Option<&rtdb_typed_model::filter::Filter>,
+    project: &rtdb_read::query::Projection,
+    filter: Option<&rtdb_read::filter::Filter>,
     visibility: Option<&ScopeTagColumn>,
     access: RowAccess,
     own_database: [u8; 16],
     live_at: Timestamp,
-    valid_select: rtdb_typed_model::filter::ValidSelect,
+    valid_select: rtdb_read::filter::ValidSelect,
     limit: Option<usize>,
 ) -> Result<arrow_array::RecordBatch> {
     let needed = project.input_columns(&defined.def, filter);
@@ -2460,9 +2460,9 @@ struct TypedCoveringPlan {
     use_primary_resume: bool,
 }
 
-fn record_filter_column(column: &rtdb_typed_model::filter::Column, out: &mut BTreeSet<String>) {
+fn record_filter_column(column: &rtdb_read::filter::Column, out: &mut BTreeSet<String>) {
     use rtdb_index::coverage::{COL_EXPIRES, COL_ID, COL_UNITS, COL_VALID_FROM, COL_VALID_TO};
-    use rtdb_typed_model::filter::Column;
+    use rtdb_read::filter::Column;
     match column {
         Column::Id => { out.insert(COL_ID.to_owned()); }
         Column::Units => { out.insert(COL_UNITS.to_owned()); }
@@ -2473,8 +2473,8 @@ fn record_filter_column(column: &rtdb_typed_model::filter::Column, out: &mut BTr
     }
 }
 
-fn filter_all_referenced_columns(filter: &rtdb_typed_model::filter::Filter, out: &mut BTreeSet<String>) {
-    use rtdb_typed_model::filter::Filter;
+fn filter_all_referenced_columns(filter: &rtdb_read::filter::Filter, out: &mut BTreeSet<String>) {
+    use rtdb_read::filter::Filter;
     match filter {
         Filter::Compare { column, .. }
         | Filter::In { column, .. }
@@ -2699,10 +2699,10 @@ fn ordered_count(defined: &Defined, query: &Query) -> Option<CoveringWalk> {
 }
 
 fn covering_row_shape(
-    defined: &Defined, project: &rtdb_typed_model::query::Projection, limit: u32, resumed: bool, has_fork_ancestry: bool,
+    defined: &Defined, project: &rtdb_read::query::Projection, limit: u32, resumed: bool, has_fork_ancestry: bool,
 ) -> Option<rtdb_index::coverage::CoverageQueryShape> {
     use rtdb_index::coverage::{COL_EXPIRES, COL_ID, COL_VALID_FROM, COL_VALID_TO, CoverageQueryShape};
-    use rtdb_typed_model::query::Projection;
+    use rtdb_read::query::Projection;
 
     let mut requested = vec![COL_ID.to_owned()];
     if defined.def.valid_time() {
@@ -2721,7 +2721,7 @@ fn covering_row_shape(
         }
         Projection::Expiry => return None,
     };
-    let limit = rtdb_typed_model::query::effective_limit(limit);
+    let limit = rtdb_read::query::effective_limit(limit);
     Some(if adapter_read_w29_step::asks_presence(has_fork_ancestry, limit, bare, resumed) {
         CoverageQueryShape::Exists
     } else {
@@ -2734,7 +2734,7 @@ fn covering_walk(
     place_access: bool, has_fork_ancestry: bool, request_query_witnesses: bool,
 ) -> Option<CoveringWalk> {
     use rtdb_schema::model::IndexKind;
-    use rtdb_typed_model::query::Shape;
+    use rtdb_read::query::Shape;
     use rtdb_query::sections::index_seek as seek;
 
     let Shape::Rows { project, order, limit, after } = &query.shape else {
@@ -2762,7 +2762,7 @@ fn covering_request(
         filter_all_referenced_columns(filter, &mut residual_predicate_columns);
     }
     // A row carries both its unit attachments and its origin.
-    let rows = matches!(query.shape, rtdb_typed_model::query::Shape::Rows { .. });
+    let rows = matches!(query.shape, rtdb_read::query::Shape::Rows { .. });
     let requires_unindexed_erasure_units = rows && table_has_any_units(head, &defined.def.table);
     rtdb_index::coverage::CoverageRequest {
         shape, predicate_in_ranges, residual_predicate_columns, has_unindexed_live_tail_or_overlay: false,
@@ -2789,9 +2789,9 @@ fn covering_descriptor(defined: &Defined, index: &str) -> Option<rtdb_index::cov
 fn eligible_covering_walk(
     head: &CapturedHead, query: &Query, visibility: Option<&ScopeTagColumn>, access: RowAccess,
 ) -> Option<(bool, bool)> {
-    let rows = matches!(query.shape, rtdb_typed_model::query::Shape::Rows { .. });
+    let rows = matches!(query.shape, rtdb_read::query::Shape::Rows { .. });
     // Spatial predicates use the shared typed reader's cover and exact residual.
-    if query.predicate.row_filter().is_some_and(rtdb_typed_model::filter::Filter::has_spatial) { return None; }
+    if query.predicate.row_filter().is_some_and(rtdb_read::filter::Filter::has_spatial) { return None; }
     if !adapter_read_w30_step::may_cover(
         query.predicate.closed_partitions().is_some(), query.section_after.is_some(), rows,
         !query.staged.is_empty(), read::query_posting(query).is_some(), access == RowAccess::Hidden,
@@ -2817,7 +2817,7 @@ fn plan_typed_covering_query(
     request_query_witnesses: bool,
 ) -> Option<TypedCoveringPlan> {
     use rtdb_index::coverage::{CoverageQueryShape, plan_index_coverage};
-    use rtdb_typed_model::query::Shape;
+    use rtdb_read::query::Shape;
     use rtdb_typed_index::index_projection::section_key;
 
     let (place_access, has_fork_ancestry) = eligible_covering_walk(head, query, visibility, access)?;
@@ -2849,7 +2849,7 @@ fn plan_typed_covering_query(
 fn build_wire_batch_from_rows(
     def: &rtdb_schema::model::TableDef,
     rows: &[AdapterRow],
-    project: Option<&rtdb_typed_model::query::Projection>,
+    project: Option<&rtdb_read::query::Projection>,
 ) -> Result<arrow_array::RecordBatch> {
     let batch = read::arrow_rows::answered_batch(def, rows, None)
         .map_err(|error| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, error))?;
@@ -2964,7 +2964,7 @@ async fn count_erasure(
     can_record: bool,
     temporal: Option<(rtdb_index::section::ValidSlice, i64)>,
     budget: &mut ReadBudget,
-) -> Result<Option<rtdb_typed_model::query_witness::RowEvidence>> {
+) -> Result<Option<rtdb_read::query_witness::RowEvidence>> {
     let meta = &source.head.fold().meta;
     let ancestry = adapter_read_w31_step::has_ancestry(meta.ancestors().is_empty(), meta.fork_caps().is_empty());
     if !adapter_read_w29_step::obliges_entries(
@@ -2973,7 +2973,7 @@ async fn count_erasure(
     {
         return Ok(None);
     }
-    let mut erasure = rtdb_typed_model::query_witness::AnswerErasure::default();
+    let mut erasure = rtdb_read::query_witness::AnswerErasure::default();
     for place in &query.predicate.partition_in {
         let scanned = place_erasure(source, planned, place, temporal, &mut erasure, budget).await?;
         if let Some(stats) = &source.index_stats && let Ok(mut stats) = stats.lock() {
@@ -2989,7 +2989,7 @@ async fn place_erasure(
     planned: &TypedCoveringPlan,
     place: &[u8],
     temporal: Option<(rtdb_index::section::ValidSlice, i64)>,
-    erasure: &mut rtdb_typed_model::query_witness::AnswerErasure,
+    erasure: &mut rtdb_read::query_witness::AnswerErasure,
     budget: &mut ReadBudget,
 ) -> Result<u64> {
     let range = prefix_range(ordered_component(place));
@@ -3055,7 +3055,7 @@ async fn eval_index_only_count(
     budget: &mut ReadBudget,
 ) -> Result<(TypedAnswer, Option<QueryWork>)> {
     use rtdb_index_witness::witness::DerivedFootprint;
-    use rtdb_typed_model::{
+    use rtdb_read::{
         query::{Answer, ReadFootprint}, summary_witness::SummaryWitness,
     };
     use rtdb_typed_index::index_projection::ordered_slices;
@@ -3152,7 +3152,7 @@ mod columnar_read_tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::batch::{EventBatch, build_event_batch};
-    use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, query::Projection};
+    use rtdb_read::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, query::Projection};
     use rtdb_schema::model::{ColumnDef, ColumnType, F64, TableDef, Value as TV};
     use rtdb_storage_encoding::{position::TxId, time::EventPosition};
     use rtdb_value::time::Interval;
@@ -3429,7 +3429,7 @@ mod columnar_read_tests {
         use rtdb_format::{ipc::pages::ARROW_FILE, metadata::MetadataBuilder, page_directory::PageDirectory, trie::TrieConfig};
         use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_ipc::write_file;
-        use rtdb_typed_model::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}};
+        use rtdb_read::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}};
         use rtdb_schema::model::{ColumnDef, ColumnType, Defined, TableDef, TableName, ValidTime};
         use rtdb_query::sections::read::ReadReport;
         use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
@@ -3707,7 +3707,7 @@ mod columnar_read_tests {
         let mut descending = q_place_b.clone();
         descending.predicate.filter = Some(Filter::Not(Box::new(Filter::IsNull(Column::Field("amount".into())))));
         descending.shape = Shape::Rows {
-            order: vec![rtdb_typed_model::filter::OrderKey { column: Column::Id, descending: true }],
+            order: vec![rtdb_read::filter::OrderKey { column: Column::Id, descending: true }],
             project: Projection::Columns(BTreeSet::new()), limit: 2, after: None,
         };
         let mut ids = Vec::new();
@@ -3852,7 +3852,7 @@ mod covering_scan_tests {
         derive::{IndexTarget, signed},
         section::{IndexDelta, Section, Sign},
     };
-    use rtdb_typed_model::{
+    use rtdb_read::{
         filter::{Column, Compare, Filter, OrderKey, Predicate, ValidSelect},
         query::{Answer, Projection, Query, Shape, Staged},
     };
@@ -4516,13 +4516,13 @@ mod covering_scan_tests {
             assert!(rtdb_storage_encoding::index_key::ordered_field(&TV::Int64(150).field(), &mut suffix));
             rtdb_storage_encoding::index_key::ordered_bytes(b"ord-7", &mut suffix);
             let section = typed_section_key(&def, "by_status_amount", 0).unwrap();
-            resumed.section_after = Some(rtdb_typed_model::query::SectionCursor {
+            resumed.section_after = Some(rtdb_read::query::SectionCursor {
                 cut: idx_only.cut.basis,
-                context: rtdb_typed_model::query::SectionCursor::context(
+                context: rtdb_read::query::SectionCursor::context(
                     &proj_q, &section, ScopeFilter::Database.read_fingerprint(),
                     head.erasure_fingerprint(), head.incarnation_at(head.cut().basis.position()),
                 ),
-                position: rtdb_typed_model::query::SectionPosition::Rows { suffix, place: b"us".to_vec() },
+                position: rtdb_read::query::SectionPosition::Rows { suffix, place: b"us".to_vec() },
             });
             for (executor, options) in [
                 (read::Executor::IndexOnlyRows, recorded),

@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, time::Duration};
 use async_trait::async_trait;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_schema::model::{TableDef, TableName};
-use rtdb_typed_model::{query::Answer, read::{Described, DescribedStage, Read, StageFailure}, view::ViewDef};
+use rtdb_read::{query::Answer, read::{Described, DescribedStage, Read, StageFailure}, view::ViewDef};
 use rtdb_submit::submit::{Mutation, Refusal, Submit};
 use {rtdb_storage_encoding::coord::LogId, rtdb_value::{error::{Anomaly, Retry}, timestamp::Timestamp}, rtdb_domain::{retry_identity::{BoundedIdentity, RetryIdentity}, scope::ScopeTagColumn}};
 
@@ -264,7 +264,7 @@ async fn step<D: Database + ?Sized>(database: &D, host: &dyn SchemaHost, wanted:
 fn build_progress(table: &TableName, builds: Vec<IndexBuild>) -> Result<Step, SchemaError> {
     let blocked = builds.into_iter().find_map(|build| {
         let severity = StageFailure::severity(build.failure.as_ref());
-        rtdb_typed_model::read::read_step::stage_blocker_step(severity, build)
+        rtdb_read::read::read_step::stage_blocker_step(severity, build)
     });
     match blocked {
         Some(build) => Err(SchemaError::Blocked { table: table.clone(), build }),
@@ -306,7 +306,7 @@ async fn submit<D: Database + ?Sized>(
 
 /// `None` where the database has no such table.
 async fn describe<D: Database + ?Sized>(database: &D, table: &TableName) -> Result<Option<Described>, Anomaly> {
-    let request = ReadRequest { asks: vec![rtdb_typed_model::query::Query::from(Read::Describe { table: table.clone() }).into()], ..Default::default() };
+    let request = ReadRequest { asks: vec![rtdb_read::query::Query::from(Read::Describe { table: table.clone() }).into()], ..Default::default() };
     let page = match database.read(&request).await {
         Ok(page) => page,
         Err(anomaly) if anomaly.has_detail(public::TABLE) => return Ok(None),

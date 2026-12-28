@@ -156,7 +156,7 @@ impl CoreRunner {
     }
 }
 
-fn contributors(page: rtdb_typed_model::count_contributors::Page) -> rtdb_conformance::ContributorPage {
+fn contributors(page: rtdb_read::count_contributors::Page) -> rtdb_conformance::ContributorPage {
     rtdb_conformance::ContributorPage {
         more: page.next.is_some(),
         rows: page.contributors.into_iter().map(|item| {
@@ -179,7 +179,7 @@ impl Runner for CoreRunner {
         held: rtdb_client_api::QueryWitness, columns: std::collections::BTreeSet<String>,
         after: Option<rtdb_conformance::ContributorCursor>,
     ) -> rtdb_client_api::query::Shape {
-        use rtdb_typed_model::count_contributors::{Position, Request};
+        use rtdb_read::count_contributors::{Position, Request};
         rtdb_client_api::query::Shape::CountContributors(Request {
             witness: held, columns,
             after: after.map(|cursor| Position { key: cursor.key, valid_from: cursor.valid_from, delivered: cursor.delivered }),

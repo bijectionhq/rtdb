@@ -8,7 +8,7 @@ use std::borrow::Borrow;
 use rtdb_storage_encoding::coord::Cut;
 
 use super::{ChangeAction, RowChange, changes_step};
-use rtdb_typed_model::filter::ValidSelect;
+use rtdb_read::filter::ValidSelect;
 use rtdb_storage_encoding::digest::Sha256Writer;
 use crate::interest::{ChangeProjection, Selection};
 use rtdb_schema::model::{Row, TableDef, ValidTime, Value};

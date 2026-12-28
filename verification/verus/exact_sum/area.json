@@ -2,7 +2,7 @@
   "summary": "The state of an exact sum holds the signed multiset that it took, whatever the order, the batches and the merges: every count and sum modulo the size of its word, and the total itself where it fits. The total and the mean are the exact values rounded once to the nearest binary64, ties to even, and a total is written as an odd whole number and a power of two.",
   "caller_sources": [
     "rust/crates/storage-encoding/src/exact_sum.rs",
-    "rust/crates/typed-model/src/query.rs",
+    "rust/crates/read/src/query.rs",
     "rust/crates/series/src/series_buckets.rs",
     "rust/crates/query-operators/src/reduction.rs",
     "rust/crates/query-operators/src/vectorized_agg.rs",

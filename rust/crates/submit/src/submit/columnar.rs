@@ -20,7 +20,7 @@ use rtdb_schema::model::{
     ColumnDef, ColumnType, EXPIRES, FieldType, ID, TableDef, TableName,
     UNITS, VALID_FROM, VALID_TO, ValidTime,
 };
-use rtdb_typed_model::read::arrow_value::{NO_INSTANT, arrow_value_at, column_type_from_field, validate_column_array};
+use rtdb_read::read::arrow_value::{NO_INSTANT, arrow_value_at, column_type_from_field, validate_column_array};
 use super::{Instant, PutRow, Term};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -36,7 +36,7 @@ use live_items::every_item;
 use placed::placed;
 
 /// Metadata key marking columns whose Arrow data type alone does not distinguish their RTDB type.
-pub use rtdb_typed_model::read::ARROW_TYPED_KEY as TYPED_KEY;
+pub use rtdb_read::read::ARROW_TYPED_KEY as TYPED_KEY;
 
 const SYSTEM_COLUMNS: [&str; 5] = [ID, UNITS, VALID_FROM, VALID_TO, EXPIRES];
 

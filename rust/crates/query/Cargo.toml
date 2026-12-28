@@ -38,7 +38,7 @@ persisted = [
     "dep:tracing",
 ]
 # Statements whose delivery nothing judges, which only tests start.
-test-support = ["persisted", "dep:rtdb-keys", "rtdb-typed-model/test-support"]
+test-support = ["persisted", "dep:rtdb-keys", "rtdb-read/test-support"]
 verus = [
     "rtdb-schema/verus",
     "rtdb-format-keys?/verus",
@@ -55,7 +55,7 @@ verus = [
     "rtdb-geometry/verus",
     "rtdb-index/verus",
     "rtdb-index-witness/verus",
-    "rtdb-typed-index/verus", "rtdb-typed-model/verus", "rtdb-bounds/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-typed-plan/verus",
+    "rtdb-typed-index/verus", "rtdb-read/verus", "rtdb-bounds/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-typed-plan/verus",
     "rtdb-lang/verus",
     "rtdb-plan/verus",
     "rtdb-query-operators/verus",
@@ -117,7 +117,7 @@ bincode.workspace = true
 rtdb-geometry.workspace = true
 rtdb-index-witness.workspace = true
 rtdb-typed-index.workspace = true
-rtdb-typed-model = { workspace = true, features = ["execution", "arrow"] }
+rtdb-read = { workspace = true, features = ["execution", "arrow"] }
 serde.workspace = true
 sha2.workspace = true
 arrow-array.workspace = true

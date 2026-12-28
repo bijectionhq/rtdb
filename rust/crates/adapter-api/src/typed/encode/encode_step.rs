@@ -5,7 +5,7 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
-use rtdb_typed_model::filter::byte_match::{bytes_begin, same_bytes};
+use rtdb_read::filter::byte_match::{bytes_begin, same_bytes};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum JoinName<'a> {

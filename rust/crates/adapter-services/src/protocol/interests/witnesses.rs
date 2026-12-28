@@ -180,7 +180,7 @@ mod tests {
     use rtdb_index::section::SectionKey;
     use rtdb_keys::lineage::LineageKeys;
     use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
-    use rtdb_typed_model::{filter::{ValidSelect, WitnessSelection}, summary_witness::SummaryWitness};
+    use rtdb_read::{filter::{ValidSelect, WitnessSelection}, summary_witness::SummaryWitness};
     use rtdb_schema::model::TableName;
     use {rtdb_storage_encoding::{index_key::{ordered_component, prefix_range}, coord::{Cut, TimedCut}}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::ScopeFilter};
 

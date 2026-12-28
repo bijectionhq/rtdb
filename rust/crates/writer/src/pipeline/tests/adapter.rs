@@ -993,7 +993,7 @@ async fn an_index_finds_an_ended_version_that_the_archive_holds() {
     use rtdb_fold_persisted::index::{Repair, SectionDerivation, repaired_sections_at, section_missing};
     use rtdb_index::section::{Section, SectionKey};
     use rtdb_schema::model::{IndexDef, IndexKind, Value as CellValue};
-    use rtdb_typed_model::filter::ordered_key::ordered_prefix;
+    use rtdb_read::filter::ordered_key::ordered_prefix;
 
     struct Stored;
 

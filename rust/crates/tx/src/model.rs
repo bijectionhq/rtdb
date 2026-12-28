@@ -11,7 +11,7 @@ use rtdb_fold_persisted::{
     persisted::ReadKey,
 };
 use rtdb_domain::claim::evidence::Claim;
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::WitnessSelection,
     summary_witness::SummaryWitness,
 };

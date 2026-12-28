@@ -2,16 +2,16 @@
 //! A plan describes the ranges to ask for without opening any of them.
 
 use rtdb_schema::model::IndexValue;
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{needs::{discharged, needed, Needs, Sought}, Column, Compare, Filter, Keyset, OrderKey, Predicate},
     query::{tuple_expr::number_form, Measure, Query, Shape},
     read::{point_ids::point_ids, read_step, reader_reach::ScopeReach},
 };
-use rtdb_typed_model::summary_witness::aggregate_prefix::{AggregateFields, AggregatePrefix, aggregate_prefix};
-use rtdb_typed_model::filter::needs::conjuncts;
-use rtdb_typed_model::filter::ordered_key::ordered_tuple_key;
+use rtdb_read::summary_witness::aggregate_prefix::{AggregateFields, AggregatePrefix, aggregate_prefix};
+use rtdb_read::filter::needs::conjuncts;
+use rtdb_read::filter::ordered_key::ordered_tuple_key;
 use rtdb_typed_index::seek::reach::prefixed;
-use rtdb_typed_model::filter::sought::{Posting, sought_posting};
+use rtdb_read::filter::sought::{Posting, sought_posting};
 use rtdb_schema::model::{ColumnType, IndexKind, Row, TableDef, Value};
 use crate::sections::{key_walk::{self, KeyIs}, ordered_merge::{page, step_parts::unless_empty}};
 pub use crate::sections::ordered_merge::observed::OrderedRun;
@@ -104,7 +104,7 @@ pub fn place_range(predicate: &Predicate, place: &[u8]) -> KeyRange {
 }
 
 /// Only a positive conjunct is necessary for every selected row.
-pub fn spatial_filter<'a>(def: &'a TableDef, predicate: &'a Predicate) -> Option<(&'a str, &'a rtdb_typed_model::query::SpatialArea)> {
+pub fn spatial_filter<'a>(def: &'a TableDef, predicate: &'a Predicate) -> Option<(&'a str, &'a rtdb_read::query::SpatialArea)> {
     conjuncts(predicate.row_filter()?).into_iter().find_map(|term| {
         let Filter::Spatial { column, area } = term else { return None };
         def.indexes.iter().find_map(|index| match &index.kind {
@@ -571,7 +571,7 @@ pub enum RangeAccess {
 /// suffix order. Prefer more pinned fields, a bound on the next field, then a shorter key.
 /// Return the actual admitted index even when a different declaration suggested the order.
 pub fn range_access(def: &TableDef, predicate: &Predicate) -> RangeAccess {
-    let served = def.table == predicate.table && rtdb_typed_model::read::primary_order(predicate, &[]);
+    let served = def.table == predicate.table && rtdb_read::read::primary_order(predicate, &[]);
     let restricted = served && primary_is_restricted(predicate, def.partition_by.is_some());
     match seek_w35_step::course(served, restricted) {
         seek_w35_step::Course::Scan => RangeAccess::Scan,
@@ -679,7 +679,7 @@ mod tests {
     use super::*;
     use crate::sections::ordered_merge::observed::observed;
     use rtdb_schema::model::TableName;
-    use rtdb_typed_model::filter::ordered_key::ordered_prefix;
+    use rtdb_read::filter::ordered_key::ordered_prefix;
     use rtdb_typed_index::seek::whole_range;
 
     fn within(range: &KeyRange, key: &[u8]) -> bool { KeySpan::of(range).holds(key) }
@@ -723,7 +723,7 @@ mod tests {
     fn every_place(filter: Option<Filter>) -> Predicate {
         Predicate {
             table: TableName::new("app", "t").unwrap(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
-            valid: rtdb_typed_model::filter::ValidSelect::All, filter,
+            valid: rtdb_read::filter::ValidSelect::All, filter,
         }
     }
 

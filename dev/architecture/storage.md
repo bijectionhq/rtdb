@@ -1191,7 +1191,7 @@ publication and unit closure for this schema like any other.
 
 ## Exporting retained relations
 
-The [embedded feed reader](../../rust/crates/embedded/src/feeds.rs) and `rtdb-typed-model` observation engine
+The [embedded feed reader](../../rust/crates/embedded/src/feeds.rs) and `rtdb-read` observation engine
 take one to 256 explicit application table and place pairs. Every table must
 be governed by place. It admits each page against the exact cut with only
 the selected place visible. Row identity covers table, place, ID and the

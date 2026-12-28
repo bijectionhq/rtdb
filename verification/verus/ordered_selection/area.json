@@ -3,8 +3,8 @@
   "caller_sources": [
     "rust/crates/query-operators/src/vectorized_agg.rs",
     "rust/crates/storage-encoding/src/index_key.rs",
-    "rust/crates/typed-model/src/filter.rs",
-    "rust/crates/typed-model/src/query/tuple_expr.rs",
+    "rust/crates/read/src/filter.rs",
+    "rust/crates/read/src/query/tuple_expr.rs",
     "rust/crates/query/src/sections/ordered_merge.rs",
     "rust/crates/query/src/sections/index_seek.rs",
     "rust/crates/query/src/sections/read.rs",

@@ -3,7 +3,7 @@
     {
       "paths": [
         "rust/crates/query/src/**/*.rs",
-        "rust/crates/typed-model/src/**/*.rs",
+        "rust/crates/read/src/**/*.rs",
         "rust/crates/tx/src/**/*.rs",
         "rust/crates/adapter-api/src/typed/**/*.rs"
       ],

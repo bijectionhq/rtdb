@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 extern crate self as rtdb_value;
 
 use std::cmp::Ordering;
@@ -21,7 +21,7 @@ pub mod filter {
     }
 }
 
-#[path = "../../../rust/crates/typed-model/src/filter/term.rs"]
+#[path = "../../../rust/crates/read/src/filter/term.rs"]
 pub mod term;
 
 #[path = "../../../rust/crates/adapter-api/src/typed/comparison_step.rs"]

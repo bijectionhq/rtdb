@@ -2,7 +2,7 @@
   "summary": "What each term of a filter asks of one column, and which terms every selected row satisfies. A seek takes its bounds from these alone, so no bound cuts a matching row off. A term is left out of the test of a row only where the ranges that were read already hold it.",
   "caller_sources": [
     "rust/crates/query/src/sections/index_seek.rs",
-    "rust/crates/typed-model/src/filter/operand.rs"
+    "rust/crates/read/src/filter/operand.rs"
   ],
   "flags": [
     "--cfg",
@@ -16,26 +16,26 @@
     "needs"
   ],
   "required_functions": {
-    "proof::needs::needed": "rust/crates/typed-model/src/filter/needs.rs",
-    "proof::needs::discharged": "rust/crates/typed-model/src/filter/needs.rs",
-    "proof::needs::conjuncts": "rust/crates/typed-model/src/filter/needs.rs",
-    "proof::needs::take_apart": "rust/crates/typed-model/src/filter/needs.rs",
-    "proof::needs::take_each_apart": "rust/crates/typed-model/src/filter/needs.rs",
-    "proof::needs::one_term_more": "rust/crates/typed-model/src/filter/needs.rs"
+    "proof::needs::needed": "rust/crates/read/src/filter/needs.rs",
+    "proof::needs::discharged": "rust/crates/read/src/filter/needs.rs",
+    "proof::needs::conjuncts": "rust/crates/read/src/filter/needs.rs",
+    "proof::needs::take_apart": "rust/crates/read/src/filter/needs.rs",
+    "proof::needs::take_each_apart": "rust/crates/read/src/filter/needs.rs",
+    "proof::needs::one_term_more": "rust/crates/read/src/filter/needs.rs"
   },
   "controls": {
     "an_inequality_pins_its_value": {
       "defect": "A term with `<>` counts as an equality, so a seek reads only the rows that it excludes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/needs.rs",
+          "file": "rust/crates/read/src/filter/needs.rs",
           "find": "            Compare::Eq => Some((column, Needs::Equal(value))),",
           "replace": "            Compare::Eq | Compare::Ne => Some((column, Needs::Equal(value))),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/needs.rs",
+          "file": "rust/crates/read/src/filter/needs.rs",
           "function": "needed",
           "category": "postcondition not satisfied"
         }
@@ -45,14 +45,14 @@
       "defect": "A `<>` is left out of the test of a row, though the window cuts nothing for it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/needs.rs",
+          "file": "rust/crates/read/src/filter/needs.rs",
           "find": "keyed && !matches!(op, Compare::Ne)",
           "replace": "keyed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/needs.rs",
+          "file": "rust/crates/read/src/filter/needs.rs",
           "function": "discharged",
           "category": "postcondition not satisfied"
         }
@@ -62,14 +62,14 @@
       "defect": "A comparison with a value that has no key is left out of the test of a row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/needs.rs",
+          "file": "rust/crates/read/src/filter/needs.rs",
           "find": "keyed && !matches!(op, Compare::Ne)",
           "replace": "!matches!(op, Compare::Ne)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/needs.rs",
+          "file": "rust/crates/read/src/filter/needs.rs",
           "function": "discharged",
           "category": "postcondition not satisfied"
         }
@@ -79,14 +79,14 @@
       "defect": "A term whose column no range restricts is left out of the test of a row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/needs.rs",
+          "file": "rust/crates/read/src/filter/needs.rs",
           "find": "        Sought::Free => false,",
           "replace": "        Sought::Free => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/needs.rs",
+          "file": "rust/crates/read/src/filter/needs.rs",
           "function": "discharged",
           "category": "postcondition not satisfied"
         }
@@ -96,14 +96,14 @@
       "defect": "A conjunction leaves its first term out.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/needs.rs",
+          "file": "rust/crates/read/src/filter/needs.rs",
           "find": "let mut at = 0usize;",
           "replace": "let mut at = if terms.len() > 0 { 1usize } else { 0usize };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/needs.rs",
+          "file": "rust/crates/read/src/filter/needs.rs",
           "function": "take_each_apart",
           "category": "invariant not satisfied before loop"
         }
@@ -113,14 +113,14 @@
       "defect": "conjuncts skips taking the filter apart and returns an empty list.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/needs.rs",
+          "file": "rust/crates/read/src/filter/needs.rs",
           "find": "    take_apart(filter, &mut out);\n    out",
           "replace": "    let _ = filter;\n    out"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/needs.rs",
+          "file": "rust/crates/read/src/filter/needs.rs",
           "function": "conjuncts",
           "category": "postcondition not satisfied"
         }
@@ -130,14 +130,14 @@
       "defect": "take_apart clears the collected conjuncts before returning.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/needs.rs",
+          "file": "rust/crates/read/src/filter/needs.rs",
           "find": "                one_term_more(earlier, filter, row);\n            }\n        }\n    }\n}",
           "replace": "                one_term_more(earlier, filter, row);\n            }\n        }\n    }\n    out.clear();\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/needs.rs",
+          "file": "rust/crates/read/src/filter/needs.rs",
           "function": "take_apart",
           "category": "postcondition not satisfied"
         }

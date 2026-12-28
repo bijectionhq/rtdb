@@ -1,7 +1,7 @@
 use rtdb_storage_encoding::primary_order::primary_cmp;
 use rtdb_schema::model::ColumnRules;
 use crate::sections::key_walk::{self, WindowEnd};
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{Column, Filter, Keyset, OrderKey, Predicate},
     query::{effective_limit, Answer, Projection, Query, Shape},
     read::{
@@ -28,7 +28,7 @@ use crate::sections::index_seek::place_range;
 #[cfg(test)]
 use super::page_room::most_edits;
 #[cfg(test)]
-use rtdb_typed_model::filter::Compare;
+use rtdb_read::filter::Compare;
 use super::{
     after_window::{after_window, AfterWindow}, page_room::{history_cost, window_stop, WalkCount, WindowStop}, page_takes,
     walk_ranges::{owed_ranges, page_cut, walks_in_order}, window_rows::{in_walk, split_staged}, Admission, QueryWork,
@@ -563,7 +563,7 @@ fn ranges(
     ranges
 }
 
-type CandidateRow<'a> = (Vec<u8>, Option<VersionId>, (Cow<'a, Row>, rtdb_typed_model::read::AdapterOrigin));
+type CandidateRow<'a> = (Vec<u8>, Option<VersionId>, (Cow<'a, Row>, rtdb_read::read::AdapterOrigin));
 
 struct PrimaryAnswerCtx<'a> {
     defined: &'a Defined,
@@ -635,12 +635,12 @@ fn answer_shape_parts<'a>(
             if destinations.is_none() && !query.predicate.partition_prefixes.is_empty() {
                 return Err(unbounded("An unindexed place family has no bounded row-key selector"));
             }
-            if rtdb_typed_model::read::query_posting(query).is_some() {
+            if rtdb_read::read::query_posting(query).is_some() {
                 return Err(unbounded("A bounded unit lookup requires UnitRows"));
             }
             Ok((project, *limit, after.as_ref(), Some(order.as_slice())))
         }
-        _ => Err(rtdb_typed_model::query::other_shape()),
+        _ => Err(rtdb_read::query::other_shape()),
     }
 }
 
@@ -698,7 +698,7 @@ fn prepare_window_candidates<'a>(
     )?;
     cross.additions = unsettled;
     for &row in settled {
-        candidates.push((row.key(), None, (Cow::Borrowed(row), rtdb_typed_model::read::AdapterOrigin::Staged)));
+        candidates.push((row.key(), None, (Cow::Borrowed(row), rtdb_read::read::AdapterOrigin::Staged)));
     }
     let (ordered, kept) = if let Some(order) = ctx.id_order {
         prepare_cross_place_candidates(ctx, cross, fetched, candidates, order, expiry)?
@@ -842,16 +842,16 @@ fn answer_admit_page_row<'a>(
     expiry: Option<Timestamp>,
     version: Option<VersionId>,
     row: Cow<'a, Row>,
-    origin: rtdb_typed_model::read::AdapterOrigin,
+    origin: rtdb_read::read::AdapterOrigin,
     system_from_out: &mut Option<&mut Vec<Option<i64>>>,
     kept: &mut u64,
 ) -> std::result::Result<(), PageBreak> {
     let next_key = ctx.keyset(&row);
     if let Some(bytes) = page_bytes {
         let extra = primary_step::system_from_extra_bytes(system_from_out.is_some());
-        let row_bytes = rtdb_typed_model::query::checked_projected_hit_bytes(&row, ctx.project)
+        let row_bytes = rtdb_read::query::checked_projected_hit_bytes(&row, ctx.project)
             .and_then(|n| n.checked_add(extra as u64));
-        if !page_takes(bytes, row_bytes, rtdb_typed_model::query::checked_keyset_bytes(&next_key))? {
+        if !page_takes(bytes, row_bytes, rtdb_read::query::checked_keyset_bytes(&next_key))? {
             return Err(PageBreak::AtLast(Box::new((
                 last.take(), std::mem::take(page), std::mem::take(erasure), expiry,
             ))));
@@ -900,7 +900,7 @@ async fn answer_loop<'a, S: SectionSource>(
     let (query, table, limit, restricted) = (ctx.query, ctx.table.clone(), ctx.limit, ctx.restricted);
     let (mut page, mut page_bytes, mut last, mut erasure, mut expiry) =
         (Vec::new(), max_page_bytes.map(PageBytes::new), None, AnswerErasure::default(), None);
-    let tests = rtdb_typed_model::filter::SpatialTests::new(&query.predicate).map_err(rtdb_typed_model::read::invalid_predicate)?;
+    let tests = rtdb_read::filter::SpatialTests::new(&query.predicate).map_err(rtdb_read::read::invalid_predicate)?;
     let (more_keys, frontier) = loop {
         let (returned, mut fetched) = answer_fetch_window(source, ctx, takes, budget, &mut work).await?;
         takes = returned;
@@ -945,7 +945,7 @@ fn answer_finish(
     let last = if more_keys {
         let looked = after_key(&frontier.ok_or_else(|| unbounded("An unresolved window needs a settled key"))?, ctx.temporal);
         match &page_bytes {
-            Some(bytes) if !bytes.ends_with(rtdb_typed_model::query::checked_keyset_bytes(&looked)) => {
+            Some(bytes) if !bytes.ends_with(rtdb_read::query::checked_keyset_bytes(&looked)) => {
                 Some(last.ok_or_else(|| rtdb_schema::errors::read_page_bytes_exceeded(bytes.cap()))?)
             }
             _ => Some(looked),
@@ -1139,7 +1139,7 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
     let query = Query {
         predicate: Predicate {
             table: def.table.clone(), partition_in: [b"p".to_vec()].into(), partition_prefixes: BTreeSet::new(),
-            valid: rtdb_typed_model::filter::ValidSelect::All, filter: Some(f1.clone()),
+            valid: rtdb_read::filter::ValidSelect::All, filter: Some(f1.clone()),
         },
         shape: Shape::PrimaryRows {
             project: Projection::Columns(BTreeSet::new()),

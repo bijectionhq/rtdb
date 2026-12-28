@@ -1,6 +1,6 @@
 //! What a commit makes of the answer that a summary witness stands for.
 //!
-//! `verification/verus/w41_c06_steps` mounts this file and `rust/crates/typed-model` verifies it in place.
+//! `verification/verus/w41_c06_steps` mounts this file and `rust/crates/read` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

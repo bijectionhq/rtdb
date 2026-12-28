@@ -26,7 +26,7 @@
       }
     },
     {
-      "paths": ["rust/crates/typed-model/src/read.rs", "rust/crates/query/src/sections/read.rs"],
+      "paths": ["rust/crates/read/src/read.rs", "rust/crates/query/src/sections/read.rs"],
       "require": {
         "typed ranking only selects epochs with full row access": "(?s)fn published_text<.*?if may_be_sampled \\&\\& read_w29_step::reads_epochs\\(.*?epochs::admit\\(access,.*?let may_be_sampled = page_policy::samples_text\\(access == RowAccess::All, !query\\.staged\\.is_empty\\(\\), defined\\.def\\.valid_time\\(\\)\\);\\s*let published = published_text\\(captured, scan, sources, \\&terms, may_be_sampled\\);",
         "a page says that its scores may be sampled exactly when it may read the epochs": "footprint\\.text_scores_may_be_sampled = may_be_sampled;",

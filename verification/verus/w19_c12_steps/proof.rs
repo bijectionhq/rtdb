@@ -3,7 +3,7 @@
 
 #[path = "../../../rust/crates/ipc/src/decoded_schema_step.rs"]
 mod decoded_schema_step;
-#[path = "../../../rust/crates/typed-model/src/filter/operand_step.rs"]
+#[path = "../../../rust/crates/read/src/filter/operand_step.rs"]
 mod operand_step;
 #[path = "../../../rust/crates/fold-persisted/src/durable_roots/fetch_step.rs"]
 mod fetch_step;

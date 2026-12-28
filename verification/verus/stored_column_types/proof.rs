@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_schema;
 
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 
 #[path = "../../../rust/crates/value/src/model/decimal_type.rs"]
 mod decimal_type;

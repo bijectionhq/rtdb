@@ -56,17 +56,17 @@ pub mod filter {
     pub enum Compare { Eq, Ne, Lt, Le, Gt, Ge }
     }
 }
-#[path = "../../../rust/crates/typed-model/src/filter/term.rs"]
+#[path = "../../../rust/crates/read/src/filter/term.rs"]
 pub mod term;
 
-#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/alike.rs"]
+#[path = "../../../rust/crates/read/src/query/tuple_expr/alike.rs"]
 pub mod alike;
 use alike::alike;
 pub mod leaf { pub use crate::alike::settled; }
-#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/value_order.rs"]
+#[path = "../../../rust/crates/read/src/query/tuple_expr/value_order.rs"]
 pub mod value_order;
 
-#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/unkeyed_order.rs"]
+#[path = "../../../rust/crates/read/src/query/tuple_expr/unkeyed_order.rs"]
 pub mod unkeyed_order;
 
 /// `decimal_order/laws.rs` names the file that it is about so.
@@ -81,20 +81,20 @@ pub mod value_laws;
 pub mod signed_bytes;
 #[path = "../../../rust/crates/scalar/src/text_order.rs"]
 pub mod text_order;
-#[path = "../../../rust/crates/typed-model/src/count_contributors/frame.rs"]
+#[path = "../../../rust/crates/read/src/count_contributors/frame.rs"]
 mod frame;
-#[path = "../../../rust/crates/typed-model/src/count_contributors/value_bytes.rs"]
+#[path = "../../../rust/crates/read/src/count_contributors/value_bytes.rs"]
 mod value_bytes;
 mod count_contributors { pub(crate) use crate::value_bytes::{self, shown_value}; }
 #[path = "../value_bytes/laws.rs"]
 mod bytes_laws;
 
-#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/shown.rs"]
+#[path = "../../../rust/crates/read/src/query/tuple_expr/shown.rs"]
 pub mod shown;
-#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/number_form.rs"]
+#[path = "../../../rust/crates/read/src/query/tuple_expr/number_form.rs"]
 pub mod number_form;
 use number_form::number_form;
-#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/group_key.rs"]
+#[path = "../../../rust/crates/read/src/query/tuple_expr/group_key.rs"]
 mod group_key;
 
 mod laws;

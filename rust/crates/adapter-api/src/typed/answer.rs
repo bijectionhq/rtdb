@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_typed_model::{
+use rtdb_read::{
     count_contributors::{self, Page},
     query::{AggregateFragment, Answer, FusedHit, Group, GroupFragment, MeasureFragment, Nearness, RankedPage, RankedPageMeta, ReadFootprint, TextServed, VectorRoute, VectorServed},
     read::{AdapterOrigin, AdapterRow, ColumnarRows, TypedAnswer},
 };
-use rtdb_typed_model::query::ranked::{RankedIndexVersion, TextCorpusMode};
+use rtdb_read::query::ranked::{RankedIndexVersion, TextCorpusMode};
 use rtdb_text::score::stability::TextStatistics;
 use rtdb_schema::model::{F64, TableDef};
 use rtdb_wire::status::Status;
@@ -158,7 +158,7 @@ macro_rules! map_answer {
 }
 
 fn rows_to_wire(
-    def: &TableDef, rows: &[AdapterRow], resume: Option<&rtdb_typed_model::filter::Keyset>,
+    def: &TableDef, rows: &[AdapterRow], resume: Option<&rtdb_read::filter::Keyset>,
     system_from: Option<&[Option<i64>]>, footprint: impl FnOnce() -> Option<proto::ReadFootprint>, memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<proto::answer::Rows, Status> {
     let system_from = step::system_column(rows.len(), system_from)
@@ -217,7 +217,7 @@ fn fragment_to_wire(fragment: &AggregateFragment) -> proto::answer::section_page
 
 fn joined_to_wire<D>(
     def: &TableDef, left: &RankedPage<AdapterRow, D>, right: &[RankedPage<AdapterRow, D>], right_def: &TableDef,
-    resume: Option<&rtdb_typed_model::query::JoinCursor>, component_footprint: impl Fn(&ReadFootprint<D>) -> proto::ReadFootprint,
+    resume: Option<&rtdb_read::query::JoinCursor>, component_footprint: impl Fn(&ReadFootprint<D>) -> proto::ReadFootprint,
     memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<proto::answer::Joined, Status> {
     use proto::answer::Rows;
@@ -288,7 +288,7 @@ fn encode_answer<C, D>(
             resume: resume.as_ref().map(&section_cursor).transpose()?,
         }),
         Answer::Fused { page, served, truncated, footprints } => {
-            let columns = step::fused_columns(footprints, served, truncated, rtdb_typed_model::query::MAX_FUSE_COMPONENTS)
+            let columns = step::fused_columns(footprints, served, truncated, rtdb_read::query::MAX_FUSE_COMPONENTS)
                 .ok_or_else(|| invalid("a fused answer needs 2 to 32 components, each with a report slot and a truncation flag"))?;
             Wire::Fused(proto::answer::Fused {
                 hits: Vec::new(),
@@ -442,7 +442,7 @@ fn nearest_answer(
         return Err(invalid("a nearest answer carries ranked metadata only for exact non-router reads"));
     }
     let page = ranked_page(def, &nearest.arrow_ipc, nearest.resume.as_ref(), nearest.footprint.as_ref(), meta)?;
-    if !rtdb_typed_model::query::answer_admission::admits_vector_served_rows(
+    if !rtdb_read::query::answer_admission::admits_vector_served_rows(
         served.examined, served.beyond, page.rows.len() as u64,
     ) {
         return Err(invalid("nearest hits exceed the examined population inside the distance bound"));
@@ -468,7 +468,7 @@ fn joined_answer(
     )?.def;
     let left = join_side(def, joined.left.as_ref().ok_or_else(|| invalid("a spatial join holds its left page"))?)?;
     let right = joined.right.iter().map(|rows| join_side(&right_def, rows)).collect::<Result<Vec<_>, _>>()?;
-    if !step::join_paired(left.resume.is_some(), left.rows.len(), right.len(), rtdb_typed_model::query::JOIN_LEFT_ROWS as usize) {
+    if !step::join_paired(left.resume.is_some(), left.rows.len(), right.len(), rtdb_read::query::JOIN_LEFT_ROWS as usize) {
         return Err(invalid("a spatial join pairs each left fact of its page with one right page"));
     }
     Ok(Answer::Joined {
@@ -480,7 +480,7 @@ fn joined_answer(
 fn fused_answer(
     fused: &proto::answer::Fused, summary: Option<&proto::ReadFootprint>,
 ) -> Result<Answer<AdapterRow, SealedSectionCursor, Bytes>, Status> {
-    if !step::fused_header(summary.is_some(), fused.components.len(), rtdb_typed_model::query::MAX_FUSE_COMPONENTS) {
+    if !step::fused_header(summary.is_some(), fused.components.len(), rtdb_read::query::MAX_FUSE_COMPONENTS) {
         return Err(invalid("a fused answer carries 2 to 32 ranked components"));
     }
     let footprints = fused.components.iter().map(|component| ranked_footprint(component.footprint.as_ref()))
@@ -488,7 +488,7 @@ fn fused_answer(
     let served = fused.components.iter().map(|component| component.served.as_ref().map(|served| vector_served(Some(served))).transpose())
         .collect::<Result<Vec<_>, _>>()?;
     let rows = fused_rows(fused, &footprints)?;
-    use rtdb_typed_model::query::{RankedHitKey, page_admission::{Hit, fused_rows as valid_rows}};
+    use rtdb_read::query::{RankedHitKey, page_admission::{Hit, fused_rows as valid_rows}};
     let tables: Vec<_> = footprints.iter().map(|component| &component.table).collect();
     if !valid_rows(&tables, &served, rows.iter().map(|(hit, score)| {
         let row = &hit.row.0;
@@ -531,7 +531,7 @@ fn fused_hit(
     let table = typed_wire::table(hit.table.as_ref())?;
     let row = typed_wire::typed_row(hit.row.as_ref().ok_or_else(|| invalid("a fused hit needs a row"))?)?;
     let ranks: Vec<_> = hit.ranks.iter().map(|rank| rank.rank).collect();
-    if !step::ranks_sound(&ranks, footprints.len(), rtdb_typed_model::query::MAX_FUSE_WINDOW)
+    if !step::ranks_sound(&ranks, footprints.len(), rtdb_read::query::MAX_FUSE_WINDOW)
         || ranks.iter().zip(footprints).any(|(rank, component)| rank.is_some() && component.table != table)
     {
         return Err(invalid("a fused hit needs one slot per component rank"));
@@ -825,7 +825,7 @@ fn vector_mode(served: &proto::VectorServed) -> Result<Nearness, Status> {
 
 fn vector_route(served: &proto::VectorServed) -> Result<VectorRoute, Status> {
     use proto::vector_served::Route;
-    use rtdb_typed_model::read::ExactFallback;
+    use rtdb_read::read::ExactFallback;
 
     match Route::try_from(served.route) {
         Ok(Route::Flat) => Ok(VectorRoute::Flat),
@@ -918,7 +918,7 @@ mod tests {
 
     #[test]
     fn a_fusion_rejects_summary_evidence_even_with_valid_component_counts() {
-        let most = rtdb_typed_model::query::MAX_FUSE_COMPONENTS;
+        let most = rtdb_read::query::MAX_FUSE_COMPONENTS;
         assert!(super::step::fused_header(false, 2, most));
         assert!(super::step::fused_header(false, most, most));
         assert!(!super::step::fused_header(true, 2, most));
@@ -931,7 +931,7 @@ mod tests {
         use rtdb_arrow_ipc::reader::StreamReader;
         use arrow_schema::DataType;
         use rtdb_schema::model::F64;
-        use rtdb_typed_model::query::{Answer, Nearness, ReadFootprint, VectorServed};
+        use rtdb_read::query::{Answer, Nearness, ReadFootprint, VectorServed};
         use std::{collections::BTreeSet, io::Cursor};
 
         let table = TableName::new("app", "items").unwrap();
@@ -963,7 +963,7 @@ mod tests {
                     meta: None,
                 },
                 served: VectorServed {
-                    route: rtdb_typed_model::query::VectorRoute::Flat,
+                    route: rtdb_read::query::VectorRoute::Flat,
                     mode: Nearness::Exact,
                     exact: true,
                     bound: F64(2.0),
@@ -990,7 +990,7 @@ mod tests {
         served.route = Route::Flat as i32;
         assert!(crate::typed::vector_served(Some(&proto::VectorServed { after_approximate: None, ..served.clone() })).is_err());
         assert!(vector_served(Some(&proto::VectorServed { after_approximate: Some(true), ..served.clone() })).is_err());
-        assert_eq!(vector_served(Some(&served)).unwrap().route, rtdb_typed_model::query::VectorRoute::Flat);
+        assert_eq!(vector_served(Some(&served)).unwrap().route, rtdb_read::query::VectorRoute::Flat);
         assert_eq!(served.mode(), proto::vector_served::Mode::Exact);
         assert_eq!(
             (
@@ -1028,7 +1028,7 @@ mod tests {
             builder::{BinaryBuilder, ListBuilder},
         };
         use arrow_schema::{DataType, Field};
-        use rtdb_typed_model::{filter::Keyset, query::Answer, read::{AdapterOrigin, ColumnarRows, arrow_read_schema}};
+        use rtdb_read::{filter::Keyset, query::Answer, read::{AdapterOrigin, ColumnarRows, arrow_read_schema}};
         use rtdb_schema::model::{ColumnDef, ColumnType, Row, ValidTime, Value};
         use std::{collections::BTreeSet, sync::Arc};
 
@@ -1114,7 +1114,7 @@ mod tests {
         assert!(answer(&def, &empty).is_ok());
         assert!(answer(&other, &empty).is_err());
 
-        let sf_schema = rtdb_typed_model::read::arrow_read_schema_with_system_from(&def);
+        let sf_schema = rtdb_read::read::arrow_read_schema_with_system_from(&def);
         let mut sf_columns = batch.columns().to_vec();
         sf_columns.push(Arc::new(TimestampMicrosecondArray::from(vec![Some(123_456)]).with_timezone("UTC")));
         let sf_batch = RecordBatch::try_new(Arc::clone(&sf_schema), sf_columns).unwrap();
@@ -1230,7 +1230,7 @@ mod tests {
                     meta: Some(vec_meta.clone()),
                 },
                 served: VectorServed {
-                    route: rtdb_typed_model::query::VectorRoute::Flat,
+                    route: rtdb_read::query::VectorRoute::Flat,
                     mode: Nearness::Exact,
                     exact: true,
                     examined: 5,

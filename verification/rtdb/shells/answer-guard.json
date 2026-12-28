@@ -13,8 +13,8 @@
         "rust/crates/adapter-api/src/typed/answer.rs"
       ],
       "require": {
-        "Direct answer payloads keep their variant and pass the fusion header check before decoding components": "(?s)macro_rules! map_answer \\{.*?match \\$value \\{\\s*\\$\\(\\$from::\\$name \\$fields => \\$to::\\$name \\$payload,\\)\\*\\s*\\$\\(\\$family::\\$case \\$args => \\$mapped,\\)\\*.*?let wire = map_answer!\\(answer, Answer => Wire, \\{.*?let answer = map_answer!\\(payload, Wire => Answer, \\{.*?Wire::Fused\\(fused\\) => fused_answer\\(fused, summary\\)\\?,.*?fn fused_answer\\(.*?if !step::fused_header\\(summary\\.is_some\\(\\), fused\\.components\\.len\\(\\), rtdb_typed_model::query::MAX_FUSE_COMPONENTS\\) \\{\\s*return Err\\(invalid\\(\"[^\"]+\"\\)\\);\\s*\\}\\s*let footprints = fused\\.components\\.iter\\(\\)",
-        "Fused pages check every component column before encoding hits or pairing component evidence": "Answer::Fused \\{ page, served, truncated, footprints \\} => \\{\\s*let columns = step::fused_columns\\(footprints, served, truncated, rtdb_typed_model::query::MAX_FUSE_COMPONENTS\\)\\s*\\.ok_or_else\\(\\|\\| invalid\\(\"[^\"]+\"\\)\\)\\?;\\s*Wire::Fused\\(proto::answer::Fused \\{\\s*hits: Vec::new\\(\\),\\s*arrow_ipc: super::wire_ipc::encode_fused_hits\\(&page\\.rows, memory\\)\\?,\\s*resume: page\\.resume\\.as_ref\\(\\)\\.map\\(typed_wire::ranked_cursor_to_wire\\),\\s*footprint: Some\\(footprint\\(&page\\.footprint\\)\\),\\s*components: columns\\.footprints\\.iter\\(\\)\\.zip\\(columns\\.served\\)\\.zip\\(columns\\.truncated\\)\\s*\\.map\\(\\|\\(\\(dependency, served\\), truncated\\)\\| proto::answer::fused::Component \\{\\s*footprint: Some\\(component_footprint\\(dependency\\)\\),\\s*served: served\\.as_ref\\(\\)\\.map\\(typed_wire::vector_served_to_wire\\),\\s*truncated: Some\\(\\*truncated\\),",
+        "Direct answer payloads keep their variant and pass the fusion header check before decoding components": "(?s)macro_rules! map_answer \\{.*?match \\$value \\{\\s*\\$\\(\\$from::\\$name \\$fields => \\$to::\\$name \\$payload,\\)\\*\\s*\\$\\(\\$family::\\$case \\$args => \\$mapped,\\)\\*.*?let wire = map_answer!\\(answer, Answer => Wire, \\{.*?let answer = map_answer!\\(payload, Wire => Answer, \\{.*?Wire::Fused\\(fused\\) => fused_answer\\(fused, summary\\)\\?,.*?fn fused_answer\\(.*?if !step::fused_header\\(summary\\.is_some\\(\\), fused\\.components\\.len\\(\\), rtdb_read::query::MAX_FUSE_COMPONENTS\\) \\{\\s*return Err\\(invalid\\(\"[^\"]+\"\\)\\);\\s*\\}\\s*let footprints = fused\\.components\\.iter\\(\\)",
+        "Fused pages check every component column before encoding hits or pairing component evidence": "Answer::Fused \\{ page, served, truncated, footprints \\} => \\{\\s*let columns = step::fused_columns\\(footprints, served, truncated, rtdb_read::query::MAX_FUSE_COMPONENTS\\)\\s*\\.ok_or_else\\(\\|\\| invalid\\(\"[^\"]+\"\\)\\)\\?;\\s*Wire::Fused\\(proto::answer::Fused \\{\\s*hits: Vec::new\\(\\),\\s*arrow_ipc: super::wire_ipc::encode_fused_hits\\(&page\\.rows, memory\\)\\?,\\s*resume: page\\.resume\\.as_ref\\(\\)\\.map\\(typed_wire::ranked_cursor_to_wire\\),\\s*footprint: Some\\(footprint\\(&page\\.footprint\\)\\),\\s*components: columns\\.footprints\\.iter\\(\\)\\.zip\\(columns\\.served\\)\\.zip\\(columns\\.truncated\\)\\s*\\.map\\(\\|\\(\\(dependency, served\\), truncated\\)\\| proto::answer::fused::Component \\{\\s*footprint: Some\\(component_footprint\\(dependency\\)\\),\\s*served: served\\.as_ref\\(\\)\\.map\\(typed_wire::vector_served_to_wire\\),\\s*truncated: Some\\(\\*truncated\\),",
         "Only summary answers forward their section footprint in the summary field": "summary_footprint: match answer \\{\\s*Answer::Count\\(_\\)\\s*\\| Answer::Groups\\(_\\)\\s*\\| Answer::SectionAggregate \\{ \\.\\. \\}\\s*\\| Answer::Total \\{ \\.\\. \\} => section_footprint\\.map\\(&footprint\\),\\s*Answer::Rows \\{ \\.\\. \\} \\| Answer::SectionRows \\{ \\.\\. \\} \\| Answer::Ranked\\(_\\) \\| Answer::Nearest \\{ \\.\\. \\}\\s*\\| Answer::Described\\(_\\) \\| Answer::Fused \\{ \\.\\. \\} \\| Answer::Joined \\{ \\.\\. \\} => None,"
       }
     },
@@ -165,13 +165,13 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/count_contributors.rs",
+        "rust/crates/read/src/count_contributors.rs",
         "rust/crates/query/src/sections/count_contributors.rs"
       ],
       "require": {
         "count redemption binds its exact cut scope selection and replay": "(?s)witness\\.check_context\\(cut\\.database_id\\(\\), incarnation, scope\\).*?if witness\\.cut\\(\\)\\.basis != cut.*?WitnessSelection::from\\(&request\\.predicate\\) != \\*witness\\.selection\\(\\).*?request\\.predicate\\.row_filter\\(\\) != recipe\\.predicate\\.row_filter\\(\\).*?request\\.staged != recipe\\.staged \\|\\| request\\.section_after != recipe\\.section_after.*?if witness\\.cut\\(\\) != cut.*?if !observation\\.same_count_selection\\(&replay\\)",
         "count contributor projection checks both fragment bounds and the admitted occurrence": "(?s)cursor::precedes\\(&self\\.key, self\\.valid_from, &row\\.key\\(\\), row\\.valid\\.from\\)",
-        "count contributor projection checks both fragment bounds and the admitted occurrence (its part 2)": "(?s)let AdapterOrigin::Committed \\{ database, position \\} = origin else \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\};.*?if !observation\\.erasure\\(\\)\\.contains_version\\(table, &version\\).*?Ok\\(Occurrence \\{ version, database, position \\}\\).*?let lower = frontier\\(query\\.section_after\\.as_ref\\(\\)\\);.*?let upper = frontier\\(resume\\);.*?let tests = rtdb_typed_model::filter::SpatialTests::new\\(&query\\.predicate\\)\\.map_err\\(rtdb_typed_model::read::invalid_predicate\\)\\?;\\s*let selection = Selection \\{\\s*live_at: query\\.predicate\\.expiry_instant\\(source\\.expiry_at\\(\\)\\),\\s*query, observation, table: table_ref, visibility, access, after: request\\.after\\.as_ref\\(\\), order, lower, upper, tests,\\s*\\};\\s*let \\(selected, exhausted\\) = selection\\.read\\(source, defined, budget\\)\\.await\\?;\\s*finish_page\\(selected, exhausted, count, delivered, visibility, request, budget\\).*?fn past\\(&self, row: &Row\\) \\-> bool \\{\\s*self\\.after\\.is_none_or\\(\\|after\\| after\\.precedes\\(row\\)\\)\\s*\\}.*?let readable = row\\.live_at\\(self\\.live_at\\.0\\)\\s*&& self\\.access\\.is_allowed\\(\\);\\s*cursor::collect\\(selected, row, readable,\\s*\\|row\\| \\{\\s*let edited = !self\\.query\\.staged\\.is_empty\\(\\) && self\\.query\\.staged\\.edits\\(&row\\.key\\(\\)\\);\\s*let past = self\\.past\\(row\\);\\s*step::selected_commit\\(!edited && past && self\\.tests\\.matches\\(row\\), edited, past\\)\\s*\\},\\s*\\|row\\| in_fragment\\(row, self\\.order, self\\.lower, self\\.upper\\),\\s*\\|\\| committed\\(self\\.observation, &self\\.table, version, origin\\),\\s*\\)\\?;\\s*self\\.tests\\.finish\\(\\).*?let time = self\\.live_at;\\s*for row in admitted_staged_rows\\(&self\\.query\\.staged, time, self\\.access, self\\.visibility\\) \\{\\s*if !self\\.past\\(row\\) \\|\\| !self\\.tests\\.check\\(row\\)\\? \\{ continue; \\}\\s*if !in_fragment\\(row, self\\.order, self\\.lower, self\\.upper\\)\\? \\{ continue; \\}\\s*budget\\.charge\\(row\\.held_bytes\\(\\) as u64\\)\\?;\\s*staged\\.push\\(row\\.clone\\(\\)\\);.*?if self\\.access == RowAccess::Hidden \\{ return Ok\\(\\(selected, true\\)\\); \\}\\s*let mut staged = self\\.staged\\(budget\\)\\?;.*?for row in self\\.observation\\.admitted_data_rows\\(source, defined, budget\\)\\.await\\? \\{\\s*self\\.collect\\(&mut selected, row\\)\\?;\\s*\\}\\s*true\\s*\\} else \\{\\s*self\\.walk\\(source, defined, budget, &mut selected, &mut staged\\)\\.await\\?\\s*\\};\\s*selected\\.extend\\(staged\\.into_iter\\(\\)\\.map\\(\\|row\\| \\(row, None\\)\\)\\);.*?let time = self\\.live_at;\\s*let window = source\\.primary_rows\\(defined, &mut walk, self\\.query\\.predicate\\.valid, Some\\(time\\), budget\\)\\.await\\?;.*?for row in window\\.into_rows\\(\\) \\{ self\\.collect\\(selected, row\\)\\?; \\}.*?let key = seek::ordered_row_key\\(order, row\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*Ok\\(cursor::in_fragment\\(&key, lower, upper\\)\\)",
+        "count contributor projection checks both fragment bounds and the admitted occurrence (its part 2)": "(?s)let AdapterOrigin::Committed \\{ database, position \\} = origin else \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\};.*?if !observation\\.erasure\\(\\)\\.contains_version\\(table, &version\\).*?Ok\\(Occurrence \\{ version, database, position \\}\\).*?let lower = frontier\\(query\\.section_after\\.as_ref\\(\\)\\);.*?let upper = frontier\\(resume\\);.*?let tests = rtdb_read::filter::SpatialTests::new\\(&query\\.predicate\\)\\.map_err\\(rtdb_read::read::invalid_predicate\\)\\?;\\s*let selection = Selection \\{\\s*live_at: query\\.predicate\\.expiry_instant\\(source\\.expiry_at\\(\\)\\),\\s*query, observation, table: table_ref, visibility, access, after: request\\.after\\.as_ref\\(\\), order, lower, upper, tests,\\s*\\};\\s*let \\(selected, exhausted\\) = selection\\.read\\(source, defined, budget\\)\\.await\\?;\\s*finish_page\\(selected, exhausted, count, delivered, visibility, request, budget\\).*?fn past\\(&self, row: &Row\\) \\-> bool \\{\\s*self\\.after\\.is_none_or\\(\\|after\\| after\\.precedes\\(row\\)\\)\\s*\\}.*?let readable = row\\.live_at\\(self\\.live_at\\.0\\)\\s*&& self\\.access\\.is_allowed\\(\\);\\s*cursor::collect\\(selected, row, readable,\\s*\\|row\\| \\{\\s*let edited = !self\\.query\\.staged\\.is_empty\\(\\) && self\\.query\\.staged\\.edits\\(&row\\.key\\(\\)\\);\\s*let past = self\\.past\\(row\\);\\s*step::selected_commit\\(!edited && past && self\\.tests\\.matches\\(row\\), edited, past\\)\\s*\\},\\s*\\|row\\| in_fragment\\(row, self\\.order, self\\.lower, self\\.upper\\),\\s*\\|\\| committed\\(self\\.observation, &self\\.table, version, origin\\),\\s*\\)\\?;\\s*self\\.tests\\.finish\\(\\).*?let time = self\\.live_at;\\s*for row in admitted_staged_rows\\(&self\\.query\\.staged, time, self\\.access, self\\.visibility\\) \\{\\s*if !self\\.past\\(row\\) \\|\\| !self\\.tests\\.check\\(row\\)\\? \\{ continue; \\}\\s*if !in_fragment\\(row, self\\.order, self\\.lower, self\\.upper\\)\\? \\{ continue; \\}\\s*budget\\.charge\\(row\\.held_bytes\\(\\) as u64\\)\\?;\\s*staged\\.push\\(row\\.clone\\(\\)\\);.*?if self\\.access == RowAccess::Hidden \\{ return Ok\\(\\(selected, true\\)\\); \\}\\s*let mut staged = self\\.staged\\(budget\\)\\?;.*?for row in self\\.observation\\.admitted_data_rows\\(source, defined, budget\\)\\.await\\? \\{\\s*self\\.collect\\(&mut selected, row\\)\\?;\\s*\\}\\s*true\\s*\\} else \\{\\s*self\\.walk\\(source, defined, budget, &mut selected, &mut staged\\)\\.await\\?\\s*\\};\\s*selected\\.extend\\(staged\\.into_iter\\(\\)\\.map\\(\\|row\\| \\(row, None\\)\\)\\);.*?let time = self\\.live_at;\\s*let window = source\\.primary_rows\\(defined, &mut walk, self\\.query\\.predicate\\.valid, Some\\(time\\), budget\\)\\.await\\?;.*?for row in window\\.into_rows\\(\\) \\{ self\\.collect\\(selected, row\\)\\?; \\}.*?let key = seek::ordered_row_key\\(order, row\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*Ok\\(cursor::in_fragment\\(&key, lower, upper\\)\\)",
         "count contributor pages bound projected columns occurrences and bytes": "cursor::initial\\(count,\\s*after\\.map\\(\\|at\\|\\s*at\\.delivered\\)\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)[\\s\\S]*?selected\\.sort_unstable_by\\(\\|left,\\s*right\\|\\s*primary\\(left\\)\\.cmp\\(&primary\\(right\\)\\)\\);\\s*let\\s*\\(taken,\\s*bytes\\)\\s*=\\s*cursor::fill\\(&selected,\\s*PAGE_BYTES\\s*as\\s*u64,\\s*\\|selected\\|\\s*\\{\\s*measure\\(selected,\\s*visibility,\\s*&request\\.columns\\)\\s*\\}\\)\\?\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*let\\s*more\\s*=\\s*step::needs_continuation\\(exhausted, selected\\.len\\(\\), taken\\);\\s*if\\s*bytes\\s*!=\\s*0\\s*\\{\\s*budget\\.charge\\(bytes\\)\\?;\\s*\\}\\s*let\\s*mut\\s*contributors\\s*=\\s*Vec::with_capacity\\(taken\\);\\s*for\\s*\\(row,\\s*occurrence\\)\\s*in\\s*selected\\.into_iter\\(\\)\\.take\\(taken\\)\\s*\\{\\s*let\\s*label\\s*=\\s*visibility\\.and_then\\(\\|column\\|\\s*row\\.scope_label\\(column\\)\\)\\.map\\(<\\[u8\\]>::to_vec\\);\\s*let\\s*columns\\s*=\\s*row\\.columns\\.into_iter\\(\\)\\.filter\\(\\|\\(name,\\s*_\\)\\|\\s*request\\.columns\\.contains\\(name\\)\\)\\.collect\\(\\);\\s*contributors\\.push\\(Contributor\\s*\\{\\s*id:\\s*row\\.key\\.suffix,\\s*place:\\s*row\\.key\\.prefix,\\s*label,\\s*units:\\s*row\\.units,\\s*valid:\\s*row\\.valid,\\s*columns,\\s*occurrence\\s*\\}\\);\\s*\\}\\s*let\\s*prior\\s*=\\s*request\\.after\\.as_ref\\(\\)\\.map\\(\\|at\\|\\s*\\(at\\.key\\.as_slice\\(\\),\\s*at\\.valid_from\\)\\);\\s*let\\s*next\\s*=\\s*match\\s*cursor::finish\\(count,\\s*delivered,\\s*prior,\\s*&contributors,\\s*more,\\s*\\|item\\|\\s*\\{\\s*\\(rtdb_storage_encoding::row_key::row_key\\(&item\\.place,\\s*&item\\.id\\),\\s*item\\.valid\\.from\\)\\s*\\}\\)\\s*\\{\\s*cursor::End::Invalid\\s*=>\\s*return\\s*Err\\(AnswerReadToken::invalid\\(\\)\\),\\s*cursor::End::Complete\\s*=>\\s*None,\\s*cursor::End::More\\(key,\\s*valid_from,\\s*delivered\\)\\s*=>\\s*Some\\(Position\\s*\\{\\s*key,\\s*valid_from,\\s*delivered\\s*\\}\\),\\s*\\};\\s*Ok\\(Page\\s*\\{\\s*contributors,\\s*next,\\s*charge:\\s*bytes\\s*\\}\\)[\\s\\S]*?names:\\s*Some\\(columns\\),[\\s\\S]*?\\.charge\\(\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)",
         "count contributor pages bound projected columns occurrences and bytes (its part 2)": "if\\s*framed\\(&frames\\)\\s*!=\\s*Some\\(page\\.charge\\)\\s*\\{\\s*return\\s*Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\}"
       }
@@ -202,7 +202,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/read/src/read.rs",
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
@@ -219,7 +219,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/read/src/read.rs",
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
@@ -249,7 +249,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/read/src/read.rs",
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
@@ -289,7 +289,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/query_witness.rs",
+        "rust/crates/read/src/query_witness.rs",
         "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
@@ -342,7 +342,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/query_witness.rs",
+        "rust/crates/read/src/query_witness.rs",
         "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
@@ -440,19 +440,19 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/query_witness.rs",
+        "rust/crates/read/src/query_witness.rs",
         "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
         "a total guard compares both the signed contribution and admitted carries at the correct clocks": "(?s)pub fn agrees_total.*?let live_at = self\\.clock_at_ordering\\(time\\);\\s*let Some\\(basis\\) = TotalBasis::new\\(kind, &self\\.query\\.predicate, members, \\*frame, live_at, access, visibility\\).*?basis\\.counts\\(row\\) && access\\.is_allowed\\(\\).*?signed\\(&target, .*?summary\\.add\\(&entry\\.signed_summary\\(\\)\\).*?Carry::Count => carries\\(&key, &carried, Timestamp\\(window\\.to\\)\\)\\?.*?Carry::Groups => \\{\\s*summary = summary\\.add\\(&grouped_carries\\(&key, &carried, group, Timestamp\\(window\\.to\\), sums_len\\)\\?\\);.*?total::finish\\(summary, \\*overflow\\).*?let count = total::add_kept\\(total\\.count, kept\\)\\?;.*?Ok\\(answer\\) => Ok\\(digest\\(&answer\\)\\? == Some\\(self\\.digest\\)\\),",
         "the recorded answer applies the same staged overlay at ordering": "(?s)let additions = admitted_staged_rows\\(&self\\.query\\.staged, time, access, visibility\\);\\s*let answer = row_answer_with_staged\\(&self\\.query, def, rows\\.map\\(\\|row\\| \\(row, &\\(\\)\\)\\), additions, &\\(\\), self\\.spans_places, &mut Workspace::unlimited\\(\\)\\)\\?;",
-        "staged custody and expiry share the admitted corpus before residual filtering": "(?s)for row in self\\.staged_dependencies\\(access, visibility\\).*?erasure.add_units\\(row, budget\\).*?fn staged_dependencies.*?components\\.first\\(\\)\\.map\\(\\|component\\| &component\\.staged\\).*?let\\s+staged\\s+=\\s+query_witness_step::overlay_step\\(first,\\s+\\&self\\.query\\.staged\\);\\s*let tests = rtdb_typed_model::filter::SpatialTests::new\\(predicate\\);\\s*admitted_staged_rows\\(staged, self.witness.cut\\(\\).system_time, access, visibility\\).*?Shape::Text .*?Shape::Fuse .*?predicate.admits_place\\(&row.key.prefix\\) && predicate.valid.admits\\(&row.valid\\).*?!tests\\.as_ref\\(\\)\\.is_ok_and\\(\\|tests\\| matches!\\(tests\\.check\\(row\\), Ok\\(false\\)\\)\\).*?fn staged_expired_at.*?self\\.staged_dependencies\\(access, visibility\\).any\\(\\|row\\| !row.live_at\\(time.0\\)",
+        "staged custody and expiry share the admitted corpus before residual filtering": "(?s)for row in self\\.staged_dependencies\\(access, visibility\\).*?erasure.add_units\\(row, budget\\).*?fn staged_dependencies.*?components\\.first\\(\\)\\.map\\(\\|component\\| &component\\.staged\\).*?let\\s+staged\\s+=\\s+query_witness_step::overlay_step\\(first,\\s+\\&self\\.query\\.staged\\);\\s*let tests = rtdb_read::filter::SpatialTests::new\\(predicate\\);\\s*admitted_staged_rows\\(staged, self.witness.cut\\(\\).system_time, access, visibility\\).*?Shape::Text .*?Shape::Fuse .*?predicate.admits_place\\(&row.key.prefix\\) && predicate.valid.admits\\(&row.valid\\).*?!tests\\.as_ref\\(\\)\\.is_ok_and\\(\\|tests\\| matches!\\(tests\\.check\\(row\\), Ok\\(false\\)\\)\\).*?fn staged_expired_at.*?self\\.staged_dependencies\\(access, visibility\\).any\\(\\|row\\| !row.live_at\\(time.0\\)",
         "a total guard preserves the valid-time offset of a moving frame": "(?s)pub fn clock_at_ordering.*?if frame\\.moving_valid_time => assigned\\.max\\(frame\\.live_at\\),\\s*Shape::Total \\{ frame: Some\\(frame\\), \\.\\. \\} => frame\\.live_at,.*?let window = basis\\.window\\(\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/read/src/read.rs",
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
@@ -463,14 +463,14 @@
         "membership replay uses its ordered interval, fixed valid window and registry scope": "(?s)pub fn take_members.*?if generation != membership\\.section\\.generation \\{\\s*return Err\\(invalid_predicate\\(\"No retained membership section\"\\)\\);\\s*\\}.*?let projection = RegistryProjection \\{\\s*section: membership\\.section\\.clone\\(\\), arity: membership\\.arity,\\s*member_column: membership\\.member_column, valid: membership\\.valid,\\s*\\};.*?self\\.repeated\\.get_mut\\(&\\(membership\\.section\\.table\\.clone\\(\\), membership\\.place\\.clone\\(\\)\\)\\)\\s*\\.map\\(\\|projections\\| projections\\.entry\\(projection\\)\\);.*?let columns = registry_columns\\(def, generation, membership\\)\\?;\\s*let keys = rows\\.filter\\(\\|row\\| registry_row\\(row, membership, access, visibility\\)\\)\\s*\\.filter_map\\(\\|row\\| index::ordered_row_key\\(columns, row\\)\\);\\s*let Some\\(entry\\) = vacant else \\{\\s*return Ok\\(keys\\.filter_map\\(\\|key\\| membership\\.member\\(&key\\)\\)\\.collect\\(\\)\\);\\s*\\};\\s*let projected = entry\\.or_default\\(\\);\\s*index_projection\\(projected, keys, membership\\.member_column\\);\\s*projected\\s*\\}\\s*\\};\\s*Ok\\(take_projection\\(projected, membership\\)\\)",
         "registry replay checks ordered section identity and arity before projecting": "(?s)fn registry_columns.*?let IndexKind::Ordered \\{ columns \\} = &index\\.kind else \\{ return None; \\};\\s*let same = section_key\\(def, &index\\.name, generation\\)\\.as_ref\\(\\) == Some\\(&membership\\.section\\);\\s*answer_step::registry_matches\\(membership\\.arity, columns\\.len\\(\\), same\\)\\.then_some\\(columns\\.as_slice\\(\\)\\)",
         "registry rows must match the place, valid window and visibility": "(?s)fn registry_row\\(.*?-> bool \\{\\s*row\\.key\\.prefix == membership\\.place\\s*&& membership\\.valid\\.is_none_or\\(\\|window\\| rtdb_value::valid_time::overlaps\\(\\s*row\\.valid\\.from, row\\.valid\\.to, window\\.from, Some\\(window\\.to\\),\\s*\\)\\)\\s*&& access\\.is_allowed\\(\\)\\s*\\}",
-        "registry projections drain only the requested half-open interval and binary prefix": "(?s)fn index_projection\\(.*?for key in keys \\{\\s*let Some\\(member\\) = rtdb_index_witness::witness::ordered_member_value\\(&key, column\\) else \\{ continue \\};\\s*projected\\.insert\\(key, member\\);\\s*\\}\\s*\\}\\s*fn take_projection\\(.*?let \\(lo, hi\\) = &membership\\.range;\\s*let bounds = rtdb_scalar::key_bounds::KeyBounds \\{ low: lo, high: Some\\(hi\\) \\};\\s*if bounds\\.is_proper\\(\\) \\{\\s*let selected = projected\\.extract_if\\(\\(Included\\(lo\\), Excluded\\(hi\\)\\), \\|_, member\\| \\{\\s*rtdb_typed_model::filter::byte_match::bytes_begin\\(member, &membership\\.family\\)\\s*\\}\\);\\s*members\\.extend\\(selected\\.map\\(\\|\\(_, member\\)\\| member\\)\\);\\s*\\}\\s*members\\s*\\}",
+        "registry projections drain only the requested half-open interval and binary prefix": "(?s)fn index_projection\\(.*?for key in keys \\{\\s*let Some\\(member\\) = rtdb_index_witness::witness::ordered_member_value\\(&key, column\\) else \\{ continue \\};\\s*projected\\.insert\\(key, member\\);\\s*\\}\\s*\\}\\s*fn take_projection\\(.*?let \\(lo, hi\\) = &membership\\.range;\\s*let bounds = rtdb_scalar::key_bounds::KeyBounds \\{ low: lo, high: Some\\(hi\\) \\};\\s*if bounds\\.is_proper\\(\\) \\{\\s*let selected = projected\\.extract_if\\(\\(Included\\(lo\\), Excluded\\(hi\\)\\), \\|_, member\\| \\{\\s*rtdb_read::filter::byte_match::bytes_begin\\(member, &membership\\.family\\)\\s*\\}\\);\\s*members\\.extend\\(selected\\.map\\(\\|\\(_, member\\)\\| member\\)\\);\\s*\\}\\s*members\\s*\\}",
         "a staged edit suppresses the committed timeline at that key": "let committed = committed\\.filter\\(move \\|\\(row, _\\)\\| query\\.staged\\.is_empty\\(\\) \\|\\| !query\\.staged\\.edits\\(&row\\.key\\(\\)\\)\\);",
         "staged additions obey the time and the reader's visibility": "\\)\\s*->\\s*impl\\s*Iterator<Item\\s*=\\s*&'row\\s*Row>\\s*\\+\\s*use<'row,\\s*'scope>\\s*\\{\\s*staged\\.additions\\(time\\.0\\)\\.filter\\(move \\|row\\| access\\.is_allowed\\(\\)\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/query_witness.rs",
+        "rust/crates/read/src/query_witness.rs",
         "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
@@ -491,7 +491,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/query/ranked.rs",
+        "rust/crates/read/src/query/ranked.rs",
         "rust/crates/query/src/sections/query/ranked.rs"
       ],
       "require": {
@@ -500,7 +500,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/query/ranked.rs",
+        "rust/crates/read/src/query/ranked.rs",
         "rust/crates/query/src/sections/query/ranked.rs"
       ],
       "require": {
@@ -516,7 +516,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read/page_cuts.rs"
+        "rust/crates/read/src/read/page_cuts.rs"
       ],
       "require": {
         "typed continuation batches keep agreement and ranked staleness as distinct decisions": "(?s)fn include\\(&mut self, next: CursorCut, requested_database: Option<&\\[u8\\]>\\) -> Result<\\(\\)> \\{\\s*let Some\\(held\\) = joined\\(self\\.0, next, requested_database\\) else \\{ return Err\\(disagrees\\(\\)\\) \\};\\s*self\\.0 = Some\\(held\\);\\s*Ok\\(\\(\\)\\)\\s*\\}.*?fn require_exact\\(&self, position: Version\\) -> Result<\\(\\)> \\{\\s*match stands_at\\(self\\.0, position\\) \\{\\s*Stands::AtCut => Ok\\(\\(\\)\\),\\s*Stands::PageEnded => Err\\(crate::query::page_ended\\(\\)\\),\\s*Stands::Disagrees => Err\\(disagrees\\(\\)\\),\\s*\\}\\s*\\}"
@@ -541,7 +541,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/read/src/read.rs",
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
@@ -578,7 +578,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/query_witness.rs",
+        "rust/crates/read/src/query_witness.rs",
         "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
@@ -603,7 +603,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/query_witness.rs",
+        "rust/crates/read/src/query_witness.rs",
         "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
@@ -639,7 +639,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/read/src/read.rs",
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {

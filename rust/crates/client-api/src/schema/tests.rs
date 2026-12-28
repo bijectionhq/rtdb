@@ -3,7 +3,7 @@ use std::{collections::VecDeque, sync::Mutex};
 
 use crate::RaisedFloor;
 use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind};
-use rtdb_typed_model::query::Query;
+use rtdb_read::query::Query;
 use rtdb_storage_encoding::{coord::{Cut, DatabaseId, Version}, id::Iid};
 use rtdb_value::error::{Kind, UnavailableKind};
 

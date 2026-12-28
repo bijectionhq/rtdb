@@ -3271,7 +3271,7 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
 
 #[test]
 fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts() {
-    use rtdb_typed_model::filter::{Predicate, ValidSelect};
+    use rtdb_read::filter::{Predicate, ValidSelect};
     use rtdb_submit::submit::{self as adapter, Evidence, Guard, Refusal, Term};
     use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
     use rtdb_domain::scope::DecisionScope;

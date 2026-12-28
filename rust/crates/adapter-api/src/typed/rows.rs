@@ -16,7 +16,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_schema::model::{
     self as typed, ColumnType, EXPIRES, ID, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value,
 };
-use rtdb_typed_model::read::arrow_rows;
+use rtdb_read::read::arrow_rows;
 use rtdb_submit::submit::{ColumnarSubmitBatch, Instant, PutRow, Term};
 use rtdb_wire::status::Status;
 
@@ -26,7 +26,7 @@ use super::{append::AppendEnvelopeError, reply_bytes::ReplyBytes};
 use rtdb_columnar::ipc::FundedIpcAllocator;
 use crate::status::invalid_request_status;
 
-pub use rtdb_typed_model::read::{
+pub use rtdb_read::read::{
     arrow_answer::SCORE, ARROW_ORIGIN as ORIGIN, ARROW_ORIGIN_DATABASE as ORIGIN_DATABASE,
     ARROW_SYSTEM_FROM as SYSTEM_FROM, ARROW_TYPED_KEY as TYPED_KEY,
 };
@@ -35,9 +35,9 @@ fn invalid(message: &'static str) -> Status {
     invalid_request_status(message)
 }
 
-pub(super) use rtdb_typed_model::read::arrow_field as field;
-pub use rtdb_typed_model::read::arrow_rows::{ReadExtra, ReadExtras};
-pub(super) use rtdb_typed_model::read::arrow_rows::timestamps;
+pub(super) use rtdb_read::read::arrow_field as field;
+pub use rtdb_read::read::arrow_rows::{ReadExtra, ReadExtras};
+pub(super) use rtdb_read::read::arrow_rows::timestamps;
 
 /// One column of a declared type, for the streams that this crate lays out itself.
 pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> { arrow_rows::build(ty, values).map_err(invalid) }
@@ -87,7 +87,7 @@ fn write_batch(batch: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Resul
 }
 
 pub(super) fn value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<Value, Status> {
-    rtdb_typed_model::read::arrow_value::arrow_value_at(ty, array, index).map_err(invalid)
+    rtdb_read::read::arrow_value::arrow_value_at(ty, array, index).map_err(invalid)
 }
 
 fn micros(batch: &RecordBatch, name: &str, index: usize) -> Result<Option<i64>, Status> {
@@ -230,9 +230,9 @@ fn check_schema(def: &TableDef, schema: &Schema, layout: Option<ReadLayout>) -> 
 
 fn check_read_fields(def: &TableDef, schema: &Schema, layout: ReadLayout, has_system_from: bool) -> Result<(), Status> {
     let native = if has_system_from {
-        rtdb_typed_model::read::arrow_read_schema_with_system_from(def)
+        rtdb_read::read::arrow_read_schema_with_system_from(def)
     } else {
-        rtdb_typed_model::read::arrow_read_schema(def)
+        rtdb_read::read::arrow_read_schema(def)
     };
     let score = matches!(layout, ReadLayout::Ranked).then(|| Field::new(SCORE, DataType::Float64, true));
     if !schema.fields().iter().map(AsRef::as_ref).eq(native.fields().iter().map(AsRef::as_ref).chain(score.iter())) {
@@ -381,7 +381,7 @@ fn untyped_layout(bytes: &[u8]) -> Result<TableDef, Status> {
 }
 
 pub(super) fn column_type(field: &Field) -> Result<ColumnType, Status> {
-    rtdb_typed_model::read::arrow_value::column_type_from_field(field).map_err(invalid)
+    rtdb_read::read::arrow_value::column_type_from_field(field).map_err(invalid)
 }
 
 #[cfg(test)]

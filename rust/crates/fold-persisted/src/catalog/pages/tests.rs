@@ -531,7 +531,7 @@ async fn published_table_bodies_reload_through_the_shared_page_cache() {
 async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<()> {
     use crate::history::InstantSeriesDelta;
     use rtdb_schema::instant::Sample;
-    use rtdb_typed_model::{
+    use rtdb_read::{
         filter::{Predicate, ValidSelect},
         query::{Query, SeriesDirection, Shape},
         read::series::Purpose,
@@ -690,7 +690,7 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     };
     for (version, live_at) in [(2, 7), (3, 7), (3, 8)] {
         let mut q = query(SeriesDirection::Descending);
-        q.predicate = q.predicate.and(rtdb_typed_model::filter::Filter::live_at(live_at));
+        q.predicate = q.predicate.and(rtdb_read::filter::Filter::live_at(live_at));
         let expected = raw.select_samples(&q, Version(version), Timestamp(3), RowAccess::All, None,
             |_| false, &mut Workspace::unlimited(), Purpose::Record)?;
         let actual = mixed.read_samples(&q, Version(version), Timestamp(3), RowAccess::All, None,
@@ -2734,7 +2734,7 @@ fn an_owned_table_install_would_refuse_is_never_registered() {
 async fn one_series_update_reuses_radix_subtrees_and_matches_a_cold_writer() -> Result<()> {
     use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
     use rtdb_schema::instant::Sample;
-    use rtdb_typed_model::{
+    use rtdb_read::{
         filter::{Predicate, ValidSelect},
         query::{Query, SeriesDirection, Shape},
         read::series::{Purpose, Values},

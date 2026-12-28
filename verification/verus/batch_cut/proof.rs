@@ -19,7 +19,7 @@ mod line;
 mod cut;
 pub mod coord { pub use crate::{cut::Cut, database::{DatabaseId, Version}}; }
 
-#[path = "../../../rust/crates/typed-model/src/read/batch_cut.rs"]
+#[path = "../../../rust/crates/read/src/read/batch_cut.rs"]
 mod batch_cut;
 
 fn main() {}

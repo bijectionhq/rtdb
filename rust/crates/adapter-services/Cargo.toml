@@ -44,7 +44,7 @@ verus = [
     "rtdb-submit/verus",
     "rtdb-trust/verus",
     "rtdb-tx-contract/verus",
-    "rtdb-typed-model/verus",
+    "rtdb-read/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
 ]
@@ -92,7 +92,7 @@ rtdb-observe.workspace = true
 rtdb-trust = { workspace = true, features = ["relay"] }
 rtdb-tx-contract.workspace = true
 rtdb-query = { workspace = true, features = ["persisted"] }
-rtdb-typed-model.workspace = true
+rtdb-read.workspace = true
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true
 rtdb-wire = { workspace = true, features = ["grpc"] }

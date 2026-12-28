@@ -128,7 +128,7 @@ pub enum PlaceRows {
     /// The rows of these ids.
     Named(BTreeSet<Vec<u8>>),
     /// The rows whose id one of these filters can select. Each filter reads the id.
-    Selected(Vec<rtdb_typed_model::filter::Filter>),
+    Selected(Vec<rtdb_read::filter::Filter>),
 }
 
 /// One change-feed read: the touches of `ranges` of `table` after `after`, through `through` or the head, as `scope`

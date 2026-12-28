@@ -85,8 +85,8 @@ class ProductionFeatures(unittest.TestCase):
 
     def test_arrow_is_opt_in_across_the_client_and_model(self):
         packages = clean()
-        packages["rtdb-client-api"] = ([dep("rtdb-typed-model")], {"arrow": ["rtdb-typed-model/arrow"]})
-        packages["rtdb-typed-model"] = (
+        packages["rtdb-client-api"] = ([dep("rtdb-read")], {"arrow": ["rtdb-read/arrow"]})
+        packages["rtdb-read"] = (
             [dep("index"), dep("rtdb-columnar", optional=True), dep("arrow-schema", kind="dev")],
             {"arrow": ["dep:rtdb-columnar"]},
         )
@@ -99,7 +99,7 @@ class ProductionFeatures(unittest.TestCase):
         packages["index"][0].append(dep("arrow-buffer"))
         packages["rtdb-client-api"][1]["default"] = ["arrow"]
         self.assertEqual(production_features.problems(meta(**packages)), [
-            "rtdb-typed-model links arrow-buffer by default",
+            "rtdb-read links arrow-buffer by default",
             "rtdb-client-api links arrow-buffer by default",
             "rtdb-client-api links rtdb-columnar by default",
             "rtdb-client-api has nonempty default features",

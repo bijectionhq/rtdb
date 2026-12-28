@@ -5,7 +5,7 @@ mod scalar_id;
 
 #[path = "../../../rust/crates/lang/src/functions/spatial/spatial_w43_step.rs"]
 mod spatial_w43_step;
-#[path = "../../../rust/crates/typed-model/src/query/query_w43_step.rs"]
+#[path = "../../../rust/crates/read/src/query/query_w43_step.rs"]
 mod query_w43_step;
 
 mod laws;

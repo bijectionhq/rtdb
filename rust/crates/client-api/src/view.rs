@@ -1,5 +1,5 @@
 //! A maintained view of one scope, read over [`Database::read`], so that every database answers it alike.
-use rtdb_typed_model::{filter::Predicate, query::{Answer, Query, Shape}, read::AdapterRow, view::{ViewContent, ViewDef, ViewKind}};
+use rtdb_read::{filter::Predicate, query::{Answer, Query, Shape}, read::AdapterRow, view::{ViewContent, ViewDef, ViewKind}};
 use rtdb_schema::model::Value;
 use {rtdb_value::error::{Anomaly, FaultKind, Kind}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 

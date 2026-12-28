@@ -3,7 +3,7 @@
 #[path = "../../../rust/crates/fold-core/src/erasure/mask/mask_step.rs"]
 pub mod mask_step;
 
-#[path = "../../../rust/crates/typed-model/src/filter/filter_step.rs"]
+#[path = "../../../rust/crates/read/src/filter/filter_step.rs"]
 pub mod filter_step;
 
 #[path = "../../../rust/crates/query/src/judge/decision_step.rs"]

@@ -6,9 +6,9 @@ mod byte_text_step;
 mod admin_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs"]
 mod region_recovery_w39_step;
-#[path = "../../../rust/crates/typed-model/src/read/series/range/range_step.rs"]
+#[path = "../../../rust/crates/read/src/read/series/range/range_step.rs"]
 mod range_step;
-#[path = "../../../rust/crates/typed-model/src/read/series/range/range_w40_step.rs"]
+#[path = "../../../rust/crates/read/src/read/series/range/range_w40_step.rs"]
 mod range_w40_step;
 
 mod laws;

@@ -1,6 +1,6 @@
 //! Which put is live whatever is stored.
 //!
-//! `verification/verus/w41_c07_steps` mounts this file and `rust/crates/typed-model` verifies it in place.
+//! `verification/verus/w41_c07_steps` mounts this file and `rust/crates/read` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

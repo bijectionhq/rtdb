@@ -2060,7 +2060,7 @@ async fn a_replay_waits_for_its_turn_beyond_the_memory_of_the_node_and_gives_it_
 /// in the record: a follower that knows of the retirement replays a write that the author accepted without it.
 #[tokio::test]
 async fn a_guard_from_before_a_retired_erase_reads_again_and_no_replay_asks() -> Result<()> {
-    use rtdb_typed_model::filter::{Predicate, ValidSelect};
+    use rtdb_read::filter::{Predicate, ValidSelect};
     use rtdb_submit::submit::{Evidence, Guard, Refusal};
 
     let guarded = |key: u8, since| {
@@ -2097,7 +2097,7 @@ async fn a_guard_from_before_a_retired_erase_reads_again_and_no_replay_asks() ->
 /// since the erase stands.
 #[tokio::test]
 async fn an_answer_from_before_a_retired_erase_is_an_invalid_witness() -> Result<()> {
-    use rtdb_typed_model::{filter::{Predicate, ValidSelect}, query::{Answer, Query, Shape}, read::TypedAnswer};
+    use rtdb_read::{filter::{Predicate, ValidSelect}, query::{Answer, Query, Shape}, read::TypedAnswer};
     use rtdb_submit::submit::{Evidence, Guard, Refusal};
     use rtdb_schema::model::TableDef;
     use rtdb_query::sections::query_witness::QueryReplay;
@@ -2127,7 +2127,7 @@ async fn an_answer_from_before_a_retired_erase_is_an_invalid_witness() -> Result
         let (sealed, recipe) = (vec![7; 24], vec![2; 48]);
         let mut request = BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionScope::unrestricted());
         let adapter = request.adapter.as_mut().unwrap();
-        let dependency = rtdb_typed_model::query_witness::QueryWitness { sealed, recipe };
+        let dependency = rtdb_read::query_witness::QueryWitness { sealed, recipe };
         adapter.answers.insert(dependency.cache_key(), Ok(answer.clone()));
         adapter.submit.guards = vec![Guard::Query(dependency)];
         request
@@ -2202,7 +2202,7 @@ async fn a_family_erase_resolution_refunds_the_bound_of_each_row_it_ends_once() 
 #[tokio::test]
 async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Result<()> {
     use rtdb_fold_persisted::{persisted::{prefetch, read_admission}, sections::TxBatch};
-    use rtdb_typed_model::filter::{Predicate, ValidSelect};
+    use rtdb_read::filter::{Predicate, ValidSelect};
     use rtdb_submit::submit::{EraseScope, Evidence, Guard, HistoryWindow, Mutation, Refusal};
 
     const UNIT: &[u8] = b"unit/subject-of-the-erase";

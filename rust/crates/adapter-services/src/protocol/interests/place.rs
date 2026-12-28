@@ -4,7 +4,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_typed_model::filter::{index_shape, Asked, Column, Filter, Keyset, OrderKey};
+use rtdb_read::filter::{index_shape, Asked, Column, Filter, Keyset, OrderKey};
 use rtdb_changes::{interest::Selection, interest::ordered_key::OrderedKey};
 use rtdb_schema::model::Value;
 

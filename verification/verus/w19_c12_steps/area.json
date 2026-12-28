@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/ipc/src/decoded_schema.rs",
     "rust/crates/ipc/src/nulls.rs",
-    "rust/crates/typed-model/src/filter/operand.rs",
+    "rust/crates/read/src/filter/operand.rs",
     "rust/crates/adapter-api/src/evidence/retired_wire.rs",
     "rust/crates/fold-persisted/src/durable_roots/fetch.rs"
   ],
@@ -28,15 +28,15 @@
     "proof::decoded_schema_step::nullable_leg": "rust/crates/ipc/src/decoded_schema_step.rs",
     "proof::decoded_schema_step::map_key": "rust/crates/ipc/src/decoded_schema_step.rs",
     "proof::decoded_schema_step::reuse_offsets": "rust/crates/ipc/src/decoded_schema_step.rs",
-    "proof::operand_step::id_prefix": "rust/crates/typed-model/src/filter/operand_step.rs",
-    "proof::operand_step::field_holds_null": "rust/crates/typed-model/src/filter/operand_step.rs",
-    "proof::operand_step::system_holds_null": "rust/crates/typed-model/src/filter/operand_step.rs",
-    "proof::operand_step::refusal": "rust/crates/typed-model/src/filter/operand_step.rs",
-    "proof::operand_step::missing_required": "rust/crates/typed-model/src/filter/operand_step.rs",
-    "proof::operand_step::geometry_fault": "rust/crates/typed-model/src/filter/operand_step.rs",
-    "proof::operand_step::null_is_decisive": "rust/crates/typed-model/src/filter/operand_step.rs",
-    "proof::operand_step::keyset_width": "rust/crates/typed-model/src/filter/operand_step.rs",
-    "proof::operand_step::needs_shape": "rust/crates/typed-model/src/filter/operand_step.rs",
+    "proof::operand_step::id_prefix": "rust/crates/read/src/filter/operand_step.rs",
+    "proof::operand_step::field_holds_null": "rust/crates/read/src/filter/operand_step.rs",
+    "proof::operand_step::system_holds_null": "rust/crates/read/src/filter/operand_step.rs",
+    "proof::operand_step::refusal": "rust/crates/read/src/filter/operand_step.rs",
+    "proof::operand_step::missing_required": "rust/crates/read/src/filter/operand_step.rs",
+    "proof::operand_step::geometry_fault": "rust/crates/read/src/filter/operand_step.rs",
+    "proof::operand_step::null_is_decisive": "rust/crates/read/src/filter/operand_step.rs",
+    "proof::operand_step::keyset_width": "rust/crates/read/src/filter/operand_step.rs",
+    "proof::operand_step::needs_shape": "rust/crates/read/src/filter/operand_step.rs",
     "proof::laws::a_read_has_the_query_bound": "verification/verus/w19_c12_steps/laws.rs",
     "proof::laws::a_longer_retained_frame_never_frees_memory": "verification/verus/w19_c12_steps/laws.rs",
     "proof::laws::an_unread_reply_never_proves_nonexecution": "verification/verus/w19_c12_steps/laws.rs",
@@ -474,14 +474,14 @@
       "defect": "Rejects a full-width prefix.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "find": "    bytes <= limit\n",
           "replace": "    bytes < limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "function": "id_prefix",
           "category": "postcondition not satisfied"
         }
@@ -491,14 +491,14 @@
       "defect": "Refuses null when the operand has no declared field.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "find": "Some(flag) => flag, None => true",
           "replace": "Some(flag) => flag, None => false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "function": "field_holds_null",
           "category": "postcondition not satisfied"
         }
@@ -508,14 +508,14 @@
       "defect": "Rules out null for an unresolved field.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "find": "    match nullable { Some(flag) => flag, None => true }\n",
           "replace": "    match nullable { Some(flag) => flag, None => false }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "function": "field_holds_null",
           "category": "postcondition not satisfied"
         }
@@ -525,14 +525,14 @@
       "defect": "Disallows null expiration.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "find": "    valid_to || expires\n",
           "replace": "    valid_to\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "function": "system_holds_null",
           "category": "postcondition not satisfied"
         }
@@ -542,14 +542,14 @@
       "defect": "Confuses a null-test refusal with a key refusal.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "find": "fn refusal(null_test: bool) -> Refusal {\n    if null_test { Refusal::Null } else { Refusal::Key }",
           "replace": "fn refusal(null_test: bool) -> Refusal {\n    if null_test { Refusal::Key } else { Refusal::Null }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "function": "refusal",
           "category": "postcondition not satisfied"
         }
@@ -559,14 +559,14 @@
       "defect": "Requires an optional field.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "find": "    !present && !nullable\n",
           "replace": "    !present\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "function": "missing_required",
           "category": "postcondition not satisfied"
         }
@@ -576,14 +576,14 @@
       "defect": "Rejects canonical geometry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "find": "    !canonical\n",
           "replace": "    canonical\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "function": "geometry_fault",
           "category": "postcondition not satisfied"
         }
@@ -593,14 +593,14 @@
       "defect": "Treats a nested null test as the whole condition.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "find": "    !conjunction\n",
           "replace": "    conjunction\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "function": "null_is_decisive",
           "category": "postcondition not satisfied"
         }
@@ -610,14 +610,14 @@
       "defect": "Skips the final id operand.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "find": "    if supplied <= order { supplied } else { order + 1 }\n",
           "replace": "    if supplied <= order { supplied } else { order }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "function": "keyset_width",
           "category": "postcondition not satisfied"
         }
@@ -627,14 +627,14 @@
       "defect": "Checks the shape of an untyped null.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "find": "    !kind_fault && !null\n",
           "replace": "    !kind_fault\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
+          "file": "rust/crates/read/src/filter/operand_step.rs",
           "function": "needs_shape",
           "category": "postcondition not satisfied"
         }

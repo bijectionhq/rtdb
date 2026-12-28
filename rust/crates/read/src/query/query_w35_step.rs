@@ -1,6 +1,6 @@
 //! What the groups of an aggregate are charged. A sum that leaves its range stays at the greatest amount, which no budget admits.
 //!
-//! `verification/verus/w35_c06_steps` mounts this file and `rust/crates/typed-model` verifies it in place.
+//! `verification/verus/w35_c06_steps` mounts this file and `rust/crates/read` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

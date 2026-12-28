@@ -32,7 +32,7 @@ use rtdb_tx::{
     decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys}, request::Request, system_time::TimeReq,
     transact::{AnswerFloor, Frame, GrantedTime, GuardedWrite, TransactState, TransactionRecord, answer_replay::AnswerReplays, read_until},
 };
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::WitnessSelection,
     query::Query,
     query_witness::QueryWitness,
@@ -418,7 +418,7 @@ impl Engine {
     }
 
     pub(crate) async fn verdict(
-        &self, witness: &WitnessEvidence<WitnessSelection, rtdb_typed_model::summary_witness::SummaryWitness>,
+        &self, witness: &WitnessEvidence<WitnessSelection, rtdb_read::summary_witness::SummaryWitness>,
         scope: &ScopeFilter, now: Timestamp,
     ) -> Result<std::result::Result<Option<Timestamp>, u64>> {
         use rtdb_tx_contract::premises::LiveWitness;
@@ -431,7 +431,7 @@ impl Engine {
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) async fn watch(
         &self, dependency: &QueryWitness, scope: &ScopeFilter,
-    ) -> Result<WitnessEvidence<WitnessSelection, rtdb_typed_model::summary_witness::SummaryWitness>> {
+    ) -> Result<WitnessEvidence<WitnessSelection, rtdb_read::summary_witness::SummaryWitness>> {
         let replay = rtdb_tx::transact::open_query_replay(
             self.id().uuid(), self.storage.keys.as_ref(), &self.storage.answers, dependency, |_, _| Ok(()),
         ).await?;

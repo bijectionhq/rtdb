@@ -48,7 +48,7 @@ fn deps_stay_within_the_kernel_dag() {
         ("rtdb-erase-ledger", &[
             "rtdb-blob", "rtdb-budget", "rtdb-buggify", "rtdb-domain", "rtdb-dr-recovery", "rtdb-effects",
             "rtdb-fold-core", "rtdb-format", "rtdb-index", "rtdb-keys", "rtdb-lineage", "rtdb-reclaim", "rtdb-store",
-            "rtdb-typed-model", "rtdb-unit-store", "rtdb-value",
+            "rtdb-read", "rtdb-unit-store", "rtdb-value",
         ][..]),
         ("rtdb-fold-core", &["rtdb-budget", "rtdb-domain", "rtdb-history", "rtdb-value"][..]),
         ("rtdb-fold-persisted", &[
@@ -57,7 +57,7 @@ fn deps_stay_within_the_kernel_dag() {
             "rtdb-format", "rtdb-frame-evidence", "rtdb-geometry", "rtdb-history", "rtdb-index", "rtdb-ipc",
             "rtdb-keys", "rtdb-lineage", "rtdb-log", "rtdb-reclaim", "rtdb-reclaim-ledger", "rtdb-record-payload",
             "rtdb-schema-vocab", "rtdb-scratch", "rtdb-store", "rtdb-text", "rtdb-text-epochs",
-            "rtdb-tx-contract", "rtdb-typed-model", "rtdb-unit-store", "rtdb-value",
+            "rtdb-tx-contract", "rtdb-read", "rtdb-unit-store", "rtdb-value",
         ][..]),
         ("rtdb-format", &[
             "rtdb-arrow-ipc", "rtdb-budget", "rtdb-columnar", "rtdb-history", "rtdb-ipc", "rtdb-schema-vocab",
@@ -109,9 +109,9 @@ fn deps_stay_within_the_kernel_dag() {
         ("rtdb-text", &["rtdb-value"][..]),
         ("rtdb-text-epochs", &["rtdb-domain", "rtdb-index", "rtdb-text", "rtdb-value"][..]),
         ("rtdb-tx-contract", &[
-            "rtdb-budget", "rtdb-columnar", "rtdb-domain", "rtdb-frame-evidence", "rtdb-ipc", "rtdb-schema-vocab", "rtdb-typed-model", "rtdb-value",
+            "rtdb-budget", "rtdb-columnar", "rtdb-domain", "rtdb-frame-evidence", "rtdb-ipc", "rtdb-schema-vocab", "rtdb-read", "rtdb-value",
         ][..]),
-        ("rtdb-typed-model", &[
+        ("rtdb-read", &[
             "rtdb-budget", "rtdb-columnar", "rtdb-domain", "rtdb-geometry", "rtdb-history", "rtdb-index",
             "rtdb-index-witness", "rtdb-text", "rtdb-value",
         ][..]),

@@ -2,20 +2,20 @@
 
 use rtdb_schema::model::ColumnRules;
 use rtdb_changes::interest::{ChangeProjection, Selection};
-use rtdb_typed_model::filter::{
+use rtdb_read::filter::{
     IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector,
     KeySource, KeyInputs,
 };
 use rtdb_index::projection::RouterScheme;
 use rtdb_index::total::Overflow;
 use rtdb_index::lifecycle::SectionCoverage;
-use rtdb_typed_model::read::{CursorCut, CursorCuts, Described, DescribedStage, Read, StageFailure};
+use rtdb_read::read::{CursorCut, CursorCuts, Described, DescribedStage, Read, StageFailure};
 use rtdb_submit::submit::Mutation;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect},
     query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, SpatialRelation, Staged, FuseComponent, FuseRank, JoinLeft, JoinRight, MAX_FUSE_COMPONENTS, VectorServed},
 };
@@ -882,7 +882,7 @@ pub fn vector_served_to_wire(served: &VectorServed) -> proto::VectorServed {
         Nearness::Approximate { recall } => (Mode::Approximate, recall.0),
     };
     use proto::vector_served::Route;
-    use rtdb_typed_model::{query::VectorRoute, read::ExactFallback};
+    use rtdb_read::{query::VectorRoute, read::ExactFallback};
     let route = match served.route {
         VectorRoute::Unknown => Route::Unknown,
         VectorRoute::Flat => Route::Flat,
@@ -1111,8 +1111,8 @@ fn decode_shape_scan_or_count(wire: &proto::query::Shape) -> Result<Shape, Statu
         Wire::InstantSeries(rows) => Ok(Shape::InstantSeries {
             reduction: rows.reduction.as_ref().map(series::decode).transpose()?,
             direction: match rows.direction {
-                1 => rtdb_typed_model::query::SeriesDirection::Ascending,
-                2 => rtdb_typed_model::query::SeriesDirection::Descending,
+                1 => rtdb_read::query::SeriesDirection::Ascending,
+                2 => rtdb_read::query::SeriesDirection::Descending,
                 _ => return Err(invalid("a series read requires ascending or descending order")),
             },
             ids: rows.ids.iter().map(|id| id.to_vec()).collect(),
@@ -1149,8 +1149,8 @@ fn decode_shape_meta_or_agg(wire: &proto::query::Shape) -> Result<Shape, Status>
     Ok(match wire {
         Wire::CountContributors(r) => {
             let witness = r.witness.as_ref().ok_or_else(|| invalid("missing count witness"))?;
-            Shape::CountContributors(rtdb_typed_model::count_contributors::Request {
-                witness: rtdb_typed_model::query_witness::QueryWitness { sealed: witness.token.to_vec(), recipe: witness.recipe.to_vec() }, columns: r.columns.iter().cloned().collect(),
+            Shape::CountContributors(rtdb_read::count_contributors::Request {
+                witness: rtdb_read::query_witness::QueryWitness { sealed: witness.token.to_vec(), recipe: witness.recipe.to_vec() }, columns: r.columns.iter().cloned().collect(),
                 after: r.after.as_ref().map(answer::contributor_position_from_wire).transpose()?,
             })
         }
@@ -1406,10 +1406,10 @@ fn join_left_cursor(cursor: &proto::RankedCursor) -> Result<JoinLeft, Status> {
     Ok(left)
 }
 
-pub fn join_cursor(cursor: &proto::query::JoinCursor) -> Result<rtdb_typed_model::query::JoinCursor, Status> {
+pub fn join_cursor(cursor: &proto::query::JoinCursor) -> Result<rtdb_read::query::JoinCursor, Status> {
     let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a join cursor must name its cut"))?;
     let cut = cut.told().map_err(|refused| invalid_request_status(format!("the cut of a join cursor: {refused}")))?;
-    Ok(rtdb_typed_model::query::JoinCursor {
+    Ok(rtdb_read::query::JoinCursor {
         cut: Cut::new(cut.database, cut.position),
         generation: cursor.generation.as_ref().try_into().map_err(|_| invalid("a join cursor generation must hold 32 bytes"))?,
         left: cursor.left.as_ref().map(join_left_cursor).transpose()?,
@@ -1927,7 +1927,7 @@ pub fn guard(wire: &proto::Guard) -> Result<rtdb_submit::submit::Guard, Status> 
         }),
         Some(Guard::Absent(selection)) => Ok(rtdb_submit::submit::Guard::Absent { predicate: predicate(Some(selection))? }),
         Some(Guard::Witnessed(sealed)) => Ok(rtdb_submit::submit::Guard::Witnessed { sealed: sealed.to_vec() }),
-        Some(Guard::Query(witness)) => Ok(rtdb_submit::submit::Guard::Query(rtdb_typed_model::query_witness::QueryWitness {
+        Some(Guard::Query(witness)) => Ok(rtdb_submit::submit::Guard::Query(rtdb_read::query_witness::QueryWitness {
             sealed: witness.token.to_vec(), recipe: witness.recipe.to_vec(),
         })),
         Some(Guard::Claim(_) | Guard::Version(_) | Guard::CountAtMost(_)) => Err(invalid("Unexpected statement guard")),

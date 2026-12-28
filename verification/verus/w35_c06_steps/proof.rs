@@ -6,7 +6,7 @@ mod float;
 mod prepared_w35_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs"]
 mod lowering_w35_step;
-#[path = "../../../rust/crates/typed-model/src/query/query_w35_step.rs"]
+#[path = "../../../rust/crates/read/src/query/query_w35_step.rs"]
 mod query_w35_step;
 #[path = "../../../rust/crates/fold-persisted/src/obligations/disposal_step.rs"]
 mod due_w35_step;

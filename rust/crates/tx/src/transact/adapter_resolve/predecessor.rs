@@ -108,8 +108,8 @@ fn range(table: &TableRef, (lo, hi): KeyRange) -> ReadKey {
 impl GuardSeek {
     pub(super) fn of(predicate: &Predicate, visibility: Option<&ScopeTagColumn>) -> Self {
         let filter = predicate.row_filter();
-        let posting = filter.and_then(rtdb_typed_model::filter::sought::sought_posting).map(|posting| posting.digest());
-        let ends = bounded_expiry(filter.and_then(rtdb_typed_model::filter::sought::expiry_range));
+        let posting = filter.and_then(rtdb_read::filter::sought::sought_posting).map(|posting| posting.digest());
+        let ends = bounded_expiry(filter.and_then(rtdb_read::filter::sought::expiry_range));
         seek_of(visibility.is_some(), posting, ends, predicate.every_place())
     }
 }
@@ -327,7 +327,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     fn read_answer_guard(
         &mut self,
         request: &super::super::AdapterSubmission,
-        dependency: &rtdb_typed_model::query_witness::QueryWitness,
+        dependency: &rtdb_read::query_witness::QueryWitness,
         assigned: Option<Timestamp>,
         answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
     ) -> Result<()> {
@@ -689,7 +689,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         witness_line::witnessed(self.witnesses.get(sealed), time, self.head.cut.through)
     }
 
-    fn answer_conflict(&self, dependency: &rtdb_typed_model::query_witness::QueryWitness, _: Timestamp) -> std::result::Result<Option<Version>, WitnessError> {
+    fn answer_conflict(&self, dependency: &rtdb_read::query_witness::QueryWitness, _: Timestamp) -> std::result::Result<Option<Version>, WitnessError> {
         witness_line::answered(self.answers.get(&dependency.cache_key()))
     }
 

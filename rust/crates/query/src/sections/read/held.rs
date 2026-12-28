@@ -6,7 +6,7 @@
 //! Any other reader holds only windows that the scope it reads under admits whole, so a section of an excluded place or
 //! an unadmitted label prefix is never opened, charged or merged, and contributes nothing to the read's admission.
 
-use rtdb_typed_model::read::{OwnerSectionSource, ReadSections};
+use rtdb_read::read::{OwnerSectionSource, ReadSections};
 use std::collections::BTreeSet;
 
 use rtdb_index::{ranked_sections::RankedSectionsAtPlace, section::{IndexRead, SectionKey}};

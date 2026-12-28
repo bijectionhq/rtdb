@@ -30,8 +30,8 @@ pub(super) fn counted(count: u64, before: bool, after: bool) -> Option<u64> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use rtdb_schema::model::{ColumnDef, ColumnType, F64, TableDef, TableName, Value};
-    use rtdb_typed_model::query::tuple_expr::compare_values;
-    use rtdb_typed_model::filter::ordered_key::ordered_tuple_key;
+    use rtdb_read::query::tuple_expr::compare_values;
+    use rtdb_read::filter::ordered_key::ordered_tuple_key;
     use super::{super::admits_tuple, counted};
 
     fn one_column(ty: ColumnType) -> TableDef {

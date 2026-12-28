@@ -5,7 +5,7 @@
     "rust/crates/sql/src/syntax_walk.rs",
     "rust/crates/cell-registers/src/records/control_members.rs",
     "rust/crates/query/src/trace.rs",
-    "rust/crates/typed-model/src/read/series.rs",
+    "rust/crates/read/src/read/series.rs",
     "rust/crates/erasure/src/storage.rs",
     "rust/crates/erasure/src/passes/erasure.rs"
   ],
@@ -71,17 +71,17 @@
     "proof::trace_step::attribute_target": "rust/crates/query/src/trace_step.rs",
     "proof::trace_step::pull_rows": "rust/crates/query/src/trace_step.rs",
     "proof::trace_step::estimates": "rust/crates/query/src/trace_step.rs",
-    "proof::series_step::asks_ids": "rust/crates/typed-model/src/read/series_step.rs",
-    "proof::series_step::selected_id": "rust/crates/typed-model/src/read/series_step.rs",
-    "proof::series_step::label": "rust/crates/typed-model/src/read/series_step.rs",
-    "proof::series_step::withheld_units": "rust/crates/typed-model/src/read/series_step.rs",
-    "proof::series_step::holds": "rust/crates/typed-model/src/read/series_step.rs",
-    "proof::series_step::edit_address": "rust/crates/typed-model/src/read/series_step.rs",
-    "proof::series_step::check_extent": "rust/crates/typed-model/src/read/series_step.rs",
-    "proof::series_step::probe_mask": "rust/crates/typed-model/src/read/series_step.rs",
-    "proof::series_step::disturbs": "rust/crates/typed-model/src/read/series_step.rs",
-    "proof::series_step::cursor_matches": "rust/crates/typed-model/src/read/series_step.rs",
-    "proof::series_step::resume_row": "rust/crates/typed-model/src/read/series_step.rs",
+    "proof::series_step::asks_ids": "rust/crates/read/src/read/series_step.rs",
+    "proof::series_step::selected_id": "rust/crates/read/src/read/series_step.rs",
+    "proof::series_step::label": "rust/crates/read/src/read/series_step.rs",
+    "proof::series_step::withheld_units": "rust/crates/read/src/read/series_step.rs",
+    "proof::series_step::holds": "rust/crates/read/src/read/series_step.rs",
+    "proof::series_step::edit_address": "rust/crates/read/src/read/series_step.rs",
+    "proof::series_step::check_extent": "rust/crates/read/src/read/series_step.rs",
+    "proof::series_step::probe_mask": "rust/crates/read/src/read/series_step.rs",
+    "proof::series_step::disturbs": "rust/crates/read/src/read/series_step.rs",
+    "proof::series_step::cursor_matches": "rust/crates/read/src/read/series_step.rs",
+    "proof::series_step::resume_row": "rust/crates/read/src/read/series_step.rs",
     "proof::storage_step::keeps_copies": "rust/crates/erasure/src/storage_step.rs",
     "proof::storage_step::deadline_source": "rust/crates/erasure/src/storage_step.rs",
     "proof::storage_step::archive_inputs": "rust/crates/erasure/src/storage_step.rs",
@@ -549,24 +549,24 @@
     "w19_c13_series_asks_ids": {
       "defect": "Series prefix reads consult the explicit id set.",
       "mutate": [{
-        "file": "rust/crates/typed-model/src/read/series_step.rs",
+        "file": "rust/crates/read/src/read/series_step.rs",
         "find": "    place && !has_prefix\n",
         "replace": "    place\n"
       }],
-      "expect": [{"file": "rust/crates/typed-model/src/read/series_step.rs", "function": "asks_ids", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/read/src/read/series_step.rs", "function": "asks_ids", "category": "postcondition not satisfied"}]
     },
     "w19_c13_series_selected_id": {
       "defect": "Ignores an explicit series prefix.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "find": "    place && match prefix_match { Some(matches) => matches, None => listed }\n",
           "replace": "    place && listed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "function": "selected_id",
           "category": "postcondition not satisfied"
         }
@@ -576,14 +576,14 @@
       "defect": "Uses the sample label for place visibility.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "find": "    if by_place { place } else { sample }\n",
           "replace": "    sample\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "function": "label",
           "category": "postcondition not satisfied"
         }
@@ -593,14 +593,14 @@
       "defect": "Treats every checked sample as erased.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "find": "    matches!(erased, Some(true))\n",
           "replace": "    erased.is_some()\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "function": "withheld_units",
           "category": "postcondition not satisfied"
         }
@@ -610,14 +610,14 @@
       "defect": "Allows a commit before the requested present.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "find": "    !before_present && boundaries_hold\n",
           "replace": "    boundaries_hold\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "function": "holds",
           "category": "postcondition not satisfied"
         }
@@ -627,14 +627,14 @@
       "defect": "Admits an edit from another table.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "find": "    same_table && selected\n",
           "replace": "    selected\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "function": "edit_address",
           "category": "postcondition not satisfied"
         }
@@ -644,14 +644,14 @@
       "defect": "Loses span evidence on disagreement.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "find": "    !span || !agrees\n",
           "replace": "    !span\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "function": "check_extent",
           "category": "postcondition not satisfied"
         }
@@ -661,14 +661,14 @@
       "defect": "Looks up masks for non-point extents.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "find": "    first == last\n",
           "replace": "    first != last\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "function": "probe_mask",
           "category": "postcondition not satisfied"
         }
@@ -678,14 +678,14 @@
       "defect": "Lets one mask suppress a range.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "find": "    relevant && (first != last || !masked)\n",
           "replace": "    relevant && !masked\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "function": "disturbs",
           "category": "postcondition not satisfied"
         }
@@ -695,14 +695,14 @@
       "defect": "Refuses a matching continuation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "find": "    match binding { None => true, Some(equal) => equal }\n",
           "replace": "    binding.is_none()\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "function": "cursor_matches",
           "category": "postcondition not satisfied"
         }
@@ -712,14 +712,14 @@
       "defect": "Returns a cursor on the final page.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "find": "    if more { last } else { None }\n",
           "replace": "    last\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series_step.rs",
+          "file": "rust/crates/read/src/read/series_step.rs",
           "function": "resume_row",
           "category": "postcondition not satisfied"
         }

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/cell-registers/src/byte_text.rs",
     "rust/crates/adapter-services/src/protocol/decode/admin.rs",
-    "rust/crates/typed-model/src/read/series/range.rs",
+    "rust/crates/read/src/read/series/range.rs",
     "rust/crates/cell/src/lifecycle/region_recovery.rs"
   ],
   "flags": [
@@ -20,13 +20,13 @@
     "proof::region_recovery_w39_step::is_counted": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
     "proof::region_recovery_w39_step::names_each_once": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
     "proof::region_recovery_w39_step::grant_end": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
-    "proof::range_step::splits_off": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_step::goes_left": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_step::place": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_step::precedes": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_step::behind": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_w40_step::shared_range": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
-    "proof::range_w40_step::is_last": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
+    "proof::range_step::splits_off": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_step::goes_left": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_step::place": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_step::precedes": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_step::behind": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_w40_step::shared_range": "rust/crates/read/src/read/series/range/range_w40_step.rs",
+    "proof::range_w40_step::is_last": "rust/crates/read/src/read/series/range/range_w40_step.rs",
     "proof::laws::a_search_has_one_part_in_a_node": "verification/verus/w39_c06_steps/laws.rs",
     "proof::laws::a_later_order_never_ends_a_grant_earlier": "verification/verus/w39_c06_steps/laws.rs"
   },

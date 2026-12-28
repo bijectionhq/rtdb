@@ -8,7 +8,7 @@ use effect_kind::EffectKind;
 
 extern crate self as rtdb_fold_core;
 extern crate self as rtdb_fold_persisted;
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 extern crate self as rtdb_submit;
 
 // Only the production enum's discriminant is observed. Keep the payload types distinct.

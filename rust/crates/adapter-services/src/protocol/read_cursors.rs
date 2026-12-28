@@ -1,6 +1,6 @@
 use rtdb_adapter_api::typed::DecodedQuery;
 use rtdb_adapter_feeds::read_tokens::ReadTokens;
-use rtdb_typed_model::query::Query;
+use rtdb_read::query::Query;
 
 use crate::protocol::{Outcome, status::{RefusalSite, routed_refusal}};
 

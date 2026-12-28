@@ -24,7 +24,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::ranked_step::distance_hit": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::distance_hit": "rust/crates/read/src/query/ranked/ranked_step.rs",
     "proof::mark_step::build_key_metadata_bytes": "rust/crates/query-operators/src/mark_step.rs",
     "proof::mark_step::should_reuse_key_backing": "rust/crates/query-operators/src/mark_step.rs",
     "proof::mark_step::batch_membership_key_valid": "rust/crates/query-operators/src/mark_step.rs",
@@ -113,29 +113,29 @@
     "proof::changes_step::valid_end_bound": "rust/crates/changes/src/changes/changes_step.rs",
     "proof::changes_step::visible_history_effective_limit": "rust/crates/changes/src/changes/changes_step.rs",
     "proof::changes_step::end_action_is_unfiltered_non_delete": "rust/crates/changes/src/changes/changes_step.rs",
-    "proof::ranked_step::hit_page_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::cursor_position_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::footprint_base_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::footprint_entry_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::footprint_derived_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::meta_frequencies_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::described_item_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::position_heap_total_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::ranked_score_valid": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::hit_page_bytes": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::cursor_position_bytes": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::footprint_base_bytes": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::footprint_entry_bytes": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::footprint_derived_bytes": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::meta_frequencies_bytes": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::described_item_bytes": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::position_heap_total_bytes": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::ranked_score_valid": "rust/crates/read/src/query/ranked/ranked_step.rs",
     "proof::laws::only_regions_admit_hidden_candidates": "verification/verus/w11_ttqel_steps/laws.rs",
-    "proof::ranked_step::page_order": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::projected_bounds": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::projected_end": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::projected_hit": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::ranked_identity": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::ranked_position": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::ranked_successor": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::ranked_order_max_hits": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::first_batch_window_len": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::may_include_equal_prefix": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::hit_charge_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::recall_bound_index": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
-    "proof::ranked_step::page_byte_capacity": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::page_order": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::projected_bounds": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::projected_end": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::projected_hit": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::ranked_identity": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::ranked_position": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::ranked_successor": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::ranked_order_max_hits": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::first_batch_window_len": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::may_include_equal_prefix": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::hit_charge_bytes": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::recall_bound_index": "rust/crates/read/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::page_byte_capacity": "rust/crates/read/src/query/ranked/ranked_step.rs",
     "proof::column_step::pick_indices_bytes": "rust/crates/eval/src/run/column/column_step.rs",
     "proof::column_step::materialize_scalar_plan": "rust/crates/eval/src/run/column/column_step.rs",
     "proof::column_step::field_is_nullable": "rust/crates/eval/src/run/column/column_step.rs",
@@ -166,14 +166,14 @@
       "defect": "A new distance page repeats its lower cursor.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "    ordered && fresh && !repeated",
           "replace": "    ordered && fresh"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "distance_hit",
           "category": "postcondition not satisfied"
         }
@@ -1733,14 +1733,14 @@
       "defect": "Reports a full page instead of refusing an unrepresentable row charge.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "    (held_bytes as u64).checked_add(RANKED_HIT_OVERHEAD)\n}",
           "replace": "    Some((held_bytes as u64).saturating_add(RANKED_HIT_OVERHEAD))\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "hit_page_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1750,14 +1750,14 @@
       "defect": "Drops RANKED_HIT_OVERHEAD from hit page bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "    (held_bytes as u64).checked_add(RANKED_HIT_OVERHEAD)\n}",
           "replace": "    Some(held_bytes as u64)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "hit_page_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1767,14 +1767,14 @@
       "defect": "Drops header size from cursor byte estimate.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "    (header as u64).checked_add(pos_heap)\n}",
           "replace": "    let _ = header; Some(pos_heap)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "cursor_position_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1784,14 +1784,14 @@
       "defect": "Drops table name length from footprint base bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "    with_schema.checked_add(name_len as u64)\n}",
           "replace": "    let _ = name_len; Some(with_schema)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "footprint_base_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1801,14 +1801,14 @@
       "defect": "Drops 24-byte entry overhead from footprint.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "    with_entry.checked_add(24)\n}",
           "replace": "    Some(with_entry)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "footprint_entry_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1818,14 +1818,14 @@
       "defect": "Drops 256-byte derived overhead.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "    if has_derived {\n        total.checked_add(256)",
           "replace": "    if has_derived {\n        Some(total)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "footprint_derived_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1835,14 +1835,14 @@
       "defect": "Drops frequency bytes from metadata total.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "    base.checked_add(freq_bytes)\n}",
           "replace": "    let _ = freq_bytes; Some(base)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "meta_frequencies_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1852,14 +1852,14 @@
       "defect": "Drops extra bytes from described item estimate.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "    b.checked_add(extra)\n}",
           "replace": "    let _ = extra; Some(b)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "described_item_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1869,14 +1869,14 @@
       "defect": "Drops table name length from position heap bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "    b.saturating_add(name_len as u64)\n}",
           "replace": "    let _ = name_len; b\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "position_heap_total_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1884,33 +1884,33 @@
     },
     "a_vector_orders_the_worst_hit_first": {
       "defect": "Vector distance uses the descending text ordering.",
-      "mutate": [{"file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs", "find": "RankedPageOrder::Vector => RankOrder::Ascending,", "replace": "RankedPageOrder::Vector => RankOrder::Descending,"}],
-      "expect": [{"file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs", "function": "page_order", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/read/src/query/ranked/ranked_step.rs", "find": "RankedPageOrder::Vector => RankOrder::Ascending,", "replace": "RankedPageOrder::Vector => RankOrder::Descending,"}],
+      "expect": [{"file": "rust/crates/read/src/query/ranked/ranked_step.rs", "function": "page_order", "category": "postcondition not satisfied"}]
     },
     "a_terminal_ranked_page_ignores_the_lower_bound": {
       "defect": "The page has no continuation and its invalid start is accepted.",
-      "mutate": [{"file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs", "find": "prior.unwrap_or(true) && advanced.unwrap_or(true)", "replace": "advanced.unwrap_or(true)"}],
-      "expect": [{"file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs", "function": "projected_bounds", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/read/src/query/ranked/ranked_step.rs", "find": "prior.unwrap_or(true) && advanced.unwrap_or(true)", "replace": "advanced.unwrap_or(true)"}],
+      "expect": [{"file": "rust/crates/read/src/query/ranked/ranked_step.rs", "function": "projected_bounds", "category": "postcondition not satisfied"}]
     },
     "a_region_replays_the_prior_hit": {
       "defect": "A previous page boundary can reappear when it first enters the set.",
-      "mutate": [{"file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs", "find": "=> fresh && !repeated,", "replace": "=> fresh,"}],
-      "expect": [{"file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs", "function": "projected_hit", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/read/src/query/ranked/ranked_step.rs", "find": "=> fresh && !repeated,", "replace": "=> fresh,"}],
+      "expect": [{"file": "rust/crates/read/src/query/ranked/ranked_step.rs", "function": "projected_hit", "category": "postcondition not satisfied"}]
     },
     "a_filtered_region_cannot_continue": {
       "defect": "A filtered region requires a last visible hit to continue.",
-      "mutate": [{"file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs", "find": "RankedPageOrder::SpatialRegion => true,", "replace": "RankedPageOrder::SpatialRegion => matches!(resume, None | Some(Some(true))),"}],
-      "expect": [{"file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs", "function": "projected_end", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/read/src/query/ranked/ranked_step.rs", "find": "RankedPageOrder::SpatialRegion => true,", "replace": "RankedPageOrder::SpatialRegion => matches!(resume, None | Some(Some(true))),"}],
+      "expect": [{"file": "rust/crates/read/src/query/ranked/ranked_step.rs", "function": "projected_end", "category": "postcondition not satisfied"}]
     },
     "ranked_fused_without_table": {
       "defect": "Admits an anonymous leg of a fused page.",
       "mutate": [{
-        "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+        "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
         "find": "(zero || !region) && fused == table",
         "replace": "(zero || !region) && (!table || fused)"
       }],
       "expect": [{
-        "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+        "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
         "function": "ranked_identity",
         "category": "postcondition not satisfied"
       }]
@@ -1918,12 +1918,12 @@
     "ranked_distance_with_cell": {
       "defect": "Accepts a nonzero cell in a distance cursor.",
       "mutate": [{
-        "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+        "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
         "find": "(cell == 0 || region) && valid",
         "replace": "(cell <= 1 || region) && valid"
       }],
       "expect": [{
-        "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+        "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
         "function": "ranked_position",
         "category": "postcondition not satisfied"
       }]
@@ -1931,12 +1931,12 @@
     "ranked_cursor_repeats": {
       "defect": "Accepts the same ranked position twice.",
       "mutate": [{
-        "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+        "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
         "find": "same_cut && same_generation && prior_valid && later",
         "replace": "same_cut && same_generation && prior_valid"
       }],
       "expect": [{
-        "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+        "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
         "function": "ranked_successor",
         "category": "postcondition not satisfied"
       }]
@@ -1945,14 +1945,14 @@
       "defect": "Admits negative ranked score.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "    is_finite && non_negative\n}",
           "replace": "    is_finite\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "ranked_score_valid",
           "category": "postcondition not satisfied"
         }
@@ -1962,14 +1962,14 @@
       "defect": "Returns max_ranked_hits for spatial order.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "    if is_spatial {\n        max_answer_rows",
           "replace": "    if is_spatial {\n        max_ranked_hits"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "ranked_order_max_hits",
           "category": "postcondition not satisfied"
         }
@@ -1979,14 +1979,14 @@
       "defect": "Returns limit + 1 even when exceeding available.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "        if want <= available { want } else { available }",
           "replace": "        want"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "first_batch_window_len",
           "category": "postcondition not satisfied"
         }
@@ -1996,14 +1996,14 @@
       "defect": "Allows equal-prefix match for AfterKind::Row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "        AfterKind::Row => false,",
           "replace": "        AfterKind::Row => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "may_include_equal_prefix",
           "category": "postcondition not satisfied"
         }
@@ -2013,14 +2013,14 @@
       "defect": "Drops image_bytes from hit memory charge.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "    overhead.saturating_add(key_bytes).saturating_add(image_bytes)\n}",
           "replace": "    let _ = image_bytes; overhead.saturating_add(key_bytes)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "hit_charge_bytes",
           "category": "postcondition not satisfied"
         }
@@ -2030,14 +2030,14 @@
       "defect": "Returns Some(required) instead of Some(required - 1).",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "    if required == 0 || held_len < required {\n        None\n    } else {\n        Some(required - 1)\n    }",
           "replace": "    if required == 0 || held_len < required {\n        None\n    } else {\n        Some(required)\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "recall_bound_index",
           "category": "postcondition not satisfied"
         }
@@ -2047,14 +2047,14 @@
       "defect": "Keeps full cap when footprint bytes overflowed (None).",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "find": "            None => Some(0),",
           "replace": "            None => Some(cap),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
+          "file": "rust/crates/read/src/query/ranked/ranked_step.rs",
           "function": "page_byte_capacity",
           "category": "postcondition not satisfied"
         }

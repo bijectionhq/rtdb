@@ -14,7 +14,7 @@ use rtdb_guidance::{
     sancov_is_compiled, sancov_reset, sancov_snapshot_into, shrink_lineage,
 };
 use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinTerms};
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{Predicate, ValidSelect},
     query::{Answer, Projection, Query, Shape},
 };

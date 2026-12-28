@@ -5,7 +5,7 @@ use rtdb_query::judge::{Resolution, SubmitJudge};
 
 use rtdb_submit::submit::{EraseScope, TableChanges, UnitVersion, VersionAt};
 use rtdb_index::lifecycle::SectionCoverage;
-use rtdb_typed_model::filter::{Column, Compare, Filter, Predicate, ValidSelect};
+use rtdb_read::filter::{Column, Compare, Filter, Predicate, ValidSelect};
 use rtdb_schema::model::{ColumnDef, Defined, StagedIndex};
 
 use std::borrow::Cow;
@@ -108,7 +108,7 @@ impl Predecessor for View {
     }
     fn unique_holders(&self, _: &rtdb_submit::submit::UniqueRead) -> Result<u64, Refusal> { Err(Refusal::EvidenceUnavailable) }
 
-    fn visible(&self, table: &TableName, _: &rtdb_typed_model::filter::Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> {
+    fn visible(&self, table: &TableName, _: &rtdb_read::filter::Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> {
         Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows).map(Cow::Borrowed).collect())
     }
 
@@ -123,7 +123,7 @@ impl Predecessor for View {
     fn witness_conflict(&self, sealed: &[u8], _: Timestamp) -> Result<Option<Version>, WitnessError> {
         self.witness_conflicts.get(sealed).copied().ok_or(WitnessError::Invalid)
     }
-    fn answer_conflict(&self, _: &rtdb_typed_model::query_witness::QueryWitness, _: Timestamp) -> Result<Option<Version>, WitnessError> { Err(WitnessError::Invalid) }
+    fn answer_conflict(&self, _: &rtdb_read::query_witness::QueryWitness, _: Timestamp) -> Result<Option<Version>, WitnessError> { Err(WitnessError::Invalid) }
 
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.unit_versions) }
 
@@ -862,7 +862,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         }
         fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> { self.0.changes(predicate, after) }
         fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError> { self.0.witness_conflict(sealed, time) }
-        fn answer_conflict(&self, dependency: &rtdb_typed_model::query_witness::QueryWitness, time: Timestamp) -> Result<Option<Version>, WitnessError> { self.0.answer_conflict(dependency, time) }
+        fn answer_conflict(&self, dependency: &rtdb_read::query_witness::QueryWitness, time: Timestamp) -> Result<Option<Version>, WitnessError> { self.0.answer_conflict(dependency, time) }
         fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { self.0.unit_versions() }
         fn has_open_ancestor(&self) -> bool { self.0.has_open_ancestor() }
         fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal> { self.0.coverage(table, identity) }

@@ -1,7 +1,7 @@
 //! Authenticated Home cut evidence for the adapter wire.
 
 use bytes::Bytes;
-use rtdb_typed_model::query::{ScanCertificateOpening, ScanPredecessor};
+use rtdb_read::query::{ScanCertificateOpening, ScanPredecessor};
 use prost::Message as _;
 use sha2::{Digest as _, Sha256};
 use rtdb_frame_evidence::certificate::{self as core, ClientState as HistoryState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection, Verdict, Verified};

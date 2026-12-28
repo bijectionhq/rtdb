@@ -8,7 +8,7 @@ use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witn
 use rtdb_schema::model::TableName;
 use rtdb_fold_persisted::errors::RESERVATION_INVALID;
 use rtdb_tx_contract::reservation::{Footprint, Limits, ticket::{self, AfterConflict}};
-use rtdb_typed_model::filter::Predicate;
+use rtdb_read::filter::Predicate;
 use rtdb_submit::submit::TableChanges;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
@@ -52,7 +52,7 @@ pub fn widen(mut conflict: AfterConflict) -> AfterConflict {
 /// those tables wait for it until it ends or lapses.
 fn widened(footprint: &[Footprint]) -> Vec<Footprint> {
     let every = |table: TableName| Predicate {
-        table, partition_in: Default::default(), partition_prefixes: Default::default(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+        table, partition_in: Default::default(), partition_prefixes: Default::default(), valid: rtdb_read::filter::ValidSelect::All, filter: None,
     };
     let held: Vec<_> = footprint.iter().map(|one| named::Held {
         table: &one.predicate().table,
@@ -73,7 +73,7 @@ fn widened(footprint: &[Footprint]) -> Vec<Footprint> {
 
 fn image_touch(held: &Footprint, change: &TableChanges) -> Option<bool> {
     let predicate = held.predicate();
-    let tests = rtdb_typed_model::filter::SpatialTests::new(predicate).ok()?;
+    let tests = rtdb_read::filter::SpatialTests::new(predicate).ok()?;
     for (_, row) in &change.images {
         let selected = tests.check(row).ok()?;
         let hit = match held {
@@ -122,12 +122,12 @@ mod tests {
     use std::num::NonZeroU64;
 
     use super::*;
-    use rtdb_typed_model::filter::ValidSelect;
+    use rtdb_read::filter::ValidSelect;
     use book::Rival;
     use rtdb_index::section::Sign;
     use rtdb_storage_encoding::{id::TableRef, index_key::prefix_range};
     use rtdb_tx_contract::reservation::{DecidingConflict, MAX_FOOTPRINT_BYTES, ticket::{Refusal, RestoreFence, Succession, Ticket}};
-    use rtdb_typed_model::summary_witness::SummaryWitness;
+    use rtdb_read::summary_witness::SummaryWitness;
     use rtdb_value::codec::CanonicalCodec;
 
     fn footprint(place: &[u8]) -> Footprint {
@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn unreadable_geometry_conflicts_even_without_a_signed_posting() {
-        use rtdb_typed_model::{filter::Filter, query::SpatialArea};
+        use rtdb_read::{filter::Filter, query::SpatialArea};
         use rtdb_schema::model::{F64, Row, ValidTime, Value};
 
         let mut predicate = footprint(b"a").predicate().clone();

@@ -2201,14 +2201,14 @@ pub(super) enum SeekVersions {
     Visible,
     /// The versions a read at the cut sees within the valid time it asks for
     /// ([`rtdb_changes::changes::HistoryWindow`]).
-    VisibleWithin(rtdb_typed_model::filter::ValidSelect),
+    VisibleWithin(rtdb_read::filter::ValidSelect),
 }
 
 impl SeekVersions {
     /// The versions that a decision at `at` reads of each key it seeks in `table`. The newest entry of a typed index suffices.
     pub(super) fn decided_on(table: &TableRef, at: Timestamp) -> Self {
         match reader_step::seek_versions_mode(rtdb_typed_index::seek::Index::named(table).is_some()) {
-            reader_step::SeekVersionsMode::VisibleAt => Self::VisibleWithin(rtdb_typed_model::filter::ValidSelect::At(at.0)),
+            reader_step::SeekVersionsMode::VisibleAt => Self::VisibleWithin(rtdb_read::filter::ValidSelect::At(at.0)),
             reader_step::SeekVersionsMode::VisibleAll => Self::Visible,
         }
     }

@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_schema;
 
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 extern crate self as rtdb_value;
 
 extern crate self as rtdb_scalar;

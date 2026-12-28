@@ -1,7 +1,7 @@
 //! Admits one reply to a page of a scan before its Arrow bytes are read.
 use bytes::Bytes;
 use rtdb_adapter_api::{v1::tables as wire, evidence::retired_wire::Walked, typed::table_versions::cut_from_wire};
-use rtdb_typed_model::filter::Keyset;
+use rtdb_read::filter::Keyset;
 use rtdb_schema::model::{F64, Value};
 use rtdb_storage_encoding::coord::{DatabaseId, TimedCut, Version};
 

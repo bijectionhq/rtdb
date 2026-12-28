@@ -29,7 +29,7 @@ rtdb-history.workspace = true
 rtdb-local-log.workspace = true
 rtdb-log.workspace = true
 rtdb-query.workspace = true
-rtdb-typed-model = { workspace = true, features = ["arrow"] }
+rtdb-read = { workspace = true, features = ["arrow"] }
 bincode.workspace = true
 imbl.workspace = true
 rtdb-adapter-feeds.workspace = true

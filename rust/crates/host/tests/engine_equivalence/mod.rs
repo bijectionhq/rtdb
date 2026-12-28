@@ -13,7 +13,7 @@ use rtdb_changes::{
     changes::{ChangeAction, Replaced, RowChange, Selected},
     interest::{ChangeProjection, Selection},
 };
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect, WitnessSelection},
     query::{Answer, Projection, Query, Shape},
     read::AdapterRow,
@@ -495,7 +495,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         let Some(def) = definition(defined, at) else { return Held::new() };
         let mut query = scan(100, None, false);
         if def.instant_series() {
-            query.shape = Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 100, after: None };
+            query.shape = Shape::InstantSeries { reduction: None, direction: rtdb_read::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 100, after: None };
         }
         let answer = match engine {
             Engine::Embedded => self.embedded.read(&query, Some(at), scope, false, None).await.unwrap().answer,
@@ -1302,7 +1302,7 @@ pub fn a_new_place_outside_the_valid_time_ends_nothing<R: Reference>() {
 /// An erase in a place that no grant of a membership read named ends no watched answer, although the place is of the family
 /// that the read selects from. An erase in a granted place does.
 pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
-    use rtdb_typed_model::filter::{IndexedMembership, MembershipRegistry, MembershipSelector};
+    use rtdb_read::filter::{IndexedMembership, MembershipRegistry, MembershipSelector};
     use rtdb_submit::submit::EraseScope;
     use rtdb_schema::model::{IndexDef, IndexKind};
 
@@ -1344,7 +1344,7 @@ pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
         let mut count = scan(10, None, false);
         count.predicate.partition_in.clear();
         count.predicate.partition_prefixes.clear();
-        count.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
+        count.predicate.filter = Some(Filter::KeyIn { union: rtdb_read::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
                     table: grants.clone(), index: "by_group".into(), partition_key: REGISTRY.to_vec(), valid: None, member_column: "member".into(),
                 },
@@ -1414,7 +1414,7 @@ async fn stands_past_the_expiry_it_was_told_of<R: Reference>(
 /// The rows come from the places that a registry grants. A row that expires sooner, in a place without a grant, is of no
 /// answer and names no expiry.
 pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>() {
-    use rtdb_typed_model::filter::{IndexedMembership, MembershipRegistry, MembershipSelector};
+    use rtdb_read::filter::{IndexedMembership, MembershipRegistry, MembershipSelector};
     use rtdb_schema::model::{IndexDef, IndexKind};
 
     const GRANTED: &[u8] = b"tenant\0one";
@@ -1455,7 +1455,7 @@ pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>()
         let mut query = scan(10, None, false);
         query.predicate.partition_in.clear();
         query.predicate.partition_prefixes.clear();
-        query.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
+        query.predicate.filter = Some(Filter::KeyIn { union: rtdb_read::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
                     table: grants.clone(), index: "by_group".into(), partition_key: REGISTRY.to_vec(), valid: None, member_column: "member".into(),
                 },
@@ -1560,7 +1560,7 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
             let mut query = scan(10, None, false);
             query.shape = Shape::Text { index: "body".into(), query: "fox".into(), project: Projection::All, limit: 10, after: None };
             query.predicate.filter = live_at.map(Filter::live_at);
-            let ranked = |answer: Answer<rtdb_typed_model::read::AdapterRow>| {
+            let ranked = |answer: Answer<rtdb_read::read::AdapterRow>| {
                 let Answer::Ranked(page) = answer else { panic!("ranked page") };
                 page.rows.into_iter().map(|((row, _), score)| (row.key.suffix, score)).collect::<Vec<_>>()
             };
@@ -1627,7 +1627,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
             let query = Query {
                 predicate: Predicate { table: table(), partition_in: [KEY_PREFIX.to_vec()].into(), partition_prefixes: Default::default(),
                     valid: ValidSelect::Overlaps(ValidTime { from: 10, to: Some(41) }), filter: None },
-                shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 10, after: None },
+                shape: Shape::InstantSeries { reduction: None, direction: rtdb_read::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 10, after: None },
                 staged: Default::default(), section_after: None,
             };
             let page = pair.hosted.adapter_read_columnar(vec![query], Some(cut.0), AdapterReadEvidence::None,
@@ -1636,7 +1636,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
             assert_eq!(rows.iter().map(|(row, _)| row.valid.from).collect::<Vec<_>>(), expected);
         }
         use rtdb_fold_persisted::history::InstantSeriesManifest;
-        use rtdb_typed_model::read::series::Purpose;
+        use rtdb_read::read::series::Purpose;
         use rtdb_budget::workspace::Workspace;
         use rtdb_domain::scope::RowAccess;
         let basis = cuts[2];
@@ -1649,7 +1649,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
             let query = Query {
                 predicate: Predicate { table: table(), partition_in: [KEY_PREFIX.to_vec()].into(), partition_prefixes: Default::default(),
                     valid: ValidSelect::All, filter: None },
-                shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 1, after },
+                shape: Shape::InstantSeries { reduction: None, direction: rtdb_read::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 1, after },
                 staged: Default::default(), section_after: None,
             };
             let page = pair.hosted.adapter_read_columnar(vec![query.clone()], Some(basis.0), AdapterReadEvidence::None,
@@ -1884,7 +1884,7 @@ pub fn primary_rows_empty_window_and_system_from_parity<R: Reference>() {
             let col = rows.columnar_answers.remove(&0).expect("hosted columnar primary fast path");
             let sf_col = col
                 .batch
-                .column_by_name(rtdb_typed_model::read::ARROW_SYSTEM_FROM)
+                .column_by_name(rtdb_read::read::ARROW_SYSTEM_FROM)
                 .and_then(|c| c.as_any().downcast_ref::<TimestampMicrosecondArray>())
                 .expect("hosted batch carries _system_from");
             for i in 0..sf_col.len() {

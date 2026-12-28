@@ -7,7 +7,7 @@
     "rust/crates/identity/src/node.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/columnar/src/values_funded.rs",
-    "rust/crates/typed-model/src/read/series/range.rs",
+    "rust/crates/read/src/read/series/range.rs",
     "rust/crates/cell/src/lifecycle/acts.rs",
     "rust/crates/unit-store/src/lineage/unconfirmed_holds.rs"
   ],
@@ -37,18 +37,18 @@
     "proof::values_funded_step::offset_room": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::values_funded_step::has_parts": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::values_funded_step::time32": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
-    "proof::range_step::is_range": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_step::left_end": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_step::adjoins": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_step::excludes": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_step::contains": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_step::splits_off": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_step::goes_left": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_step::place": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_step::precedes": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_step::behind": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_step::asked": "rust/crates/typed-model/src/read/series/range/range_step.rs",
-    "proof::range_step::asks_units": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+    "proof::range_step::is_range": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_step::left_end": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_step::adjoins": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_step::excludes": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_step::contains": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_step::splits_off": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_step::goes_left": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_step::place": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_step::precedes": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_step::behind": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_step::asked": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::range_step::asks_units": "rust/crates/read/src/read/series/range/range_step.rs",
     "proof::acts_step::settles_first": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
     "proof::acts_step::asks_report": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
     "proof::unconfirmed_holds_step::is_final": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
@@ -344,14 +344,14 @@
       "defect": "A range of one instant is refused.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "find": "    lo <= hi\n",
           "replace": "    lo < hi\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "function": "is_range",
           "category": "postcondition not satisfied"
         }
@@ -361,14 +361,14 @@
       "defect": "A range is not split before its last instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "find": "right > hi { return None; }",
           "replace": "right >= hi { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "function": "left_end",
           "category": "postcondition not satisfied"
         }
@@ -378,14 +378,14 @@
       "defect": "A range behind a hole counts as one that goes on.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "find": "    hi < next && next - 1 == hi\n",
           "replace": "    hi < next\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "function": "adjoins",
           "category": "postcondition not satisfied"
         }
@@ -395,14 +395,14 @@
       "defect": "A range behind another one counts as one that meets it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "find": "    other.1 < one.0 || one.1 < other.0\n",
           "replace": "    other.1 < one.0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "function": "excludes",
           "category": "postcondition not satisfied"
         }
@@ -412,14 +412,14 @@
       "defect": "A range that ends behind another one counts as inside it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "find": "    outer.0 <= inner.0 && inner.1 <= outer.1\n",
           "replace": "    outer.0 <= inner.0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "function": "contains",
           "category": "postcondition not satisfied"
         }
@@ -429,14 +429,14 @@
       "defect": "An instant that shares all bits of a node splits off.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "find": "    shared < depth\n",
           "replace": "    shared <= depth\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "function": "splits_off",
           "category": "postcondition not satisfied"
         }
@@ -446,14 +446,14 @@
       "defect": "An instant of the right child goes to the left one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "find": "    shared > depth\n",
           "replace": "    shared >= depth\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "function": "goes_left",
           "category": "postcondition not satisfied"
         }
@@ -463,14 +463,14 @@
       "defect": "The first instant of a node lies before it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "find": "} else if at < lo {",
           "replace": "} else if at <= lo {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "function": "place",
           "category": "postcondition not satisfied"
         }
@@ -480,14 +480,14 @@
       "defect": "An instant comes before itself.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "find": "    at < start\n",
           "replace": "    at <= start\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "function": "precedes",
           "category": "postcondition not satisfied"
         }
@@ -497,14 +497,14 @@
       "defect": "The walk goes on at the end of the gap.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "find": "{ Some(last + 1) }",
           "replace": "{ Some(last) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "function": "behind",
           "category": "postcondition not satisfied"
         }
@@ -514,14 +514,14 @@
       "defect": "Each sample is asked where the access lists no labels.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "find": "} else if !uniform && listed {",
           "replace": "} else if !uniform {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "function": "asked",
           "category": "postcondition not satisfied"
         }
@@ -531,14 +531,14 @@
       "defect": "The units of a mixed run do not matter.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "find": "Some(admitted) => admitted, None => true }",
           "replace": "Some(admitted) => admitted, None => false }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/series/range/range_step.rs",
+          "file": "rust/crates/read/src/read/series/range/range_step.rs",
           "function": "asks_units",
           "category": "postcondition not satisfied"
         }

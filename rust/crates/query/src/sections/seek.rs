@@ -11,7 +11,7 @@
 //!   ([`rtdb_storage_encoding::key_id::KeyId`]) then the row's storage key, so the index keeps no plaintext unit and an erase
 //!   ledger entry, which names a unit by that digest alone, seeks it in any database of the fork family.
 //!   Erasing a unit erases its entries.
-//!   A guard or read whose filter's top-level conjunction requires a unit ([`rtdb_typed_model::filter::sought::sought_posting`]) seeks those entries, at every place at once, instead of the rows at its places.
+//!   A guard or read whose filter's top-level conjunction requires a unit ([`rtdb_read::filter::sought::sought_posting`]) seeks those entries, at every place at once, instead of the rows at its places.
 //! * `expires`: one entry per row version with a lifetime, keyed by its place, its expiry and its id.
 //!   Erasing the last version with that expiry erases the entry.
 //! * `changes`: one entry per row a batch wrote, deleted or erased, keyed by its place, the batch's position and its
@@ -26,13 +26,13 @@
 //! Each declared ordered index ([`rtdb_schema::model::IndexKind::Ordered`]) is a projection of the one index model
 //! (`dev/architecture/index.md`, wave 46 I1): its entries are derived from each row version where the write is staged
 //! ([`super::derive`]), held as signed entries in the head section and written beside each flushed file, never logged.
-//! An entry's key leads with the row's place, then its indexed values, then its id ([`rtdb_typed_model::filter::ordered_key::ordered_prefix`],
+//! An entry's key leads with the row's place, then its indexed values, then its id ([`rtdb_read::filter::ordered_key::ordered_prefix`],
 //! [`rtdb_index::derive::entry_row`]), so every seek of it stays inside the places it names. A read at a cut sees exactly the
 //! entries of the versions visible there, every one of them: an index is always seekable, and an evolving definition
 //! that would add one is refused until a staged generation backfills it.
 
 use crate::sections::index_seek::{OrderedPage, OrderedRun, place_rows};
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::Predicate,
     summary_witness::SummaryWitness,
 };
@@ -199,9 +199,9 @@ impl PartitionSeeks {
 mod tests {
     use super::*;
     use crate::sections::index_seek::place_entries;
-    use rtdb_typed_model::filter::ValidSelect;
+    use rtdb_read::filter::ValidSelect;
     use rtdb_typed_index::seek::{Step, digest_entries_at, changes_key, entry_row, unit_row};
-    use rtdb_typed_model::filter::sought::Posting;
+    use rtdb_read::filter::sought::Posting;
     use rtdb_storage_encoding::{index_key::KeySpan, row_key::row_key};
 
     fn within(range: &KeyRange, key: &[u8]) -> bool { KeySpan::of(range).holds(key) }

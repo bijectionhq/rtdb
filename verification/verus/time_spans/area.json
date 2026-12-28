@@ -2,7 +2,7 @@
   "summary": "A displaced range divides a series window into two disjoint ranges that cover exactly the starts left to read.",
   "caller_sources": [
     "rust/crates/series/src/instant.rs",
-    "rust/crates/typed-model/src/read/series/range.rs"
+    "rust/crates/read/src/read/series/range.rs"
   ],
   "flags": [
     "--edition",

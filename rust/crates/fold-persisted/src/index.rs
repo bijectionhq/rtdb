@@ -107,7 +107,7 @@ impl IndexSections {
     }
 }
 
-impl rtdb_typed_model::read::ReadSections for IndexSections {
+impl rtdb_read::read::ReadSections for IndexSections {
     fn read(&self) -> IndexRead<'_> { IndexSections::read(self) }
 }
 

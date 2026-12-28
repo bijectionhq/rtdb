@@ -19,7 +19,7 @@ rtdb-client-api = { workspace = true, features = ["arrow"] }
 rtdb-domain.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-embedded = { workspace = true, features = ["sim"] }
-rtdb-typed-model.workspace = true
+rtdb-read.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }

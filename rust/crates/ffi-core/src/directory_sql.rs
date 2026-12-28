@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_domain::typed_tables::table_name::TableName;
 use rtdb_sql_syntax::{ast, budget::ParseBudget, parser::parse_statement};
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{Predicate, ValidSelect},
     query::{Projection, Query, Shape},
 };

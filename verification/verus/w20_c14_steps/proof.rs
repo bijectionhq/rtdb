@@ -8,7 +8,7 @@ mod fsst_step;
 mod read_tiers_step;
 #[path = "../../../rust/crates/host/src/config/yaml_step.rs"]
 mod yaml_step;
-#[path = "../../../rust/crates/typed-model/src/count_contributors/row_step.rs"]
+#[path = "../../../rust/crates/read/src/count_contributors/row_step.rs"]
 mod row_step;
 #[path = "../../../rust/crates/grpc/src/server_step.rs"]
 mod server_step;

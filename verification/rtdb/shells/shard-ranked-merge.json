@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/query/ranked.rs", "rust/crates/query/src/sections/query/ranked.rs"
+        "rust/crates/read/src/query/ranked.rs", "rust/crates/query/src/sections/query/ranked.rs"
       ],
       "require": {
         "ranked reads compare the row key and valid start against the slice cursor": "(?s)fn reaches\\(.*?After::Row\\(position\\) => self\\.order\\.compare_prefix\\(score, table, \\&row\\.key\\.suffix, \\&row\\.key\\.prefix, position\\),\\s*After::Slice\\(position\\) => self\\.order\\.compare_prefix\\(score, table, \\&row\\.key\\.suffix, \\&row\\.key\\.prefix, position\\)\\s*\\.then_with\\(\\|\\| row\\.valid\\.from\\.cmp\\(\\&position\\.valid_from\\)\\),.*?!order\\.is_gt\\(\\).*?return false;",

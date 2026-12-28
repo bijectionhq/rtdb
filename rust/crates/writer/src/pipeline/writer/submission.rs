@@ -2210,7 +2210,7 @@ mod tests {
     async fn hot_delta_burst(guarded: bool, balance: i64) {
         use super::super::decisions::tests::{typed_items_def, typed_items_table, typed_put, typed_submit};
         use crate::pipeline::cut_evidence::HomeFrameLookup;
-        use rtdb_typed_model::filter::{Predicate, ValidSelect};
+        use rtdb_read::filter::{Predicate, ValidSelect};
         use rtdb_submit::submit::{Evidence, AtomicAdd, Guard, Mutation, Refusal};
         use std::sync::Mutex;
 

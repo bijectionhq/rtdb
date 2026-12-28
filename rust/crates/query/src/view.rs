@@ -1,10 +1,10 @@
-use rtdb_typed_model::{filter::Predicate, query::Shape};
+use rtdb_read::{filter::Predicate, query::Shape};
 use rtdb_schema::model::{TableDef, Value};
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::{filter::ValidSelect, view::{ViewDef, ViewKind}};
+    use rtdb_read::{filter::ValidSelect, view::{ViewDef, ViewKind}};
     use rtdb_schema::model::{ColumnDef, ColumnType, TableName};
     use crate::sections::index_seek as seek;
 

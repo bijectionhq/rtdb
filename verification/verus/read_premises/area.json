@@ -1,34 +1,34 @@
 {
   "summary": "What every typed read takes for granted of its request, and the one step that refuses all others. A reader that merges no staged rows gets none, a section cursor comes only to an operator that goes on at it, a page of expired rows has no filter that tells of their columns, and a reader that applies no filter is asked for none.",
   "caller_sources": [
-    "rust/crates/typed-model/src/query.rs"
+    "rust/crates/read/src/query.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::premise::fold_kind": "rust/crates/typed-model/src/query/premise.rs",
-    "proof::premise::expiry_order": "rust/crates/typed-model/src/query/premise.rs",
-    "proof::premise::ordered_expiry_range": "rust/crates/typed-model/src/query/premise.rs",
-    "proof::premise::filter_scope": "rust/crates/typed-model/src/query/premise.rs",
-    "proof::premise::may_go_on": "rust/crates/typed-model/src/query/premise.rs",
-    "proof::premise::refused": "rust/crates/typed-model/src/query/premise.rs",
-    "proof::premise::position_fits": "rust/crates/typed-model/src/query/premise.rs",
-    "proof::premise::a_page_inside_a_section_reads_committed_rows": "rust/crates/typed-model/src/query/premise.rs"
+    "proof::premise::fold_kind": "rust/crates/read/src/query/premise.rs",
+    "proof::premise::expiry_order": "rust/crates/read/src/query/premise.rs",
+    "proof::premise::ordered_expiry_range": "rust/crates/read/src/query/premise.rs",
+    "proof::premise::filter_scope": "rust/crates/read/src/query/premise.rs",
+    "proof::premise::may_go_on": "rust/crates/read/src/query/premise.rs",
+    "proof::premise::refused": "rust/crates/read/src/query/premise.rs",
+    "proof::premise::position_fits": "rust/crates/read/src/query/premise.rs",
+    "proof::premise::a_page_inside_a_section_reads_committed_rows": "rust/crates/read/src/query/premise.rs"
   },
   "controls": {
     "read_premises_fold_kind": {
       "defect": "A complete group read can resume inside a partial aggregate.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "find": "(true, true) => Kind::CompleteGroups,",
           "replace": "(true, true) => Kind::Aggregate,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "function": "fold_kind",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "A primary walk is denied its expiry order.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "find": "    ordered_range || primary",
           "replace": "    ordered_range"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "function": "expiry_order",
           "category": "postcondition not satisfied"
         }
@@ -55,14 +55,14 @@
       "defect": "A range that also reads a user column qualifies for expiry access.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "find": "    ordered && only_expiry && bounded",
           "replace": "    ordered && bounded"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "function": "ordered_expiry_range",
           "category": "postcondition not satisfied"
         }
@@ -72,14 +72,14 @@
       "defect": "An ordered expiry range is mistaken for a filter on user data.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "find": "else if one_id || ordered_range { Filtered::BySystemColumn }",
           "replace": "else if one_id { Filtered::BySystemColumn }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "function": "filter_scope",
           "category": "postcondition not satisfied"
         }
@@ -89,14 +89,14 @@
       "defect": "The primary walk gets staged rows, and its page leaves them out without a word.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "find": "Kind::PrimaryRows => if asked.staged { Some(Refusal::PrimaryRows) } else { None },",
           "replace": "Kind::PrimaryRows => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "function": "refused",
           "category": "postcondition not satisfied"
         }
@@ -106,14 +106,14 @@
       "defect": "A cursor inside a section comes to a page that looks at none, which begins again at its start.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "find": "Inside::Rows => matches!(kind, Kind::Rows),",
           "replace": "Inside::Rows => matches!(kind, Kind::Rows | Kind::UnitRows),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "function": "may_go_on",
           "category": "postcondition not satisfied"
         }
@@ -123,14 +123,14 @@
       "defect": "A staged row at a place whose membership the registry does not hold is left out.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "find": "if asked.members && asked.staged { return Some(Refusal::Members); }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "function": "refused",
           "category": "postcondition not satisfied"
         }
@@ -140,14 +140,14 @@
       "defect": "A page of expired rows is filtered by a column that it may not show, and which rows are missing tells the value.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "find": " || matches!(asked.filtered, Filtered::Otherwise)",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "function": "refused",
           "category": "postcondition not satisfied"
         }
@@ -157,14 +157,14 @@
       "defect": "A page goes on at a place that the request does not select.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "find": "carried.admitted && (temporal || !carried.start) }",
           "replace": "temporal || !carried.start }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "function": "position_fits",
           "category": "postcondition not satisfied"
         }
@@ -174,14 +174,14 @@
       "defect": "The cursor of a page over several slices of a row is refused, and the answer can't be read to its end.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "find": "carried.admitted && (temporal || !carried.start) }",
           "replace": "carried.admitted && !carried.start }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "function": "position_fits",
           "category": "postcondition not satisfied"
         }
@@ -191,14 +191,14 @@
       "defect": "A page over several places returns a cursor without its place, and the next page leaves out the rows of the other places with that id.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "find": "    if matches!(author, Author::Page) && !carried.whole { return false; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "file": "rust/crates/read/src/query/premise.rs",
           "function": "position_fits",
           "category": "postcondition not satisfied"
         }

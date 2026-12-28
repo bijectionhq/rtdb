@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/client/src/interests/state.rs",
     "rust/crates/client/src/feed/shared.rs",
-    "rust/crates/typed-model/src/view.rs",
+    "rust/crates/read/src/view.rs",
     "rust/crates/adapter-services/src/admin/region_admin.rs",
     "rust/crates/embedded/src/upkeep.rs"
   ],
@@ -30,13 +30,13 @@
     "proof::shared_step::joined": "rust/crates/client/src/feed/shared/shared_step.rs",
     "proof::shared_step::ended": "rust/crates/client/src/feed/shared/shared_step.rs",
     "proof::shared_step::is_awaiting": "rust/crates/client/src/feed/shared/shared_step.rs",
-    "proof::view_step::is_within": "rust/crates/typed-model/src/view/view_step.rs",
-    "proof::view_step::judged": "rust/crates/typed-model/src/view/view_step.rs",
-    "proof::view_step::misread": "rust/crates/typed-model/src/view/view_step.rs",
-    "proof::view_step::is_narrowed": "rust/crates/typed-model/src/view/view_step.rs",
-    "proof::view_step::has_each_sum": "rust/crates/typed-model/src/view/view_step.rs",
-    "proof::view_step::is_top": "rust/crates/typed-model/src/view/view_step.rs",
-    "proof::view_step::counted": "rust/crates/typed-model/src/view/view_step.rs",
+    "proof::view_step::is_within": "rust/crates/read/src/view/view_step.rs",
+    "proof::view_step::judged": "rust/crates/read/src/view/view_step.rs",
+    "proof::view_step::misread": "rust/crates/read/src/view/view_step.rs",
+    "proof::view_step::is_narrowed": "rust/crates/read/src/view/view_step.rs",
+    "proof::view_step::has_each_sum": "rust/crates/read/src/view/view_step.rs",
+    "proof::view_step::is_top": "rust/crates/read/src/view/view_step.rs",
+    "proof::view_step::counted": "rust/crates/read/src/view/view_step.rs",
     "proof::upkeep_step::doubled": "rust/crates/embedded/src/upkeep/upkeep_step.rs",
     "proof::upkeep_step::next_pause": "rust/crates/embedded/src/upkeep/upkeep_step.rs",
     "proof::order_step::names_cell": "rust/crates/adapter-services/src/admin/cell_operator/order_step.rs",
@@ -309,14 +309,14 @@
       "defect": "Takes a view that keeps no row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/view/view_step.rs",
+          "file": "rust/crates/read/src/view/view_step.rs",
           "find": "    limit >= 1 && limit <= most\n",
           "replace": "    limit <= most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/view/view_step.rs",
+          "file": "rust/crates/read/src/view/view_step.rs",
           "function": "is_within",
           "category": "postcondition not satisfied"
         }
@@ -326,14 +326,14 @@
       "defect": "Takes a view that names no column.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/view/view_step.rs",
+          "file": "rust/crates/read/src/view/view_step.rs",
           "find": "    if columns == 0 { return Some(Fault::NoColumn); }\n",
           "replace": "    if columns == 0 { return None; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/view/view_step.rs",
+          "file": "rust/crates/read/src/view/view_step.rs",
           "function": "judged",
           "category": "postcondition not satisfied"
         }
@@ -343,14 +343,14 @@
       "defect": "Drops the filter of a read without a word.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/view/view_step.rs",
+          "file": "rust/crates/read/src/view/view_step.rs",
           "find": "        Some(Misread::Filtered)\n    } else {\n        None\n    }\n}",
           "replace": "        None\n    } else {\n        None\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/view/view_step.rs",
+          "file": "rust/crates/read/src/view/view_step.rs",
           "function": "misread",
           "category": "postcondition not satisfied"
         }
@@ -360,14 +360,14 @@
       "defect": "Filters a total that its group already finds.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/view/view_step.rs",
+          "file": "rust/crates/read/src/view/view_step.rs",
           "find": "    scope != 0 && !total\n",
           "replace": "    scope != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/view/view_step.rs",
+          "file": "rust/crates/read/src/view/view_step.rs",
           "function": "is_narrowed",
           "category": "postcondition not satisfied"
         }
@@ -377,14 +377,14 @@
       "defect": "Takes the sums of a wider view.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/view/view_step.rs",
+          "file": "rust/crates/read/src/view/view_step.rs",
           "find": "    sums == columns\n",
           "replace": "    sums >= columns\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/view/view_step.rs",
+          "file": "rust/crates/read/src/view/view_step.rs",
           "function": "has_each_sum",
           "category": "postcondition not satisfied"
         }
@@ -394,14 +394,14 @@
       "defect": "Refuses an answer that has every row the view keeps.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/view/view_step.rs",
+          "file": "rust/crates/read/src/view/view_step.rs",
           "find": "    rows <= limit as usize\n",
           "replace": "    rows < limit as usize\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/view/view_step.rs",
+          "file": "rust/crates/read/src/view/view_step.rs",
           "function": "is_top",
           "category": "postcondition not satisfied"
         }
@@ -411,14 +411,14 @@
       "defect": "Reads a key of another width.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/view/view_step.rs",
+          "file": "rust/crates/read/src/view/view_step.rs",
           "find": "    if key == width && rows >= 0 {",
           "replace": "    if rows >= 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/view/view_step.rs",
+          "file": "rust/crates/read/src/view/view_step.rs",
           "function": "counted",
           "category": "postcondition not satisfied"
         }

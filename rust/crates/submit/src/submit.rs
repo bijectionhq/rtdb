@@ -64,7 +64,7 @@ use {rtdb_value::{error::Result as AnomalyResult, timestamp::Timestamp}, rtdb_st
 use rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter};
 
 use rtdb_index::lifecycle::SectionCoverage;
-use rtdb_typed_model::{filter::{MembershipOperand, Predicate, WitnessSelection}, summary_witness::SummaryWitness};
+use rtdb_read::{filter::{MembershipOperand, Predicate, WitnessSelection}, summary_witness::SummaryWitness};
 use rtdb_schema::model::{Defined, Row, TableDef, TableName, Value as TypedValue};
 use rtdb_storage_encoding::row_key::row_key;
 use rtdb_domain::row_ends::{Ending, VersionName, ends_taken};
@@ -168,7 +168,7 @@ pub enum Guard {
     /// [`GuardToken`](rtdb_index::guard_token::GuardToken), exactly as the read answered it.
     Witnessed { sealed: Vec<u8> },
     /// Re-evaluate the query only when its authenticated dependency may have changed.
-    Query(rtdb_typed_model::query_witness::QueryWitness),
+    Query(rtdb_read::query_witness::QueryWitness),
     Global { record: GlobalRef, generation: Version },
 }
 
@@ -1441,7 +1441,7 @@ mod tests {
     /// an owner with no member adds none, and the registry evidence stays the deciding owner's.
     #[test]
     fn owner_parts_of_an_indexed_guard_union_their_destinations_once() {
-        use rtdb_typed_model::filter::{Filter, KeySource, KeyInputs, ValidSelect};
+        use rtdb_read::filter::{Filter, KeySource, KeyInputs, ValidSelect};
 
         let cut = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 3), system_time: Timestamp(30) };
         let guard = |destinations: &[&[u8]]| Predicate {

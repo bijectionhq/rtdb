@@ -22,7 +22,7 @@ pub mod coord {
 #[path = "../../../rust/crates/session/src/snapshot_token/named.rs"]
 mod named;
 
-#[path = "../../../rust/crates/typed-model/src/filter/instants.rs"]
+#[path = "../../../rust/crates/read/src/filter/instants.rs"]
 pub mod instants;
 pub mod filter { pub use crate::instants; }
 #[path = "../../../rust/crates/value/src/valid_time.rs"]

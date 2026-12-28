@@ -1,6 +1,6 @@
 
-use rtdb_typed_model::summary_witness::SummaryWitness;
-use rtdb_typed_model::filter::WitnessSelection;
+use rtdb_read::summary_witness::SummaryWitness;
+use rtdb_read::filter::WitnessSelection;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
@@ -141,7 +141,7 @@ impl AnswerHolds for rtdb_reclaim_ledger::held_answers::HeldAnswers {
 /// Authenticate the fixed-width handle before reading its named ranges.
 pub async fn open_query_replay(
     database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
-    answers: &dyn AnswerHolds, dependency: &rtdb_typed_model::query_witness::QueryWitness,
+    answers: &dyn AnswerHolds, dependency: &rtdb_read::query_witness::QueryWitness,
     charge: impl FnOnce(usize, usize) -> Result<()>,
 ) -> Result<rtdb_query::sections::query_witness::QueryReplay> {
     use rtdb_index::guard_token::GuardToken;
@@ -157,7 +157,7 @@ pub async fn open_query_replay(
 /// The selection is opaque at wire admission. Check it after opening the authenticated recipe.
 async fn open_guard_answer(
     database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing, answers: &dyn AnswerHolds,
-    dependency: &rtdb_typed_model::query_witness::QueryWitness, is_writer_bound: bool,
+    dependency: &rtdb_read::query_witness::QueryWitness, is_writer_bound: bool,
 ) -> Result<rtdb_query::sections::query_witness::QueryReplay> {
     use rtdb_storage_encoding::read_token::{AnswerReadToken, TokenPayload};
 

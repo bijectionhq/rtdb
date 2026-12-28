@@ -11,7 +11,7 @@
     "rust/crates/tx/src/reservation.rs",
     "rust/crates/query/src/sections/index_seek.rs",
     "rust/crates/query/src/sections/count_contributors.rs",
-    "rust/crates/typed-model/src/summary_witness.rs",
+    "rust/crates/read/src/summary_witness.rs",
     "rust/crates/query/src/sections/read.rs",
     "rust/crates/query/src/sections/read/held.rs",
     "rust/crates/sql-indexes/src/ordered.rs",

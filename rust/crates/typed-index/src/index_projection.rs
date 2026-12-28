@@ -14,7 +14,7 @@ use rtdb_index::{
     section::{SectionKey, Sign, SignedEntry},
 };
 use rtdb_storage_encoding::index_key::{FieldValue, KeyRange, ordered_component, prefix_range, retained_field, split_retained_field};
-use rtdb_typed_model::summary_witness::aggregate_prefix::typed_value;
+use rtdb_read::summary_witness::aggregate_prefix::typed_value;
 use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
 
@@ -274,18 +274,18 @@ pub fn total_group_range(place: &[u8], group: &[Value]) -> Option<KeyRange> {
 /// The conjuncts that can be checked using an entry's id and covered filter fields.
 pub struct CoveredFilter<'a> {
     fields: &'a [String],
-    terms: Vec<&'a rtdb_typed_model::filter::Filter>,
+    terms: Vec<&'a rtdb_read::filter::Filter>,
 }
 
 impl<'a> CoveredFilter<'a> {
-    pub fn new(fields: &'a [String], filter: Option<&'a rtdb_typed_model::filter::Filter>) -> Self {
-        use rtdb_typed_model::filter::{Column, Filter};
+    pub fn new(fields: &'a [String], filter: Option<&'a rtdb_read::filter::Filter>) -> Self {
+        use rtdb_read::filter::{Column, Filter};
         let covered = |column: &Column| projection_step::covered_column(
             matches!(column, Column::Id),
             matches!(column, Column::Field(name) if fields.contains(name)),
         );
         let mut terms = match filter {
-            Some(filter) if filter.has_spatial() => rtdb_typed_model::filter::needs::conjuncts(filter),
+            Some(filter) if filter.has_spatial() => rtdb_read::filter::needs::conjuncts(filter),
             Some(Filter::And(terms)) => terms.iter().collect(),
             single => single.into_iter().collect(),
         };
@@ -301,7 +301,7 @@ impl<'a> CoveredFilter<'a> {
     /// remaining posting payload.
     pub fn split_prefix<'p>(&self, id: &[u8], mut payload: &'p [u8]) -> Option<(bool, &'p [u8])> {
         use std::borrow::Cow;
-        use rtdb_typed_model::filter::Column;
+        use rtdb_read::filter::Column;
         let mut values = BTreeMap::new();
         for name in self.fields {
             let (field, rest) = split_retained_field(payload)?;
@@ -319,7 +319,7 @@ impl<'a> CoveredFilter<'a> {
 
     pub fn matches(&self, id: &[u8], mut payload: &[u8]) -> Option<bool> {
         use std::borrow::Cow;
-        use rtdb_typed_model::filter::Column;
+        use rtdb_read::filter::Column;
         if self.terms.is_empty() { return Some(true); }
         let mut values = BTreeMap::new();
         for name in self.fields {
@@ -450,7 +450,7 @@ mod tests {
 
     #[test]
     fn a_posting_checks_only_covered_conjuncts_outside_spatial_alternatives() {
-        use rtdb_typed_model::{filter::{Column, Filter}, query::SpatialArea};
+        use rtdb_read::{filter::{Column, Filter}, query::SpatialArea};
 
         let id = Filter::IsNull(Column::Id);
         let spatial = Filter::Spatial {
@@ -468,7 +468,7 @@ mod tests {
 
     #[test]
     fn an_id_only_filter_leaves_the_entire_spatial_posting_intact() {
-        use rtdb_typed_model::filter::{Column, Compare, Filter};
+        use rtdb_read::filter::{Column, Compare, Filter};
 
         let filter = Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![1]) };
         let covered = CoveredFilter::new(&[], Some(&filter));
@@ -481,7 +481,7 @@ mod tests {
     #[test]
     fn a_test_on_the_covered_fields_is_the_test_on_the_row() {
         use rtdb_index::projection::FlatRouting;
-        use rtdb_typed_model::filter::{Column, Compare, Filter};
+        use rtdb_read::filter::{Column, Compare, Filter};
         use rtdb_schema::model::ValidTime;
 
         let column = |name: &str, ty, backfill| ColumnDef { name: name.into(), ty, nullable: true, backfill };

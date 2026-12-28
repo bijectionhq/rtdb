@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use tokio_util::sync::CancellationToken;
 use rtdb_history::archive::{Digest, Refusal};
-use rtdb_typed_model::{filter::Keyset, query::{Answer, Query}, read::{Read, TypedAnswer}};
+use rtdb_read::{filter::Keyset, query::{Answer, Query}, read::{Read, TypedAnswer}};
 use rtdb_history::replication::{observation::{Capture, Captured, ClosureBasis, HostedCapture, Population, Request}, Frontier};
 use rtdb_schema::model::{KEY_PREFIX, Row, TableDef, TableName};
 use rtdb_query::sections::read::ReadReport;

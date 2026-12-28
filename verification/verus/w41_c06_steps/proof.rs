@@ -6,7 +6,7 @@ mod floors_w41_step;
 mod column_type_w41_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs"]
 mod reads_w41_step;
-#[path = "../../../rust/crates/typed-model/src/summary_witness/summary_witness_w41_step.rs"]
+#[path = "../../../rust/crates/read/src/summary_witness/summary_witness_w41_step.rs"]
 mod summary_witness_w41_step;
 
 mod laws;

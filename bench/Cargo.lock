@@ -749,16 +749,37 @@ dependencies = [
  "rtdb-domain",
  "rtdb-index",
  "rtdb-lang",
+ "rtdb-read",
  "rtdb-scalar",
  "rtdb-schema",
  "rtdb-schema-vocab",
  "rtdb-storage-encoding",
  "rtdb-text",
- "rtdb-typed-model",
  "rtdb-typed-plan",
  "rtdb-value",
  "serde",
  "stacker",
+]
+
+[[package]]
+name = "rtdb-read"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "bytes",
+ "rtdb-domain",
+ "rtdb-geometry",
+ "rtdb-index",
+ "rtdb-index-witness",
+ "rtdb-scalar",
+ "rtdb-schema",
+ "rtdb-series",
+ "rtdb-storage-encoding",
+ "rtdb-text",
+ "rtdb-typed-plan",
+ "rtdb-value",
+ "serde",
+ "sha2",
 ]
 
 [[package]]
@@ -876,27 +897,6 @@ dependencies = [
  "rtdb-index",
  "rtdb-storage-encoding",
  "rtdb-text",
- "rtdb-value",
- "serde",
- "sha2",
-]
-
-[[package]]
-name = "rtdb-typed-model"
-version = "0.1.0"
-dependencies = [
- "bincode",
- "bytes",
- "rtdb-domain",
- "rtdb-geometry",
- "rtdb-index",
- "rtdb-index-witness",
- "rtdb-scalar",
- "rtdb-schema",
- "rtdb-series",
- "rtdb-storage-encoding",
- "rtdb-text",
- "rtdb-typed-plan",
  "rtdb-value",
  "serde",
  "sha2",

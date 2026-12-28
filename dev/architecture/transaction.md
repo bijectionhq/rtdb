@@ -1,6 +1,6 @@
 # Transaction subsystem
 
-Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed-model`, `rtdb-query`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-embedded`, `rtdb-engine-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
+Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-read`, `rtdb-query`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-embedded`, `rtdb-engine-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 
 The reservation ticket, sealed conflict and encoded footprint belong to `rtdb-tx-contract`.
 The persisted journal reports its issued floor, restore fence and live turns.

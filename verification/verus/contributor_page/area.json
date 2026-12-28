@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/query/src/sections/count_contributors.rs",
     "rust/crates/query/src/sections/read/primary.rs",
-    "rust/crates/typed-model/src/filter.rs",
+    "rust/crates/read/src/filter.rs",
     "rust/crates/schema/src/model.rs",
     "rust/crates/query-scan/src/visibility.rs"
   ],
@@ -14,26 +14,26 @@
   ],
   "required_functions": {
     "proof::clock_witness": "verification/verus/contributor_page/proof.rs",
-    "proof::cursor::admits_page": "rust/crates/typed-model/src/count_contributors/cursor.rs",
-    "proof::cursor::collect": "rust/crates/typed-model/src/count_contributors/cursor.rs",
-    "proof::cursor::fill": "rust/crates/typed-model/src/count_contributors/cursor.rs",
-    "proof::cursor::finish": "rust/crates/typed-model/src/count_contributors/cursor.rs",
-    "proof::cursor::in_fragment": "rust/crates/typed-model/src/count_contributors/cursor.rs",
-    "proof::cursor::initial": "rust/crates/typed-model/src/count_contributors/cursor.rs",
-    "proof::cursor::precedes": "rust/crates/typed-model/src/count_contributors/cursor.rs",
-    "proof::cursor::spend": "rust/crates/typed-model/src/count_contributors/cursor.rs",
-    "proof::cursor::through": "rust/crates/typed-model/src/count_contributors/cursor.rs",
-    "proof::cursor::whole": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+    "proof::cursor::admits_page": "rust/crates/read/src/count_contributors/cursor.rs",
+    "proof::cursor::collect": "rust/crates/read/src/count_contributors/cursor.rs",
+    "proof::cursor::fill": "rust/crates/read/src/count_contributors/cursor.rs",
+    "proof::cursor::finish": "rust/crates/read/src/count_contributors/cursor.rs",
+    "proof::cursor::in_fragment": "rust/crates/read/src/count_contributors/cursor.rs",
+    "proof::cursor::initial": "rust/crates/read/src/count_contributors/cursor.rs",
+    "proof::cursor::precedes": "rust/crates/read/src/count_contributors/cursor.rs",
+    "proof::cursor::spend": "rust/crates/read/src/count_contributors/cursor.rs",
+    "proof::cursor::through": "rust/crates/read/src/count_contributors/cursor.rs",
+    "proof::cursor::whole": "rust/crates/read/src/count_contributors/cursor.rs",
     "proof::liveness::expiry_live_at": "rust/crates/domain/src/liveness.rs",
     "proof::liveness::ends_by_time": "rust/crates/domain/src/liveness.rs",
     "proof::expiry_agrees": "verification/verus/contributor_page/proof.rs",
     "proof::expiry_transition": "verification/verus/contributor_page/proof.rs",
-    "proof::filter::Filter::live_at": "rust/crates/typed-model/src/expiry.rs",
-    "proof::frame::Frame::charge": "rust/crates/typed-model/src/count_contributors/frame.rs",
-    "proof::frame::Frame::counting": "rust/crates/typed-model/src/count_contributors/frame.rs",
-    "proof::frame::Frame::into_bytes": "rust/crates/typed-model/src/count_contributors/frame.rs",
-    "proof::frame::Frame::keeping": "rust/crates/typed-model/src/count_contributors/frame.rs",
-    "proof::frame::Frame::put": "rust/crates/typed-model/src/count_contributors/frame.rs",
+    "proof::filter::Filter::live_at": "rust/crates/read/src/expiry.rs",
+    "proof::frame::Frame::charge": "rust/crates/read/src/count_contributors/frame.rs",
+    "proof::frame::Frame::counting": "rust/crates/read/src/count_contributors/frame.rs",
+    "proof::frame::Frame::into_bytes": "rust/crates/read/src/count_contributors/frame.rs",
+    "proof::frame::Frame::keeping": "rust/crates/read/src/count_contributors/frame.rs",
+    "proof::frame::Frame::put": "rust/crates/read/src/count_contributors/frame.rs",
     "proof::future_slice": "verification/verus/contributor_page/proof.rs",
     "proof::lex::compare": "rust/crates/scalar/src/lex.rs",
     "proof::lex::compare_at": "rust/crates/scalar/src/lex.rs",
@@ -174,14 +174,14 @@
       "defect": "Construct an inclusive expiry comparison.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/expiry.rs",
+          "file": "rust/crates/read/src/expiry.rs",
           "find": "op: Compare::Gt,",
           "replace": "op: Compare::Ge,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/expiry.rs",
+          "file": "rust/crates/read/src/expiry.rs",
           "function": "live_at",
           "category": "postcondition not satisfied"
         }
@@ -191,14 +191,14 @@
       "defect": "Construct a predicate over a constant clock.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/expiry.rs",
+          "file": "rust/crates/read/src/expiry.rs",
           "find": "value: Value::Timestamp(now)",
           "replace": "value: Value::Timestamp(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/expiry.rs",
+          "file": "rust/crates/read/src/expiry.rs",
           "function": "live_at",
           "category": "postcondition not satisfied"
         }
@@ -208,14 +208,14 @@
       "defect": "Treat the valid endpoint as the expiry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/expiry.rs",
+          "file": "rust/crates/read/src/expiry.rs",
           "find": "Self::IsNull(Column::Expires),",
           "replace": "Self::IsNull(Column::ValidTo),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/expiry.rs",
+          "file": "rust/crates/read/src/expiry.rs",
           "function": "live_at",
           "category": "postcondition not satisfied"
         }
@@ -310,14 +310,14 @@
       "defect": "Admit the exclusive fragment upper bound.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "Some(hi) => precedes(key, 0, hi, 0),",
           "replace": "Some(hi) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "in_fragment",
           "category": "postcondition not satisfied"
         }
@@ -327,14 +327,14 @@
       "defect": "Forget the held occurrence on a committed row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "rows.push((row, Some(occurrence)));",
           "replace": "rows.push((row, None));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "collect",
           "category": "postcondition not satisfied"
         }
@@ -344,19 +344,19 @@
       "defect": "Permit unreadable rows through the adapter.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "if !readable || !select(&row)",
           "replace": "if !select(&row)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "collect",
           "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
         },
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "collect",
           "category": "postcondition not satisfied"
         }
@@ -366,14 +366,14 @@
       "defect": "Allow a claimed cursor at the terminal count.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "Some(n) if n != 0 && n < count",
           "replace": "Some(n) if n != 0 && n <= count"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "initial",
           "category": "postcondition not satisfied"
         }
@@ -383,14 +383,14 @@
       "defect": "Request another page after delivering the exact total.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "if taken == 0 || end >= count",
           "replace": "if taken == 0 || end > count"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "through",
           "category": "postcondition not satisfied"
         }
@@ -400,14 +400,14 @@
       "defect": "Allow a nonterminal page with no occurrences.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "if taken == 0 || end >= count",
           "replace": "if end >= count"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "through",
           "category": "postcondition not satisfied"
         }
@@ -417,14 +417,14 @@
       "defect": "Return the old cursor count alongside a new position.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "Some((key, start)) => End::More(key, start, end),",
           "replace": "Some((key, start)) => End::More(key, start, delivered),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "finish",
           "category": "postcondition not satisfied"
         }
@@ -434,14 +434,14 @@
       "defect": "Skip the boundary comparison on the first delivered row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "Some((bound, at)) => precedes(bound, at, key.as_slice(), start),",
           "replace": "Some((bound, at)) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "finish",
           "category": "assertion failed"
         }
@@ -451,14 +451,14 @@
       "defect": "Admit the right valid start at a different storage key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "start == at.valid_from && same",
           "replace": "start == at.valid_from"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "admits_page",
           "category": "postcondition not satisfied"
         }
@@ -468,14 +468,14 @@
       "defect": "Admit a different valid start at the last storage key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "n == at.delivered && start == at.valid_from && same",
           "replace": "n == at.delivered && same"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "admits_page",
           "category": "postcondition not satisfied"
         }
@@ -485,14 +485,14 @@
       "defect": "Trust an invented number of delivered rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "n == at.delivered && start == at.valid_from && same",
           "replace": "start == at.valid_from && same"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "admits_page",
           "category": "postcondition not satisfied"
         }
@@ -502,14 +502,14 @@
       "defect": "Skip the predecessor on receiver validation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "finish(count, delivered, prior, page, next.is_some(), position)",
           "replace": "finish(count, delivered, None, page, next.is_some(), position)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "admits_page",
           "category": "postcondition not satisfied"
         }
@@ -519,14 +519,14 @@
       "defect": "Release a page over the row limit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "if page.len() > PAGE_OCCURRENCES { return false; }",
           "replace": "if page.len() > PAGE_OCCURRENCES + 1 { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "admits_page",
           "category": "postcondition not satisfied"
         }
@@ -536,14 +536,14 @@
       "defect": "Trust an invalid incoming ordinal.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "initial(count, reported)",
           "replace": "Some(reported.unwrap_or(0u64))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "admits_page",
           "category": "postcondition not satisfied"
         }
@@ -553,14 +553,14 @@
       "defect": "Refuse a correct final page.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "(End::Complete, None) => true,",
           "replace": "(End::Complete, None) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "admits_page",
           "category": "postcondition not satisfied"
         }
@@ -570,14 +570,14 @@
       "defect": "A contributor exactly filling the available bytes is refused.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "    remaining.checked_sub(cost)",
           "replace": "    if cost == remaining { None } else { remaining.checked_sub(cost) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "spend",
           "category": "postcondition not satisfied"
         }
@@ -587,14 +587,14 @@
       "defect": "An oversized contributor is admitted with no credit left.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "    remaining.checked_sub(cost)",
           "replace": "    Some(remaining.saturating_sub(cost))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "spend",
           "category": "postcondition not satisfied"
         }
@@ -604,14 +604,14 @@
       "defect": "The same page budget can be reused for each contributor.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "    remaining.checked_sub(cost)",
           "replace": "    if cost <= remaining { Some(remaining) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "spend",
           "category": "postcondition not satisfied"
         }
@@ -621,14 +621,14 @@
       "defect": "Report zero bytes for the fully measured prefix.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "\n    Ok(Some((i, limit - remaining)))\n}",
           "replace": "\n    Ok(Some((i, 0)))\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "fill",
           "category": "postcondition not satisfied"
         }
@@ -638,14 +638,14 @@
       "defect": "Issue an empty page when even the first occurrence will not fit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "if i == 0 { return Ok(None); }",
           "replace": "if i == 0 { return Ok(Some((0, 0))); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "fill",
           "category": "postcondition not satisfied"
         }
@@ -655,14 +655,14 @@
       "defect": "Discard the measured prefix at a later unaffordable occurrence.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "return Ok(Some((i, limit - remaining)));",
           "replace": "return Ok(None);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "fill",
           "category": "postcondition not satisfied"
         }
@@ -672,14 +672,14 @@
       "defect": "Report the prior prefix when measuring the next occurrence fails.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "Err(error) => return Err(error),\n            Ok(bytes) => bytes,",
           "replace": "Err(_) => return Ok(Some((i, limit - remaining))),\n            Ok(bytes) => bytes,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "fill",
           "category": "postcondition not satisfied"
         }
@@ -689,14 +689,14 @@
       "defect": "Stop one occurrence short of the admitted slot limit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "while i < rows.len() && i < PAGE_OCCURRENCES {",
           "replace": "while i < rows.len() && i + 1 < PAGE_OCCURRENCES {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "fill",
           "category": "postcondition not satisfied"
         }
@@ -706,14 +706,14 @@
       "defect": "Accept an advertised continuation with zero delivered contributions.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "Some(n) if n != 0 && n < count",
           "replace": "Some(n) if n < count"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "initial",
           "category": "postcondition not satisfied"
         }
@@ -723,14 +723,14 @@
       "defect": "Accept a terminal page ending before the held count.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "} else if end != count {",
           "replace": "} else if end > count {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "through",
           "category": "postcondition not satisfied"
         }
@@ -740,14 +740,14 @@
       "defect": "Accept a continuation advancing past the held count.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "if taken == 0 || end >= count {",
           "replace": "if taken == 0 || end == count {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "through",
           "category": "postcondition not satisfied"
         }
@@ -757,14 +757,14 @@
       "defect": "Turn an overflowing delivered count into exact exhaustion.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "let Some(end) = delivered.checked_add(taken) else { return None };",
           "replace": "let Some(end) = delivered.checked_add(taken) else { return Some(count) };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "through",
           "category": "postcondition not satisfied"
         }
@@ -808,14 +808,14 @@
       "defect": "Charge one byte less than a nonempty piece.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "find": "self.charge.checked_add(piece.len() as u64)",
           "replace": "self.charge.checked_add(if piece.len() == 0 { 0 } else { piece.len() as u64 - 1 })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "function": "put",
           "category": "postcondition not satisfied"
         }
@@ -825,14 +825,14 @@
       "defect": "Hold the charge at the counter's width instead of refusing.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "find": "let Some(charge) = self.charge.checked_add(piece.len() as u64) else { return None };",
           "replace": "let charge = self.charge.saturating_add(piece.len() as u64);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "function": "put",
           "category": "postcondition not satisfied"
         }
@@ -842,14 +842,14 @@
       "defect": "Charge only the frame that is kept.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "find": "        self.charge = charge;\n",
           "replace": "        if self.keep { self.charge = charge; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "function": "put",
           "category": "postcondition not satisfied"
         }
@@ -859,14 +859,14 @@
       "defect": "Build the bytes of a row that is only measured.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "find": "        if self.keep {\n            self.bytes.extend_from_slice(piece);",
           "replace": "        if true {\n            self.bytes.extend_from_slice(piece);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "function": "put",
           "category": "postcondition not satisfied"
         }
@@ -876,14 +876,14 @@
       "defect": "Accept a page whose last frames exceed a limit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "if taken == rows.len() { Some(bytes) } else { None }",
           "replace": "Some(bytes)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "whole",
           "category": "postcondition not satisfied"
         }
@@ -910,14 +910,14 @@
       "defect": "`precedes` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "find": "matches!(primary_cmp(false, previous, prior_start, (key, Some(start))), std::cmp::Ordering::Less)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
           "function": "precedes",
           "category": "postcondition not satisfied"
         }
@@ -927,14 +927,14 @@
       "defect": "`charge` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "find": "self.charge\n    }",
           "replace": "0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "function": "charge",
           "category": "postcondition not satisfied"
         }
@@ -944,14 +944,14 @@
       "defect": "`counting` answers `true` where it must answer `false`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "find": "Self { charge: 0, bytes: Vec::new(), keep: false }",
           "replace": "Self { charge: 0, bytes: Vec::new(), keep: true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "function": "counting",
           "category": "postcondition not satisfied"
         }
@@ -961,14 +961,14 @@
       "defect": "`keeping` answers `false` where it must answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "find": "let out = Self { charge: 0, bytes: Vec::new(), keep: true };",
           "replace": "let out = Self { charge: 0, bytes: Vec::new(), keep: false };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "function": "keeping",
           "category": "postcondition not satisfied"
         }
@@ -978,14 +978,14 @@
       "defect": "`into_bytes` always ends with the answer `Vec::new()`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "find": "self.bytes\n    }",
           "replace": "Vec::new()\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/count_contributors/frame.rs",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
           "function": "into_bytes",
           "category": "postcondition not satisfied"
         }

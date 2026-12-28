@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::read::reader_reach::ScopeReach;
+use rtdb_read::read::reader_reach::ScopeReach;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

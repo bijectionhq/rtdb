@@ -1,7 +1,7 @@
 //! Scratch for a single ordered range. Keep the signed ranges beside their
 //! decoded prefixes until the residual has selected the contributor set.
-use rtdb_typed_model::{filter::{Column, Filter}, read::invalid_predicate};
-use rtdb_typed_model::summary_witness::aggregate_prefix::AggregatePrefix;
+use rtdb_read::{filter::{Column, Filter}, read::invalid_predicate};
+use rtdb_read::summary_witness::aggregate_prefix::AggregatePrefix;
 use rtdb_budget::workspace::checked_add_bytes;
 use rtdb_schema::model::{ColumnType, TableDef, Value};
 use std::sync::Arc;
@@ -167,8 +167,8 @@ fn range_ceiling_and_bitmap_round_outwards() {
 
 #[test]
 fn residual_projects_only_observed_fields_and_matches_scalar_nulls() {
-    use rtdb_typed_model::{filter::{Compare, Predicate, ValidSelect}, query::{Query, Shape}};
-    use rtdb_typed_model::filter::ordered_key::ordered_prefix;
+    use rtdb_read::{filter::{Compare, Predicate, ValidSelect}, query::{Query, Shape}};
+    use rtdb_read::filter::ordered_key::ordered_prefix;
     use rtdb_schema::model::{ColumnDef, IndexDef, IndexKind, TableName};
     use crate::sections::index_seek::aggregate_index;
 

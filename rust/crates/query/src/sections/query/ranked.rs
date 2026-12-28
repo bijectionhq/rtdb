@@ -1,7 +1,7 @@
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
 use vstd::prelude::*;
 
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::Predicate,
     query::{
         binding::{self, Ranking}, checked_footprint_bytes, checked_ranked_page_meta_bytes,
@@ -14,7 +14,7 @@ use rtdb_typed_model::{
     },
 };
 use rtdb_schema::errors::read_page_bytes_exceeded;
-use rtdb_typed_model::query::ranked::{RankedIndexVersion, TextCorpusMode};
+use rtdb_read::query::ranked::{RankedIndexVersion, TextCorpusMode};
 use rtdb_schema::model::{F64, Row, TableName};
 use std::{cmp::Ordering, collections::BTreeSet};
 
@@ -75,10 +75,10 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     /// Replay text, vector and fused cursors by logical slice when the read can see several slices.
     pub(super) fn replay(
         order: RankOrder, cut: Cut, after: Option<&'q RankedCursor>, project: &'q Projection, limit: u32, footprint: ReadFootprint,
-        valid: rtdb_typed_model::filter::ValidSelect,
+        valid: rtdb_read::filter::ValidSelect,
     ) -> Self {
         let after = after.map(|cursor| {
-            if matches!(order, RankOrder::Spatial) || matches!(valid, rtdb_typed_model::filter::ValidSelect::At(_)) {
+            if matches!(order, RankOrder::Spatial) || matches!(valid, rtdb_read::filter::ValidSelect::At(_)) {
                 After::Row(&cursor.position)
             } else {
                 After::Slice(&cursor.position)
@@ -390,7 +390,7 @@ mod tests {
     use rtdb_value::error::public;
     use super::*;
     use rtdb_schema::model::{ValidTime, Value};
-    use rtdb_typed_model::query::{
+    use rtdb_read::query::{
             checked_footprint_bytes, checked_projected_hit_bytes, checked_ranked_page_meta_bytes,
             ranked::{position_heap_bytes, MAX_RANKED_HITS}, Rank, RankedCursor, RankedPage, RankedPageMeta,
             RankedPosition, ReadFootprint, TextServed,
@@ -512,8 +512,8 @@ mod tests {
         let replay = |valid| RankedWindow::<()>::replay(
             RankOrder::Descending, cursor.cut, Some(&cursor), &project, 1, footprint.clone(), valid,
         );
-        let slices = replay(rtdb_typed_model::filter::ValidSelect::All);
-        let point = replay(rtdb_typed_model::filter::ValidSelect::At(6));
+        let slices = replay(rtdb_read::filter::ValidSelect::All);
+        let point = replay(rtdb_read::filter::ValidSelect::At(6));
         let admits = |w: &RankedWindow<'_, ()>, start| w.may_include_text(F64(2.0), b"id", b"p", start);
         assert!(admits(&captured, None) && admits(&slices, None));
         assert!(!admits(&captured, Some(4)) && admits(&captured, Some(5)));
@@ -600,7 +600,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint::from(&Predicate {
             table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: Default::default(),
-            valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+            valid: rtdb_read::filter::ValidSelect::All, filter: None,
         });
         let mut oversized = row("p", "id", 1);
         oversized.columns.insert("body".into(), Value::Utf8("x".repeat(32 << 10)));
@@ -647,7 +647,7 @@ mod tests {
         };
         let footprint = || ReadFootprint::from(&Predicate {
             table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: Default::default(),
-            valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+            valid: rtdb_read::filter::ValidSelect::All, filter: None,
         });
         for (project, body) in [(Projection::All, true), (Projection::Columns(Default::default()), false)] {
             let mut window = RankedWindow::new(
@@ -686,7 +686,7 @@ mod tests {
             };
             let mut window = RankedWindow::new(
                 RankOrder::Descending, Cut::new([1; 16], 9), GENERATION, RANKING, None, &project,
-                rtdb_typed_model::query::MAX_FUSE_WINDOW, footprint,
+                rtdb_read::query::MAX_FUSE_WINDOW, footprint,
             ).unwrap();
             for n in 0..count { window.add(&row("p", &format!("{n:04}"), 0), &(), F64(1.0), &mut Workspace::unlimited()).unwrap(); }
             let page = window.finish().unwrap();
@@ -699,7 +699,7 @@ mod tests {
     fn terminal_image_fits_without_a_cursor_but_the_same_prefix_with_a_successor_refuses() {
         let footprint = ReadFootprint::from(&Predicate {
             table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: Default::default(),
-            valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+            valid: rtdb_read::filter::ValidSelect::All, filter: None,
         });
         let project = Projection::All;
         let first = row("p", "a", 0);
@@ -730,7 +730,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint::from(&Predicate {
             table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: Default::default(),
-            valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+            valid: rtdb_read::filter::ValidSelect::All, filter: None,
         });
         let mut window = RankedWindow::new(
             RankOrder::Ascending, Cut::new([1; 16], 9), GENERATION, RANKING, None, &project, 1, footprint,
@@ -753,7 +753,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint::from(&Predicate {
             table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: Default::default(),
-            valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+            valid: rtdb_read::filter::ValidSelect::All, filter: None,
         });
         for order in [RankOrder::Ascending, RankOrder::Descending, RankOrder::Spatial] {
             let mut window = RankedWindow::new(
@@ -783,7 +783,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint::from(&Predicate {
             table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(), partition_prefixes: Default::default(),
-            valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+            valid: rtdb_read::filter::ValidSelect::All, filter: None,
         });
         for ids in [["d", "b", "a"], ["b", "a", "d"], ["a", "d", "b"]] {
             let mut window = RankedWindow::new(
@@ -925,7 +925,7 @@ mod tests {
             let cursor = first.resume.as_ref().unwrap();
 
             let mut replay = RankedWindow::replay(
-                order, cut, Some(cursor), &project, 1, footprint.clone(), rtdb_typed_model::filter::ValidSelect::All,
+                order, cut, Some(cursor), &project, 1, footprint.clone(), rtdb_read::filter::ValidSelect::All,
             );
             replay.add_version(&boundary, &(), score, (Version(9), 2), &mut Workspace::unlimited()).unwrap();
             replay.add_version(&next, &(), score, (Version(2), 1), &mut Workspace::unlimited()).unwrap();
@@ -1033,7 +1033,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint::from(&Predicate {
             table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(),
-            partition_prefixes: Default::default(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+            partition_prefixes: Default::default(), valid: rtdb_read::filter::ValidSelect::All, filter: None,
         });
         let mut early = row("p", "id", -1);
         early.valid.to = Some(0);
@@ -1057,7 +1057,7 @@ mod tests {
     fn a_repeated_full_key_cannot_straddle_the_page_or_hide_under_late_charges() {
         let footprint = ReadFootprint::from(&Predicate {
             table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(),
-            partition_prefixes: Default::default(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+            partition_prefixes: Default::default(), valid: rtdb_read::filter::ValidSelect::All, filter: None,
         });
         let hit = row("p", "a", 0);
         for limit in [1, 2] {
@@ -1075,7 +1075,7 @@ mod tests {
         let project = Projection::All;
         let footprint = ReadFootprint::from(&Predicate {
             table: TableName::new("app", "docs").unwrap(), partition_in: [b"p".to_vec()].into(),
-            partition_prefixes: Default::default(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+            partition_prefixes: Default::default(), valid: rtdb_read::filter::ValidSelect::All, filter: None,
         });
         for order in [RankOrder::Ascending, RankOrder::Descending, RankOrder::Spatial] {
             let mut window = RankedWindow::new(

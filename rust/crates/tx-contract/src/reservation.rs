@@ -3,7 +3,7 @@
 use bincode::Options;
 use rtdb_index_witness::witness::DerivedFootprint;
 use rtdb_storage_encoding::hash::Digest;
-use rtdb_typed_model::{filter::Predicate, summary_witness::SummaryWitness};
+use rtdb_read::{filter::Predicate, summary_witness::SummaryWitness};
 use rtdb_value::codec::{CanonicalCodec, image};
 use serde::{Deserialize, Serialize};
 use ticket::{AfterConflict, ConflictId, Refusal, Succession, Ticket};

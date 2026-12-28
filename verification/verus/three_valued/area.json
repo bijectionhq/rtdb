@@ -13,7 +13,7 @@
     "rust/crates/lang/src/functions/comparison.rs",
     "rust/crates/lang/src/functions/comparison/execution.rs",
     "rust/crates/query-operators/src/keys/batch.rs",
-    "rust/crates/typed-model/src/filter.rs"
+    "rust/crates/read/src/filter.rs"
   ],
   "flags": [
     "--no-external-by-default",

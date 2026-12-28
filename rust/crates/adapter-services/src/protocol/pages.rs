@@ -25,7 +25,7 @@ use rtdb_changes::changes::{
 use rtdb_query::changes::PastRestore;
 use rtdb_schema::model::{Defined, Row, TableName};
 use rtdb_changes::interest::ChangeProjection;
-use rtdb_typed_model::read::TypedAnswer;
+use rtdb_read::read::TypedAnswer;
 
 type SharedChange = InterestChange<Arc<Row>>;
 
@@ -715,14 +715,14 @@ pub async fn typed_read_page(
 }
 
 fn answers_section_rows(answer: &TypedAnswer) -> bool {
-    matches!(answer.answer, rtdb_typed_model::query::Answer::SectionRows { .. })
+    matches!(answer.answer, rtdb_read::query::Answer::SectionRows { .. })
 }
 
 /// The sealed cursor of an answer whose section goes on.
 async fn section_resume(
     answer: &TypedAnswer, cut: &proto::Cut, tokens: &rtdb_adapter_feeds::read_tokens::ReadTokens,
 ) -> Outcome<Option<proto::SectionCursor>> {
-    use rtdb_typed_model::query::Answer;
+    use rtdb_read::query::Answer;
     let (Answer::SectionRows { resume, .. } | Answer::SectionAggregate { resume: Some(resume), .. }) = &answer.answer else { return Ok(None) };
     let token = tokens.seal_section_cursor(resume).await.map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
     Ok(Some(proto::SectionCursor { cut: Some(cut.clone()), token: token.into() }))
@@ -799,9 +799,9 @@ pub fn query_work(work: &rtdb_query::sections::read::QueryWork) -> proto::QueryW
     }
 }
 
-fn executor_to_wire(executor: rtdb_typed_model::read::Executor) -> proto::query_work::Executor {
+fn executor_to_wire(executor: rtdb_read::read::Executor) -> proto::query_work::Executor {
     use proto::query_work::Executor as Wire;
-    use rtdb_typed_model::read::Executor;
+    use rtdb_read::read::Executor;
 
     match executor {
         Executor::TypedPages => Wire::TypedPages,
@@ -814,9 +814,9 @@ fn executor_to_wire(executor: rtdb_typed_model::read::Executor) -> proto::query_
     }
 }
 
-fn fallback_to_wire(fallback: Option<rtdb_typed_model::read::ExactFallback>) -> proto::query_work::ExactFallback {
+fn fallback_to_wire(fallback: Option<rtdb_read::read::ExactFallback>) -> proto::query_work::ExactFallback {
     use proto::query_work::ExactFallback as Wire;
-    use rtdb_typed_model::read::ExactFallback;
+    use rtdb_read::read::ExactFallback;
 
     match fallback {
         None => Wire::Unspecified,
@@ -846,7 +846,7 @@ pub fn birth_cut_evidence(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_v
 /// Encodes both strict scan evidence forms without an independent cut anchor.
 pub fn strict_scan_evidence(
     read: &AdapterRows, scan: &rtdb_adapter_feeds::feeds::ScanPage,
-) -> rtdb_value::error::Result<(proto::ReadCutEvidence, Option<rtdb_typed_model::query::ScanCertificateOpening>)> {
+) -> rtdb_value::error::Result<(proto::ReadCutEvidence, Option<rtdb_read::query::ScanCertificateOpening>)> {
     use rtdb_adapter_api::evidence::certificate;
     use rtdb_frame_evidence::certificate::{Invalid, SealedFrame};
     let position = read.cut.basis.position();
@@ -896,7 +896,7 @@ mod tests {
 
     #[test]
     fn two_answers_fit_individually_even_when_their_envelope_exceeds_the_logical_limit() {
-        use rtdb_typed_model::{query::Answer, read::{AdapterRow, AnswerCharge}};
+        use rtdb_read::{query::Answer, read::{AdapterRow, AnswerCharge}};
         let cap = size_of::<u64>() as u64;
         let mut page = proto::ReadPage::default();
         for count in [1, 2] {
@@ -1181,7 +1181,7 @@ mod tests {
     /// nothing to a selection that did not take the image. An ordinary delete, which is visible, names its row there too.
     #[tokio::test]
     async fn an_erased_put_is_told_only_to_a_selection_that_took_the_image_it_ended() {
-        use rtdb_typed_model::filter::{Column, Compare, Filter};
+        use rtdb_read::filter::{Column, Compare, Filter};
         use rtdb_schema::model::Value;
 
         let mut interests = InterestIndex::with_scope(ScopeFilter::Database);
@@ -1250,7 +1250,7 @@ mod tests {
 
     #[tokio::test]
     async fn projected_interests_share_only_identical_images_and_keep_the_original_receipt() {
-        use rtdb_typed_model::filter::{Column, Compare, Filter};
+        use rtdb_read::filter::{Column, Compare, Filter};
         use rtdb_schema::model::{ColumnDef, ColumnType, Value};
         use rtdb_storage_encoding::{ordered::StructFields, value::Value as Stored};
         use proto::row_event::Event;
@@ -1429,7 +1429,7 @@ mod tests {
     #[test]
     fn every_access_path_round_trips_through_the_refusal_work_decoder() {
         use prost::Message as _;
-        use rtdb_typed_model::read::AccessPath::*;
+        use rtdb_read::read::AccessPath::*;
         use typed_wire::work::validate_wire_refusal_query_work;
 
         for path in [

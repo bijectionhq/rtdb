@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-model/src/filter.rs", "rust/crates/query/src/sections/filter.rs"
+        "rust/crates/read/src/filter.rs", "rust/crates/query/src/sections/filter.rs"
       ],
       "require": {
         "a row passes a filter only where the verified evaluator says that it is true": "pub fn matches_columns<V: Borrow<Value>>\\(&self, read: &impl Fn\\(&Column\\) -> V\\) -> bool \\{\\s*meaning::decided\\(self, read, true\\)\\s*\\}",
@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/filter/leaf.rs", "rust/crates/typed-model/src/filter/leaf.rs"
+        "rust/crates/read/src/filter/leaf.rs", "rust/crates/read/src/filter/leaf.rs"
       ],
       "require": {
         "the evaluator compares values in the canonical order": "fn compare\\(left: &Value, right: &Value\\) -> Ordering \\{ compare_values\\(left, right\\) \\}"
@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read/primary.rs", "rust/crates/query/src/sections/read/primary.rs"
+        "rust/crates/read/src/read/primary.rs", "rust/crates/query/src/sections/read/primary.rs"
       ],
       "require": {
         "a page is filtered in columns by the verified evaluator": "Some\\(masked\\(&Page \\{ batch, def \\}, filter, true\\)\\)",

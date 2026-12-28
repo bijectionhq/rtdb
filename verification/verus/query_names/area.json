@@ -1,33 +1,33 @@
 {
   "summary": "What a request may do with a column that it names. A name that the definition does not hold would read as null for each row, and a value without an order of its own would sort and group by bytes that say nothing. The values of a total name one group or none.",
   "caller_sources": [
-    "rust/crates/typed-model/src/query.rs",
-    "rust/crates/typed-model/src/query/spatial_join.rs",
+    "rust/crates/read/src/query.rs",
+    "rust/crates/read/src/query/spatial_join.rs",
     "rust/crates/schema/src/model.rs",
-    "rust/crates/typed-model/src/filter/operand.rs"
+    "rust/crates/read/src/filter/operand.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::names::keyed": "rust/crates/typed-model/src/query/names.rs",
-    "proof::names::serves": "rust/crates/typed-model/src/query/names.rs",
-    "proof::names::first_unserved": "rust/crates/typed-model/src/query/names.rs",
-    "proof::names::misgrouped": "rust/crates/typed-model/src/query/names.rs"
+    "proof::names::keyed": "rust/crates/read/src/query/names.rs",
+    "proof::names::serves": "rust/crates/read/src/query/names.rs",
+    "proof::names::first_unserved": "rust/crates/read/src/query/names.rs",
+    "proof::names::misgrouped": "rust/crates/read/src/query/names.rs"
   },
   "controls": {
     "the_second_name_is_not_asked": {
       "defect": "A column that the table does not have is shown as null for each row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/names.rs",
+          "file": "rust/crates/read/src/query/names.rs",
           "find": "    while at < asked.len() {",
           "replace": "    while at < asked.len() && at < 1 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/names.rs",
+          "file": "rust/crates/read/src/query/names.rs",
           "function": "first_unserved",
           "category": "postcondition not satisfied"
         }
@@ -37,14 +37,14 @@
       "defect": "Two scales of one number make two groups.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/names.rs",
+          "file": "rust/crates/read/src/query/names.rs",
           "find": " | Kind::Geometry | Kind::Decimal)",
           "replace": " | Kind::Geometry)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/names.rs",
+          "file": "rust/crates/read/src/query/names.rs",
           "function": "keyed",
           "category": "postcondition not satisfied"
         }
@@ -54,14 +54,14 @@
       "defect": "A probe is held against vectors of another length.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/names.rs",
+          "file": "rust/crates/read/src/query/names.rs",
           "find": "matches!(held.kind, Kind::Vector) && held.dims as usize == len",
           "replace": "matches!(held.kind, Kind::Vector)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/names.rs",
+          "file": "rust/crates/read/src/query/names.rs",
           "function": "serves",
           "category": "postcondition not satisfied"
         }
@@ -71,14 +71,14 @@
       "defect": "The values of the first columns alone are taken for a group, whose address no row has.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/names.rs",
+          "file": "rust/crates/read/src/query/names.rs",
           "find": "    if values != columns || given.len() != columns { return Some(Misgrouped::Unfit); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/names.rs",
+          "file": "rust/crates/read/src/query/names.rs",
           "function": "misgrouped",
           "category": "postcondition not satisfied"
         }
@@ -88,14 +88,14 @@
       "defect": "A total answers from one of the groups that its rows with a NaN lie in.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/names.rs",
+          "file": "rust/crates/read/src/query/names.rs",
           "find": "    if nan.is_some() { Some(Misgrouped::NotANumber) } else { None }",
           "replace": "    None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/names.rs",
+          "file": "rust/crates/read/src/query/names.rs",
           "function": "misgrouped",
           "category": "postcondition not satisfied"
         }

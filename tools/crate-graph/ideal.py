@@ -19,7 +19,7 @@ TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
     'Foundation': 'arrow-ipc bounds budget buggify codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema scalar schema schema-vocab seal series sql-ident sql-syntax storage-encoding text text-epochs typed-plan value wire-build',
-    'Data models and wire contracts': 'changes client-api pg-codec submit tx-contract typed-model wire',
+    'Data models and wire contracts': 'changes client-api pg-codec read submit tx-contract wire',
     'Transport and security': 'auth identity identity-records net outbound trust',
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted typed-index',
@@ -55,7 +55,7 @@ PROTOCOL_CLIENTS = {'client'}
 EMBEDDED_USES = {
     'bijection-effects',
     'rtdb-client-api', 'rtdb-domain', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-journal', 'rtdb-local-log', 'rtdb-log', 'rtdb-storage-encoding',
-    'rtdb-query', 'rtdb-schema', 'rtdb-changes', 'rtdb-submit', 'rtdb-typed-model', 'rtdb-value',
+    'rtdb-query', 'rtdb-read', 'rtdb-schema', 'rtdb-changes', 'rtdb-submit', 'rtdb-value',
     'rtdb-arrow-ipc', 'rtdb-format',
     'rtdb-adapter-feeds', 'rtdb-blob', 'rtdb-budget', 'rtdb-catalog', 'rtdb-crypto', 'rtdb-effects',
     'rtdb-fold-persisted', 'rtdb-index', 'rtdb-index-witness', 'rtdb-keys', 'rtdb-reclaim-ledger',
@@ -98,11 +98,11 @@ USES = {
     'writer-retention': '',
     'writer-index': 'tx',
     'cell-custody': 'pool-feed cell-membership cell-registers',
-    'changes': 'typed-model',  # Change pages and interest selections filter typed predicates and rows.
-    'client-api': 'changes domain frame-evidence history index schema series storage-encoding submit typed-model value',  # Database requests, answers and evidence.
+    'changes': 'read',  # Change pages and interest selections filter typed predicates and rows.
+    'client-api': 'changes domain frame-evidence history index read schema series storage-encoding submit value',  # Database requests, answers and evidence.
     'cell-ingress': 'cell-records',
-    'submit': 'typed-model',  # Submissions carry typed guards and query witnesses.
-    'tx-contract': 'submit typed-model',  # A submission carries the typed request that it states.
+    'submit': 'read',  # Submissions carry typed guards and query witnesses.
+    'tx-contract': 'read submit',  # A submission carries the typed request that it states.
     'catalog': 'fold-core',
     'erase-ledger': 'fold-core',
     'fold-persisted': 'catalog fold-core erase-ledger typed-index',
@@ -169,21 +169,17 @@ EXCLUSIVE = {
 EXCLUSIVE_MODULES = {
     ('log', 'release_evidence'): set(),
 }
-# The SDK names the declarations of typed-model. Only RTDB executes the operators.
-CLIENT_INTERNAL_MODULES = {'count_contributors'}
-CLIENT_MODULE_REASON = 'The public client declares requests and answers. The database owns operator and publication state.'
 MODULE_REASON = 'What this module makes is trusted unchecked, so only the crate that holds the evidence names it.'
 # What the `rtdb` binary takes: the process that a document names, the acts of an operator and the policies, each behind the crate
 # that owns it. Deployment handles Control's wire contract and produces the operator report.
 CLI_USES = {'deploy', 'deploy-config', 'effects', 'host', 'iam', 'storage-encoding', 'value'}
 # Everything that the simulation facade links. Another repository tests against it, so it exposes the client interface over the
 # embedded database and nothing of a server. The cluster simulation beside it is a test, which takes any crate.
-SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'schema', 'storage-encoding', 'submit', 'typed-model', 'value'}
+SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'read', 'schema', 'storage-encoding', 'submit', 'value'}
 # Consumers name database requests, answers and storage evidence through the public client facade.
 INTERNAL = {
     'rtdb-bounds', 'rtdb-budget', 'rtdb-changes', 'rtdb-conformance', 'rtdb-frame-evidence', 'rtdb-history',
-    'rtdb-series', 'rtdb-storage-encoding', 'rtdb-submit', 'rtdb-typed-index', 'rtdb-typed-model',
-    'rtdb-typed-plan',
+    'rtdb-read', 'rtdb-series', 'rtdb-storage-encoding', 'rtdb-submit', 'rtdb-typed-index', 'rtdb-typed-plan',
 }
 PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOCOL_CLIENTS
 
@@ -317,7 +313,7 @@ FORBIDDEN = {
     ('rtdb-cell-records', 'rtdb-submit'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-tx'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-query'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-typed-model'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-read'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-typed-plan'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-unit-store'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-writer'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
@@ -683,9 +679,6 @@ def module_uses(packages, repo):
         guarded['log', 'physical'] = re.compile(r'\brtdb_log\s*::\s*(?:\{[^;]*?\b)?physical\b')
         if name == 'rtdb-log':
             guarded['log', 'physical'] = re.compile(r'\bpub\s+mod\s+physical\b')
-        if name == 'rtdb-client-api':
-            for module in CLIENT_INTERNAL_MODULES:
-                guarded['typed-model', module] = re.compile(rf'(?:\buse\s+[^;]*?\b|\bmod\s+|::\s*){module}\b')
         for source in crate.rglob('*.rs') if guarded else ():
             raw = source.read_text(encoding='utf-8')
             for (owner, module), pattern in guarded.items():
@@ -698,7 +691,7 @@ def outright_reason(entry):
     """Why no allowlist entry can exempt this edge, or None if one can."""
     kind, src, dst = entry
     if kind == 'module':
-        return CLIENT_MODULE_REASON if dst.startswith('rtdb-typed-model::') else MODULE_REASON
+        return MODULE_REASON
     if reason := FORBIDDEN.get((src, dst)):
         return reason
     if quarantined(src, dst, kind):

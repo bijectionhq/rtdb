@@ -4,7 +4,7 @@
     "rust/crates/query/src/sections/index_seek.rs",
     "rust/crates/typed-plan/src/planning.rs",
     "rust/crates/query/src/sections/query_witness.rs",
-    "rust/crates/typed-model/src/query.rs",
+    "rust/crates/read/src/query.rs",
     "rust/crates/query/src/sections/read/primary.rs"
   ],
   "flags": [
@@ -29,63 +29,63 @@
     "proof::planning_step::strategy_name_step": "rust/crates/typed-plan/src/planning/planning_step.rs",
     "proof::planning_step::receipt_push_admitted": "rust/crates/typed-plan/src/planning/planning_step.rs",
     "proof::planning_step::may_reject_candidate": "rust/crates/typed-plan/src/planning/planning_step.rs",
-    "proof::query_witness_step::overlay_step": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-    "proof::query_witness_step::admits_series_replay_distance": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-    "proof::query_witness_step::can_reuse_count_erasure": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-    "proof::query_witness_step::ranked_capture_refused": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-    "proof::query_witness_step::fuse_pairing_slot_mismatch": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-    "proof::query_witness_step::membership_window_overlaps": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-    "proof::query_witness_step::spatial_replay_row_admitted": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-    "proof::query_witness_step::recorded_body_tag_kind": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-    "proof::query_witness_step::should_update_live_at": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-    "proof::query_witness_step::agrees_row_visible": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-    "proof::query_witness_step::agrees_series_matches": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-    "proof::query_witness_step::reads_ordered_candidates_check": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-    "proof::query_witness_step::erasure_intersects_check": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-    "proof::query_witness_step::same_count_selection_check": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
-    "proof::query_step::combine_projections": "rust/crates/typed-model/src/query/query_step.rs",
-    "proof::query_step::projection_keeps_column": "rust/crates/typed-model/src/query/query_step.rs",
-    "proof::query_step::narrow_vector_len_valid": "rust/crates/typed-model/src/query/query_step.rs",
-    "proof::query_step::live_rows_positive": "rust/crates/typed-model/src/query/query_step.rs",
-    "proof::query_step::instant_series_shape_valid": "rust/crates/typed-model/src/query/query_step.rs",
-    "proof::query_step::strict_scan_cells_valid": "rust/crates/typed-model/src/query/query_step.rs",
-    "proof::query_step::vector_cursor_layout": "rust/crates/typed-model/src/query/query_step.rs",
-    "proof::query_step::admit_group_release_bytes": "rust/crates/typed-model/src/query/query_step.rs",
-    "proof::query_step::group_count_at_limit": "rust/crates/typed-model/src/query/query_step.rs",
-    "proof::query_step::checked_count_add": "rust/crates/typed-model/src/query/query_step.rs",
-    "proof::query_step::transient_bytes_release_needed": "rust/crates/typed-model/src/query/query_step.rs",
-    "proof::query_step::admits_section_resume": "rust/crates/typed-model/src/query/query_step.rs",
-    "proof::query_step::is_all_place_series_query": "rust/crates/typed-model/src/query/query_step.rs",
-    "proof::primary_step::columnar_plan_precheck": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::primary_step::destinations_within_window": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::primary_step::primary_ranges_admitted": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::primary_step::primary_order_eligible": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::primary_step::primary_cursor_matches_mode": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::primary_step::row_window_allowance": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::primary_step::cross_place_order_within_window": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::primary_step::prefix_examined_end": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::primary_step::vectorized_prefix_admitted": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::primary_step::vectorized_contains_admitted": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::primary_step::vectorized_operand_admitted": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::primary_step::filter_batch_keeps_all": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::primary_step::choose_primary_access_path": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::primary_step::system_from_extra_bytes": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::primary_step::unkept_window_release": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::query_witness_step::needs_table_erasure": "rust/crates/typed-model/src/query_witness/query_witness_step.rs"
+    "proof::query_witness_step::overlay_step": "rust/crates/read/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::admits_series_replay_distance": "rust/crates/read/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::can_reuse_count_erasure": "rust/crates/read/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::ranked_capture_refused": "rust/crates/read/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::fuse_pairing_slot_mismatch": "rust/crates/read/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::membership_window_overlaps": "rust/crates/read/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::spatial_replay_row_admitted": "rust/crates/read/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::recorded_body_tag_kind": "rust/crates/read/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::should_update_live_at": "rust/crates/read/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::agrees_row_visible": "rust/crates/read/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::agrees_series_matches": "rust/crates/read/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::reads_ordered_candidates_check": "rust/crates/read/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::erasure_intersects_check": "rust/crates/read/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::same_count_selection_check": "rust/crates/read/src/query_witness/query_witness_step.rs",
+    "proof::query_step::combine_projections": "rust/crates/read/src/query/query_step.rs",
+    "proof::query_step::projection_keeps_column": "rust/crates/read/src/query/query_step.rs",
+    "proof::query_step::narrow_vector_len_valid": "rust/crates/read/src/query/query_step.rs",
+    "proof::query_step::live_rows_positive": "rust/crates/read/src/query/query_step.rs",
+    "proof::query_step::instant_series_shape_valid": "rust/crates/read/src/query/query_step.rs",
+    "proof::query_step::strict_scan_cells_valid": "rust/crates/read/src/query/query_step.rs",
+    "proof::query_step::vector_cursor_layout": "rust/crates/read/src/query/query_step.rs",
+    "proof::query_step::admit_group_release_bytes": "rust/crates/read/src/query/query_step.rs",
+    "proof::query_step::group_count_at_limit": "rust/crates/read/src/query/query_step.rs",
+    "proof::query_step::checked_count_add": "rust/crates/read/src/query/query_step.rs",
+    "proof::query_step::transient_bytes_release_needed": "rust/crates/read/src/query/query_step.rs",
+    "proof::query_step::admits_section_resume": "rust/crates/read/src/query/query_step.rs",
+    "proof::query_step::is_all_place_series_query": "rust/crates/read/src/query/query_step.rs",
+    "proof::primary_step::columnar_plan_precheck": "rust/crates/read/src/read/primary/primary_step.rs",
+    "proof::primary_step::destinations_within_window": "rust/crates/read/src/read/primary/primary_step.rs",
+    "proof::primary_step::primary_ranges_admitted": "rust/crates/read/src/read/primary/primary_step.rs",
+    "proof::primary_step::primary_order_eligible": "rust/crates/read/src/read/primary/primary_step.rs",
+    "proof::primary_step::primary_cursor_matches_mode": "rust/crates/read/src/read/primary/primary_step.rs",
+    "proof::primary_step::row_window_allowance": "rust/crates/read/src/read/primary/primary_step.rs",
+    "proof::primary_step::cross_place_order_within_window": "rust/crates/read/src/read/primary/primary_step.rs",
+    "proof::primary_step::prefix_examined_end": "rust/crates/read/src/read/primary/primary_step.rs",
+    "proof::primary_step::vectorized_prefix_admitted": "rust/crates/read/src/read/primary/primary_step.rs",
+    "proof::primary_step::vectorized_contains_admitted": "rust/crates/read/src/read/primary/primary_step.rs",
+    "proof::primary_step::vectorized_operand_admitted": "rust/crates/read/src/read/primary/primary_step.rs",
+    "proof::primary_step::filter_batch_keeps_all": "rust/crates/read/src/read/primary/primary_step.rs",
+    "proof::primary_step::choose_primary_access_path": "rust/crates/read/src/read/primary/primary_step.rs",
+    "proof::primary_step::system_from_extra_bytes": "rust/crates/read/src/read/primary/primary_step.rs",
+    "proof::primary_step::unkept_window_release": "rust/crates/read/src/read/primary/primary_step.rs",
+    "proof::query_witness_step::needs_table_erasure": "rust/crates/read/src/query_witness/query_witness_step.rs"
   },
   "controls": {
     "fused_staged_overlay": {
       "defect": "Check dependencies against the local overlay instead of the shared fusion overlay.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "find": "        Some(shared) => shared,",
           "replace": "        Some(shared) => local,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "function": "overlay_step",
           "category": "postcondition not satisfied"
         }
@@ -401,14 +401,14 @@
       "defect": "Rejects replay distance exactly equal to window.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "find": "pub fn admits_series_replay_distance(through: u64, basis_pos: u64, window: u64) -> bool {\n    through >= basis_pos && through - basis_pos <= window\n}",
           "replace": "pub fn admits_series_replay_distance(through: u64, basis_pos: u64, window: u64) -> bool {\n    through >= basis_pos && through - basis_pos < window\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "function": "admits_series_replay_distance",
           "category": "postcondition not satisfied"
         }
@@ -418,14 +418,14 @@
       "defect": "Reuses a count erasure while staged edits may change the result.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "find": "    is_count_shape\n        && has_closed_partitions\n        && staged_empty",
           "replace": "    is_count_shape\n        && has_closed_partitions"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "function": "can_reuse_count_erasure",
           "category": "postcondition not satisfied"
         }
@@ -435,14 +435,14 @@
       "defect": "Refuses ranked capture even with a derived footprint.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    is_ranked_or_fuse && is_place_selection\n}",
           "replace": ") -> bool {\n    is_ranked_or_fuse\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "function": "ranked_capture_refused",
           "category": "postcondition not satisfied"
         }
@@ -452,14 +452,14 @@
       "defect": "Ignores any_footprint_mismatch during fused slot pairing.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    slot_mismatch || windows_mismatch || footprints_mismatch || any_footprint_mismatch\n}",
           "replace": ") -> bool {\n    slot_mismatch || windows_mismatch || footprints_mismatch\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "function": "fuse_pairing_slot_mismatch",
           "category": "postcondition not satisfied"
         }
@@ -469,14 +469,14 @@
       "defect": "Treats abutting end == w_from as overlapping.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "find": "                && match row_to {\n                    Some(end) => end > w_from,",
           "replace": "                && match row_to {\n                    Some(end) => end >= w_from,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "function": "membership_window_overlaps",
           "category": "postcondition not satisfied"
         }
@@ -486,14 +486,14 @@
       "defect": "Admits spatial replay row that was edited in staged overlay.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    resumes && valid_admits && !staged_edits\n}",
           "replace": ") -> bool {\n    resumes && valid_admits\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "function": "spatial_replay_row_admitted",
           "category": "postcondition not satisfied"
         }
@@ -503,14 +503,14 @@
       "defect": "Returns Ordinary instead of LiveAggregate when has_live_summary holds.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "find": "    } else if has_live_summary {\n        BodyTagKind::LiveAggregate\n    } else {",
           "replace": "    } else if has_live_summary {\n        BodyTagKind::Ordinary\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "function": "recorded_body_tag_kind",
           "category": "postcondition not satisfied"
         }
@@ -520,14 +520,14 @@
       "defect": "Updates live_at even when instant equals cut.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "find": "pub fn should_update_live_at(instant: i64, cut: i64) -> bool {\n    instant > cut\n}",
           "replace": "pub fn should_update_live_at(instant: i64, cut: i64) -> bool {\n    instant >= cut\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "function": "should_update_live_at",
           "category": "postcondition not satisfied"
         }
@@ -537,14 +537,14 @@
       "defect": "Treats row as visible without access_admits.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    (reads_expiry || live_at_time) && access_admits\n}",
           "replace": ") -> bool {\n    reads_expiry || live_at_time\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "function": "agrees_row_visible",
           "category": "postcondition not satisfied"
         }
@@ -554,14 +554,14 @@
       "defect": "Accepts series replay without verifying digest_matches.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    is_instant_series && digest_matches && holds_at_time\n}",
           "replace": ") -> bool {\n    is_instant_series && holds_at_time\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "function": "agrees_series_matches",
           "category": "postcondition not satisfied"
         }
@@ -571,14 +571,14 @@
       "defect": "Omits spatial reads from candidate counting before the residual.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    is_ordered_page || is_spatial\n}",
           "replace": ") -> bool {\n    is_ordered_page\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "function": "reads_ordered_candidates_check",
           "category": "postcondition not satisfied"
         }
@@ -588,14 +588,14 @@
       "defect": "Ignores hidden versions when checking erasure intersection.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "find": "pub fn erasure_intersects_check(any_unit_closed: bool, any_version_hidden: bool) -> bool {\n    any_unit_closed || any_version_hidden\n}",
           "replace": "pub fn erasure_intersects_check(any_unit_closed: bool, any_version_hidden: bool) -> bool {\n    any_unit_closed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "function": "erasure_intersects_check",
           "category": "postcondition not satisfied"
         }
@@ -605,14 +605,14 @@
       "defect": "Treats count selections as matching without comparing witness.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    same_witness && same_query && same_digest\n}",
           "replace": ") -> bool {\n    same_query && same_digest\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "function": "same_count_selection_check",
           "category": "postcondition not satisfied"
         }
@@ -622,14 +622,14 @@
       "defect": "Downgrades Expiry projection join to All.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "find": "        (_, ProjectionKind::Expiry) | (ProjectionKind::Expiry, _) => ProjectionKind::Expiry,",
           "replace": "        (_, ProjectionKind::Expiry) | (ProjectionKind::Expiry, _) => ProjectionKind::All,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "function": "combine_projections",
           "category": "postcondition not satisfied"
         }
@@ -639,14 +639,14 @@
       "defect": "Keeps declared columns under Expiry projection.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "find": "        ProjectionKind::Expiry => false,",
           "replace": "        ProjectionKind::Expiry => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "function": "projection_keeps_column",
           "category": "postcondition not satisfied"
         }
@@ -656,14 +656,14 @@
       "defect": "Admits zero-length vector probe when dimensions is 0.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "find": "pub fn narrow_vector_len_valid(len: usize, dimensions: u16) -> bool {\n    len > 0 && len == (dimensions as usize)\n}",
           "replace": "pub fn narrow_vector_len_valid(len: usize, dimensions: u16) -> bool {\n    len == (dimensions as usize)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "function": "narrow_vector_len_valid",
           "category": "postcondition not satisfied"
         }
@@ -673,14 +673,14 @@
       "defect": "Admits zero live-row multiplicity.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "find": "pub fn live_rows_positive(rows: i64) -> bool {\n    rows > 0\n}",
           "replace": "pub fn live_rows_positive(rows: i64) -> bool {\n    rows >= 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "function": "live_rows_positive",
           "category": "postcondition not satisfied"
         }
@@ -690,14 +690,14 @@
       "defect": "Admits instant-series query even with staged changes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "find": "        && filter_valid\n        && !has_staged_changes\n        && window_valid\n}",
           "replace": "        && filter_valid\n        && window_valid\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "function": "instant_series_shape_valid",
           "category": "postcondition not satisfied"
         }
@@ -707,14 +707,14 @@
       "defect": "Admits empty StrictScan range where start == end_wide.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "find": "pub fn strict_scan_cells_valid(start: u64, end_wide: u128) -> bool {\n    (start as u128) < end_wide\n}",
           "replace": "pub fn strict_scan_cells_valid(start: u64, end_wide: u128) -> bool {\n    (start as u128) <= end_wide\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "function": "strict_scan_cells_valid",
           "category": "postcondition not satisfied"
         }
@@ -724,14 +724,14 @@
       "defect": "Uses layout tag 1 instead of 4 for temporal non-point queries.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "find": "    if valid_time && !valid_is_at {\n        4\n    } else {",
           "replace": "    if valid_time && !valid_is_at {\n        1\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "function": "vector_cursor_layout",
           "category": "postcondition not satisfied"
         }
@@ -741,14 +741,14 @@
       "defect": "Releases full key_bytes even when a written copy must be retained.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "find": "    if needs_written_copy {\n        key_bytes - shown_bytes\n    } else {",
           "replace": "    if needs_written_copy {\n        key_bytes\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "function": "admit_group_release_bytes",
           "category": "postcondition not satisfied"
         }
@@ -758,14 +758,14 @@
       "defect": "Allows one extra group past limit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "find": "pub fn group_count_at_limit(held: usize, limit: usize) -> bool {\n    held >= limit\n}",
           "replace": "pub fn group_count_at_limit(held: usize, limit: usize) -> bool {\n    held > limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "function": "group_count_at_limit",
           "category": "postcondition not satisfied"
         }
@@ -775,14 +775,14 @@
       "defect": "Returns unchanged total instead of adding delta.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "find": "            if t <= i64::MAX - delta {\n                Some(t + delta)\n            } else {",
           "replace": "            if t <= i64::MAX - delta {\n                Some(t)\n            } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "function": "checked_count_add",
           "category": "postcondition not satisfied"
         }
@@ -792,14 +792,14 @@
       "defect": "Never signals transient bytes release.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "find": "pub fn transient_bytes_release_needed(bytes: u64) -> bool {\n    bytes > 0\n}",
           "replace": "pub fn transient_bytes_release_needed(bytes: u64) -> bool {\n    false\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "function": "transient_bytes_release_needed",
           "category": "postcondition not satisfied"
         }
@@ -809,14 +809,14 @@
       "defect": "Allows section continuation even when staged writes exist.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "find": ") -> bool {\n    !has_section_after || (staged_empty && premise_may_go_on)\n}",
           "replace": ") -> bool {\n    !has_section_after || premise_may_go_on\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "function": "admits_section_resume",
           "category": "postcondition not satisfied"
         }
@@ -826,14 +826,14 @@
       "defect": "Treats every instant-series query as all-place.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "find": "pub fn is_all_place_series_query(is_instant_series: bool, every_place: bool) -> bool {\n    is_instant_series && every_place\n}",
           "replace": "pub fn is_all_place_series_query(is_instant_series: bool, every_place: bool) -> bool {\n    is_instant_series\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_step.rs",
+          "file": "rust/crates/read/src/query/query_step.rs",
           "function": "is_all_place_series_query",
           "category": "postcondition not satisfied"
         }
@@ -843,14 +843,14 @@
       "defect": "Admits a membership query on a columnar path that skips membership.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "find": ") -> bool {\n    staged_empty && !has_membership\n}",
           "replace": ") -> bool {\n    staged_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "function": "columnar_plan_precheck",
           "category": "postcondition not satisfied"
         }
@@ -860,14 +860,14 @@
       "defect": "Rejects destination count equal to cap.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "find": "            len <= cap",
           "replace": "            len < cap"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "function": "destinations_within_window",
           "category": "postcondition not satisfied"
         }
@@ -877,14 +877,14 @@
       "defect": "Admits PrimaryRows with place families.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "find": ") -> bool {\n    !is_primary_rows || (!has_membership && families_empty)\n}",
           "replace": ") -> bool {\n    !is_primary_rows || !has_membership\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "function": "primary_ranges_admitted",
           "category": "postcondition not satisfied"
         }
@@ -894,14 +894,14 @@
       "defect": "Treats unit-seek query as physical primary order.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "find": ") -> bool {\n    !spans_places && !has_membership && order_len <= 1 && all_id_cols && !has_unit_seek\n}",
           "replace": ") -> bool {\n    !spans_places && !has_membership && order_len <= 1 && all_id_cols\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "function": "primary_order_eligible",
           "category": "postcondition not satisfied"
         }
@@ -911,14 +911,14 @@
       "defect": "Accepts primary cursor regardless of valid-time mode mismatch.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "find": "pub fn primary_cursor_matches_mode(has_start: bool, temporal: bool) -> bool {\n    has_start == temporal\n}",
           "replace": "pub fn primary_cursor_matches_mode(has_start: bool, temporal: bool) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "function": "primary_cursor_matches_mode",
           "category": "postcondition not satisfied"
         }
@@ -928,14 +928,14 @@
       "defect": "Drops WINDOW_SLACK from row-window allowance.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "find": "pub fn row_window_allowance(limit: usize) -> u64 {\n    let cap = if limit <= usize::MAX - WINDOW_SLACK {\n        limit + WINDOW_SLACK",
           "replace": "pub fn row_window_allowance(limit: usize) -> u64 {\n    let cap = if limit <= usize::MAX - WINDOW_SLACK {\n        limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "function": "row_window_allowance",
           "category": "postcondition not satisfied"
         }
@@ -945,14 +945,14 @@
       "defect": "Allows cross-place order even when window ended early.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "find": "    ordered_keys <= key_cap && ordered_slices <= slice_cap && !ends_early",
           "replace": "    ordered_keys <= key_cap && ordered_slices <= slice_cap"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "function": "cross_place_order_within_window",
           "category": "postcondition not satisfied"
         }
@@ -962,14 +962,14 @@
       "defect": "Omits lookahead successor row from examined_end.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "find": "    if has_successor {\n        output_end + 1\n    } else {",
           "replace": "    if has_successor {\n        output_end\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "function": "prefix_examined_end",
           "category": "postcondition not satisfied"
         }
@@ -979,14 +979,14 @@
       "defect": "Rejects binary prefix on _id column.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "find": ") -> bool {\n    (is_id_col && prefix_is_binary)\n        || (is_field_utf8 && prefix_is_utf8)",
           "replace": ") -> bool {\n    (is_field_utf8 && prefix_is_utf8)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "function": "vectorized_prefix_admitted",
           "category": "postcondition not satisfied"
         }
@@ -996,14 +996,14 @@
       "defect": "Accepts a nonbinary value for vectorized unit containment.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "find": ") -> bool {\n    is_units_col && value_is_binary\n}",
           "replace": ") -> bool {\n    is_units_col\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "function": "vectorized_contains_admitted",
           "category": "postcondition not satisfied"
         }
@@ -1013,14 +1013,14 @@
       "defect": "Rejects null scalar operand in vectorized filter.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "find": ") -> bool {\n    col_supported && (value_is_null || value_matches)\n}",
           "replace": ") -> bool {\n    col_supported && value_matches\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "function": "vectorized_operand_admitted",
           "category": "postcondition not satisfied"
         }
@@ -1030,14 +1030,14 @@
       "defect": "Treats partial mask as keeping all rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "find": "pub fn filter_batch_keeps_all(set_bits: usize, num_rows: usize) -> bool {\n    set_bits == num_rows\n}",
           "replace": "pub fn filter_batch_keeps_all(set_bits: usize, num_rows: usize) -> bool {\n    set_bits <= num_rows\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "function": "filter_batch_keeps_all",
           "category": "postcondition not satisfied"
         }
@@ -1047,14 +1047,14 @@
       "defect": "Reports WholeTable instead of PartitionSeek for narrow place id-order.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "find": "    } else if every_place {\n        PrimaryAccessPathKind::WholeTable\n    } else {\n        PrimaryAccessPathKind::PartitionSeek\n    }",
           "replace": "    } else if every_place {\n        PrimaryAccessPathKind::WholeTable\n    } else {\n        PrimaryAccessPathKind::WholeTable\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "function": "choose_primary_access_path",
           "category": "postcondition not satisfied"
         }
@@ -1064,14 +1064,14 @@
       "defect": "Returns 0 instead of 8 bytes when include_system_from is true.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "find": "    if include_system_from {\n        8\n    } else {",
           "replace": "    if include_system_from {\n        0\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "function": "system_from_extra_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1081,14 +1081,14 @@
       "defect": "Releases full window_charge without subtracting kept bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "find": "    if window_charge >= kept {\n        window_charge - kept\n    } else {",
           "replace": "    if window_charge >= kept {\n        window_charge\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
+          "file": "rust/crates/read/src/read/primary/primary_step.rs",
           "function": "unkept_window_release",
           "category": "postcondition not satisfied"
         }
@@ -1098,14 +1098,14 @@
       "defect": "Scans a hidden table when the answer carries no row evidence.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "find": "!hidden && !captured_rows",
           "replace": "!captured_rows"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+          "file": "rust/crates/read/src/query_witness/query_witness_step.rs",
           "function": "needs_table_erasure",
           "category": "postcondition not satisfied"
         }

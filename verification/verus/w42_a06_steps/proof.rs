@@ -4,9 +4,9 @@
 mod witness_step;
 #[path = "../../../rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs"]
 mod authority_cut_w42_step;
-#[path = "../../../rust/crates/typed-model/src/read/reader_reach.rs"]
+#[path = "../../../rust/crates/read/src/read/reader_reach.rs"]
 pub(crate) mod reader_reach;
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 mod read {
     pub(crate) use crate::reader_reach;
 }

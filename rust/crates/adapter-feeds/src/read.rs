@@ -71,10 +71,10 @@ pub fn require_floor(floor: u64, position: u64) -> Result<()> {
 
 /// Bind an archive population to the same whole-row page for hosted and embedded captures.
 pub fn population_page(
-    population: rtdb_history::replication::observation::Population<'_, rtdb_typed_model::filter::Keyset>,
-) -> rtdb_typed_model::query::Query {
+    population: rtdb_history::replication::observation::Population<'_, rtdb_read::filter::Keyset>,
+) -> rtdb_read::query::Query {
     use rtdb_schema::model::Value;
-    use rtdb_typed_model::{
+    use rtdb_read::{
         filter::{Column, Filter, Predicate, ValidSelect},
         query::{Projection, Query, Shape},
     };
@@ -97,7 +97,7 @@ pub fn population_page(
 fn archive_population_binds_ids_place_and_resume_across_all_valid_times() {
     use rtdb_history::replication::observation::Population;
     use rtdb_schema::model::{TableName, Value};
-    use rtdb_typed_model::{
+    use rtdb_read::{
         filter::{Column, Filter, Keyset, ValidSelect},
         query::{Projection, Shape},
     };

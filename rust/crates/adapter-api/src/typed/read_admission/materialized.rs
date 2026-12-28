@@ -1,7 +1,7 @@
 //! Native projections of decoded rows for the same typed page rules used by
 //! columnar consumers. This layer never reparses the Arrow stream.
 use bytes::Bytes;
-use rtdb_typed_model::{
+use rtdb_read::{
     count_contributors,
     filter::{Column, Keyset, OrderKey, Predicate},
     query::{AggregateFragment, Answer, FuseComponent, FuseRank, JoinLeft, JoinRight, Projection, Query, RankedCursor, RankedHitKey, RankedPage, RankedPageOrder, Shape, SpatialArea, SpatialRowScorer, Staged, effective_limit, page_admission::{self, Component, Fusion, Hit, JoinPage, RankedSelection, Ranking}, row_admission::{OrderedPage, StoragePage}, row_admission_step, series_admission::{Sample, SeriesPage}},
@@ -231,7 +231,7 @@ fn region_cell(
     scorer: &mut Option<SpatialRowScorer>,
 ) -> RegionCell {
     let cell = match row.columns.get(other) {
-        Some(Value::Point { lon, lat }) => rtdb_typed_model::query::spatial::point_leaf([lon.0, lat.0]),
+        Some(Value::Point { lon, lat }) => rtdb_read::query::spatial::point_leaf([lon.0, lat.0]),
         Some(Value::Geometry(_)) if !project.keeps(left.1) => return RegionCell::Hidden,
         Some(Value::Geometry(_)) => geometry_cell(query, left, row, other, scorer),
         _ => return RegionCell::Invalid,
@@ -416,7 +416,7 @@ fn ranked_rows(query: &Query, page: &RankedPage<AdapterRow, Bytes>, cut: Cut, re
 mod tests {
     use super::*;
     use rtdb_schema::model::ValidTime;
-    use rtdb_typed_model::query::{ReadFootprint, SpatialArea};
+    use rtdb_read::query::{ReadFootprint, SpatialArea};
 
     #[test]
     fn hidden_sort_fields_preserve_identity_and_each_retained_tie() {
@@ -451,7 +451,7 @@ mod tests {
         let predicate = Predicate {
             table: TableName::new("app", "places").unwrap(),
             partition_in: [vec![1], vec![2]].into(), partition_prefixes: Default::default(),
-            valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+            valid: rtdb_read::filter::ValidSelect::All, filter: None,
         };
         let query = Query {
             predicate, staged: Staged::default(), section_after: None,

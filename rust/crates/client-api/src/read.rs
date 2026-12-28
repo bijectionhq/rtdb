@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use rtdb_schema::model::TableDef;
-use rtdb_typed_model::{query::{Answer, Query}, read::AdapterRow, query_witness::QueryWitness};
+use rtdb_read::{query::{Answer, Query}, read::AdapterRow, query_witness::QueryWitness};
 use {rtdb_storage_encoding::coord::Version, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 
 use crate::{VerifiedCut, Verify};

@@ -1,5 +1,5 @@
 use rtdb_typed_plan::planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis};
-use rtdb_typed_model::{
+use rtdb_read::{
     query::Answer,
     read::{AccessPath, AdapterRow, ExactFallback, Executor},
 };
@@ -251,7 +251,7 @@ fn returned_rows(answer: &Answer<AdapterRow>) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed_model::read::ExactFallback;
+    use rtdb_read::read::ExactFallback;
     use super::{JoinWork, QueryWork};
     use crate::sections::read::cost::Choice;
 
@@ -259,9 +259,9 @@ mod tests {
     fn shared_scan_supersedes_an_estimated_empty_seek() {
         let mut work = QueryWork::empty();
         work.choice = Some(Choice::complete_zero(2));
-        work.path(rtdb_typed_model::read::AccessPath::OrderedIndexSeek, Some("selected"));
+        work.path(rtdb_read::read::AccessPath::OrderedIndexSeek, Some("selected"));
         assert_eq!(work.choice, Some(Choice::complete_zero(2)));
-        work.path(rtdb_typed_model::read::AccessPath::WholeTable, None);
+        work.path(rtdb_read::read::AccessPath::WholeTable, None);
         assert_eq!(work.choice, None);
     }
 
@@ -324,7 +324,7 @@ mod tests {
 
         let report = ReadReport::from(true);
         let mut work = QueryWork::empty();
-        work.path(rtdb_typed_model::read::AccessPath::OrderedIndexSeek, Some("by_id"));
+        work.path(rtdb_read::read::AccessPath::OrderedIndexSeek, Some("by_id"));
         work.secondary_index = Some("by_right".into());
         work.join = Some(JoinWork { left_rows_examined: 2, right_rows_examined: 3, right_probes: 1 });
         work.exact_fallback = Some(ExactFallback::NoActiveRouter);

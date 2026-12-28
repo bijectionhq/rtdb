@@ -1,6 +1,6 @@
 //! The six comparison operators shared by filter encoding and decoding.
 
-use rtdb_typed_model::filter::Compare;
+use rtdb_read::filter::Compare;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

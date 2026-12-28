@@ -24,7 +24,7 @@ REPO = Path(__file__).resolve().parents[2]
 BASELINE = 'tools/crate-graph/kernel-vocabulary.baseline'
 CORE = (
     'catalog', 'cow-tree', 'database', 'fold-core', 'fold-persisted', 'format', 'history', 'index', 'lineage', 'log',
-    'resolve', 'scalar', 'storage-encoding', 'store', 'tx', 'typed-index', 'typed-model', 'unit-store', 'value', 'writer',
+    'read', 'resolve', 'scalar', 'storage-encoding', 'store', 'tx', 'typed-index', 'unit-store', 'value', 'writer',
 )
 TERMS = {
     'installation': re.compile('installation', re.IGNORECASE),
@@ -85,7 +85,7 @@ def selftest():
         for name in CORE:
             (repo / 'rust/crates' / name / 'src').mkdir(parents=True)
         (repo / BASELINE).parent.mkdir(parents=True)
-        source = repo / 'rust/crates/typed-model/src/lib.rs'
+        source = repo / 'rust/crates/read/src/lib.rs'
 
         def verdict(code, baseline):
             source.write_text(code, encoding='utf-8')
@@ -98,10 +98,10 @@ def selftest():
             ('snake case fails too', 'fn cell_account() {}\n', '', 1),
             ('prose fails too', '// a legal hold\n', '', 1),
             ('a word that only spans the term passes', 'struct DeclareAction;\n', '', 0),
-            ('a term within its baseline passes', '// reaction\n', 'rtdb-typed-model reaction 1\n', 0),
-            ('one more line fails', '// reaction\n// reaction\n', 'rtdb-typed-model reaction 1\n', 1),
+            ('a term within its baseline passes', '// reaction\n', 'rtdb-read reaction 1\n', 0),
+            ('one more line fails', '// reaction\n// reaction\n', 'rtdb-read reaction 1\n', 1),
             ('another crate lends nothing', '// custody\n', 'rtdb-value custody 1\n', 1),
-            ('a fall passes', '', 'rtdb-typed-model reaction 1\n', 0),
+            ('a fall passes', '', 'rtdb-read reaction 1\n', 0),
         ]
         wrong = [name for name, code, baseline, expected in cases if verdict(code, baseline) != expected]
     for name in wrong:

@@ -3,7 +3,7 @@
 #[path = "../../../rust/crates/changes/src/changes/replaced.rs"]
 mod replaced;
 
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 extern crate self as rtdb_changes;
 pub mod changes {
     pub use crate::replaced::PutOrigin;

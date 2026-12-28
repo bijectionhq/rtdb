@@ -9,7 +9,7 @@ use prost::Message as _;
 use rtdb_adapter_api::typed::{self, rows};
 use rtdb_columnar::FundedBatch;
 use rtdb_schema::model::{Row, TableDef};
-use rtdb_typed_model::query::{Answer as Rows, Projection, Query, Shape};
+use rtdb_read::query::{Answer as Rows, Projection, Query, Shape};
 use rtdb_client_api::{ReadAt, ReadRequest};
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::Anomaly;

@@ -18,7 +18,7 @@ mod posting_step;
 mod read_step;
 #[path = "../../../rust/crates/adapter-services/src/protocol/interests/witness_step.rs"]
 mod witness_step;
-#[path = "../../../rust/crates/typed-model/src/filter/places.rs"]
+#[path = "../../../rust/crates/read/src/filter/places.rs"]
 mod places;
 
 fn main() {}

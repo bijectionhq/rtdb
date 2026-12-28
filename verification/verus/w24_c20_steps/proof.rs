@@ -6,9 +6,9 @@ mod arrow_answer_step;
 mod missing_step;
 #[path = "../../../rust/crates/eval/src/run/column/drawn_step.rs"]
 mod drawn_step;
-#[path = "../../../rust/crates/typed-model/src/query/section_step.rs"]
+#[path = "../../../rust/crates/read/src/query/section_step.rs"]
 mod section_step;
-#[path = "../../../rust/crates/typed-model/src/query/series_admission_step.rs"]
+#[path = "../../../rust/crates/read/src/query/series_admission_step.rs"]
 mod series_admission_step;
 
 mod laws;

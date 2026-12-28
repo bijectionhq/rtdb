@@ -23,7 +23,7 @@ verus = [
     "rtdb-history/verus",
     "rtdb-index/verus",
     "rtdb-recovery-proof/verus",
-    "rtdb-text/verus", "rtdb-typed-model/verus", "rtdb-bounds/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-typed-plan/verus",
+    "rtdb-text/verus", "rtdb-read/verus", "rtdb-bounds/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-typed-plan/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
@@ -50,7 +50,7 @@ rtdb-columnar.workspace = true
 rtdb-crypto.workspace = true
 rtdb-history.workspace = true
 rtdb-recovery-proof.workspace = true
-rtdb-typed-model = { workspace = true, features = ["arrow"] }
+rtdb-read = { workspace = true, features = ["arrow"] }
 rtdb-storage-encoding.workspace = true
 rtdb-text.workspace = true
 rtdb-value.workspace = true

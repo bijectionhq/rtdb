@@ -306,26 +306,26 @@ macro_rules! typed_submission_fixture {
         }
 
         /// The adapter rows at [`ADAPTER_PLACE`] that `filter` selects.
-        fn at_place(filter: Option<rtdb_typed_model::filter::Filter>) -> rtdb_typed_model::filter::Predicate {
-            rtdb_typed_model::filter::Predicate {
+        fn at_place(filter: Option<rtdb_read::filter::Filter>) -> rtdb_read::filter::Predicate {
+            rtdb_read::filter::Predicate {
                 table: adapter_table(),
                 partition_in: [ADAPTER_PLACE.to_vec()].into(),
                 partition_prefixes: Default::default(),
-                valid: rtdb_typed_model::filter::ValidSelect::All,
+                valid: rtdb_read::filter::ValidSelect::All,
                 filter,
             }
         }
 
         /// No visible version of the adapter row `id`.
         fn absent(id: &[u8]) -> Guard {
-            use rtdb_typed_model::filter::{Column, Compare, Filter};
+            use rtdb_read::filter::{Column, Compare, Filter};
             let filter = Filter::Compare { column: Column::Id, op: Compare::Eq, value: rtdb_schema::model::Value::Id(id.to_vec()) };
             Guard::Absent { predicate: at_place(Some(filter)) }
         }
 
         /// The adapter rows whose id lies in `[lo, hi)`.
-        fn ids_between(lo: &[u8], hi: &[u8]) -> rtdb_typed_model::filter::Predicate {
-            use rtdb_typed_model::filter::{Column, Compare, Filter};
+        fn ids_between(lo: &[u8], hi: &[u8]) -> rtdb_read::filter::Predicate {
+            use rtdb_read::filter::{Column, Compare, Filter};
             let bound = |op, id: &[u8]| Filter::Compare { column: Column::Id, op, value: rtdb_schema::model::Value::Id(id.to_vec()) };
             at_place(Some(Filter::And(vec![bound(Compare::Ge, lo), bound(Compare::Lt, hi)])))
         }

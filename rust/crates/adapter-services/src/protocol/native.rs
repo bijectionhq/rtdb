@@ -585,7 +585,7 @@ mod tests {
     #[test]
     fn typed_submit_round_trips_atomic_add_and_puts_across_tables() {
         use prost::Message;
-        use rtdb_typed_model::filter::{Predicate, ValidSelect};
+        use rtdb_read::filter::{Predicate, ValidSelect};
         use rtdb_schema::model::{TableDef, Value};
         use rtdb_storage_encoding::coord::{LogId, WriterEpoch};
 

@@ -826,7 +826,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     use rtdb_history::attachment::read_bound::ReadConsistency;
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
     use rtdb_session::serving::Attachment;
-    use rtdb_typed_model::query::Answer;
+    use rtdb_read::query::Answer;
     use tokio_util::sync::CancellationToken;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -976,7 +976,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 #[tokio::test]
 async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_child_write() {
     use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
-    use rtdb_typed_model::query::Answer;
+    use rtdb_read::query::Answer;
     use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_domain::scope::ScopeFilter};
     use tokio_util::sync::CancellationToken;
 
@@ -1206,7 +1206,7 @@ fn counted(page: &proto::ReadPage) -> u64 {
 
 #[tokio::test]
 async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_its_pin() {
-    use rtdb_typed_model::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, KeySource, KeyInputs};
+    use rtdb_read::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, KeySource, KeyInputs};
     use rtdb_changes::interest::Selection;
     use rtdb_schema::model::{IndexDef, IndexKind};
     use rtdb_adapter_api::v1::changes_frame::Outcome;

@@ -12,7 +12,7 @@ verify = true
 [features]
 parquet = ["rtdb-format/parquet"]
 test-support = ["rtdb-unit-store/test-support", "rtdb-catalog/test-support", "rtdb-reclaim-ledger/test-support"]
-verus = ["rtdb-schema/verus", "rtdb-format-keys/verus", "bijection-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-frame-evidence/verus", "rtdb-history/verus", "rtdb-ipc/verus", "rtdb-reclaim/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-typed-index/verus", "rtdb-typed-model/verus", "rtdb-bounds/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-reclaim-ledger/verus", "rtdb-catalog/verus", "rtdb-index/verus", "rtdb-text-epochs/verus", "rtdb-text/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-cow-tree/verus", "rtdb-erase-ledger/verus", "rtdb-keys/verus", "rtdb-scratch/verus", "rtdb-unit-store/verus", "rtdb-store/verus", "rtdb-log/verus"]
+verus = ["rtdb-schema/verus", "rtdb-format-keys/verus", "bijection-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-frame-evidence/verus", "rtdb-history/verus", "rtdb-ipc/verus", "rtdb-reclaim/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-typed-index/verus", "rtdb-read/verus", "rtdb-bounds/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-reclaim-ledger/verus", "rtdb-catalog/verus", "rtdb-index/verus", "rtdb-text-epochs/verus", "rtdb-text/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-cow-tree/verus", "rtdb-erase-ledger/verus", "rtdb-keys/verus", "rtdb-scratch/verus", "rtdb-unit-store/verus", "rtdb-store/verus", "rtdb-log/verus"]
 
 [dependencies]
 rtdb-bounds.workspace = true
@@ -37,7 +37,7 @@ rtdb-index.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-text-epochs.workspace = true
 rtdb-typed-index.workspace = true
-rtdb-typed-model = { workspace = true, features = ["execution"] }
+rtdb-read = { workspace = true, features = ["execution"] }
 rtdb-text.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true

@@ -3,7 +3,7 @@
 //! indexed slot from a later log put. Packing preserves that origin.
 use super::*;
 use bytes::Bytes;
-use rtdb_typed_model::read::series::Values;
+use rtdb_read::read::series::Values;
 use sha2::{Digest as _, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

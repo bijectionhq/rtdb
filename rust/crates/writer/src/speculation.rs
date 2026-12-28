@@ -2177,7 +2177,7 @@ mod tests {
 
     #[tokio::test]
     async fn judge_preresolved_matches_fresh_dispatch_for_typed_adapter_submits() -> Result<()> {
-        use rtdb_typed_model::filter::{Column, Compare, Filter, Predicate, ValidSelect};
+        use rtdb_read::filter::{Column, Compare, Filter, Predicate, ValidSelect};
         use rtdb_submit::submit::{AtomicAdd, Guard, HistoryWindow, Mutation};
         use rtdb_schema::model::Value as TypedValue;
 
@@ -2269,7 +2269,7 @@ mod tests {
 
     #[tokio::test]
     async fn judge_preresolved_declines_typed_adapter_conflicts_and_expired_windows() -> Result<()> {
-        use rtdb_typed_model::filter::{Column, Compare, Filter, Predicate, ValidSelect};
+        use rtdb_read::filter::{Column, Compare, Filter, Predicate, ValidSelect};
         use rtdb_submit::submit::{Guard, HistoryWindow};
         use rtdb_schema::model::Value as TypedValue;
 

@@ -1,7 +1,7 @@
 {
   "summary": "Pure steps for spatial joins, token keys, member ranks, batch times, index entries and point reads of history.",
   "caller_sources": [
-    "rust/crates/typed-model/src/query/spatial_join.rs",
+    "rust/crates/read/src/query/spatial_join.rs",
     "rust/crates/token-issuer/src/token_keys.rs",
     "rust/crates/cell-membership/src/rank.rs",
     "rust/crates/fold-persisted/src/persisted/batch_times.rs",
@@ -53,22 +53,22 @@
     "proof::rank_step::is_decided": "rust/crates/cell-membership/src/rank_step.rs",
     "proof::rank_step::first_decided": "rust/crates/cell-membership/src/rank_step.rs",
     "proof::rank_step::place": "rust/crates/cell-membership/src/rank_step.rs",
-    "proof::admission::decide_spatial_progress": "rust/crates/typed-model/src/query/answer_admission.rs",
-    "proof::admission::join_limit": "rust/crates/typed-model/src/query/answer_admission.rs",
-    "proof::admission::nearest_cursor_clean": "rust/crates/typed-model/src/query/answer_admission.rs",
-    "proof::admission::valid_distance": "rust/crates/typed-model/src/query/answer_admission.rs",
-    "proof::spatial_join_step::rows_skipped": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::is_confirmed": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::admits": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::names_places": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::distance_is_sound": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::cursor_is_on_page": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::page_fits": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::left_page_fault": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::is_inside": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::join_fault": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::nearest_fault": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::origin_point": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+    "proof::admission::decide_spatial_progress": "rust/crates/read/src/query/answer_admission.rs",
+    "proof::admission::join_limit": "rust/crates/read/src/query/answer_admission.rs",
+    "proof::admission::nearest_cursor_clean": "rust/crates/read/src/query/answer_admission.rs",
+    "proof::admission::valid_distance": "rust/crates/read/src/query/answer_admission.rs",
+    "proof::spatial_join_step::rows_skipped": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::is_confirmed": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::admits": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::names_places": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::distance_is_sound": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::cursor_is_on_page": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::page_fits": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::left_page_fault": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::is_inside": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::join_fault": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::nearest_fault": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::origin_point": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
     "proof::token_keys_step::is_foreign": "rust/crates/token-issuer/src/token_keys_step.rs",
     "proof::token_keys_step::start": "rust/crates/token-issuer/src/token_keys_step.rs",
     "proof::token_keys_step::settled": "rust/crates/token-issuer/src/token_keys_step.rs",
@@ -110,38 +110,38 @@
     "w23_c10_join_rows_skipped": {
       "defect": "Forgets the rows completed before this page.",
       "mutate": [{
-        "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+        "file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
         "find": "Some(cursor) => cursor.skip,",
         "replace": "Some(cursor) => 0,"
       }],
-      "expect": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "function": "rows_skipped", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "function": "rows_skipped", "category": "postcondition not satisfied"}]
     },
     "w23_c10_join_is_confirmed": {
       "defect": "Lets a resumed probe change its left ranking.",
       "mutate": [{
-        "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+        "file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
         "find": "Some(n) => n.same_left,",
         "replace": "Some(n) => true,"
       }],
-      "expect": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "function": "is_confirmed", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "function": "is_confirmed", "category": "postcondition not satisfied"}]
     },
     "w23_c10_join_admits": {
       "defect": "Discards a pending probe before computing progress.",
       "mutate": [{
-        "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+        "file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
         "find": "rows_skipped(start), right_len, rows, prior_right, pending,",
         "replace": "rows_skipped(start), right_len, rows, prior_right, false,"
       }],
-      "expect": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "function": "admits", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "function": "admits", "category": "postcondition not satisfied"}]
     },
     "w23_c10_join_origin_point": {
       "defect": "Exchanges longitude and latitude when probing a nearest index.",
       "mutate": [{
-        "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+        "file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
         "find": "Some(Origin::Point(lon, lat)) => Ok(Some((lon, lat))),",
         "replace": "Some(Origin::Point(lon, lat)) => Ok(Some((lat, lon))),"
       }],
-      "expect": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "function": "origin_point", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs", "function": "origin_point", "category": "postcondition not satisfied"}]
     },
     "w23_c10_encoding_length_word": {
       "defect": "Hashes every field with the same length.",

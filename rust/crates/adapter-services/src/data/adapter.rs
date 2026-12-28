@@ -10,12 +10,12 @@ use rtdb_adapter_feeds::feeds::{AdapterReadEvidence, AdapterRows};
 use rtdb_adapter_feeds::read_tokens::ReadTokens;
 use rtdb_database::serving::CommittedReadOutcome;
 use rtdb_domain::table_versions::{ObservedVersions, VersionExpectation};
-use rtdb_typed_model::query::Query;
-use rtdb_typed_model::read::TypedAnswer;
+use rtdb_read::query::Query;
+use rtdb_read::read::TypedAnswer;
 use rtdb_query::sections::query_witness::QueryReplay;
 
 use bytes::Bytes;
-use rtdb_typed_model::filter::WitnessSelection;
+use rtdb_read::filter::WitnessSelection;
 use rtdb_changes::interest::IndexedSelection;
 use rtdb_query::interest::WitnessInterest;
 use rtdb_query::sections::read::AnswerWitness;
@@ -452,7 +452,7 @@ struct WitnessRequest {
 
 impl WitnessRequest {
     fn for_query(query: &Query) -> Self {
-        use rtdb_typed_model::query::Shape;
+        use rtdb_read::query::Shape;
         let selection = adapter_step::select_witness(query.staged.is_empty(), query.predicate.every_place())
             .then(|| (WitnessSelection::from(&query.predicate), query.predicate.exact_destinations().next().is_some()));
         Self {
@@ -518,7 +518,7 @@ impl ReadCall {
         self.admit_query_places(&queries)?;
         let tokens = self.attachment().read_tokens();
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
-        let redeems_count = queries.iter().any(|query| matches!(query.shape, rtdb_typed_model::query::Shape::CountContributors(_)));
+        let redeems_count = queries.iter().any(|query| matches!(query.shape, rtdb_read::query::Shape::CountContributors(_)));
         let fuse_queries: FuseQueries = queries.iter().enumerate()
             .filter_map(|(index, query)| query.fuse_queries().map(|components| (index, components.collect())))
             .collect();
@@ -548,7 +548,7 @@ impl ReadCall {
     }
 
     async fn capture_read(
-        &self, request: &ReadSettings, queries: Vec<rtdb_typed_model::query::Query>,
+        &self, request: &ReadSettings, queries: Vec<rtdb_read::query::Query>,
     ) -> Result<CapturedRead, CheckedReadFailure> {
 
         let database = self.database_id();
@@ -687,7 +687,7 @@ impl ReadCall {
 
     fn bind_selection(
         &self, request: &ReadSettings, read: &mut AdapterRows, cut: &proto::Cut,
-        evidence: &mut Option<proto::ReadCutEvidence>, scan_opening: Option<rtdb_typed_model::query::ScanCertificateOpening>,
+        evidence: &mut Option<proto::ReadCutEvidence>, scan_opening: Option<rtdb_read::query::ScanCertificateOpening>,
     ) -> Outcome<()> {
         if let Some(certificate) = evidence.as_mut().and_then(|evidence| evidence.certificate.as_mut())
             && !read.read_bindings.is_empty()
@@ -702,9 +702,9 @@ impl ReadCall {
         }
         if let Some(opening) = scan_opening
             && let Some(certificate) = evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref())
-            && let [rtdb_typed_model::read::TypedAnswer { answer: rtdb_typed_model::query::Answer::SectionRows { resume, .. }, .. }] =
+            && let [rtdb_read::read::TypedAnswer { answer: rtdb_read::query::Answer::SectionRows { resume, .. }, .. }] =
                 read.answers.as_mut_slice()
-            && let rtdb_typed_model::query::SectionPosition::StrictScan { predecessor, .. } = &mut resume.position
+            && let rtdb_read::query::SectionPosition::StrictScan { predecessor, .. } = &mut resume.position
         {
             *predecessor = Some(rtdb_adapter_api::evidence::certificate::scan_predecessor(certificate, opening));
         }
@@ -761,10 +761,10 @@ impl ReadCall {
         answer: &TypedAnswer, selection: Option<(WitnessSelection, bool)>, indexed_members: bool,
         placed_summary: bool, now: Timestamp,
     ) -> Outcome<Option<Vec<u8>>> {
-        use rtdb_typed_model::filter::ValidSelect;
+        use rtdb_read::filter::ValidSelect;
         let tokens = &request.tokens;
         let scope = &request.scope;
-        let uses_text = matches!(&answer.answer, rtdb_typed_model::query::Answer::Ranked(_) | rtdb_typed_model::query::Answer::Fused { .. });
+        let uses_text = matches!(&answer.answer, rtdb_read::query::Answer::Ranked(_) | rtdb_read::query::Answer::Fused { .. });
         let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
             (Some((selection, exact_destinations)), Some(footprint))
                 if adapter_step::seal_selection(
@@ -1514,8 +1514,8 @@ fn refusal_of(error: &Anomaly) -> Reason {
 /// The refusal of a write that the writer answered with `error`.
 fn write_refused(error: &Anomaly) -> WriteRefused { WriteRefused::of(refusal_of(error), error) }
 
-fn answer_has_retained_cursor(answer: &rtdb_typed_model::read::TypedAnswer) -> bool {
-    use rtdb_typed_model::query::Answer;
+fn answer_has_retained_cursor(answer: &rtdb_read::read::TypedAnswer) -> bool {
+    use rtdb_read::query::Answer;
     match &answer.answer {
         Answer::SectionRows { .. } | Answer::SectionAggregate { resume: Some(_), .. } => true,
         Answer::Ranked(page) | Answer::Nearest { page, .. } => page.resume.is_some(),
@@ -2048,7 +2048,7 @@ mod tests {
                 (&separate.components[1].witness, "notes"),
             ] {
                 let dependency = dependency.as_ref().unwrap();
-                let dependency = rtdb_typed_model::query_witness::QueryWitness { sealed: dependency.token.to_vec(), recipe: dependency.recipe.to_vec() };
+                let dependency = rtdb_read::query_witness::QueryWitness { sealed: dependency.token.to_vec(), recipe: dependency.recipe.to_vec() };
                 let (witness, _) = tokens.open_query_witness(
                     &dependency, &head, &scope, Arc::get_mut(&mut charge).unwrap(),
                 ).await.unwrap();
@@ -2061,7 +2061,7 @@ mod tests {
         async fn unsharded_indexed_membership_interest_wakes_and_checks_scoped_erasure() {
             use crate::protocol::{ChangeFeedPort, interests::Target};
             use rtdb_database::DatabaseHandle;
-            use rtdb_typed_model::{
+            use rtdb_read::{
                 filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, KeySource, KeyInputs, Predicate, ValidSelect},
                 query::{FuseComponent, FuseRank, Projection, Query, Shape},
             };
@@ -2129,7 +2129,7 @@ mod tests {
                     }),
                     ..base.predicate.clone()
                 },
-                shape: Shape::Rows { project: rtdb_typed_model::query::Projection::All, order: Vec::new(), limit: 10, after: None },
+                shape: Shape::Rows { project: rtdb_read::query::Projection::All, order: Vec::new(), limit: 10, after: None },
                 ..base.clone()
             };
             let leg = FuseComponent {
@@ -2283,7 +2283,7 @@ mod tests {
             let mut replies = read.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
             let current = replies.next().await.unwrap().unwrap();
             let dependency = current.answers[1].witness.as_ref().unwrap();
-            let guard = || typed::Guard::Query(rtdb_typed_model::query_witness::QueryWitness { sealed: dependency.token.to_vec(), recipe: dependency.recipe.to_vec() });
+            let guard = || typed::Guard::Query(rtdb_read::query_witness::QueryWitness { sealed: dependency.token.to_vec(), recipe: dependency.recipe.to_vec() });
             let erase = |unit| typed::Mutation::Erase(typed::EraseScope { scope_keys: [unit_id(unit)].into() });
             cell.pass_writes();
             let (outside, _) = send(6, vec![erase(3)], Vec::new()).await.unwrap();
@@ -2979,9 +2979,9 @@ mod tests {
                 blinding: None,
                 database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([24; 16]).unwrap(),
-                guards: vec![typed::Guard::Absent { predicate: rtdb_typed_model::filter::Predicate {
+                guards: vec![typed::Guard::Absent { predicate: rtdb_read::filter::Predicate {
                     table, partition_in: [b"home".to_vec()].into(), partition_prefixes: Default::default(),
-                    valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+                    valid: rtdb_read::filter::ValidSelect::All, filter: None,
                 } }],
                 ops: vec![], within: None,
             };

@@ -1,6 +1,6 @@
 //! One physical IID page under the same retained cut and read admission as Data Read.
 
-use rtdb_typed_model::{
+use rtdb_read::{
     query::{effective_limit, Answer, Projection, Query, ScanPredecessor, SectionCursor, SectionPosition, Shape},
     read::{AccessPath, ReadBinding},
 };
@@ -46,7 +46,7 @@ async fn matching_rows(
 ) -> Result<Vec<AdapterRow>> {
     let cut = head.selected();
     let live_at = query.predicate.expiry_instant(head.expiry_at(cut));
-    let tests = rtdb_typed_model::filter::SpatialTests::new(&query.predicate)
+    let tests = rtdb_read::filter::SpatialTests::new(&query.predicate)
         .map_err(|detail| Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, detail))?;
     let mut delivered = Vec::new();
     for (_, events) in histories {
@@ -61,7 +61,7 @@ async fn matching_rows(
 }
 
 fn project_matching(
-    tests: &rtdb_typed_model::filter::SpatialTests<'_>, project: &Projection,
+    tests: &rtdb_read::filter::SpatialTests<'_>, project: &Projection,
     mut rows: Vec<AdapterRow>, delivered: &mut Vec<AdapterRow>,
 ) -> Result<()> {
     rows.sort_unstable_by_key(|(row, _)| row.valid.from);
@@ -98,7 +98,7 @@ fn scan_start(
         Some(after @ SectionCursor { position: SectionPosition::StrictScan { next, predecessor }, .. })
             if plan_page_step::scan_resume(after.goes_on(cut.basis, context), cells.start, *next, cells.end_wide()) =>
                 (*next, predecessor.clone()),
-        Some(_) => return Err(rtdb_typed_model::query::page_ended()),
+        Some(_) => return Err(rtdb_read::query::page_ended()),
     };
     let remaining = CellRange::new(start, cells.end)?;
     Ok((remaining, predecessor))
@@ -131,7 +131,7 @@ pub async fn read_strict_scan_at(
         let run = remaining;
         let captured = OrderedRanges::open(head, storage, at_owner(head, cut), &tables).await?;
         let page = captured.seek_iid_window(
-            &table, super::shown_from(&defined, rtdb_typed_model::filter::ValidSelect::All, cut), run, NonZeroUsize::new(limit).ok_or_else(|| crate::errors::broken_read("A scan page has no room for a row"))?, &mut budget,
+            &table, super::shown_from(&defined, rtdb_read::filter::ValidSelect::All, cut), run, NonZeroUsize::new(limit).ok_or_else(|| crate::errors::broken_read("A scan page has no room for a row"))?, &mut budget,
             typed_put(&defined, visibility, RowAccess::All), put_bytes,
         ).await?;
         (end, resume) = plan_page_step::scan_page(page.next, run.end);
@@ -216,7 +216,7 @@ fn a_replaced_catalog_entry_cannot_certify_an_earlier_scan() {
 #[cfg(test)]
 #[test]
 fn strict_scan_reports_unreadable_geometry_before_projection() {
-    use rtdb_typed_model::{filter::{Filter, SpatialTests, ValidSelect}, query::SpatialArea};
+    use rtdb_read::{filter::{Filter, SpatialTests, ValidSelect}, query::SpatialArea};
     use rtdb_schema::model::{F64, Value};
 
     let predicate = Predicate {

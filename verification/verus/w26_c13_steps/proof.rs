@@ -19,7 +19,7 @@ mod spatial_key;
 mod predicates;
 #[path = "../../../rust/crates/geometry/src/spatial_index/sought.rs"]
 mod spatial_sought;
-#[path = "../../../rust/crates/typed-model/src/query/staged/admission.rs"]
+#[path = "../../../rust/crates/read/src/query/staged/admission.rs"]
 mod staged_admission;
 #[path = "../../../rust/crates/deploy/src/providers/keepers_step.rs"]
 mod keepers_step;

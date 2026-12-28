@@ -1,7 +1,7 @@
 //! Ascending row pages over the built-in (place, expiry, id) index.
 //! A renewal can leave an earlier posting until the sweep. Only the row at the cut decides.
 
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{Keyset, OrderKey, Predicate},
     query::{effective_limit, Answer, Query, Shape},
     read::AdapterRow,
@@ -124,7 +124,7 @@ pub(super) async fn page<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, bounds: (Option<i64>, Option<i64>),
     clock: Timestamp, budget: &mut S::Budget, mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<(Answer<AdapterRow>, AnswerErasure)> {
-    let Shape::Rows { project, order, limit, after } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()); };
+    let Shape::Rows { project, order, limit, after } = &query.shape else { return Err(rtdb_read::query::other_shape()); };
     let predicate = &query.predicate;
     let table = predicate.table.table_ref();
     let limit = effective_limit(*limit);

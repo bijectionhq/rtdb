@@ -1,7 +1,7 @@
 {
   "summary": "When a row version holds, what an overwrite leaves of it, which versions a selection admits, and the index window that holds exactly those: a window that is not empty meets the stored slice of exactly the admitted versions. After the writes of an arm each instant of a row has what the last write over it left, and a retract ends exactly what the slices hold within its interval.",
   "caller_sources": [
-    "rust/crates/typed-model/src/filter.rs",
+    "rust/crates/read/src/filter.rs",
     "rust/crates/schema/src/model.rs",
     "rust/crates/submit/src/submit.rs",
     "rust/crates/query/src/judge.rs",
@@ -27,14 +27,14 @@
     "proof::valid_time::ValidTime::overwrite_edges": "rust/crates/value/src/valid_time.rs",
     "proof::valid_time::ValidTime::beside": "rust/crates/value/src/valid_time.rs",
     "proof::valid_time::ValidTime::intersection": "rust/crates/value/src/valid_time.rs",
-    "proof::valid::ValidSelect::section_window": "rust/crates/typed-model/src/filter/valid.rs",
-    "proof::valid::ValidSelect::admits": "rust/crates/typed-model/src/filter/valid.rs",
-    "proof::valid::ValidSelect::within": "rust/crates/typed-model/src/filter/valid.rs",
-    "proof::valid::ValidSelect::span": "rust/crates/typed-model/src/filter/valid.rs",
-    "proof::valid::ValidSelect::is_present": "rust/crates/typed-model/src/filter/valid.rs",
-    "proof::valid::ValidSelect::present": "rust/crates/typed-model/src/filter/valid.rs",
-    "proof::valid::ValidSelect::at_commit": "rust/crates/typed-model/src/filter/valid.rs",
-    "proof::valid::ValidSelect::before_present": "rust/crates/typed-model/src/filter/valid.rs",
+    "proof::valid::ValidSelect::section_window": "rust/crates/read/src/filter/valid.rs",
+    "proof::valid::ValidSelect::admits": "rust/crates/read/src/filter/valid.rs",
+    "proof::valid::ValidSelect::within": "rust/crates/read/src/filter/valid.rs",
+    "proof::valid::ValidSelect::span": "rust/crates/read/src/filter/valid.rs",
+    "proof::valid::ValidSelect::is_present": "rust/crates/read/src/filter/valid.rs",
+    "proof::valid::ValidSelect::present": "rust/crates/read/src/filter/valid.rs",
+    "proof::valid::ValidSelect::at_commit": "rust/crates/read/src/filter/valid.rs",
+    "proof::valid::ValidSelect::before_present": "rust/crates/read/src/filter/valid.rs",
     "proof::instant::Instant::at_commit": "rust/crates/submit/src/submit/instant.rs",
     "proof::instant::Instant::retract_interval": "rust/crates/submit/src/submit/instant.rs",
     "proof::valid_time::an_overwrite_leaves_the_rest": "rust/crates/value/src/valid_time.rs",
@@ -147,14 +147,14 @@
       "defect": "A selection of what is present is not widened to a span.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "find": "Self::Overlaps(ValidTime { from: *from, to: None })",
           "replace": "Self::Present(*from)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "function": "span",
           "category": "postcondition not satisfied"
         }
@@ -232,14 +232,14 @@
       "defect": "The window of one instant holds the next one too, so it meets a version that starts after it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "find": "to: if from < i64::MAX { from + 1 } else { from }",
           "replace": "to: if from < i64::MAX - 1 { from + 2 } else { from }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "function": "section_window",
           "category": "postcondition not satisfied"
         }
@@ -249,14 +249,14 @@
       "defect": "An interval is held to lie within one that ends sooner.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "find": "(None, Some(_)) => false,",
           "replace": "(None, Some(_)) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "function": "within",
           "category": "postcondition not satisfied"
         }
@@ -266,14 +266,14 @@
       "defect": "The present admits a version that ended at its instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "find": "Some(to) => *instant < to,",
           "replace": "Some(to) => *instant <= to,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "function": "admits",
           "category": "postcondition not satisfied"
         }
@@ -334,14 +334,14 @@
       "defect": "`is_present` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "find": "matches!(self, Self::Present(_))",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "function": "is_present",
           "category": "postcondition not satisfied"
         }
@@ -351,14 +351,14 @@
       "defect": "`present` answers `None` where it must answer `Some(*instant)` for `Self::Present(instant)`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "find": "Self::Present(instant) => Some(*instant),",
           "replace": "Self::Present(instant) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "function": "present",
           "category": "postcondition not satisfied"
         }
@@ -368,14 +368,14 @@
       "defect": "`at_commit` answers `Self::At(commit)` where it must answer `other` for `other`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "find": "other => other,\n        }",
           "replace": "other => Self::At(commit),\n        }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "function": "at_commit",
           "category": "postcondition not satisfied"
         }
@@ -385,14 +385,14 @@
       "defect": "`before_present` compares `commit < *instant` with `<=` in place of `<`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "find": "Self::Present(instant) => commit < *instant,",
           "replace": "Self::Present(instant) => commit <= *instant,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/valid.rs",
+          "file": "rust/crates/read/src/filter/valid.rs",
           "function": "before_present",
           "category": "postcondition not satisfied"
         }

@@ -2,7 +2,7 @@
   "summary": "Which committed samples of a series a transaction does not see, because its own staged edits displaced them. Exactly the instants in the extent of an edit are displaced, whatever the order of the edits. A walk passes a displaced start and loses no other, and the gaps between the displaced ranges are all that an index may answer for.",
   "caller_sources": [
     "rust/crates/series/src/instant.rs",
-    "rust/crates/typed-model/src/read/series/range.rs"
+    "rust/crates/read/src/read/series/range.rs"
   ],
   "flags": [
     "--no-external-by-default"

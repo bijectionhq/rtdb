@@ -5,7 +5,7 @@ extern crate self as rtdb_schema;
 pub mod typed_tables { pub use crate::table_name; }
 
 extern crate self as rtdb_value;
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 
 extern crate self as rtdb_scalar;
 extern crate self as rtdb_storage_encoding;

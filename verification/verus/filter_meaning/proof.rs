@@ -4,7 +4,7 @@ extern crate self as rtdb_schema;
 
 extern crate self as rtdb_value;
 extern crate self as rtdb_storage_encoding;
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 
 extern crate self as rtdb_scalar;
 
@@ -56,20 +56,20 @@ pub mod position;
 pub mod keyset;
 pub mod ordered_merge { pub use crate::{keyset, page, position}; }
 
-#[path = "../../../rust/crates/typed-model/src/filter/term.rs"]
+#[path = "../../../rust/crates/read/src/filter/term.rs"]
 pub mod term;
 
-#[path = "../../../rust/crates/typed-model/src/filter/byte_match.rs"]
+#[path = "../../../rust/crates/read/src/filter/byte_match.rs"]
 pub mod byte_match;
 pub mod leaf;
 
-#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/alike.rs"]
+#[path = "../../../rust/crates/read/src/query/tuple_expr/alike.rs"]
 pub mod alike;
 use alike::alike;
 #[path = "../typed_value_order/outside.rs"]
 pub mod unkeyed_order;
 
-#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/value_order.rs"]
+#[path = "../../../rust/crates/read/src/query/tuple_expr/value_order.rs"]
 pub mod value_order;
 
 pub mod cells;
@@ -117,10 +117,10 @@ pub mod model;
 #[path = "../../../rust/crates/schema/src/model/index_value.rs"]
 pub mod index_value;
 
-#[path = "../../../rust/crates/typed-model/src/filter/kind.rs"]
+#[path = "../../../rust/crates/read/src/filter/kind.rs"]
 pub mod kind;
 
-#[path = "../../../rust/crates/typed-model/src/filter/meaning.rs"]
+#[path = "../../../rust/crates/read/src/filter/meaning.rs"]
 pub mod meaning;
 
 #[path = "../../../rust/crates/query/src/sections/filter/mask.rs"]

@@ -1,4 +1,4 @@
-//! What `read_pieces` names of the crate `rtdb-typed-model` and `rtdb-query`: the refusals of the judge and the names of the pieces.
+//! What `read_pieces` names of the crate `rtdb-read` and `rtdb-query`: the refusals of the judge and the names of the pieces.
 //! Nothing here has a rule of its own.
 
 pub mod erase {

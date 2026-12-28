@@ -1,21 +1,21 @@
 [
   {
     "name": "an_implicit_vector_looks_exact",
-    "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+    "file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
     "find": "if rank is ApproximateVector || rank is ImplicitVector {",
     "replace": "if rank is ApproximateVector {",
     "theorem": "link_nearest_page_spec"
   },
   {
     "name": "a_full_left_page_is_refused",
-    "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+    "file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
     "find": "if 0 < limit && limit <= rows { None }",
     "replace": "if 0 < limit && limit < rows { None }",
     "theorem": "link_left_issue"
   },
   {
     "name": "a_cursor_points_past_the_page",
-    "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+    "file": "rust/crates/read/src/query/spatial_join/spatial_join_step.rs",
     "find": "None => true,\n        Some(done) => done < rows,",
     "replace": "None => true,\n        Some(done) => done <= rows,",
     "theorem": "link_cursor_room"

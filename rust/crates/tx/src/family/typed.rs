@@ -27,11 +27,11 @@ use rtdb_submit::submit::{
     AddResult, Blinding, DeleteValidTime, EraseScope, Guard, HistoryWindow, Instant, Lineage,
     Mutation, PutRow, Submit, Term, VersionAt, Write,
 };
-use rtdb_typed_model::filter::{
+use rtdb_read::filter::{
     IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector,
     KeySource, KeyInputs,
 };
-use rtdb_typed_model::filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect};
+use rtdb_read::filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect};
 use rtdb_schema::model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, PrimaryKey, Row, StagedIndex, TableDef, TableName, ValidTime, Value};
 
 pub(crate) fn table_name_of(table: Option<proto::TypedTable>) -> Result<TableName> {
@@ -267,8 +267,8 @@ fn encode_key_source(source: &KeySource) -> proto::filter::key_in::Source {
     Source { input: Some(input) }
 }
 
-fn spatial_relation(relation: rtdb_typed_model::query::SpatialRelation) -> proto::filter::spatial::SpatialRelation {
-    use {proto::filter::spatial::SpatialRelation as Sent, rtdb_typed_model::query::SpatialRelation};
+fn spatial_relation(relation: rtdb_read::query::SpatialRelation) -> proto::filter::spatial::SpatialRelation {
+    use {proto::filter::spatial::SpatialRelation as Sent, rtdb_read::query::SpatialRelation};
     match relation {
         SpatialRelation::Intersects => Sent::Intersects, SpatialRelation::Within => Sent::Within,
         SpatialRelation::CoveredBy => Sent::CoveredBy, SpatialRelation::Contains => Sent::Contains,
@@ -278,8 +278,8 @@ fn spatial_relation(relation: rtdb_typed_model::query::SpatialRelation) -> proto
     }
 }
 
-fn spatial_relation_said(relation: proto::filter::spatial::SpatialRelation) -> rtdb_typed_model::query::SpatialRelation {
-    use {proto::filter::spatial::SpatialRelation as Sent, rtdb_typed_model::query::SpatialRelation};
+fn spatial_relation_said(relation: proto::filter::spatial::SpatialRelation) -> rtdb_read::query::SpatialRelation {
+    use {proto::filter::spatial::SpatialRelation as Sent, rtdb_read::query::SpatialRelation};
     match relation {
         Sent::Intersects => SpatialRelation::Intersects, Sent::Within => SpatialRelation::Within,
         Sent::CoveredBy => SpatialRelation::CoveredBy, Sent::Contains => SpatialRelation::Contains,
@@ -289,9 +289,9 @@ fn spatial_relation_said(relation: proto::filter::spatial::SpatialRelation) -> r
     }
 }
 
-fn spatial_filter(column: &str, area: &rtdb_typed_model::query::SpatialArea) -> proto::filter::Spatial {
+fn spatial_filter(column: &str, area: &rtdb_read::query::SpatialArea) -> proto::filter::Spatial {
     use proto::filter::spatial::{self as wire, Area};
-    use rtdb_typed_model::query::SpatialArea;
+    use rtdb_read::query::SpatialArea;
     let area = match area {
         SpatialArea::Within { west, south, east, north } => Area::Within(wire::Within {
             west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0),
@@ -313,14 +313,14 @@ fn spatial_filter(column: &str, area: &rtdb_typed_model::query::SpatialArea) -> 
     proto::filter::Spatial { column: Some(column.to_owned()), area: Some(area) }
 }
 
-fn spatial_relation_of(relation: Option<i32>) -> Result<rtdb_typed_model::query::SpatialRelation> {
+fn spatial_relation_of(relation: Option<i32>) -> Result<rtdb_read::query::SpatialRelation> {
     proto::filter::spatial::SpatialRelation::try_from(relation.unwrap_or_default())
         .map(spatial_relation_said).map_err(|_| invalid("unknown spatial relation"))
 }
 
 fn spatial_filter_of(spatial: proto::filter::Spatial) -> Result<Filter> {
     use proto::filter::spatial::Area;
-    use rtdb_typed_model::query::{MAX_WKB_BYTES, SpatialArea};
+    use rtdb_read::query::{MAX_WKB_BYTES, SpatialArea};
     let coordinate = |value| required(value, "a spatial coordinate").map(F64);
     let radius = |value| required(value, "a spatial radius").map(F64);
     let area = match required(spatial.area, "a spatial area")? {
@@ -583,7 +583,7 @@ pub(crate) fn guard_of(guard: proto::TypedGuard) -> Result<Guard> {
         },
         Kind::Absent(absent) => Guard::Absent { predicate: predicate_of(Some(absent))? },
         Kind::Witnessed(sealed) => Guard::Witnessed { sealed },
-        Kind::Query(witness) => Guard::Query(rtdb_typed_model::query_witness::QueryWitness {
+        Kind::Query(witness) => Guard::Query(rtdb_read::query_witness::QueryWitness {
             sealed: required(witness.token, "a query token")?, recipe: required(witness.recipe, "a query recipe")?,
         }),
         Kind::Global(wire) => Guard::Global {
@@ -1208,14 +1208,14 @@ mod tests {
     use prost::Message;
     use rtdb_index::total::Overflow;
     use bytes::Bytes;
-    use rtdb_typed_model::filter::KeysetSide;
+    use rtdb_read::filter::KeysetSide;
     use rtdb_schema::model::{F32, FieldType};
 
     use super::*;
 
     #[test]
     fn spatial_filter_wkb_is_bounded_at_decode() {
-        use rtdb_typed_model::query::{MAX_WKB_BYTES, SpatialArea, SpatialRelation};
+        use rtdb_read::query::{MAX_WKB_BYTES, SpatialArea, SpatialRelation};
         for len in [MAX_WKB_BYTES, MAX_WKB_BYTES + 1] {
             for area in [
                 SpatialArea::NearGeometry { wkb: vec![0; len], radius_m: None },
@@ -1242,7 +1242,7 @@ mod tests {
 
     #[test]
     fn a_key_in_range_preserves_its_tuple_bounds_and_valid_selector_in_the_outcome() {
-        let selected = Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"family".to_vec(), IndexedMembership {
+        let selected = Filter::KeyIn { union: rtdb_read::filter::KeyInputs::scan(b"family".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
                     table: TableName::new("app", "registry").unwrap(), index: "by_rank".into(), partition_key: b"registry".to_vec(),
                     valid: Some(ValidSelect::Overlaps(ValidTime::new(4, Some(15)).unwrap())), member_column: "destination".into(),
@@ -1340,7 +1340,7 @@ mod tests {
                 Filter::IsNull(Column::Expires),
                 Filter::Spatial {
                     column: "point".into(),
-                    area: rtdb_typed_model::query::SpatialArea::Near { lon: F64(-0.0), lat: F64(0.0), radius_m: F64(25.5) },
+                    area: rtdb_read::query::SpatialArea::Near { lon: F64(-0.0), lat: F64(0.0), radius_m: F64(25.5) },
                 },
             ])))),
         }
@@ -1367,7 +1367,7 @@ mod tests {
             guards: vec![
                 Guard::Unchanged { predicate: predicate(), since: 4 },
                 Guard::Witnessed { sealed: vec![6; 24] },
-                Guard::Query(rtdb_typed_model::query_witness::QueryWitness { sealed: vec![7; 24], recipe: vec![2; 48] }),
+                Guard::Query(rtdb_read::query_witness::QueryWitness { sealed: vec![7; 24], recipe: vec![2; 48] }),
             ],
             ops: vec![
                 Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "_key_prefix".into() } },

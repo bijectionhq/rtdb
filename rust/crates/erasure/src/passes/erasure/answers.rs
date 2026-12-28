@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_reclaim_ledger::{collection::CollectionRecords, held_answers::HeldAnswers};
-use rtdb_typed_model::query_witness::{is_recorded_body, recorded_erasure, AnswerErasure};
+use rtdb_read::query_witness::{is_recorded_body, recorded_erasure, AnswerErasure};
 use rtdb_storage_encoding::coord::TimedCut;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;

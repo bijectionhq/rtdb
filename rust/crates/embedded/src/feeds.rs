@@ -14,7 +14,7 @@ use rtdb_changes::{
         ReceiptedChange, RowChange, Selected, page::{NativeBudget, change_bytes}, range_completeness},
     interest::Selection,
 };
-use rtdb_typed_model::filter::ValidSelect;
+use rtdb_read::filter::ValidSelect;
 use rtdb_schema::model::{Defined, Row};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use crate::engine::{Engine, inline, invalid};

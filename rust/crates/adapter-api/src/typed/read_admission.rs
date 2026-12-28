@@ -3,7 +3,7 @@
 //! decode Arrow in place or materialize the typed rows with the same contract.
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_typed_model::{filter::Predicate, query::{FuseComponent, FuseRank, Query, Shape}, query_witness::recordable_page};
+use rtdb_read::{filter::Predicate, query::{FuseComponent, FuseRank, Query, Shape}, query_witness::recordable_page};
 use rtdb_schema::model::{IndexKind, TableDef, TableName};
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
 use rtdb_wire::status::Status;
@@ -256,7 +256,7 @@ fn admitted_definitions<'a>(
 fn may_stop(query: &Query, answer: &Wire) -> bool {
     let ordered = match &query.shape {
         Shape::PrimaryRows { .. } => true,
-        Shape::Rows { order, .. } => rtdb_typed_model::read::primary_order(&query.predicate, order),
+        Shape::Rows { order, .. } => rtdb_read::read::primary_order(&query.predicate, order),
         _ => false,
     };
     let resumes = matches!(answer, Wire::Rows(rows) if rows.resume.is_some());

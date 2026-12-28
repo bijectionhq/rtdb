@@ -7,7 +7,7 @@ extern crate self as rtdb_history;
 extern crate self as rtdb_value;
 extern crate self as rtdb_tx;
 extern crate self as rtdb_tx_contract;
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 extern crate self as rtdb_submit;
 extern crate self as rtdb_schema_vocab;
 extern crate self as rtdb_fold_core;

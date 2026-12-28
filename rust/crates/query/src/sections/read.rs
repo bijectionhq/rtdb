@@ -5,7 +5,7 @@
 //! A query naming no place and no family selects every place, which admission grants the writer epoch alone: its
 //! table is sought whole, as one key range.
 //!
-//! A query whose filter requires a unit ([`rtdb_typed_model::filter::sought::sought_posting`]) seeks its `units` entries
+//! A query whose filter requires a unit ([`rtdb_read::filter::sought::sought_posting`]) seeks its `units` entries
 //! instead, at every place at once, then reads by point the rows they name at its places.
 //! A page of such rows ([`Shape::UnitRows`]) seeks the entries of its places alone.
 //! Otherwise a query whose filter pins the leading columns of a declared ordered index by equality or membership
@@ -25,7 +25,7 @@
 
 use rtdb_plan::sections::PageOperator;
 use rtdb_schema::model::ColumnRules;
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{
         Filter, Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, PartitionSelection, Predicate,
         ValidSelect,
@@ -44,9 +44,9 @@ use rtdb_typed_model::{
     summary_witness::{CoveredInputs, GroupInputs, SummaryWitness},
 };
 use rtdb_typed_index::index_projection::{ordered_slices, section_key};
-use rtdb_typed_model::query::ranked::{RankedIndexVersion, TextCorpusMode};
+use rtdb_read::query::ranked::{RankedIndexVersion, TextCorpusMode};
 use rtdb_typed_index::seek::Index;
-use rtdb_typed_model::filter::sought::Posting;
+use rtdb_read::filter::sought::Posting;
 use rtdb_budget::workspace::Workspace;
 use rtdb_typed_plan::planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis};
 use rtdb_schema::model::{ColumnType, Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue};
@@ -297,7 +297,7 @@ pub trait SectionSource: OwnerSectionSource {
     /// `valid` is the valid time the read asks for: a row's history is read only as far as it needs to answer there
     /// ([`rtdb_changes::changes::HistoryWindow`]).
     fn primary_rows(
-        &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: rtdb_typed_model::filter::ValidSelect,
+        &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: rtdb_read::filter::ValidSelect,
         live_at: Option<Timestamp>, budget: &mut Self::Budget,
     ) -> impl Future<Output = Result<RowWindow>> + Send;
     fn sections(&self, key: &SectionKey, ranges: &KeyRanges, routers: &[CommittedRouter], budget: &mut Self::Budget)
@@ -457,10 +457,10 @@ async fn unit_page<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, unit: &Posting, destinations: Option<&BTreeSet<Vec<u8>>>,
     budget: &mut S::Budget, mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
-    let Shape::UnitRows { project, limit, after } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
+    let Shape::UnitRows { project, limit, after } = &query.shape else { return Err(rtdb_read::query::other_shape()) };
     let limit = effective_limit(*limit);
     let wanted = read_w29_step::page_lookahead(limit);
-    let tests = rtdb_typed_model::filter::SpatialTests::new(&query.predicate).map_err(invalid_predicate)?;
+    let tests = rtdb_read::filter::SpatialTests::new(&query.predicate).map_err(invalid_predicate)?;
     let mut ranges = unit_ranges(source, &query.predicate, unit, destinations, budget).await?;
     resume_unit_ranges(&mut ranges, unit, after.as_ref());
     let mut page = UnitPage { rows: Vec::new(), bytes: max_page_bytes.map(PageBytes::new), emitted: 0, last: None };
@@ -483,7 +483,7 @@ async fn unit_page<S: SectionSource>(
 }
 
 fn resume_unit_ranges(ranges: &mut Vec<KeyRange>, unit: &Posting, after: Option<&Keyset>) {
-    if let Some(after) = after.and_then(rtdb_typed_model::query::unit_page_key) {
+    if let Some(after) = after.and_then(rtdb_read::query::unit_page_key) {
         let cursor = rtdb_typed_index::seek::posted_key(&unit.digest(), after);
         for range in ranges.iter_mut() { *range = key_walk::after(false, std::mem::take(range), &cursor, false); }
         ranges.retain(|range| key_walk::open(&range.0, &range.1));
@@ -500,7 +500,7 @@ struct UnitPage {
 
 impl UnitPage {
     fn append(
-        &mut self, hydrated: Vec<(VersionId, AdapterRow)>, tests: &rtdb_typed_model::filter::SpatialTests<'_>, project: &Projection, limit: usize,
+        &mut self, hydrated: Vec<(VersionId, AdapterRow)>, tests: &rtdb_read::filter::SpatialTests<'_>, project: &Projection, limit: usize,
         mut work: Option<&mut QueryWork>,
     ) -> Result<bool> {
         let mut rows = BTreeMap::<_, Vec<AdapterRow>>::new();
@@ -521,8 +521,8 @@ impl UnitPage {
         let next = Keyset(vec![TypedValue::Binary(key)]);
         if let Some(bytes) = &mut self.bytes {
             let row_bytes = slices.iter()
-                .try_fold(0u64, |sum, (row, _)| sum.checked_add(rtdb_typed_model::query::checked_projected_hit_bytes(row, project)?));
-            if !page_takes(bytes, row_bytes, rtdb_typed_model::query::checked_keyset_bytes(&next))? { return Ok(false); }
+                .try_fold(0u64, |sum, (row, _)| sum.checked_add(rtdb_read::query::checked_projected_hit_bytes(row, project)?));
+            if !page_takes(bytes, row_bytes, rtdb_read::query::checked_keyset_bytes(&next))? { return Ok(false); }
         }
         slices.sort_unstable_by_key(|(row, _)| row.valid.from);
         self.rows.extend(slices.into_iter().map(|(row, origin)| (project.apply(row), origin)));
@@ -784,7 +784,7 @@ fn take_projection(projected: &mut ProjectedKeys, membership: &MembershipRange) 
     let bounds = rtdb_scalar::key_bounds::KeyBounds { low: lo, high: Some(hi) };
     if bounds.is_proper() {
         let selected = projected.extract_if((Included(lo), Excluded(hi)), |_, member| {
-            rtdb_typed_model::filter::byte_match::bytes_begin(member, &membership.family)
+            rtdb_read::filter::byte_match::bytes_begin(member, &membership.family)
         });
         members.extend(selected.map(|(_, member)| member));
     }
@@ -874,7 +874,7 @@ impl<'q> TypedPages<'q> {
 #[cfg(test)]
 #[test]
 fn typed_page_plan_captures_each_fusion_component_and_its_registry() {
-    use rtdb_typed_model::{filter::{IndexedMembership, MembershipSelector}, query::{FuseComponent, FuseRank, Projection}};
+    use rtdb_read::{filter::{IndexedMembership, MembershipSelector}, query::{FuseComponent, FuseRank, Projection}};
     use rtdb_schema::model::F64;
 
     let first = TableName::new("app", "first").unwrap();
@@ -887,7 +887,7 @@ fn typed_page_plan_captures_each_fusion_component_and_its_registry() {
     let indexed = Predicate {
         table: second.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
         valid: ValidSelect::All,
-        filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(vec![2], IndexedMembership {
+        filter: Some(Filter::KeyIn { union: rtdb_read::filter::KeyInputs::scan(vec![2], IndexedMembership {
                 registry: MembershipRegistry {
                     table: registry.clone(), index: "membership".into(), partition_key: vec![3],
                     valid: None, member_column: "member".into(),
@@ -1028,7 +1028,7 @@ fn expand_queries(definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
                 let defined = definitions.get(table).ok_or_else(|| unknown_table(table))?;
                 component.project.check(&defined.def).map_err(invalid_predicate)?;
             }
-            expanded.extend(query.fuse_queries().ok_or_else(rtdb_typed_model::query::other_shape)?);
+            expanded.extend(query.fuse_queries().ok_or_else(rtdb_read::query::other_shape)?);
             component_slots.resize(expanded.len(), true);
         } else {
             expanded.push(query.clone());
@@ -1054,7 +1054,7 @@ fn merged_reports(queries: &[Query], work: Vec<QueryWork>, clocked: bool) -> Vec
 }
 
 fn fusion_generation<S: SectionSource>(
-    captured: &S, definitions: &BTreeMap<TableName, Defined>, components: &[rtdb_typed_model::query::FuseComponent],
+    captured: &S, definitions: &BTreeMap<TableName, Defined>, components: &[rtdb_read::query::FuseComponent],
     scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64,
 ) -> Result<[u8; 32]> {
     let mut generation = Sha256::new_with_prefix(b"rtdb.typed-fuse.cursor.generation\0")
@@ -1131,7 +1131,7 @@ fn spatial_binding<S: SectionSource>(
     if let Shape::CorrelatedSpatialJoin { .. } = &query.shape {
         return correlated_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation);
     }
-    let Shape::SpatialJoin { index, area, right, relation, distance_m, project, limit, after } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
+    let Shape::SpatialJoin { index, area, right, relation, distance_m, project, limit, after } = &query.shape else { return Err(rtdb_read::query::other_shape()) };
     if let Some(after) = after { after.check_cut(cut.basis)?; }
     let selection = |def: &TableDef, name: &str| {
         section_key(def, name, captured.generation(&def.table.table_ref()))
@@ -1198,7 +1198,7 @@ impl SpatialCursors {
     /// The cursor of the next page. `stopped` says where this one stopped inside the left page: the next left fact and its
     /// right cursor. `after` carries the start of the left page and `left_next` its end.
     fn resume(
-        &self, stopped: Option<(usize, Option<rtdb_typed_model::query::RankedCursor>)>, after: Option<&JoinCursor>,
+        &self, stopped: Option<(usize, Option<rtdb_read::query::RankedCursor>)>, after: Option<&JoinCursor>,
         left_next: Option<JoinLeft>,
     ) -> Result<Option<JoinCursor>> {
         let cut = self.cut.basis;
@@ -1289,12 +1289,12 @@ async fn join_answer<S: SectionSource>(
     max_page_bytes: Option<u64>,
 ) -> Result<TypedAnswer> {
     let (Shape::SpatialJoin { right, limit, after, .. } | Shape::CorrelatedSpatialJoin { right, limit, after, .. }) =
-        &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
+        &query.shape else { return Err(rtdb_read::query::other_shape()) };
     let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
     let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
     let binding = spatial_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation)?;
-    let column = query.join_origin(left_def).ok_or_else(rtdb_typed_model::query::other_shape)?;
-    let project = query.join_projection().ok_or_else(rtdb_typed_model::query::other_shape)?;
+    let column = query.join_origin(left_def).ok_or_else(rtdb_read::query::other_shape)?;
+    let project = query.join_projection().ok_or_else(rtdb_read::query::other_shape)?;
     let evaluation = page_evaluation(right_def, cut, captured.expiry_at());
     let mut bytes = AnswerCharge::new(max_page_bytes);
     check_join_bytes(&bytes, max_page_bytes)?;
@@ -1316,7 +1316,7 @@ async fn join_answer<S: SectionSource>(
     for (number, (row, score)) in rows.into_iter().enumerate() {
         let probe = query.join_right(&row.0, column, right_after.take(), remaining as u32)?;
         let projected = project.apply(row.0);
-        if max_page_bytes.is_some() { bytes.hold(rtdb_typed_model::query::checked_row_page_bytes(&projected)); }
+        if max_page_bytes.is_some() { bytes.hold(rtdb_read::query::checked_row_page_bytes(&projected)); }
         let right_page = spatial_right_read(
             captured, admission, definitions, probe.as_ref(), &right.predicate, (remaining, *limit), cut, evaluation, scope, erasures, incarnation,
             clock, bytes.remaining(), max_page_bytes, parts,
@@ -1346,7 +1346,7 @@ fn correlated_binding<S: SectionSource>(
 ) -> Result<Sha256> {
     let (Shape::NearestJoin { left, origin, right, after, .. }
         | Shape::CorrelatedSpatialJoin { left, origin, right, after, .. }) = &query.shape
-        else { return Err(rtdb_typed_model::query::other_shape()) };
+        else { return Err(rtdb_read::query::other_shape()) };
     if let Some(cursor) = after { cursor.check_cut(cut.basis)?; }
     let selection = |def: &TableDef, name: &str| {
         section_key(def, name, captured.generation(&def.table.table_ref()))
@@ -1364,7 +1364,7 @@ fn correlated_binding<S: SectionSource>(
     match &query.shape {
         Shape::NearestJoin { radius_m, per, .. } => binding.value(&(0u8, radius_m, per)),
         Shape::CorrelatedSpatialJoin { relation, distance_m, limit, .. } => binding.value(&(1u8, relation, distance_m, limit)),
-        _ => return Err(rtdb_typed_model::query::other_shape()),
+        _ => return Err(rtdb_read::query::other_shape()),
     }
     Ok(binding.finish_digest())
 }
@@ -1458,13 +1458,13 @@ async fn nearest_answer<S: SectionSource>(
     cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, parts: &mut Vec<QueryWork>,
     max_page_bytes: Option<u64>,
 ) -> Result<TypedAnswer> {
-    let Shape::NearestJoin { right, per, after, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
+    let Shape::NearestJoin { right, per, after, .. } = &query.shape else { return Err(rtdb_read::query::other_shape()) };
     let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
     let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
     query.check_nearest(left_def, right_def).map_err(invalid_predicate)?;
     let binding = correlated_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation)?;
     if let Some(cursor) = after { cursor.check(cut.basis, nearest_generation(&binding, &cursor.left))?; }
-    let project = query.join_projection().ok_or_else(rtdb_typed_model::query::other_shape)?;
+    let project = query.join_projection().ok_or_else(rtdb_read::query::other_shape)?;
     let mut bytes = AnswerCharge::new(max_page_bytes);
     check_join_bytes(&bytes, max_page_bytes)?;
     let mut answer = join_side(
@@ -1481,7 +1481,7 @@ async fn nearest_answer<S: SectionSource>(
     for ((row, origin), score) in page.rows {
         let probe = query.nearest_right(&row)?;
         let projected = project.apply(row);
-        if max_page_bytes.is_some() { bytes.hold(rtdb_typed_model::query::checked_row_page_bytes(&projected)); }
+        if max_page_bytes.is_some() { bytes.hold(rtdb_read::query::checked_row_page_bytes(&projected)); }
         kept.push(((projected, origin), score));
         let side = if let Some(probe) = probe {
             join_side(
@@ -1506,7 +1506,7 @@ pub fn unknown_table(table: &TableName) -> Anomaly {
 
 /// The places at which a read has ranges. `members` holds each place that the read found.
 fn section_places(
-    predicate: &rtdb_typed_model::filter::Predicate, members: &BTreeSet<Vec<u8>>,
+    predicate: &rtdb_read::filter::Predicate, members: &BTreeSet<Vec<u8>>,
 ) -> BTreeSet<Vec<u8>> {
     predicate.partition_in.iter().chain(members)
         .filter(|place| predicate.plans_place(place, members.contains(*place))).cloned().collect()
@@ -1562,7 +1562,7 @@ impl<'a> OrderedQuery<'a> {
             def.expires, query.orders_by_expiry(), query.staged.is_empty(), unit.is_some(),
             query.predicate.has_membership(), query.section_after.is_some(),
         ) {
-            query.predicate.row_filter().and_then(rtdb_typed_model::filter::sought::expiry_range)
+            query.predicate.row_filter().and_then(rtdb_read::filter::sought::expiry_range)
         } else { None };
         let declared = answer_step::may_order(unit.is_some(), query.staged.is_empty(), query.reads_expiry());
         match read_w43_step::ordered_access(allowed, expiry, declared)? {
@@ -1624,7 +1624,7 @@ impl RankedAccess {
 }
 
 pub(crate) fn ordered_row_plan(
-    def: &TableDef, query: &Query, order: &[rtdb_typed_model::filter::OrderKey], after: Option<&Keyset>,
+    def: &TableDef, query: &Query, order: &[rtdb_read::filter::OrderKey], after: Option<&Keyset>,
 ) -> Option<index::OrderedPage> {
     if primary_order(&query.predicate, order) || query.predicate.row_filter().is_some_and(Filter::has_spatial) { return None; }
     let mut plan = index::ordered_page(def, &query.predicate, order, after)?;
@@ -1714,7 +1714,7 @@ fn aggregate_fold(query: &Query) -> Result<Option<AggregateFold<'_>>> {
         Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } =>
             Ok(Some(AggregateFold::new(group_by, measures))),
         Shape::Count | Shape::CompleteCount => Ok(None),
-        _ => Err(rtdb_typed_model::query::other_shape()),
+        _ => Err(rtdb_read::query::other_shape()),
     }
 }
 
@@ -1763,10 +1763,10 @@ impl AggregateMass {
 }
 
 fn retain_group(
-    group_inputs: &mut GroupInputs, group_keys: &[String], prefix: &rtdb_typed_model::summary_witness::aggregate_prefix::AggregatePrefix<'_>,
+    group_inputs: &mut GroupInputs, group_keys: &[String], prefix: &rtdb_read::summary_witness::aggregate_prefix::AggregatePrefix<'_>,
     rows: i64, budget: &mut impl Admission,
 ) -> Result<()> {
-    type InputKey = (rtdb_typed_model::query::tuple_expr::GroupKey, rtdb_typed_model::summary_witness::Tuple);
+    type InputKey = (rtdb_read::query::tuple_expr::GroupKey, rtdb_read::summary_witness::Tuple);
     let entry = rtdb_value::model::entry_bytes::<InputKey, i64>() as u64;
     // The tuple keeps its fields and the bytes that they show: a count of 8 bytes, and then no more than is held.
     let held = crate::row_bytes::checked_fields_bytes(&prefix.fields)?;
@@ -1778,8 +1778,8 @@ fn retain_group(
         rtdb_budget::workspace::checked_add_bytes(rtdb_budget::workspace::checked_add_bytes(total, held)?, held)
     })?;
     budget.charge(bytes)?;
-    let group = rtdb_typed_model::summary_witness::input_group(group_keys, &prefix.fields).ok_or_else(rtdb_budget::workspace::exhausted)?;
-    let tuple = rtdb_typed_model::summary_witness::tuple(prefix.fields.clone()).ok_or_else(rtdb_budget::workspace::exhausted)?;
+    let group = rtdb_read::summary_witness::input_group(group_keys, &prefix.fields).ok_or_else(rtdb_budget::workspace::exhausted)?;
+    let tuple = rtdb_read::summary_witness::tuple(prefix.fields.clone()).ok_or_else(rtdb_budget::workspace::exhausted)?;
     let key = (group, tuple);
     if let Some(input) = group_inputs.get_mut(&key) {
         *input = input.checked_add(rows).ok_or_else(invalid_count)?;
@@ -1827,7 +1827,7 @@ impl PrefixWalk {
     fn decode_prefix<'a>(
         &mut self, plan: &index::AggregateIndex<'_>, entry: &'a [u8], remaining: &KeyRange, bytes: usize,
         budget: &mut impl Admission,
-    ) -> Result<rtdb_typed_model::summary_witness::aggregate_prefix::AggregatePrefix<'a>> {
+    ) -> Result<rtdb_read::summary_witness::aggregate_prefix::AggregatePrefix<'a>> {
         // Reserve the candidate's ceiling before decoding it.
         let ceiling = analytics::Candidate::ceiling(entry.len(), remaining, self.field_overhead);
         self.reserve_prefix(prefix_bytes(bytes, ceiling)?, budget)?;
@@ -1962,7 +1962,7 @@ fn finish_aggregate(
                     covered: (!plan.predicate_in_ranges).then(covered), count, contributors,
                 })
             }
-            _ => return Err(rtdb_typed_model::query::other_shape()),
+            _ => return Err(rtdb_read::query::other_shape()),
         };
         (answer, DerivedFootprint::summary(key, ranges, summary))
     };
@@ -2002,7 +2002,7 @@ impl<'a> AggregateReplay<'a> {
     }
 }
 
-fn range_footprint(predicate: &rtdb_typed_model::filter::Predicate, key: SectionKey, ranges: Vec<KeyRange>) -> ReadFootprint {
+fn range_footprint(predicate: &rtdb_read::filter::Predicate, key: SectionKey, ranges: Vec<KeyRange>) -> ReadFootprint {
     ReadFootprint { derived: Some(DerivedFootprint::ranges(key, ranges)), ..predicate.into() }
 }
 
@@ -2057,7 +2057,7 @@ async fn spatial_answer<S: RankedPageSource>(
     budget: &mut S::Budget, access: RowAccess, output: PageOutput,
     additions: &[&Row], mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
-    let Shape::Spatial { index, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
+    let Shape::Spatial { index, .. } = &query.shape else { return Err(rtdb_read::query::other_shape()) };
     if let Some(work) = &mut work { work.path(AccessPath::Spatial, Some(index)); }
     if let Some(cut) = read_w42_step::empty_replay(boundary.recorded_cut(), scope_reach(access)) {
         return Ok(Answer::Ranked(query.spatial_replay_window(cut.basis, &defined.def)?.finish()?));
@@ -2436,7 +2436,7 @@ impl PageBoundary<'_> {
 pub(crate) async fn replay_ordered<S: RankedPageSource>(
     source: &S, cut: Cut, defined: &Defined, query: &Query, spans_places: bool, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
 ) -> Result<Answer<AdapterRow>> {
-    let Shape::Rows { order, after, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
+    let Shape::Rows { order, after, .. } = &query.shape else { return Err(rtdb_read::query::other_shape()) };
     let plan = ordered_row_plan(&defined.def, query, order, after.as_ref())
         .ok_or_else(|| invalid_predicate("No ordered index covers the recorded page"))?;
     let (answer, _) = ordered_answer(source, PageBoundary::Recorded { cut, spans_places }, defined, query, &plan, places,
@@ -2450,7 +2450,7 @@ async fn ordered_answer<S: RankedPageSource>(
     places: &BTreeSet<Vec<u8>>, erasure: &mut AnswerErasure, budget: &mut S::Budget,
     mut work: Option<&mut QueryWork>, row_work: &mut OrderedRowWork, max_page_bytes: Option<u64>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
-    let Shape::Rows { project, order, limit, after } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
+    let Shape::Rows { project, order, limit, after } = &query.shape else { return Err(rtdb_read::query::other_shape()) };
     let cut = boundary.cut();
     let spans_places = boundary.spans_places(query);
     if let Some(work) = &mut work { work.path(AccessPath::OrderedIndexSeek, Some(&plan.index)); }
@@ -2503,7 +2503,7 @@ struct OrderedScan<'a> {
     context: Option<[u8; 32]>,
     spans_places: bool,
     project: &'a Projection,
-    order: &'a [rtdb_typed_model::filter::OrderKey],
+    order: &'a [rtdb_read::filter::OrderKey],
     after: Option<&'a Keyset>,
     limit: usize,
     temporal: Option<(rtdb_index::section::ValidSlice, i64)>,
@@ -2624,10 +2624,10 @@ impl OrderedScan<'_> {
         if bound_step::is_full(output.rows.len(), self.limit) { return Ok(false); }
         let next_key = Keyset::of_page(self.order, &row, self.spans_places, self.defined.def.valid_time());
         if let Some(bytes) = &mut output.page_bytes {
-            let beside = rtdb_typed_model::query::checked_keyset_bytes(&next_key)
-                .zip(rtdb_typed_model::query::checked_footprint_bytes(&ReadFootprint::from(&self.query.predicate)))
+            let beside = rtdb_read::query::checked_keyset_bytes(&next_key)
+                .zip(rtdb_read::query::checked_footprint_bytes(&ReadFootprint::from(&self.query.predicate)))
                 .and_then(|(cursor, footprint)| cursor.checked_add(footprint));
-            if !page_takes(bytes, rtdb_typed_model::query::checked_projected_hit_bytes(&row, self.project), beside)? {
+            if !page_takes(bytes, rtdb_read::query::checked_projected_hit_bytes(&row, self.project), beside)? {
                 return Ok(false);
             }
         }
@@ -2669,7 +2669,7 @@ async fn vector_page<S: RankedPageSource>(
     budget: &mut S::Budget, access: RowAccess, additions: &[&Row], work: Option<&mut QueryWork>,
     max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
-    let Shape::Vector { index: name, near, after, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
+    let Shape::Vector { index: name, near, after, .. } = &query.shape else { return Err(rtdb_read::query::other_shape()) };
     if page_policy::empty_replay(matches!(boundary, RankBoundary::Recorded(_)), access == RowAccess::Hidden) {
         let (_, ranking) = boundary.vector_rank(query, &defined.def, [0; 32])?;
         return ranking.with_max_page_bytes(max_page_bytes).finish_bounded(None, None, 0);
@@ -2738,7 +2738,7 @@ async fn active_routers<S: RankedPageSource>(
 
 fn flat_vector_plan(
     name: &str, rank_plan: PlanChoice<RankStrategy>, work: Option<&mut QueryWork>,
-) -> rtdb_typed_model::query::VectorRoute {
+) -> rtdb_read::query::VectorRoute {
     let exact_fallback = match rank_plan.plan {
         RankStrategy::VectorExact { exact_fallback } => exact_fallback,
         _ => None,
@@ -2748,7 +2748,7 @@ fn flat_vector_plan(
         work.set_plan(rank_plan.receipt);
         work.exact_fallback = exact_fallback;
     }
-    exact_fallback.map_or(rtdb_typed_model::query::VectorRoute::Flat, rtdb_typed_model::query::VectorRoute::Fallback)
+    exact_fallback.map_or(rtdb_read::query::VectorRoute::Flat, rtdb_read::query::VectorRoute::Fallback)
 }
 
 async fn execute_vector<S: RankedPageSource>(
@@ -2861,7 +2861,7 @@ fn vector_footprint(
 }
 
 fn report_vector(
-    mut answer: Answer<AdapterRow>, route: rtdb_typed_model::query::VectorRoute,
+    mut answer: Answer<AdapterRow>, route: rtdb_read::query::VectorRoute,
     work: Option<&mut QueryWork>, previous_entries: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
     let Answer::Nearest { served, .. } = &mut answer else {
@@ -2882,7 +2882,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
     additions: &[&Row], mut work: Option<&mut QueryWork>,
     max_page_bytes: Option<u64>, footprint: ReadFootprint, ranges_bytes: u64,
 ) -> Result<Answer<AdapterRow>> {
-    let Shape::Vector { vector, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
+    let Shape::Vector { vector, .. } = &query.shape else { return Err(rtdb_read::query::other_shape()) };
     let previous_entries = work.as_ref().map(|work| work.index_entries);
     let vector: Vec<_> = vector.iter().map(|component| component.0).collect();
     let mut generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.learned.v1\0");
@@ -2902,7 +2902,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
     let inspected = score_unrouted(captured, defined, key, flat, &plan, &mut ranking, query.predicate.valid, work.as_deref_mut(), budget).await?;
     let omitted_bound = score_probes(captured, defined, probes, inspected, &plan, &mut ranking, query.predicate.valid, work.as_deref_mut(), budget).await?;
     let answer = ranking.finish_calibrated_bounded(omitted_bound, Some(footprint), None, ranges_bytes)?;
-    report_vector(answer, rtdb_typed_model::query::VectorRoute::Router, work, previous_entries)
+    report_vector(answer, rtdb_read::query::VectorRoute::Router, work, previous_entries)
 }
 
 struct VectorProbes<'a, H> {
@@ -3100,13 +3100,13 @@ async fn replay_fusion<S: RankedPageSource>(
 ) -> Result<Answer<AdapterRow>> {
     let boundary = RankBoundary::Recorded(cut);
     let mut answers = Vec::new();
-    for component in query.fuse_queries().ok_or_else(rtdb_typed_model::query::other_shape)? {
+    for component in query.fuse_queries().ok_or_else(rtdb_read::query::other_shape)? {
         let staged: Vec<_> = admitted_staged_rows(&component.staged, cut.system_time, access, visibility).collect();
         answers.push(match component.shape {
             Shape::Text { .. } => text_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
             Shape::Spatial { .. } => spatial_answer(source, boundary, defined, &component, places, budget, access, PageOutput::Standalone, &staged, None, None).await?,
             Shape::Vector { .. } => vector_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
-            _ => return Err(rtdb_typed_model::query::other_shape()),
+            _ => return Err(rtdb_read::query::other_shape()),
         });
     }
     query.fuse_rank_bounded(cut, None, |table: &TableName, index: &str| {
@@ -3151,7 +3151,7 @@ async fn text_page<S: RankedPageSource>(
                 .finish_bounded(None, None, None, 0)?,
         ));
     }
-    let Shape::Text { index: name, query: terms, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
+    let Shape::Text { index: name, query: terms, .. } = &query.shape else { return Err(rtdb_read::query::other_shape()) };
     if let Some(work) = &mut work { report_text_plan(captured, defined, name, places, access, work); }
     let Some(IndexKind::Text { analyzer, column, filter_fields }) = defined.def.index(name).map(|index| &index.kind) else {
         return Err(invalid_predicate("No text projection"));
@@ -3361,7 +3361,7 @@ async fn hydrate_text<S: RankedPageSource>(
 ) -> Result<()> {
     let (query, defined) = (scan.query, scan.defined);
     // Order only the hits before the continuation and, chunk by chunk, those the page reaches.
-    let tests = rtdb_typed_model::filter::SpatialTests::new(&query.predicate).map_err(invalid_predicate)?;
+    let tests = rtdb_read::filter::SpatialTests::new(&query.predicate).map_err(invalid_predicate)?;
     loop {
         let candidates = ranked.next_chunk(window);
         if candidates.is_empty() { break; }
@@ -3393,7 +3393,7 @@ fn text_candidates<'a, 'r>(
 type TextRows = BTreeMap<(usize, VersionId, Option<rtdb_index::section::ValidSlice>), Vec<AdapterRow>>;
 
 async fn text_rows<S: RankedPageSource>(
-    captured: &S, scan: &TextScan<'_>, text: &TextRead<'_>, tests: &rtdb_typed_model::filter::SpatialTests<'_>,
+    captured: &S, scan: &TextScan<'_>, text: &TextRead<'_>, tests: &rtdb_read::filter::SpatialTests<'_>,
     candidates: &[&crate::sections::text::Hit<'_>], budget: &mut S::Budget,
 ) -> Result<TextRows> {
     let (defined, column) = (scan.defined, scan.column);
@@ -3416,7 +3416,7 @@ async fn text_rows<S: RankedPageSource>(
 }
 
 fn push_text_hits(
-    defined: &Defined, tests: &rtdb_typed_model::filter::SpatialTests<'_>, window: &mut RankedWindow<'_, AdapterOrigin>,
+    defined: &Defined, tests: &rtdb_read::filter::SpatialTests<'_>, window: &mut RankedWindow<'_, AdapterOrigin>,
     candidates: Vec<&crate::sections::text::Hit<'_>>, passing: &mut TextRows, budget: &mut impl Admission,
 ) -> Result<()> {
     for hit in candidates {
@@ -3624,7 +3624,7 @@ fn total_partials<'a>(
 }
 
 async fn total_answer<S: SectionSource>(
-    captured: &S, frame: TotalFrame, defined: &Defined, predicate: &rtdb_typed_model::filter::Predicate,
+    captured: &S, frame: TotalFrame, defined: &Defined, predicate: &rtdb_read::filter::Predicate,
     name: &str, group: &[TypedValue], members: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
     access: RowAccess, label_column: Option<&str>, mut work: Option<&mut QueryWork>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
@@ -3923,7 +3923,7 @@ fn ordered_seeks<'q, S: SectionSource>(
 }
 
 pub(crate) fn admitted_staged_rows<'row, 'scope>(
-    staged: &'row rtdb_typed_model::query::Staged, time: Timestamp, access: RowAccess, visibility: Option<&'scope str>,
+    staged: &'row rtdb_read::query::Staged, time: Timestamp, access: RowAccess, visibility: Option<&'scope str>,
 ) -> impl Iterator<Item = &'row Row> + use<'row, 'scope> {
     staged.additions(time.0).filter(move |row| access.is_allowed())
 }
@@ -3973,7 +3973,7 @@ fn page_takes(page: &mut PageBytes, row: Option<u64>, beside: Option<u64>) -> Re
 /// before they are kept. A refused page returns everything it charged.
 #[allow(clippy::too_many_arguments)]
 fn row_page<'r, R: Clone + 'r>(
-    selected: impl Iterator<Item = (&'r Row, &'r R)>, order: &[rtdb_typed_model::filter::OrderKey], primary: bool, include_place: bool,
+    selected: impl Iterator<Item = (&'r Row, &'r R)>, order: &[rtdb_read::filter::OrderKey], primary: bool, include_place: bool,
     valid_time: bool, project: &Projection, limit: usize, after: Option<&Keyset>, budget: &mut impl Admission,
     max_page_bytes: Option<u64>,
 ) -> Result<Answer<(Row, R)>> {
@@ -3985,7 +3985,7 @@ fn row_page<'r, R: Clone + 'r>(
 
 #[allow(clippy::too_many_arguments)]
 fn select_page<'r, R: Clone + 'r>(
-    selected: impl Iterator<Item = (&'r Row, &'r R)>, order: &[rtdb_typed_model::filter::OrderKey], primary: bool, include_place: bool,
+    selected: impl Iterator<Item = (&'r Row, &'r R)>, order: &[rtdb_read::filter::OrderKey], primary: bool, include_place: bool,
     valid_time: bool, project: &Projection, limit: usize, after: Option<&Keyset>, budget: &mut impl Admission,
     max_page_bytes: Option<u64>,
 ) -> Result<Answer<(Row, R)>> {
@@ -4011,7 +4011,7 @@ fn held_key_bytes<R>(key: &Keyset) -> u64 {
 /// read.
 #[allow(clippy::too_many_arguments)]
 fn page_candidates<'r, R: Clone + 'r>(
-    selected: impl Iterator<Item = (&'r Row, &'r R)>, order: &[rtdb_typed_model::filter::OrderKey], primary: bool, include_place: bool,
+    selected: impl Iterator<Item = (&'r Row, &'r R)>, order: &[rtdb_read::filter::OrderKey], primary: bool, include_place: bool,
     valid_time: bool, limit: usize, after: Option<&Keyset>, budget: &mut impl Admission,
 ) -> Result<Vec<ReplayRow<'r, R>>> {
     let compared = |a: &ReplayRow<'_, R>, b: &ReplayRow<'_, R>| Keyset::compare(order, &a.key, &b.key);
@@ -4048,7 +4048,7 @@ fn page_rows<R: Clone>(
     for entry in first {
         if let Some(bytes) = &mut page_bytes
             && !page_takes(
-                bytes, rtdb_typed_model::query::checked_projected_hit_bytes(entry.row, project), rtdb_typed_model::query::checked_keyset_bytes(&entry.key),
+                bytes, rtdb_read::query::checked_projected_hit_bytes(entry.row, project), rtdb_read::query::checked_keyset_bytes(&entry.key),
             )?
         {
             return Ok((rows, true));
@@ -4069,7 +4069,7 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
 }
 
 /// The order of a page of rows, and whether it is the order of the primary keys.
-fn page_order(query: &Query) -> (&[rtdb_typed_model::filter::OrderKey], bool) {
+fn page_order(query: &Query) -> (&[rtdb_read::filter::OrderKey], bool) {
     if let Shape::Rows { order, .. } = &query.shape {
         (order.as_slice(), primary_order(&query.predicate, order))
     } else {
@@ -4081,7 +4081,7 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
     query: &Query, def: &TableDef, include_place: bool, visible: impl Iterator<Item = (&'r Row, &'r R)>,
     budget: &mut impl Admission, max_page_bytes: Option<u64>,
 ) -> Result<Answer<(Row, R)>> {
-    let tests = rtdb_typed_model::filter::SpatialTests::new(&query.predicate).map_err(invalid_predicate)?;
+    let tests = rtdb_read::filter::SpatialTests::new(&query.predicate).map_err(invalid_predicate)?;
     let selected = visible.filter(|(row, _)| tests.matches(row));
     let answer = match &query.shape {
         Shape::Rows { project, limit, after, .. } | Shape::PrimaryRows { project, limit, after, .. } => {
@@ -4099,7 +4099,7 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
         | Shape::Describe | Shape::UnitRows { .. } | Shape::CountContributors(_)
         | Shape::InstantSeries { .. } | Shape::StrictScan { .. }
         | Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. } | Shape::NearestJoin { .. } =>
-            return Err(rtdb_typed_model::query::other_shape()),
+            return Err(rtdb_read::query::other_shape()),
     };
     tests.finish()?;
     Ok(answer)
@@ -4108,7 +4108,7 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
 #[cfg(test)]
 mod point_keys_tests {
     use super::*;
-    use rtdb_typed_model::{filter::{Column, Compare}, query::Projection, read::AdapterOrigin};
+    use rtdb_read::{filter::{Column, Compare}, query::Projection, read::AdapterOrigin};
 
     #[test]
     fn replay_drains_only_matching_prefixes_inside_each_half_open_interval() {
@@ -4223,7 +4223,7 @@ mod point_keys_tests {
 #[cfg(test)]
 mod ranked_access_tests {
     use super::*;
-    use rtdb_typed_model::{filter::Column, read::AdapterOrigin};
+    use rtdb_read::{filter::Column, read::AdapterOrigin};
 
 
     #[test]
@@ -4240,7 +4240,7 @@ mod ranked_access_tests {
                 text_served: None,
             }),
         };
-        let cap = rtdb_typed_model::query::checked_footprint_bytes(&page.footprint).unwrap();
+        let cap = rtdb_read::query::checked_footprint_bytes(&page.footprint).unwrap();
         let mut answer = TypedAnswer {
             def: Arc::new(TableDef {
                 table, columns: vec![], valid_mode: Default::default(), expires: false,
@@ -4300,7 +4300,7 @@ mod ranked_access_tests {
             staged: Default::default(), section_after: None,
         };
         for label in [2, 1] {
-            query.staged = rtdb_typed_model::query::Staged::new(vec![row(label)], vec![]).unwrap();
+            query.staged = rtdb_read::query::Staged::new(vec![row(label)], vec![]).unwrap();
             assert!(PrimaryColumnarPlan::try_new(&query, &Defined::fresh(def.clone()), false, None, RowAccess::Hidden).is_none());
             let additions = admitted_staged_rows(&query.staged, Timestamp(5), RowAccess::All, Some("label"));
             let answer = row_answer_with_staged(
@@ -4385,12 +4385,12 @@ mod ranked_access_tests {
             let total_bytes = emitted
                 .iter()
                 .try_fold(0u64, |acc, (row, _)| {
-                    acc.checked_add(rtdb_typed_model::query::checked_row_page_bytes(row)?)
+                    acc.checked_add(rtdb_read::query::checked_row_page_bytes(row)?)
                 })
                 .and_then(|n| {
                     let c = resume
                         .as_ref()
-                        .map_or(Some(0), rtdb_typed_model::query::checked_keyset_bytes)?;
+                        .map_or(Some(0), rtdb_read::query::checked_keyset_bytes)?;
                     n.checked_add(c)
                 })
                 .expect("checked row page bytes");

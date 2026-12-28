@@ -4515,8 +4515,8 @@ class TransactionShellTests(ShellCase):
              "query.fuse_rank_bounded(cut, None, |table: &TableName, index: &str|",
              "query.fuse_rank_bounded(cut, Some([0; 32]), |table: &TableName, index: &str|"),
             ("vector and fused replay use the signed serving scorers and the original logical cursor",
-             "for component in query.fuse_queries().ok_or_else(rtdb_typed_model::query::other_shape)? {",
-             "for component in query.fuse_queries().ok_or_else(rtdb_typed_model::query::other_shape)?.take(1) {"),
+             "for component in query.fuse_queries().ok_or_else(rtdb_read::query::other_shape)? {",
+             "for component in query.fuse_queries().ok_or_else(rtdb_read::query::other_shape)?.take(1) {"),
             ("a fused guard resumes at its original logical cursor",
              "None => RankedWindow::replay(RankOrder::Fused, cut.basis, after.as_ref(),",
              "None => RankedWindow::replay(RankOrder::Fused, cut.basis, None,"),
@@ -4669,9 +4669,9 @@ class TransactionShellTests(ShellCase):
              "reader_w48_step::batch_room(seek.wanted, result.counted, SEEK_HISTORY_BATCH, spent.then_some(search))",
              "reader_w48_step::batch_room(seek.wanted, result.counted, usize::MAX, spent.then_some(search))"),
             ("recorded unit answers gather their erasure dependencies by the same unit seek (R75)",
-             "if let Some(unit) = rtdb_typed_model::read::query_posting(&self.query)", "if let Some(unit) = None"),
+             "if let Some(unit) = rtdb_read::read::query_posting(&self.query)", "if let Some(unit) = None"),
             ("recorded unit answers gather their erasure dependencies by the same unit seek (R75)",
-             "let Some(posting) = rtdb_typed_model::read::query_posting(&self.query) else {", "let Some(posting) = None::<seek::Posting> else {"),
+             "let Some(posting) = rtdb_read::read::query_posting(&self.query) else {", "let Some(posting) = None::<seek::Posting> else {"),
         ):
             self.check_rejected_replacements("placed-typed-reads", law, original, (replacement,))
 
@@ -5362,7 +5362,7 @@ class TransactionShellTests(ShellCase):
              "let mut key = ordered_tuple_key(&row.key.prefix, values)?;",
              ("let mut key = ordered_component(&row.key.prefix);",)),
             ("unique counts seek the same tuple as equality reads (R87 §5)",
-             "let prefix = rtdb_typed_model::filter::ordered_key::ordered_tuple_key(place, values).ok_or_else(invalid)?;",
+             "let prefix = rtdb_read::filter::ordered_key::ordered_tuple_key(place, values).ok_or_else(invalid)?;",
              ("let prefix = place.clone();",)),
             ("unique counts seek the same tuple as equality reads (R87 §5)",
              "changed.of_tuple(table, columns, &prefix)?", ("changed.of_tuple(table, columns, place)?",)),

@@ -2,7 +2,7 @@
   "summary": "Ledger boundary pruning and projection modes, filter and keyset admission, and the commit judge’s submission, overlay and counter decisions.",
   "caller_sources": [
     "rust/crates/fold-core/src/erasure/mask.rs",
-    "rust/crates/typed-model/src/filter.rs",
+    "rust/crates/read/src/filter.rs",
     "rust/crates/query/src/judge.rs"
   ],
   "flags": [
@@ -29,22 +29,22 @@
     "proof::mask_step::left_out_retained_after_fill": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
     "proof::mask_step::mask_is_empty": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
     "proof::mask_step::source_prefix_covers": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
-    "proof::filter_step::column_check_verdict": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::term_budget_step": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::in_values_len_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::keyset_len_matches": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::compound_terms_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::place_len_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::prefix_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::interval_bounds_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::order_column_admitted": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::membership_target_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::check_filter_precheck": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::predicate_spans_places": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::expiry_instant_at": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::row_matches_predicate": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::erased_address_keyed": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::precedes_position_len_ok": "rust/crates/typed-model/src/filter/filter_step.rs",
+    "proof::filter_step::column_check_verdict": "rust/crates/read/src/filter/filter_step.rs",
+    "proof::filter_step::term_budget_step": "rust/crates/read/src/filter/filter_step.rs",
+    "proof::filter_step::in_values_len_valid": "rust/crates/read/src/filter/filter_step.rs",
+    "proof::filter_step::keyset_len_matches": "rust/crates/read/src/filter/filter_step.rs",
+    "proof::filter_step::compound_terms_valid": "rust/crates/read/src/filter/filter_step.rs",
+    "proof::filter_step::place_len_valid": "rust/crates/read/src/filter/filter_step.rs",
+    "proof::filter_step::prefix_valid": "rust/crates/read/src/filter/filter_step.rs",
+    "proof::filter_step::interval_bounds_valid": "rust/crates/read/src/filter/filter_step.rs",
+    "proof::filter_step::order_column_admitted": "rust/crates/read/src/filter/filter_step.rs",
+    "proof::filter_step::membership_target_valid": "rust/crates/read/src/filter/filter_step.rs",
+    "proof::filter_step::check_filter_precheck": "rust/crates/read/src/filter/filter_step.rs",
+    "proof::filter_step::predicate_spans_places": "rust/crates/read/src/filter/filter_step.rs",
+    "proof::filter_step::expiry_instant_at": "rust/crates/read/src/filter/filter_step.rs",
+    "proof::filter_step::row_matches_predicate": "rust/crates/read/src/filter/filter_step.rs",
+    "proof::filter_step::erased_address_keyed": "rust/crates/read/src/filter/filter_step.rs",
+    "proof::filter_step::precedes_position_len_ok": "rust/crates/read/src/filter/filter_step.rs",
     "proof::decision_step::log_position_advance_ok": "rust/crates/query/src/judge/decision_step.rs",
     "proof::decision_step::overlay_table_slices_source": "rust/crates/query/src/judge/decision_step.rs",
     "proof::decision_step::overlay_define_clears_rows": "rust/crates/query/src/judge/decision_step.rs",
@@ -412,14 +412,14 @@
       "defect": "Accepts an unknown field column.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "ColumnCheckVerdict::MissingField",
           "replace": "ColumnCheckVerdict::OkField"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "column_check_verdict",
           "category": "postcondition not satisfied"
         }
@@ -429,14 +429,14 @@
       "defect": "Returns None even when current < max_terms.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "if current < max_terms {\n        Some(current + 1)",
           "replace": "if current < max_terms {\n        None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "term_budget_step",
           "category": "postcondition not satisfied"
         }
@@ -446,14 +446,14 @@
       "defect": "Admits an empty In list.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "    len >= 1 && len <= max_terms\n}",
           "replace": "    len <= max_terms\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "in_values_len_valid",
           "category": "postcondition not satisfied"
         }
@@ -463,14 +463,14 @@
       "defect": "Compares key_len directly to order_len instead of order_len + 1.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "    key_len > 0 && key_len - 1 == order_len\n}",
           "replace": "    key_len == order_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "keyset_len_matches",
           "category": "postcondition not satisfied"
         }
@@ -480,14 +480,14 @@
       "defect": "Admits empty conjunction or disjunction.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "pub fn compound_terms_valid(len: usize) -> bool {\n    len > 0\n}",
           "replace": "pub fn compound_terms_valid(len: usize) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "compound_terms_valid",
           "category": "postcondition not satisfied"
         }
@@ -497,14 +497,14 @@
       "defect": "Admits empty place bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "    len >= 1 && len <= max_key_bytes\n}",
           "replace": "    len <= max_key_bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "place_len_valid",
           "category": "postcondition not satisfied"
         }
@@ -514,14 +514,14 @@
       "defect": "Admits an empty prefix.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "    len > 0 && len <= max_key_bytes\n}",
           "replace": "    len <= max_key_bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "prefix_valid",
           "category": "postcondition not satisfied"
         }
@@ -531,14 +531,14 @@
       "defect": "Admits an empty upper tuple bound.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "if let Some(u) = upper_len {\n        if u == 0 {\n            return false;\n        }\n    }",
           "replace": "if let Some(u) = upper_len {\n        if u == 0 {\n            return true;\n        }\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "interval_bounds_valid",
           "category": "postcondition not satisfied"
         }
@@ -548,14 +548,14 @@
       "defect": "Admits unorderable Units column in an order.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "} else if is_units || !is_ordered_type {\n        OrderColumnVerdict::Unorderable",
           "replace": "} else if !is_ordered_type {\n        OrderColumnVerdict::Unorderable"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "order_column_admitted",
           "category": "postcondition not satisfied"
         }
@@ -565,14 +565,14 @@
       "defect": "Allows an indexed selector to reference its own table.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "    family_len <= max_key_bytes && !same_table\n}",
           "replace": "    family_len <= max_key_bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "membership_target_valid",
           "category": "postcondition not satisfied"
         }
@@ -582,14 +582,14 @@
       "defect": "Allows zero-width open window on non-instant-series table.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "} else if !instant_series && window_width_zero {\n        FilterPrecheckVerdict::ZeroWidthOpenWindow",
           "replace": "} else if !instant_series && window_width_zero {\n        FilterPrecheckVerdict::Ok"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "check_filter_precheck",
           "category": "postcondition not satisfied"
         }
@@ -599,14 +599,14 @@
       "defect": "Reports single-place when families are present.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "    places_len != 1 || families_len > 0\n}",
           "replace": "    places_len != 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "predicate_spans_places",
           "category": "postcondition not satisfied"
         }
@@ -616,14 +616,14 @@
       "defect": "Returns cut even when live_instant is later than cut.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "if inst > cut {\n                inst\n            } else {\n                cut\n            }",
           "replace": "cut"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "expiry_instant_at",
           "category": "postcondition not satisfied"
         }
@@ -633,14 +633,14 @@
       "defect": "Matches row without checking valid-time admission.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "    place_admitted && valid_admitted && filter_matched\n}",
           "replace": "    place_admitted && filter_matched\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "row_matches_predicate",
           "category": "postcondition not satisfied"
         }
@@ -650,14 +650,14 @@
       "defect": "Marks address as keyed even when places are open.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "    !pinned_any && closed_partitions\n}",
           "replace": "    !pinned_any\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "erased_address_keyed",
           "category": "postcondition not satisfied"
         }
@@ -667,14 +667,14 @@
       "defect": "Allows bound longer than target position.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "find": "    has_ties && self_len <= other_len\n}",
           "replace": "    has_ties\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
           "function": "precedes_position_len_ok",
           "category": "postcondition not satisfied"
         }

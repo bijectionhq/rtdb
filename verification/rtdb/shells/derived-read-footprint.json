@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/read/src/read.rs",
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/query_witness.rs",
+        "rust/crates/read/src/query_witness.rs",
         "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/summary_witness.rs"
+        "rust/crates/read/src/summary_witness.rs"
       ],
       "require": {
         "group witnesses compare the admitted contributor digest even when all group deltas net to zero": "(?s)fn group_changes<'a>\\(\\s*covered: \\&CoveredInputs, mut after: ContributorDigest, mut entries: impl Iterator<Item = \\&'a SignedEntry>,\\s*\\) \\-> \\(Option<GroupDelta>, ContributorDigest\\) \\{\\s*let deltas = entries\\.try_fold\\(GroupDelta::new\\(\\), \\|mut deltas, entry\\| \\{\\s*let prefix = covered\\.fields\\.prefix\\(\\&entry\\.key\\)\\?;\\s*if covered\\.residual\\.as_ref\\(\\)\\.is_none_or\\(\\|filter\\| prefix\\.matches\\(filter\\)\\) \\{\\s*let rows = deltas\\.entry\\(tuple\\(prefix\\.fields\\)\\?\\)\\.or_insert\\(0i128\\);\\s*\\*rows = net_count\\(\\*rows, entry\\.signed_summary\\(\\)\\.rows\\)\\?;\\s*after = after\\.combine\\(ContributorDigest::signed\\(entry\\)\\);\\s*\\}\\s*Some\\(deltas\\)\\s*\\}\\);\\s*\\(deltas, after\\)\\s*\\}.*?Self::Groups \\{ covered, keys, measures, inputs, contributors \\} => \\{\\s*let \\(deltas, after\\) = group_changes\\(covered, \\*contributors, entries\\);\\s*if after != \\*contributors \\{ return Effect::Recheck; \\}\\s*!maintain_groups\\(inputs, keys, measures, deltas\\)"
@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/summary_witness.rs"
+        "rust/crates/read/src/summary_witness.rs"
       ],
       "require": {
         "counts compare cardinality and occurrence evidence after the complete commit": "(?s)fn count_changed<'a>\\(\\s*covered: Option<\\&CoveredInputs>, contributors: ContributorDigest, mut entries: impl Iterator<Item = \\&'a SignedEntry>,\\s*\\) \\-> bool \\{\\s*let mut after = contributors;\\s*let delta = entries\\.try_fold\\(0i128, \\|delta, entry\\| \\{\\s*if let Some\\(covered\\) = covered \\{\\s*let prefix = covered\\.fields\\.prefix\\(\\&entry\\.key\\)\\?;\\s*if covered\\.residual\\.as_ref\\(\\)\\.is_some_and\\(\\|filter\\| !prefix\\.matches\\(filter\\)\\) \\{ return Some\\(delta\\); \\}\\s*\\}\\s*let next = net_count\\(delta, entry\\.signed_summary\\(\\)\\.rows\\)\\?;\\s*after = after\\.combine\\(ContributorDigest::signed\\(entry\\)\\);\\s*Some\\(next\\)\\s*\\}\\);\\s*witness_step::count_moved\\(delta, after == contributors\\)\\s*\\}.*?Self::Count \\{ covered, contributors, \\.\\. \\} => count_changed\\(covered\\.as_ref\\(\\), \\*contributors, entries\\)",
@@ -79,7 +79,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/read/src/read.rs",
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
@@ -113,11 +113,11 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/query/fuse.rs",
+        "rust/crates/read/src/query/fuse.rs",
         "rust/crates/query/src/sections/query/fuse.rs"
       ],
       "require": {
-        "fusion carries the witnessed dependencies of every component read": "for\\s*\\(index,\\s*component\\)\\s*in\\s*components\\.iter\\(\\)\\.enumerate\\(\\)\\s*\\{\\s*let\\s*\\(page,\\s*vector\\)\\s*=\\s*match\\s*\\(&component\\.rank,\\s*answers\\.next\\(\\)\\)\\s*\\{\\s*\\(FuseRank::Text\\s*\\{\\s*\\.\\.\\s*\\},\\s*Some\\(Answer::Ranked\\(page\\)\\)\\)\\s*=>\\s*\\(page,\\s*None\\),\\s*\\(FuseRank::Spatial\\s*\\{\\s*area,\\s*\\.\\.\\s*\\},\\s*Some\\(Answer::Ranked\\(page\\)\\)\\)\\s*if\\s*RankedPageOrder::spatial\\(area\\)\\s*==\\s*RankedPageOrder::SpatialDistance\\s*=>\\s*\\(page,\\s*None\\),\\s*\\(FuseRank::Vector\\s*\\{\\s*\\.\\.\\s*\\},\\s*Some\\(Answer::Nearest\\s*\\{\\s*page,\\s*served\\s*\\}\\)\\)\\s*=>\\s*\\(page,\\s*Some\\(\\*served\\)\\),\\s*_\\s*=>\\s*return\\s*Err\\(invalid\\(\\)\\),\\s*\\};\\s*let\\s+footprint_bytes\\s+=\\s+fuse_w34_step::footprint_step\\(\\s+page\\.footprint\\.scope_agreement\\(\\&component\\.predicate\\),\\s+rtdb_typed_model::query::checked_footprint_bytes\\(\\&page\\.footprint\\),\\s+size_of::<ReadFootprint>\\(\\)\\s+as\\s+u64,\\s+\\)\\.ok_or_else\\(invalid\\)\\?;\\s+served\\.push\\(vector\\);\\s+truncated\\.push\\(page\\.resume\\.is_some\\(\\)\\);\\s+budget\\.charge\\(footprint_bytes\\)\\?;\\s*footprints\\.push\\(page\\.footprint\\.clone\\(\\)\\);[\\s\\S]*?if\\s*answers\\.next\\(\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s*Err\\(invalid\\(\\)\\);\\s*\\}",
+        "fusion carries the witnessed dependencies of every component read": "for\\s*\\(index,\\s*component\\)\\s*in\\s*components\\.iter\\(\\)\\.enumerate\\(\\)\\s*\\{\\s*let\\s*\\(page,\\s*vector\\)\\s*=\\s*match\\s*\\(&component\\.rank,\\s*answers\\.next\\(\\)\\)\\s*\\{\\s*\\(FuseRank::Text\\s*\\{\\s*\\.\\.\\s*\\},\\s*Some\\(Answer::Ranked\\(page\\)\\)\\)\\s*=>\\s*\\(page,\\s*None\\),\\s*\\(FuseRank::Spatial\\s*\\{\\s*area,\\s*\\.\\.\\s*\\},\\s*Some\\(Answer::Ranked\\(page\\)\\)\\)\\s*if\\s*RankedPageOrder::spatial\\(area\\)\\s*==\\s*RankedPageOrder::SpatialDistance\\s*=>\\s*\\(page,\\s*None\\),\\s*\\(FuseRank::Vector\\s*\\{\\s*\\.\\.\\s*\\},\\s*Some\\(Answer::Nearest\\s*\\{\\s*page,\\s*served\\s*\\}\\)\\)\\s*=>\\s*\\(page,\\s*Some\\(\\*served\\)\\),\\s*_\\s*=>\\s*return\\s*Err\\(invalid\\(\\)\\),\\s*\\};\\s*let\\s+footprint_bytes\\s+=\\s+fuse_w34_step::footprint_step\\(\\s+page\\.footprint\\.scope_agreement\\(\\&component\\.predicate\\),\\s+rtdb_read::query::checked_footprint_bytes\\(\\&page\\.footprint\\),\\s+size_of::<ReadFootprint>\\(\\)\\s+as\\s+u64,\\s+\\)\\.ok_or_else\\(invalid\\)\\?;\\s+served\\.push\\(vector\\);\\s+truncated\\.push\\(page\\.resume\\.is_some\\(\\)\\);\\s+budget\\.charge\\(footprint_bytes\\)\\?;\\s*footprints\\.push\\(page\\.footprint\\.clone\\(\\)\\);[\\s\\S]*?if\\s*answers\\.next\\(\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s*Err\\(invalid\\(\\)\\);\\s*\\}",
         "fusion carries the witnessed dependencies of every component read (its part 2)": "if\\s*self\\.shares_fuse_selection\\(\\)\\s*\\{\\s*final_footprint\\.derived\\s*=\\s*footprints\\.iter\\(\\)\\.map\\(\\|footprint\\|\\s*footprint\\.derived\\.clone\\(\\)\\)\\s*\\.reduce\\(\\|left,\\s*right\\|\\s*left\\.zip\\(right\\)\\.map\\(\\|\\(left,\\s*right\\)\\|\\s*left\\.combine\\(right\\)\\)\\)\\.flatten\\(\\);\\s*\\}\\s*final_footprint\\.text_statistics_partition_limit\\s*=\\s*footprints\\.iter\\(\\)\\.any\\(\\|footprint\\|\\s*footprint\\.text_statistics_partition_limit\\);"
       }
     },
@@ -240,7 +240,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/read/src/read.rs",
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
@@ -251,7 +251,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/read/src/read.rs",
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
@@ -296,7 +296,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/filter.rs",
+        "rust/crates/read/src/filter.rs",
         "rust/crates/query/src/sections/filter.rs"
       ],
       "require": {

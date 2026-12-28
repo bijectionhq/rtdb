@@ -1,6 +1,6 @@
 //! What an assembler of positioned pages charges, takes and joins.
 //!
-//! `verification/verus/w28_c09_steps` mounts this file and `rust/crates/typed-model` verifies it in place.
+//! `verification/verus/w28_c09_steps` mounts this file and `rust/crates/read` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

@@ -2,7 +2,7 @@
 //! for what stands, and never for the whole history of the row.
 
 use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{Column, Compare, Filter, Predicate, ValidSelect, WitnessSelection},
     query::{Answer, Query, Shape},
     read::TypedAnswer,

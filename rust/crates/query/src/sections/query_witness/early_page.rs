@@ -9,16 +9,16 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::filter::{Column, Compare, Filter};
+use rtdb_read::filter::{Column, Compare, Filter};
 use rtdb_schema::model::Value;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{leaf, meaning::{all_of, connectives, each_is, one_more, truth}},
     read::point_ids::ids_compare,
 };
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_typed_model::filter::term::admits;
+use rtdb_read::filter::term::admits;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use {crate::sections::key_walk::leads, rtdb_storage_encoding::row_key::row_key_spec, rtdb_scalar::lex};
 #[cfg(all(verus_keep_ghost, typed_area))]

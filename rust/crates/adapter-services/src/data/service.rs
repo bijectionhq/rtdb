@@ -2844,7 +2844,7 @@ mod tests {
         use rtdb_history::attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
         use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{CommittedReadOutcome, HostedDatabase, ServingAttachment}};
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
-        use rtdb_typed_model::{filter::Predicate, query::{Projection, Query, Shape}};
+        use rtdb_read::{filter::Predicate, query::{Projection, Query, Shape}};
         use rtdb_submit::submit::{Mutation, PutRow, Submit};
         use rtdb_schema::model::{TableDef, TableName};
         use rtdb_storage_encoding::coord::LogId;
@@ -3000,7 +3000,7 @@ mod tests {
                 table: missing_table,
                 partition_in: std::collections::BTreeSet::from([KEY_PREFIX.to_vec()]),
                 partition_prefixes: Default::default(),
-                valid: rtdb_typed_model::filter::ValidSelect::All,
+                valid: rtdb_read::filter::ValidSelect::All,
                 filter: None,
             },
             shape: Shape::Count,
@@ -3042,7 +3042,7 @@ mod tests {
                 table: grants_table,
                 partition_in: std::collections::BTreeSet::from([KEY_PREFIX.to_vec()]),
                 partition_prefixes: Default::default(),
-                valid: rtdb_typed_model::filter::ValidSelect::All,
+                valid: rtdb_read::filter::ValidSelect::All,
                 filter: None,
             },
             shape: Shape::PrimaryRows { project: Projection::All, limit: 10, after: None, include_system_from: false },
@@ -3112,7 +3112,7 @@ mod tests {
         use rtdb_history::attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
         use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{HostedDatabase, ServingAttachment}};
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
-        use rtdb_typed_model::{
+        use rtdb_read::{
             filter::{Column, Compare, Filter, Predicate, ValidSelect},
             query::{Projection, Query, Shape},
         };

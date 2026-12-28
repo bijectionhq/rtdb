@@ -5,7 +5,7 @@
 //! equal-prefix cursor inclusion rules, hit memory charges, recall bound indexing,
 //! and page-byte capacity calculation.
 //!
-//! `verification/verus/w11_ttqel_steps` mounts this file and `rust/crates/typed-model` verifies it in place.
+//! `verification/verus/w11_ttqel_steps` mounts this file and `rust/crates/read` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 

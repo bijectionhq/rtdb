@@ -226,7 +226,7 @@ rtdb-text-epochs.workspace = true
 rtdb-pg-codec.workspace = true
 rtdb-embedded = { workspace = true, features = ["test-support"] }
 rtdb-typed-index.workspace = true
-rtdb-typed-model = { workspace = true, features = ["execution", "arrow"] }
+rtdb-read = { workspace = true, features = ["execution", "arrow"] }
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-flight = { workspace = true, features = ["flight-sql"] }

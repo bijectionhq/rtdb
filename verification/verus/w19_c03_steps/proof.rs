@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_schema;
 
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 
 // The projector borrows floats without inspecting them. Their bits distinguish every payload.
 pub mod model {

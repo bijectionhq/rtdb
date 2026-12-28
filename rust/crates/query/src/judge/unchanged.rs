@@ -7,11 +7,11 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::filter::instants;
+use rtdb_read::filter::instants;
 use crate::judge::judge_step::image_in_window;
 
 #[cfg(verus_keep_ghost)]
-use {rtdb_typed_model::filter::instants::{crossed, reaches}, rtdb_value::valid_time::meets};
+use {rtdb_read::filter::instants::{crossed, reaches}, rtdb_value::valid_time::meets};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

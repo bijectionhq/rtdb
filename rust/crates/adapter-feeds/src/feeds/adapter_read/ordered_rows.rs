@@ -10,7 +10,7 @@ use rtdb_query::sections::{
     read::{PrimaryColumnarPlan, RowPage, SECTION_PAGE_WORK, empty_columnar_batch, primary_keyset},
     seek::ordered_footprint,
 };
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{Filter, Keyset, OrderKey},
     query::{Answer, Projection, ReadFootprint, SectionCursor, SectionPosition, Shape, effective_limit},
     query_witness::{AnswerErasure, RowEvidence},
@@ -282,7 +282,7 @@ impl<'a> Scan<'a, '_> {
         let DirectRead { defined, query, .. } = self.read;
         let mut filter_cols = BTreeSet::new();
         if let Some(filter) = query.predicate.row_filter() {
-            rtdb_typed_model::filter::collect_filter_fields(filter, &mut filter_cols);
+            rtdb_read::filter::collect_filter_fields(filter, &mut filter_cols);
         }
         let needed: Vec<bool> = defined.def.columns.iter().map(|col| {
             adapter_read_w30_step::needs_column(
@@ -303,14 +303,14 @@ impl<'a> Scan<'a, '_> {
 
     fn index_terms(&self) -> Vec<&'a Filter> {
         let predicate = &self.read.query.predicate;
-        let every_time = matches!(predicate.valid, rtdb_typed_model::filter::ValidSelect::All);
+        let every_time = matches!(predicate.valid, rtdb_read::filter::ValidSelect::All);
         let decided = adapter_read_w30_step::ranges_decide(
             self.plan.predicate_in_ranges(), self.read.defined.def.valid_time(), every_time,
         );
         // Recorded reads owe dependencies even for a rejected candidate.
         if !read_policy::probe_terms(decided, self.read.records()) { return Vec::new(); }
         let covered = self.planned.descriptor.lossless_column_names();
-        predicate.row_filter().into_iter().flat_map(rtdb_typed_model::filter::needs::conjuncts)
+        predicate.row_filter().into_iter().flat_map(rtdb_read::filter::needs::conjuncts)
             .filter(|term| {
                 let mut refs = BTreeSet::new();
                 filter_all_referenced_columns(term, &mut refs);

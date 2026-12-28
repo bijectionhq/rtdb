@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/xtql/src/embedded.rs",
     "rust/crates/cell/src/maintenance/due_queue.rs",
-    "rust/crates/typed-model/src/query.rs",
+    "rust/crates/read/src/query.rs",
     "rust/crates/cell/src/lifecycle/seats.rs",
     "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
   ],
@@ -17,7 +17,7 @@
   "required_functions": {
     "proof::embedded_w41_step::arity_of": "rust/crates/xtql/src/embedded/embedded_w41_step.rs",
     "proof::due_queue_w41_step::rescheduled": "rust/crates/cell/src/maintenance/due_queue/due_queue_w41_step.rs",
-    "proof::query_w41_step::is_exact_page": "rust/crates/typed-model/src/query/query_w41_step.rs",
+    "proof::query_w41_step::is_exact_page": "rust/crates/read/src/query/query_w41_step.rs",
     "proof::seats_w41_step::predecessor": "rust/crates/cell/src/lifecycle/seats/seats_w41_step.rs",
     "proof::rows_w41_step::image_known": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
     "proof::rows_w41_step::hidden_position": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
@@ -139,14 +139,14 @@
       "defect": "Takes a page that goes on inside a section for an exact one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/query_w41_step.rs",
+          "file": "rust/crates/read/src/query/query_w41_step.rs",
           "find": "    places == 1 && families == 0 && !staged && !section\n",
           "replace": "    places == 1 && families == 0 && !staged\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/query_w41_step.rs",
+          "file": "rust/crates/read/src/query/query_w41_step.rs",
           "function": "is_exact_page",
           "category": "postcondition not satisfied"
         }

@@ -1,21 +1,21 @@
 [
   {
     "name": "a_last_removal_is_refused",
-    "file": "rust/crates/typed-model/src/query/group_total/counts.rs",
+    "file": "rust/crates/read/src/query/group_total/counts.rs",
     "find": "0 <= prior + delta && prior + delta <= 9223372036854775807",
     "replace": "0 < prior + delta && prior + delta <= 9223372036854775807",
     "theorem": "link_count_fits"
   },
   {
     "name": "a_wide_sum_escapes_into_the_finished_answer",
-    "file": "rust/crates/typed-model/src/query/group_limits.rs",
+    "file": "rust/crates/read/src/query/group_limits.rs",
     "find": "term is Nonnegative || term is Negative || term is Float",
     "replace": "term is Nonnegative || term is Negative || term is Float || term is Wide",
     "theorem": "link_accepted"
   },
   {
     "name": "a_present_subtotal_is_subtracted",
-    "file": "rust/crates/typed-model/src/query/group_limits.rs",
+    "file": "rust/crates/read/src/query/group_limits.rs",
     "find": "Some(b) => Some(a + b)",
     "replace": "Some(b) => Some(a - b)",
     "theorem": "link_merge_sum_spec"

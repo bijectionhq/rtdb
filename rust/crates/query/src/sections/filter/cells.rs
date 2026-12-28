@@ -5,7 +5,7 @@
 //! choice by the declared type or one call of the library. The Verus area `filter_meaning` replaces this file with a
 //! specification of the same functions.
 
-use rtdb_typed_model::filter::{Column, Compare};
+use rtdb_read::filter::{Column, Compare};
 use rtdb_schema::model::{ColumnType, EXPIRES, ID, TableDef, UNITS, VALID_FROM, VALID_TO, Value};
 use arrow_array::{
     Array, ArrayAccessor, ArrayRef, BinaryArray, BooleanArray, Datum, Decimal128Array, Float64Array, Int64Array, ListArray,

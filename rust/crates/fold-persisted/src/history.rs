@@ -1733,7 +1733,7 @@ mod tests {
     #[test]
     fn a_single_log_checkpoints_a_reservation_without_a_placement() {
         use rtdb_format_keys::log_record::reservation::ReservationEvent;
-        use rtdb_typed_model::filter::{Predicate, ValidSelect};
+        use rtdb_read::filter::{Predicate, ValidSelect};
         use rtdb_tx_contract::reservation::ticket::ConflictId;
         use rtdb_tx_contract::reservation::Footprint;
         use rtdb_schema::model::TableName;

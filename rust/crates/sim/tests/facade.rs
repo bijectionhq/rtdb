@@ -5,7 +5,7 @@ use rtdb_client_api::{
     Database, Decision, Feed, Follow, ReadAt, ReadPage, ReadRequest, Schema, SchemaError, Settlement, SubmitError, TableSchema,
 };
 use rtdb_sim::{Call, CallEnd, DiskFaults, EffectKind, EffectTrace, FaultProfile, LinkFaults, PerMille, SimConfig, SimDatabase, SimError, SimHandle};
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{Predicate, ValidSelect},
     query::{Answer, Projection, Query, Shape},
 };

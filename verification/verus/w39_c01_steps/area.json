@@ -5,7 +5,7 @@
     "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs",
     "rust/crates/client-api/src/view.rs",
     "rust/crates/client/src/arrow.rs",
-    "rust/crates/typed-model/src/read/series.rs"
+    "rust/crates/read/src/read/series.rs"
   ],
   "flags": [
     "--edition",
@@ -39,11 +39,11 @@
     "proof::values_step::reaches_all": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
     "proof::view_step::is_filled": "rust/crates/client-api/src/view/view_step.rs",
     "proof::arrow_w39_step::told": "rust/crates/client/src/arrow/arrow_w39_step.rs",
-    "proof::series_w40_step::prior_end": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
-    "proof::series_w40_step::meets_window": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
-    "proof::series_w40_step::committed_at": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
-    "proof::step::gap": "rust/crates/typed-model/src/read/series/step.rs",
-    "proof::step::rest": "rust/crates/typed-model/src/read/series/step.rs",
+    "proof::series_w40_step::prior_end": "rust/crates/read/src/read/series/series_w40_step.rs",
+    "proof::series_w40_step::meets_window": "rust/crates/read/src/read/series/series_w40_step.rs",
+    "proof::series_w40_step::committed_at": "rust/crates/read/src/read/series/series_w40_step.rs",
+    "proof::step::gap": "rust/crates/read/src/read/series/step.rs",
+    "proof::step::rest": "rust/crates/read/src/read/series/step.rs",
     "proof::laws::no_register_chunk_follows_a_value": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::a_commitment_stays_one": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::charges_add_up_in_any_order": "verification/verus/w39_c01_steps/laws.rs",

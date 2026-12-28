@@ -7,8 +7,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::filter::{byte_match, leaf, meaning::is_null, Column, Compare};
-use rtdb_typed_model::filter::term::holds;
+use rtdb_read::filter::{byte_match, leaf, meaning::is_null, Column, Compare};
+use rtdb_read::filter::term::holds;
 use rtdb_schema::model::{F64, Value};
 use super::cells::{self, Cells, Units};
 
@@ -19,11 +19,11 @@ pub use super::cells::{row, rows};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use super::cells::{by_library, like, pairs, tells};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_typed_model::filter::meaning::{contained, holds_null, holds_value, null, prefixed};
+use rtdb_read::filter::meaning::{contained, holds_null, holds_value, null, prefixed};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use crate::alike::integers_are_decimals;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_typed_model::filter::term::admits;
+use rtdb_read::filter::term::admits;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_scalar::decimal_order::ten_to;
 #[cfg(all(verus_keep_ghost, typed_area))]

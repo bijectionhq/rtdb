@@ -91,6 +91,7 @@ default-members = [
     "rust/crates/query",
     "rust/crates/query-operators",
     "rust/crates/query-scan",
+    "rust/crates/read",
     "rust/crates/read-tiers",
     "rust/crates/read-token",
     "rust/crates/reclaim",
@@ -124,7 +125,6 @@ default-members = [
     "rust/crates/tx",
     "rust/crates/tx-contract",
     "rust/crates/typed-index",
-    "rust/crates/typed-model",
     "rust/crates/typed-plan",
     "rust/crates/unit-store",
     "rust/crates/value",
@@ -230,7 +230,7 @@ rtdb-changes = { path = "rust/crates/changes" }
 rtdb-series = { path = "rust/crates/series" }
 rtdb-submit = { path = "rust/crates/submit" }
 rtdb-typed-index = { path = "rust/crates/typed-index" }
-rtdb-typed-model = { path = "rust/crates/typed-model" }
+rtdb-read = { path = "rust/crates/read" }
 rtdb-typed-plan = { path = "rust/crates/typed-plan" }
 rtdb-tx = { path = "rust/crates/tx" }
 rtdb-tx-contract = { path = "rust/crates/tx-contract" }

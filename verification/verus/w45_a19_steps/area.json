@@ -1,7 +1,7 @@
 {
   "summary": "Spatial scoring honors earlier refusals and withholds matches when evaluation records a refusal.",
   "caller_sources": [
-    "rust/crates/typed-model/src/filter/leaf.rs"
+    "rust/crates/read/src/filter/leaf.rs"
   ],
   "flags": [
     "--edition",
@@ -11,8 +11,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::leaf_w45_step::route": "rust/crates/typed-model/src/filter/leaf/leaf_w45_step.rs",
-    "proof::leaf_w45_step::selected": "rust/crates/typed-model/src/filter/leaf/leaf_w45_step.rs",
+    "proof::leaf_w45_step::route": "rust/crates/read/src/filter/leaf/leaf_w45_step.rs",
+    "proof::leaf_w45_step::selected": "rust/crates/read/src/filter/leaf/leaf_w45_step.rs",
     "proof::laws::refusal_stops_this_and_next_row": "verification/verus/w45_a19_steps/laws.rs",
     "proof::laws::published_row_leaves_scoring_open": "verification/verus/w45_a19_steps/laws.rs"
   },
@@ -21,14 +21,14 @@
       "defect": "Scores a prepared row after a prior refusal.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/leaf/leaf_w45_step.rs",
+          "file": "rust/crates/read/src/filter/leaf/leaf_w45_step.rs",
           "find": "        (true, true) => RowRoute::Refused,",
           "replace": "        (true, true) => RowRoute::Score,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/leaf/leaf_w45_step.rs",
+          "file": "rust/crates/read/src/filter/leaf/leaf_w45_step.rs",
           "function": "route",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "Publishes a true disjunction despite a geometry refusal.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/leaf/leaf_w45_step.rs",
+          "file": "rust/crates/read/src/filter/leaf/leaf_w45_step.rs",
           "find": "pub(super) fn selected(matched: bool, refused: bool) -> bool {\n    matched && !refused",
           "replace": "pub(super) fn selected(matched: bool, refused: bool) -> bool {\n    matched"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/leaf/leaf_w45_step.rs",
+          "file": "rust/crates/read/src/filter/leaf/leaf_w45_step.rs",
           "function": "selected",
           "category": "postcondition not satisfied"
         }

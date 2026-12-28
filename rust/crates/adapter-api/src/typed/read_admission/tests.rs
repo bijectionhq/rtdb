@@ -1,6 +1,6 @@
 use super::*;
 use bytes::Bytes;
-use rtdb_typed_model::filter::ValidSelect;
+use rtdb_read::filter::ValidSelect;
 use rtdb_schema::model::{ColumnDef, ColumnType, ValidMode};
 
 const DB: DatabaseId = DatabaseId([7; 16]);
@@ -119,7 +119,7 @@ fn both_ends_of_a_section_must_share_the_cut_and_progress() {
 #[test]
 fn split_fusion_checks_spatial_reports_and_recording() {
     use rtdb_schema::model::F64;
-    use rtdb_typed_model::query::{FuseComponent, Projection, SpatialArea};
+    use rtdb_read::query::{FuseComponent, Projection, SpatialArea};
     let (mut query, mut page) = count();
     let mut def = crate::typed::definition(&page.definitions[0]).unwrap().def;
     let mut predicate = query.predicate.clone();
@@ -169,7 +169,7 @@ fn split_fusion_checks_spatial_reports_and_recording() {
 
 #[test]
 fn spatial_count_requires_a_spatial_field_in_the_answer_definition() {
-    use rtdb_typed_model::{filter::Filter, query::SpatialArea};
+    use rtdb_read::{filter::Filter, query::SpatialArea};
     use rtdb_schema::model::F64;
     let (mut query, mut page) = count();
     query.predicate.filter = Some(Filter::Spatial {
@@ -189,7 +189,7 @@ fn spatial_count_requires_a_spatial_field_in_the_answer_definition() {
 fn joins_reject_extra_left_columns_bad_right_order_scores_and_continuations() {
     use rtdb_storage_encoding::coord::Version;
     use rtdb_schema::model::{F64, IndexDef, PrimaryKey, Row, ValidTime, Value};
-    use rtdb_typed_model::{
+    use rtdb_read::{
         query::{Answer, JoinCursor, JoinRight, Projection, RankedCursor, RankedPage, RankedPosition, ReadFootprint, SpatialArea, SpatialRelation},
         read::AdapterOrigin,
     };
@@ -237,7 +237,7 @@ fn joins_reject_extra_left_columns_bad_right_order_scores_and_continuations() {
         };
         slot.materialized(&decoded).is_ok()
     };
-    let cell = rtdb_typed_model::query::spatial::point_leaf([0.0, 0.0]).unwrap();
+    let cell = rtdb_read::query::spatial::point_leaf([0.0, 0.0]).unwrap();
     query.shape = Shape::SpatialJoin {
         index: "geo".into(), area: area.clone(), right: right.clone(), relation: SpatialRelation::Intersects,
         distance_m: None, project: project.clone(), limit: 2, after: Some(continuation(cursor(1, cell, 0.0))),
@@ -290,7 +290,7 @@ fn joins_reject_extra_left_columns_bad_right_order_scores_and_continuations() {
 
 #[test]
 fn correlated_joins_admit_only_the_projected_order_and_its_matching_keyset() {
-    use rtdb_typed_model::{
+    use rtdb_read::{
         filter::{Column, Keyset, OrderKey},
         query::{Answer, JoinCursor, JoinLeft, JoinRight, Projection, RankedPage, ReadFootprint},
         read::AdapterOrigin,
@@ -362,7 +362,7 @@ fn correlated_joins_admit_only_the_projected_order_and_its_matching_keyset() {
         Query {
             shape: Shape::CorrelatedSpatialJoin {
                 left: left.clone(), origin: origin.clone(), right: right.clone(), after: after.clone(),
-                relation: rtdb_typed_model::query::SpatialRelation::Intersects, distance_m: None, limit: 3,
+                relation: rtdb_read::query::SpatialRelation::Intersects, distance_m: None, limit: 3,
             },
             ..request.clone()
         }

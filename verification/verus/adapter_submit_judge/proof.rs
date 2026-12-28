@@ -13,7 +13,7 @@ pub mod valid_time;
 #[path = "../../../rust/crates/query/src/judge/judge_step.rs"]
 mod production;
 
-#[path = "../../../rust/crates/typed-model/src/filter/instants.rs"]
+#[path = "../../../rust/crates/read/src/filter/instants.rs"]
 mod instants;
 
 mod judge { pub(crate) use crate::production as judge_step; }
@@ -23,7 +23,7 @@ mod unchanged;
 
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 extern crate self as rtdb_bounds;
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;

@@ -14,7 +14,7 @@ verify = true
 test-support = [
     "dep:rtdb-schema",
     "dep:rtdb-series",
-    "dep:rtdb-typed-model",
+    "dep:rtdb-read",
     "rtdb-cell-registers/test-fixtures",
     "rtdb-erasure/test-support",
     "rtdb-writer/test-support",
@@ -63,7 +63,7 @@ verus = [
     "rtdb-submit/verus",
     "rtdb-trust/verus",
     "rtdb-tx-contract/verus",
-    "rtdb-typed-model?/verus",
+    "rtdb-read?/verus",
     "rtdb-unit-store/verus",
     "rtdb-value/verus",
     "rtdb-writer-retention/verus",
@@ -97,7 +97,7 @@ rtdb-index.workspace = true
 rtdb-net.workspace = true
 rtdb-database.workspace = true
 rtdb-recovery-proof.workspace = true
-rtdb-typed-model = { workspace = true, optional = true }
+rtdb-read = { workspace = true, optional = true }
 rtdb-blob.workspace = true
 rtdb-read-tiers = { workspace = true, features = ["peer-server"] }
 rtdb-auth.workspace = true

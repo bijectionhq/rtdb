@@ -4,7 +4,7 @@
     "rust/crates/tx/src/reservation.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
     "rust/crates/index-witness/src/witness.rs",
-    "rust/crates/typed-model/src/filter.rs",
+    "rust/crates/read/src/filter.rs",
     "rust/crates/query/src/sections/read.rs"
   ],
   "flags": [
@@ -15,8 +15,8 @@
     "proof::laws::a_drawn_row_is_seen": "verification/verus/footprint_touch/laws.rs",
     "proof::laws::an_unseen_change_alters_no_answer": "verification/verus/footprint_touch/laws.rs",
     "proof::laws::a_foreign_row_touches_nothing": "verification/verus/footprint_touch/laws.rs",
-    "proof::places::plans": "rust/crates/typed-model/src/filter/places.rs",
-    "proof::places::joins": "rust/crates/typed-model/src/filter/places.rs",
+    "proof::places::plans": "rust/crates/read/src/filter/places.rs",
+    "proof::places::joins": "rust/crates/read/src/filter/places.rs",
     "proof::laws::a_place_that_stood_is_planned": "verification/verus/footprint_touch/laws.rs",
     "proof::laws::a_row_that_can_join_is_seen": "verification/verus/footprint_touch/laws.rs"
   },
@@ -142,14 +142,14 @@
       "defect": "A row at a new place joins a total over every place, and its reader keeps the old one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/places.rs",
+          "file": "rust/crates/read/src/filter/places.rs",
           "find": "        Places::Every | Places::Prefixes | Places::Members => true,\n        Places::Listed => false,",
           "replace": "        Places::Prefixes | Places::Members => true,\n        Places::Every | Places::Listed => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/places.rs",
+          "file": "rust/crates/read/src/filter/places.rs",
           "function": "joins",
           "category": "postcondition not satisfied"
         }
@@ -159,14 +159,14 @@
       "defect": "A read over every place leaves out the places that it found.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/places.rs",
+          "file": "rust/crates/read/src/filter/places.rs",
           "find": "takes(by, place) && (stood || match by {",
           "replace": "takes(by, place) && (stood && place.prefix_match || match by {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/places.rs",
+          "file": "rust/crates/read/src/filter/places.rs",
           "function": "plans",
           "category": "postcondition not satisfied"
         }

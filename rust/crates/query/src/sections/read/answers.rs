@@ -634,7 +634,7 @@ impl PageRead<'_> {
     async fn primary_places<S: SectionSource>(&self, source: &S, budget: &mut S::Budget) -> Result<Option<Places>> {
         let Shape::Rows { limit, order, .. } = &self.query.shape else { return Ok(None); };
         let predicate = &self.query.predicate;
-        let id_order = order.iter().all(|key| key.column == rtdb_typed_model::filter::Column::Id);
+        let id_order = order.iter().all(|key| key.column == rtdb_read::filter::Column::Id);
         if !page_policy::primary_families(self.destinations.is_some(), predicate.partition_prefixes.len(), id_order, self.unit) {
             return Ok(None);
         }
@@ -780,7 +780,7 @@ impl PageRead<'_> {
                 self.output, self.additions, work, self.max_page_bytes).await?,
             Shape::Vector { .. } => vector_page(&source, boundary, self.defined, query, &places, budget, access,
                 self.additions, work, self.max_page_bytes).await?,
-            _ => return Err(rtdb_typed_model::query::other_shape()),
+            _ => return Err(rtdb_read::query::other_shape()),
         };
         Ok((answer, None))
     }
@@ -837,7 +837,7 @@ fn empty_ranking(query: &Query, def: &TableDef, cut: Cut, limit: Option<u64>) ->
             .with_max_page_bytes(limit).finish_bounded(None, None, None, 0)?)),
         Shape::Vector { .. } => query.vector_rank::<AdapterOrigin>(def, cut, [0; 32])?.1
             .with_max_page_bytes(limit).finish_bounded(None, None, 0),
-        _ => Err(rtdb_typed_model::query::other_shape()),
+        _ => Err(rtdb_read::query::other_shape()),
     }
 }
 

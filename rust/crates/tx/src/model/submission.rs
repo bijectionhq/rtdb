@@ -48,8 +48,8 @@ pub struct AdapterSubmission {
     /// Earliest authenticated deadline of the staged legs, separate from the caller's history window.
     pub(crate) publication_live_until: Option<Timestamp>,
     /// Validated prefixes opened from the manifest's authenticated staged-part leaves.
-    pub(crate) staged_unchanged: std::collections::BTreeMap<(rtdb_typed_model::filter::Predicate, u64), (u64, [u8; 32])>,
-    pub(crate) staged_absent: std::collections::BTreeMap<rtdb_typed_model::filter::Predicate, (u64, [u8; 32])>,
+    pub(crate) staged_unchanged: std::collections::BTreeMap<(rtdb_read::filter::Predicate, u64), (u64, [u8; 32])>,
+    pub(crate) staged_absent: std::collections::BTreeMap<rtdb_read::filter::Predicate, (u64, [u8; 32])>,
     /// Request-local authority, excluded from its canonical bytes.
     pub(crate) visibility: DecisionScope,
     /// Opened by the writer's token key port. Canonical request bytes contain

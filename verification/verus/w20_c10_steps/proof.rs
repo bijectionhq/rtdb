@@ -6,7 +6,7 @@ mod record_spans_step;
 mod passthrough_step;
 #[path = "../../../rust/crates/format/src/parquet/decimals_step.rs"]
 mod decimals_step;
-#[path = "../../../rust/crates/typed-model/src/query/fuse_step.rs"]
+#[path = "../../../rust/crates/read/src/query/fuse_step.rs"]
 mod fuse_step;
 #[path = "../../../rust/crates/geometry/src/measure_step.rs"]
 mod measure_step;

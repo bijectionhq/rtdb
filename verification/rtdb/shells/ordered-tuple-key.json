@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-model/src/filter/ordered_key.rs", "rust/crates/query/src/sections/index_seek.rs"
+        "rust/crates/read/src/filter/ordered_key.rs", "rust/crates/query/src/sections/index_seek.rs"
       ],
       "require": {
         "an ordered tuple encodes the place and indexed values (R87 §5)": "fn ordered_tuple_key[^\n]*\\{\\s*let mut key = ordered_component\\(place\\);\\s*for value in values \\{\\s*if !ordered_field\\(&value\\.field\\(\\), &mut key\\) \\{ return None; \\}\\s*\\}\\s*Some\\(key\\)",

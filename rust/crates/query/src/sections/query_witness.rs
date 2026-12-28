@@ -1,6 +1,6 @@
 use crate::sections::total_rule::Carry;
 use crate::sections::index_seek as seek;
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{Keyset, PartitionSelection, ValidSelect, WitnessSelection},
     query::{spatial::Met, AggregateFragment, Answer, Group, Nearness, Query, RankedPage, SectionPosition, Shape},
     read::{primary_position, ReadSections, TypedAnswer},
@@ -122,7 +122,7 @@ enum AnswerValue<'a> {
     Vector { rows: Vec<(ProjectedRow<'a>, F64)>, resume: Option<LogicalPosition<'a>>, served: VectorReport },
     AggregatePage { fragment: &'a AggregateFragment, position: Option<&'a SectionPosition> },
     Fused { rows: Vec<(&'a TableName, ProjectedRow<'a>, F64, &'a [Option<u32>])>,
-        resume: Option<&'a rtdb_typed_model::query::RankedPosition>, served: Vec<Option<VectorReport>>, truncated: &'a [bool] },
+        resume: Option<&'a rtdb_read::query::RankedPosition>, served: Vec<Option<VectorReport>>, truncated: &'a [bool] },
 }
 
 /// Observations in query order, including component observations for fused pages.
@@ -291,7 +291,7 @@ impl QueryReplay {
         footprint.live_summary().map(|(section, summary)| (section.clone(), summary.clone()))
     }
 
-    fn capture_query_with_predicate(query: &Query, predicate: rtdb_typed_model::filter::Predicate) -> Query {
+    fn capture_query_with_predicate(query: &Query, predicate: rtdb_read::filter::Predicate) -> Query {
         let mut query = Query { predicate, ..query.clone() };
         if let Shape::Fuse { components, .. } = &mut query.shape {
             for component in components { component.predicate = query.predicate.clone(); }
@@ -436,7 +436,7 @@ impl QueryReplay {
         &self, source: &S, defined: &Defined, budget: &mut S::Budget,
     ) -> Result<Vec<RowUnits>> {
         let predicate = &self.query.predicate;
-        let Some(posting) = rtdb_typed_model::read::query_posting(&self.query) else {
+        let Some(posting) = rtdb_read::read::query_posting(&self.query) else {
             let places = self.selected_places(source, budget).await?;
             return source.row_units(defined, places.iter().map(|place| seek::place_rows(place)).collect(), budget).await;
         };
@@ -448,9 +448,9 @@ impl QueryReplay {
 
     pub(crate) async fn admitted_data_rows<S: SectionSource>(
         &self, source: &S, defined: &Defined, budget: &mut S::Budget,
-    ) -> Result<Vec<(VersionId, rtdb_typed_model::read::AdapterRow)>> {
+    ) -> Result<Vec<(VersionId, rtdb_read::read::AdapterRow)>> {
         let predicate = &self.query.predicate;
-        if let Some(unit) = rtdb_typed_model::read::query_posting(&self.query) {
+        if let Some(unit) = rtdb_read::read::query_posting(&self.query) {
             let destinations = self.witness.footprint().membership_destinations();
             return Ok(crate::sections::read::unit_rows(source, defined, predicate, &unit, destinations.as_ref(), budget).await?
                 .into_iter().filter(|(_, (row, _))| unit.is_on(&predicate.table, row)).collect());
@@ -499,7 +499,7 @@ impl QueryReplay {
         )
     }
 
-    pub fn agrees_series(&self, selected: &rtdb_typed_model::read::series::Selection, time: Timestamp) -> bool {
+    pub fn agrees_series(&self, selected: &rtdb_read::read::series::Selection, time: Timestamp) -> bool {
         query_witness_step::agrees_series_matches(
             matches!(self.query.shape, Shape::InstantSeries { .. }),
             selected.digest == Some(self.digest),
@@ -511,7 +511,7 @@ impl QueryReplay {
         self.aggregate_page || matches!(self.query.shape, Shape::Vector { .. } | Shape::Text { .. } | Shape::Fuse { .. })
     }
 
-    pub fn agrees_signed_answer(&self, answer: &Answer<rtdb_typed_model::read::AdapterRow>) -> Result<bool> {
+    pub fn agrees_signed_answer(&self, answer: &Answer<rtdb_read::read::AdapterRow>) -> Result<bool> {
         Ok(digest(answer)? == Some(self.digest))
     }
 
@@ -535,7 +535,7 @@ impl QueryReplay {
             _ => None,
         };
         let staged = query_witness_step::overlay_step(first, &self.query.staged);
-        let tests = rtdb_typed_model::filter::SpatialTests::new(predicate);
+        let tests = rtdb_read::filter::SpatialTests::new(predicate);
         admitted_staged_rows(staged, self.witness.cut().system_time, access, visibility)
             .filter(move |row| match self.query.shape {
                 Shape::Text { .. } | Shape::Fuse { .. } => predicate.admits_place(&row.key.prefix) && predicate.valid.admits(&row.valid),
@@ -855,7 +855,7 @@ impl QueryReplay {
     /// An authenticated recipe can register the dependency of a committed answer for live matching.
     pub fn into_live_witness(
         mut self, check_erasure: impl FnOnce(&AnswerErasure, Version) -> Result<()>,
-    ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<rtdb_typed_model::filter::Filter>)> {
+    ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<rtdb_read::filter::Filter>)> {
         check_erasure(&self.erasure, self.witness.cut().basis.version())?;
         if !self.query.staged.is_empty() || matches!(self.query.shape, Shape::InstantSeries { .. }) {
             return Err(AnswerReadToken::invalid());
@@ -877,24 +877,24 @@ impl QueryReplay {
 // Whether an earlier page was approximate belongs to the request's cursor.
 type VectorReport = (Nearness, bool, F64, u64, u64);
 
-fn vector_report(served: rtdb_typed_model::query::VectorServed) -> VectorReport {
-    let rtdb_typed_model::query::VectorServed { route: _, mode, exact, bound, examined, beyond, after_approximate: _ } = served;
+fn vector_report(served: rtdb_read::query::VectorServed) -> VectorReport {
+    let rtdb_read::query::VectorServed { route: _, mode, exact, bound, examined, beyond, after_approximate: _ } = served;
     (mode, exact, bound, examined, beyond)
 }
 
 /// A ranked page without what is physical or named elsewhere. The witness holds the footprint. `meta` is the baseline of a
 /// maintained watch: a recorded read promises its hits and scores, and no corpus statistics.
-fn shown_page<R>(page: &RankedPage<R>) -> (&[(R, F64)], Option<&rtdb_typed_model::query::RankedPosition>) {
+fn shown_page<R>(page: &RankedPage<R>) -> (&[(R, F64)], Option<&rtdb_read::query::RankedPosition>) {
     let RankedPage { rows, resume, footprint: _, meta: _ } = page;
     let position = resume.as_ref().map(|cursor| {
-        let rtdb_typed_model::query::RankedCursor { cut: _, generation: _, ranking: _, position } = cursor;
+        let rtdb_read::query::RankedCursor { cut: _, generation: _, ranking: _, position } = cursor;
         position
     });
     (rows, position)
 }
 
-fn section_position(cursor: &rtdb_typed_model::query::SectionCursor) -> &SectionPosition {
-    let rtdb_typed_model::query::SectionCursor { cut: _, context: _, position } = cursor;
+fn section_position(cursor: &rtdb_read::query::SectionCursor) -> &SectionPosition {
+    let rtdb_read::query::SectionCursor { cut: _, context: _, position } = cursor;
     position
 }
 
@@ -926,7 +926,7 @@ fn digest_ranked<'a, R>(answer: &'a Answer<(Row, R)>) -> Option<AnswerValue<'a>>
             let (rows, resume) = shown_page(page);
             AnswerValue::Fused {
                 rows: rows.iter().map(|(hit, score)| {
-                    let rtdb_typed_model::query::FusedHit { table, row: (row, _), ranks } = hit;
+                    let rtdb_read::query::FusedHit { table, row: (row, _), ranks } = hit;
                     (table, ProjectedRow::new(row), *score, ranks.as_slice())
                 }).collect(),
                 resume,
@@ -974,8 +974,8 @@ fn scored_rows<R>(rows: &[((Row, R), F64)]) -> Vec<(ProjectedRow<'_>, F64)> {
     rows.iter().map(|((row, _), score)| (ProjectedRow::new(row), *score)).collect()
 }
 
-fn logical_position(position: &rtdb_typed_model::query::RankedPosition) -> LogicalPosition<'_> {
-    let rtdb_typed_model::query::RankedPosition { table: _, score, cell, key, version: _, ordinal: _, valid_from: _ } = position;
+fn logical_position(position: &rtdb_read::query::RankedPosition) -> LogicalPosition<'_> {
+    let rtdb_read::query::RankedPosition { table: _, score, cell, key, version: _, ordinal: _, valid_from: _ } = position;
     (*score, *cell, &key.suffix, &key.prefix)
 }
 
@@ -988,7 +988,7 @@ fn value_digest(value: &AnswerValue<'_>) -> Result<Digest> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::query_witness::{AnswerErasure, RowEvidence};
+    use rtdb_read::query_witness::{AnswerErasure, RowEvidence};
     use rtdb_storage_encoding::coord::Cut;
 
     #[test]
@@ -1028,7 +1028,7 @@ mod tests {
 
     #[test]
     fn a_refused_staged_spatial_test_retains_custody_and_expiry() {
-        use rtdb_typed_model::{filter::{Filter, Predicate}, query::{SpatialArea, Staged}};
+        use rtdb_read::{filter::{Filter, Predicate}, query::{SpatialArea, Staged}};
         use rtdb_schema::model::{ValidTime, Value};
 
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(39) };
@@ -1056,7 +1056,7 @@ mod tests {
 
     #[test]
     fn a_fused_guard_rechecks_only_staged_inputs_live_at_capture() {
-        use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate}, query::{FuseComponent, FuseRank, Projection, Staged}};
+        use rtdb_read::{filter::{Column, Compare, Filter, Predicate}, query::{FuseComponent, FuseRank, Projection, Staged}};
         use rtdb_schema::model::{ValidTime, Value};
 
         let predicate = Predicate {
@@ -1133,7 +1133,7 @@ mod tests {
     #[test]
     fn primary_rows_with_system_from_does_not_record_answer_witness() {
         use std::sync::Arc;
-        use rtdb_typed_model::{filter::{Predicate, ValidSelect}, query::{Projection, Query, Shape}, read::TypedAnswer};
+        use rtdb_read::{filter::{Predicate, ValidSelect}, query::{Projection, Query, Shape}, read::TypedAnswer};
         use rtdb_schema::model::{TableDef, TableName, ValidMode};
 
         let def = TableDef {

@@ -24,7 +24,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-records`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-served` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-keys-fs`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr` |
-| `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-schema`, `rtdb-bounds`, `rtdb-series`, `rtdb-typed-model`, `rtdb-typed-plan`, `rtdb-changes`, `rtdb-submit`, `rtdb-query`, `rtdb-tx`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
+| `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-schema`, `rtdb-bounds`, `rtdb-series`, `rtdb-read`, `rtdb-typed-plan`, `rtdb-changes`, `rtdb-submit`, `rtdb-query`, `rtdb-tx`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes` |
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
 | `vector` | [vector.allium](../../spec/vector.allium) | `RTDB.Vector` | [vector.md](vector.md) | `rtdb-sql-indexes` |
@@ -225,16 +225,16 @@ The others take Foundation only, plus `logkeeper-contract` for the frames that `
 
 ## 2. Data models and wire contracts
 
-**Crates.** `rtdb-changes`, `rtdb-client-api`, `rtdb-pg-codec`, `rtdb-submit`, `rtdb-tx-contract`, `rtdb-typed-model`, `rtdb-wire`.
+**Crates.** `rtdb-changes`, `rtdb-client-api`, `rtdb-pg-codec`, `rtdb-read`, `rtdb-submit`, `rtdb-tx-contract`, `rtdb-wire`.
 
 **Owns.** The passive contracts and codecs that several bands above speak, over the values of Foundation.
 `rtdb-history` owns what the control plane and the serving layer agree on about an attached database: whom its birth admits (`TenantAccess`, `AttachmentAccess`), the tenure it is of (`AttachmentGeneration`), which head or cut a read asks for (`ReadSelector`, `ReadConsistency`, `ReplicaRead`), what the database owes and how a report of it is ordered (`DueSet`, `ReportPosition`), and its refusal once the node lost it.
 `rtdb-client-api` owns the shared [database interface](client.md) and the loop that applies a schema over it.
 It exposes declarative table reads and change selections.
-The crate graph also checks its Rust sources for references to the internal `count_contributors` module of `rtdb-typed-model`.
+Its `query` module also carries the checks by which a caller admits a page, a row, a series or a list of contributors that it was given.
 The indexes of a typed table are in `rtdb-typed-index`, which the bands refuse to every contract and client.
 It owns no runtime, clock, transport, storage port or copy custody.
-`rtdb-typed-model` holds predicates, answer contracts and plan receipts.
+`rtdb-read` holds predicates, answer contracts and plan receipts.
 Its `execution` feature adds charged folds and series scans.
 The Arrow scan API needs only the batch type and does not enable execution.
 `rtdb-budget` accounts for operator workspace.
@@ -243,7 +243,8 @@ The history crate owns replication frontiers and the observation of a retained p
 A capture supplies pages of whole rows for one table and place, with an optional set of identifiers and its own cursor type.
 Hosted and embedded captures bind that selection in the feed adapter.
 The storage adapter implements its journal and closure ports without granting access to the rest of the database.
-`rtdb-typed-model` owns predicates, queries and their answers, submissions with their guards and replies, change pages and their cursors, erasure requests and evidence, interests, bounds and the escrowed bound ledger (`bound::ledger`), series axes and frames.
+`rtdb-read` owns predicates, queries and their answers, query and summary witnesses, maintained views and the pages of a count's contributors.
+`rtdb-submit` owns submissions, `rtdb-changes` change pages and interests, `rtdb-bounds` bounds and their ledger, and `rtdb-series` series axes and frames.
 It also owns the pure decisions over those values that a client, a catalog, an index fold and the engine must make alike, with their proofs.
 It names no index table and no projection: `rtdb-typed-index` owns both ([Index](#5-index)).
 It opens no storage and takes no `async-trait`, lock or Arrow kernel.
@@ -262,10 +263,10 @@ The table of codes, reasons and remedies is the module documentation of `rtdb-ad
 
 **Allowed dependencies.** Foundation, plus these named edges.
 
-- `rtdb-client-api` takes `rtdb-schema` for table declarations, `rtdb-series` for instant series reductions, `rtdb-typed-model` for typed reads, `rtdb-changes` for change pages and interest selections, `rtdb-submit` for typed submissions and `rtdb-domain`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-index`, `rtdb-storage-encoding` and `rtdb-value` for their values and evidence.
-- `rtdb-changes -> rtdb-typed-model` for typed predicates, spatial tests and refusal codes.
-- `rtdb-submit -> rtdb-typed-model` for typed guards, query witnesses and Arrow metadata keys.
-- `rtdb-tx-contract -> rtdb-submit` and `rtdb-tx-contract -> rtdb-typed-model` for the typed request that a submission carries.
+- `rtdb-client-api` takes `rtdb-schema` for table declarations, `rtdb-series` for instant series reductions, `rtdb-read` for typed reads, `rtdb-changes` for change pages and interest selections, `rtdb-submit` for typed submissions and `rtdb-domain`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-index`, `rtdb-storage-encoding` and `rtdb-value` for their values and evidence.
+- `rtdb-changes -> rtdb-read` for typed predicates, spatial tests and refusal codes.
+- `rtdb-submit -> rtdb-read` for typed guards, query witnesses and Arrow metadata keys.
+- `rtdb-tx-contract -> rtdb-read` and `rtdb-tx-contract -> rtdb-submit` for the typed request that a submission carries.
 
 No crate of Foundation takes one of these.
 
@@ -433,7 +434,7 @@ It reads no store and holds no entry.
 `rtdb-erase-ledger` may use Foundation, Storage and log and `rtdb-fold-core`.
 `rtdb-catalog` may use Foundation, Storage and log, and `rtdb-fold-core`.
 `rtdb-fold-persisted` may use Foundation, Storage and log, `rtdb-catalog`, `rtdb-erase-ledger`, `rtdb-fold-core`, `rtdb-typed-index` and `rtdb-tx-contract`.
-`rtdb-typed-index` may use Foundation and `rtdb-typed-model`.
+`rtdb-typed-index` may use Foundation and `rtdb-read`.
 
 ## 6. Query engine
 
@@ -800,7 +801,7 @@ Tests of `rtdb-acceptance` and `rtdb-sim` may drive other artifacts except the C
 - The bench workspace’s `rtdb-filesystem-observer` uses `rtdb-deploy-config` to read the locations of local media.
 - `rtdb-cli` and `rtdb-deploy` may use `rtdb-host` for shared process startup and teardown, and so may the tests of `rtdb-sim`.
 - The library of `rtdb-testkit` takes only `rtdb-auth`, `rtdb-cell-registers`, `rtdb-client`, `rtdb-effects`, `rtdb-host`, `rtdb-log` and `rtdb-net` in this workspace.
-- `rtdb-sim` takes only `rtdb-client-api`, `rtdb-domain`, `rtdb-effects`, `rtdb-embedded`, `rtdb-schema`, `rtdb-storage-encoding`, `rtdb-typed-model` and `rtdb-value`, and Logkeeper's simulated disk.
+- `rtdb-sim` takes only `rtdb-client-api`, `rtdb-domain`, `rtdb-effects`, `rtdb-embedded`, `rtdb-read`, `rtdb-schema`, `rtdb-storage-encoding` and `rtdb-value`, and Logkeeper's simulated disk.
 - `rtdb-cli` takes only `rtdb-deploy`, `rtdb-deploy-config`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`.
   It passes typed regional failover orders to `rtdb_deploy::operator`, which constructs the wire request and reports the matching reply.
 - `rtdb-host` and `rtdb-ffi-core` may use `rtdb-engine`, and `rtdb-ffi-core` alone `rtdb-engine-memory`.
@@ -952,7 +953,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-cell-records` | `rtdb-submit` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-tx` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-query` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
-| `rtdb-cell-records` | `rtdb-typed-model` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
+| `rtdb-cell-records` | `rtdb-read` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-typed-plan` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-unit-store` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-writer` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
@@ -995,7 +996,7 @@ A consumer names a pin or a floor through the types that `rtdb-client-api` expor
 It reads table pages through `Database::read` and follows whole commits through `Database::changes`.
 It judges evidence through `rtdb_client::evidence`, and holds the conclusions of `rtdb-client-api::evidence`.
 
-**Internal to RTDB.** `rtdb-bounds`, `rtdb-budget`, `rtdb-changes`, `rtdb-conformance`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-series`, `rtdb-storage-encoding`, `rtdb-submit`, `rtdb-typed-index`, `rtdb-typed-model`, `rtdb-typed-plan`.
+**Internal to RTDB.** `rtdb-bounds`, `rtdb-budget`, `rtdb-changes`, `rtdb-conformance`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-read`, `rtdb-series`, `rtdb-storage-encoding`, `rtdb-submit`, `rtdb-typed-index`, `rtdb-typed-plan`.
 
 `tools/crate-graph/external-consumers` lists what other repositories pin.
 

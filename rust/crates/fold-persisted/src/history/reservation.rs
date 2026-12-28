@@ -421,7 +421,7 @@ mod tests {
 
     #[test]
     fn a_restore_fences_the_book_at_its_own_record() {
-        use rtdb_typed_model::filter::{Predicate, ValidSelect};
+        use rtdb_read::filter::{Predicate, ValidSelect};
         use rtdb_tx_contract::reservation::ticket::{ConflictId, RestoreFence};
         use rtdb_tx_contract::reservation::Footprint;
         use rtdb_schema::model::TableName;
@@ -466,7 +466,7 @@ mod tests {
     }
 
     fn guarded(name: &str) -> Vec<u8> {
-        use rtdb_typed_model::filter::{Predicate, ValidSelect};
+        use rtdb_read::filter::{Predicate, ValidSelect};
         use rtdb_tx_contract::reservation::Footprint;
         use rtdb_schema::model::TableName;
 

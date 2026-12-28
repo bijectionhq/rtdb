@@ -129,7 +129,7 @@ impl<T> HistoryEvent for ProjectedEvent<T> {
 #[allow(clippy::too_many_arguments)]
 pub async fn seek_projected_with_zone_map<T: Send>(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
-    valid: rtdb_typed_model::filter::ValidSelect, valid_from: Timestamp,
+    valid: rtdb_read::filter::ValidSelect, valid_from: Timestamp,
     counts: &(dyn Fn(&[ProjectedEvent<T>]) -> bool + Send + Sync),
     allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
     zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
@@ -146,7 +146,7 @@ pub async fn seek_projected_with_zone_map<T: Send>(
 #[allow(clippy::too_many_arguments)]
 pub async fn seek_projected_with_zone_map_prefetch<T: Send>(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
-    valid: rtdb_typed_model::filter::ValidSelect, valid_from: Timestamp,
+    valid: rtdb_read::filter::ValidSelect, valid_from: Timestamp,
     counts: &(dyn Fn(&[ProjectedEvent<T>]) -> bool + Send + Sync),
     allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
     zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
@@ -182,7 +182,7 @@ pub async fn seek_iids_projected_with_zone_map<T: Send + Clone>(
     storage: &Arc<BufferPool>,
     table: &TableRef,
     at: Cut,
-    valid: rtdb_typed_model::filter::ValidSelect,
+    valid: rtdb_read::filter::ValidSelect,
     valid_from: Timestamp,
     iids: &[Iid],
     put_columns: Option<&[String]>,
@@ -218,7 +218,7 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     storage: &Arc<BufferPool>,
     table: &TableRef,
     at: Cut,
-    valid: rtdb_typed_model::filter::ValidSelect,
+    valid: rtdb_read::filter::ValidSelect,
     valid_from: Timestamp,
     iids: &[Iid],
     put_columns: Option<&[String]>,

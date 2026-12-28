@@ -207,7 +207,7 @@ pub fn page_refusal(continues: bool, error: Anomaly) -> Anomaly {
         PageTold::AsItIs => error,
         PageTold::BeginAgain => {
             tracing::info!(cause = ?loss, "A page could not be continued");
-            rtdb_typed_model::query::page_ended()
+            rtdb_read::query::page_ended()
         }
     }
 }

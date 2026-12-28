@@ -9,7 +9,7 @@
 #[path = "operator_cases_step.rs"]
 mod operator_cases_step;
 
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{Column, Compare, Filter, OrderKey, Predicate, ValidSelect},
     query::{Measure, Projection, Query, Shape},
     read::query_posting,
@@ -51,7 +51,7 @@ cases! {
     PageOperator::SpatialFilter => [(
         Some(Filter::Spatial {
             column: "point".into(),
-            area: rtdb_typed_model::query::SpatialArea::Knn { lon: rtdb_schema::model::F64(0.0), lat: rtdb_schema::model::F64(0.0) },
+            area: rtdb_read::query::SpatialArea::Knn { lon: rtdb_schema::model::F64(0.0), lat: rtdb_schema::model::F64(0.0) },
         }),
         Shape::Count
     )],

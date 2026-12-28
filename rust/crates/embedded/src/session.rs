@@ -11,7 +11,7 @@ use rtdb_client_api::{
 };
 use rtdb_client_api::RaisedFloor;
 use rtdb_changes::changes::{ChangeCursor, ChangeGroup, ChangeLimits, Changes, ExpiredFeed, FeedEnd, LastRestore, ReceiptedChange};
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::Keyset,
     query::{Answer, Query, SectionCursor},
     read::arrow_rows::answered_batch,

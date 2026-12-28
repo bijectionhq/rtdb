@@ -14,7 +14,7 @@ use rtdb_client_api::{
     },
 };
 use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value};
-use rtdb_typed_model::{
+use rtdb_read::{
     read::{arrow_read_schema_with_system_from, ARROW_SYSTEM_FROM},
     view::{DistinctValue, ViewContent, ViewDef, ViewKind},
 };

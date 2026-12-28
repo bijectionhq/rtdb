@@ -913,7 +913,7 @@ mod tests {
     #[test]
     fn live_read_exact_cut_mismatch_returns_a_definite_ranked_continuation_refusal() {
         use rtdb_schema::model::F64;
-        use rtdb_typed_model::query::{RankedCursor, RankedPosition};
+        use rtdb_read::query::{RankedCursor, RankedPosition};
         use rtdb_storage_encoding::coord::Cut;
         use rtdb_value::error::{ConflictKind, Kind};
 
@@ -1101,7 +1101,7 @@ mod tests {
     #[test]
     fn a_read_admits_an_issued_section_cursor_above_the_query_budget() {
         use rtdb_read_token::TokenSealer;
-        use rtdb_typed_model::query::{SectionCursor, SectionPosition};
+        use rtdb_read::query::{SectionCursor, SectionPosition};
         use rtdb_storage_encoding::coord::Cut;
 
         let database = [2; 16];
@@ -1255,8 +1255,8 @@ mod tests {
         let mut read = DecodedRead::try_from(&transactional_req).unwrap();
         assert_eq!(read.witness, AnswerWitness::Recorded);
         assert!(!read.records_all_place_series());
-        read.queries.as_mut().unwrap()[0].query.shape = rtdb_typed_model::query::Shape::InstantSeries {
-            reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![1]].into(), prefix: None, limit: 1, after: None,
+        read.queries.as_mut().unwrap()[0].query.shape = rtdb_read::query::Shape::InstantSeries {
+            reduction: None, direction: rtdb_read::query::SeriesDirection::Ascending, ids: [vec![1]].into(), prefix: None, limit: 1, after: None,
         };
         assert!(read.records_all_place_series());
         read.witness = AnswerWitness::Inline;

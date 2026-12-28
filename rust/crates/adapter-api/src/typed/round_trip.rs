@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message;
 use rtdb_schema::model::{F32, F64, ValidTime};
-use rtdb_typed_model::{
+use rtdb_read::{
     query::{AggregateFragment, Answer, FuseComponent, FuseRank, FusedHit, GroupFragment, MeasureFragment, RankedPage},
     read::AdapterOrigin,
 };
@@ -137,12 +137,12 @@ fn section() -> SealedSectionCursor {
 
 #[test]
 fn codec_round_trips_an_indexed_key_in_and_its_residual() {
-    use rtdb_typed_model::filter::{IndexedMembership, MembershipRegistry, MembershipSelector};
+    use rtdb_read::filter::{IndexedMembership, MembershipRegistry, MembershipSelector};
 
     let mut selected = selection_predicate();
     selected.partition_in.clear();
     selected.partition_prefixes.clear();
-    selected.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"family".to_vec(), IndexedMembership {
+    selected.filter = Some(Filter::KeyIn { union: rtdb_read::filter::KeyInputs::scan(b"family".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
                 table: TableName::new("app", "grants").unwrap(), index: "by_clearance".into(), partition_key: b"grant-index".to_vec(),
                 valid: None, member_column: "destination".into(),
@@ -165,7 +165,7 @@ fn codec_round_trips_an_indexed_key_in_and_its_residual() {
         MembershipSelector::Range { lower: None, upper: Some(vec![Value::Int64(3), Value::Utf8("clear".into())]) },
     ] {
         let Some(Filter::KeyIn { union, .. }) = &mut selected.filter else { unreachable!() };
-        let rtdb_typed_model::filter::KeySource::Indexed { membership, .. } = union.first_mut() else { unreachable!() };
+        let rtdb_read::filter::KeySource::Indexed { membership, .. } = union.first_mut() else { unreachable!() };
         membership.selector = selector;
         membership.registry.valid = Some(ValidSelect::At(194));
         let mut wire = protobuf(predicate_to_wire(&selected));
@@ -329,7 +329,7 @@ fn codec_round_trips_every_typed_query_shape() {
     let opaque = section();
     let shapes = [
         Shape::InstantSeries {
-            reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Descending,
+            reduction: None, direction: rtdb_read::query::SeriesDirection::Descending,
             ids: [vec![7]].into(), prefix: None, limit: 1, after: None,
         },
         Shape::Rows {
@@ -352,9 +352,9 @@ fn codec_round_trips_every_typed_query_shape() {
         Shape::Count,
         Shape::CompleteCount,
         Shape::CompleteGroups { group_by: vec!["body".into()], measures: vec![Measure::Count] },
-        Shape::CountContributors(rtdb_typed_model::count_contributors::Request {
-            witness: rtdb_typed_model::query_witness::QueryWitness { sealed: vec![1], recipe: vec![2] }, columns: BTreeSet::from(["name".into()]),
-            after: Some(rtdb_typed_model::count_contributors::Position {
+        Shape::CountContributors(rtdb_read::count_contributors::Request {
+            witness: rtdb_read::query_witness::QueryWitness { sealed: vec![1], recipe: vec![2] }, columns: BTreeSet::from(["name".into()]),
+            after: Some(rtdb_read::count_contributors::Position {
                 key: rtdb_storage_encoding::row_key::row_key(b"place", b"row"), valid_from: -9, delivered: 128,
             }),
         }),
@@ -714,7 +714,7 @@ fn a_decoded_answer_preserves_its_seal_on_the_wire() {
 #[test]
 fn a_held_count_contributor_page_round_trips_its_projection_and_occurrence() {
     use rtdb_index::projection::VersionId;
-    use rtdb_typed_model::count_contributors::{Contributor, Occurrence, Page};
+    use rtdb_read::count_contributors::{Contributor, Occurrence, Page};
 
     let def = schema();
     let projected = Contributor {
@@ -734,7 +734,7 @@ fn a_held_count_contributor_page_round_trips_its_projection_and_occurrence() {
         answer: Answer::Count(2), section_footprint: None, witness: None,
         count_contributors: Some(Page {
             contributors: vec![projected],
-            next: Some(rtdb_typed_model::count_contributors::Position {
+            next: Some(rtdb_read::count_contributors::Position {
                 key: rtdb_storage_encoding::row_key::row_key(b"place", b"one"), valid_from: 4, delivered: 1,
             }),
             charge: 184,
@@ -841,7 +841,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         meta: None,
     };
     let served = VectorServed {
-        route: rtdb_typed_model::query::VectorRoute::Router,
+        route: rtdb_read::query::VectorRoute::Router,
         mode: Nearness::Approximate { recall: F64(0.95) },
         exact: false,
         bound: F64(0.6),
@@ -1080,7 +1080,7 @@ fn compressed_rows_of_a_submit_are_charged_by_what_they_hold() {
 #[test]
 fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
     use rtdb_index::projection::VersionId;
-    use rtdb_typed_model::count_contributors::{Contributor, Occurrence, Page};
+    use rtdb_read::count_contributors::{Contributor, Occurrence, Page};
 
     let def = schema();
 
@@ -1278,7 +1278,7 @@ fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
                     occurrence: None,
                 },
             ],
-            next: Some(rtdb_typed_model::count_contributors::Position {
+            next: Some(rtdb_read::count_contributors::Position {
                 key: rtdb_storage_encoding::row_key::row_key(b"p2", b"c2"), valid_from: ValidTime::ALWAYS.from, delivered: 2,
             }),
             charge: 263,
@@ -1426,7 +1426,7 @@ fn spatial_filter_areas_round_trip_and_require_coordinates_and_bounded_wkb() {
 
 #[test]
 fn nearest_rows_preserve_order_projection_and_the_outer_keyset_through_protobuf() {
-    use rtdb_typed_model::query::JoinCursor;
+    use rtdb_read::query::JoinCursor;
 
     let cursor = JoinCursor {
         cut: Cut::new([7; 16], 4), generation: [3; 32], skip: 0, right: None,
@@ -1491,7 +1491,7 @@ fn spatial_origin_preserves_delimiters_after_the_canonical_relation_tag() {
 
 #[test]
 fn correlated_spatial_pages_preserve_the_left_selector_and_both_positions() {
-    use rtdb_typed_model::query::JoinCursor;
+    use rtdb_read::query::JoinCursor;
 
     let project = Projection::Columns(["name".into()].into());
     let mut pending = ranked();

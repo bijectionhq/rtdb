@@ -1,7 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_storage_encoding;
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 extern crate self as rtdb_submit;
 extern crate self as rtdb_value;
 

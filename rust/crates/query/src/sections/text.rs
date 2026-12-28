@@ -7,7 +7,7 @@ mod text_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod text_w35_step;
 
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{Filter, ValidSelect},
     query::{ranked::rank_prefix, RankedPosition, Staged},
     summary_witness::SummaryWitness,
@@ -709,7 +709,7 @@ fn posting(entry: &SignedEntry) -> Result<Posting<'_>> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed_model::query::ranked::rank_prefix;
+    use rtdb_read::query::ranked::rank_prefix;
     use rtdb_typed_index::index_projection::Image;
     use rtdb_schema::model::ValidTime;
     use rtdb_index::section::Sign;

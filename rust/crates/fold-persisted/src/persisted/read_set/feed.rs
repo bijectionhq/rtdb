@@ -1346,7 +1346,7 @@ mod tests {
         for head in [hot(&[&older, &newer]), archived] {
             let mut admission = Admission::typed_read(&memory).unwrap();
             let (histories, _) = seek_iids_projected_with_zone_map(
-                &head, &pool, &table, cut, rtdb_typed_model::filter::ValidSelect::At(200), Timestamp(200), &[iid], None,
+                &head, &pool, &table, cut, rtdb_read::filter::ValidSelect::At(200), Timestamp(200), &[iid], None,
                 &mut admission, None, None, |_| Ok(Some(())), |_| 0,
             ).await.unwrap();
             let mut timeline = rtdb_index::derive::Timeline::new();

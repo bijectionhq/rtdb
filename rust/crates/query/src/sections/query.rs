@@ -1,4 +1,4 @@
-use rtdb_typed_model::{filter::{Keyset, OrderKey, Predicate}, query::{Nearness, RankedPage, RankedPageMeta, Staged, VectorServed}};
+use rtdb_read::{filter::{Keyset, OrderKey, Predicate}, query::{Nearness, RankedPage, RankedPageMeta, Staged, VectorServed}};
 use rtdb_schema::model::{ColumnType, F32, F64, IndexKind, Row, TableDef, Value};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,7 +24,7 @@ pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatist
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::{
+    use rtdb_read::{
         filter::{Column, ValidSelect},
         query::{
             checked_within, narrow_vector, AggregateFold, Answer, Group, LiveRows, Measure,

@@ -926,7 +926,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         &self, _: &Admission<u64>, _: &[u8], positioned: bool, _: &ReadReport,
     ) -> Outcome<WatchedWitness> {
         use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
-        use rtdb_typed_model::filter::{ValidSelect, WitnessSelection};
+        use rtdb_read::filter::{ValidSelect, WitnessSelection};
         use rtdb_schema::model::TableName;
         use rtdb_query::interest::WitnessInterest;
         use rtdb_storage_encoding::coord::{Cut, TimedCut};

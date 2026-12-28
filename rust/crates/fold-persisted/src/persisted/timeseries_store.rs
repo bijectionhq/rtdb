@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_changes::changes::{EraseMarks, EraseSpan};
 use rtdb_schema::instant::Sample;
 use rtdb_series::instant::{Edit, Op, Reduction};
-use rtdb_typed_model::read::series::range::Index;
+use rtdb_read::read::series::range::Index;
 use rtdb_format::timeseries::{TimeSeriesColumn, TimeSeriesValueRef, TimeSeriesValueType};
 use prost::Message;
 use rtdb_format::{
@@ -861,23 +861,23 @@ impl InstantSeriesManifest {
 
     /// Ordering uses only commitments and the visibility index.
     pub fn select_samples(
-        &self, query: &rtdb_typed_model::query::Query, at: Version, time: Timestamp,
+        &self, query: &rtdb_read::query::Query, at: Version, time: Timestamp,
         access: rtdb_domain::scope::RowAccess, visibility: Option<&str>,
         closed: impl Fn(&rtdb_storage_encoding::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
-        purpose: rtdb_typed_model::read::series::Purpose,
-    ) -> Result<rtdb_typed_model::read::series::Selection> {
-        rtdb_typed_model::read::series::resident(self.read_samples(query, at, time, access, visibility, closed, budget, purpose))
+        purpose: rtdb_read::read::series::Purpose,
+    ) -> Result<rtdb_read::read::series::Selection> {
+        rtdb_read::read::series::resident(self.read_samples(query, at, time, access, visibility, closed, budget, purpose))
     }
 
     pub async fn read_samples(
-        &self, query: &rtdb_typed_model::query::Query, at: Version, time: Timestamp,
+        &self, query: &rtdb_read::query::Query, at: Version, time: Timestamp,
         access: rtdb_domain::scope::RowAccess, visibility: Option<&str>,
         closed: impl Fn(&rtdb_storage_encoding::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
-        purpose: rtdb_typed_model::read::series::Purpose,
-    ) -> Result<rtdb_typed_model::read::series::Selection> {
+        purpose: rtdb_read::read::series::Purpose,
+    ) -> Result<rtdb_read::read::series::Selection> {
         let at = self.check_retained_version(at)?;
         let zones = ZoneMapQuery::unrestricted();
-        use rtdb_typed_model::read::series;
+        use rtdb_read::read::series;
         let table = query.predicate.table.table_ref();
         series::select_with(self, query, |(place, id)| {
             let lower = InstantSeriesKey::new(table.clone(), place.clone(), id.clone());

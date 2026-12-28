@@ -1,6 +1,6 @@
 //! What a window of whole commits takes, keeps and sheds.
 //!
-//! `verification/verus/w27_c07_steps` mounts this file and `rust/crates/typed-model` verifies it in place.
+//! `verification/verus/w27_c07_steps` mounts this file and `rust/crates/read` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

@@ -4,7 +4,7 @@ extern crate self as rtdb_schema;
 
 extern crate self as rtdb_index;
 extern crate self as rtdb_value;
-extern crate self as rtdb_typed_model;
+extern crate self as rtdb_read;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
@@ -18,7 +18,7 @@ pub mod section {
     }
 }
 
-#[path = "../../../rust/crates/typed-model/src/filter/instants.rs"]
+#[path = "../../../rust/crates/read/src/filter/instants.rs"]
 pub mod instants;
 
 pub mod filter { pub use crate::instants; }
@@ -31,7 +31,7 @@ pub mod model {
     pub use crate::valid_time::ValidTime;
 }
 
-#[path = "../../../rust/crates/typed-model/src/filter/valid.rs"]
+#[path = "../../../rust/crates/read/src/filter/valid.rs"]
 pub mod valid;
 
 #[path = "../../../rust/crates/submit/src/submit/instant.rs"]

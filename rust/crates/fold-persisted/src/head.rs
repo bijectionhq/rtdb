@@ -995,7 +995,7 @@ impl HeadState {
     /// Checks the erase premise of the particular observation at `at` under this admitted head. An erase after `at` of a table
     /// that the answer read refuses it where this head does not name the rows of that erase: nobody can say here that it took
     /// none of the versions, and the reader reads again.
-    pub fn check_answer_erasure(&self, erasure: &rtdb_typed_model::query_witness::AnswerErasure, at: Version) -> Result<()> {
+    pub fn check_answer_erasure(&self, erasure: &rtdb_read::query_witness::AnswerErasure, at: Version) -> Result<()> {
         let masks = self.snapshot().lineage_erasures();
         let unnamed = self.erases_named_from(|table| erasure.reads(table)).is_some_and(|named| named > at);
         erasure.check(

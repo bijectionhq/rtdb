@@ -17,7 +17,7 @@ pub mod lex;
 pub mod byte_order_keys;
 #[path = "../../../rust/crates/scalar/src/lex_native.rs"]
 pub mod lex_native;
-#[path = "../../../rust/crates/typed-model/src/count_contributors/ascent.rs"]
+#[path = "../../../rust/crates/read/src/count_contributors/ascent.rs"]
 mod ascent;
 
 mod laws;

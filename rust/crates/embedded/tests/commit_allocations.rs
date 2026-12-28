@@ -1,4 +1,4 @@
-use rtdb_typed_model::filter::{Column, Compare, Filter, Predicate, ValidSelect};
+use rtdb_read::filter::{Column, Compare, Filter, Predicate, ValidSelect};
 use rtdb_submit::submit::{Guard, PutRow, Term};
 use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value};
 use rtdb_schema::model::{TableDef, TableName};

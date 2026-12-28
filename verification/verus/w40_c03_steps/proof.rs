@@ -4,7 +4,7 @@
 mod key_home_w40_step;
 #[path = "../../../rust/crates/embedded/src/site/site_w40_step.rs"]
 mod site_w40_step;
-#[path = "../../../rust/crates/typed-model/src/read/series/series_w40_step.rs"]
+#[path = "../../../rust/crates/read/src/read/series/series_w40_step.rs"]
 mod series_w40_step;
 #[path = "../../../rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs"]
 mod in_place_w40_step;

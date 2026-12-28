@@ -1,6 +1,6 @@
 # Spatial subsystem
 
-Spec: [spatial.allium](../../spec/spatial.allium) · Lean namespace: `RTDB.Spatial` · Crates: `rtdb-geometry`, `rtdb-sql-indexes`, `rtdb-index`, `rtdb-typed-model`, `rtdb-query`.
+Spec: [spatial.allium](../../spec/spatial.allium) · Lean namespace: `RTDB.Spatial` · Crates: `rtdb-geometry`, `rtdb-sql-indexes`, `rtdb-index`, `rtdb-read`, `rtdb-query`.
 
 SQL spatial declarations require one stored geometry column and accept up to sixteen distinct stored partition columns.
 Reserved system columns are refused in both roles.
@@ -206,7 +206,7 @@ An index version change or insufficient lookahead requires a refill of the entir
 
 ### Spatial joins
 
-A spatial join (`Shape::SpatialJoin`, `crates/typed-model/src/query/spatial_join.rs`) pairs a left spatial page with a right spatial index at one cut.
+A spatial join (`Shape::SpatialJoin`, `crates/read/src/query/spatial_join.rs`) pairs a left spatial page with a right spatial index at one cut.
 The evaluator reads up to 32 left facts with all columns and uses each geometry as a right probe's region.
 The join relation is independent of the left area's relation and defaults to `Intersects`.
 For `Within`, the right geometry must be within the left geometry.

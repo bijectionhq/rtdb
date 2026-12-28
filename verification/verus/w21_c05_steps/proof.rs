@@ -6,7 +6,7 @@ mod change_step;
 mod upload_step;
 #[path = "../../../rust/crates/telemetry/src/metrics/rollover_step.rs"]
 mod rollover_step;
-#[path = "../../../rust/crates/typed-model/src/summary_witness/witness_step.rs"]
+#[path = "../../../rust/crates/read/src/summary_witness/witness_step.rs"]
 mod witness_step;
 #[path = "../../../rust/crates/catalog/src/unit_set_step.rs"]
 mod unit_set_step;

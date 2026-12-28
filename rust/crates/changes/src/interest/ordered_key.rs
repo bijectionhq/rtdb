@@ -7,13 +7,13 @@ use std::cmp::Ordering;
 
 use rtdb_schema::model::Value;
 use rtdb_storage_encoding::ordered_merge::keyset;
-use rtdb_typed_model::query::tuple_expr::compare_values;
+use rtdb_read::query::tuple_expr::compare_values;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_storage_encoding::ordered_merge::{keyset::{between, shorter}, position::{answers, beside, settled, Keys, Steps}};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_typed_model::query::tuple_expr::value_order::{order, rank_of};
+use rtdb_read::query::tuple_expr::value_order::{order, rank_of};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_typed_model::filter::term::ordered;
+use rtdb_read::filter::term::ordered;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::{prelude::*, std_specs::cmp as orders};
 

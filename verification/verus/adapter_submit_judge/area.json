@@ -1,7 +1,7 @@
 {
   "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. The groups that a commit overruns are exactly those that a submitted operation takes past their maximum. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum. A commit's bounds answer together: a batch is applied only when no bound is crossed, and a refusal names a crossing that no other precedes. A bound's net change moves its spent amount less its credit by exactly that change. Every movement between a bound's parent and its blocks keeps the account conserved, so what the blocks hold above the maximum is exactly the debt. A key of a batch moves the count of the holders of a unique tuple by what its stored row held and what its final row holds. An account is deleted only when no block has spent, no owner has a credit and no lease counts on its headroom, and an absent account then answers as the deleted one under every later maximum. A window that a submission carries states the bounds it was built from and admits at least its first time.",
   "caller_sources": [
-    "rust/crates/typed-model/src/filter.rs",
+    "rust/crates/read/src/filter.rs",
     "rust/crates/schema/src/model.rs",
     "rust/crates/query/src/judge.rs",
     "rust/crates/tx/src/transact/receipts.rs",
@@ -160,11 +160,11 @@
     "proof::laws::one_timeline": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::timeline_refusal": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::production::any_matches": "rust/crates/query/src/judge/judge_step.rs",
-    "proof::instants::held_versions_meet": "rust/crates/typed-model/src/filter/instants.rs",
+    "proof::instants::held_versions_meet": "rust/crates/read/src/filter/instants.rs",
     "proof::valid_time::contains": "rust/crates/value/src/valid_time.rs",
     "proof::valid_time::overlaps": "rust/crates/value/src/valid_time.rs",
-    "proof::instants::through": "rust/crates/typed-model/src/filter/instants.rs",
-    "proof::instants::moved": "rust/crates/typed-model/src/filter/instants.rs",
+    "proof::instants::through": "rust/crates/read/src/filter/instants.rs",
+    "proof::instants::moved": "rust/crates/read/src/filter/instants.rs",
     "proof::laws::a_version_the_judge_passed_answers_the_same": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::an_admitted_batch_left_no_guard_in_conflict": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::window_step::newer_basis": "rust/crates/submit/src/submit/window_step.rs",
@@ -2044,14 +2044,14 @@
       "defect": "A change that takes effect at the commit instant itself is not asked.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/instants.rs",
+          "file": "rust/crates/read/src/filter/instants.rs",
           "find": "Some(commit + 1)",
           "replace": "Some(commit)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/instants.rs",
+          "file": "rust/crates/read/src/filter/instants.rs",
           "function": "through",
           "category": "postcondition not satisfied"
         }
@@ -2503,14 +2503,14 @@
       "defect": "`moved` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/filter/instants.rs",
+          "file": "rust/crates/read/src/filter/instants.rs",
           "find": "contains(from, to, present) != contains(from, to, commit)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/filter/instants.rs",
+          "file": "rust/crates/read/src/filter/instants.rs",
           "function": "moved",
           "category": "postcondition not satisfied"
         }

@@ -1,7 +1,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fuse_w34_step;
 use rtdb_value::error::public;
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::Predicate,
     query::{
         checked_fused_report_bytes, fuse::{fuse_step as step, invalid_fuse_legs, FuseCandidates, FuseKey, FuseLegs},
@@ -35,7 +35,7 @@ pub(super) fn collect_fuse_legs<'k, 'a: 'k, R: Clone + Eq + 'a>(
         };
         let footprint_bytes = fuse_w34_step::footprint_step(
             page.footprint.scope_agreement(&component.predicate),
-            rtdb_typed_model::query::checked_footprint_bytes(&page.footprint), size_of::<ReadFootprint>() as u64,
+            rtdb_read::query::checked_footprint_bytes(&page.footprint), size_of::<ReadFootprint>() as u64,
         ).ok_or_else(invalid)?;
         served.push(vector);
         truncated.push(page.resume.is_some());
@@ -80,9 +80,9 @@ fn rank_leg_rows<'k, R: Clone + Eq>(
     Ok(())
 }
 
-pub(super) fn fused_side_bytes(footprints: &[ReadFootprint], served: &[Option<rtdb_typed_model::query::VectorServed>], truncated: &[bool]) -> u64 {
+pub(super) fn fused_side_bytes(footprints: &[ReadFootprint], served: &[Option<rtdb_read::query::VectorServed>], truncated: &[bool]) -> u64 {
     let held = footprints.iter()
-        .try_fold(0u64, |held, footprint| fuse_w34_step::summed(held, rtdb_typed_model::query::checked_footprint_bytes(footprint)));
+        .try_fold(0u64, |held, footprint| fuse_w34_step::summed(held, rtdb_read::query::checked_footprint_bytes(footprint)));
     fuse_w34_step::charged(held.and_then(|held| fuse_w34_step::summed(held, checked_fused_report_bytes(served, truncated))))
 }
 
@@ -90,7 +90,7 @@ pub(super) fn fused_side_bytes(footprints: &[ReadFootprint], served: &[Option<rt
 mod tests {
     use super::*;
     use rtdb_schema::model::Value;
-    use rtdb_typed_model::query::{FuseComponent, FuseRank};
+    use rtdb_read::query::{FuseComponent, FuseRank};
     use crate::sections::query::RankQuery;
     use rtdb_storage_encoding::coord::{Cut, TimedCut};
     use rtdb_value::timestamp::Timestamp;
@@ -118,7 +118,7 @@ mod tests {
     fn predicate(table: &str) -> Predicate {
         Predicate {
             table: TableName::new("app", table).unwrap(), partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(),
-            valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+            valid: rtdb_read::filter::ValidSelect::All, filter: None,
         }
     }
 

@@ -92,7 +92,7 @@
         ],
         "rtdb_tx": [],
         "rtdb_typed_index": [],
-        "rtdb_typed_model": [],
+        "rtdb_read": [],
         "rtdb_unit_store": [],
         "rtdb_value": [
           "arrow",

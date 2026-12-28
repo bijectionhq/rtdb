@@ -7,7 +7,7 @@ mod staged_step;
 
 use super::*;
 use rtdb_fold_persisted::history::StagedUnchangedPrefix;
-use rtdb_typed_model::filter::SpatialTests;
+use rtdb_read::filter::SpatialTests;
 
 fn staged_definition<'a>(
     view: &View<'_>, definitions: &'a BTreeMap<TableName, Defined>, predicate: &Predicate,

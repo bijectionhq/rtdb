@@ -1,6 +1,6 @@
 //! Passive place selection and change interest dependencies.
 
-use rtdb_typed_model::{
+use rtdb_read::{
     filter::{Filter, Predicate, WitnessSelection},
     summary_witness::SummaryWitness,
 };

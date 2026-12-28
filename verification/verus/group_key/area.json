@@ -1,9 +1,9 @@
 {
   "summary": "The key of a group in the native typed profile. A key keeps its values and the bytes of the one form of each, and every map of groups is ordered by those bytes, whose order is lawful whatever the values are. Two keys of one query have the same bytes exactly where they are one group: null with null, a number at every scale, every NaN, the two zeros apart, and other values where nothing tells them apart. A distinct count takes two values for one by the same bytes. Premise, stated and left open: each map in a value was built by the order of its names. NOT proved: that the values which a key keeps are the given ones with one NaN (`Value::canonical`).",
   "caller_sources": [
-    "rust/crates/typed-model/src/query.rs",
-    "rust/crates/typed-model/src/query/tuple_expr.rs",
-    "rust/crates/typed-model/src/summary_witness.rs"
+    "rust/crates/read/src/query.rs",
+    "rust/crates/read/src/query/tuple_expr.rs",
+    "rust/crates/read/src/summary_witness.rs"
   ],
   "flags": [
     "--cfg",
@@ -19,10 +19,10 @@
     "laws"
   ],
   "required_functions": {
-    "proof::group_key::distinct_bytes": "rust/crates/typed-model/src/query/tuple_expr/group_key.rs",
-    "proof::group_key::key_bytes": "rust/crates/typed-model/src/query/tuple_expr/group_key.rs",
-    "proof::group_key::group_key": "rust/crates/typed-model/src/query/tuple_expr/group_key.rs",
-    "proof::group_key::whole_key": "rust/crates/typed-model/src/query/tuple_expr/group_key.rs",
+    "proof::group_key::distinct_bytes": "rust/crates/read/src/query/tuple_expr/group_key.rs",
+    "proof::group_key::key_bytes": "rust/crates/read/src/query/tuple_expr/group_key.rs",
+    "proof::group_key::group_key": "rust/crates/read/src/query/tuple_expr/group_key.rs",
+    "proof::group_key::whole_key": "rust/crates/read/src/query/tuple_expr/group_key.rs",
     "proof::laws::one_form": "verification/verus/group_key/laws.rs",
     "proof::laws::one_group_is_said_once": "verification/verus/group_key/laws.rs",
     "proof::laws::equal_keys_are_one_group": "verification/verus/group_key/laws.rs",
@@ -33,14 +33,14 @@
       "defect": "5.0 and 5 are found apart.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/tuple_expr/group_key.rs",
+          "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
           "find": "number_form(Value::Decimal { scale: *scale, unscaled: *unscaled })",
           "replace": "Value::Decimal { scale: *scale, unscaled: *unscaled }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/tuple_expr/group_key.rs",
+          "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
           "function": "distinct_bytes",
           "category": "assertion failed"
         }
@@ -50,14 +50,14 @@
       "defect": "The first column of a key leaves no bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/tuple_expr/group_key.rs",
+          "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
           "find": "        bytes.extend_from_slice(piece.as_slice());",
           "replace": "        if at > 0 { bytes.extend_from_slice(piece.as_slice()); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/tuple_expr/group_key.rs",
+          "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
           "function": "key_bytes",
           "category": "assertion failed"
         }
@@ -67,14 +67,14 @@
       "defect": "Every key has the same bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/tuple_expr/group_key.rs",
+          "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
           "find": "    Some(Shown::new(held, bytes))",
           "replace": "    Some(Shown::new(held, Vec::new()))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/tuple_expr/group_key.rs",
+          "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
           "function": "group_key",
           "category": "postcondition not satisfied"
         }
@@ -84,14 +84,14 @@
       "defect": "The one group of a query without keys is found by a byte that no key has.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/tuple_expr/group_key.rs",
+          "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
           "find": "    let bytes: Vec<u8> = Vec::new();\n    #[cfg(all(verus_keep_ghost, typed_area))]\n    proof! {\n        assert(all_said_of(Seq::<Said>::empty()",
           "replace": "    let mut bytes: Vec<u8> = Vec::new();\n    bytes.push(0);\n    #[cfg(all(verus_keep_ghost, typed_area))]\n    proof! {\n        assert(all_said_of(Seq::<Said>::empty()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/query/tuple_expr/group_key.rs",
+          "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
           "function": "whole_key",
           "category": "assertion failed"
         }
@@ -101,7 +101,7 @@
       "defect": "A number is shown by any form that ties with it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/query/tuple_expr/group_key.rs",
+          "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
           "find": "    &&& is_form(form)\n",
           "replace": ""
         }

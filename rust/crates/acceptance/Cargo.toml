@@ -38,7 +38,7 @@ rtdb-history.workspace = true
 rtdb-host = { workspace = true, features = ["servers", "test-support"] }
 rtdb-index.workspace = true
 rtdb-storage-encoding.workspace = true
-rtdb-typed-model.workspace = true
+rtdb-read.workspace = true
 rtdb-value.workspace = true
 rtdb-wire = { workspace = true, features = ["grpc"] }
 tokio-stream = "=0.1.19"

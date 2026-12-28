@@ -1,6 +1,6 @@
 use rtdb_value::error::public;
 use {rtdb_storage_encoding::object::ObjectName, rtdb_catalog::publish::Publication, rtdb_storage_encoding::coord::Version};
-use rtdb_typed_model::filter::{Predicate, ValidSelect};
+use rtdb_read::filter::{Predicate, ValidSelect};
 use rtdb_submit::submit::self as adapter;
 
 use super::*;
@@ -530,7 +530,7 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
     use std::num::{NonZeroU32, NonZeroU64};
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed_model::filter::{Predicate, ValidSelect};
+    use rtdb_read::filter::{Predicate, ValidSelect};
     use rtdb_submit::submit::Evidence;
     use rtdb_tx_contract::reservation::ticket::{AfterConflict, Ticket};
     use rtdb_tx_contract::reservation::{Limits, DecidingConflict, Footprint, Turn};
@@ -1596,7 +1596,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
     use std::num::{NonZeroU32, NonZeroU64};
     use crate::test_support::{Cell, DATABASE};
     use super::super::tests::{adapter_definition, adapter_put, adapter_table};
-    use rtdb_typed_model::filter::{Predicate, ValidSelect};
+    use rtdb_read::filter::{Predicate, ValidSelect};
     use rtdb_submit::submit::{Evidence, Mutation, Submit};
     use rtdb_tx_contract::reservation::ticket::AfterConflict;
     use rtdb_tx_contract::reservation::{Limits, DecidingConflict, Footprint};

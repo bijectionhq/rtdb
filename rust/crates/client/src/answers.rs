@@ -13,7 +13,7 @@ use rtdb_adapter_api::{
 };
 use rtdb_client_api::{Answered, Applied, Ask, Continuation, Decision, ReadAt, ReadPage, ReadRequest, Rebuild, SubmitError};
 use rtdb_changes::changes::LastRestore;
-use rtdb_typed_model::query_witness::QueryWitness;
+use rtdb_read::query_witness::QueryWitness;
 use rtdb_submit::submit::{Evidence, Head, Refusal};
 use {rtdb_storage_encoding::coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, rtdb_value::{error::{Anomaly, ConflictKind, Kind, OutcomeEffect, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 use tonic::Status;

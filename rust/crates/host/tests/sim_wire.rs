@@ -1686,16 +1686,16 @@ async fn adapter_read_all(
     limit: u32,
     slow_drain: bool,
 ) -> BTreeMap<String, String> {
-    let query = rtdb_typed_model::query::Query {
-        predicate: rtdb_typed_model::filter::Predicate {
+    let query = rtdb_read::query::Query {
+        predicate: rtdb_read::filter::Predicate {
             table: table.clone(),
             partition_in: BTreeSet::from([b"p".to_vec()]),
             partition_prefixes: Default::default(),
-            valid: rtdb_typed_model::filter::ValidSelect::All,
+            valid: rtdb_read::filter::ValidSelect::All,
             filter: None,
         },
-        shape: rtdb_typed_model::query::Shape::PrimaryRows {
-            project: rtdb_typed_model::query::Projection::All,
+        shape: rtdb_read::query::Shape::PrimaryRows {
+            project: rtdb_read::query::Projection::All,
             limit,
             after: None,
             include_system_from: false,
