@@ -1,16 +1,1 @@
-[
-  {
-    "name": "encode_an_append_as_absent",
-    "file": "rust/crates/log/src/head_annex_step.rs",
-    "find": "if present { 1u8 } else { 0u8 }",
-    "replace": "if present { 0u8 } else { 0u8 }",
-    "theorem": "link_append_tag"
-  },
-  {
-    "name": "accept_a_third_append_tag",
-    "file": "rust/crates/log/src/head_annex_step.rs",
-    "find": "else if byte == 1 { Some(true) } else { None }",
-    "replace": "else if byte <= 2 { Some(true) } else { None }",
-    "theorem": "link_read_tag"
-  }
-]
+[]

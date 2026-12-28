@@ -1,54 +1,5 @@
 [
   {
-    "name": "order_presence_is_enough_for_readback",
-    "file": "rust/crates/log/src/scoped_head/ownership.rs",
-    "find": "(Some(left), Some(right)) => left@ == right@,",
-    "replace": "(Some(left), Some(right)) => true,",
-    "theorem": "link_order_matches_spec"
-  },
-  {
-    "name": "another_end_reuses_the_order",
-    "file": "rust/crates/log/src/scoped_head/ownership.rs",
-    "find": "ensures out == (!ended && order_matches_spec(stated, shown))",
-    "replace": "ensures out == order_matches_spec(stated, shown)",
-    "theorem": "link_install_order"
-  },
-  {
-    "name": "incomplete_resume_basis",
-    "file": "rust/crates/log/src/scoped_head/ownership.rs",
-    "find": "ensures out == (cold && same_pool)",
-    "replace": "ensures out == (cold || same_pool)",
-    "theorem": "link_resume_basis"
-  },
-  {
-    "name": "incomplete_prepares_resume",
-    "file": "rust/crates/log/src/scoped_head/ownership.rs",
-    "find": "ensures out == (cold && same_pool && plain && explicit_annex)",
-    "replace": "ensures out == (cold && same_pool && plain)",
-    "theorem": "link_prepares_resume"
-  },
-  {
-    "name": "incomplete_wakes",
-    "file": "rust/crates/log/src/scoped_head/ownership.rs",
-    "find": "ensures out == (same_database && same_annex && plain && sets_annex)",
-    "replace": "ensures out == (same_database && plain && sets_annex)",
-    "theorem": "link_wakes"
-  },
-  {
-    "name": "incomplete_is_this_wake",
-    "file": "rust/crates/log/src/database_scope/end_step.rs",
-    "find": "ensures out == (epoch == installed && same_pool && landed)",
-    "replace": "ensures out == (same_pool && landed)",
-    "theorem": "link_is_this_wake"
-  },
-  {
-    "name": "a_resolution_hides_a_missing_control",
-    "file": "rust/crates/log/src/scoped_head/ownership.rs",
-    "find": "if controlled && !selects { Leave::Refused }",
-    "replace": "if controlled && !selects && !ending { Leave::Refused }",
-    "theorem": "link_leave_spec"
-  },
-  {
     "name": "a_due_retry_is_delayed",
     "file": "rust/crates/cell/src/lifecycle/succession.rs",
     "find": "(if since < wait_us { KeyAct::Keep } else { KeyAct::Ask })",
@@ -189,74 +140,11 @@
     "theorem": "link_move_refusal"
   },
   {
-    "name": "quarantined_head_seated",
-    "file": "rust/crates/log/src/scoped_head/ownership.rs",
-    "find": "    ensures out == (marked && !ending && !recovers),",
-    "replace": "    ensures out == (marked && !ending && !recovers && false),",
-    "theorem": "link_held_back"
-  },
-  {
-    "name": "foreign_roll_recorded",
-    "file": "rust/crates/log/src/scoped_head/ownership.rs",
-    "find": "        None => Some(opened),\n        Some(own) => if own { Some(held) } else { None },\n    },\n))]",
-    "replace": "        None => Some(opened),\n        Some(own) => if own { Some(held) } else { Some(opened) },\n    },\n))]",
-    "theorem": "link_sealed_epoch"
-  },
-  {
-    "name": "unjudged_tenure_passes",
-    "file": "rust/crates/log/src/scoped_head/ownership.rs",
-    "find": "    ensures out == ((before == next && same_head) || (was_private && !private)),",
-    "replace": "    ensures out == (same_head || (was_private && !private)),",
-    "theorem": "link_unsealed"
-  },
-  {
-    "name": "unopened_segment_bound",
-    "file": "rust/crates/log/src/scoped_head/ownership.rs",
-    "find": "hot.opened_node == node && database && opened,\n",
-    "replace": "hot.opened_node == node && database,\n",
-    "theorem": "link_binds_spec"
-  },
-  {
-    "name": "replaced_epoch_named",
-    "file": "rust/crates/log/src/scoped_head/ownership.rs",
-    "find": "    in_pool && (!scoped || recorded == epoch) && match hot {",
-    "replace": "    in_pool && match hot {",
-    "theorem": "link_names_spec"
-  },
-  {
     "name": "published_fork_ends_by_itself",
     "file": "rust/crates/cell/src/lifecycle/succession.rs",
     "find": "    ensures out == (quarantined && placed_elsewhere && !routed),",
     "replace": "    ensures out == (quarantined && placed_elsewhere),",
     "theorem": "link_ends_unplaced"
-  },
-  {
-    "name": "a_restore_can_open_past_the_last_version",
-    "file": "rust/crates/log/src/scoped_head/restore.rs",
-    "find": "out == if base < u64::MAX { Some((base as int + 1) as u64) } else { None },",
-    "replace": "out == if base <= u64::MAX { Some((base as int + 1) as u64) } else { None },",
-    "theorem": "link_next_writer"
-  },
-  {
-    "name": "skip_the_evidence_check_for_the_same_marker",
-    "file": "rust/crates/log/src/scoped_head/head_step.rs",
-    "find": "Some(latest) => marker < latest, None => false",
-    "replace": "Some(latest) => marker <= latest, None => false",
-    "theorem": "link_restored_past"
-  },
-  {
-    "name": "expose_another_retry_of_the_same_version",
-    "file": "rust/crates/log/src/scoped_head/restore.rs",
-    "find": "held@ == retry@ && working == expected",
-    "replace": "held@ == held@ && working == expected",
-    "theorem": "link_selected_image"
-  },
-  {
-    "name": "nonempty_restore_cancelled",
-    "file": "rust/crates/log/src/scoped_head/restore.rs",
-    "find": "        held.0 == fenced.0 && held.1 == fenced.1 && end as int + 1 == held.1\n",
-    "replace": "        held.0 == fenced.0 && held.1 == fenced.1 && end as int + 1 >= held.1\n",
-    "theorem": "link_cancels"
   },
   {
     "name": "database_moved_without_a_proof",

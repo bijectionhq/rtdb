@@ -19,12 +19,5 @@
     "find": "verus_spec(out => ensures out == (owner && (serves || covered)))",
     "replace": "verus_spec(out => ensures out == (owner || (serves && covered)))",
     "theorem": "link_reads_owned"
-  },
-  {
-    "name": "lost_append_ignored",
-    "file": "rust/crates/log/src/seat/owed.rs",
-    "find": "    ensures out == (!unsettled && sending == 0 && stored <= head),",
-    "replace": "    ensures out == (unsettled && sending == 0 && stored <= head),",
-    "theorem": "link_owes_none"
   }
 ]

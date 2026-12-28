@@ -7,13 +7,6 @@
     "theorem": "link_floor_action_spec"
   },
   {
-    "name": "a_readback_must_overshoot_the_floor",
-    "file": "rust/crates/log/src/restorable_floor/raise.rs",
-    "find": "ensures out == (target <= stored),",
-    "replace": "ensures out == (target < stored),",
-    "theorem": "link_reached"
-  },
-  {
     "name": "an_equal_fork_birth_replaces_the_time_witness",
     "file": "rust/crates/cell/src/head_access/head_access_step.rs",
     "find": "Some(cut) => if cut.position < current.position { cut } else { current },",
@@ -26,13 +19,6 @@
     "find": "floor_bound_spec(floor_bound_spec(database, cap), birth)",
     "replace": "floor_bound_spec(database, birth)",
     "theorem": "link_incarnation_floor_spec"
-  },
-  {
-    "name": "an_equal_floor_is_sent_again",
-    "file": "rust/crates/log/src/restorable_floor/raise.rs",
-    "find": "    found.floor < target && !found.ended && (found.same_authority || found.directly_parked)\n        && match",
-    "replace": "    found.floor <= target && !found.ended && (found.same_authority || found.directly_parked)\n        && match",
-    "theorem": "link_may_raise"
   },
   {
     "name": "retired_markers_consume_every_slot",

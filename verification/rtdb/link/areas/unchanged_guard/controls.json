@@ -57,7 +57,7 @@
   },
   {
     "name": "a_version_ends_after_its_last_instant",
-    "file": "rust/crates/typed-model/src/filter/instants.rs",
+    "file": "rust/crates/value/src/valid_time.rs",
     "find": "to matches Some(end) ==> at < end",
     "replace": "to matches Some(end) ==> at <= end",
     "theorem": "link_shown"
