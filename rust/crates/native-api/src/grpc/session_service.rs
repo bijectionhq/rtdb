@@ -427,8 +427,8 @@ impl rtdb_adapter_api::rpc::Statements for NativeService {
 
 /// Whether `request` erases anything, and the right that all of it asks for.
 fn asked_right(request: &rtdb_adapter_api::v1::TransactRequest) -> (bool, Right) {
-    let operations = || request.ops.iter().chain(&request.otherwise);
-    let erases = |op: &proto::Op| matches!(&op.op, Some(proto::op::Op::Erase(_)));
+    let operations = || request.mutations.iter().chain(&request.otherwise);
+    let erases = |op: &rtdb_adapter_api::v1::tables::Mutation| matches!(&op.op, Some(rtdb_adapter_api::v1::tables::mutation::Op::EraseRows(_)));
     let uses_erasure = operations().any(erases);
     let right = match session_service_step::right_asked(operations().next().is_none(), uses_erasure, operations().all(erases)) {
         Asked::Erase => Right::Erase,

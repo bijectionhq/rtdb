@@ -35,7 +35,7 @@ fn write(n: i64) -> rtdb_adapter_api::v1::TransactRequest {
     rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
         retry_identity: v1_retry_key(1),
-        ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+        mutations: vec![rtdb_adapter_api::v1::tables::Mutation { op: Some(rtdb_adapter_api::v1::tables::mutation::Op::PutRows(v1::Put {
             table: "public.docs".into(),
             rows: vec![v1::Row { cells: [("_id".into(), integer_cell(1)), ("n".into(), integer_cell(n))].into(), ..Default::default() }],
             if_absent: Some(false),
@@ -45,14 +45,14 @@ fn write(n: i64) -> rtdb_adapter_api::v1::TransactRequest {
 }
 
 /// Every operation of a native Transact that names a table, over `table` and `id`.
-fn operations(table: &str, id: &v1::Cell) -> Vec<v1::op::Op> {
-    let declare = |change| v1::op::Op::Declare(v1::Declare { table: table.into(), change: Some(change) });
+fn operations(table: &str, id: &v1::Cell) -> Vec<rtdb_adapter_api::v1::tables::mutation::Op> {
+    let declare = |change| rtdb_adapter_api::v1::tables::mutation::Op::Declare(v1::Declare { table: table.into(), change: Some(change) });
     vec![
-        v1::op::Op::Put(v1::Put {
+        rtdb_adapter_api::v1::tables::mutation::Op::PutRows(v1::Put {
             table: table.into(), rows: vec![v1::Row { cells: [("_id".into(), id.clone())].into(), ..Default::default() }], if_absent: Some(false),
         }),
-        v1::op::Op::Delete(v1::Delete { table: table.into(), ids: vec![id.clone()], ends: Some(v1::delete::Ends::FromCommit(())) }),
-        v1::op::Op::Erase(v1::Erase { table: table.into(), ids: vec![id.clone()] }),
+        rtdb_adapter_api::v1::tables::mutation::Op::DeleteRows(v1::Delete { table: table.into(), ids: vec![id.clone()], ends: Some(v1::delete::Ends::FromCommit(())) }),
+        rtdb_adapter_api::v1::tables::mutation::Op::EraseRows(v1::Erase { table: table.into(), ids: vec![id.clone()] }),
         declare(v1::declare::Change::Drop(())),
         declare(v1::declare::Change::Erasable(())),
         declare(v1::declare::Change::Ttl(v1::Ttl { duration_micros: Some(1) })),
@@ -80,18 +80,18 @@ async fn a_native_transact_writes_no_owned_table_in_either_arm() {
     for table in OWNED {
         for op in operations(table, &id) {
             for alternative in [false, true] {
-                let op = vec![v1::Op { op: Some(op.clone()) }];
+                let op = vec![rtdb_adapter_api::v1::tables::Mutation { op: Some(op.clone()) }];
                 let mut request = rtdb_adapter_api::v1::TransactRequest { within: support::any_time(), retry_identity: v1_retry_key(key), ..Default::default() };
                 key += 1;
                 if alternative {
                     // The guard fails, so the second arm is the one that would run.
                     request.conditions = 1;
-                    request.guards = vec![v1::Guard { guard: Some(v1::guard::Guard::Version(v1::Version {
+                    request.guards = vec![rtdb_adapter_api::v1::tables::Guard { guard: Some(rtdb_adapter_api::v1::tables::guard::Guard::Version(v1::Version {
                         table: "public.docs".into(), id: Some(integer_cell(1)), valid_at: Some(v1::ValidAt { at: Some(v1::valid_at::At::TransactionTime(())) }), expect: Some(v1::version::Expect::Absent(())),
                     })) }];
                     request.otherwise = op;
                 } else {
-                    request.ops = op;
+                    request.mutations = op;
                 }
                 let name = format!("{table} alternative={alternative}");
                 match client.transact(request).await {

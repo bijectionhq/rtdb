@@ -36,16 +36,8 @@ fn mutations(
     Ok(())
 }
 
-/// The shape of each kind of mutation. Each kind stands in one of the four, and a new one has to be placed in all of them.
+/// Validate each operation once before charging its encoded size.
 fn well_formed(mutation: &proto::Mutation) -> Result<(), Status> {
-    require(mutation.op.is_some(), "missing adapter mutation")?;
-    schema_shape(mutation)?;
-    row_shape(mutation)?;
-    change_shape(mutation)?;
-    upkeep_shape(mutation)
-}
-
-fn schema_shape(mutation: &proto::Mutation) -> Result<(), Status> {
     use proto::mutation::Op;
     match &mutation.op {
         Some(Op::Define(def)) => table(def.table.as_ref())?,
@@ -54,46 +46,11 @@ fn schema_shape(mutation: &proto::Mutation) -> Result<(), Status> {
             table(drop.table.as_ref())?;
             permit(&drop.permit_digest)?;
         }
-        None | Some(
-            Op::Put(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_)
-            | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_)
-        ) => {}
-    }
-    Ok(())
-}
-
-fn row_shape(mutation: &proto::Mutation) -> Result<(), Status> {
-    use proto::mutation::Op;
-    match &mutation.op {
         Some(Op::Put(put)) => table(put.table.as_ref())?,
         Some(Op::DeleteRow(delete)) => table(delete.row.as_ref().and_then(|row| row.table.as_ref()))?,
         Some(Op::Retract(retract)) => table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?,
-        None | Some(
-            Op::Define(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::InstantSeries(_)
-            | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_)
-        ) => {}
-    }
-    Ok(())
-}
-
-/// An edit of what a row already holds.
-fn change_shape(mutation: &proto::Mutation) -> Result<(), Status> {
-    use proto::mutation::Op;
-    match &mutation.op {
         Some(Op::InstantSeries(edit)) => { super::instant_edit(edit)?; }
         Some(Op::AtomicAdd(d)) => table(d.table.as_ref())?,
-        None | Some(
-            Op::Define(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
-            | Op::DeleteRow(_) | Op::Retract(_) | Op::Erase(_) | Op::Floor(_)
-        ) => {}
-    }
-    Ok(())
-}
-
-/// What ends rows or waits for them. A guard is here for its want of a shape: it draws from the envelope by its own rule.
-fn upkeep_shape(mutation: &proto::Mutation) -> Result<(), Status> {
-    use proto::mutation::Op;
-    match &mutation.op {
         Some(Op::Erase(erase)) => {
             require(
                 !erase.scope_keys.is_empty(),
@@ -104,10 +61,9 @@ fn upkeep_shape(mutation: &proto::Mutation) -> Result<(), Status> {
             table(floor.table.as_ref())?;
             permit(&floor.permit_digest)?;
         }
-        None | Some(
-            Op::Define(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
-            | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_) | Op::AtomicAdd(_)
-        ) => {}
+        Some(Op::PutRows(_) | Op::DeleteRows(_) | Op::EraseRows(_) | Op::Declare(_)) =>
+            return Err(invalid_request_status("Unexpected statement mutation")),
+        None => return Err(invalid_request_status("missing adapter mutation")),
     }
     Ok(())
 }
@@ -125,6 +81,8 @@ fn guard(guard: &proto::Guard) -> Result<(), AppendEnvelopeError> {
             );
         }
         Some(Guard::Witnessed(_)) => return operation(guard),
+        Some(Guard::Claim(_) | Guard::Version(_) | Guard::CountAtMost(_)) =>
+            return Err(invalid_request_status("Unexpected statement guard").into()),
         None => None,
     };
     table(

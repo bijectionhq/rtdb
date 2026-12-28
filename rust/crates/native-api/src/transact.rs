@@ -39,9 +39,10 @@ pub fn request(
     if request.program() != Some(rtdb_adapter_api::v1::TransactionProgram::Statement) {
         return Err(status::incorrect("Expected a statement transaction"));
     }
+    let actual_conditions = request.held_conditions();
     let WriteForm { retry_key, mut require, window: WindowForm { not_before, before }, requires, guards, then, otherwise, anchor, conditions } =
         native_fields::write(request);
-    rtdb_value::needed::agrees("conditions", conditions, (require.len() + requires.len() + guards.len()) as u64).map_err(lost)?;
+    rtdb_value::needed::agrees("conditions", conditions, actual_conditions).map_err(lost)?;
     let key = decode_retry_key(retry_key.as_ref())?.native_ledger_key();
     require.sort_unstable();
     require.dedup();
@@ -77,14 +78,16 @@ fn decode_anchor(anchor: proto::Anchor, memory: &Arc<MemoryBudget>) -> Result<An
     Ok(Anchor { group: anchor.group, locality: entity(Some(locality), memory)? })
 }
 
-fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard, Status> {
-    use proto::guard::Guard as WireGuard;
+fn decode_guard(guard: rtdb_adapter_api::v1::tables::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard, Status> {
+    use rtdb_adapter_api::v1::tables::guard::Guard as WireGuard;
     Ok(
         match guard
             .guard
             .ok_or_else(|| status::incorrect("Missing guard"))?
         {
-            WireGuard::Unchanged(claim) => Guard::Unchanged(Claim::from_bytes(claim.value)),
+            WireGuard::Claim(claim) => Guard::Unchanged(Claim::from_bytes(claim.value)),
+            WireGuard::Unchanged(_) | WireGuard::Absent(_) | WireGuard::Witnessed(_) | WireGuard::Query(_) =>
+                return Err(status::incorrect("Unexpected predicate in statement transaction")),
             WireGuard::Version(version) => Guard::Version {
                 table: table(&version.table)?,
                 id: entity(version.id, memory)?,
@@ -140,7 +143,7 @@ fn said_time(field: &'static str, valid_at: Option<proto::ValidAt>) -> Result<Op
 
 /// A branch's operations in the client's order, each declaration refused when the branch wrote rows of its table first
 /// ([`Branch::declare`]).
-fn decode_branch(ops: Vec<proto::Op>, memory: &Arc<MemoryBudget>, validate_spec: IndexSpecValidator<'_>) -> Result<Branch, Status> {
+fn decode_branch(ops: Vec<rtdb_adapter_api::v1::tables::Mutation>, memory: &Arc<MemoryBudget>, validate_spec: IndexSpecValidator<'_>) -> Result<Branch, Status> {
     let mut branch = Branch::default();
     for op in ops {
         decode_op(op, &mut branch, memory, validate_spec)?;
@@ -148,10 +151,10 @@ fn decode_branch(ops: Vec<proto::Op>, memory: &Arc<MemoryBudget>, validate_spec:
     Ok(branch)
 }
 
-fn decode_op(op: proto::Op, branch: &mut Branch, memory: &Arc<MemoryBudget>, validate_spec: IndexSpecValidator<'_>) -> Result<(), Status> {
-    use proto::op::Op as WireOp;
+fn decode_op(op: rtdb_adapter_api::v1::tables::Mutation, branch: &mut Branch, memory: &Arc<MemoryBudget>, validate_spec: IndexSpecValidator<'_>) -> Result<(), Status> {
+    use rtdb_adapter_api::v1::tables::mutation::Op as WireOp;
     let row = match op.op.ok_or_else(|| status::incorrect("Missing operation"))? {
-        WireOp::Put(put) => RowWrite::Put {
+        WireOp::PutRows(put) => RowWrite::Put {
             table: table(&put.table)?,
             rows: put
                 .rows
@@ -160,7 +163,7 @@ fn decode_op(op: proto::Op, branch: &mut Branch, memory: &Arc<MemoryBudget>, val
                 .collect::<Result<_, _>>()?,
             if_absent: present("put.if_absent", put.if_absent).map_err(lost)?,
         },
-        WireOp::Delete(delete) => RowWrite::Delete {
+        WireOp::DeleteRows(delete) => RowWrite::Delete {
             table: table(&delete.table)?,
             ids: delete
                 .ids
@@ -172,7 +175,7 @@ fn decode_op(op: proto::Op, branch: &mut Branch, memory: &Arc<MemoryBudget>, val
                 proto::delete::Ends::FromCommit(()) => None,
             },
         },
-        WireOp::Erase(erase) => RowWrite::Erase {
+        WireOp::EraseRows(erase) => RowWrite::Erase {
             table: table(&erase.table)?,
             ids: erase
                 .ids
@@ -180,6 +183,9 @@ fn decode_op(op: proto::Op, branch: &mut Branch, memory: &Arc<MemoryBudget>, val
                 .map(|id| entity(Some(id), memory))
                 .collect::<Result<_, _>>()?,
         },
+        WireOp::Define(_) | WireOp::DropTable(_) | WireOp::Put(_) | WireOp::AtomicAdd(_) | WireOp::Erase(_)
+        | WireOp::Floor(_) | WireOp::Retract(_) | WireOp::RequireUnique(_) | WireOp::DeleteRow(_) | WireOp::InstantSeries(_) =>
+            return Err(status::incorrect("Unexpected mutation in statement transaction")),
         WireOp::Declare(declare) => {
             let table = table(&declare.table)?;
             let change = declaration(&table, declare.change, memory, validate_spec)?;
@@ -783,7 +789,7 @@ mod tests {
         for lost in [proto::Interval { from: None, ..whole.clone() }, proto::Interval { to: None, ..whole }] {
             assert_eq!(interval(lost).unwrap_err().code(), tonic::Code::InvalidArgument, "a lost bound is not the end of time");
         }
-        let delete = |ends| decode_branch(vec![proto::Op { op: Some(proto::op::Op::Delete(proto::Delete {
+        let delete = |ends| decode_branch(vec![rtdb_adapter_api::v1::tables::Mutation { op: Some(rtdb_adapter_api::v1::tables::mutation::Op::DeleteRows(proto::Delete {
             table: "docs".into(), ids: Vec::new(), ends,
         })) }], &memory, &|_, _, _, _, _, _| Ok(Vec::new()));
         assert!(delete(Some(proto::delete::Ends::FromCommit(()))).is_ok());

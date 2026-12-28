@@ -328,7 +328,7 @@ async fn hidden_commit_does_not_change_observable_global_progress() {
         within: flight_support::any_time(),
         database: MAIN.into(),
         retry_identity: flight_support::native_retry_key(35),
-        ops: vec![native::Op { op: Some(native::op::Op::Put(native::Put {
+        mutations: vec![rtdb_adapter_api::v1::tables::Mutation { op: Some(rtdb_adapter_api::v1::tables::mutation::Op::PutRows(native::Put {
             table: format!("public.{GOVERNED}"),
             rows: vec![protected_row(19, b"private-b", "invisible", 0, None)],
             if_absent: Some(false),

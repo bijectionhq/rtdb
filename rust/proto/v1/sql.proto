@@ -89,13 +89,6 @@ message Anchor {
   Cell locality = 2;
 }
 
-message Guard {
-  oneof guard {
-    Claim unchanged = 1;
-    Version version = 2;
-    CountAtMost count_at_most = 3;
-  }
-}
 // The valid time that a guard or a constraint looks at. Required, and "the time of the transaction" is something that is said:
 // a guard that lost its time would look at another moment than its sender meant.
 message ValidAt {
@@ -266,16 +259,6 @@ message Declare {
     google.protobuf.Empty erasable = 9;
     // Declares whether the table admits archive history reads; undeclared tables default to Current.
     HistoryAccess history = 10;
-  }
-}
-message Op {
-  reserved 5, 6, 7, 8, 9, 10, 11, 12, 13, 14;
-  reserved "fork", "renew", "merge", "drop_branch";
-  oneof op {
-    Put put = 1;
-    Delete delete = 2;
-    Erase erase = 3;
-    Declare declare = 4;
   }
 }
 message Otherwise { repeated uint32 failed = 1; }

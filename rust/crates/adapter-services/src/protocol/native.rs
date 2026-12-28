@@ -416,19 +416,8 @@ fn lower_mutations(
     mutations: &[proto::Mutation],
     rows: &BTreeMap<TableName, SubmitBatch>,
 ) -> Result<Vec<tx::Mutation>, DataSubmitError> {
-    mutations.iter().map(|mutation| {
-        if let Some(schema) = lower_schema_op(mutation)? { return Ok(schema); }
-        if let Some(row) = lower_row_op(mutation, rows)? { return Ok(row); }
-        lower_upkeep_op(mutation)?.ok_or_else(|| invalid_request_status("missing adapter mutation").into())
-    }).collect()
-}
-
-// As in the append envelope, each operation belongs to one family. Name the other
-// families explicitly so a new wire operation must be considered in every decoder.
-fn lower_schema_op(mutation: &proto::Mutation) -> Result<Option<tx::Mutation>, Status> {
     use proto::mutation::Op;
-
-    Ok(Some(match &mutation.op {
+    mutations.iter().map(|mutation| Ok(match &mutation.op {
         Some(Op::Define(wire)) => {
             let typed_wire::DecodedDefinition { def, visibility, uncovered_fields } = typed_wire::definition(wire)?;
             use native_step::Definition;
@@ -443,19 +432,6 @@ fn lower_schema_op(mutation: &proto::Mutation) -> Result<Option<tx::Mutation>, S
             table: typed_wire::table(drop.table.as_ref())?,
             permit: permit(&drop.permit_digest)?,
         },
-        None | Some(
-            Op::Put(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_)
-            | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_)
-        ) => return Ok(None),
-    }))
-}
-
-fn lower_row_op(
-    mutation: &proto::Mutation, rows: &BTreeMap<TableName, SubmitBatch>,
-) -> Result<Option<tx::Mutation>, Status> {
-    use proto::mutation::Op;
-
-    Ok(Some(match &mutation.op {
         Some(Op::Put(put)) => {
             let (table, row) = lower_put(put, rows)?;
             tx::Mutation::Put { table, row }
@@ -471,25 +447,6 @@ fn lower_row_op(
         }
         Some(Op::Retract(retract)) => lower_retract(retract)?,
         Some(Op::AtomicAdd(delta)) => lower_atomic_add(delta)?,
-        None | Some(
-            Op::Define(_) | Op::RequireUnique(_) | Op::DropTable(_)
-            | Op::Erase(_) | Op::Floor(_)
-        ) => return Ok(None),
-    }))
-}
-
-fn lower_atomic_add(d: &proto::AtomicAdd) -> Result<tx::Mutation, Status> {
-    let carried::DeltaForm { delta, min, max } = carried::delta(d);
-    Ok(tx::Mutation::AtomicAdd(tx::AtomicAdd {
-        table: typed_wire::table(d.table.as_ref())?, key: typed_wire::primary_key(&d.primary_key)?,
-        column: d.column.clone(), delta: present("atomic_add.delta", delta).map_err(field_refused)?, min, max,
-    }))
-}
-
-fn lower_upkeep_op(mutation: &proto::Mutation) -> Result<Option<tx::Mutation>, DataSubmitError> {
-    use proto::mutation::Op;
-
-    Ok(Some(match &mutation.op {
         Some(Op::Erase(erase)) => {
             if erase.scope_keys.is_empty() {
                 return Err(DataSubmitError::Malformed(invalid_request_status("An erase needs at least one scope key")));
@@ -497,10 +454,17 @@ fn lower_upkeep_op(mutation: &proto::Mutation) -> Result<Option<tx::Mutation>, D
             tx::Mutation::Erase(tx::EraseScope { scope_keys: erase.scope_keys.iter().map(|unit| unit.to_vec()).collect() })
         }
         Some(Op::Floor(_)) => return Err(DataSubmitError::RequiresOrderedControl),
-        None | Some(
-            Op::Define(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
-            | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_) | Op::AtomicAdd(_)
-        ) => return Ok(None),
+        Some(Op::PutRows(_) | Op::DeleteRows(_) | Op::EraseRows(_) | Op::Declare(_)) =>
+            return Err(DataSubmitError::Malformed(invalid_request_status("Unexpected statement mutation"))),
+        None => return Err(DataSubmitError::Malformed(invalid_request_status("missing adapter mutation"))),
+    })).collect()
+}
+
+fn lower_atomic_add(d: &proto::AtomicAdd) -> Result<tx::Mutation, Status> {
+    let carried::DeltaForm { delta, min, max } = carried::delta(d);
+    Ok(tx::Mutation::AtomicAdd(tx::AtomicAdd {
+        table: typed_wire::table(d.table.as_ref())?, key: typed_wire::primary_key(&d.primary_key)?,
+        column: d.column.clone(), delta: present("atomic_add.delta", delta).map_err(field_refused)?, min, max,
     }))
 }
 
