@@ -2,11 +2,12 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// Write discipline declared by a [`RegisterFamily`](super::RegisterFamily).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum WriteDiscipline {
     /// Written once by [`Register::create`](super::Register::create), never overwritten or deleted.
@@ -19,16 +20,16 @@ pub enum WriteDiscipline {
     CasThenDelete,
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl WriteDiscipline {
     /// Whether this discipline authorizes conditional replacement under an observed tag.
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures out == (self is Cas || self is CasThenDelete)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is Cas || self is CasThenDelete)))]
     pub const fn allows_replace(self) -> bool {
         matches!(self, Self::Cas | Self::CasThenDelete)
     }
 
     /// Whether this discipline authorizes deletion.
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures out == (self is CreateThenDelete || self is CasThenDelete)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is CreateThenDelete || self is CasThenDelete)))]
     pub const fn allows_delete(self) -> bool {
         matches!(self, Self::CreateThenDelete | Self::CasThenDelete)
     }

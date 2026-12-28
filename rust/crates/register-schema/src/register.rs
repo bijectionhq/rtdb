@@ -59,7 +59,7 @@ impl fmt::Display for Db {
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family;
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[cfg(verus_keep_ghost)]
 pub use family::creates_only;
 pub use family::{GrantClass, Owner, RegisterFamily, RegisterNamespace, ScopeKind};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
