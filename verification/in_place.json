@@ -46046,6 +46046,426 @@
           "find": "if self.time.0 != other.time.0 { return if self.time.0 < other.time.0 { Ordering::Less } else { Ordering::Greater }",
           "replace": "if self.time.0 != other.time.0 { return if self.time.0 < other.time.0 { Ordering::Greater } else { Ordering::Less }",
           "defect": "Orders two marks by their times the wrong way round."
+        },
+        "the_nearest_ancestor_holds_nothing": {
+          "function": "rtdb_fold_core::ancestry::Ancestor::holder",
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "find": "if passed == 0 { None }",
+          "replace": "if passed <= 1 { None }",
+          "defect": "Takes a position that only the nearest ancestor held for one of this database's own line."
+        },
+        "every_origin_is_inherited": {
+          "function": "rtdb_fold_core::ancestry::Ancestor::inherits_origin",
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "find": "on_history(false, Self::shared_through(ancestors, issuer), position)",
+          "replace": "on_history(true, Self::shared_through(ancestors, issuer), position)",
+          "defect": "Says that a decision was inherited from a database that is no ancestor."
+        },
+        "a_found_issuer_shares_nothing": {
+          "function": "rtdb_fold_core::ancestry::Ancestor::shared_through",
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "find": "return Some(through);",
+          "replace": "return None;",
+          "defect": "Forgets the common prefix once the issuer is found."
+        },
+        "a_reflection_stands_at_version_zero": {
+          "function": "rtdb_fold_core::erasure::bind_step::Binding::reflected",
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "            Some(version) => Some(version.0),\n",
+          "replace": "            Some(_) => Some(0),\n",
+          "defect": "Says that the first version reflected every erase."
+        },
+        "a_standing_loses_the_shared_part": {
+          "function": "rtdb_fold_core::erasure::bind_step::Binding::standing",
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "        Standing { below, shared }\n",
+          "replace": "        Standing { below, shared: None }\n",
+          "defect": "Says that this history shares nothing with the issuer of the entry."
+        },
+        "a_database_shares_nothing_with_itself": {
+          "function": "rtdb_fold_core::erasure::bind_step::Binding::through",
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "if own { Some(u64::MAX) }",
+          "replace": "if own { None }",
+          "defect": "Refuses the receiving database its own history."
+        },
+        "a_version_lies_in_an_absent_part": {
+          "function": "rtdb_fold_core::erasure::bind_step::lies_in",
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "        Some(through) => position <= through,\n        None => false,\n",
+          "replace": "        Some(through) => position <= through,\n        None => true,\n",
+          "defect": "Puts a version in the shared part of a history that shares none."
+        },
+        "only_the_first_source_is_named": {
+          "function": "rtdb_fold_core::erasure::bind_step::name_shared",
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "while next < sources.len() {",
+          "replace": "while next < sources.len() && next < 1 {",
+          "defect": "Leaves every source after the first without a name."
+        },
+        "only_the_first_entry_of_a_row_is_bound": {
+          "function": "rtdb_fold_core::erasure::bind_step::Binding::bind_row",
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "while next < row.len() {",
+          "replace": "while next < row.len() && next < 1 {",
+          "defect": "Leaves every entry of a row after the first unbound."
+        },
+        "a_regime_forgets_the_rewrite": {
+          "function": "rtdb_fold_core::erasure::bound_step::admits_regime",
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "throughput > 0 && fits(inflight, rewrite, window, legal)",
+          "replace": "throughput > 0 && fits(inflight, 0, window, legal)",
+          "defect": "Admits a regime whose rewrite does not fit in the legal bound."
+        },
+        "a_window_may_not_end_at_the_bound": {
+          "function": "rtdb_fold_core::erasure::bound_step::fits",
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "window <= legal - inflight - rewrite",
+          "replace": "window < legal - inflight - rewrite",
+          "defect": "Refuses the window that ends exactly at the legal bound."
+        },
+        "an_early_end_is_put_off": {
+          "function": "rtdb_fold_core::erasure::bound_step::inflight_cutoff",
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "        Some(end) => end,\n        None => admission,",
+          "replace": "        Some(end) => if end.0 < admission.0 { admission } else { end },\n        None => admission,",
+          "defect": "Moves an armed end that lies before the admission."
+        },
+        "the_longest_budget_is_not_recorded": {
+          "function": "rtdb_fold_core::erasure::bound_step::recorded_budget",
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "if duration <= u64::MAX as u128 { duration as u64 } else { 0 }",
+          "replace": "if duration < u64::MAX as u128 { duration as u64 } else { 0 }",
+          "defect": "Records no budget for the longest duration that a record holds."
+        },
+        "no_source_in_the_shared_part_is_one": {
+          "function": "rtdb_fold_core::erasure::closed_bounds::any_in",
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "find": "        next += 1;\n    }\n    false\n}",
+          "replace": "        next += 1;\n    }\n    true\n}",
+          "defect": "Finds a source in the shared part where none lies there."
+        },
+        "the_bound_of_a_row_is_lost": {
+          "function": "rtdb_fold_core::erasure::closed_bounds::row_bound",
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "find": "        next += 1;\n    }\n    latest\n}",
+          "replace": "        next += 1;\n    }\n    None\n}",
+          "defect": "Closes no receipt although an entry of the row takes effect."
+        },
+        "an_attachment_without_rows_lists_none": {
+          "function": "rtdb_fold_core::erasure::dependency_step::lists_rows",
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "find": "{ rows <= bound }",
+          "replace": "{ rows > 0 && rows <= bound }",
+          "defect": "Names the tables of an attachment that has no row."
+        },
+        "a_full_list_of_tables_is_not_listed": {
+          "function": "rtdb_fold_core::erasure::dependency_step::lists_tables",
+          "file": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+          "find": "{ !any && tables <= bound }",
+          "replace": "{ !any && tables < bound }",
+          "defect": "Names the lineage for as many tables as the bound admits."
+        },
+        "versions_order_erases_of_different_times": {
+          "function": "rtdb_fold_core::erasure::join_step::admitted_before",
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "else { coming.0.0 < held.0.0 }",
+          "replace": "else { coming.1 < held.1 }",
+          "defect": "Orders two erases of different times by their versions."
+        },
+        "nothing_is_lacking": {
+          "function": "rtdb_fold_core::erasure::join_step::all_lacking",
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "    lacking\n}",
+          "replace": "    Vec::new()\n}",
+          "defect": "Tells none of the entries that the other side lacks."
+        },
+        "an_equal_version_is_earlier": {
+          "function": "rtdb_fold_core::erasure::join_step::earlier",
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "earlier(coming: Version, held: Version) -> bool { coming.0 < held.0 }",
+          "replace": "earlier(coming: Version, held: Version) -> bool { coming.0 <= held.0 }",
+          "defect": "Puts a version before itself."
+        },
+        "an_equal_time_is_later": {
+          "function": "rtdb_fold_core::erasure::join_step::later",
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "later(coming: Timestamp, held: Timestamp) -> bool { coming.0 > held.0 }",
+          "replace": "later(coming: Timestamp, held: Timestamp) -> bool { coming.0 >= held.0 }",
+          "defect": "Puts a time after itself."
+        },
+        "an_equal_deadline_is_sooner": {
+          "function": "rtdb_fold_core::erasure::join_step::sooner",
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "sooner(coming: Timestamp, held: Timestamp) -> bool { coming.0 < held.0 }",
+          "replace": "sooner(coming: Timestamp, held: Timestamp) -> bool { coming.0 <= held.0 }",
+          "defect": "Puts a deadline before itself."
+        },
+        "a_wider_mark_ignores_its_ordinal": {
+          "function": "rtdb_fold_core::erasure::join_step::wider",
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "!held.covers(coming.time, coming.version, coming.ordinal)",
+          "replace": "!held.covers(coming.time, coming.version, 0)",
+          "defect": "Drops a mark that takes a later event of the same version."
+        },
+        "only_a_value_that_stays_is_noted": {
+          "function": "rtdb_fold_core::erasure::join_step::note",
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "if !stays { held.insert(key, value); }",
+          "replace": "if stays { held.insert(key, value); }",
+          "defect": "Overwrites the value that is preferred and drops the first one under a key."
+        },
+        "a_single_entry_is_not_joined": {
+          "function": "rtdb_fold_core::erasure::join_step::join",
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "    let entries = other.iter();\n",
+          "replace": "    if other.len() == 1 { return; }\n    let entries = other.iter();\n",
+          "defect": "Loses the entry of a map that holds only one."
+        },
+        "a_held_key_is_lacking": {
+          "function": "rtdb_fold_core::erasure::join_step::lacks",
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "    false\n}\n\n/// Every entry of `asked`",
+          "replace": "    true\n}\n\n/// Every entry of `asked`",
+          "defect": "Says that a key is missing where every one is held."
+        },
+        "a_mark_never_covers": {
+          "function": "rtdb_fold_core::erasure::ledger_mark::LedgerMark::covers",
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "            at += 1;\n        }\n        true\n",
+          "replace": "            at += 1;\n        }\n        false\n",
+          "defect": "Denies that a mark reaches the entries that it reaches."
+        },
+        "the_earliest_mark_names_no_ledger": {
+          "function": "rtdb_fold_core::erasure::ledger_mark::LedgerMark::earliest",
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "        out\n    }",
+          "replace": "        Self(Vec::new())\n    }",
+          "defect": "Forgets every ledger that both marks name."
+        },
+        "an_equal_mark_overtakes": {
+          "function": "rtdb_fold_core::erasure::ledger_mark::admit_publication",
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "        at += 1;\n    }\n    PublicationAdmission::Admit\n}",
+          "replace": "        at += 1;\n    }\n    PublicationAdmission::Overtaken\n}",
+          "defect": "Refuses a rewrite that applied exactly what counts now."
+        },
+        "only_the_first_line_is_named": {
+          "function": "rtdb_fold_core::erasure::ledger_mark::name_all",
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "while at < rows.len() {",
+          "replace": "while at < rows.len() && at < 1 {",
+          "defect": "Leaves out the issuer of every line after the first."
+        },
+        "an_issuer_between_two_is_not_named": {
+          "function": "rtdb_fold_core::erasure::ledger_mark::name_once",
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "if let Ordering::Greater = held.cmp(&issuer) { break; }",
+          "replace": "if let Ordering::Greater = held.cmp(&issuer) { return; }",
+          "defect": "Leaves out an issuer that comes before one in the list."
+        },
+        "the_first_mark_is_the_older": {
+          "function": "rtdb_fold_core::erasure::ledger_mark::older_of",
+          "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
+          "find": "(Some(x), Some(y)) => if x <= y { Some(x) } else { Some(y) },",
+          "replace": "(Some(x), Some(_)) => Some(x),",
+          "defect": "Takes the first of two marks where the second is older."
+        },
+        "a_mark_covers_later_versions": {
+          "function": "rtdb_fold_core::erasure::mark_step::EraseMark::covers",
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "find": "return version < self.version;",
+          "replace": "return version > self.version;",
+          "defect": "Covers the versions after the erase and not those before it."
+        },
+        "an_erase_reflected_at_zero_takes_its_own_time": {
+          "function": "rtdb_fold_core::erasure::mark_step::EraseMark::of_row",
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "find": "time: Timestamp(t_e.0 - 1)",
+          "replace": "time: t_e",
+          "defect": "Takes the versions at the time of an erase that the first version already reflected."
+        },
+        "an_unreflected_erase_takes_effect_at_its_position": {
+          "function": "rtdb_fold_core::erasure::mark_step::takes_effect_at",
+          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
+          "find": "        None => u64::MAX,\n",
+          "replace": "        None => position,\n",
+          "defect": "Reads the position of a foreign history as a version of this one."
+        },
+        "a_boundary_of_another_issuer_counts": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::boundary_erased_above",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "    same_issuer && boundary_version > through\n}",
+          "replace": "    boundary_version > through\n}",
+          "defect": "Counts a ledger boundary that another issuer wrote."
+        },
+        "only_a_resolved_erase_stays_owed": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::family_owed_retained",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "-> bool {\n    !is_resolved\n}",
+          "replace": "-> bool {\n    is_resolved\n}",
+          "defect": "Drops the erases that are owed and keeps those that are resolved."
+        },
+        "only_an_entry_left_out_erases_rows": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::has_erased_rows_in_table",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "    has_local_entry || has_left_out_entry\n}",
+          "replace": "    has_left_out_entry\n}",
+          "defect": "Overlooks an erase that these masks hold themselves."
+        },
+        "a_foreign_history_is_borrowed": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::history_projection_mode",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "    if has_foreign {\n        ProjectionMode::BindForeign",
+          "replace": "    if has_foreign && has_projected {\n        ProjectionMode::BindForeign",
+          "defect": "Borrows the masks of a foreign history without binding its boundaries."
+        },
+        "a_filled_entry_stays_left_out": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::left_out_retained_after_fill",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "    has_filter && !table_in_filter\n}",
+          "replace": "    has_filter || !table_in_filter\n}",
+          "defect": "Leaves out an entry whose rows were just filled."
+        },
+        "a_named_table_is_not_selected": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::left_out_table_selected",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "    !has_filter || table_in_filter\n}",
+          "replace": "    !has_filter\n}",
+          "defect": "Hides an entry left out of a table that the caller asked about."
+        },
+        "a_mask_with_left_out_rows_is_empty": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::mask_is_empty",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "    all_tables_empty && !has_closed_units && left_out_empty\n}",
+          "replace": "    all_tables_empty && !has_closed_units\n}",
+          "defect": "Takes masks for empty although ledger rows were left out."
+        },
+        "a_taken_mark_explains_no_page": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::missing_page_explained",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "    single_iid && (whole_covers || taken_covers)\n}",
+          "replace": "    single_iid && whole_covers\n}",
+          "defect": "Reports a page as lost that a taken mark explains."
+        },
+        "shorter_runs_replace_the_held_ones": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::open_runs_replaces",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "    held_through < candidate_through\n}",
+          "replace": "    held_through != candidate_through\n}",
+          "defect": "Replaces open runs with ones that reach less far."
+        },
+        "a_present_position_is_flagged_absent": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::own_read_header",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "Some(pos) => (1u8, pos),",
+          "replace": "Some(pos) => (0u8, pos),",
+          "defect": "Commits a read through a position as if it had none."
+        },
+        "a_ledger_is_read_through_zero": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::read_through_action",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "Some(pos) => ReadThroughAction::Set(pos),",
+          "replace": "Some(_) => ReadThroughAction::Set(0),",
+          "defect": "Forgets how far a ledger was read."
+        },
+        "a_sum_that_overflows_keeps_the_base": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::resolution_parts_join",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "    } else {\n        u64::MAX\n    };",
+          "replace": "    } else {\n        base_entries\n    };",
+          "defect": "Counts only the entries of the first part where the sum is out of range."
+        },
+        "a_single_boundary_drops_the_row": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::row_boundary_retention",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "    if kept_count > 0 {",
+          "replace": "    if kept_count > 1 {",
+          "defect": "Drops a row that still keeps one boundary."
+        },
+        "only_the_last_shared_version_is_covered": {
+          "function": "rtdb_fold_core::erasure::mask::mask_step::source_prefix_covers",
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
+          "find": "    mark_version <= through\n}",
+          "replace": "    mark_version == through\n}",
+          "defect": "Leaves out every shared version before the last."
+        },
+        "an_uncounted_ledger_is_admitted": {
+          "function": "rtdb_fold_core::erasure::mask_step::admits",
+          "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
+          "find": "(Some(_), None) => PublicationAdmission::Uncounted,",
+          "replace": "(Some(_), None) => PublicationAdmission::Admit,",
+          "defect": "Publishes a job that applied an erase which no longer counts."
+        },
+        "an_equal_reading_does_not_reach": {
+          "function": "rtdb_fold_core::erasure::mask_step::reaches",
+          "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
+          "find": "(Some(later), Some(newest)) => newest <= later,",
+          "replace": "(Some(later), Some(newest)) => newest < later,",
+          "defect": "Says that a reading lacks its own newest entry."
+        },
+        "an_only_deadline_is_lost": {
+          "function": "rtdb_fold_core::erasure::missed_step::earlier_of",
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "        (None, other) => other,\n",
+          "replace": "        (None, _) => None,\n",
+          "defect": "Drops the deadline that has no other beside it."
+        },
+        "only_the_first_deadline_of_a_list_counts": {
+          "function": "rtdb_fold_core::erasure::missed_step::earliest_in",
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "while next < entries.len() {",
+          "replace": "while next < entries.len() && next < 1 {",
+          "defect": "Overlooks every deadline of the list after the first."
+        },
+        "the_deadlines_of_a_map_change_nothing": {
+          "function": "rtdb_fold_core::erasure::missed_step::earliest_of",
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "    Ok(kept)\n}\n\n/// The same over a list.",
+          "replace": "    Ok(sofar)\n}\n\n/// The same over a list.",
+          "defect": "Answers with the deadline that was there before the entries were read."
+        },
+        "a_row_without_an_older_mark_misses_nothing": {
+          "function": "rtdb_fold_core::erasure::missed_step::mark_span",
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "None => Some((None, ours.time)),",
+          "replace": "None => None,",
+          "defect": "Hides that older masks miss every erase of the row."
+        },
+        "a_single_entry_has_no_span": {
+          "function": "rtdb_fold_core::erasure::missed_step::missed_spans",
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "entries: &BTreeMap<K, V>, span: F) {\n    let walk",
+          "replace": "entries: &BTreeMap<K, V>, span: F) {\n    if entries.len() == 1 { return; }\n    let walk",
+          "defect": "Lists no span for a map that holds only one entry."
+        },
+        "the_end_of_a_span_is_its_deadline": {
+          "function": "rtdb_fold_core::erasure::missed_step::span_deadline",
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "return Ok(earliest);",
+          "replace": "return Ok(last);",
+          "defect": "Takes the time of the last erase for a deadline."
+        },
+        "an_erase_past_the_applying_record_is_accepted": {
+          "function": "rtdb_fold_core::publish_step::accepts_erase_position",
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "find": "    catalog <= applying && applying == erase\n}",
+          "replace": "    catalog <= applying && applying <= erase\n}",
+          "defect": "Accepts an erase that a later record made."
+        },
+        "an_empty_tail_attaches": {
+          "function": "rtdb_fold_core::publish_step::attaches_tail",
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "find": "    lower == flushed && lower < upper && upper < at\n}",
+          "replace": "    lower == flushed && upper < at\n}",
+          "defect": "Attaches a tail that ends at or before its start."
+        },
+        "an_open_life_covers_no_cut": {
+          "function": "rtdb_fold_core::publish_step::covers_cut",
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "find": "            Some(closed) => cut < closed,\n            None => true,",
+          "replace": "            Some(closed) => cut < closed,\n            None => false,",
+          "defect": "Says that a file which was never removed does not live at the cut."
         }
       }
     },
