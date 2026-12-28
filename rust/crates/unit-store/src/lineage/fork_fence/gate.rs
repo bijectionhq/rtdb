@@ -177,7 +177,7 @@ pub struct FenceGate {
     interval: Duration,
     marks: Arc<dyn FenceMarks>,
     state: Arc<RwLock<GateState>>,
-    settled: watch::Sender<KeeperLsn>,
+    settled: watch::Sender<Lsn>,
     recovery_due: watch::Sender<bool>,
     sent_through: Arc<AtomicU64>,
     last_gated: Arc<std::sync::Mutex<Tick>>,
@@ -195,7 +195,7 @@ pub struct GateTicket {
     sent_through: Arc<AtomicU64>,
     last_gated: Arc<std::sync::Mutex<Tick>>,
     monotonic: Arc<dyn Monotonic>,
-    last: Option<KeeperLsn>,
+    last: Option<Lsn>,
     _state: OwnedRwLockReadGuard<GateState>,
 }
 
@@ -227,7 +227,7 @@ impl FenceGate {
             state: Arc::new(RwLock::new(GateState {
                 view: SlotView::default(), draining: BTreeMap::new(), masks: BTreeMap::new(), final_holds: BTreeSet::new(), read_at: None, lease: LeaseStand::Absent,
             })),
-            settled: watch::channel(head).0,
+            settled: watch::channel(Lsn(head.0)).0,
             recovery_due: watch::channel(false).0,
             sent_through: Arc::new(AtomicU64::new(head.0)),
             last_gated: Arc::new(std::sync::Mutex::new(monotonic.now())),
@@ -289,7 +289,7 @@ impl FenceGate {
                     sent_through: Arc::clone(&self.sent_through),
                     last_gated: Arc::clone(&self.last_gated),
                     monotonic: Arc::clone(&self.monotonic),
-                    last: Some(last),
+                    last: Some(Lsn(last.0)),
                     _state: state,
                 }));
             }
@@ -338,7 +338,7 @@ impl FenceGate {
     pub fn acknowledge(&self, through: KeeperLsn) {
         self.settled.send_if_modified(|settled| {
             if !gate_step::settles_more(settled.0, through.0) { return false; }
-            *settled = through;
+            *settled = Lsn(through.0);
             true
         });
     }
@@ -365,8 +365,8 @@ impl FenceGate {
         Ok(())
     }
 
-    fn sent_through(&self) -> KeeperLsn {
-        KeeperLsn(self.sent_through.load(Ordering::Acquire))
+    fn sent_through(&self) -> Lsn {
+        Lsn(self.sent_through.load(Ordering::Acquire))
     }
 
     /// The lease this gate holds. One whose last write has no answer is opened again first: that CAS takes a new `seq`, so
@@ -435,7 +435,7 @@ impl FenceGate {
         let open = match lease.state {
             FenceLeaseState::Open { fence_seen, .. } if fence_seen == view.gating_gen => None,
             FenceLeaseState::Open { .. } | FenceLeaseState::Opening { .. } => Some(FenceLease {
-                state: FenceLeaseState::Open { fence_seen: view.gating_gen, sent_through: Lsn(self.sent_through().0) }, ..*lease
+                state: FenceLeaseState::Open { fence_seen: view.gating_gen, sent_through: self.sent_through() }, ..*lease
             }),
             FenceLeaseState::Ended { .. } => return Err(fenced()),
         };
@@ -536,7 +536,7 @@ impl FenceGate {
         let observed = previous.map(|(lease, tag)| (lease.epoch, lease.seq, tag));
         match gate_w33_step::lease_opening(self.epoch, observed) {
             LeaseOpening::Write { seq, expected } => {
-                let state = FenceLeaseState::Opening { sent_through: Lsn(self.sent_through().0) };
+                let state = FenceLeaseState::Opening { sent_through: self.sent_through() };
                 Ok((FenceLease { epoch: self.epoch, seq, state }, expected))
             }
             LeaseOpening::Fenced => Err(fenced()),
@@ -581,7 +581,7 @@ impl FenceGate {
         if !gate_w33_step::may_end(settled, last.0, *self.recovery_due.borrow()) {
             return Ok(());
         }
-        let ended = FenceLease { state: FenceLeaseState::Ended { last: Lsn(last.0) }, ..lease };
+        let ended = FenceLease { state: FenceLeaseState::Ended { last }, ..lease };
         self.replace_lease(&mut state, ended).await?;
         state.read_at = None;
         Ok(())
@@ -873,7 +873,7 @@ mod tests {
         gate.settle_recovered(KeeperLsn(4)).await.unwrap();
         let expected = FenceLease { state: FenceLeaseState::Open { fence_seen, sent_through: Lsn(4) }, ..before };
         assert_eq!(stored(&gate).await, expected);
-        assert_eq!(gate.sent_through(), KeeperLsn(4));
+        assert_eq!(gate.sent_through(), Lsn(4));
         let repaired = FenceLease::read(&gate.store, FAMILY, STREAM).await.unwrap();
         gate.settle_recovered(KeeperLsn(4)).await.unwrap();
         assert_eq!(FenceLease::read(&gate.store, FAMILY, STREAM).await.unwrap(), repaired);
