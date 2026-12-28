@@ -26,7 +26,7 @@ use std::cmp::Ordering;
 use crate::{model::Value, ordered_merge::keyset, query::tuple_expr::compare_values};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use crate::{
-    ordered_merge::{keyset::{between, shorter}, position::{beside, settled, Keys, Steps}},
+    ordered_merge::{keyset::{between, shorter}, position::{answers, beside, settled, Keys, Steps}},
     query::tuple_expr::value_order::{order, rank_of}, seek::term::ordered,
 };
 #[cfg(all(verus_keep_ghost, typed_area))]
@@ -361,7 +361,7 @@ impl JoinKey {
             |i: usize| -> (Ordering, bool) { (compare_values(&left[i], &right[i]), descends(i)) }
         };
         #[cfg(all(verus_keep_ghost, typed_area))]
-        proof_with! { Ghost(steps) }
+        proof! { assert(answers(step, shorter(left@.len() as int, right@.len() as int), steps)); }
         let out = keyset::compare(left.len(), right.len(), step);
         #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
@@ -389,7 +389,7 @@ impl Ord for JoinKey {
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == key_order(*self, *other)))]
     fn cmp(&self, other: &Self) -> Ordering {
         #[cfg(all(verus_keep_ghost, typed_area))]
-        proof_with! { Ghost(compared_values()) }
+        proof! { assert(keyset::compares_as(compare_values, compared_values())); }
         let out = keyset::componentwise(self.0.as_slice(), other.0.as_slice(), compare_values);
         #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {

@@ -9,9 +9,9 @@ use crate::field::{Key, Scalar, key, key_before, tag};
 use crate::lex;
 use crate::order::compare_scalars;
 use crate::ordered_merge::{
-    keyset::{self, between, comes_first, positions_are_ordered},
+    keyset::{self, between, comes_first, positions_are_ordered, shorter},
     page::reversed,
-    position::{Keys, Steps, beside, lawful},
+    position::{Keys, Steps, answers, beside, lawful},
 };
 use crate::page_merge::{First, less, orders};
 use std::cmp::Ordering;
@@ -123,7 +123,7 @@ fn two_positions_compare_by_their_values(left: &[Scalar<'_>], right: &[Scalar<'_
             (order, at < down.len() && down[at])
         }
     };
-    proof_with! { Ghost(steps) }
+    proof! { assert(answers(step, shorter(left@.len() as int, right@.len() as int), steps)); }
     let out = keyset::compare(left.len(), right.len(), step);
     out
 }

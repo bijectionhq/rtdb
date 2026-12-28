@@ -21,6 +21,14 @@ verus! {
 /// How two values compare.
 pub type Said<T> = spec_fn(T, T) -> Ordering;
 
+pub open spec fn compares_as<T, F: Fn(&T, &T) -> Ordering>(by: F, ord: Said<T>) -> bool {
+    forall|a: &T, b: &T, said: Ordering| #[trigger] by.ensures((a, b), said) ==> said == ord(*a, *b)
+}
+
+spec fn ascending<T>(ord: Said<T>, left: Seq<T>, right: Seq<T>) -> Steps {
+    |i: int| (ord(left[i], right[i]), false)
+}
+
 pub open spec fn shorter(left: int, right: int) -> int { if left < right { left } else { right } }
 
 /// Of two positions that tie as far as both go, the shorter comes first.
@@ -116,16 +124,14 @@ pub(crate) proof fn positions_are_ordered<V>(keys: Keys<V>)
 /// Compares a position of `left` values with one of `right`. `step` compares one pair and says whether its key descends. It
 /// is asked only for places that both have, and for none after the first difference.
 #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
-    with Ghost(steps): Ghost<Steps>
     requires
         forall|i: usize| i < left && i < right ==> #[trigger] step.requires((i,)),
-        forall|i: usize, said: (Ordering, bool)| i < left && i < right && #[trigger] step.ensures((i,), said) ==> said == steps(i as int),
-    ensures out == by_length(settled(steps, shorter(left as int, right as int)), left as int, right as int),
+        exists|steps: Steps| #[trigger] answers(step, shorter(left as int, right as int), steps),
+    ensures forall|steps: Steps| #[trigger] answers(step, shorter(left as int, right as int), steps) ==>
+        out == by_length(settled(steps, shorter(left as int, right as int)), left as int, right as int),
 ))]
 pub(crate) fn compare<F: Fn(usize) -> (Ordering, bool)>(left: usize, right: usize, step: F) -> Ordering {
     let both = if left < right { left } else { right };
-    #[cfg(all(verus_keep_ghost, typed_area))]
-    proof! { assert(answers(step, both as int, steps)); }
     let said = settle(both, step);
     match said {
         Ordering::Equal => {
@@ -143,34 +149,41 @@ pub(crate) fn compare<F: Fn(usize) -> (Ordering, bool)>(left: usize, right: usiz
 
 /// Compares two lists by their elements, as `by` compares two of them, and then by their lengths.
 #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
-    with Ghost(ord): Ghost<Said<T>>
     requires
         forall|a: &T, b: &T| #[trigger] by.requires((a, b)),
-        forall|a: &T, b: &T, said: Ordering| #[trigger] by.ensures((a, b), said) ==> said == ord(*a, *b),
-    ensures
-        forall|down: spec_fn(int) -> bool, len: int| (forall|i: int| !#[trigger] down(i)) ==>
-            out == #[trigger] between(Keys { ord, down, len }, left@, right@),
+        exists|ord: Said<T>| #[trigger] compares_as(by, ord),
+    ensures forall|keys: Keys<T>| compares_as(by, keys.ord) && (forall|i: int| !#[trigger] (keys.down)(i)) ==>
+        out == #[trigger] between(keys, left@, right@),
 ))]
 #[allow(clippy::indexing_slicing, reason = "`compare` asks only for places that both lists have.")]
 pub fn componentwise<T, F: Fn(&T, &T) -> Ordering>(left: &[T], right: &[T], by: F) -> Ordering {
     let (many, more) = (left.len(), right.len());
-    #[cfg(all(verus_keep_ghost, typed_area))]
-    proof_decl! { let ghost steps: Steps = |i: int| (ord(left@[i], right@[i]), false); }
     let step = {
         #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(said =>
             requires i < left@.len(), i < right@.len(),
-            ensures said == steps(i as int),
+            ensures forall|ord: Said<T>| #[trigger] compares_as(by, ord) ==>
+                said == (ord(left@[i as int], right@[i as int]), false),
         ))]
         |i: usize| -> (Ordering, bool) { (by(&left[i], &right[i]), false) }
     };
     #[cfg(all(verus_keep_ghost, typed_area))]
-    proof_with! { Ghost(steps) }
+    proof! {
+        let both = shorter(many as int, more as int);
+        assert forall|ord: Said<T>| #[trigger] compares_as(by, ord) implies
+            answers(step, both, ascending(ord, left@, right@)) by {}
+        let ord = choose|ord: Said<T>| #[trigger] compares_as(by, ord);
+        assert(compares_as(by, ord));
+        assert(answers(step, both, ascending(ord, left@, right@)));
+    }
     let out = compare(many, more, step);
     #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
-        assert forall|down: spec_fn(int) -> bool, len: int| (forall|i: int| !#[trigger] down(i)) implies
-            out == #[trigger] between(Keys { ord, down, len }, left@, right@) by {
-            alike_steps_settle_alike(steps, beside(Keys { ord, down, len }, left@, right@), shorter(many as int, more as int));
+        assert forall|keys: Keys<T>| compares_as(by, keys.ord) && (forall|i: int| !#[trigger] (keys.down)(i)) implies
+            out == #[trigger] between(keys, left@, right@) by {
+            let steps = ascending(keys.ord, left@, right@);
+            let both = shorter(many as int, more as int);
+            assert(answers(step, both, steps));
+            alike_steps_settle_alike(steps, beside(keys, left@, right@), both);
         }
     }
     out
