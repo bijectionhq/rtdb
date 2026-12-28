@@ -12,7 +12,7 @@ use vstd::prelude::*;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Break<C> {
-    /// Which one of this process: a later break has another number, so an observer never takes two for one.
+    /// The number advances with each new break until it reaches `u64::MAX`.
     pub number: u64,
     /// The code of the last refusal, `None` where nothing was answered yet.
     pub code: Option<C>,
@@ -55,7 +55,7 @@ impl<C: Copy> Breaks<C> {
             out.has_worked() == self.has_worked(),
             self.standing() is Some ==> out.standing() == self.standing() && out.begun() == self.begun(),
             self.standing() is None ==> (out.standing() matches Some(now) && now.code is None && now.number == out.begun())
-                && (self.begun() < u64::MAX ==> out.begun() == self.begun() + 1),
+                && out.begun() == if self.begun() < u64::MAX { self.begun() + 1 } else { u64::MAX as int },
     ))]
     pub(super) fn begin(self) -> Self {
         if self.now.is_some() { return self; }
@@ -99,5 +99,22 @@ impl<C: Copy> Breaks<C> {
             Some(standing) => standing.code.is_none(),
             None => true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Breaks;
+
+    #[test]
+    fn a_new_break_at_the_counter_limit_keeps_the_number_and_clears_the_refusal() {
+        let log = Breaks { begun: u64::MAX - 1, now: None, worked: true };
+        let refused = log.begin().refused(1u8);
+        assert_eq!(refused.now().unwrap().number, u64::MAX);
+        let next = refused.succeeded().begin();
+        let standing = next.now().unwrap();
+        assert_eq!(standing.number, u64::MAX);
+        assert_eq!(standing.code, None);
+        assert!(next.works());
     }
 }

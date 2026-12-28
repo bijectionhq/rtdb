@@ -141279,6 +141279,62 @@
         "rtdb_served::served::settle_step::walks_on": "rust/crates/served/src/served/settle_step.rs"
       },
       "controls": {
+        "break_counter_wraps": {
+          "function": "rtdb_served::served::breaks::Breaks::begin",
+          "file": "rust/crates/served/src/served/breaks.rs",
+          "find": "let begun = self.begun.saturating_add(1);",
+          "replace": "let begun = if self.begun == u64::MAX { 0 } else { self.begun.saturating_add(1) };",
+          "defect": "Reuses number zero when the break counter is exhausted."
+        },
+        "break_discards_history": {
+          "function": "rtdb_served::served::breaks::Breaks::succeeded",
+          "file": "rust/crates/served/src/served/breaks.rs",
+          "find": "Self { begun: self.begun, now: None, worked: true }",
+          "replace": "Self { begun: 0, now: None, worked: true }",
+          "defect": "Restarts the counter after success so a later break can reuse an earlier number."
+        },
+        "break_hides_pending": {
+          "function": "rtdb_served::served::breaks::Breaks::now",
+          "file": "rust/crates/served/src/served/breaks.rs",
+          "find": "fn now(self) -> Option<Break<C>> { self.now }",
+          "replace": "fn now(self) -> Option<Break<C>> { match self.now { Some(b) if b.code.is_none() => None, other => other } }",
+          "defect": "Hides an attempt until the keeper answers it."
+        },
+        "break_in_flight_disables_log": {
+          "function": "rtdb_served::served::breaks::Breaks::works",
+          "file": "rust/crates/served/src/served/breaks.rs",
+          "find": "Some(standing) => standing.code.is_none(),",
+          "replace": "Some(_) => false,",
+          "defect": "Reports a previously working log as failed while the next attempt awaits an answer."
+        },
+        "break_keeps_old_refusal": {
+          "function": "rtdb_served::served::breaks::Breaks::refused",
+          "file": "rust/crates/served/src/served/breaks.rs",
+          "find": "Some(Break { number: standing.number, code: Some(code) })",
+          "replace": "Some(Break { number: standing.number, code: standing.code })",
+          "defect": "Reports the previous refusal in place of the most recent one."
+        },
+        "break_starts_at_one": {
+          "function": "rtdb_served::served::breaks::Breaks::new",
+          "file": "rust/crates/served/src/served/breaks.rs",
+          "find": "Self { begun: 0, now: None, worked: false }",
+          "replace": "Self { begun: 1, now: None, worked: false }",
+          "defect": "Counts a break before the first attempt."
+        },
+        "settlement_ignores_only_claim": {
+          "function": "rtdb_served::served::settle_step::open",
+          "file": "rust/crates/served/src/served/settle_step.rs",
+          "find": "if open_count == 0 {",
+          "replace": "if open_count <= 1 {",
+          "defect": "Calls an ended node settled while one claim remains open."
+        },
+        "settlement_walk_never_advances": {
+          "function": "rtdb_served::served::settle_step::walks_on",
+          "file": "rust/crates/served/src/served/settle_step.rs",
+          "find": "Some(steps + 1)",
+          "replace": "Some(steps)",
+          "defect": "Omits the segment just read from the pass budget."
+        },
         "durable_ignores_checkpoint": {
           "function": "rtdb_served::served::ledger::tail_end::TailEnd::in_durable",
           "file": "rust/crates/served/src/served/ledger/tail_end.rs",
