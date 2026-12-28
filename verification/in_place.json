@@ -68159,6 +68159,7 @@
         "rtdb_log::scoped_head::head_step::retirement_receipt": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::seal_over": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::told_predecessor": "rust/crates/log/src/scoped_head/head_step.rs",
+        "rtdb_log::scoped_head::head_step::written_birth": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::judge::judge_w50_step::consumes_move": "rust/crates/log/src/scoped_head/judge_w50_step.rs",
         "rtdb_log::scoped_head::judge::judge_w50_step::review": "rust/crates/log/src/scoped_head/judge_w50_step.rs",
         "rtdb_log::scoped_head::kept_evidence::kept_evidence_step::is_disposed": "rust/crates/log/src/scoped_head/kept_evidence_step.rs",
@@ -69230,6 +69231,12 @@
           "file": "rust/crates/log/src/database_scope/boundary_step.rs",
           "find": "    scoped && base == through\n",
           "replace": "    scoped && base <= through\n"
+        },
+        "log_retries_unrelated_birth_refusal": {
+          "function": "rtdb_log::scoped_head::head_step::written_birth",
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "Err((false, refusal)) => Some(Err(refusal)),",
+          "replace": "Err((false, _)) => None,"
         },
         "log_retirement_credits_another_order": {
           "function": "rtdb_log::scoped_head::head_step::retirement_receipt",

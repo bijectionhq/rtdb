@@ -1150,10 +1150,14 @@ fn head_birth(db: &DbRef, bytes: &[u8], replication: Replication) -> Result<Opti
 
 /// As [`decode_head_birth`], for a reader that runs no replication policy: under the one that wrote the birth.
 pub fn decode_written_birth(db: &DbRef, bytes: &[u8]) -> Result<Option<SealedBirth>, HeadRefusal> {
-    match head_birth(db, bytes, Replication::Standard) {
-        Err(HeadRefusal::Ruled(Ruling::Unread(unread))) if unread.code == rtdb_frame_evidence::errors::REPLICATION_DIFFERS =>
-            head_birth(db, bytes, Replication::Standard.other()),
-        read => read,
+    let read = head_birth(db, bytes, Replication::Standard).map_err(|refusal| {
+        let differs = matches!(&refusal, HeadRefusal::Ruled(Ruling::Unread(unread))
+            if unread.code.is(&rtdb_frame_evidence::errors::REPLICATION_DIFFERS));
+        (differs, refusal)
+    });
+    match head_step::written_birth(read) {
+        Some(answer) => answer,
+        None => head_birth(db, bytes, Replication::Standard.other()),
     }
 }
 

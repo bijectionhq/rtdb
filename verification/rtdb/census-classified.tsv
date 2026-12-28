@@ -23765,7 +23765,7 @@ rust/crates/log/src/scoped_head.rs	decode_head_birth	shell	Translates the typed 
 rust/crates/log/src/scoped_head.rs	decode_head_record	shell	head_step::held_predecessor, refusal::unread_evidence decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	decode_public_head	shell	Selects the public bytes from the logical birth slot and returns the decoded head record.
 rust/crates/log/src/scoped_head.rs	decode_restores	shell	refusal::read_elsewhere decides; thin structural adapter
-rust/crates/log/src/scoped_head.rs	decode_written_birth	shell	head_step::held_predecessor, refusal::unread_evidence, refusal::read_elsewhere decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	decode_written_birth	shell	Projects the unread replication code through Code::is and reads under the other policy only when written_birth requests it.
 rust/crates/log/src/scoped_head.rs	encode_restores	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	encode_with_birth	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	epoch_predecessor	shell	head_step::told_predecessor decides; thin structural adapter

@@ -11,6 +11,7 @@
     "rust/crates/log/src/scoped_head.rs"
   ],
   "required_functions": {
+    "proof::head_step::written_birth": "rust/crates/log/src/scoped_head/head_step.rs",
     "proof::head_step::retirement_read_step": "rust/crates/log/src/scoped_head/head_step.rs",
     "proof::head_step::retirement_receipt": "rust/crates/log/src/scoped_head/head_step.rs",
     "proof::head_step::publication_reply_step": "rust/crates/log/src/scoped_head/head_step.rs",
@@ -30,6 +31,23 @@
     "proof::head_step::readable": "rust/crates/log/src/scoped_head/head_step.rs"
   },
   "controls": {
+    "log_retries_unrelated_birth_refusal": {
+      "defect": "Retries an unrelated birth refusal under another replication policy.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "Err((false, refusal)) => Some(Err(refusal)),",
+          "replace": "Err((false, _)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "written_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "log_retirement_credits_another_order": {
       "defect": "Returns the requested receipt even though another order retired the child.",
       "mutate": [

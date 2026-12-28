@@ -237,6 +237,21 @@ pub(super) fn told_predecessor<T>(hot: bool, epoch: u64, held: Option<(u64, T)>)
     }
 }
 
+/// Only a replication mismatch asks for a second read under the other policy.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match read {
+        Ok(birth) => Some(Ok(birth)),
+        Err((differs, refusal)) => if differs { None } else { Some(Err(refusal)) },
+    },
+))]
+pub(super) fn written_birth<T, E>(read: Result<T, (bool, E)>) -> Option<Result<T, E>> {
+    match read {
+        Ok(birth) => Some(Ok(birth)),
+        Err((true, _)) => None,
+        Err((false, refusal)) => Some(Err(refusal)),
+    }
+}
+
 /// Only a lost comparison lets the publisher try again on a fresh head.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match reply {
@@ -286,6 +301,14 @@ pub(super) fn retirement_receipt<R>(receipt: R, same: Option<bool>) -> Retiremen
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_birth_and_an_unrelated_refusal_are_final() {
+        assert_eq!(written_birth::<Option<u8>, u8>(Ok(None)), Some(Ok(None)));
+        assert_eq!(written_birth::<_, u8>(Ok(Some(7))), Some(Ok(Some(7))));
+        assert_eq!(written_birth::<u8, _>(Err((false, 9))), Some(Err(9)));
+        assert_eq!(written_birth::<u8, _>(Err((true, 9))), None);
+    }
 
     #[test]
     fn only_a_lost_publication_retries() {
