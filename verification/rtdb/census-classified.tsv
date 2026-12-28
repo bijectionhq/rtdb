@@ -2414,6 +2414,11 @@ rust/crates/adapter-services/src/idle_owner.rs	connect_info	shell	Returns the un
 rust/crates/adapter-services/src/idle_owner.rs	mark	shell	Sends the requested version over the budgeted channel and returns the peer’s in-band anomaly or both mark fields.
 rust/crates/adapter-services/src/idle_owner.rs	new	shell	Constructs the mark transport with unadmitted request memory at the wire message limit.
 rust/crates/adapter-services/src/idle_owner.rs	non_mark_refusal	shell	Builds the fixed permission-denied status for other methods.
+rust/crates/adapter-services/src/idle_owner.rs	poll_flush	shell	Forwards the task context to the pinned peer stream and returns its flush poll.
+rust/crates/adapter-services/src/idle_owner.rs	poll_read	shell	Forwards the task context and read buffer to the pinned peer stream and returns its poll.
+rust/crates/adapter-services/src/idle_owner.rs	poll_ready	shell	Reports immediate readiness for the Mark service whose call checks the path and meters the request.
+rust/crates/adapter-services/src/idle_owner.rs	poll_shutdown	shell	Forwards the task context to the pinned peer stream and returns its shutdown poll.
+rust/crates/adapter-services/src/idle_owner.rs	poll_write	shell	Forwards the task context and bytes to the pinned peer stream and returns its write poll.
 rust/crates/adapter-services/src/idle_owner.rs	serve	shell	Serves one supplied stream and logs a connection failure selected by idle_owner_step::session_failure.
 rust/crates/adapter-services/src/idle_owner/mark_codec.rs	decode	shell	charges the frame and checked fields before decoding the bytes accepted by mark_codec_step
 rust/crates/adapter-services/src/idle_owner/mark_codec.rs	decoder	shell	Selects the strict Mark decoder for the response type.
@@ -2811,7 +2816,6 @@ rust/crates/adapter-services/src/verbs.rs	check_read_page	shell	thin verb dispat
 rust/crates/adapter-services/src/verbs.rs	check_read_page_seal	shell	validates provenance with fields, projects window presence and cut position into verbs_step, and checks the requested seal kind before page delivery
 rust/crates/adapter-services/src/verbs.rs	check_sealed_restore_meets	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	check_sealed_rows_page	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	confirm_scopes	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	data_features	shell	Reads the feature names from the compiled release manifest once and borrows the cached list
 rust/crates/adapter-services/src/verbs.rs	database_route	shell	Dispatches the entire DecodedRoute including its optional fork reservation and echoes the decoded directory identity.
 rust/crates/adapter-services/src/verbs.rs	drain	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -2819,7 +2823,6 @@ rust/crates/adapter-services/src/verbs.rs	drop_database	shell	thin verb dispatch
 rust/crates/adapter-services/src/verbs.rs	erase_status	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	feed_position	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	floors_rose	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	heads	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	keep	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	no_archive	shell	names the refusals of an archive that leave the refusal of the live read standing
 rust/crates/adapter-services/src/verbs.rs	pool_envelope	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -2834,7 +2837,6 @@ rust/crates/adapter-services/src/verbs.rs	register_selection_target	shell	thin v
 rust/crates/adapter-services/src/verbs.rs	register_target	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	reply	shell	projects the one reply of a step
 rust/crates/adapter-services/src/verbs.rs	restore	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-services/src/verbs.rs	restore_chain	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	resume	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	retained_floor	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	route_changes	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
