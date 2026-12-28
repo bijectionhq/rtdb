@@ -65,7 +65,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
 }
 
 pub(super) fn incarnation_matches(
-    meta: &rtdb_fold_persisted::history::DbHead, expected: Option<rtdb_typed_model::submit::DatabaseIncarnation>,
+    meta: &rtdb_fold_persisted::history::DbHead, expected: Option<rtdb_submit::submit::DatabaseIncarnation>,
 ) -> bool {
     judgment_step::incarnation_admitted(expected.map(|expected| {
         let current = meta.database_incarnation();
@@ -343,7 +343,7 @@ fn finish_writes(
     decided.metadata.set_globals(writes);
     if let Some(decision) = counter_decision(selected, adapter.counter_actor, witnessed_lower)? {
         use rtdb_fold_persisted::history::OwnerCounterEdit;
-        use rtdb_typed_model::owner_counter::Tenure;
+        use rtdb_bounds::owner_counter::Tenure;
         let epoch = counter_epoch.filter(|epoch| judgment_step::valid_epoch(epoch.0)).ok_or_else(invalid_record)?;
         let tenure = Tenure { database: cut.basis.database, owner: HOME_OWNER, epoch: epoch.0 };
         let edit = OwnerCounterEdit { tenure, decision };
@@ -379,7 +379,7 @@ fn erase_deadline(
 }
 
 pub(super) fn counter_decision(
-    ops: &[adapter::Mutation], actor: Option<rtdb_typed_model::owner_counter::CounterActor>, witnessed_lo: Option<Timestamp>,
+    ops: &[adapter::Mutation], actor: Option<rtdb_bounds::owner_counter::CounterActor>, witnessed_lo: Option<Timestamp>,
 ) -> Result<Option<rtdb_fold_persisted::history::CounterDecision>> {
     use rtdb_fold_persisted::history::CounterDecision;
     if let [adapter::Mutation::SettleOwnerCounter(settlement)] = ops {
@@ -397,7 +397,7 @@ pub(super) fn counter_decision(
 /// The refusal that the receipt of a submission records beside its typed `cause`. A cause that no submission records is a
 /// fault of the record.
 pub(in crate::transact) fn recorded_refusal(cause: &Refusal) -> Anomaly {
-    use rtdb_typed_model::submit::decision::RefusalClass;
+    use rtdb_submit::submit::decision::RefusalClass;
     match RefusalClass::of(cause) {
         Some(RefusalClass::Capacity) => Anomaly::capacity_exceeded(),
         Some(RefusalClass::OutsideEarly | RefusalClass::OutsideLate | RefusalClass::ClockExhausted) =>

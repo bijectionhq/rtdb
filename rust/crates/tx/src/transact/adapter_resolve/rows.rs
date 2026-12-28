@@ -261,7 +261,7 @@ fn change_lookup_requires_a_committed_coordinate_and_complete_place() {
 
 pub(super) fn prefix_eligible(view: &View<'_>, definition: &Defined) -> bool {
     rows_step::prefix_safe(
-        rtdb_typed_model::bound::is_bound_table(&definition.def.table),
+        rtdb_bounds::bound::is_bound_table(&definition.def.table),
         definition.def.instant_series(), definition.def.expires,
         view.meta().visibility(&definition.def.table.table_ref()).is_some(),
     )

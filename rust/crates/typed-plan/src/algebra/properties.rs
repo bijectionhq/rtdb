@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::read::ExactFallback;
+use rtdb_typed_model::read::ExactFallback;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

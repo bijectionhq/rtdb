@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-model/src/submit/submit_step.rs"]
+#[path = "../../../rust/crates/submit/src/submit/submit_step.rs"]
 mod submit_step;
 
 mod laws;

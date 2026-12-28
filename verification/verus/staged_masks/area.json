@@ -1,18 +1,18 @@
 {
   "summary": "Which committed samples of a series a transaction does not see, because its own staged edits displaced them. Exactly the instants in the extent of an edit are displaced, whatever the order of the edits. A walk passes a displaced start and loses no other, and the gaps between the displaced ranges are all that an index may answer for.",
   "caller_sources": [
-    "rust/crates/typed-model/src/instant.rs",
+    "rust/crates/series/src/instant.rs",
     "rust/crates/typed-model/src/read/series/range.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::masks::taken_in": "rust/crates/typed-model/src/instant/masks.rs",
-    "proof::masks::holding": "rust/crates/typed-model/src/instant/masks.rs",
-    "proof::masks::masked": "rust/crates/typed-model/src/instant/masks.rs",
-    "proof::masks::judge": "rust/crates/typed-model/src/instant/masks.rs",
-    "proof::masks::gap_end": "rust/crates/typed-model/src/instant/masks.rs",
+    "proof::masks::taken_in": "rust/crates/series/src/instant/masks.rs",
+    "proof::masks::holding": "rust/crates/series/src/instant/masks.rs",
+    "proof::masks::masked": "rust/crates/series/src/instant/masks.rs",
+    "proof::masks::judge": "rust/crates/series/src/instant/masks.rs",
+    "proof::masks::gap_end": "rust/crates/series/src/instant/masks.rs",
     "proof::laws::an_edit_brings_nothing_back": "verification/verus/staged_masks/laws.rs",
     "proof::laws::a_walk_passes_only_displaced_starts": "verification/verus/staged_masks/laws.rs"
   },
@@ -21,14 +21,14 @@
       "defect": "A committed sample comes back that an earlier edit of the transaction removed, because a later edit overlaps that one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/masks.rs",
+          "file": "rust/crates/series/src/instant/masks.rs",
           "find": "Some(joined(range, last))",
           "replace": "Some(range)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/masks.rs",
+          "file": "rust/crates/series/src/instant/masks.rs",
           "function": "taken_in",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "A range that ends where the new one begins is kept beside it, and the search finds only one of the two.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/masks.rs",
+          "file": "rust/crates/series/src/instant/masks.rs",
           "find": "if last.1 < range.0 { return None; }",
           "replace": "if last.1 <= range.0 { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/masks.rs",
+          "file": "rust/crates/series/src/instant/masks.rs",
           "function": "taken_in",
           "category": "postcondition not satisfied"
         }
@@ -55,14 +55,14 @@
       "defect": "A transaction sees the old sample at the last instant that it replaced.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/masks.rs",
+          "file": "rust/crates/series/src/instant/masks.rs",
           "find": "if at <= last.1 { Some(last) }",
           "replace": "if at < last.1 { Some(last) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/masks.rs",
+          "file": "rust/crates/series/src/instant/masks.rs",
           "function": "holding",
           "category": "assertion failed"
         }
@@ -72,14 +72,14 @@
       "defect": "A committed sample that the transaction replaced is held against the label of its new edits.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/masks.rs",
+          "file": "rust/crates/series/src/instant/masks.rs",
           "find": "{ holding(nearest, at).is_some() }",
           "replace": "{ holding(nearest, at).is_none() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/masks.rs",
+          "file": "rust/crates/series/src/instant/masks.rs",
           "function": "masked",
           "category": "postcondition not satisfied"
         }
@@ -89,14 +89,14 @@
       "defect": "The walk stops at a displaced start, and the samples behind it are missing without a word.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/masks.rs",
+          "file": "rust/crates/series/src/instant/masks.rs",
           "find": "    Start::Displaced(rest)\n",
           "replace": "    Start::Displaced(None)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/masks.rs",
+          "file": "rust/crates/series/src/instant/masks.rs",
           "function": "judge",
           "category": "postcondition not satisfied"
         }
@@ -106,14 +106,14 @@
       "defect": "A covered run takes in the instant at which a displaced range begins, and shows the old sample.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/masks.rs",
+          "file": "rust/crates/series/src/instant/masks.rs",
           "find": "{ first.0 - 1 }",
           "replace": "{ first.0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/masks.rs",
+          "file": "rust/crates/series/src/instant/masks.rs",
           "function": "gap_end",
           "category": "assertion failed"
         }

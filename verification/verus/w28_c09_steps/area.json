@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for page assembly, object sequence numbers, commit-time timers, unread cells and the register contract.",
   "caller_sources": [
-    "rust/crates/typed-model/src/changes/assembly.rs",
+    "rust/crates/changes/src/changes/assembly.rs",
     "rust/crates/unit-store/src/allocation.rs",
     "rust/crates/cell/src/maintenance/due.rs",
     "rust/crates/fold-persisted/src/unread_cell.rs",
@@ -15,20 +15,20 @@
     "silent"
   ],
   "required_functions": {
-    "proof::assembly_page_step::charge": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
-    "proof::assembly_page_step::charge_page": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
-    "proof::assembly_page_step::counted": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
-    "proof::assembly_page_step::range_bytes": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
-    "proof::assembly_page_step::within": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
-    "proof::assembly_page_step::cursor_moves": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
-    "proof::assembly_page_step::seam": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
-    "proof::assembly_page_step::next_group": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
-    "proof::assembly_page_step::pays": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
-    "proof::assembly_page_step::closes": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
-    "proof::assembly_page_step::continues_tail": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
-    "proof::assembly_page_step::meets_tail": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
-    "proof::assembly_page_step::tail_work": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
-    "proof::assembly_page_step::standing": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::charge": "rust/crates/changes/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::charge_page": "rust/crates/changes/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::counted": "rust/crates/changes/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::range_bytes": "rust/crates/changes/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::within": "rust/crates/changes/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::cursor_moves": "rust/crates/changes/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::seam": "rust/crates/changes/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::next_group": "rust/crates/changes/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::pays": "rust/crates/changes/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::closes": "rust/crates/changes/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::continues_tail": "rust/crates/changes/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::meets_tail": "rust/crates/changes/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::tail_work": "rust/crates/changes/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::standing": "rust/crates/changes/src/changes/assembly_page_step.rs",
     "proof::allocation_step::advanced": "rust/crates/unit-store/src/allocation_step.rs",
     "proof::allocation_step::object_span": "rust/crates/unit-store/src/allocation_step.rs",
     "proof::allocation_step::file_span": "rust/crates/unit-store/src/allocation_step.rs",
@@ -63,14 +63,14 @@
       "defect": "Updates the held work before checking either allowance.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "    if let Err(why) = within(bytes, items, limits.bytes, limits.items) { return Err(why); }\n    *held = Work { bytes, items };",
           "replace": "    *held = Work { bytes, items };\n    if let Err(why) = within(bytes, items, limits.bytes, limits.items) { return Err(why); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "function": "charge",
           "category": "postcondition not satisfied"
         }
@@ -80,14 +80,14 @@
       "defect": "Omits the read charge on each page, making an empty page free.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "items: counted(expanded.items, 1)",
           "replace": "items: expanded.items"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "function": "charge_page",
           "category": "postcondition not satisfied"
         }
@@ -97,14 +97,14 @@
       "defect": "A sum past the largest number loses its second part.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "{ usize::MAX } else { used + more }",
           "replace": "{ used } else { used + more }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "function": "counted",
           "category": "postcondition not satisfied"
         }
@@ -114,14 +114,14 @@
       "defect": "A range without an end costs nothing for its start.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "        None => start,\n",
           "replace": "        None => 0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "function": "range_bytes",
           "category": "postcondition not satisfied"
         }
@@ -131,14 +131,14 @@
       "defect": "A turn may not use its whole item allowance.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "} else if items > most_items {",
           "replace": "} else if items >= most_items {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "function": "within",
           "category": "postcondition not satisfied"
         }
@@ -148,14 +148,14 @@
       "defect": "A page that ends before the held cursor counts as progress.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "Some(precedes) => held && precedes,",
           "replace": "Some(_) => held,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "function": "cursor_moves",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +165,14 @@
       "defect": "A page that moves nothing is taken, and one that moves the cursor is not.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "(high == opening && !moves)",
           "replace": "(high == opening && moves)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "function": "seam",
           "category": "postcondition not satisfied"
         }
@@ -182,14 +182,14 @@
       "defect": "A commit already given is given again without a tail.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "(at == opening && !held) || ",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "function": "next_group",
           "category": "postcondition not satisfied"
         }
@@ -199,14 +199,14 @@
       "defect": "A page is taken although its events cost more than it declares.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "items < events || bytes < least",
           "replace": "items < events"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "function": "pays",
           "category": "postcondition not satisfied"
         }
@@ -216,14 +216,14 @@
       "defect": "A page of whole commits needs a group at its end.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "if unfinished && !reaches",
           "replace": "if !reaches"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "function": "closes",
           "category": "postcondition not satisfied"
         }
@@ -233,14 +233,14 @@
       "defect": "A later commit is joined to the tail.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "    at == opening\n}",
           "replace": "    at >= opening\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "function": "continues_tail",
           "category": "postcondition not satisfied"
         }
@@ -250,14 +250,14 @@
       "defect": "The first group joins the tail under another cut.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "if (high == opening && !same_through) || other_stamp {",
           "replace": "if high == opening && !same_through {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "function": "meets_tail",
           "category": "postcondition not satisfied"
         }
@@ -267,14 +267,14 @@
       "defect": "A run inside one commit forgets what it already owes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "if high != opening { page } else { run }",
           "replace": "if high != opening { run } else { page }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "function": "tail_work",
           "category": "postcondition not satisfied"
         }
@@ -284,14 +284,14 @@
       "defect": "A read starts before the tail that is held.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "        Some(at) => at,\n        None => covered,",
           "replace": "        Some(_) => covered,\n        None => covered,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "function": "standing",
           "category": "postcondition not satisfied"
         }

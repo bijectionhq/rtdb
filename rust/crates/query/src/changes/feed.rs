@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use rtdb_typed_model::changes::WhyEnded;
+use rtdb_changes::changes::WhyEnded;
 use rtdb_value::error::Result;
 
 /// What follows a cursor. A restore gives the marker to resume after, and an expired feed says where to start again.
@@ -34,7 +34,7 @@ pub trait TypedChangeStream {
     fn window(&mut self) -> impl Future<Output = Result<FeedSpan<Self::Window, Self::Restored, Self::Ended>>>;
     /// The events of the window with the evidence that they are all of it, bounded by the limits of the reader. None where the
     /// reader can hold a row that an erase of the window took and that no event of it can name to him
-    /// ([`rtdb_typed_model::changes::erase_notice`]).
+    /// ([`rtdb_changes::changes::erase_notice`]).
     fn events(&mut self, window: Self::Window) -> impl Future<Output = Result<Option<Self::Page>>>;
     fn ended(&mut self, why: WhyEnded) -> impl Future<Output = Result<Self::Ended>>;
 }

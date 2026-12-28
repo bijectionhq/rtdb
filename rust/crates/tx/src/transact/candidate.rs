@@ -448,12 +448,12 @@ impl<'a> Candidate<'a> {
         Ok(self.fold_tallies()?)
     }
 
-    fn collect_carrier_cells(&self, carriers: &BTreeSet<&rtdb_typed_model::submit::Key>) -> Result<BTreeMap<rtdb_typed_model::submit::Key, RowCell>> {
+    fn collect_carrier_cells(&self, carriers: &BTreeSet<&rtdb_submit::submit::Key>) -> Result<BTreeMap<rtdb_submit::submit::Key, RowCell>> {
         let mut cells_by_key = BTreeMap::new();
         for effect in &self.effects {
             let Effect::Put { table, cells, .. } = effect else { continue; };
             let Some(Value::Binary(bytes)) = cells.get("_id") else { continue; };
-            let key = rtdb_typed_model::submit::Key { table: table.clone(), bytes: bytes.clone().into() };
+            let key = rtdb_submit::submit::Key { table: table.clone(), bytes: bytes.clone().into() };
             if carriers.contains(&key) {
                 let cell = self.registered_cell(table, &EntityId::Binary(bytes.clone()), cells)?;
                 cells_by_key.insert(key, cell);

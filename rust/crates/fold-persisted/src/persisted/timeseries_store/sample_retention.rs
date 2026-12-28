@@ -8,7 +8,8 @@ use sample_retention_step::Retention;
 use super::{AdmittedCut, InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, held_by_the_head, invalid};
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
 use rtdb_schema::instant::Sample;
-use rtdb_typed_model::{changes::{EditSeen, EraseMarks}, instant::{Edit, Op}};
+use rtdb_changes::changes::{EditSeen, EraseMarks};
+use rtdb_series::instant::{Edit, Op};
 use rtdb_storage_encoding::{coord::Version, key_id::KeyId};
 use rtdb_value::error::Result;
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,7 +43,7 @@ impl rtdb_typed_model::read::series::Seek for Cursor<'_> {
         self.store.evidence.as_ref().filter(|view| sample_retention_step::index_available(self.cut.version().0, view.since.0)).map(|view| &view.index)
     }
 
-    fn seek<'a>(&'a mut self, overlay: &'a rtdb_typed_model::instant::Reduction<&Sample>, lo: i64, hi: i64, reverse: bool,
+    fn seek<'a>(&'a mut self, overlay: &'a rtdb_series::instant::Reduction<&Sample>, lo: i64, hi: i64, reverse: bool,
         scratch: &mut u64, budget: &mut impl rtdb_budget::admission::Admission)
         -> Result<Option<(Version, &'a Sample)>>
     {
@@ -106,7 +107,7 @@ impl DisplacedSamples<'_> {
     /// What `edit` of the commit `at` displaced, or can have displaced. `closed` is absent where no unit is closed, and then no block
     /// is decoded.
     pub fn of(
-        &mut self, at: Version, edit: &rtdb_typed_model::instant::Edit, closed: Option<impl Fn(&KeyId) -> bool>,
+        &mut self, at: Version, edit: &rtdb_series::instant::Edit, closed: Option<impl Fn(&KeyId) -> bool>,
         admission: &mut impl rtdb_budget::admission::Admission,
     ) -> Result<Displaced> {
         let Some((first, last)) = edit.op.extent() else { return Ok(Displaced::Nothing) };
@@ -287,7 +288,7 @@ impl InstantSeriesManifest {
             lost(&key, &edit.label);
             // The blocks and the retained puts hold every sample that an edit of this history removed.
             let mut replacement = edit.clone();
-            replacement.forget(EditSeen { reached: true, unseen: false, stands: !standing.is_empty() }, &standing);
+            rtdb_changes::changes::forget_series_edit(&mut replacement, EditSeen { reached: true, unseen: false, stands: !standing.is_empty() }, &standing);
             if replacement != *edit { edits.insert(ordinal, replacement); }
         }
     }
@@ -438,7 +439,7 @@ mod tests {
 
     use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, Sample, KeyId, Version};
     use crate::{history::DbHead, persisted::timeseries_store::InstantSeriesDelta};
-    use rtdb_typed_model::instant::{Edit, Op};
+    use rtdb_series::instant::{Edit, Op};
     use rtdb_schema::model::TableName;
     use rtdb_storage_encoding::{coord::{Cut, TimedCut}, schema::Schema};
     use rtdb_value::{error::Result, timestamp::Timestamp};
@@ -459,9 +460,12 @@ mod tests {
     #[test]
     fn primary_instant_winners_agree_on_memory_and_reopened_blocks() -> Result<()> {
         use rtdb_typed_model::{
-            filter::{Predicate, ValidSelect}, instant::Reduction, query::{Query, Shape},
-            read::series::{self, IndexedTimeline, Purpose}, workspace::Workspace,
+            filter::{Predicate, ValidSelect},
+            query::{Query, Shape},
+            read::series::{self, IndexedTimeline, Purpose},
+            workspace::Workspace,
         };
+        use rtdb_series::instant::Reduction;
         use rtdb_domain::scope::RowAccess;
         let old = put(10, 1);
         let mut replacement = old.clone();
@@ -919,7 +923,7 @@ mod tests {
                 } else {
                     assert!(cursor.index().is_none());
                 }
-                let overlay = rtdb_typed_model::instant::Reduction::default();
+                let overlay = rtdb_series::instant::Reduction::default();
                 let mut scratch = 0;
                 let mut budget = Workspace::default();
                 for probe in [i64::MIN, 4, 5, 10, 15, 19, 20, i64::MAX] {
@@ -946,11 +950,11 @@ mod tests {
     fn raised_floor_reopens_like_memory_and_refuses_retired_anchors() -> Result<()> {
         use rtdb_typed_model::{
             filter::{Keyset, Predicate, ValidSelect},
-            instant::Reduction,
             query::{Query, Shape},
             read::series::{self, IndexedTimeline, Purpose},
             workspace::Workspace,
         };
+        use rtdb_series::instant::Reduction;
         use rtdb_schema::model::Value;
         use rtdb_domain::scope::RowAccess;
         let edit = put(-5, 1);

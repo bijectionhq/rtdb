@@ -1,9 +1,9 @@
 //! Resolves adapter submissions against one authenticated log predecessor.
 
 use rtdb_schema::model::ColumnRules;
-use rtdb_typed_model::{
-    filter::{places::each_pair, Predicate, ValidSelect},
-    bound::own_write::Ended,
+use rtdb_typed_model::filter::{places::each_pair, Predicate, ValidSelect};
+use rtdb_bounds::bound::own_write::Ended;
+use rtdb_submit::{
     submit::{
         window_step, BatchOutcome, edit_time::written, erasure_id, sorts::Ask, AddResult, ChangeError, DeleteValidTime,
         ExpiredEvent, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, PutRow, Recorded, Refusal,
@@ -298,7 +298,7 @@ fn guard_conflict<V: Predecessor>(
 }
 
 fn global_guard<V: Predecessor>(
-    view: &AtCommit<'_, V>, index: usize, record: &rtdb_typed_model::submit::GlobalRef, generation: Version,
+    view: &AtCommit<'_, V>, index: usize, record: &rtdb_submit::submit::GlobalRef, generation: Version,
 ) -> Result<Option<Version>, Refusal> {
     if !guard_reads::generation_holds(view.view.global_generation(record).map(|at| at.0), generation.0) {
         return Err(match view.view.global_guard_ordinal(index) {
@@ -314,7 +314,7 @@ fn check_guard<'v, V: Predecessor>(
 ) -> Result<&'v TableDef, Refusal> {
     let def = &view.definition(&predicate.table)?.ok_or_else(|| Refusal::UnknownTable { table: predicate.table.clone() })?.def;
     // Escrow maintenance has no changes or places index, including on refused arms.
-    if !decision_step::guard_table_admitted(def.instant_series(), rtdb_typed_model::bound::is_bound_table(&predicate.table)) {
+    if !decision_step::guard_table_admitted(def.instant_series(), rtdb_bounds::bound::is_bound_table(&predicate.table)) {
         return Err(Refusal::InvalidMutation { mutation: index });
     }
     if predicate.has_membership() { predicate.check_read(def) } else { predicate.check(def) }
@@ -328,10 +328,10 @@ fn check_guard<'v, V: Predecessor>(
 
 fn indexed_guard<'v, V: Predecessor>(
     view: &AtCommit<'v, V>, predicate: &Predicate, since: Option<Version>, index: usize,
-) -> Result<&'v rtdb_typed_model::submit::IndexedGuardSelection, Refusal> {
+) -> Result<&'v rtdb_submit::submit::IndexedGuardSelection, Refusal> {
     view.view.indexed_guard_selection(predicate, since).map_err(|error| match error {
-        rtdb_typed_model::submit::IndexedGuardError::InvalidPredicate => Refusal::InvalidMutation { mutation: index },
-        rtdb_typed_model::submit::IndexedGuardError::History(error) => retired(index)(error),
+        rtdb_submit::submit::IndexedGuardError::InvalidPredicate => Refusal::InvalidMutation { mutation: index },
+        rtdb_submit::submit::IndexedGuardError::History(error) => retired(index)(error),
     })
 }
 
@@ -793,7 +793,7 @@ struct ErasedVersions<'v> {
 
 impl<'v> ErasedVersions<'v> {
     /// The versions that carry one of `units`, in the order in which `view` holds them.
-    fn carrying(&mut self, view: &'v impl Predecessor, units: &BTreeSet<Vec<u8>>) -> Result<Vec<&'v rtdb_typed_model::submit::UnitVersion>, Refusal> {
+    fn carrying(&mut self, view: &'v impl Predecessor, units: &BTreeSet<Vec<u8>>) -> Result<Vec<&'v rtdb_submit::submit::UnitVersion>, Refusal> {
         let versions = view.unit_versions()?;
         let by_unit = self.by_unit.get_or_insert_with(|| {
             let mut by_unit = BTreeMap::<_, Vec<_>>::new();
@@ -855,7 +855,7 @@ fn take_ends(view: &impl Predecessor, writes: &mut [Write]) -> Result<(), Refusa
     Ok(())
 }
 
-type SeriesEdits = BTreeMap<(TableName, Vec<u8>, Vec<u8>), rtdb_typed_model::instant::Reduction>;
+type SeriesEdits = BTreeMap<(TableName, Vec<u8>, Vec<u8>), rtdb_series::instant::Reduction>;
 
 /// Evidence accumulated across operations, in submitted order.
 #[derive(Default)]
@@ -974,7 +974,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
     }
 
     fn emit_series(
-        &self, edit: &rtdb_typed_model::instant::Edit, series: &mut SeriesEdits, emitted: &mut Vec<Write>,
+        &self, edit: &rtdb_series::instant::Edit, series: &mut SeriesEdits, emitted: &mut Vec<Write>,
     ) -> Result<(), Refusal> {
         let overlay = self.overlay;
         let identity = self.identity;
@@ -986,7 +986,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
         let column = overlay.label_column(&edit.table);
         if judge_w32_step::series_label_strays(column == Some(rtdb_schema::model::KEY_PREFIX), edit.label == edit.place) { return Err(invalid()); }
         self.check_series_labels(column, &edit, series)?;
-        if let rtdb_typed_model::instant::Op::Put(row) = &edit.op {
+        if let rtdb_series::instant::Op::Put(row) = &edit.op {
             if judge_w32_step::undeclared_end(def.expires, row.expires_micros) { return Err(invalid()); }
             if judge_w32_step::born_over(row.expires_micros, identity.time.0) { return Err(Refusal::Expired { mutation }); }
             admit_removal(overlay.view.view, self.closing, &row.units, mutation)?;
@@ -996,7 +996,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
     }
 
     fn check_series_labels(
-        &self, column: Option<&str>, edit: &rtdb_typed_model::instant::Edit, series: &mut SeriesEdits,
+        &self, column: Option<&str>, edit: &rtdb_series::instant::Edit, series: &mut SeriesEdits,
     ) -> Result<(), Refusal> {
         let judged = self.overlay.view;
         let view = judged.view;
@@ -1088,7 +1088,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
         Ok(())
     }
 
-    fn counter_row(&self, d: &rtdb_typed_model::submit::AtomicAdd) -> Result<Row, Refusal> {
+    fn counter_row(&self, d: &rtdb_submit::submit::AtomicAdd) -> Result<Row, Refusal> {
         let overlay = self.overlay;
         let judged = overlay.view;
         let mutation = self.ordinal as usize;
@@ -1140,7 +1140,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
     }
 
     fn emit_erase(
-        &self, erase: &rtdb_typed_model::submit::EraseScope, effects: &mut BatchEffects<'v>, emitted: &mut Vec<Write>,
+        &self, erase: &rtdb_submit::submit::EraseScope, effects: &mut BatchEffects<'v>, emitted: &mut Vec<Write>,
     ) -> Result<(), Refusal> {
         let overlay = self.overlay;
         let judged = overlay.view;
@@ -1217,12 +1217,12 @@ fn activation_bounds<V: Predecessor>(
     for stage in &current.staged {
         for projection in rtdb_typed_model::index_projection::staged_projections(&current.def, stage) {
             if !view.coverage(table, &projection.identity())?.complete() {
-                return Err(Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Early));
+                return Err(Refusal::OutsideWindow(rtdb_submit::submit::WindowSide::Early));
             }
         }
         if let Some(seed) = stage.seed {
             if !bounds::seed_row(judged, table, &stage.index.name, seed)?.whole {
-                return Err(Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Early));
+                return Err(Refusal::OutsideWindow(rtdb_submit::submit::WindowSide::Early));
             }
             bounds.insert(stage.index.name.clone(), seed);
         }
@@ -1373,7 +1373,7 @@ fn finish_batch<V: Predecessor>(
 /// Whether `values` name one tuple of `columns`, where each value is one that its column can store.
 fn admits_tuple(def: &TableDef, columns: &[String], values: &[Value]) -> bool {
     let stored = |name: &String, value: &Value| def.column(name)
-        .is_some_and(|column| rtdb_typed_model::bound::bound_step::scope_value_admitted(column.ty.admits(value), column.nullable, value.is_null()));
+        .is_some_and(|column| rtdb_bounds::bound::bound_step::scope_value_admitted(column.ty.admits(value), column.nullable, value.is_null()));
     decision_step::unique_tuple_admitted(
         columns.len(), values.len(), columns.iter().zip(values).all(|(name, value)| stored(name, value)),
     )
@@ -1597,7 +1597,7 @@ fn sweep_expired_group<V: Predecessor>(
     let mut visible: Vec<Option<i64>> = versions.iter().map(|row| row.expires).collect();
     let removes = rtdb_typed_model::seek::row_postings::swept(&visible, view.time);
     if removes {
-        writes.push(Ended::Swept.write(table.clone(), key.clone()));
+        writes.push(Write::delete_ended(Ended::Swept, table.clone(), key.clone()));
         visible.clear();
     }
     let expiries: BTreeSet<_> = group.iter().map(|entry| entry.expires)
@@ -1613,7 +1613,7 @@ fn sweep_expired_group<V: Predecessor>(
 fn sweep_expired<V: Predecessor>(view: &AtCommit<'_, V>, entries: &[ExpiryEntry]) -> Result<Vec<Write>, Refusal> {
     let deadlines: Vec<i64> = entries.iter().map(|entry| entry.expires).collect();
     if !removals::all_due(&deadlines, view.time) {
-        return Err(Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Early));
+        return Err(Refusal::OutsideWindow(rtdb_submit::submit::WindowSide::Early));
     }
     let mut writes = Vec::new();
     let rows: Vec<(&TableName, &[u8])> = entries.iter().map(|entry| (&entry.table, entry.key.as_slice())).collect();
@@ -1717,7 +1717,7 @@ impl SubmitJudge {
         if let window_step::WindowDecision::Outside(side) = window_step::judge_within(
             submit
                 .within
-                .map(rtdb_typed_model::submit::HistoryWindow::bounds),
+                .map(rtdb_submit::submit::HistoryWindow::bounds),
             time.0,
         ) {
             return Err(Refusal::OutsideWindow(side));

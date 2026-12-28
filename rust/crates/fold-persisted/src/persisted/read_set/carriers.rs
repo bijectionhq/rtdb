@@ -7,7 +7,8 @@
 //! ended, also after a restart.
 
 use rtdb_domain::row_ends::Ending;
-use rtdb_typed_model::{filter::ValidSelect, submit::{RowEnds, VersionAt}};
+use rtdb_typed_model::filter::ValidSelect;
+use rtdb_submit::submit::{RowEnds, VersionAt};
 use rtdb_schema::model::EXPIRES;
 use rtdb_storage_encoding::key_id::{UNITS, KeyId};
 

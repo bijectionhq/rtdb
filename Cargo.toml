@@ -12,6 +12,7 @@ default-members = [
     "rust/crates/auth",
     "rust/crates/aws-dr",
     "rust/crates/blob",
+    "rust/crates/bounds",
     "rust/crates/budget",
     "rust/crates/buggify",
     "rust/crates/catalog",
@@ -25,6 +26,7 @@ default-members = [
     "rust/crates/cell-membership",
     "rust/crates/cell-records",
     "rust/crates/cell-registers",
+    "rust/crates/changes",
     "rust/crates/cli",
     "rust/crates/client",
     "rust/crates/client-api",
@@ -104,6 +106,7 @@ default-members = [
     "rust/crates/schema-vocab",
     "rust/crates/scratch",
     "rust/crates/seal",
+    "rust/crates/series",
     "rust/crates/session",
     "rust/crates/sql",
     "rust/crates/sql-ident",
@@ -112,6 +115,7 @@ default-members = [
     "rust/crates/storage-encoding",
     "rust/crates/store",
     "rust/crates/store-fs",
+    "rust/crates/submit",
     "rust/crates/telemetry",
     "rust/crates/text",
     "rust/crates/text-epochs",
@@ -120,6 +124,7 @@ default-members = [
     "rust/crates/tx",
     "rust/crates/tx-contract",
     "rust/crates/typed-model",
+    "rust/crates/typed-plan",
     "rust/crates/unit-store",
     "rust/crates/value",
     "rust/crates/wire",
@@ -219,7 +224,12 @@ rtdb-sql-syntax = { path = "rust/crates/sql-syntax" }
 rtdb-index = { path = "rust/crates/index" }
 rtdb-index-witness = { path = "rust/crates/index-witness" }
 rtdb-text-epochs = { path = "rust/crates/text-epochs" }
+rtdb-bounds = { path = "rust/crates/bounds" }
+rtdb-changes = { path = "rust/crates/changes" }
+rtdb-series = { path = "rust/crates/series" }
+rtdb-submit = { path = "rust/crates/submit" }
 rtdb-typed-model = { path = "rust/crates/typed-model" }
+rtdb-typed-plan = { path = "rust/crates/typed-plan" }
 rtdb-tx = { path = "rust/crates/tx" }
 rtdb-tx-contract = { path = "rust/crates/tx-contract" }
 rtdb-resolve = { path = "rust/crates/resolve" }

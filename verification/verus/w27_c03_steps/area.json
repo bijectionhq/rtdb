@@ -4,7 +4,7 @@
     "rust/crates/blob/src/namespace.rs",
     "rust/crates/geometry/src/predicates/collection.rs",
     "rust/crates/telemetry/src/metric_export/mod.rs",
-    "rust/crates/typed-model/src/submit/columnar.rs",
+    "rust/crates/submit/src/submit/columnar.rs",
     "rust/crates/storage-encoding/src/numeric.rs"
   ],
   "flags": [
@@ -28,8 +28,8 @@
     "proof::whole_float::split": "rust/crates/scalar/src/whole_float.rs",
     "proof::whole_float::truncated": "rust/crates/scalar/src/whole_float.rs",
     "proof::whole_float::nearest": "rust/crates/scalar/src/whole_float.rs",
-    "proof::live_items::every_item": "rust/crates/typed-model/src/submit/columnar/live_items.rs",
-    "proof::live_items::all_live": "rust/crates/typed-model/src/submit/columnar/live_items.rs",
+    "proof::live_items::every_item": "rust/crates/submit/src/submit/columnar/live_items.rs",
+    "proof::live_items::all_live": "rust/crates/submit/src/submit/columnar/live_items.rs",
     "proof::laws::a_settled_union_is_not_traced": "verification/verus/w27_c03_steps/laws.rs",
     "proof::laws::one_uncertain_member_is_not_traced": "verification/verus/w27_c03_steps/laws.rs",
     "proof::laws::each_classification_asks_its_own": "verification/verus/w27_c03_steps/laws.rs",
@@ -265,14 +265,14 @@
       "defect": "Ends the list at a null item.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/live_items.rs",
+          "file": "rust/crates/submit/src/submit/columnar/live_items.rs",
           "find": "Some(None) => return None,",
           "replace": "Some(None) => return Some(held),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/live_items.rs",
+          "file": "rust/crates/submit/src/submit/columnar/live_items.rs",
           "function": "every_item",
           "category": "postcondition not satisfied"
         }
@@ -282,14 +282,14 @@
       "defect": "Lets a null among the items through.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/live_items.rs",
+          "file": "rust/crates/submit/src/submit/columnar/live_items.rs",
           "find": "_ => return false,",
           "replace": "_ => return true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/live_items.rs",
+          "file": "rust/crates/submit/src/submit/columnar/live_items.rs",
           "function": "all_live",
           "category": "postcondition not satisfied"
         }

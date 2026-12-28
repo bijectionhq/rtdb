@@ -16,7 +16,7 @@
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/tx/src/transact/outcome.rs",
     "rust/crates/tx/src/transact/receipts.rs",
-    "rust/crates/typed-model/src/submit.rs",
+    "rust/crates/submit/src/submit.rs",
     "rust/crates/tx/src/transact/decide.rs",
     "rust/crates/tx/src/transact/decide/resolve.rs",
     "rust/crates/tx/src/transact/decide/router.rs",
@@ -121,7 +121,7 @@
     "proof::staged::BoundRows::as_slice": "rust/crates/tx/src/replay/staged.rs",
     "proof::installed_is_acknowledged": "verification/verus/retained_watch_ack/proof.rs",
     "proof::answered_is_judged": "verification/verus/retained_watch_ack/proof.rs",
-    "proof::reply_cut::named": "rust/crates/typed-model/src/submit/reply_cut.rs",
+    "proof::reply_cut::named": "rust/crates/submit/src/submit/reply_cut.rs",
     "proof::the_sent_reply_names_its_own_record": "verification/verus/retained_watch_ack/proof.rs",
     "proof::unappended_waits": "verification/verus/retained_watch_ack/proof.rs",
     "proof::stored_receipts_are_this_historys": "verification/verus/retained_watch_ack/proof.rs",
@@ -2062,7 +2062,7 @@
       "mutate": [{
         "file": "rust/crates/tx-contract/src/receipt.rs",
         "find": "request_only(self.replayed, &self.reservation_guard, transient)",
-        "replace": "request_only(self.replayed, &None::<rtdb_typed_model::submit::Guard>, transient)"
+        "replace": "request_only(self.replayed, &None::<rtdb_submit::submit::Guard>, transient)"
       }],
       "expect": [{
         "file": "rust/crates/tx-contract/src/receipt.rs",
@@ -4429,14 +4429,14 @@
     "reply_with_the_cut_of_another_write": {
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/reply_cut.rs",
+          "file": "rust/crates/submit/src/submit/reply_cut.rs",
           "find": "if same(&stated, &record) { Some(record) } else { None }",
           "replace": "Some(stated)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/reply_cut.rs",
+          "file": "rust/crates/submit/src/submit/reply_cut.rs",
           "function": "named",
           "category": "postcondition not satisfied"
         }
@@ -4445,14 +4445,14 @@
     "reply_to_an_answer_that_no_record_holds": {
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/reply_cut.rs",
+          "file": "rust/crates/submit/src/submit/reply_cut.rs",
           "find": "Stands::Unrecorded => None,",
           "replace": "Stands::Unrecorded => Some(record),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/reply_cut.rs",
+          "file": "rust/crates/submit/src/submit/reply_cut.rs",
           "function": "named",
           "category": "postcondition not satisfied"
         }
@@ -4461,7 +4461,7 @@
     "reply_contract_forgets_the_stated_cut": {
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/reply_cut.rs",
+          "file": "rust/crates/submit/src/submit/reply_cut.rs",
           "find": "        out matches Some(cut) ==> (stands matches Stands::At(stated) ==> stated == cut),\n",
           "replace": ""
         }

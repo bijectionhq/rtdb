@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-model/src/submit/scope_ceiling.rs"]
+#[path = "../../../rust/crates/submit/src/submit/scope_ceiling.rs"]
 mod scope_ceiling;
 mod laws;
 

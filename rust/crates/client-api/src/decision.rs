@@ -1,6 +1,6 @@
 //! What became of a submission.
 use rtdb_value::error::public;
-use rtdb_typed_model::{
+use rtdb_submit::{
     submit::{
         AddResult, Evidence, Head, HistoryWindow, Refusal, Submit,
         WindowSide,

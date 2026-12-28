@@ -1,5 +1,5 @@
 //! Pages of whole commits.
-use rtdb_typed_model::{changes::{ChangeAction, ChangeGroup, LastRestore, Replaced, RowChange}, interest::Selection};
+use rtdb_changes::{changes::{ChangeAction, ChangeGroup, LastRestore, Replaced, RowChange}, interest::Selection};
 use rtdb_schema::model::TableName;
 use rtdb_storage_encoding::coord::Version;
 

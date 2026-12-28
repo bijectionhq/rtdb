@@ -4,10 +4,10 @@ use bytes::Bytes;
 use rtdb_typed_model::{
     count_contributors,
     filter::{Column, Keyset, OrderKey, Predicate},
-    instant,
     query::{AggregateFragment, Answer, FuseComponent, FuseRank, JoinLeft, JoinRight, Projection, Query, RankedCursor, RankedHitKey, RankedPage, RankedPageOrder, Shape, SpatialArea, SpatialRowScorer, Staged, effective_limit, page_admission::{self, Component, Fusion, Hit, JoinPage, RankedSelection, Ranking}, row_admission::{OrderedPage, StoragePage}, row_admission_step, series_admission::{Sample, SeriesPage}},
     read::{AdapterOrigin, AdapterRow, primary_order},
 };
+use rtdb_series::instant;
 use rtdb_schema::model::{F64, IndexKind, Row, TableDef, TableName, Value};
 use rtdb_storage_encoding::coord::Cut;
 use rtdb_wire::status::Status;
@@ -53,7 +53,8 @@ impl Slot<'_> {
                 page_admission::groups(group_by.len(), measures, groups, |_| true),
             (Shape::Aggregate { group_by, measures }, Answer::SectionAggregate { fragment: AggregateFragment::Groups(groups), .. }) =>
                 page_admission::fragments(group_by.len(), measures, groups, |_| true),
-            (Shape::InstantSeries { reduction: Some(plan), .. }, Answer::Groups(groups)) => plan.admits(groups),
+            (Shape::InstantSeries { reduction: Some(plan), .. }, Answer::Groups(groups)) =>
+                plan.admits_groups(groups.iter().map(|g| (g.key.as_slice(), g.measures.as_slice()))),
             _ => false,
         }
     }

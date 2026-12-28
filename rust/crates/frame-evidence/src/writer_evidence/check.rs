@@ -5,7 +5,7 @@
 //! evidence says of the journal is Lean `RTDB.Log.CommitEvidence.shown_in_journal`.
 //!
 //! Each argument is one call of a function with a contract: `open` is [`open_at_cut`] over a frame that [`sealed_at`]
-//! accepted, `certify` is [`admit_segment`] over [`certifies`], `state` is `rtdb_typed_model::submit::decision::commitment` over
+//! accepted, `certify` is [`admit_segment`] over [`certifies`], `state` is `rtdb_submit::submit::decision::commitment` over
 //! the receipt key, and `show` classifies the result of [`super::shown`].
 
 #![allow(unexpected_cfgs)]

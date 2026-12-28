@@ -14,11 +14,11 @@
 use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_plan::sections::access::ShownReceipt;
-use rtdb_typed_model::{
+use rtdb_typed_plan::{
     algebra::AccessPredicate,
     planning::{PhysicalStrategy, PlanDomain, PlanReceipt, RejectedCandidate, RejectionReason, SelectionBasis},
-    seek::prefix::MAX_ORDERED_PREFIXES,
 };
+use rtdb_typed_model::seek::prefix::MAX_ORDERED_PREFIXES;
 use rtdb_budget::admission::Admission;
 
 #[path = "cost_step.rs"]

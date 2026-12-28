@@ -151,7 +151,7 @@ pub mod keyset;
 pub mod ordered_merge { pub use crate::{keyset, page, position}; }
 pub mod query { pub mod tuple_expr { pub use crate::value_order::{self, compare_values}; } }
 
-#[path = "../../../rust/crates/typed-model/src/interest/ordered_key.rs"]
+#[path = "../../../rust/crates/changes/src/interest/ordered_key.rs"]
 pub mod join_key;
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;

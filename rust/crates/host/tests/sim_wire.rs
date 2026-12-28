@@ -1593,12 +1593,12 @@ fn adapter_db_id() -> rtdb_storage_encoding::coord::DatabaseId {
 
 fn adapter_submit_body(
     retry_key_num: u64,
-    ops: Vec<rtdb_typed_model::submit::Mutation>,
+    ops: Vec<rtdb_submit::submit::Mutation>,
 ) -> rtdb_adapter_api::v1::TransactRequest {
     let mut key = [0u8; 16];
     key[..8].copy_from_slice(&retry_key_num.max(1).to_be_bytes());
     key[8..].copy_from_slice(&0xAD4F_5749_5245_0001u64.to_be_bytes());
-    let submit = rtdb_typed_model::submit::Submit {
+    let submit = rtdb_submit::submit::Submit {
         blinding: None,
         database_id: rtdb_storage_encoding::coord::LogId::of(adapter_db_id()).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(key).unwrap(),
@@ -1621,10 +1621,10 @@ fn adapter_put_op(
     table: &rtdb_schema::model::TableName,
     id: &str,
     tag: &str,
-) -> rtdb_typed_model::submit::Mutation {
-    rtdb_typed_model::submit::Mutation::Put {
+) -> rtdb_submit::submit::Mutation {
+    rtdb_submit::submit::Mutation::Put {
         table: table.clone(),
-        row: rtdb_typed_model::submit::PutRow {
+        row: rtdb_submit::submit::PutRow {
             key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: id.as_bytes().to_vec() },
             units: Default::default(),
             valid_from: None,
@@ -1632,7 +1632,7 @@ fn adapter_put_op(
             expires: None,
             columns: BTreeMap::from([(
                 "tag".to_owned(),
-                rtdb_typed_model::submit::Term::Value(rtdb_schema::model::Value::Utf8(tag.to_owned())),
+                rtdb_submit::submit::Term::Value(rtdb_schema::model::Value::Utf8(tag.to_owned())),
             )]),
 
         },
@@ -1773,7 +1773,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
         let bp_table = rtdb_schema::model::TableName::new("app", "bp_items").unwrap();
 
         let define_table = |table: &rtdb_schema::model::TableName| {
-            rtdb_typed_model::submit::Mutation::Define(rtdb_schema::model::TableDef {
+            rtdb_submit::submit::Mutation::Define(rtdb_schema::model::TableDef {
                 table: table.clone(),
                 columns: vec![rtdb_schema::model::ColumnDef {
                     name: "tag".into(),

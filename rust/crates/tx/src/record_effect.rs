@@ -6,7 +6,8 @@ use rtdb_fold_persisted::{
     persisted::ReadKey,
 };
 use rtdb_format::event::StoredEvent;
-use rtdb_typed_model::{client_write::keeps_version, instant::Edit};
+use rtdb_bounds::client_write::keeps_version;
+use rtdb_series::instant::Edit;
 use {
     rtdb_storage_encoding::{coord::TimedCut, id::Iid, key_id::KeyId},
     rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value},
@@ -146,7 +147,7 @@ impl Effect {
 /// The versions a committed record advances (spec/writer.allium `TableVersions`), derived from what it actually writes: the
 /// catalog when it defines or drops a table or fixes a placement class, erasure when it erases,
 /// and each table when it defines, drops or changes its rows. A table that only the database writes has no version
-/// ([`rtdb_typed_model::client_write::keeps_version`]). `instant_edits` are its samples, which no effect names. The samples that end
+/// ([`rtdb_bounds::client_write::keeps_version`]). `instant_edits` are its samples, which no effect names. The samples that end
 /// with a closed unit advance erasure alone, as the rows that a family's erase does not name.
 /// The leader's resolve and every replica's apply stage the same record over the same head, so they advance alike.
 pub fn version_change(defines: &[(TableRef, BranchTable)], effects: &[Effect], instant_edits: &[Edit]) -> VersionMask {

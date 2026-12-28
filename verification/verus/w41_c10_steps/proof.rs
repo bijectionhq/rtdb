@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-model/src/client_write/gate.rs"]
+#[path = "../../../rust/crates/bounds/src/client_write/gate.rs"]
 mod gate;
 #[path = "../../../rust/crates/adapter-api/src/typed/table_versions/table_versions_w41_step.rs"]
 mod table_versions_w41_step;
@@ -16,7 +16,7 @@ mod movement_w41_step;
 mod decision_w41_step;
 #[path = "../../../rust/crates/local-log/src/log/log_w41_step.rs"]
 mod log_w41_step;
-#[path = "../../../rust/crates/typed-model/src/client_write_w41_step.rs"]
+#[path = "../../../rust/crates/bounds/src/client_write_w41_step.rs"]
 mod client_write_w41_step;
 
 mod laws;

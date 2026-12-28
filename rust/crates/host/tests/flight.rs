@@ -557,7 +557,7 @@ async fn ticket_basis_is_immutable_and_update_ticket_redemption_is_effect_free()
 #[tokio::test]
 async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
     use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
-    use rtdb_typed_model::submit::{Instant, Mutation, PutRow, Submit, Term};
+    use rtdb_submit::submit::{Instant, Mutation, PutRow, Submit, Term};
 
     let running = Running::start(None, parallel_transport()).await;
     let mut client = Client::connect(&running.server, None).await;
@@ -603,7 +603,7 @@ async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
 #[tokio::test]
 async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on() {
     use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
-    use rtdb_typed_model::submit::{Mutation, PutRow, Submit, Term};
+    use rtdb_submit::submit::{Mutation, PutRow, Submit, Term};
 
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;

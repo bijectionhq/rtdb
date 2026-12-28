@@ -10,7 +10,8 @@ use rtdb_value::timestamp::Timestamp;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_index::derive::{Edit, Timeline};
 use rtdb_storage_encoding::request_limit::request_limit;
-use crate::{filter::ValidSelect, interest::{ChangeProjection, Selection}};
+use rtdb_typed_model::filter::ValidSelect;
+use crate::interest::{ChangeProjection, Selection};
 use rtdb_schema::model::{Row, TableDef, TableName, ValidTime, Value};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -338,7 +339,7 @@ pub struct RowChange<Image = Row> {
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ChangeAction<Image = Row> {
-    InstantSeries(crate::instant::Edit),
+    InstantSeries(rtdb_series::instant::Edit),
     Put(Image),
     Touched,
     Delete,
@@ -348,11 +349,11 @@ pub enum ChangeAction<Image = Row> {
     Schema,
 }
 
-pub fn series_event_bytes(edit: &crate::instant::Edit) -> usize {
+pub fn series_event_bytes(edit: &rtdb_series::instant::Edit) -> usize {
     let payload = match &edit.op {
-        crate::instant::Op::Put(sample) => sample.value.len() + sample.label.len()
+        rtdb_series::instant::Op::Put(sample) => sample.value.len() + sample.label.len()
             + sample.units.iter().map(|unit| changes_step::series_unit_entry_bytes(unit.len())).sum::<usize>(),
-        crate::instant::Op::Point(_) | crate::instant::Op::Span { .. } => 0,
+        rtdb_series::instant::Op::Point(_) | rtdb_series::instant::Op::Span { .. } => 0,
     };
     changes_step::series_event_total_bytes(
         edit.table.schema.len(),
@@ -367,8 +368,24 @@ pub fn series_event_bytes(edit: &crate::instant::Edit) -> usize {
 
 /// A put retracts the previous sample and then appends. Closing the appended
 /// sample removes only its image. The original point and ordinal still apply.
-pub fn purge_series_event(edit: &mut crate::instant::Edit, closed: impl Fn(&rtdb_storage_encoding::key_id::KeyId) -> bool) {
-    if let crate::instant::Op::Put(sample) = &edit.op && sample.is_erased(closed) { edit.forget_key(); }
+pub fn purge_series_event(edit: &mut rtdb_series::instant::Edit, closed: impl Fn(&rtdb_storage_encoding::key_id::KeyId) -> bool) {
+    if let rtdb_series::instant::Op::Put(sample) = &edit.op && sample.is_erased(closed) { edit.forget_key(); }
+}
+
+/// Takes from a series edit what an erase leaves it no reason to keep. `ended` holds the label of each sample that stands and
+/// that the edit ended, by instant.
+pub fn forget_series_edit(
+    edit: &mut rtdb_series::instant::Edit, seen: EditSeen, ended: &BTreeMap<i64, &[u8]>,
+) {
+    let samples = match edit_keeps(seen) {
+        EditKeeps::All => return,
+        EditKeeps::Series => ended.first_key_value().zip(ended.last_key_value()),
+        EditKeeps::Commit => None,
+    };
+    match samples {
+        Some(((&first, &label), (&last, _))) => edit.forget_sample((first, last), label.to_vec()),
+        None => edit.forget_series(),
+    }
 }
 
 impl<Image> ChangeAction<Image> {
@@ -469,9 +486,9 @@ impl<Image> RowChange<Image> {
             MatchingPrecheck::Emit(selected) => return Ok(Some(selected)),
             MatchingPrecheck::Continue(this) => this,
         };
-        let predicate = selection.filter.as_ref().is_some_and(crate::filter::Filter::has_spatial)
+        let predicate = selection.filter.as_ref().is_some_and(rtdb_typed_model::filter::Filter::has_spatial)
             .then(|| selection.predicate());
-        let tests = predicate.as_ref().map(crate::filter::SpatialTests::new).transpose().map_err(crate::read::invalid_predicate)?;
+        let tests = predicate.as_ref().map(rtdb_typed_model::filter::SpatialTests::new).transpose().map_err(rtdb_typed_model::read::invalid_predicate)?;
         let selects = |image: &Image| {
             let row = row(image);
             valid.admits(&row.valid) && tests.as_ref().map_or_else(|| selection.matches(row), |tests| tests.matches(row))
@@ -592,9 +609,9 @@ fn project_one_image<'a, Image: Borrow<Row>, Output: From<Row> + Clone>(
     Ok(projected)
 }
 
-fn project_series_action<Output>(mut edit: crate::instant::Edit, projection: &ChangeProjection) -> ChangeAction<Output> {
+fn project_series_action<Output>(mut edit: rtdb_series::instant::Edit, projection: &ChangeProjection) -> ChangeAction<Output> {
     if *projection == ChangeProjection::Ids { return ChangeAction::Touched; }
-    if let crate::instant::Op::Put(sample) = &mut edit.op { sample.units.clear(); }
+    if let rtdb_series::instant::Op::Put(sample) = &mut edit.op { sample.units.clear(); }
     ChangeAction::InstantSeries(edit)
 }
 
@@ -915,7 +932,7 @@ pub fn change_before_images<T: Clone>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::filter::{Column, Compare, Filter};
+    use rtdb_typed_model::filter::{Column, Compare, Filter};
     use rtdb_schema::model::Value;
 
     /// A follower that clears a key at its erase marker and applies the puts after it holds what the history shows.
@@ -942,7 +959,7 @@ mod tests {
     #[test]
     fn spatial_change_reports_an_unreadable_before_image() {
         use rtdb_schema::model::F64;
-        use crate::query::SpatialArea;
+        use rtdb_typed_model::query::SpatialArea;
         let table = TableName::new("app", "shops").unwrap();
         let selection = Selection {
             table: table.clone(), partition_in: [vec![2]].into(), partition_prefixes: BTreeSet::new(), projection: ChangeProjection::Full,
@@ -957,7 +974,7 @@ mod tests {
         };
         let change = RowChange { table, place: row.key.prefix.clone(), id: row.key.suffix.clone(), before: vec![row], action: ChangeAction::Delete };
         let refused = change.matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).err().unwrap();
-        assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
+        assert!(refused.code.is(&rtdb_typed_model::errors::STORED_GEOMETRY));
         assert_eq!(refused.context["row-id"], "01");
     }
 

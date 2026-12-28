@@ -31,13 +31,17 @@ verus = [
     "rtdb-tx-contract/verus",
     "rtdb-plan/verus",
     "rtdb-query/verus",
-    "rtdb-typed-model/verus",
+    "rtdb-typed-model/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-typed-plan/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-scalar/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-changes.workspace = true
+rtdb-series.workspace = true
+rtdb-submit = { workspace = true, features = ["arrow"] }
+rtdb-typed-plan.workspace = true
 rtdb-schema.workspace = true
 rtdb-scalar.workspace = true
 rtdb-format-keys.workspace = true

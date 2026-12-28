@@ -3,11 +3,11 @@
 
 use rtdb_typed_model::{
     index_projection::section_key,
-    planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis},
     query::{Answer, Query, ReadFootprint, Shape},
     read::{invalid_predicate, AccessPath, AdapterOrigin, AdapterRow},
     query_witness::{AnswerErasure, RowEvidence},
 };
+use rtdb_typed_plan::planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis};
 use rtdb_schema::model::{Defined, Row};
 use super::{
     answer_step, index, range_footprint, require_point_groups, row_answer_bounded, row_key, spatial_ranges, Admission, BTreeSet,

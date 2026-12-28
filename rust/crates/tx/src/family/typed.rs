@@ -22,8 +22,8 @@ use super::words::{self, column, compare, instant, on_expire, overflow, table, v
 pub(crate) use super::words::window as history_window;
 use rtdb_tx_contract::proto::{typed_index_def::total::Limit, typed_table_def::{Partition, VisibleBy}, write::delete::Valid};
 use rtdb_storage_encoding::reach::{limit_of, reach, Reach};
-use rtdb_typed_model::submit::{ExpiredEvent, UniqueCondition};
-use rtdb_typed_model::submit::{
+use rtdb_submit::submit::{ExpiredEvent, UniqueCondition};
+use rtdb_submit::submit::{
     AddResult, Blinding, DeleteValidTime, EraseScope, Guard, HistoryWindow, Instant, Lineage,
     Mutation, PutRow, Submit, Term, VersionAt, Write,
 };
@@ -565,9 +565,9 @@ pub(crate) fn guard(guard: &Guard) -> proto::TypedGuard {
             }),
             Guard::Global { record, generation } => Kind::Global(proto::ExpectedGlobal {
                 record: Some(match record {
-                    rtdb_typed_model::submit::GlobalRef::Definition(definition) =>
+                    rtdb_submit::submit::GlobalRef::Definition(definition) =>
                         proto::expected_global::Record::Definition(table(definition)),
-                    rtdb_typed_model::submit::GlobalRef::Named(key) => proto::expected_global::Record::Named(key.clone()),
+                    rtdb_submit::submit::GlobalRef::Named(key) => proto::expected_global::Record::Named(key.clone()),
                 }),
                 generation: Some(generation.0),
             }),
@@ -589,9 +589,9 @@ pub(crate) fn guard_of(guard: proto::TypedGuard) -> Result<Guard> {
         Kind::Global(wire) => Guard::Global {
             record: match required(wire.record, "a global reference")? {
                 proto::expected_global::Record::Definition(table) =>
-                    rtdb_typed_model::submit::GlobalRef::Definition(table_name_of(Some(table))?),
+                    rtdb_submit::submit::GlobalRef::Definition(table_name_of(Some(table))?),
                 proto::expected_global::Record::Named(key) =>
-                    rtdb_typed_model::submit::GlobalRef::Named(valid_global_key(key)?),
+                    rtdb_submit::submit::GlobalRef::Named(valid_global_key(key)?),
             },
             generation: Version(required(wire.generation, "a global generation")?),
         },
@@ -778,7 +778,7 @@ fn decode_row_mutation(kind: proto::mutation::Kind) -> Result<Mutation> {
         Kind::Retract(retract) => decode_retract_mutation(retract)?,
         Kind::AtomicAdd(d) => {
             let DeltaFields { delta, min, max } = kept_fields::delta(&d);
-            Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
+            Mutation::AtomicAdd(rtdb_submit::submit::AtomicAdd {
                 table: table_name_of(d.table)?, key: primary_key(d.primary_key)?,
                 column: required(d.column, "delta column")?, delta: required(delta, "delta amount")?, min, max,
             })
@@ -806,14 +806,14 @@ fn decode_maintenance_mutation(kind: proto::mutation::Kind) -> Result<Mutation> 
         Kind::AddOwnerCounter(add) => Mutation::AddOwnerCounter(rtdb_fold_persisted::history::decode_owner_counter_add(add)?),
         Kind::SettleOwnerCounter(settlement) => Mutation::SettleOwnerCounter(rtdb_fold_persisted::history::decode_owner_counter_settlement(settlement)?),
         Kind::ReclaimBounds(page) => Mutation::ReclaimBounds(page.rows.into_iter().map(|row| {
-            Ok(rtdb_typed_model::submit::LedgerRow { table: table_name_of(row.table)?, key: required(row.key, "a bound row's key")? })
+            Ok(rtdb_submit::submit::LedgerRow { table: table_name_of(row.table)?, key: required(row.key, "a bound row's key")? })
         }).collect::<Result<_>>()?),
-        Kind::SeedBound(page) => Mutation::SeedBound(rtdb_typed_model::submit::BoundSeedPage {
+        Kind::SeedBound(page) => Mutation::SeedBound(rtdb_submit::submit::BoundSeedPage {
             table: table_name_of(page.table)?, index: required(page.index, "a seeded bound's index")?,
             generation: required(page.generation, "a seeded bound's generation")?, basis: required(page.basis, "a seeding page's basis")?,
             after: page.after, through: page.through, keys: page.keys,
         }),
-        Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| Ok(rtdb_typed_model::submit::ExpiryEntry {
+        Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| Ok(rtdb_submit::submit::ExpiryEntry {
             table: table_name_of(entry.table)?, key: required(entry.key, "an expiry's key")?,
             expires: required(entry.expires, "an expiry's instant")?,
         })).collect::<Result<_>>()?),
@@ -1387,7 +1387,7 @@ mod tests {
     #[test]
     fn hot_delta_round_trips_present_zero_and_absent_bounds() {
         let mut sent = submit_value();
-        sent.ops = vec![Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
+        sent.ops = vec![Mutation::AtomicAdd(rtdb_submit::submit::AtomicAdd {
             table: notes(), key: rtdb_schema::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() }, column: "n".into(),
             delta: -1, min: Some(0), max: None,
         })];
@@ -1480,7 +1480,7 @@ mod tests {
 
     #[test]
     fn a_sweep_and_the_entries_it_ends_round_trip_and_ended_instants_travel_ascending() {
-        let sweep = Submit::sweep([3; 32], rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(7), [2; 16]).unwrap(), vec![rtdb_typed_model::submit::ExpiryEntry {
+        let sweep = Submit::sweep([3; 32], rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(7), [2; 16]).unwrap(), vec![rtdb_submit::submit::ExpiryEntry {
             table: notes(), key: rtdb_storage_encoding::row_key::row_key(b"place", b"key"), expires: -5,
         }]);
         let bytes = submit(&sweep).encode_to_vec();

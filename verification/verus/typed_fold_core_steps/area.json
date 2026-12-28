@@ -52,7 +52,7 @@
     "proof::decision_step::guard_table_admitted": "rust/crates/query/src/judge/decision_step.rs",
     "proof::decision_step::int64_column_verdict": "rust/crates/query/src/judge/decision_step.rs",
     "proof::decision_step::unique_tuple_admitted": "rust/crates/query/src/judge/decision_step.rs",
-    "proof::bound_step::own_table_of_name": "rust/crates/typed-model/src/bound/bound_step.rs",
+    "proof::bound_step::own_table_of_name": "rust/crates/bounds/src/bound/bound_step.rs",
     "proof::decision_step::overlay_replace_reads_prior": "rust/crates/query/src/judge/decision_step.rs",
     "proof::decision_step::removal_units_valid": "rust/crates/query/src/judge/decision_step.rs",
     "proof::decision_step::folded_expiry_write_included": "rust/crates/query/src/judge/decision_step.rs",
@@ -803,14 +803,14 @@
       "defect": "A table of an application passes for the engine's by its name.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "find": "    is_own_schema && known_name\n}",
           "replace": "    known_name\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "function": "own_table_of_name",
           "category": "postcondition not satisfied"
         }

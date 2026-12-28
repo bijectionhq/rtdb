@@ -156,7 +156,7 @@ pub mod peer {
 }
 
 pub mod submit {
-    /// `rtdb_typed_model::submit::Instant`. The area `valid_selection` proves what it means.
+    /// `rtdb_submit::submit::Instant`. The area `valid_selection` proves what it means.
     #[derive(Clone, Copy)]
     pub enum Instant { At(i64), CommitTime { plus_micros: i64 } }
 }

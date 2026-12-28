@@ -3,8 +3,8 @@ import RTDB.Read.FeedPage
 import RTDB.Read.FeedReplaced
 
 /-! Which deliveries lie after a feed cursor, and where a page may end beside a restore. `is_owed` is the contract of
-`rtdb_typed_model::changes::owed`, and `stays_clear` is what `restore_step` ensures of each end it leaves.
-`is_expired` is the contract of `rtdb_typed_model::changes::expired`, by which every feed refuses a cursor. -/
+`rtdb_changes::changes::owed`, and `stays_clear` is what `restore_step` ensures of each end it leaves.
+`is_expired` is the contract of `rtdb_changes::changes::expired`, by which every feed refuses a cursor. -/
 
 namespace RTDB.Link.feed_delivery
 

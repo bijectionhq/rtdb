@@ -21,7 +21,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use bytes::Bytes;
 use prost::Message;
 use rtdb_schema::model::TableName;
-use rtdb_typed_model::submit::{self as tx, HistoryWindow};
+use rtdb_submit::submit::{self as tx, HistoryWindow};
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_value::{error::Anomaly, timestamp::Timestamp},
@@ -133,7 +133,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
 /// A receipt from another database or without an adapter outcome leaves the outcome unknown.
 pub fn receipt_submit(
     database: DatabaseId,
-    receipt: &rtdb_typed_model::submit::AdapterReceipt,
+    receipt: &rtdb_submit::submit::AdapterReceipt,
 ) -> Outcome<SubmitResult> {
     use rtdb_storage_encoding::coord::LogCut;
 
@@ -279,7 +279,7 @@ fn decode_transaction(
 }
 
 /// The incarnation that the write is for, or none if the request says that any is right. Silence is refused.
-fn expected_incarnation(request: &rtdb_adapter_api::v1::TransactRequest) -> Result<Option<rtdb_typed_model::submit::DatabaseIncarnation>, Status> {
+fn expected_incarnation(request: &rtdb_adapter_api::v1::TransactRequest) -> Result<Option<rtdb_submit::submit::DatabaseIncarnation>, Status> {
     rtdb_adapter_api::v1::transact_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)?
         .map(|bytes| typed_wire::incarnation(bytes)).transpose()
 }

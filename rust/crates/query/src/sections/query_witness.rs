@@ -494,7 +494,7 @@ impl QueryReplay {
     /// One retained change window bounds negative-space validation, even for an empty answer.
     pub fn admits_series_replay(&self, through: u64) -> bool {
         query_witness_step::admits_series_replay_distance(
-            through, self.witness.cut().basis.position(), rtdb_typed_model::changes::CHANGE_WINDOW,
+            through, self.witness.cut().basis.position(), rtdb_changes::changes::CHANGE_WINDOW,
         )
     }
 

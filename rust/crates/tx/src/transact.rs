@@ -170,7 +170,7 @@ async fn open_adapter_guards(
     adapter: &mut AdapterSubmission, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
     answers: &dyn AnswerHolds, is_writer_bound: bool,
 ) {
-    use rtdb_typed_model::submit::Guard;
+    use rtdb_submit::submit::Guard;
     use std::collections::btree_map::Entry;
 
     let charge_opening = || {
@@ -219,18 +219,18 @@ impl GuardedWrite {
     }
 
     /// The transaction an adapter submission by `principal` resolves as, under its principal-scoped receipt key.
-    pub fn adapter(principal: [u8; 32], submit: rtdb_typed_model::submit::Submit) -> Self {
+    pub fn adapter(principal: [u8; 32], submit: rtdb_submit::submit::Submit) -> Self {
         Self::adapter_admitted(principal, submit, rtdb_domain::scope::DecisionScope::unrestricted())
     }
 
     pub fn adapter_admitted(
-        principal: [u8; 32], submit: rtdb_typed_model::submit::Submit, visibility: rtdb_domain::scope::DecisionScope,
+        principal: [u8; 32], submit: rtdb_submit::submit::Submit, visibility: rtdb_domain::scope::DecisionScope,
     ) -> Self {
         Self::typed_request(principal, submit, None, visibility)
     }
 
     pub fn publication_admitted(
-        principal: [u8; 32], submit: rtdb_typed_model::submit::Submit, manifest: [u8; 32],
+        principal: [u8; 32], submit: rtdb_submit::submit::Submit, manifest: [u8; 32],
         tail: Option<&crate::publication::Part>, visibility: DecisionScope,
     ) -> Self {
         let intent = crate::publication::publish_intent(manifest, tail, submit.within);
@@ -251,11 +251,11 @@ impl GuardedWrite {
     }
 
     fn reuse_unchanged(
-        submission: &mut AdapterSubmission, guards: &[&rtdb_typed_model::submit::Guard],
+        submission: &mut AdapterSubmission, guards: &[&rtdb_submit::submit::Guard],
         prefix: &rtdb_fold_persisted::history::StagedUnchangedPrefix,
     ) -> Result<()> {
         for &index in &prefix.guards {
-            let Some(rtdb_typed_model::submit::Guard::Unchanged { predicate, since }) = guards.get(index as usize).copied()
+            let Some(rtdb_submit::submit::Guard::Unchanged { predicate, since }) = guards.get(index as usize).copied()
                 else { return Err(invalid_record()); };
             if !step::proves_since(*since, prefix.through) { return Err(invalid_record()); }
             let cached = submission.staged_unchanged.entry((predicate.clone(), *since)).or_insert((prefix.through, prefix.mask));
@@ -265,11 +265,11 @@ impl GuardedWrite {
     }
 
     fn reuse_absent(
-        submission: &mut AdapterSubmission, guards: &[&rtdb_typed_model::submit::Guard],
+        submission: &mut AdapterSubmission, guards: &[&rtdb_submit::submit::Guard],
         prefix: &rtdb_fold_persisted::history::StagedUnchangedPrefix,
     ) -> Result<()> {
         for &index in &prefix.absent_guards {
-            let Some(rtdb_typed_model::submit::Guard::Absent { predicate }) = guards.get(index as usize).copied()
+            let Some(rtdb_submit::submit::Guard::Absent { predicate }) = guards.get(index as usize).copied()
                 else { return Err(invalid_record()); };
             if predicate.pinned_keys().is_some() { return Err(invalid_record()); }
             let cached = submission.staged_absent.entry(predicate.clone()).or_insert((prefix.through, prefix.mask));
@@ -279,13 +279,13 @@ impl GuardedWrite {
     }
 
     fn typed_request(
-        principal: [u8; 32], mut submit: rtdb_typed_model::submit::Submit,
+        principal: [u8; 32], mut submit: rtdb_submit::submit::Submit,
         publication: Option<([u8; 32], [u8; 32])>, visibility: DecisionScope,
     ) -> Self {
         submit.resolve_literal_unions();
         let (publication_manifest, publication_intent) = publication.unzip();
         Self {
-            key: rtdb_typed_model::submit::receipt_key(&principal, &submit.retry_key),
+            key: rtdb_submit::submit::receipt_key(&principal, &submit.retry_key),
             require: Vec::new(),
             window: Window::default(),
             guards: Vec::new(),
@@ -488,9 +488,9 @@ impl ResolvedTransact {
         changes_effect_offsets: &[(usize, usize)],
         index_effect_indices: &[usize],
     ) -> Option<()> {
-        let digest = rtdb_typed_model::submit::batch_digest(&encoded_frame);
+        let digest = rtdb_submit::submit::batch_digest(&encoded_frame);
         self.bind_order(cut, now, census_moment);
-        if let Some(rtdb_typed_model::submit::Evidence::Applied { batch_digest, head, .. }) = &mut self.receipt.adapter {
+        if let Some(rtdb_submit::submit::Evidence::Applied { batch_digest, head, .. }) = &mut self.receipt.adapter {
             *batch_digest = digest;
             *head = outcome::evidence_head(cut);
         }

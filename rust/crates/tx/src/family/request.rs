@@ -95,9 +95,9 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 submit: typed::submit_of(adapter.submit)?,
                 decision: None,
                 expected_incarnation: adapter.expected_incarnation.map(|bytes| array(bytes, "database incarnation")
-                    .map(rtdb_typed_model::submit::DatabaseIncarnation::from_bytes)).transpose()?,
+                    .map(rtdb_submit::submit::DatabaseIncarnation::from_bytes)).transpose()?,
                 counter_actor: adapter.counter_actor.map(|bytes| array(bytes, "counter actor")
-                    .map(rtdb_typed_model::owner_counter::CounterActor::new)).transpose()?,
+                    .map(rtdb_bounds::owner_counter::CounterActor::new)).transpose()?,
                 publication_manifest: adapter.publication_manifest.map(|digest| array(digest, "publication manifest")).transpose()?,
                 publication_intent: adapter.publication_intent.map(|digest| array(digest, "publication intent")).transpose()?,
                 publication_settlement: None, publication_live_until: None,

@@ -8,7 +8,7 @@ use bijection_effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_trust::session::DatabaseSession;
 use rtdb_trust::{authorization::{Authorized, DatabaseTarget}};
 use rtdb_auth::RightSet;
-use rtdb_typed_model::{changes::KeyedSelection, interest::{IndexedSelection, Selection as Rows}};
+use rtdb_changes::{changes::KeyedSelection, interest::{IndexedSelection, Selection as Rows}};
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::timestamp::Timestamp;
 

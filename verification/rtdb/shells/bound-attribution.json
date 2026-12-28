@@ -24,8 +24,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/bound/account.rs",
-        "rust/crates/typed-model/src/bound/ledger.rs", "rust/crates/query/src/bound/ledger.rs"
+        "rust/crates/bounds/src/bound/account.rs",
+        "rust/crates/bounds/src/bound/ledger.rs", "rust/crates/query/src/bound/ledger.rs"
       ],
       "require": {
         "the parent's account and signed exposure use the verified sums (P11)": "let summed = exposure::granted\\(&self\\.blocks\\);[\\s\\S]*?let net = exposure::net\\(spent, &self\\.credits\\);"

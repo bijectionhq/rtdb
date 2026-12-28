@@ -10,10 +10,13 @@ use rtdb_client_api::{
     VerifiedCut, Verify, require_log, schema::{self, Awaited, SchemaHost},
 };
 use rtdb_client_api::RaisedFloor;
+use rtdb_changes::changes::{ChangeCursor, ChangeGroup, ChangeLimits, Changes, ExpiredFeed, FeedEnd, LastRestore, ReceiptedChange};
 use rtdb_typed_model::{
-    changes::{ChangeCursor, ChangeGroup, ChangeLimits, Changes, ExpiredFeed, FeedEnd, LastRestore, ReceiptedChange},
-    filter::Keyset, query::{Answer, Query, SectionCursor}, read::arrow_rows::answered_batch, submit::Submit,
+    filter::Keyset,
+    query::{Answer, Query, SectionCursor},
+    read::arrow_rows::answered_batch,
 };
+use rtdb_submit::submit::Submit;
 use rtdb_query::sections::read::AnswerWitness;
 use crate::engine::{Engine, Page, ReadOptions};
 use {rtdb_storage_encoding::{coord::{DatabaseId, TimedCut, Version}, hash::Digest}, rtdb_value::{error::{Anomaly, BusyKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind}, timestamp::Timestamp}, rtdb_domain::{scope::ScopeFilter, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
@@ -135,7 +138,7 @@ impl EmbeddedDatabase {
             database.resume().map_err(|error| SubmitError::Unknown(unsettled(error)))?;
             let snapshot = database.snapshot().map_err(|error| SubmitError::Unknown(unsettled(error)))?;
             if request.retry_key.expired(snapshot.storage_witness()) {
-                return Decision::of(Err(rtdb_typed_model::submit::Refusal::KeyExpired)).map(Some);
+                return Decision::of(Err(rtdb_submit::submit::Refusal::KeyExpired)).map(Some);
             }
             if !crate::engine::inline(snapshot.occupied(self.principal, request)).map_err(SubmitError::Unknown)? {
                 return Ok(None);
@@ -460,7 +463,7 @@ pub struct DriveReport {
 pub enum DriveError {
     Storage(io::Error),
     Database(Anomaly),
-    Refused(rtdb_typed_model::submit::Refusal),
+    Refused(rtdb_submit::submit::Refusal),
 }
 
 impl From<io::Error> for DriveError {

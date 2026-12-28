@@ -80,7 +80,7 @@ impl HostHandle {
     /// Return the sender inputs and exact writer replies in submission order.
     pub async fn simulated_instants(
         &self, db: &Attachment, id: &[u8],
-    ) -> Result<[(rtdb_typed_model::submit::Submit, rtdb_tx_contract::receipt::Receipt, rtdb_log::sealed_frame::SealedFrame); 2]> {
+    ) -> Result<[(rtdb_submit::submit::Submit, rtdb_tx_contract::receipt::Receipt, rtdb_log::sealed_frame::SealedFrame); 2]> {
         let result = self.simulated_seats(db)?.simulated_instants(db.serving_scope(), id).await?;
         self.simulated_seats(db)?;
         Ok(result)

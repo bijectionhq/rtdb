@@ -43,7 +43,7 @@ impl Adapter {
     }
 
     fn read_reports(requested: bool, reports: &[wire::QueryWork]) -> Result<()> {
-        use rtdb_typed_model::planning::{PhysicalStrategy, PlanDomain};
+        use rtdb_typed_plan::planning::{PhysicalStrategy, PlanDomain};
         if !rules::work_count(requested, 1, reports.len()) {
             return Err(format!("unexpected read work {reports:?}").into());
         }

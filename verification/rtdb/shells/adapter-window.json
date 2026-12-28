@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed-model/src/submit/window_step.rs"
+        "rust/crates/submit/src/submit/window_step.rs"
       ],
       "require": {
         "a history window refuses an assigned time below not_before as Early and at or past before as Late": "pub\\s+fn\\s+judge_window\\(window:\\s*WindowBounds,\\s*assigned:\\s*i64\\)\\s*->\\s*Result<\\(\\),\\s*WindowSide>\\s*\\{\\s*match\\s+window\\s*\\{\\s*WindowBounds::NotBefore\\(not_before\\)\\s*=>\\s*\\{\\s*if\\s+assigned\\s*<\\s*not_before\\s*\\{\\s*Err\\(WindowSide::Early\\)\\s*\\}\\s*else\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*\\}\\s*WindowBounds::Before\\(before\\)\\s*=>\\s*\\{\\s*if\\s+assigned\\s*>=\\s*before\\s*\\{\\s*Err\\(WindowSide::Late\\)\\s*\\}\\s*else\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*\\}\\s*WindowBounds::Between\\s*\\{\\s*not_before,\\s*before\\s*\\}\\s*=>\\s*\\{\\s*if\\s+assigned\\s*<\\s*not_before\\s*\\{\\s*Err\\(WindowSide::Early\\)\\s*\\}\\s*else\\s+if\\s+assigned\\s*>=\\s*before\\s*\\{\\s*Err\\(WindowSide::Late\\)\\s*\\}\\s*else\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*\\}"

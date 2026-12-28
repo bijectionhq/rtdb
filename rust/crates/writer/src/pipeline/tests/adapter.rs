@@ -7,7 +7,7 @@ use rtdb_log::physical::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
 use crate::recovery::Won;
 use rtdb_schema::model::COUNT;
-use rtdb_typed_model::submit::{self as adapter, AddResult, Evidence, Guard, Key, Refusal};
+use rtdb_submit::submit::{self as adapter, AddResult, Evidence, Guard, Key, Refusal};
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use rtdb_value::error::{ADAPTER_FENCED, ConflictKind, Kind, OutcomeEffect};
@@ -80,7 +80,7 @@ async fn a_follower_replays_home_transaction_metadata_with_its_batch() {
 
 #[tokio::test]
 async fn an_owner_counter_add_replays_with_its_batch() {
-    use rtdb_typed_model::owner_counter::{Add, Key, Tenure};
+    use rtdb_bounds::owner_counter::{Add, Key, Tenure};
     use rtdb_storage_encoding::coord::DatabaseId;
     use rtdb_value::timestamp::Timestamp;
 
@@ -108,7 +108,7 @@ async fn an_owner_counter_add_replays_with_its_batch() {
 #[tokio::test]
 async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_none() {
     use rtdb_fold_persisted::{durable_roots::put_unflushed_loss_successor, history::DbHead};
-    use rtdb_typed_model::owner_counter::{Add, Key, Outcome as Settled, Settlement, Tenure};
+    use rtdb_bounds::owner_counter::{Add, Key, Outcome as Settled, Settlement, Tenure};
     use rtdb_storage_encoding::coord::DatabaseId;
     use rtdb_value::timestamp::Timestamp;
 
@@ -1907,7 +1907,7 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
 
 #[tokio::test]
 async fn a_closing_request_settles_an_unrecorded_refusal_and_never_displaces_a_receipt() {
-    use rtdb_typed_model::submit::{HistoryWindow, WindowSide};
+    use rtdb_submit::submit::{HistoryWindow, WindowSide};
     use rtdb_value::timestamp::Timestamp;
 
     let cell = Cell::new();
@@ -2885,7 +2885,7 @@ async fn an_erase_that_releases_a_staged_part_signs_the_evidence_it_records() {
     assert!(writer.head().meta.staging_root().charged_bytes() > 0);
 
     let erase = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]))
-        .with_decision(Some(rtdb_typed_model::submit::decision::Binding { salt: [7; 32], request: [9; 32] }));
+        .with_decision(Some(rtdb_submit::submit::decision::Binding { salt: [7; 32], request: [9; 32] }));
     let erased = cell.erase(&mut writer, &erase).await.unwrap();
     assert!(matches!(&erased.adapter, Some(Evidence::Applied { .. })), "{erased:?}");
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
@@ -2905,7 +2905,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_tx_contract::reservation::ticket::AfterConflict;
     use rtdb_tx_contract::reservation::{Limits, DecidingConflict, Footprint, Turn};
-    use rtdb_typed_model::submit::SubmitGrant;
+    use rtdb_submit::submit::SubmitGrant;
     use rtdb_value::error::OutcomeEffect;
 
     let cell = Cell::new();
@@ -3106,7 +3106,7 @@ async fn a_retry_returns_the_frame_its_submit_returned() {
 #[tokio::test]
 async fn an_exact_submit_proves_its_recorded_refusal_first_and_on_retry() {
     use rtdb_tx_contract::adapter::AdapterSubmitOptions;
-    use rtdb_typed_model::submit::{HistoryWindow, WindowSide};
+    use rtdb_submit::submit::{HistoryWindow, WindowSide};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -3566,7 +3566,7 @@ async fn a_sweep_gives_an_expired_row_back_to_its_bound_and_its_record_replays()
 
 #[tokio::test]
 async fn an_ended_bound_is_reclaimed_in_pages_and_a_successor_finishes_the_walk() {
-    use rtdb_typed_model::bound;
+    use rtdb_bounds::bound;
     use rtdb_schema::model::{IndexDef, IndexKind, TotalBound};
 
     async fn ledger(writer: &WriterCore) -> Vec<usize> {
@@ -3619,7 +3619,7 @@ async fn an_ended_bound_is_reclaimed_in_pages_and_a_successor_finishes_the_walk(
 
 #[tokio::test]
 async fn a_bound_begun_on_a_table_with_rows_is_seeded_in_pages_and_a_successor_finishes_the_walk() {
-    use rtdb_typed_model::bound;
+    use rtdb_bounds::bound;
     use rtdb_schema::model::{IndexDef, IndexKind, TotalBound};
 
     let cell = Cell::new();
@@ -3701,7 +3701,7 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     let Some(Evidence::Refused(cause)) = &denial.adapter else { panic!("a recorded bound denial") };
     let disclosure = cause.bound_denial().unwrap();
     assert_eq!(disclosure.contributors.mutations, std::collections::BTreeSet::from([0]));
-    assert_eq!(disclosure.first_crossing, Some(rtdb_typed_model::submit::BoundCrossing { mutation_index: 0, headroom: 0 }));
+    assert_eq!(disclosure.first_crossing, Some(rtdb_submit::submit::BoundCrossing { mutation_index: 0, headroom: 0 }));
     assert_eq!(denial.basis.position(), setup.basis.position() + 1);
     assert_eq!(stored_rows(&writer).await.len(), 1);
     let replay = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), scope()).await.unwrap();
@@ -7147,7 +7147,7 @@ async fn the_committed_family_mask_precedes_local_unsharded_resolutions() {
 #[tokio::test]
 async fn an_erase_names_the_labels_of_the_samples_that_it_removes() {
     use rtdb_schema::instant::Sample;
-    use rtdb_typed_model::instant::{Edit, Op};
+    use rtdb_series::instant::{Edit, Op};
     use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode};
 
     let samples = TableName::new("app", "samples").unwrap();

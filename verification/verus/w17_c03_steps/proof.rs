@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-model/src/algebra/algebra_step.rs"]
+#[path = "../../../rust/crates/typed-plan/src/algebra/algebra_step.rs"]
 mod algebra_step;
 #[path = "../../../rust/crates/fold-persisted/src/read/capture/capture_step.rs"]
 mod capture_step;

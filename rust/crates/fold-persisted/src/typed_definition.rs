@@ -52,7 +52,7 @@ mod tests {
 
     #[test]
     fn the_typed_registry_opens_only_the_current_definition_encoding() {
-        let definition = Defined::fresh(rtdb_typed_model::bound::bounds_table());
+        let definition = Defined::fresh(rtdb_bounds::bound::bounds_table());
         let row = |cell| StructFields::from([(DEFINITION_CELL.to_owned(), cell)]);
         let encoded = encode_definition(&definition).unwrap();
         let json = serde_json::to_vec(&definition).unwrap();

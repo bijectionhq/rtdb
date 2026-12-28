@@ -1279,7 +1279,7 @@ impl<'a> Reader<'a> {
     ) -> Result<()> {
         let SeekVersions::VisibleWithin(valid) = versions else { return Ok(()); };
         if self.snapshot.cold_archive(table).is_none_or(|archive| archive.is_empty()) { return Ok(()); }
-        let (from, to) = rtdb_typed_model::changes::HistoryWindow::of(valid).bounds();
+        let (from, to) = rtdb_changes::changes::HistoryWindow::of(valid).bounds();
         let undecided = collect_undecided_starts(iids, histories, from, to);
         let cold = self.open_start_cold_tries(table, &undecided).await?;
         if cold.is_empty() { return Ok(()); }
@@ -1688,7 +1688,7 @@ fn next_edge_page<E: HistoryEvent>(
     collected.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
     let headers: Vec<_> = collected.iter().map(HistoryEvent::header).collect();
     let index = visible::by_valid(&headers);
-    for edge in rtdb_typed_model::changes::window_edges(&index, from, to) {
+    for edge in rtdb_changes::changes::window_edges(&index, from, to) {
         let found = edge.bound(&index).map(|position| edge.reach(index.span(position)));
         let than = numbered(&headers, edge.position, miss)?.system_from;
         let newer = Looks { since: Some(than), ..looks };
@@ -1699,9 +1699,9 @@ fn next_edge_page<E: HistoryEvent>(
 
 fn nearest_edge_page(
     candidates: &[(usize, KeyedPage)], read: &BTreeSet<(usize, usize)>, newer: Looks<'_>,
-    edge: rtdb_typed_model::changes::WindowEdge, found: Option<i64>,
+    edge: rtdb_changes::changes::WindowEdge, found: Option<i64>,
 ) -> Option<(usize, usize)> {
-    use rtdb_typed_model::changes::EdgeSide;
+    use rtdb_changes::changes::EdgeSide;
     candidates.iter()
         .filter(|(trie, page)| !read.contains(&(*trie, page.page)) && newer.opens(&page_seen(page, None)))
         .filter(|(_, page)| {
@@ -1723,7 +1723,7 @@ fn finish_window<E: HistoryEvent>(
     allowance: &mut Option<&mut RowWindowAllowance>, charge: &mut ChargeEvent<'_, E>,
 ) -> Result<()> {
     let headers: Vec<_> = collected.iter().map(HistoryEvent::header).collect();
-    let kept = rtdb_typed_model::changes::window_closure(&visible::by_valid(&headers), from, to);
+    let kept = rtdb_changes::changes::window_closure(&visible::by_valid(&headers), from, to);
     let mut events = Vec::with_capacity(kept.len());
     for (position, event) in collected.into_iter().enumerate() {
         if !kept.contains(&position) { continue; }
@@ -2200,7 +2200,7 @@ pub(super) enum SeekVersions {
     /// The versions a read at the cut sees ([`VisibleHistory`]).
     Visible,
     /// The versions a read at the cut sees within the valid time it asks for
-    /// ([`rtdb_typed_model::changes::HistoryWindow`]).
+    /// ([`rtdb_changes::changes::HistoryWindow`]).
     VisibleWithin(rtdb_typed_model::filter::ValidSelect),
 }
 
@@ -2214,10 +2214,10 @@ impl SeekVersions {
     }
 
     /// The valid time that must be settled.
-    pub(super) fn window(self) -> rtdb_typed_model::changes::HistoryWindow {
+    pub(super) fn window(self) -> rtdb_changes::changes::HistoryWindow {
         match self {
-            Self::VisibleWithin(valid) => rtdb_typed_model::changes::HistoryWindow::of(valid),
-            Self::Visible => rtdb_typed_model::changes::HistoryWindow::always(),
+            Self::VisibleWithin(valid) => rtdb_changes::changes::HistoryWindow::of(valid),
+            Self::Visible => rtdb_changes::changes::HistoryWindow::always(),
         }
     }
 
@@ -2406,7 +2406,7 @@ fn merge_start_events<E: HistoryEvent>(
         .collect();
     merged.sort_by_key(|(event, _)| std::cmp::Reverse(event.header().precedence()));
     let headers: Vec<EventHeader> = merged.iter().map(|(event, _)| event.header()).collect();
-    let kept = rtdb_typed_model::changes::window_closure(&visible::by_valid(&headers), from, to);
+    let kept = rtdb_changes::changes::window_closure(&visible::by_valid(&headers), from, to);
     for (position, (event, held)) in merged.into_iter().enumerate() {
         if !held {
             if !kept.contains(&position) { continue; }

@@ -64,7 +64,7 @@ use {rtdb_value::{error::Result as AnomalyResult, timestamp::Timestamp}, rtdb_st
 use rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter};
 
 use rtdb_index::lifecycle::SectionCoverage;
-use crate::{filter::{MembershipOperand, Predicate, WitnessSelection}, summary_witness::SummaryWitness};
+use rtdb_typed_model::{filter::{MembershipOperand, Predicate, WitnessSelection}, summary_witness::SummaryWitness};
 use rtdb_schema::model::{Defined, Row, TableDef, TableName, Value as TypedValue};
 use rtdb_storage_encoding::row_key::row_key;
 use rtdb_domain::row_ends::{Ending, VersionName, ends_taken};
@@ -168,7 +168,7 @@ pub enum Guard {
     /// [`GuardToken`](rtdb_index::guard_token::GuardToken), exactly as the read answered it.
     Witnessed { sealed: Vec<u8> },
     /// Re-evaluate the query only when its authenticated dependency may have changed.
-    Query(crate::query_witness::QueryWitness),
+    Query(rtdb_typed_model::query_witness::QueryWitness),
     Global { record: GlobalRef, generation: Version },
 }
 
@@ -319,7 +319,7 @@ pub struct AtomicAdd {
 /// One mutation of an application's guarded batch ([`Submit`]), as `rtdb.v1.tables` names it (`Mutation.op`).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Mutation {
-    InstantSeries(crate::instant::Edit),
+    InstantSeries(rtdb_series::instant::Edit),
     /// Create a table or evolve its definition while keeping its rows. Maintenance builds its missing projections.
     Define(TableDef),
     DefineGoverned { def: TableDef, visibility: rtdb_domain::scope::ScopeTagColumn },
@@ -343,8 +343,8 @@ pub enum Mutation {
     /// Authorizes expiry summaries over the named uncovered fields at table creation.
     DefineWithCoverage { def: TableDef, visibility: Option<rtdb_domain::scope::ScopeTagColumn>, uncovered_fields: BTreeSet<String> },
     SetGlobal { key: Vec<u8>, value_digest: Digest },
-    AddOwnerCounter(crate::owner_counter::Add),
-    SettleOwnerCounter(crate::owner_counter::Settlement),
+    AddOwnerCounter(rtdb_bounds::owner_counter::Add),
+    SettleOwnerCounter(rtdb_bounds::owner_counter::Settlement),
     AtomicAdd(AtomicAdd),
 }
 
@@ -565,7 +565,7 @@ fn add_rows(op: &Mutation, rows: &mut BTreeSet<(TableName, Vec<u8>)>) {
         Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
         Mutation::ReclaimBounds(nominated) => add_reclaimed_rows(nominated, rows),
         Mutation::SeedBound(page) => {
-            rows.insert((crate::bound::bound_seeds_table().table, crate::bound::seed_key(&page.table, &page.index, page.generation)));
+            rows.insert((rtdb_bounds::bound::bound_seeds_table().table, rtdb_bounds::bound::seed_key(&page.table, &page.index, page.generation)));
             rows.extend(page.keys.iter().map(|key| (page.table.clone(), key.clone())));
         }
         Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
@@ -581,7 +581,7 @@ fn add_rows(op: &Mutation, rows: &mut BTreeSet<(TableName, Vec<u8>)>) {
 fn add_reclaimed_rows(nominated: &[LedgerRow], rows: &mut BTreeSet<(TableName, Vec<u8>)>) {
     for row in nominated {
         rows.insert((row.table.clone(), row.key.clone()));
-        rows.extend(crate::bound::end_key(&row.table, &row.key).map(|end| (crate::bound::bound_ends_table().table, end)));
+        rows.extend(rtdb_bounds::bound::end_key(&row.table, &row.key).map(|end| (rtdb_bounds::bound::bound_ends_table().table, end)));
     }
 }
 
@@ -606,10 +606,10 @@ fn add_tables(op: &Mutation, tables: &mut BTreeSet<TableName>) {
     match op {
         Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
         Mutation::ReclaimBounds(rows) => {
-            tables.insert(crate::bound::bound_ends_table().table);
+            tables.insert(rtdb_bounds::bound::bound_ends_table().table);
             tables.extend(rows.iter().map(|row| row.table.clone()));
         }
-        Mutation::SeedBound(page) => tables.extend([page.table.clone(), crate::bound::bound_seeds_table().table]),
+        Mutation::SeedBound(page) => tables.extend([page.table.clone(), rtdb_bounds::bound::bound_seeds_table().table]),
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::DropTable { .. } | Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::AtomicAdd(_)
         | Mutation::InstantSeries(_) | Mutation::ActivateIndexStage(_) | Mutation::RequireUnique(_)
@@ -713,7 +713,7 @@ impl Submit {
     /// Whether the batch erases by unit, which reads every typed table's versions of the erased units.
     pub fn erases(&self) -> bool { self.asks(Ask::Erase) }
 
-    pub fn owner_counter_settlement(&self) -> Option<&crate::owner_counter::Settlement> {
+    pub fn owner_counter_settlement(&self) -> Option<&rtdb_bounds::owner_counter::Settlement> {
         match self.ops.as_slice() {
             [Mutation::SettleOwnerCounter(settlement)] => Some(settlement),
             _ => None,
@@ -797,7 +797,7 @@ impl Submit {
         let ok = submit_step::admits_canonical_page(
             self.is_alone(), page::is_filled(rows.len(), SWEEP_PAGE_SIZE),
             page::ascends(rows, &|earlier: &LedgerRow, later: &LedgerRow| earlier < later),
-            rows.iter().all(|row| crate::bound::end_key(&row.table, &row.key).is_some()),
+            rows.iter().all(|row| rtdb_bounds::bound::end_key(&row.table, &row.key).is_some()),
         );
         ok.then_some(rows)
     }
@@ -1285,7 +1285,7 @@ pub struct ExpiredEvent {
 /// One typed write a decided batch makes.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Write {
-    InstantSeries(crate::instant::Edit),
+    InstantSeries(rtdb_series::instant::Edit),
     /// Records the definition, with the table's [`Lineage`].
     Define {
         #[serde(with = "crate::checkpoint::self_describing")]
@@ -1316,6 +1316,21 @@ pub enum Write {
         expiries: BTreeSet<i64>,
     },
     SetGlobal { key: Vec<u8>, value_digest: Digest },
+}
+
+impl From<rtdb_bounds::bound::LedgerPut> for Write {
+    fn from(put: rtdb_bounds::bound::LedgerPut) -> Self {
+        let (table, row) = put.into_parts();
+        Self::Put { table: table.table(), row }
+    }
+}
+
+impl Write {
+    /// The end of the row at `key` over all valid time, which leaves no older version of it to show or to keep. It names no
+    /// unit, because no removal by a client asks for it.
+    pub fn delete_ended(_ended: rtdb_bounds::bound::own_write::Ended, table: TableName, key: Vec<u8>) -> Self {
+        Self::Delete { table, key, valid: DeleteValidTime::All, units: BTreeSet::new() }
+    }
 }
 
 /// The valid-time interval the delete covers at the delete's system time.
@@ -1413,7 +1428,7 @@ mod tests {
     /// an owner with no member adds none, and the registry evidence stays the deciding owner's.
     #[test]
     fn owner_parts_of_an_indexed_guard_union_their_destinations_once() {
-        use crate::filter::{Filter, KeySource, KeyInputs, ValidSelect};
+        use rtdb_typed_model::filter::{Filter, KeySource, KeyInputs, ValidSelect};
 
         let cut = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 3), system_time: Timestamp(30) };
         let guard = |destinations: &[&[u8]]| Predicate {

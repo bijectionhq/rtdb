@@ -2,9 +2,9 @@ use prost::Message as _;
 use rtdb_storage_encoding::{coord::{LogCut, LogId, Version}, hash::Digest};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
-use rtdb_typed_model::submit::BatchOutcome;
+use rtdb_submit::submit::BatchOutcome;
 use rtdb_query::judge::PreparedBatch;
-use rtdb_typed_model::submit::{
+use rtdb_submit::submit::{
     AddResult, Evidence, Head, Refusal, RetainedReceipt, WindowSide, Write,
 };
 use rtdb_tx_contract::proto;
@@ -334,7 +334,7 @@ impl SubmitFrame {
         &self,
         applied_head: Head,
         frame_digest: Digest,
-    ) -> Result<RetainedReceipt<rtdb_typed_model::submit::Recorded>> {
+    ) -> Result<RetainedReceipt<rtdb_submit::submit::Recorded>> {
         if applied_head != self.head() {
             return Err(invalid_frame());
         }
@@ -365,7 +365,7 @@ fn invalid_frame() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::submit::{AddResult, Lineage};
+    use rtdb_submit::submit::{AddResult, Lineage};
     use rtdb_schema::model::{TableDef, TableName};
 
     fn counter_put(id: u8) -> Write {
@@ -578,7 +578,7 @@ mod tests {
         let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: true, primary_key: vec!["_id".into()], partition_by: None };
         let writes = vec![
             Write::Define { def, lineage: Lineage::Evolves { added: [("n".to_owned(), 4)].into(), adds: ["m".to_owned()].into(), staged: Vec::new(), bounds: [("by_label".to_owned(), 3)].into() }, visibility: None, uncovered_fields: Default::default() },
-            Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: rtdb_typed_model::submit::DeleteValidTime::FromCommit, units: Default::default() },
+            Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: rtdb_submit::submit::DeleteValidTime::FromCommit, units: Default::default() },
             counter_put(1),
             Write::Drop(notes),
         ];
@@ -587,8 +587,8 @@ mod tests {
         let BatchOutcome::Writes { writes: decoded, .. } = frame.outcome() else { panic!("applied writes") };
         assert_eq!(decoded, &writes);
         assert_eq!(frame.encode().unwrap(), bytes, "a frame has one encoding");
-        let Evidence::Applied { batch_digest, .. } = frame.evidence(rtdb_typed_model::submit::batch_digest(&bytes)) else { panic!("applied") };
-        assert_eq!(batch_digest, rtdb_typed_model::submit::batch_digest(&bytes));
+        let Evidence::Applied { batch_digest, .. } = frame.evidence(rtdb_submit::submit::batch_digest(&bytes)) else { panic!("applied") };
+        assert_eq!(batch_digest, rtdb_submit::submit::batch_digest(&bytes));
     }
 
     #[test]
@@ -619,7 +619,7 @@ mod tests {
         let frame = SubmitFrame::decode(&bytes).unwrap();
         assert!(matches!(frame.outcome(), BatchOutcome::Writes { writes: decoded, .. } if decoded == &writes));
         assert_eq!(frame.encode().unwrap(), bytes);
-        assert!(matches!(frame.evidence(rtdb_typed_model::submit::batch_digest(&bytes)), Evidence::Applied { .. }));
+        assert!(matches!(frame.evidence(rtdb_submit::submit::batch_digest(&bytes)), Evidence::Applied { .. }));
     }
 
 }

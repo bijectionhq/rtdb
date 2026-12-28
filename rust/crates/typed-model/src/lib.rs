@@ -17,9 +17,6 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod digest_step;
 
-pub mod algebra;
-pub mod bound;
-pub mod client_write;
 pub mod errors;
 pub mod index_projection;
 mod expiry;
@@ -27,28 +24,15 @@ mod expiry;
 use rtdb_domain::liveness;
 pub mod filter;
 pub mod maintained;
-pub mod owner_counter;
-pub mod planning;
 pub mod query;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod seek;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod series_axis;
-pub mod series_buckets;
-pub mod series_frames;
-pub mod series_resample;
-pub mod series_query;
 pub mod read;
 pub mod query_witness;
-pub mod submit;
 pub mod summary_witness;
-pub mod interest;
-pub mod instant;
 #[cfg(feature = "execution")]
 pub mod workspace;
 
-pub mod changes;
 pub mod count_contributors;
 pub mod view;
 
@@ -128,39 +112,5 @@ impl std::io::Write for Sha256Writer {
     fn flush(&mut self) -> std::io::Result<()> {
         self.drain();
         Ok(())
-    }
-}
-
-/// Records with optional fields that require a self-describing checkpoint representation.
-pub mod checkpoint {
-    use rtdb_schema::model::Defined;
-    use crate::submit::Recorded;
-
-    #[derive(serde::Serialize, serde::Deserialize)]
-    pub struct Catalog {
-        pub definitions: Vec<Defined>,
-    }
-
-    /// Writes a value of a type with optional fields as its self-describing bytes, inside a form that is not.
-    pub(crate) mod self_describing {
-        use serde::{Deserialize, Deserializer, Serialize, Serializer, de::{DeserializeOwned, Error as _}, ser::Error as _};
-
-        pub(crate) fn serialize<T: Serialize, S: Serializer>(value: &T, into: S) -> Result<S::Ok, S::Error> {
-            serde_json::to_vec(value).map_err(S::Error::custom)?.serialize(into)
-        }
-
-        pub(crate) fn deserialize<'de, T: DeserializeOwned, D: Deserializer<'de>>(from: D) -> Result<T, D::Error> {
-            serde_json::from_slice(&Vec::<u8>::deserialize(from)?).map_err(D::Error::custom)
-        }
-    }
-
-    impl Catalog {
-        pub fn encode(&self) -> serde_json::Result<Vec<u8>> { serde_json::to_vec(self) }
-        pub fn decode(bytes: &[u8]) -> serde_json::Result<Self> { serde_json::from_slice(bytes) }
-    }
-
-    impl Recorded {
-        pub fn checkpoint_bytes(&self) -> serde_json::Result<Vec<u8>> { serde_json::to_vec(self) }
-        pub fn from_checkpoint_bytes(bytes: &[u8]) -> serde_json::Result<Self> { serde_json::from_slice(bytes) }
     }
 }

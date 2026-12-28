@@ -156,7 +156,7 @@ impl AnswerFloor {
 pub(crate) type OpenedWitness = rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>;
 
 impl GuardedWrite {
-    pub fn with_counter_actor(mut self, actor: Option<rtdb_typed_model::owner_counter::CounterActor>) -> Self {
+    pub fn with_counter_actor(mut self, actor: Option<rtdb_bounds::owner_counter::CounterActor>) -> Self {
         if let Some(adapter) = &mut self.adapter {
             adapter.counter_actor = counter_actor_for(actor, adapter.submit.adds_owner_counters());
         }
@@ -204,7 +204,7 @@ impl GuardedWrite {
     }
 
     /// Whether authority must accompany this request to a decision that evaluates user-supplied conditions.
-    pub fn owner_counter_settlement(&self) -> Option<&rtdb_typed_model::owner_counter::Settlement> {
+    pub fn owner_counter_settlement(&self) -> Option<&rtdb_bounds::owner_counter::Settlement> {
         self.adapter_submit()?.1.owner_counter_settlement()
     }
 
@@ -266,7 +266,7 @@ impl Cell {
 
 fn adapter_needs_reads(adapter: &AdapterSubmission) -> bool {
     let require_unique_op = adapter.submit.all_ops()
-        .any(|op| matches!(op, rtdb_typed_model::submit::Mutation::RequireUnique(_)));
+        .any(|op| matches!(op, rtdb_submit::submit::Mutation::RequireUnique(_)));
     require_unique_op
 }
 

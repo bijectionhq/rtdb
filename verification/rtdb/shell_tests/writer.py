@@ -1259,8 +1259,8 @@ class WriterShellTests(ShellCase):
             ("AD1 carrier replay requires the exact recorded adoption premise",
              "&& !held.contains(&(carrier, point, unit, from))", "&& false"),
             ("AD1 a probe replan keeps its reservation",
-             "rtdb_typed_model::submit::Refusal::DescendantBindingUnread { .. },",
-             "rtdb_typed_model::submit::Refusal::BindingProbeRetired,"),
+             "rtdb_submit::submit::Refusal::DescendantBindingUnread { .. },",
+             "rtdb_submit::submit::Refusal::BindingProbeRetired,"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -4088,10 +4088,10 @@ class WriterShellTests(ShellCase):
         shared = "rtdb_query::submit::erases_only(&submit.ops)"
         self.check_rejected_replacements(
             "suspension", law, classify,
-            (classify.replace(shared, "submit.ops.iter().any(|op| matches!(op, rtdb_typed_model::submit::Mutation::Erase(_)))"),
+            (classify.replace(shared, "submit.ops.iter().any(|op| matches!(op, rtdb_submit::submit::Mutation::Erase(_)))"),
              classify.replace("RequestKind::Erasure", "RequestKind::Write"),
              classify.replace("RequestKind::Write", "RequestKind::Erasure"),
-             classify.replace(shared, "submit.ops.iter().all(|op| matches!(op, rtdb_typed_model::submit::Mutation::Erase(_)))")),
+             classify.replace(shared, "submit.ops.iter().all(|op| matches!(op, rtdb_submit::submit::Mutation::Erase(_)))")),
         )
         binding = "self.database.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;\n        match self.database.role()"
         self.check_rejected_replacements(

@@ -12,9 +12,9 @@
     "60"
   ],
   "caller_sources": [
-    "rust/crates/typed-model/src/submit/decision.rs",
-    "rust/crates/typed-model/src/submit/decision/leaf.rs",
-    "rust/crates/typed-model/src/submit.rs",
+    "rust/crates/submit/src/submit/decision.rs",
+    "rust/crates/submit/src/submit/decision/leaf.rs",
+    "rust/crates/submit/src/submit.rs",
     "rust/crates/schema/src/model.rs"
   ],
   "required_functions": {
@@ -34,15 +34,15 @@
     "proof::framing::Framing::into_bytes": "rust/crates/value/src/framing.rs",
     "proof::framing::joined_push": "rust/crates/value/src/framing.rs",
     "proof::framing::each_push": "rust/crates/value/src/framing.rs",
-    "proof::layout::RefusalClass::code": "rust/crates/typed-model/src/submit/decision/layout.rs",
-    "proof::layout::put_adds": "rust/crates/typed-model/src/submit/decision/layout.rs",
-    "proof::layout::put_erasures": "rust/crates/typed-model/src/submit/decision/layout.rs",
-    "proof::layout::encoding": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "proof::layout::RefusalClass::code": "rust/crates/submit/src/submit/decision/layout.rs",
+    "proof::layout::put_adds": "rust/crates/submit/src/submit/decision/layout.rs",
+    "proof::layout::put_erasures": "rust/crates/submit/src/submit/decision/layout.rs",
+    "proof::layout::encoding": "rust/crates/submit/src/submit/decision/layout.rs",
     "proof::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::bytes_value": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::split": "rust/crates/scalar/src/big_endian.rs",
-    "proof::layout::commitment": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "proof::layout::commitment": "rust/crates/submit/src/submit/decision/layout.rs",
     "proof::hashing::Hashing::new": "verification/verus/reply_inputs/hashing.rs",
     "proof::hashing::Hashing::finish": "verification/verus/reply_inputs/hashing.rs"
   },
@@ -102,14 +102,14 @@
       "defect": "Two bytes more follow the erasures of a decision.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+          "file": "rust/crates/submit/src/submit/decision/layout.rs",
           "find": "many_layout(all(items@, erasure_bytes()))); }\n",
           "replace": "many_layout(all(items@, erasure_bytes()))); }\n    to.half(0);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+          "file": "rust/crates/submit/src/submit/decision/layout.rs",
           "function": "put_erasures",
           "category": "postcondition not satisfied"
         }
@@ -119,14 +119,14 @@
       "defect": "Two bytes more follow the adds of a decision.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+          "file": "rust/crates/submit/src/submit/decision/layout.rs",
           "find": "many_layout(all(items@, add_bytes()))); }\n",
           "replace": "many_layout(all(items@, add_bytes()))); }\n    to.half(0);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+          "file": "rust/crates/submit/src/submit/decision/layout.rs",
           "function": "put_adds",
           "category": "postcondition not satisfied"
         }
@@ -136,14 +136,14 @@
       "defect": "The request digest is written before the salt.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+          "file": "rust/crates/submit/src/submit/decision/layout.rs",
           "find": "    to.fixed(salt);\n    to.fixed(request);",
           "replace": "    to.fixed(request);\n    to.fixed(salt);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+          "file": "rust/crates/submit/src/submit/decision/layout.rs",
           "function": "encoding",
           "category": "assertion failed"
         }
@@ -153,14 +153,14 @@
       "defect": "The decision omits the request key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+          "file": "rust/crates/submit/src/submit/decision/layout.rs",
           "find": "    to.bytes(key);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+          "file": "rust/crates/submit/src/submit/decision/layout.rs",
           "function": "encoding",
           "category": "assertion failed"
         }
@@ -204,14 +204,14 @@
       "defect": "The commitment hashes the receipt key in place of the statement.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+          "file": "rust/crates/submit/src/submit/decision/layout.rs",
           "find": "Some(Hashing::new(bytes.as_slice()).finish())",
           "replace": "Some(Hashing::new(key).finish())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+          "file": "rust/crates/submit/src/submit/decision/layout.rs",
           "function": "commitment",
           "category": "postcondition not satisfied"
         }
@@ -221,14 +221,14 @@
       "defect": "`code` answers `2` where it must answer `1` for `Self::OutsideEarly`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+          "file": "rust/crates/submit/src/submit/decision/layout.rs",
           "find": "Self::OutsideEarly => 1,",
           "replace": "Self::OutsideEarly => 2,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+          "file": "rust/crates/submit/src/submit/decision/layout.rs",
           "function": "code",
           "category": "postcondition not satisfied"
         }

@@ -206,7 +206,7 @@ pub fn encoded_units(mut bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
     std::iter::from_fn(move || field::prefixed(&mut bytes))
 }
 
-/// What a decision's signed commitment binds besides its outcome (`rtdb_typed_model::submit::decision::Binding`): a random salt,
+/// What a decision's signed commitment binds besides its outcome (`rtdb_submit::submit::decision::Binding`): a random salt,
 /// then the digest of the request. The frame header keeps the commitment after the record is erased, so these bytes live
 /// only where erasure reaches: the record and its receipt row.
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -1590,7 +1590,7 @@ impl Node {
 
     async fn put_typed_docs(&self, db: Db, rows: &[(&[u8], &[u8], &str)], define: bool, expires: Option<i64>) -> Result<()> {
         use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
-        use rtdb_typed_model::submit::{Evidence, Instant, Mutation, PutRow, Submit, Term};
+        use rtdb_submit::submit::{Evidence, Instant, Mutation, PutRow, Submit, Term};
         let db_id = DatabaseId::from(db.0);
         let (verdict, hold) = self.agent.residency().wake(db_id, WakeKind::Demand).await?;
         let _hold = hold.ok_or_else(|| Anomaly::from_code(NOT_ACCEPTED, format!("{verdict:?}")))?;
@@ -1622,7 +1622,8 @@ impl Node {
 
     /// Adds to one owner counter of `db`, whose window stays open for the whole test.
     pub async fn add_owner_counter(&self, db: Db) -> Result<()> {
-        use rtdb_typed_model::{owner_counter::CounterActor, owner_counter::{Add, Key}, submit::{Evidence, Mutation, Submit}};
+        use rtdb_bounds::{owner_counter::CounterActor, owner_counter::{Add, Key}};
+        use rtdb_submit::submit::{Evidence, Mutation, Submit};
         let db_id = DatabaseId::from(db.0);
         let (verdict, hold) = self.agent.residency().wake(db_id, WakeKind::Demand).await?;
         let _hold = hold.ok_or_else(|| Anomaly::from_code(NOT_ACCEPTED, format!("{verdict:?}")))?;
@@ -1658,7 +1659,7 @@ impl Node {
     /// on the writer reached, held in use for it.
     pub async fn erase_through_ingress(&self, db: Db, unit: Vec<u8>) -> Result<()> {
         use rtdb_cell::agent::mover::{AdapterOrigin, AdapterWriter};
-        use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation, Submit};
+        use rtdb_submit::submit::{EraseScope, Evidence, Mutation, Submit};
         let db_id = DatabaseId::from(db.0);
         let client = || AdapterOrigin::Client { proof: rtdb_crypto::ConnectionProof::Anonymous, remote: None };
         let mover = self.agent.mover();

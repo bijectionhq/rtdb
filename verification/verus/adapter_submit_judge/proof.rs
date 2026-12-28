@@ -24,6 +24,7 @@ mod unchanged;
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
+extern crate self as rtdb_bounds;
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
@@ -37,21 +38,21 @@ mod line;
 pub mod coord { pub use crate::{database::Version, line::{Lsn, WriterEpoch}}; }
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
-#[path = "../../../rust/crates/typed-model/src/submit/window_step.rs"]
+#[path = "../../../rust/crates/submit/src/submit/window_step.rs"]
 mod window_step;
 
-#[path = "../../../rust/crates/typed-model/src/submit/window.rs"]
+#[path = "../../../rust/crates/submit/src/submit/window.rs"]
 mod window;
-#[path = "../../../rust/crates/typed-model/src/submit/erasure.rs"]
+#[path = "../../../rust/crates/submit/src/submit/erasure.rs"]
 mod erasure;
 #[path = "../../../rust/crates/query/src/submit/distinct.rs"]
 mod distinct;
-#[path = "../../../rust/crates/typed-model/src/bound/exposure.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/exposure.rs"]
 mod exposure;
 mod bound { pub(crate) use crate::exposure; }
-#[path = "../../../rust/crates/typed-model/src/bound/pool.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/pool.rs"]
 mod pool;
-#[path = "../../../rust/crates/typed-model/src/bound/timeline/span.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/timeline/span.rs"]
 mod span;
 #[path = "../../../rust/crates/query/src/judge/bounds/prefix.rs"]
 mod prefix;
@@ -93,7 +94,7 @@ mod model {
     }
     }
 }
-#[path = "../../../rust/crates/typed-model/src/bound/scope.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/scope.rs"]
 mod scope;
 
 #[path = "../../../rust/crates/index/src/kept_total/coverage.rs"]

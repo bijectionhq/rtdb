@@ -392,8 +392,8 @@ impl DbHead {
     /// [`Lineage::newest_incarnation`].
     pub fn newest_incarnation(&self) -> u64 { self.index.lineage.newest_incarnation() }
 
-    pub fn database_incarnation(&self) -> rtdb_typed_model::submit::DatabaseIncarnation {
-        rtdb_typed_model::submit::DatabaseIncarnation {
+    pub fn database_incarnation(&self) -> rtdb_submit::submit::DatabaseIncarnation {
+        rtdb_submit::submit::DatabaseIncarnation {
             database: self.index.cut.basis.database,
             marker: rtdb_storage_encoding::coord::Version(self.newest_incarnation()),
         }

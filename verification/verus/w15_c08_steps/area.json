@@ -5,7 +5,7 @@
     "rust/crates/unit-store/src/plaintext_cache.rs",
     "rust/crates/adapter-services/src/protocol/fields.rs",
     "rust/crates/tx/src/family/request/recorded.rs",
-    "rust/crates/typed-model/src/submit/columnar.rs"
+    "rust/crates/submit/src/submit/columnar.rs"
   ],
   "flags": [
     "--edition",
@@ -55,18 +55,18 @@
     "proof::fields_step::feed_name": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
     "proof::recorded_step::arm_fields": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::intent_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-    "proof::columnar_step::rows_after": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
-    "proof::columnar_step::next_row": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
-    "proof::columnar_step::rows_held": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
-    "proof::columnar_step::needed_column": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
-    "proof::columnar_step::keys_whole": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
-    "proof::columnar_step::states_valid_time": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
-    "proof::columnar_step::all_null": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
-    "proof::columnar_step::present": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
-    "proof::columnar_step::member_admitted": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
-    "proof::columnar_step::width_agrees": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
-    "proof::columnar_step::vector_dims": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
-    "proof::columnar_step::decimal_scale": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs"
+    "proof::columnar_step::rows_after": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+    "proof::columnar_step::next_row": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+    "proof::columnar_step::rows_held": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+    "proof::columnar_step::needed_column": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+    "proof::columnar_step::keys_whole": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+    "proof::columnar_step::states_valid_time": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+    "proof::columnar_step::all_null": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+    "proof::columnar_step::present": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+    "proof::columnar_step::member_admitted": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+    "proof::columnar_step::width_agrees": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+    "proof::columnar_step::vector_dims": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
+    "proof::columnar_step::decimal_scale": "rust/crates/submit/src/submit/columnar/columnar_step.rs"
   },
   "controls": {
     "tx_arm_fields": {
@@ -736,14 +736,14 @@
       "defect": "Does not count the rows of a batch.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "find": "{ Some(total + rows) }",
           "replace": "{ Some(total) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "function": "rows_after",
           "category": "postcondition not satisfied"
         }
@@ -753,14 +753,14 @@
       "defect": "Ends the range of a row before the row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "find": "{ Some(row + 1) }",
           "replace": "{ Some(row) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "function": "next_row",
           "category": "postcondition not satisfied"
         }
@@ -770,14 +770,14 @@
       "defect": "Reads the first offset as the number of rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "find": "offsets[offsets.len() - 1] }",
           "replace": "offsets[0] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "function": "rows_held",
           "category": "postcondition not satisfied"
         }
@@ -787,14 +787,14 @@
       "defect": "Reads the first column in place of a missing one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "find": "if has_batches { None } else { Some(0) }",
           "replace": "if has_batches { Some(0) } else { Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "function": "needed_column",
           "category": "postcondition not satisfied"
         }
@@ -804,14 +804,14 @@
       "defect": "A column with missing identifiers passes as complete.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "find": "    ids == 0",
           "replace": "    ids != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "function": "keys_whole",
           "category": "postcondition not satisfied"
         }
@@ -821,14 +821,14 @@
       "defect": "Passes over a batch that states only an end.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "find": "(Some(_), _) | (None, Some(_)) => true,",
           "replace": "(Some(_), _) => true,\n        (None, Some(_)) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "function": "states_valid_time",
           "category": "postcondition not satisfied"
         }
@@ -838,14 +838,14 @@
       "defect": "Leaves the type of a column without nulls unchecked.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "find": "    nulls == length\n",
           "replace": "    nulls == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "function": "all_null",
           "category": "postcondition not satisfied"
         }
@@ -855,14 +855,14 @@
       "defect": "Admits the row after the last one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "find": "    index < length\n",
           "replace": "    index <= length\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "function": "present",
           "category": "postcondition not satisfied"
         }
@@ -872,14 +872,14 @@
       "defect": "Refuses a null in a nullable member.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "find": "    nullable || !null\n",
           "replace": "    !null\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "function": "member_admitted",
           "category": "postcondition not satisfied"
         }
@@ -889,14 +889,14 @@
       "defect": "Admits a vector that is too narrow.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "find": "    width == dims as i32\n",
           "replace": "    width <= dims as i32\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "function": "width_agrees",
           "category": "postcondition not satisfied"
         }
@@ -906,14 +906,14 @@
       "defect": "Refuses the greatest width.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "find": "width <= 65535 {",
           "replace": "width <= 65534 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "function": "vector_dims",
           "category": "postcondition not satisfied"
         }
@@ -923,14 +923,14 @@
       "defect": "Refuses a decimal without a fraction.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "find": "if scale >= 0 {",
           "replace": "if scale > 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
+          "file": "rust/crates/submit/src/submit/columnar/columnar_step.rs",
           "function": "decimal_scale",
           "category": "postcondition not satisfied"
         }

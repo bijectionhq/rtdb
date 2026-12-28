@@ -76,10 +76,10 @@ fn project_matching(
 fn scan_work(examined: usize, returned: usize, serve_ns: u64) -> QueryWork {
     QueryWork {
         choice: None,
-        plan: Some(rtdb_typed_model::planning::PlanReceipt::new(
-            rtdb_typed_model::planning::PlanDomain::Scan,
-            rtdb_typed_model::planning::PhysicalStrategy::WholeTableScan,
-            rtdb_typed_model::planning::SelectionBasis::OnlyLegalCandidate,
+        plan: Some(rtdb_typed_plan::planning::PlanReceipt::new(
+            rtdb_typed_plan::planning::PlanDomain::Scan,
+            rtdb_typed_plan::planning::PhysicalStrategy::WholeTableScan,
+            rtdb_typed_plan::planning::SelectionBasis::OnlyLegalCandidate,
         )),
         join: None,
         executor: read::Executor::StrictScan,

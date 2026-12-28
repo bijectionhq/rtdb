@@ -1,14 +1,14 @@
 [
   {
     "name": "adds_and_erasures_swapped",
-    "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "file": "rust/crates/submit/src/submit/decision/layout.rs",
     "find": "batch + many_layout(adds)\n        + many_layout(erasures)",
     "replace": "batch + many_layout(erasures)\n        + many_layout(adds)",
     "theorem": "link_applied_layout"
   },
   {
     "name": "key_unframed",
-    "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "file": "rust/crates/submit/src/submit/decision/layout.rs",
     "find": "binding + framed_layout(key) + outcome",
     "replace": "binding + key + outcome",
     "theorem": "link_statement_layout"
@@ -22,7 +22,7 @@
   },
   {
     "name": "refusal_tagged_applied",
-    "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "file": "rust/crates/submit/src/submit/decision/layout.rs",
     "find": "tagged_layout(2u8, seq![class])",
     "replace": "tagged_layout(1u8, seq![class])",
     "theorem": "link_refused_layout"

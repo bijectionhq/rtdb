@@ -4,7 +4,7 @@ use rtdb_fold_core::erasure::{LeftInLedger, LineageErasures, RowBoundaries, Slot
 use rtdb_fold_persisted::{HeadState, index::{Repair, ordered_fronts_at, repaired_sections_at}, persisted::{KeySeek, RowWindowAllowance, ZoneMapPruningStats}};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
 use rtdb_index::{router::{CommittedRouter, RouterCalibration}, section::{SectionKey, front::{RangeFront, Reading}}};
-use rtdb_typed_model::changes::{surviving_slices, ErasedEdit};
+use rtdb_changes::changes::{surviving_slices, ErasedEdit};
 use rtdb_schema::model::ValidTime;
 use rtdb_storage_encoding::index_key::{KeyRange, KeyRanges};
 use rtdb_format::{event::{StoredEvent, StoredOperation}, zone_map::ZoneMapQuery};

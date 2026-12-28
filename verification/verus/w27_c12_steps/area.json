@@ -1,7 +1,7 @@
 {
   "summary": "Page assembly, float notation, receipt reporting, root retirement, compartment inputs and held-file checks.",
   "caller_sources": [
-    "rust/crates/typed-model/src/changes/assembly.rs",
+    "rust/crates/changes/src/changes/assembly.rs",
     "rust/crates/scalar/src/float_text.rs",
     "rust/crates/cell/src/damaged_receipts.rs",
     "rust/crates/fold-persisted/src/catalog/retirement.rs",

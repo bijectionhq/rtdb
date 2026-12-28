@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, future::Future, pin::pin, sync::Mutex, task::{Context, Poll, Waker}};
 
-use rtdb_typed_model::submit::{Refusal, Evidence, Head, HistoryWindow, WindowSide};
+use rtdb_submit::submit::{Refusal, Evidence, Head, HistoryWindow, WindowSide};
 use rtdb_storage_encoding::coord::LogCut;
 use rtdb_value::error::{NotFoundKind, OutcomeEffect, UnavailableKind};
 

@@ -47,7 +47,7 @@
     "proof::decision_w41_step::receipt_after": "rust/crates/client-api/src/decision/decision_w41_step.rs",
     "proof::log_w41_step::is_whole": "rust/crates/local-log/src/log/log_w41_step.rs",
     "proof::log_w41_step::has_moved": "rust/crates/local-log/src/log/log_w41_step.rs",
-    "proof::client_write_w41_step::is_versioned": "rust/crates/typed-model/src/client_write_w41_step.rs",
+    "proof::client_write_w41_step::is_versioned": "rust/crates/bounds/src/client_write_w41_step.rs",
     "proof::laws::a_version_is_read_as_it_was_sent": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_later_version_stands_on_the_same_restore": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_move_leaves_only_a_head_of_its_pool": "verification/verus/w41_c10_steps/laws.rs",
@@ -570,14 +570,14 @@
       "defect": "Typed and untyped client writes lose versioning.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/client_write_w41_step.rs",
+          "file": "rust/crates/bounds/src/client_write_w41_step.rs",
           "find": "Owner::Typed | Owner::Untyped => true,",
           "replace": "Owner::Typed | Owner::Untyped => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/client_write_w41_step.rs",
+          "file": "rust/crates/bounds/src/client_write_w41_step.rs",
           "function": "is_versioned",
           "category": "postcondition not satisfied"
         }

@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the codes of a status and the sorts of an operation.",
   "caller_sources": [
     "rust/crates/wire/src/status/plain.rs",
-    "rust/crates/typed-model/src/submit.rs"
+    "rust/crates/submit/src/submit.rs"
   ],
   "flags": [
     "--edition",
@@ -12,10 +12,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::sorts::writer_sort": "rust/crates/typed-model/src/submit/sorts.rs",
+    "proof::sorts::writer_sort": "rust/crates/submit/src/submit/sorts.rs",
     "proof::plain_step::code_of": "rust/crates/wire/src/status/plain/plain_step.rs",
-    "proof::sorts::answers": "rust/crates/typed-model/src/submit/sorts.rs",
-    "proof::sorts::sorts_agree": "rust/crates/typed-model/src/submit/sorts.rs",
+    "proof::sorts::answers": "rust/crates/submit/src/submit/sorts.rs",
+    "proof::sorts::sorts_agree": "rust/crates/submit/src/submit/sorts.rs",
     "proof::laws::a_code_is_told_again": "verification/verus/w38_c04_steps/laws.rs",
     "proof::laws::a_number_names_one_code": "verification/verus/w38_c04_steps/laws.rs",
     "proof::laws::an_unknown_number_is_no_success": "verification/verus/w38_c04_steps/laws.rs",
@@ -26,14 +26,14 @@
       "defect": "A seeding page is treated as reclamation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/sorts.rs",
+          "file": "rust/crates/submit/src/submit/sorts.rs",
           "find": "Some(Upkeep::Seed) => Sort::Seed,",
           "replace": "Some(Upkeep::Seed) => Sort::Reclaim,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/sorts.rs",
+          "file": "rust/crates/submit/src/submit/sorts.rs",
           "function": "writer_sort",
           "category": "postcondition not satisfied"
         }
@@ -60,14 +60,14 @@
       "defect": "Lets an erase go without the round that gives its time.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/sorts.rs",
+          "file": "rust/crates/submit/src/submit/sorts.rs",
           "find": "Ask::Round => matches!(sort, Sort::Erase | Sort::SettleCounter)",
           "replace": "Ask::Round => matches!(sort, Sort::SettleCounter)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/sorts.rs",
+          "file": "rust/crates/submit/src/submit/sorts.rs",
           "function": "answers",
           "category": "postcondition not satisfied"
         }

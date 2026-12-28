@@ -96,7 +96,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/changes.rs", "rust/crates/query/src/changes.rs"
+        "rust/crates/changes/src/changes.rs", "rust/crates/query/src/changes.rs"
       ],
       "require": {
         "a typed change read drops a row expired at its batch's time": "let selects = \\|image: &Image\\| \\{\\s*let row = row\\(image\\);\\s*valid\\.admits\\(&row\\.valid\\) && tests\\.as_ref\\(\\)\\.map_or_else\\(\\|\\| selection\\.matches\\(row\\), \\|tests\\| tests\\.matches\\(row\\)\\)\\s*\\};[\\s\\S]*?tests\\.finish\\(\\)\\?;[\\s\\S]*?let shown = visible && selects\\(after\\) && row\\(after\\)\\.live_at\\(at\\);",

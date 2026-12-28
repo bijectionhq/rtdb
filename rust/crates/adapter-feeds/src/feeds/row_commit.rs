@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::changes::PutOrigin;
+use rtdb_changes::changes::PutOrigin;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 #![allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 
-use rtdb_typed_model::submit::WitnessError;
+use rtdb_submit::submit::WitnessError;
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]

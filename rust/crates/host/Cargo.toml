@@ -34,7 +34,7 @@ dst-fast-crypto = ["rtdb-crypto/dst-fast-crypto", "rtdb-buggify/buggify"]
 cloudwatch = ["rtdb-telemetry/cloudwatch"]
 # Cell-less serving nodes, which only tests open: every production node is placed in a cell.
 # With `sim` it also adds the interruptions of a seated writer (`handle::physical`).
-test-support = ["memory", "rtdb-auth/test-support", "rtdb-cell/test-support", "rtdb-telemetry/test-support", "dep:rcgen", "dep:rtdb-typed-model", "dep:tempfile"]
+test-support = ["memory", "rtdb-auth/test-support", "rtdb-cell/test-support", "rtdb-telemetry/test-support", "dep:rcgen", "dep:rtdb-submit", "dep:tempfile"]
 # Memory media (`memory::MemoryMedia`): one ephemeral in-process cell. Only tests enable it.
 memory = []
 # `MemoryMedia::simulated`: virtual-clock keepers for deterministic simulation. No production build enables it.
@@ -84,7 +84,7 @@ verus = ["rtdb-identity-records/verus", "rtdb-format-keys/verus", "bijection-obj
     "rtdb-trust/verus",
     "rtdb-tx/verus",
     "rtdb-tx-contract/verus",
-    "rtdb-typed-model?/verus",
+    "rtdb-submit?/verus",
     "rtdb-unit-store/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
@@ -153,7 +153,7 @@ rtdb-identity = { workspace = true, features = ["issuance"] }
 rtdb-maintenance.workspace = true
 rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true
-rtdb-typed-model = { workspace = true, optional = true, features = ["execution"] }
+rtdb-submit = { workspace = true, optional = true }
 rtdb-auth = { workspace = true, features = ["oidc"] }
 rtdb-session.workspace = true
 rtdb-grpc = { workspace = true, optional = true }
@@ -180,6 +180,10 @@ tracing.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+rtdb-bounds.workspace = true
+rtdb-changes.workspace = true
+rtdb-series.workspace = true
+rtdb-submit = { workspace = true, features = ["arrow"] }
 rtdb-schema.workspace = true
 bijection-sim-wire.workspace = true
 rtdb-storage-encoding = { workspace = true, features = ["owned"] }

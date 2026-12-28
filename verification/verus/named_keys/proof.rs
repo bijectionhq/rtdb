@@ -53,14 +53,14 @@ mod table_names;
 #[path = "../../../rust/crates/domain/src/typed_tables/table_name.rs"]
 pub mod table_name;
 pub mod model { pub use crate::table_name::{self, TableName}; }
-#[path = "../../../rust/crates/typed-model/src/bound/bound_key.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/bound_key.rs"]
 pub mod bound_key;
 
-#[path = "../../../rust/crates/typed-model/src/bound/timeline/span.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/timeline/span.rs"]
 pub mod span;
-#[path = "../../../rust/crates/typed-model/src/bound/timeline/scan.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/timeline/scan.rs"]
 pub mod scan;
-#[path = "../../../rust/crates/typed-model/src/bound/timeline/at_order.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/timeline/at_order.rs"]
 pub mod at_order;
 
 #[path = "../../../rust/crates/schema/src/seen.rs"]

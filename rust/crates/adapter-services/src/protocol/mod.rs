@@ -38,7 +38,7 @@ pub mod status;
 pub mod table_versions;
 pub mod watch;
 
-use rtdb_typed_model::submit::SUBMIT_BATCH;
+use rtdb_submit::submit::SUBMIT_BATCH;
 
 /// What one Submit may hold, whatever a transport or the log makes of it.
 pub const APPEND_ENVELOPE: proto::AppendEnvelope = proto::AppendEnvelope {

@@ -18,7 +18,7 @@ mod signing_domain_w41_step;
 mod standing_w41_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs"]
 mod submission_w41_step;
-#[path = "../../../rust/crates/typed-model/src/submit/submit_w41_step.rs"]
+#[path = "../../../rust/crates/submit/src/submit/submit_w41_step.rs"]
 mod submit_w41_step;
 
 mod laws;

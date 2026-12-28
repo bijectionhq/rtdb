@@ -1,7 +1,7 @@
 {
   "summary": "A displaced range divides a series window into two disjoint ranges that cover exactly the starts left to read.",
   "caller_sources": [
-    "rust/crates/typed-model/src/instant.rs",
+    "rust/crates/series/src/instant.rs",
     "rust/crates/typed-model/src/read/series/range.rs"
   ],
   "flags": [
@@ -12,9 +12,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::displaced::extent": "rust/crates/typed-model/src/instant/displaced.rs",
-    "proof::displaced::joined": "rust/crates/typed-model/src/instant/displaced.rs",
-    "proof::displaced::past": "rust/crates/typed-model/src/instant/displaced.rs",
+    "proof::displaced::extent": "rust/crates/series/src/instant/displaced.rs",
+    "proof::displaced::joined": "rust/crates/series/src/instant/displaced.rs",
+    "proof::displaced::past": "rust/crates/series/src/instant/displaced.rs",
     "proof::laws::a_displaced_range_cuts_a_window": "verification/verus/time_spans/laws.rs"
   },
   "controls": {
@@ -22,14 +22,14 @@
       "defect": "A removal of [from, to) displaces the start at its end too.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/displaced.rs",
+          "file": "rust/crates/series/src/instant/displaced.rs",
           "find": "Some((from, end - 1))",
           "replace": "Some((from, end))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/displaced.rs",
+          "file": "rust/crates/series/src/instant/displaced.rs",
           "function": "extent",
           "category": "postcondition not satisfied"
         }
@@ -39,14 +39,14 @@
       "defect": "Two ranges are joined to the end of the second.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/displaced.rs",
+          "file": "rust/crates/series/src/instant/displaced.rs",
           "find": "if a.1 > b.1 { a.1 } else { b.1 }",
           "replace": "b.1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/displaced.rs",
+          "file": "rust/crates/series/src/instant/displaced.rs",
           "function": "joined",
           "category": "postcondition not satisfied"
         }
@@ -56,14 +56,14 @@
       "defect": "A walk goes on one instant too late.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/displaced.rs",
+          "file": "rust/crates/series/src/instant/displaced.rs",
           "find": "else { Some((mask.1 + 1, hi)) }",
           "replace": "else if mask.1 + 1 < hi { Some((mask.1 + 2, hi)) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/displaced.rs",
+          "file": "rust/crates/series/src/instant/displaced.rs",
           "function": "past",
           "category": "postcondition not satisfied"
         }
@@ -73,14 +73,14 @@
       "defect": "A reverse walk finds nothing where the displaced range starts inside its window.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/displaced.rs",
+          "file": "rust/crates/series/src/instant/displaced.rs",
           "find": "if mask.0 <= lo { None } else if mask.0 > hi",
           "replace": "if mask.0 <= hi { None } else if mask.0 > hi"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/displaced.rs",
+          "file": "rust/crates/series/src/instant/displaced.rs",
           "function": "past",
           "category": "postcondition not satisfied"
         }

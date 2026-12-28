@@ -23,13 +23,18 @@ verus = [
     "rtdb-history/verus",
     "rtdb-index/verus",
     "rtdb-recovery-proof/verus",
-    "rtdb-typed-model/verus",
+    "rtdb-typed-model/verus", "rtdb-bounds/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-typed-plan/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
 ]
 
 [dependencies]
+rtdb-bounds.workspace = true
+rtdb-changes.workspace = true
+rtdb-series.workspace = true
+rtdb-submit = { workspace = true, features = ["arrow"] }
+rtdb-typed-plan.workspace = true
 rtdb-schema.workspace = true
 futures = { workspace = true, optional = true }
 rtdb-domain.workspace = true

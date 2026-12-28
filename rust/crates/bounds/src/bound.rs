@@ -59,10 +59,10 @@ use sha2::{Digest as _, Sha256};
 pub use addresses::{BoundId, block_key_of, parent_key_of};
 pub use bound_key::BoundKey;
 
-use crate::{client_write::gate::Owner, submit::{DeleteValidTime, Write}};
+use crate::client_write::gate::Owner;
 use rtdb_schema::model::{ColumnDef, ColumnType, KEY_PREFIX, Row, TableDef, TableName, TotalBound, ValidTime, Value};
 
-use own_write::{Ended, OwnTable};
+use own_write::OwnTable;
 
 impl OwnTable {
     fn bound_table_named(name: &str) -> Option<Self> {
@@ -90,21 +90,6 @@ impl OwnTable {
             Self::Ends => bound_ends_table().table,
             Self::Seeds => bound_seeds_table().table,
         }
-    }
-}
-
-impl From<LedgerPut> for Write {
-    fn from(put: LedgerPut) -> Self {
-        let (table, row) = put.into_parts();
-        Self::Put { table: table.table(), row }
-    }
-}
-
-impl Ended {
-    /// The end of the row at `key` over all valid time, which leaves no older version of it to show or to keep. It names no
-    /// unit, because no removal by a client asks for it.
-    pub fn write(self, table: TableName, key: Vec<u8>) -> Write {
-        Write::Delete { table, key, valid: DeleteValidTime::All, units: BTreeSet::new() }
     }
 }
 

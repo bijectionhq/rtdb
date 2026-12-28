@@ -77,7 +77,7 @@ impl ReplyVerifier<'_> {
         }
         certificate.erased_at_micros.ok_or_else(malformed)?;
         proto::erasure_certificate::Status::try_from(certificate.status.ok_or_else(malformed)?).map_err(|_| malformed())?;
-        let (position, _) = rtdb_typed_model::submit::erasure_of(*erasure).ok_or_else(malformed)?;
+        let (position, _) = rtdb_submit::submit::erasure_of(*erasure).ok_or_else(malformed)?;
         let mut child = self.database;
         let mut births = Vec::with_capacity(reply.issuer_lineage.len());
         for bytes in &reply.issuer_lineage {

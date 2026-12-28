@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod displaced;
-pub(crate) use displaced::extent;
+pub use displaced::extent;
 #[cfg(verus_keep_ghost)]
-pub(crate) use displaced::within;
+pub use displaced::within;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod masks;
 use masks::Start;
@@ -16,9 +16,8 @@ mod instant_step;
 use instant_step::Kept;
 
 /// The final representable instant has no finite exclusive upper endpoint.
-pub(crate) fn sample_end(at: i64) -> Option<i64> { instant_step::next_instant(at) }
+pub fn sample_end(at: i64) -> Option<i64> { instant_step::next_instant(at) }
 
-use crate::changes::{EditKeeps, EditSeen, edit_keeps};
 use rtdb_schema::model::{MAX_KEY_BYTES, TableName, admitted_row_units};
 
 /// Default admission budget for a database's series index, retained feed and value directory.
@@ -111,20 +110,6 @@ impl Edit {
 
     /// Takes everything that says which sample the edit was about. The place, the id and the label can each name a person.
     pub fn forget_series(&mut self) { *self = Self::erased(self.table.clone()); }
-
-    /// Takes from the edit what an erase leaves it no reason to keep. `ended` holds the label of each sample that stands and that
-    /// the edit ended, by instant.
-    pub fn forget(&mut self, seen: EditSeen, ended: &BTreeMap<i64, &[u8]>) {
-        let samples = match edit_keeps(seen) {
-            EditKeeps::All => return,
-            EditKeeps::Series => ended.first_key_value().zip(ended.last_key_value()),
-            EditKeeps::Commit => None,
-        };
-        match samples {
-            Some(((&first, &label), (&last, _))) => self.forget_sample((first, last), label.to_vec()),
-            None => self.forget_series(),
-        }
-    }
 
     pub fn valid(&self) -> bool {
         has_key(&self.place) && has_key(&self.series_id) && has_key(&self.label) && match &self.op {

@@ -1,6 +1,6 @@
 use super::Model;
 use rtdb_schema::model::{TableDef, TableName};
-use rtdb_typed_model::submit::{Evidence, Mutation, Submit};
+use rtdb_submit::submit::{Evidence, Mutation, Submit};
 use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::DecisionScope};
 
 #[test]

@@ -4,14 +4,22 @@ use std::{collections::BTreeMap, mem::{size_of, size_of_val}};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "execution")]
 use rtdb_storage_encoding::budget::{Budget, ByteBudget};
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result, public};
 use crate::{
-    filter::ValidSelect,
-    query::{Group, Query, SeriesDirection, Shape},
-    read::invalid_predicate,
     series_buckets::{Panes, SeriesMeasure},
     series_resample::{Basis, Instants, Method, Reading, Resampler},
 };
+
+fn invalid_predicate(message: impl rtdb_value::error::Wording) -> Anomaly {
+    Anomaly::from_code(public::INVALID_PREDICATE.named("rtdb.adapter/invalid-predicate"), message)
+}
+
+/// One reduced series output row: its timestamp key and computed measure cells.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeriesGroup {
+    pub key: Vec<Value>,
+    pub measures: Vec<Value>,
+}
 use rtdb_schema::model::{F64, Value};
 #[cfg(feature = "execution")]
 use rtdb_budget::admission::Admission;
@@ -58,7 +66,7 @@ fn panes(edges: &[i64], span: u32) -> Result<Panes> {
 }
 
 impl Reduction {
-    pub(crate) fn prior_lo(&self, from: i64) -> i64 {
+    pub fn prior_lo(&self, from: i64) -> i64 {
         self.max_frame_span.map_or(i64::MIN, |span| from.saturating_sub(span))
     }
 
@@ -82,25 +90,27 @@ impl Reduction {
         }
     }
 
-    pub fn check(&self, query: &Query) -> Result<(i64, i64)> {
-        let Shape::InstantSeries { ids, prefix: None, direction: SeriesDirection::Ascending, limit: 0, after: None, .. } = &query.shape
+    pub fn check_selection(
+        &self, complete_ascending_ids: Option<usize>, closed_partitions: Option<usize>, overlap: Option<(i64, Option<i64>)>,
+    ) -> Result<(i64, i64)> {
+        let Some(ids_len) = complete_ascending_ids
             else { return Err(invalid_predicate("A series fold takes one complete ascending range")); };
         let support = self.support()?;
-        if !series_query_w40_step::is_one_series(ids.len(), query.predicate.closed_partitions().map(|places| places.len()))
-            || !matches!(query.predicate.valid, ValidSelect::Overlaps(window) if series_query_w40_step::is_support(window.from, window.to, support))
+        if !series_query_w40_step::is_one_series(ids_len, closed_partitions)
+            || !matches!(overlap, Some((from, to)) if series_query_w40_step::is_support(from, to, support))
         {
             return Err(invalid_predicate("Select one place and series over the operator's complete support"));
         }
         Ok(support)
     }
 
-    pub fn admits(&self, groups: &[Group]) -> bool {
+    pub fn admits_groups<'a>(&self, groups: impl ExactSizeIterator<Item = (&'a [Value], &'a [Value])>) -> bool {
         if self.support().is_err() { return false; }
         if let Operator::Resample { instants, .. } = &self.operator && instants.len() != groups.len() { return false; }
         let mut last = None;
-        groups.iter().enumerate().all(|(index, group)| match group.key.as_slice() {
+        groups.enumerate().all(|(index, (key, measures))| match key {
             [Value::Timestamp(at)] =>
-                series_query_w40_step::follows(last.replace(*at), *at) && self.admits_cells(index, *at, &group.measures),
+                series_query_w40_step::follows(last.replace(*at), *at) && self.admits_cells(index, *at, measures),
             _ => false,
         })
     }
@@ -119,7 +129,7 @@ impl Reduction {
     }
 
     #[cfg(feature = "execution")]
-    pub(crate) fn begin<'a>(
+    pub fn begin<'a>(
         &'a self, grid: &'a mut Option<Instants>, support: (i64, i64), memory: &mut impl Admission,
     ) -> Result<Accumulator<'a>> {
         let frames = (self.input == Input::Frames).then(|| FrameWalk::new(support.0, support.1));
@@ -178,7 +188,7 @@ struct Records;
 struct Samples;
 
 #[cfg(feature = "execution")]
-pub(crate) struct Accumulator<'a> {
+pub struct Accumulator<'a> {
     records: Option<Budget<Records>>,
     bytes: Option<ByteBudget>,
     samples: Option<Budget<Samples>>,
@@ -199,7 +209,7 @@ fn spend<U>(budget: &mut Option<Budget<U>>, amount: u64, kind: LimitKind, detail
 #[cfg(feature = "execution")]
 impl Accumulator<'_> {
     /// Check the full stored extent before hashing or fetching the value.
-    pub(crate) fn visit(&mut self, length: u64) -> Result<()> {
+    pub fn visit(&mut self, length: u64) -> Result<()> {
         spend(&mut self.records, 1, LimitKind::RowCount, "Series record limit exceeded")?;
         spend(&mut self.bytes, length, LimitKind::SeriesBytes, "Series byte limit exceeded")
     }
@@ -220,7 +230,7 @@ impl Accumulator<'_> {
         }
     }
 
-    pub fn finish(mut self, memory: &mut impl Admission) -> Result<Vec<Group>> {
+    pub fn finish(mut self, memory: &mut impl Admission) -> Result<Vec<SeriesGroup>> {
         if let Some(walk) = self.frames {
             walk.finish(memory, |sample, memory| self.fold.sample(sample, memory))?;
         }
@@ -233,16 +243,16 @@ impl Accumulator<'_> {
 #[cfg(feature = "execution")]
 enum Fold<'a> {
     Buckets(BucketFold<'a>),
-    Resample(Resampler<'a>, &'a str, Vec<Group>),
+    Resample(Resampler<'a>, &'a str, Vec<SeriesGroup>),
 }
 
 #[cfg(feature = "execution")]
-fn reading(row: Reading, out: &mut Vec<Group>, memory: &mut impl Admission) -> Result<()> {
+fn reading(row: Reading, out: &mut Vec<SeriesGroup>, memory: &mut impl Admission) -> Result<()> {
     let basis = match row.basis {
         Basis::Missing => 0, Basis::Observed => 1, Basis::Previous => 2, Basis::Next => 3, Basis::Linear => 4,
     };
-    memory.charge((size_of::<Group>() + 5 * size_of::<Value>()) as u64)?;
-    out.push(Group {
+    memory.charge((size_of::<SeriesGroup>() + 5 * size_of::<Value>()) as u64)?;
+    out.push(SeriesGroup {
         key: vec![Value::Timestamp(row.at)],
         measures: vec![row.value, Value::Int64(basis), row.before.map_or(Value::Null, Value::Timestamp),
             row.after.map_or(Value::Null, Value::Timestamp)],
@@ -269,13 +279,13 @@ impl Fold<'_> {
         }
     }
 
-    fn finish(self, memory: &mut impl Admission) -> Result<Vec<Group>> {
+    fn finish(self, memory: &mut impl Admission) -> Result<Vec<SeriesGroup>> {
         match self {
             Self::Buckets(fold) => {
                 let buckets = fold.finish(memory)?;
                 let count = buckets.len();
-                memory.charge((count * (size_of::<Group>() + size_of::<Value>())) as u64)?;
-                let out = buckets.into_iter().map(|bucket| Group {
+                memory.charge((count * (size_of::<SeriesGroup>() + size_of::<Value>())) as u64)?;
+                let out = buckets.into_iter().map(|bucket| SeriesGroup {
                     key: vec![Value::Timestamp(bucket.start)], measures: bucket.measures,
                 }).collect();
                 memory.release((count * size_of::<Bucket>()) as u64);
@@ -292,7 +302,7 @@ impl Fold<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workspace::Workspace;
+    use rtdb_budget::workspace::Workspace;
 
     #[test]
     fn bucket_state_is_bounded_by_panes_and_not_by_input_rows() {
@@ -311,7 +321,7 @@ mod tests {
         };
         assert!(run(&mut Workspace::new(1)).is_err());
         let groups = run(&mut Workspace::new(64 << 10)).unwrap();
-        assert!(plan.admits(&groups));
+        assert!(plan.admits_groups(groups.iter().map(|g| (g.key.as_slice(), g.measures.as_slice()))));
         assert_eq!(groups[0].measures, [Value::Int64(131_072), Value::Int64(262_144)]);
     }
 }

@@ -7,6 +7,8 @@ extern crate self as rtdb_format;
 extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_query;
 extern crate self as rtdb_typed_model;
+extern crate self as rtdb_bounds;
+extern crate self as rtdb_submit;
 extern crate self as rtdb_value;
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_domain;

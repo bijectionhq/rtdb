@@ -41,7 +41,7 @@ use rtdb_session::{
 use rtdb_store::register::{Db, Pool};
 use rtdb_tx_contract::values::TxOp;
 use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
-use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation, PutRow, Submit, Term};
+use rtdb_submit::submit::{EraseScope, Evidence, Mutation, PutRow, Submit, Term};
 use rtdb_embedded::reference::Model;
 use {
     rtdb_storage_encoding::coord::{DatabaseId, LogId},

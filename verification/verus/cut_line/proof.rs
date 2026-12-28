@@ -31,7 +31,7 @@ mod basis;
 #[path = "../../../rust/crates/storage-encoding/src/coord/terminal.rs"]
 mod terminal;
 
-#[path = "../../../rust/crates/typed-model/src/submit/incarnation.rs"]
+#[path = "../../../rust/crates/submit/src/submit/incarnation.rs"]
 mod incarnation;
 
 mod laws;

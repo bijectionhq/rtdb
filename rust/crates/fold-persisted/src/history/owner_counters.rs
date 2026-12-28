@@ -7,7 +7,7 @@ use std::{
 };
 
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
-use rtdb_typed_model::{
+use rtdb_bounds::{
     owner_counter::CounterActor,
     owner_counter::{Add, Address, MAX_ACTOR_COUNTERS, MAX_RETRY_DELAY_MICROS, Outcome, PAGE_SIZE, Settlement, Tenure},
 };

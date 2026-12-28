@@ -2,7 +2,7 @@
 //! checking the remaining extent, and charge each owned field before copying.
 use super::*;
 #[cfg(feature = "execution")]
-use crate::read::series::Pending;
+use crate::pending::Pending;
 use crate::{series_axis::frame_size_valid, series_frames::{Frame, Spacing}};
 #[cfg(feature = "execution")]
 use rtdb_value::model::entry_bytes;
@@ -24,7 +24,7 @@ fn payload_len(bytes: &mut &[u8], magic: &[u8; 4]) -> Result<usize> {
 
 impl Input {
     /// Only the first storage page is available when sizing the buffer.
-    pub(crate) fn prefix_len(self, mut first: &[u8], stored: u64) -> Result<usize> {
+    pub fn prefix_len(self, mut first: &[u8], stored: u64) -> Result<usize> {
         let magic = match self { Self::Fields => FIELDS, Self::Frames => FRAME };
         let len = payload_len(&mut first, magic)?;
         numeric_w40_step::stored_end(HEADER, len, stored).ok_or_else(malformed)
@@ -212,7 +212,7 @@ pub(super) fn frame(at: i64, bytes: &[u8], memory: &mut impl Admission) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workspace::Workspace;
+    use rtdb_budget::workspace::Workspace;
 
     #[test]
     fn first_page_sizes_the_numeric_prefix_against_the_stored_extent() {

@@ -9,7 +9,7 @@
     "rust/crates/tx/src/transact/decide.rs",
     "rust/crates/tx/src/transact/decide/resolve.rs",
     "rust/crates/tx/src/transact/decide/router.rs",
-    "rust/crates/typed-model/src/submit.rs",
+    "rust/crates/submit/src/submit.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
     "rust/crates/adapter-services/src/protocol/decode/data.rs",
     "rust/crates/tx/src/transact/state.rs",
@@ -17,10 +17,10 @@
     "rust/crates/index/src/projection.rs",
     "rust/crates/typed-model/src/index_projection.rs",
     "rust/crates/query/src/judge/bounds.rs",
-    "rust/crates/typed-model/src/bound/account.rs",
+    "rust/crates/bounds/src/bound/account.rs",
     "rust/crates/query/src/bound/ledger.rs",
-    "rust/crates/typed-model/src/bound.rs",
-    "rust/crates/typed-model/src/bound/timeline.rs",
+    "rust/crates/bounds/src/bound.rs",
+    "rust/crates/bounds/src/bound/timeline.rs",
     "rust/crates/scalar/src/float_order.rs"
   ],
   "flags": [
@@ -34,9 +34,9 @@
     "proof::laws::condition_expiry_uses_the_opening": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::production::image_in_window": "rust/crates/query/src/judge/judge_step.rs",
     "proof::laws::stage_and_suffix_partition_images": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::window_step::valid_between": "rust/crates/typed-model/src/submit/window_step.rs",
-    "proof::window_step::judge_window": "rust/crates/typed-model/src/submit/window_step.rs",
-    "proof::window_step::judge_within": "rust/crates/typed-model/src/submit/window_step.rs",
+    "proof::window_step::valid_between": "rust/crates/submit/src/submit/window_step.rs",
+    "proof::window_step::judge_window": "rust/crates/submit/src/submit/window_step.rs",
+    "proof::window_step::judge_within": "rust/crates/submit/src/submit/window_step.rs",
     "proof::production::retry_route": "rust/crates/query/src/judge/judge_step.rs",
     "proof::laws::route_refines_receipt": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::production::same_commitment": "rust/crates/query/src/judge/judge_step.rs",
@@ -71,10 +71,10 @@
     "proof::laws::a_basis_older_than_the_window_retires": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::a_retired_basis_is_older_than_the_reported_floor": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::a_guard_reanchored_at_the_reported_floor_is_retained": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::erasure::erasure_id": "rust/crates/typed-model/src/submit/erasure.rs",
-    "proof::erasure::erasure_of": "rust/crates/typed-model/src/submit/erasure.rs",
-    "proof::erasure::fields": "rust/crates/typed-model/src/submit/erasure.rs",
-    "proof::erasure::canonical": "rust/crates/typed-model/src/submit/erasure.rs",
+    "proof::erasure::erasure_id": "rust/crates/submit/src/submit/erasure.rs",
+    "proof::erasure::erasure_of": "rust/crates/submit/src/submit/erasure.rs",
+    "proof::erasure::fields": "rust/crates/submit/src/submit/erasure.rs",
+    "proof::erasure::canonical": "rust/crates/submit/src/submit/erasure.rs",
     "proof::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::split": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
@@ -82,8 +82,8 @@
     "proof::laws::erasure_round_trip": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::erasure_identity": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::erasure_replay": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::erasure::erasure_bytes": "rust/crates/typed-model/src/submit/erasure.rs",
-    "proof::erasure::erasure_at": "rust/crates/typed-model/src/submit/erasure.rs",
+    "proof::erasure::erasure_bytes": "rust/crates/submit/src/submit/erasure.rs",
+    "proof::erasure::erasure_at": "rust/crates/submit/src/submit/erasure.rs",
     "proof::laws::erasure_receipt": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::coverage::ErasedColumns::covers": "rust/crates/index/src/kept_total/coverage.rs",
     "proof::coverage::ErasedColumns::covers_any": "rust/crates/index/src/kept_total/coverage.rs",
@@ -98,23 +98,23 @@
     "proof::prefix::Prefix::total": "rust/crates/query/src/judge/bounds/prefix.rs",
     "proof::prefix::Prefix::first": "rust/crates/query/src/judge/bounds/prefix.rs",
     "proof::prefix::is_stored": "rust/crates/query/src/judge/bounds/prefix.rs",
-    "proof::exposure::spent": "rust/crates/typed-model/src/bound/exposure.rs",
-    "proof::exposure::granted": "rust/crates/typed-model/src/bound/exposure.rs",
-    "proof::exposure::net": "rust/crates/typed-model/src/bound/exposure.rs",
+    "proof::exposure::spent": "rust/crates/bounds/src/bound/exposure.rs",
+    "proof::exposure::granted": "rust/crates/bounds/src/bound/exposure.rs",
+    "proof::exposure::net": "rust/crates/bounds/src/bound/exposure.rs",
     "proof::laws::one_total": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::first_crossing": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::scope::encode": "rust/crates/typed-model/src/bound/scope.rs",
-    "proof::scope::scope_injects": "rust/crates/typed-model/src/bound/scope.rs",
-    "proof::scope::part_split": "rust/crates/typed-model/src/bound/scope.rs",
-    "proof::scope::put_word": "rust/crates/typed-model/src/bound/scope.rs",
-    "proof::scope::put_sized": "rust/crates/typed-model/src/bound/scope.rs",
+    "proof::scope::encode": "rust/crates/bounds/src/bound/scope.rs",
+    "proof::scope::scope_injects": "rust/crates/bounds/src/bound/scope.rs",
+    "proof::scope::part_split": "rust/crates/bounds/src/bound/scope.rs",
+    "proof::scope::put_word": "rust/crates/bounds/src/bound/scope.rs",
+    "proof::scope::put_sized": "rust/crates/bounds/src/bound/scope.rs",
     "proof::float_bits::key": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::canonical": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::classes": "rust/crates/scalar/src/float_bits.rs",
     "proof::laws::scope_key": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::float_identity": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::scope::part": "rust/crates/typed-model/src/bound/scope.rs",
-    "proof::scope::bytes": "rust/crates/typed-model/src/bound/scope.rs",
+    "proof::scope::part": "rust/crates/bounds/src/bound/scope.rs",
+    "proof::scope::bytes": "rust/crates/bounds/src/bound/scope.rs",
     "proof::debits::Changes::new": "rust/crates/query/src/judge/bounds/debits.rs",
     "proof::debits::Changes::replace": "rust/crates/query/src/judge/bounds/debits.rs",
     "proof::debits::Changes::add": "rust/crates/query/src/judge/bounds/debits.rs",
@@ -151,11 +151,11 @@
     "proof::rows::Groups::respects": "rust/crates/query/src/judge/bounds/rows.rs",
     "proof::laws::opening_row": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::row_groups": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::span::Span::one": "rust/crates/typed-model/src/bound/timeline/span.rs",
-    "proof::span::Span::then": "rust/crates/typed-model/src/bound/timeline/span.rs",
-    "proof::span::passes": "rust/crates/typed-model/src/bound/timeline/span.rs",
-    "proof::span::joined": "rust/crates/typed-model/src/bound/timeline/span.rs",
-    "proof::span::highest": "rust/crates/typed-model/src/bound/timeline/span.rs",
+    "proof::span::Span::one": "rust/crates/bounds/src/bound/timeline/span.rs",
+    "proof::span::Span::then": "rust/crates/bounds/src/bound/timeline/span.rs",
+    "proof::span::passes": "rust/crates/bounds/src/bound/timeline/span.rs",
+    "proof::span::joined": "rust/crates/bounds/src/bound/timeline/span.rs",
+    "proof::span::highest": "rust/crates/bounds/src/bound/timeline/span.rs",
     "proof::laws::timeline_is_stored": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::one_timeline": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::timeline_refusal": "verification/verus/adapter_submit_judge/laws.rs",
@@ -167,7 +167,7 @@
     "proof::instants::moved": "rust/crates/typed-model/src/filter/instants.rs",
     "proof::laws::a_version_the_judge_passed_answers_the_same": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::an_admitted_batch_left_no_guard_in_conflict": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::window_step::newer_basis": "rust/crates/typed-model/src/submit/window_step.rs",
+    "proof::window_step::newer_basis": "rust/crates/submit/src/submit/window_step.rs",
     "proof::unchanged::Question::at": "rust/crates/query/src/judge/unchanged.rs",
     "proof::unchanged::Question::asks": "rust/crates/query/src/judge/unchanged.rs",
     "proof::unchanged::earlier": "rust/crates/query/src/judge/unchanged.rs",
@@ -177,14 +177,14 @@
     "proof::verdict::earliest": "rust/crates/query/src/judge/bounds/verdict.rs",
     "proof::verdict::netted": "rust/crates/query/src/judge/bounds/verdict.rs",
     "proof::laws::judged_bounds": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::pool::conserved": "rust/crates/typed-model/src/bound/pool.rs",
-    "proof::pool::returned": "rust/crates/typed-model/src/bound/pool.rs",
-    "proof::pool::taken": "rust/crates/typed-model/src/bound/pool.rs",
-    "proof::pool::resized": "rust/crates/typed-model/src/bound/pool.rs",
-    "proof::pool::lent": "rust/crates/typed-model/src/bound/pool.rs",
-    "proof::pool::refunded": "rust/crates/typed-model/src/bound/pool.rs",
-    "proof::pool::charged": "rust/crates/typed-model/src/bound/pool.rs",
-    "proof::pool::stored": "rust/crates/typed-model/src/bound/pool.rs",
+    "proof::pool::conserved": "rust/crates/bounds/src/bound/pool.rs",
+    "proof::pool::returned": "rust/crates/bounds/src/bound/pool.rs",
+    "proof::pool::taken": "rust/crates/bounds/src/bound/pool.rs",
+    "proof::pool::resized": "rust/crates/bounds/src/bound/pool.rs",
+    "proof::pool::lent": "rust/crates/bounds/src/bound/pool.rs",
+    "proof::pool::refunded": "rust/crates/bounds/src/bound/pool.rs",
+    "proof::pool::charged": "rust/crates/bounds/src/bound/pool.rs",
+    "proof::pool::stored": "rust/crates/bounds/src/bound/pool.rs",
     "proof::laws::debt_names_the_excess": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::account_moves": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::unique::counted": "rust/crates/query/src/judge/unique.rs",
@@ -198,13 +198,13 @@
     "proof::laws::staged_index_cannot_mask_an_unordered_active_one": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::disclosure_is_inside_the_checked_window": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::unique_count_needs_every_prefix": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::pool::emptied": "rust/crates/typed-model/src/bound/pool.rs",
+    "proof::pool::emptied": "rust/crates/bounds/src/bound/pool.rs",
     "proof::laws::a_deleted_account_answers_as_an_absent_one": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::window::HistoryWindow::bounds": "rust/crates/typed-model/src/submit/window.rs",
-    "proof::window::HistoryWindow::between": "rust/crates/typed-model/src/submit/window.rs",
-    "proof::window::HistoryWindow::from_bounds": "rust/crates/typed-model/src/submit/window.rs",
-    "proof::window::HistoryWindow::before": "rust/crates/typed-model/src/submit/window.rs",
-    "proof::window::HistoryWindow::judge": "rust/crates/typed-model/src/submit/window.rs"
+    "proof::window::HistoryWindow::bounds": "rust/crates/submit/src/submit/window.rs",
+    "proof::window::HistoryWindow::between": "rust/crates/submit/src/submit/window.rs",
+    "proof::window::HistoryWindow::from_bounds": "rust/crates/submit/src/submit/window.rs",
+    "proof::window::HistoryWindow::before": "rust/crates/submit/src/submit/window.rs",
+    "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
     "adapter_submit_judge_generation_holds": {
@@ -534,14 +534,14 @@
       "defect": "Accept an identifier with a trailing byte.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/erasure.rs",
+          "file": "rust/crates/submit/src/submit/erasure.rs",
           "find": "data.len() != 16",
           "replace": "data.len() < 16"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/erasure.rs",
+          "file": "rust/crates/submit/src/submit/erasure.rs",
           "function": "erasure_bytes",
           "category": "precondition not satisfied"
         }
@@ -551,14 +551,14 @@
       "defect": "Accept an operation from an unrelated batch.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/erasure.rs",
+          "file": "rust/crates/submit/src/submit/erasure.rs",
           "find": "issued.0 != position.0",
           "replace": "issued.0 == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/erasure.rs",
+          "file": "rust/crates/submit/src/submit/erasure.rs",
           "function": "erasure_at",
           "category": "postcondition not satisfied"
         }
@@ -568,19 +568,19 @@
       "defect": "Accept an identifier at the initial position.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/erasure.rs",
+          "file": "rust/crates/submit/src/submit/erasure.rs",
           "find": "position == 0 || id[12] != 0",
           "replace": "id[12] != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/erasure.rs",
+          "file": "rust/crates/submit/src/submit/erasure.rs",
           "function": "erasure_of",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/typed-model/src/submit/erasure.rs",
+          "file": "rust/crates/submit/src/submit/erasure.rs",
           "function": "erasure_of",
           "category": "precondition not satisfied"
         }
@@ -590,14 +590,14 @@
       "defect": "Skip the final reserved byte.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/erasure.rs",
+          "file": "rust/crates/submit/src/submit/erasure.rs",
           "find": " || id[15] != 0",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/erasure.rs",
+          "file": "rust/crates/submit/src/submit/erasure.rs",
           "function": "erasure_of",
           "category": "assertion failed"
         }
@@ -607,14 +607,14 @@
       "defect": "Read the low ordinal byte from the next coordinate.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/erasure.rs",
+          "file": "rust/crates/submit/src/submit/erasure.rs",
           "find": "| id[11] as u32;",
           "replace": "| id[12] as u32;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/erasure.rs",
+          "file": "rust/crates/submit/src/submit/erasure.rs",
           "function": "erasure_of",
           "category": "postcondition not satisfied"
         }
@@ -624,14 +624,14 @@
       "defect": "Discard the high position byte.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/erasure.rs",
+          "file": "rust/crates/submit/src/submit/erasure.rs",
           "find": "p[0], p[1], p[2],",
           "replace": "0, p[1], p[2],"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/erasure.rs",
+          "file": "rust/crates/submit/src/submit/erasure.rs",
           "function": "erasure_id",
           "category": "assertion failed"
         }
@@ -692,14 +692,14 @@
       "defect": "A submission whose assigned time is outside its history window falls through to guard evaluation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/window_step.rs",
+          "file": "rust/crates/submit/src/submit/window_step.rs",
           "find": "        Some(window) => match judge_window(window, assigned) {\n            Ok(()) => WindowDecision::Admitted,\n            Err(side) => WindowDecision::Outside(side),",
           "replace": "        Some(window) => match judge_window(window, assigned) {\n            Ok(()) => WindowDecision::Admitted,\n            Err(_) => WindowDecision::Admitted,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/window_step.rs",
+          "file": "rust/crates/submit/src/submit/window_step.rs",
           "function": "judge_within",
           "category": "postcondition not satisfied"
         }
@@ -709,12 +709,12 @@
       "defect": "A submission whose assigned time is outside its history window falls through to guard evaluation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/window_step.rs",
+          "file": "rust/crates/submit/src/submit/window_step.rs",
           "find": "        Some(window) => match judge_window(window, assigned) {\n            Ok(()) => WindowDecision::Admitted,\n            Err(side) => WindowDecision::Outside(side),",
           "replace": "        Some(window) => match judge_window(window, assigned) {\n            Ok(()) => WindowDecision::Admitted,\n            Err(_) => WindowDecision::Admitted,"
         },
         {
-          "file": "rust/crates/typed-model/src/submit/window_step.rs",
+          "file": "rust/crates/submit/src/submit/window_step.rs",
           "find": "    ensures out == within_verdict(within, assigned),",
           "replace": "    ensures out == WindowDecision::Admitted,"
         }
@@ -785,14 +785,14 @@
       "defect": "An empty or inverted Between window is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/window_step.rs",
+          "file": "rust/crates/submit/src/submit/window_step.rs",
           "find": "    not_before < before\n}",
           "replace": "    not_before <= before\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/window_step.rs",
+          "file": "rust/crates/submit/src/submit/window_step.rs",
           "function": "valid_between",
           "category": "postcondition not satisfied"
         }
@@ -1288,19 +1288,19 @@
       "defect": "Count leased headroom as spent.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/exposure.rs",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
           "find": "spent.checked_add(used)",
           "replace": "spent.checked_add(item.granted)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/exposure.rs",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
           "function": "spent",
           "category": "invariant not satisfied at end of loop body"
         },
         {
-          "file": "rust/crates/typed-model/src/bound/exposure.rs",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
           "function": "spent",
           "category": "postcondition not satisfied"
         }
@@ -1310,14 +1310,14 @@
       "defect": "Accept a block that contradicts its parent.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/exposure.rs",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
           "find": "used.checked_add(headroom) != Some(item.granted) || used != 0 && item.credited",
           "replace": "used != 0 && item.credited"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/exposure.rs",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
           "function": "spent",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -1327,14 +1327,14 @@
       "defect": "Accept a credit beside a spent block.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/exposure.rs",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
           "find": " || used != 0 && item.credited",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/exposure.rs",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
           "function": "spent",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -1344,14 +1344,14 @@
       "defect": "Count an unread block as empty.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/exposure.rs",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
           "find": "unread.append(&mut keys);",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/exposure.rs",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
           "function": "spent",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -1361,14 +1361,14 @@
       "defect": "Leave credits out of the exposure.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/exposure.rs",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
           "find": "net = net.checked_sub(i128::from(*value))?;",
           "replace": "net = net.checked_sub(0)?;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/exposure.rs",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
           "function": "net",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -1400,7 +1400,7 @@
       "defect": "Drop the claim that a sum needs every listed block.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/exposure.rs",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
           "find": "\n            && forall|i: int| 0 <= i < listed@.len() ==> (#[trigger] listed@[i]).block is Ok,",
           "replace": ","
         }
@@ -1417,14 +1417,14 @@
       "defect": "Join byte values without their lengths.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "find": "    put_word(out, bytes.len() as u64);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "function": "put_sized",
           "category": "assertion failed"
         }
@@ -1434,14 +1434,14 @@
       "defect": "Store an id under the binary tag.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "find": "put_sized(&mut out, 7, bytes)",
           "replace": "put_sized(&mut out, 5, bytes)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "function": "encode",
           "category": "assertion failed"
         }
@@ -1451,19 +1451,19 @@
       "defect": "Give ids and binaries one tag in code and contract.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "find": "put_sized(&mut out, 7, bytes)",
           "replace": "put_sized(&mut out, 5, bytes)"
         },
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "find": "Scalar::Id(bytes) => tag(7) + sized(bytes)",
           "replace": "Scalar::Id(bytes) => tag(5) + sized(bytes)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "function": "part_split",
           "category": "assertion failed"
         }
@@ -1473,14 +1473,14 @@
       "defect": "Keep a NaN payload in the stored scope.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "find": "float_bits::canonical(*bits)",
           "replace": "*bits"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "function": "encode",
           "category": "assertion failed"
         }
@@ -1490,14 +1490,14 @@
       "defect": "Omit the tuple length.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "find": "    put_word(&mut out, parts.len() as u64);\n",
           "replace": "    put_word(&mut out, 0);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "function": "encode",
           "category": "assertion failed"
         }
@@ -1507,14 +1507,14 @@
       "defect": "Repeat the low byte in place of the high byte.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "find": "out.push((value >> 56) as u8);",
           "replace": "out.push(value as u8);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "function": "put_word",
           "category": "assertion failed"
         }
@@ -1558,14 +1558,14 @@
       "defect": "Encode a row reference as binary.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "find": "Value::Id(bytes) => Part::Id(",
           "replace": "Value::Id(bytes) => Part::Binary("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "function": "part",
           "category": "postcondition not satisfied"
         }
@@ -1575,14 +1575,14 @@
       "defect": "Encode a timestamp as an integer.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "find": "Value::Timestamp(micros) => Part::Timestamp(",
           "replace": "Value::Timestamp(micros) => Part::Int64("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "function": "part",
           "category": "postcondition not satisfied"
         }
@@ -1592,14 +1592,14 @@
       "defect": "Drop a float's bits from its scope.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "find": "Part::Float64(bits(value))",
           "replace": "Part::Float64(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "function": "part",
           "category": "postcondition not satisfied"
         }
@@ -1609,14 +1609,14 @@
       "defect": "Skip the first scope column.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "find": "let mut parts: Vec<Part<'_>> = Vec::with_capacity(values.len());\n    let mut i = 0;",
           "replace": "let mut parts: Vec<Part<'_>> = Vec::with_capacity(values.len());\n    let mut i = if values.len() > 0 { 1 } else { 0 };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "function": "bytes",
           "category": "invariant not satisfied before loop"
         }
@@ -1626,19 +1626,19 @@
       "defect": "Encode a list as null.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "find": "Value::Null => Part::Null,",
           "replace": "Value::Null | Value::List(_) => Part::Null,"
         },
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "find": "Value::Point { .. } | Value::List(_) |",
           "replace": "Value::Point { .. } |"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "function": "part",
           "category": "postcondition not satisfied"
         }
@@ -1925,14 +1925,14 @@
       "defect": "Refuse a rise that exactly reaches the maximum.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/timeline/span.rs",
+          "file": "rust/crates/bounds/src/bound/timeline/span.rs",
           "find": "if level.checked_add(rise)? <= limit",
           "replace": "if level.checked_add(rise)? < limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/timeline/span.rs",
+          "file": "rust/crates/bounds/src/bound/timeline/span.rs",
           "function": "passes",
           "category": "postcondition not satisfied"
         }
@@ -1942,14 +1942,14 @@
       "defect": "Join two runs without raising the later one by the earlier one's net change.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/timeline/span.rs",
+          "file": "rust/crates/bounds/src/bound/timeline/span.rs",
           "find": "let later = self.net.checked_add(next.high)?;",
           "replace": "let later = next.high;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/timeline/span.rs",
+          "file": "rust/crates/bounds/src/bound/timeline/span.rs",
           "function": "then",
           "category": "postcondition not satisfied"
         }
@@ -2061,14 +2061,14 @@
       "defect": "A guard at the head whose evidence is missing is told to read again at the basis it already names, for ever.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/window_step.rs",
+          "file": "rust/crates/submit/src/submit/window_step.rs",
           "find": "    if since < head { Some(head) } else { None }",
           "replace": "    if since <= head { Some(head) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/window_step.rs",
+          "file": "rust/crates/submit/src/submit/window_step.rs",
           "function": "newer_basis",
           "category": "postcondition not satisfied"
         }
@@ -2265,14 +2265,14 @@
       "defect": "Accept an account that is free and owes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "find": "    if free != 0 && debt != 0 { return false; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "function": "conserved",
           "category": "postcondition not satisfied"
         }
@@ -2282,14 +2282,14 @@
       "defect": "Leave the debt standing beside what comes back.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "find": "(if free <= u64::MAX - rest { free + rest } else { u64::MAX }, 0)",
           "replace": "(if free <= u64::MAX - rest { free + rest } else { u64::MAX }, debt)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "function": "returned",
           "category": "postcondition not satisfied"
         }
@@ -2299,14 +2299,14 @@
       "defect": "Forget what a cut leaves owed.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "find": "debt.checked_add(amount - free)?",
           "replace": "debt.checked_add(0)?"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "function": "taken",
           "category": "postcondition not satisfied"
         }
@@ -2316,14 +2316,14 @@
       "defect": "Give a raised maximum no room.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "find": "returned(free, debt, next - max)",
           "replace": "returned(free, debt, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "function": "resized",
           "category": "postcondition not satisfied"
         }
@@ -2333,14 +2333,14 @@
       "defect": "Lend half even where the spend needs more.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "find": "Some(if need < free / 2 { free / 2 } else { need })",
           "replace": "Some(free / 2)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "function": "lent",
           "category": "postcondition not satisfied"
         }
@@ -2350,14 +2350,14 @@
       "defect": "Return more headroom than was spent.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "find": "let back = if back <= spent { back } else { spent };",
           "replace": "if back > spent { return (0, headroom); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "function": "refunded",
           "category": "postcondition not satisfied"
         }
@@ -2367,14 +2367,14 @@
       "defect": "Spend headroom whose lease ended.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "find": "let live = if live <= headroom { live } else { headroom };",
           "replace": "let live = headroom;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "function": "charged",
           "category": "postcondition not satisfied"
         }
@@ -2401,14 +2401,14 @@
       "defect": "Take a block that holds another amount than its parent lists.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "find": "Some(held) if held == listed => Some(held != 0),",
           "replace": "Some(held) => Some(held != 0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "function": "stored",
           "category": "postcondition not satisfied"
         }
@@ -2418,14 +2418,14 @@
       "defect": "Keep the row of an emptied block.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "find": "=> Some(held != 0),",
           "replace": "=> Some(true),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "function": "stored",
           "category": "postcondition not satisfied"
         }
@@ -2537,14 +2537,14 @@
       "defect": "`judge_window` omits the check `assigned < not_before`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/window_step.rs",
+          "file": "rust/crates/submit/src/submit/window_step.rs",
           "find": "WindowBounds::NotBefore(not_before) => {\n            if assigned < not_before {",
           "replace": "WindowBounds::NotBefore(not_before) => {\n            if false && assigned < not_before {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/window_step.rs",
+          "file": "rust/crates/submit/src/submit/window_step.rs",
           "function": "judge_window",
           "category": "postcondition not satisfied"
         }
@@ -2605,14 +2605,14 @@
       "defect": "The total of the granted blocks is told as past its width.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/exposure.rs",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
           "find": "    Some(total)\n}\n",
           "replace": "    None\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/exposure.rs",
+          "file": "rust/crates/bounds/src/bound/exposure.rs",
           "function": "granted",
           "category": "postcondition not satisfied"
         }
@@ -2622,14 +2622,14 @@
       "defect": "A part of a scope is written without its tag.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "find": "    out.push(value);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/scope.rs",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
           "function": "put_tag",
           "category": "assertion failed"
         }
@@ -2639,14 +2639,14 @@
       "defect": "An account is deleted although one block still has something spent.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "find": "blocks == headroom && conserved(",
           "replace": "blocks >= headroom && conserved("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "function": "emptied",
           "category": "postcondition not satisfied"
         }
@@ -2656,14 +2656,14 @@
       "defect": "An account is deleted although an owner has a credit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "find": "!leased && !credited && blocks == headroom && conserved(",
           "replace": "!leased && blocks == headroom && conserved("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "function": "emptied",
           "category": "postcondition not satisfied"
         }
@@ -2673,14 +2673,14 @@
       "defect": "An account is deleted although a lease counts on its headroom.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "find": "!leased && !credited && blocks == headroom && conserved(",
           "replace": "!credited && blocks == headroom && conserved("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/pool.rs",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
           "function": "emptied",
           "category": "postcondition not satisfied"
         }
@@ -2690,14 +2690,14 @@
       "defect": "The judge reads a window with both bounds as one without an end.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/window.rs",
+          "file": "rust/crates/submit/src/submit/window.rs",
           "find": "Self::Between { not_before, before } => WindowBounds::Between { not_before: not_before.0, before: before.0 },",
           "replace": "Self::Between { not_before, .. } => WindowBounds::NotBefore(not_before.0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/window.rs",
+          "file": "rust/crates/submit/src/submit/window.rs",
           "function": "bounds",
           "category": "postcondition not satisfied"
         }
@@ -2707,14 +2707,14 @@
       "defect": "A window with both bounds is built with its end alone.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/window.rs",
+          "file": "rust/crates/submit/src/submit/window.rs",
           "find": "{ Some(Self::Between { not_before, before }) }",
           "replace": "{ Some(Self::Before(before)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/window.rs",
+          "file": "rust/crates/submit/src/submit/window.rs",
           "function": "between",
           "category": "postcondition not satisfied"
         }
@@ -2724,14 +2724,14 @@
       "defect": "A lower bound given alone makes no window, so every time is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/window.rs",
+          "file": "rust/crates/submit/src/submit/window.rs",
           "find": "(Some(not_before), None) => Ok(Some(Self::NotBefore(not_before))),",
           "replace": "(Some(_), None) => Ok(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/window.rs",
+          "file": "rust/crates/submit/src/submit/window.rs",
           "function": "from_bounds",
           "category": "postcondition not satisfied"
         }
@@ -2741,14 +2741,14 @@
       "defect": "A window with both bounds states no end.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/window.rs",
+          "file": "rust/crates/submit/src/submit/window.rs",
           "find": "            Self::NotBefore(_) => None,\n            Self::Before(before) | Self::Between { before, .. } => Some(before),",
           "replace": "            Self::NotBefore(_) | Self::Between { .. } => None,\n            Self::Before(before) => Some(before),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/window.rs",
+          "file": "rust/crates/submit/src/submit/window.rs",
           "function": "before",
           "category": "postcondition not satisfied"
         }
@@ -2758,14 +2758,14 @@
       "defect": "A submission is judged inside whatever its window is.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/window.rs",
+          "file": "rust/crates/submit/src/submit/window.rs",
           "find": "judge_window(self.bounds(), assigned.0)",
           "replace": "{ let _ = judge_window(self.bounds(), assigned.0); Ok(()) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/window.rs",
+          "file": "rust/crates/submit/src/submit/window.rs",
           "function": "judge",
           "category": "postcondition not satisfied"
         }
@@ -2809,14 +2809,14 @@
       "defect": "One change nets to nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/timeline/span.rs",
+          "file": "rust/crates/bounds/src/bound/timeline/span.rs",
           "find": "net: change,",
           "replace": "net: 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/timeline/span.rs",
+          "file": "rust/crates/bounds/src/bound/timeline/span.rs",
           "function": "one",
           "category": "postcondition not satisfied"
         }

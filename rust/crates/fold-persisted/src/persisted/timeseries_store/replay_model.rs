@@ -7,7 +7,8 @@
 use super::{InstantSeriesDelta, InstantSeriesKey, InstantSeriesManifest, sample_retention::Cursor};
 use rtdb_format::zone_map::ZoneMapQuery;
 use rtdb_schema::instant::Sample;
-use rtdb_typed_model::{instant::{Edit, Op, Reduction}, read::series::Seek, workspace::Workspace};
+use rtdb_series::instant::{Edit, Op, Reduction};
+use rtdb_typed_model::{read::series::Seek, workspace::Workspace};
 use rtdb_schema::model::TableName;
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::Result;

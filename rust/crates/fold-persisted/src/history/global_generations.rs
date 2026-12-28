@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use prost::Message;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
-use rtdb_typed_model::submit::GlobalRef;
+use rtdb_submit::submit::GlobalRef;
 use rtdb_storage_encoding::{coord::Version, hash::Digest, schema::{Schema, SchemaId}};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::TableRef};
 

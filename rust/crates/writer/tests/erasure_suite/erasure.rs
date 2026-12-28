@@ -2149,11 +2149,11 @@ async fn erase_unit(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit
 /// [`erase_unit`] under a retry key of its own, for a test that erases more than once.
 async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit: &[u8], retry: u8) {
     let epoch = cell.logs.observer(database).observe_head().await.unwrap().writer_epoch.0;
-    let submit = rtdb_typed_model::submit::Submit {
+    let submit = rtdb_submit::submit::Submit {
         database_id: rtdb_catalog::page_names::database_id(database).0,
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
         guards: vec![],
-        ops: vec![rtdb_typed_model::submit::Mutation::Erase(rtdb_typed_model::submit::EraseScope { scope_keys: BTreeSet::from([unit.to_vec()]) })],
+        ops: vec![rtdb_submit::submit::Mutation::Erase(rtdb_submit::submit::EraseScope { scope_keys: BTreeSet::from([unit.to_vec()]) })],
 
         within: None,
         blinding: None,
@@ -4336,7 +4336,7 @@ async fn an_owed_erase_in_a_lost_range_above_the_root_is_named_on_the_living_for
     assert!(matches!(&lost.proof, UnreadableProof::Attested { .. }));
     let [named] = owed.named.as_slice() else { panic!("one erase is owed: {:?}", owed.named) };
     assert_eq!(named.position, position);
-    assert_eq!(named.erase_ids, [hex_bytes(&rtdb_typed_model::submit::erasure_id(Version(position), 0))], "the id its caller would have got");
+    assert_eq!(named.erase_ids, [hex_bytes(&rtdb_submit::submit::erasure_id(Version(position), 0))], "the id its caller would have got");
     let (_, subjects) = erase_ledger::subjects(store, "test", DATABASE, position).await.unwrap();
     let iids: BTreeSet<String> = subjects.tables[&table()].keys().map(|iid| hex_bytes(&iid.0)).collect();
     assert_eq!(iids.len(), 1, "the erase names one row");

@@ -1,7 +1,8 @@
 //! What a submission depends on and changes, as far as its place in the queue is concerned.
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_typed_model::{filter::Predicate, submit::{Guard, Mutation, Submit}};
+use rtdb_typed_model::filter::Predicate;
+use rtdb_submit::submit::{Guard, Mutation, Submit};
 use {rtdb_storage_encoding::row_key::row_key, rtdb_storage_encoding::id::TableRef, rtdb_domain::retry_identity::RetryIdentity};
 
 use crate::submission_step;
@@ -129,7 +130,8 @@ impl Footprint {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, submit::EraseScope};
+    use rtdb_typed_model::filter::{Column, Compare, Filter, Predicate, ValidSelect};
+    use rtdb_submit::submit::EraseScope;
     use rtdb_schema::model::{TableName, Value};
 
     use super::*;

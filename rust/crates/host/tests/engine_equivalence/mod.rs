@@ -9,15 +9,17 @@ use rtdb_effects::{Effects, deterministic::{DeterministicEffects, FaultPlan, See
 use rtdb_fold_persisted::durable_roots::{self, ColdImage};
 use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_log::{CellLimits, DatabaseLog, memory::KeeperCell};
-use rtdb_typed_model::{
+use rtdb_changes::{
     changes::{ChangeAction, Replaced, RowChange, Selected},
-    filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect, WitnessSelection},
     interest::{ChangeProjection, Selection},
+};
+use rtdb_typed_model::{
+    filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect, WitnessSelection},
     query::{Answer, Projection, Query, Shape},
     read::AdapterRow,
-    submit::{Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
     summary_witness::SummaryWitness,
 };
+use rtdb_submit::submit::{Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term};
 use rtdb_schema::model::{ColumnDef, ColumnType, Defined, Row, TableDef, TableName, ValidTime, Value};
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_storage_encoding::coord::{TimedCut, Version}, rtdb_value::{timestamp::Timestamp, error::Result}, rtdb_domain::{table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionRefusal}, scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
@@ -652,7 +654,7 @@ fn shown(row: &Row) -> (i64, i64) {
 
 /// Applies one change to what a reader holds. True if it names no row, so that he reads again.
 fn take_change(held: &mut Held, change: &RowChange) -> bool {
-    use rtdb_typed_model::instant::Op;
+    use rtdb_series::instant::Op;
 
     match &change.action {
         ChangeAction::Put(row) => { held.extend([shown(row)]); }
@@ -787,7 +789,7 @@ fn point(id: u32) -> Query {
 
 pub fn transition_observations<R: Reference>() {
     use rtdb_history::replication::{Continuation, observation::{self, Observation, Request}};
-    use rtdb_typed_model::submit::EraseScope;
+    use rtdb_submit::submit::EraseScope;
 
     async fn hosted(db: &HostedDatabase, request: Request) -> Observation {
         let cancel = CancellationToken::new();
@@ -966,7 +968,7 @@ pub fn valid_slices_and_transaction_cuts<R: Reference>() {
 /// erased.
 pub fn a_row_that_holds_a_nan_is_written_read_and_erased<R: Reference>() {
     use rtdb_schema::model::{F32, F64, IndexDef, IndexKind};
-    use rtdb_typed_model::submit::EraseScope;
+    use rtdb_submit::submit::EraseScope;
 
     run(R::create(*ID.as_bytes()), async |mut pair| {
         let Mutation::Define(mut def) = define(false) else { unreachable!() };
@@ -1155,7 +1157,7 @@ pub fn a_follower_keeps_an_exact_copy_through_changes_of_labels<R: Reference>() 
 
 /// An erase by unit takes the newest image of one row and the only one of another.
 pub fn a_follower_keeps_an_exact_copy_through_an_erase<R: Reference>() {
-    use rtdb_typed_model::submit::EraseScope;
+    use rtdb_submit::submit::EraseScope;
 
     const OTHER: &[u8] = b"two";
     for flushed in [false, true] {
@@ -1195,7 +1197,7 @@ pub fn a_follower_keeps_an_exact_copy_through_a_drop<R: Reference>() {
 /// A reader at the cap of a restore keeps what he holds, unless an erase that the restore keeps took a row of it. A reader of an
 /// undone commit reads again.
 pub fn a_follower_keeps_an_exact_copy_through_a_restore<R: Reference>() {
-    use rtdb_typed_model::submit::EraseScope;
+    use rtdb_submit::submit::EraseScope;
 
     for (flushed, erased) in [(false, false), (false, true), (true, false), (true, true)] {
         run(R::create(*ID.as_bytes()), async |mut pair| {
@@ -1225,7 +1227,8 @@ pub fn a_follower_keeps_an_exact_copy_through_a_restore<R: Reference>() {
 /// An erase takes a sample that stands and one that an edit had removed before. A restore can undo its commit.
 pub fn a_follower_keeps_an_exact_copy_of_a_series_through_an_erase<R: Reference>() {
     use rtdb_schema::instant::Sample;
-    use rtdb_typed_model::{instant::{Edit, Op}, submit::EraseScope};
+    use rtdb_series::instant::{Edit, Op};
+    use rtdb_submit::submit::EraseScope;
     use rtdb_schema::model::ValidMode;
 
     for (flushed, restored) in [(false, false), (false, true), (true, false), (true, true)] {
@@ -1299,7 +1302,8 @@ pub fn a_new_place_outside_the_valid_time_ends_nothing<R: Reference>() {
 /// An erase in a place that no grant of a membership read named ends no watched answer, although the place is of the family
 /// that the read selects from. An erase in a granted place does.
 pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
-    use rtdb_typed_model::{filter::{IndexedMembership, MembershipRegistry, MembershipSelector}, submit::EraseScope};
+    use rtdb_typed_model::filter::{IndexedMembership, MembershipRegistry, MembershipSelector};
+    use rtdb_submit::submit::EraseScope;
     use rtdb_schema::model::{IndexDef, IndexKind};
 
     const GRANTED: &[u8] = b"tenant\0one";
@@ -1576,7 +1580,7 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
 fn instant_series_writer_cuts_and_compacted_blocks_agree() {
     use rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey;
     use rtdb_schema::instant::Sample;
-    use rtdb_typed_model::instant::{Edit, Op};
+    use rtdb_series::instant::{Edit, Op};
     use rtdb_schema::model::ValidMode;
 
     run((), async |pair| {
@@ -1685,7 +1689,7 @@ pub fn hot_delta_ordered_cuts<R: Reference>() {
     run(R::create(*ID.as_bytes()), async |mut pair| {
         pair.apply(vec![define(false)]).await;
         let seed = pair.apply(vec![put(1, 48, None)]).await;
-        let delta = |amount| Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
+        let delta = |amount| Mutation::AtomicAdd(rtdb_submit::submit::AtomicAdd {
             table: table(), key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: 1u32.to_be_bytes().to_vec() }, column: "seq".into(),
             delta: amount, min: Some(0), max: None,
         });

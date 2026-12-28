@@ -7,7 +7,7 @@ pub mod keyed;
 use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}};
 
 use bytes::Bytes;
-use rtdb_typed_model::{
+use rtdb_changes::{
     changes::{ChangeAction, ChangeGroup, ChangeLimits, ChangeTransition, LeftOut, Replaced, RowChange,
         page::{InvalidPage, Order, may_name_events, partly_shown, within_limits}},
     interest::{ChangeProjection, Selection},
@@ -57,9 +57,9 @@ impl InterestChange {
 }
 
 /// A range is a redacted erase with a storage-key bound.
-pub fn row_action(action: &proto::row_event::Event) -> rtdb_typed_model::changes::page::ChangeActionTag {
+pub fn row_action(action: &proto::row_event::Event) -> rtdb_changes::changes::page::ChangeActionTag {
     use proto::row_event::Event;
-    use rtdb_typed_model::changes::page::ChangeActionTag as Tag;
+    use rtdb_changes::changes::page::ChangeActionTag as Tag;
     match action {
         Event::Put(_) => Tag::Put,
         Event::Delete(_) => Tag::Delete,
@@ -162,7 +162,7 @@ pub fn encoded_fields_len(groups: &[proto::RowChangeGroup], rows: &[proto::Chang
         + rows.iter().map(|table| message::encoded_len(16, table)).sum::<usize>()
 }
 
-impl rtdb_typed_model::changes::assembly::DeliveryPosition for proto::ChangeEventPosition {
+impl rtdb_changes::changes::assembly::DeliveryPosition for proto::ChangeEventPosition {
     fn precedes(&self, next: &Self) -> bool {
         crate::evidence::certificate::event_follows(self.event_key.cmp(&next.event_key), self.interest, next.interest)
     }
@@ -181,7 +181,7 @@ pub fn admit_invalidation(
     };
     let Ok(named) = cut.told() else { return false; };
     let at = named.position;
-    let covered = row_cursor.is_some_and(|(cursor, partial)| rtdb_typed_model::interest::told_through(cursor, partial, at));
+    let covered = row_cursor.is_some_and(|(cursor, partial)| rtdb_changes::interest::told_through(cursor, partial, at));
     changes_step::notice_admitted(
         named.database.as_slice() == database, named.time_micros.is_some(), since, at, drains, covered,
     )
@@ -273,9 +273,9 @@ fn writer_delivery(
 /// decodes images or a server publishes the page. Interest authority, seal
 /// verification and the hard framed transport limit belong to the caller.
 pub fn admit_page(
-    page: &proto::RowChangePage, window: rtdb_typed_model::changes::page::Window,
+    page: &proto::RowChangePage, window: rtdb_changes::changes::page::Window,
     after_event: Option<&proto::ChangeEventPosition>, limits: Option<ChangeLimits>,
-) -> Result<rtdb_typed_model::changes::page::Admitted, rtdb_typed_model::changes::page::InvalidPage> {
+) -> Result<rtdb_changes::changes::page::Admitted, rtdb_changes::changes::page::InvalidPage> {
     let cut = page.through.as_ref().ok_or(InvalidPage::Window)?;
     let through = cut.position.ok_or(InvalidPage::Window)?;
     let order = page_order(page, after_event, limits)?;
@@ -442,9 +442,9 @@ fn erased_address(receipt: bool, place: &[u8], id: &[u8], before: &[u32]) -> Res
 
 /// Refuses the edit of a series that does not fit its event at `(table, place, id)`.
 fn check_series(
-    edit: &rtdb_typed_model::instant::Edit, demand: &ChangeProjection, (table, place, id): (&TableName, &[u8], &[u8]), before: usize,
+    edit: &rtdb_series::instant::Edit, demand: &ChangeProjection, (table, place, id): (&TableName, &[u8], &[u8]), before: usize,
 ) -> Result<(), Status> {
-    let units = if let rtdb_typed_model::instant::Op::Put(sample) = &edit.op { sample.units.len() } else { 0 };
+    let units = if let rtdb_series::instant::Op::Put(sample) = &edit.op { sample.units.len() } else { 0 };
     let addressed = edit.table == *table && edit.place.as_slice() == place && edit.series_id.as_slice() == id;
     if !changes_step::series_stands(demand == &ChangeProjection::Full, before, addressed, units) { return Err(invalid()); }
     Ok(())
@@ -804,7 +804,7 @@ mod tests {
 
     #[test]
     fn delivery_positions_order_by_writer_key_then_interest() {
-        use rtdb_typed_model::changes::assembly::DeliveryPosition;
+        use rtdb_changes::changes::assembly::DeliveryPosition;
         let event = |key: u8, interest| proto::ChangeEventPosition { event_key: vec![key; 32].into(), interest };
         assert!(event(1, u64::MAX).precedes(&event(2, 0)));
         assert!(!event(2, 0).precedes(&event(1, u64::MAX)));
@@ -843,7 +843,7 @@ mod tests {
 
     #[test]
     fn a_delivery_keeps_its_database_commit_and_interest_across_fragments() {
-        use rtdb_typed_model::changes::{page::{InvalidPage, Window}, ChangeLimits};
+        use rtdb_changes::changes::{page::{InvalidPage, Window}, ChangeLimits};
 
         let window = Window { after: 3, through: Some(4), groups: 1 };
         let limits = ChangeLimits { groups: 1, events: 2, bytes: 1 };
@@ -933,7 +933,7 @@ mod tests {
 
     #[test]
     fn vacant_series_span_keeps_its_half_open_extent_and_bound_address() {
-        use rtdb_typed_model::instant::{Edit, Op};
+        use rtdb_series::instant::{Edit, Op};
         let table = TableName::new("app", "ticks").unwrap();
         let edit = Edit { table: table.clone(), place: vec![1], series_id: vec![2], key_payload: vec![3],
             label: vec![1], op: Op::Span { from: -10, to: Some(11) } };
@@ -958,7 +958,7 @@ mod tests {
 
     #[test]
     fn a_page_that_does_not_say_what_it_leaves_out_is_refused() {
-        use rtdb_typed_model::changes::{LossReason, LostHistory};
+        use rtdb_changes::changes::{LossReason, LostHistory};
         let read = |page: &proto::RowChangePage| (left_out(page).ok(), from_wire(page, &BTreeMap::new(), |_| None).is_ok());
         let page = |stated| proto::RowChangePage {
             after: 3, through: Some(proto::Cut { position: Some(9), ..Default::default() }), left_out: stated, ..Default::default()

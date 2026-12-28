@@ -34,10 +34,10 @@ pub mod model {
 #[path = "../../../rust/crates/typed-model/src/filter/valid.rs"]
 pub mod valid;
 
-#[path = "../../../rust/crates/typed-model/src/submit/instant.rs"]
+#[path = "../../../rust/crates/submit/src/submit/instant.rs"]
 pub mod instant;
 
-#[path = "../../../rust/crates/typed-model/src/submit/edit_time.rs"]
+#[path = "../../../rust/crates/submit/src/submit/edit_time.rs"]
 mod edit_time;
 
 mod laws;

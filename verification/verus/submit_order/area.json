@@ -2,21 +2,21 @@
   "summary": "Order and ordinal checks for a guarded mutation list and standalone maintenance pages.",
   "caller_sources": [
     "rust/crates/query/src/judge.rs",
-    "rust/crates/typed-model/src/submit.rs",
-    "rust/crates/typed-model/src/submit/envelope.rs",
-    "rust/crates/typed-model/src/submit/ordinal.rs"
+    "rust/crates/submit/src/submit.rs",
+    "rust/crates/submit/src/submit/envelope.rs",
+    "rust/crates/submit/src/submit/ordinal.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::arm::mandatory": "rust/crates/query/src/judge/arm.rs",
-    "proof::page::is_alone": "rust/crates/typed-model/src/submit/page.rs",
-    "proof::page::is_filled": "rust/crates/typed-model/src/submit/page.rs",
-    "proof::page::ascends": "rust/crates/typed-model/src/submit/page.rs",
-    "proof::page::lies_between": "rust/crates/typed-model/src/submit/page.rs",
-    "proof::page::tells_only_its_cut": "rust/crates/typed-model/src/submit/page.rs",
-    "proof::order::bounded_slot": "rust/crates/typed-model/src/submit/order.rs",
+    "proof::page::is_alone": "rust/crates/submit/src/submit/page.rs",
+    "proof::page::is_filled": "rust/crates/submit/src/submit/page.rs",
+    "proof::page::ascends": "rust/crates/submit/src/submit/page.rs",
+    "proof::page::lies_between": "rust/crates/submit/src/submit/page.rs",
+    "proof::page::tells_only_its_cut": "rust/crates/submit/src/submit/page.rs",
+    "proof::order::bounded_slot": "rust/crates/submit/src/submit/order.rs",
     "proof::laws::a_receipt_keeps_the_mutation_ordinal": "verification/verus/submit_order/laws.rs"
   },
   "controls": {
@@ -41,14 +41,14 @@
       "defect": "The last allowed entry exceeds the effective page cap.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/page.rs",
+          "file": "rust/crates/submit/src/submit/page.rs",
           "find": "entries != 0 && entries <= most",
           "replace": "entries != 0 && entries < most"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/page.rs",
+          "file": "rust/crates/submit/src/submit/page.rs",
           "function": "is_filled",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "An out-of-order pair ends a successful scan.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/page.rs",
+          "file": "rust/crates/submit/src/submit/page.rs",
           "find": "if !ordered { return false; }",
           "replace": "if !ordered { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/page.rs",
+          "file": "rust/crates/submit/src/submit/page.rs",
           "function": "ascends",
           "category": "postcondition not satisfied"
         }
@@ -75,14 +75,14 @@
       "defect": "A seed page may begin at the previous cursor.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/page.rs",
+          "file": "rust/crates/submit/src/submit/page.rs",
           "find": "if !keys.is_empty() && !before(after, &keys[0]) { return false; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/page.rs",
+          "file": "rust/crates/submit/src/submit/page.rs",
           "function": "lies_between",
           "category": "postcondition not satisfied"
         }
@@ -92,14 +92,14 @@
       "defect": "The original index can equal the number of submitted mutations.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/order.rs",
+          "file": "rust/crates/submit/src/submit/order.rs",
           "find": "if (ordinal as usize) < count",
           "replace": "if (ordinal as usize) <= count"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/order.rs",
+          "file": "rust/crates/submit/src/submit/order.rs",
           "function": "bounded_slot",
           "category": "postcondition not satisfied"
         }
@@ -109,14 +109,14 @@
       "defect": "Classifies an unguarded batch as a standalone operation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/page.rs",
+          "file": "rust/crates/submit/src/submit/page.rs",
           "find": "operations == 1 && guards == 0 && !within\n}",
           "replace": "guards == 0 && !within\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/page.rs",
+          "file": "rust/crates/submit/src/submit/page.rs",
           "function": "is_alone",
           "category": "postcondition not satisfied"
         }
@@ -126,14 +126,14 @@
       "defect": "Reports only the cut for guarded erasures.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/page.rs",
+          "file": "rust/crates/submit/src/submit/page.rs",
           "find": "    guards == 0 && only_erases",
           "replace": "    only_erases"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/page.rs",
+          "file": "rust/crates/submit/src/submit/page.rs",
           "function": "tells_only_its_cut",
           "category": "postcondition not satisfied"
         }

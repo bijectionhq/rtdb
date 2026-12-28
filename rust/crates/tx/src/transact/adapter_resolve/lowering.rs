@@ -9,7 +9,7 @@ use lowering_step as step;
 use lowering_w35_step::{names_place, valid_end};
 
 use super::*;
-use rtdb_typed_model::bound;
+use rtdb_bounds::bound;
 use rtdb_value::time::Interval;
 use super::licence::{By, Change, Licence, licensed};
 
@@ -26,7 +26,7 @@ pub(in crate::transact) struct BoundRow { table: TableName, key: Vec<u8> }
 
 impl BoundRow {
     fn of(table: &TableName, key: &[u8]) -> Option<Self> {
-        rtdb_typed_model::bound::is_bound_table(table).then(|| Self { table: table.clone(), key: key.to_vec() })
+        rtdb_bounds::bound::is_bound_table(table).then(|| Self { table: table.clone(), key: key.to_vec() })
     }
 }
 
@@ -362,7 +362,7 @@ fn settles_a_refusal(write: &adapter::Write) -> bool {
         }, units.is_empty()),
         _ => return false,
     };
-    let owner = rtdb_typed_model::client_write::owner(&table.schema, &table.name);
+    let owner = rtdb_bounds::client_write::owner(&table.schema, &table.name);
     matches!(licensed(By::Refusal, owner, change, false, bare), Licence::Given)
 }
 

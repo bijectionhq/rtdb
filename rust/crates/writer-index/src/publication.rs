@@ -1,6 +1,6 @@
 //! Passive staging directory and the ports that order its held publications.
 
-use rtdb_typed_model::submit::{AdapterWriter, SubmitGrant};
+use rtdb_submit::submit::{AdapterWriter, SubmitGrant};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

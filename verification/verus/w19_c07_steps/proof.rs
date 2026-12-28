@@ -17,7 +17,7 @@ extern crate self as rtdb_query;
 #[path = "../../../rust/crates/query/src/changes/coverage.rs"]
 mod coverage;
 pub mod changes { pub use crate::coverage::Reach; }
-#[path = "../../../rust/crates/typed-model/src/changes/delivery.rs"]
+#[path = "../../../rust/crates/changes/src/changes/delivery.rs"]
 mod delivery;
 #[path = "../../../rust/crates/adapter-feeds/src/feeds/batch_order.rs"]
 mod batch_order;

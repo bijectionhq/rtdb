@@ -13,10 +13,10 @@ use rtdb_query::sections::{
 use rtdb_typed_model::{
     filter::{Filter, Keyset, OrderKey},
     index_projection::ordered_slices,
-    planning::SelectionBasis,
     query::{Answer, Projection, ReadFootprint, SectionCursor, SectionPosition, Shape, effective_limit},
     query_witness::{AnswerErasure, RowEvidence},
 };
+use rtdb_typed_plan::planning::SelectionBasis;
 use rtdb_storage_encoding::zone_label::label_mask;
 use std::time::Instant;
 
@@ -517,7 +517,7 @@ impl<'a> Scan<'a, '_> {
             choice: None,
             plan: Some(fast_path_plan_receipt(
                 &self.read.defined.def, self.access, self.read.batch.scope == &ScopeFilter::Database,
-                rtdb_typed_model::planning::PlanDomain::Scan, rtdb_typed_model::planning::PhysicalStrategy::OrderedIndexSeek, basis,
+                rtdb_typed_plan::planning::PlanDomain::Scan, rtdb_typed_plan::planning::PhysicalStrategy::OrderedIndexSeek, basis,
             )),
             join: None, executor: self.executor, access: read::AccessPath::OrderedIndexSeek,
             index: Some(self.planned.index_name.clone()), secondary_index: None,

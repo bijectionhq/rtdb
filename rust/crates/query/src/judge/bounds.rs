@@ -41,12 +41,14 @@
 //! What a block has spent is what its owner's stored rows hold of the quantity, expired or not: an expired row's quantity is refunded
 //! when the sweep removes it, and an erase refunds nothing from a total that keeps what is erased.
 
-use rtdb_typed_model::{
+use rtdb_bounds::{
     bound::{
         self, exposure::{self, Listed}, ledger::{BlockRow, BoundRow, Mode}, timeline::{span, At, Fault, Timeline},
         BoundKey, LedgerKey, SeedRow,
     },
     bound::own_write::{Ended, OwnTable},
+};
+use rtdb_submit::{
     submit::{
         BoundContributors, BoundCrossing, BoundSeedPage, Capacity, Head, LedgerRow, Lineage, Mutation, Refusal, Write,
     },
@@ -368,8 +370,8 @@ impl GroupPlan {
     }
 
     fn read_time_node<S: StoredRows>(
-        &self, view: &S, table: &TableName, place: rtdb_typed_model::bound::timeline::Place,
-    ) -> Result<Option<Option<rtdb_typed_model::bound::timeline::Node>>, Fault> {
+        &self, view: &S, table: &TableName, place: rtdb_bounds::bound::timeline::Place,
+    ) -> Result<Option<Option<rtdb_bounds::bound::timeline::Node>>, Fault> {
         if self.fresh { return Ok(Some(None)); }
         match read(view, table, &self.ledger.time_key(place)).map_err(|_| Fault::Invalid)? {
             Read::Row(None) => Ok(Some(None)),
@@ -378,10 +380,10 @@ impl GroupPlan {
         }
     }
 
-    fn time_write(&self, table: &TableName, place: rtdb_typed_model::bound::timeline::Place, node: Option<&rtdb_typed_model::bound::timeline::Node>) -> Write {
+    fn time_write(&self, table: &TableName, place: rtdb_bounds::bound::timeline::Place, node: Option<&rtdb_bounds::bound::timeline::Node>) -> Write {
         match node {
             Some(node) => bound::time_row(&self.ledger, place, node).into(),
-            None => Ended::Time.write(table.clone(), self.ledger.time_key(place)),
+            None => Write::delete_ended(Ended::Time, table.clone(), self.ledger.time_key(place)),
         }
     }
 
@@ -982,9 +984,9 @@ fn push_settled_writes(key: &LedgerKey, state: &Held, now: i64, for_good: bool, 
     let any_live = state.rows.blocks().values().any(|block| block.live_headroom(state.max, now) != 0);
     let leased = bounds_step::account_lease_active(for_good, any_live);
     if parent.emptied(state.rows.blocks(), leased) {
-        writes.push(Ended::Parent.write(OwnTable::Parents.table(), key.parent_key()));
+        writes.push(Write::delete_ended(Ended::Parent, OwnTable::Parents.table(), key.parent_key()));
         let listed: Vec<u64> = parent.owners().collect();
-        writes.extend(state.rows.ended(&listed).into_iter().map(|owner| Ended::Block.write(OwnTable::Blocks.table(), key.block_key(owner))));
+        writes.extend(state.rows.ended(&listed).into_iter().map(|owner| Write::delete_ended(Ended::Block, OwnTable::Blocks.table(), key.block_key(owner))));
         return Ok(());
     }
     if state.rows.is_parent_moved() { writes.push(parent_write(key, parent)?); }
@@ -1120,7 +1122,7 @@ pub(super) fn reclaim<V: Predecessor>(view: &AtCommit<'_, V>, rows: &[LedgerRow]
     for LedgerRow { table, key } in rows {
         let end = bound::end_key(table, key).ok_or(Refusal::EvidenceUnavailable)?;
         if view.view.versions(&ends, &end)?.is_empty() || view.view.versions(table, key)?.is_empty() { continue; }
-        writes.push(Ended::Reclaimed.write(table.clone(), key.clone()));
+        writes.push(Write::delete_ended(Ended::Reclaimed, table.clone(), key.clone()));
     }
     Ok(writes)
 }
@@ -1197,7 +1199,7 @@ fn parent_write(key: &LedgerKey, parent: &BoundRow) -> Result<Write, Refusal> {
 /// The write of a block that moved. An emptied block is deleted, so a parent lists every block row there is.
 fn block_write(key: &LedgerKey, parent: &BoundRow, owner: u64, block: &BlockRow) -> Result<Write, Refusal> {
     if !parent.stores(owner, block).ok_or(Refusal::EvidenceUnavailable)? {
-        return Ok(Ended::Block.write(OwnTable::Blocks.table(), key.block_key(owner)));
+        return Ok(Write::delete_ended(Ended::Block, OwnTable::Blocks.table(), key.block_key(owner)));
     }
     Ok(bound::block_row(key, owner, block).ok_or(Refusal::EvidenceUnavailable)?.into())
 }

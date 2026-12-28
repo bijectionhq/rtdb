@@ -2,7 +2,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::trie::TrieConfig;
-use rtdb_typed_model::bound;
+use rtdb_bounds::bound;
 use {
     rtdb_storage_encoding::{coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},

@@ -10,9 +10,7 @@ use rtdb_adapter_api::{v1::tables as data, typed};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_client_api::{Database, Decision, SubmitError};
 use rtdb_embedded::EmbeddedDatabase;
-use rtdb_typed_model::{
-    submit::{ColumnarSubmitBatch, EraseScope, Mutation, Submit},
-};
+use rtdb_submit::submit::{ColumnarSubmitBatch, EraseScope, Mutation, Submit};
 use rtdb_storage_encoding::coord::LogId;
 use rtdb_value::error::{public, BusyKind, Kind};
 use crate::{errors, fault::{Answer, Fault, Status}, handles::Reply, wire::{self, receipt::Outcome}};

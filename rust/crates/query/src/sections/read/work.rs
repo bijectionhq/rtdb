@@ -1,5 +1,6 @@
+use rtdb_typed_plan::planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis};
 use rtdb_typed_model::{
-    planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis}, query::Answer,
+    query::Answer,
     read::{AccessPath, AdapterRow, ExactFallback, Executor},
 };
 use std::{sync::Arc, time::{Duration, Instant}};
@@ -319,7 +320,7 @@ mod tests {
     #[test]
     fn refused_report_clears_plan_receipt_and_fused_emits_rank_fused() {
         use super::ReadReport;
-        use rtdb_typed_model::planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis};
+        use rtdb_typed_plan::planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis};
 
         let report = ReadReport::from(true);
         let mut work = QueryWork::empty();

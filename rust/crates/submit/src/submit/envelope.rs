@@ -129,11 +129,11 @@ mod tests {
     #[test]
     fn answer_recipes_share_one_allowance_even_for_a_larger_batch() {
         let mut request = batch();
-        request.guards.push(Guard::Query(crate::query_witness::QueryWitness { sealed: vec![1], recipe: vec![0; TOTAL_BYTES - 1] }));
-        request.guards.push(Guard::Query(crate::query_witness::QueryWitness { sealed: vec![2], recipe: vec![0] }));
+        request.guards.push(Guard::Query(rtdb_typed_model::query_witness::QueryWitness { sealed: vec![1], recipe: vec![0; TOTAL_BYTES - 1] }));
+        request.guards.push(Guard::Query(rtdb_typed_model::query_witness::QueryWitness { sealed: vec![2], recipe: vec![0] }));
         assert_eq!(request.local_plan(false), SubmissionPlan::Inline);
         assert_eq!(request.local_plan(true), SubmissionPlan::Inline);
-        request.guards.push(Guard::Query(crate::query_witness::QueryWitness { sealed: vec![3], recipe: vec![0] }));
+        request.guards.push(Guard::Query(rtdb_typed_model::query_witness::QueryWitness { sealed: vec![3], recipe: vec![0] }));
         assert_eq!(request.local_plan(false), SubmissionPlan::Exceeded);
     }
 

@@ -4,6 +4,7 @@ extern crate self as rtdb_schema;
 
 extern crate self as rtdb_index;
 extern crate self as rtdb_value;
+extern crate self as rtdb_series;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
@@ -33,7 +34,7 @@ pub mod model {
 #[path = "../../../rust/crates/typed-model/src/filter/valid.rs"]
 pub mod valid;
 
-#[path = "../../../rust/crates/typed-model/src/instant/displaced.rs"]
+#[path = "../../../rust/crates/series/src/instant/displaced.rs"]
 pub mod instant;
 
 #[path = "../../../rust/crates/typed-model/src/read/series/window.rs"]

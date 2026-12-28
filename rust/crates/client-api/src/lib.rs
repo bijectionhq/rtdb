@@ -30,37 +30,37 @@ use async_trait::async_trait;
 pub use rtdb_schema::model;
 pub use rtdb_typed_model::{
     filter,
-    instant,
-    interest,
-    submit,
     read::{AdapterOrigin, AdapterRow, Described, ExactFallback},
     query_witness::QueryWitness,
     view::{ViewContent, ViewDef, ViewKind},
 };
+pub use rtdb_series::instant;
+pub use rtdb_changes::interest;
+pub use rtdb_submit::submit;
 
 /// Time series reductions and their input formats.
 pub mod series_query {
-    pub use rtdb_typed_model::series_query::{
+    pub use rtdb_series::series_query::{
         Input, Operator, Reduction, encode_fields, encode_fields_with_attachment, fields_attachment, replace_fields_attachment,
         encode_frame, encode_frame_with_attachment, frame_attachment, replace_frame_attachment,
     };
 }
 
 pub mod series_buckets {
-    pub use rtdb_typed_model::series_buckets::{MAX_SERIES_BUCKETS, SeriesMeasure};
+    pub use rtdb_series::series_buckets::{MAX_SERIES_BUCKETS, SeriesMeasure};
 }
 
 pub mod series_frames {
-    pub use rtdb_typed_model::series_frames::{Frame, MAX_FRAME_SAMPLES, Spacing};
+    pub use rtdb_series::series_frames::{Frame, MAX_FRAME_SAMPLES, Spacing};
 }
 
 pub mod series_resample {
-    pub use rtdb_typed_model::series_resample::{Basis, MAX_RESAMPLE_INSTANTS, Method};
+    pub use rtdb_series::series_resample::{Basis, MAX_RESAMPLE_INSTANTS, Method};
 }
 
 pub use rtdb_domain::{scope, table_versions, typed_tables};
 pub use {rtdb_storage_encoding::hash::Digest, rtdb_storage_encoding::key_range::KeyRange};
-pub use rtdb_typed_model::submit::{EraseScope, Mutation, Submit};
+pub use rtdb_submit::submit::{EraseScope, Mutation, Submit};
 pub use rtdb_value::error::ErrorClass;
 pub use {rtdb_storage_encoding::coord::LogId, rtdb_value::{database::{DatabaseId, Version}, error::{Anomaly, IncorrectKind, Kind}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 

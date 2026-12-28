@@ -23,11 +23,11 @@ use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
 use rtdb_fold_core::erasure::{EraseMark, Slot};
 use super::state::View;
 use super::*;
-use rtdb_typed_model::submit::BatchOutcome;
+use rtdb_submit::submit::BatchOutcome;
 use rtdb_query::judge::{Resolution, SubmitJudge};
 use crate::adapter::SubmitFrame;
 use super::frame::GrantedTime;
-use rtdb_typed_model::submit::{
+use rtdb_submit::submit::{
     self as adapter, ChangeError, Evidence, ExpiredEvent, Head, IndexedGuardBasis, IndexedGuardError,
     IndexedGuardSelection, Refusal, RetainedReceipt, TableChanges, UniqueRead, UnitVersion, VersionAt,
 };

@@ -6,8 +6,9 @@ mod publication_step;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_typed_model::{
-    submit::DatabaseIncarnation, submit::{Guard, HistoryWindow, Mutation, Submit},
+use rtdb_submit::{
+    submit::DatabaseIncarnation,
+    submit::{Guard, HistoryWindow, Mutation, Submit},
 };
 use {rtdb_storage_encoding::{coord::LogId, hash::Digest, id::{KEY_PREFIX_COLUMN, PlacementClass}, key_id::KeyId}, rtdb_storage_encoding::id::TableRef, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_domain::{cell::{CellRange}};
@@ -29,7 +30,7 @@ pub struct PublicationId {
 impl PublicationId {
     /// An inline Submit and a staged Publish share the attempt's receipt and settle the same pins.
     pub fn receipt_key(&self) -> RetryIdentity {
-        rtdb_typed_model::submit::receipt_key(&self.principal, &self.key)
+        rtdb_submit::submit::receipt_key(&self.principal, &self.key)
     }
 }
 
@@ -160,7 +161,7 @@ impl Part {
 
     /// Units carried by rows this part can create and by removals it can make, including the condition's counter creations.
     pub fn new_units(&self) -> BTreeSet<Vec<u8>> {
-        rtdb_typed_model::submit::new_units(self.ops())
+        rtdb_submit::submit::new_units(self.ops())
     }
 
     /// Stable custody keys for the newly staged row bytes.
@@ -174,7 +175,7 @@ impl Part {
 
     /// Whether the answer to its publication tells the caller about stored rows, as a typed submission's does.
     pub fn reads_rows(&self) -> bool {
-        !self.guards.is_empty() || rtdb_typed_model::submit::reads_rows(&self.primary)
+        !self.guards.is_empty() || rtdb_submit::submit::reads_rows(&self.primary)
     }
 
     pub fn carries_erasure(&self) -> bool {
@@ -223,7 +224,7 @@ impl Part {
             return Err(PartError::CellMismatch);
         }
         let keys = snapshot.lineage_keys();
-        for (table, key) in rtdb_typed_model::submit::row_addresses(ops) {
+        for (table, key) in rtdb_submit::submit::row_addresses(ops) {
             let table = table.table_ref();
             rtdb_storage_encoding::row_key::split_key(&key).ok_or(PartError::InvalidEncoding)?;
             let cell = crate::typed::placer::cell_for_key(keys, class(&table), &table, &key);
@@ -326,7 +327,7 @@ fn publication_part_of(wire: proto::PublicationPart) -> Result<Part, PartError> 
     let guards = wire.guards.into_iter().map(guard_of).collect::<Result<_, _>>().map_err(|_| PartError::InvalidEncoding)?;
     let ops = wire.ops.into_iter().map(mutation_of).collect::<Result<_, _>>().map_err(|_| PartError::InvalidEncoding)?;
     let incarnation = wire.expected_incarnation.map(|bytes| array(bytes, "publication incarnation")
-        .map(rtdb_typed_model::submit::DatabaseIncarnation::from_bytes)).transpose().map_err(|_| PartError::InvalidEncoding)?;
+        .map(rtdb_submit::submit::DatabaseIncarnation::from_bytes)).transpose().map_err(|_| PartError::InvalidEncoding)?;
     Part::new(guards, ops)?
         .with_expected_incarnation(incarnation)
 }

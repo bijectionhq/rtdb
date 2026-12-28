@@ -27,7 +27,7 @@ construction (`slots_length`), and its positions are versions, never the physica
   are those below the first version that reaches it.
 * `an_undone_version_is_on_no_page`: the ends that `restore_step` leaves keep every undone version out.
 
-`charge`, `owed`, `within`, `clear` and `expired` are the rules of `rtdb_typed_model::changes::delivery`, linked by the area `feed_delivery`.
+`charge`, `owed`, `within`, `clear` and `expired` are the rules of `rtdb_changes::changes::delivery`, linked by the area `feed_delivery`.
 
 What the feed may give beyond `changes`: a change whose image was erased reaches a reader of the whole table as the
 address of its receipt, without the row. `without_withholding` elides it. So `shows` is false of such a delivery where

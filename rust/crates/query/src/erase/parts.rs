@@ -10,7 +10,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod parts_step;
 use rtdb_schema::model::TableName;
-use rtdb_typed_model::submit::Write;
+use rtdb_submit::submit::Write;
 use parts_step as step;
 
 use std::collections::BTreeSet;
@@ -108,7 +108,7 @@ fn bytes(write: &Write) -> u64 {
 mod tests {
     use super::*;
     use rtdb_schema::model::{Row, ValidTime};
-    use rtdb_typed_model::submit::VersionAt;
+    use rtdb_submit::submit::VersionAt;
     use rtdb_value::timestamp::Timestamp;
 
     fn docs() -> TableName { TableName::new("app", "docs").unwrap() }

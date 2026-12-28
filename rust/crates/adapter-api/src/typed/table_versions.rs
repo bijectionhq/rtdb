@@ -1,7 +1,7 @@
 //! Wire codecs between the versions of `rtdb_domain::table_versions` and their `rtdb.v1.tables` messages.
 
 use bytes::Bytes;
-use rtdb_typed_model::client_write::keeps_version;
+use rtdb_bounds::client_write::keeps_version;
 use {
     rtdb_storage_encoding::coord::{Cut, TimedCut},
     rtdb_storage_encoding::id::TableRef,

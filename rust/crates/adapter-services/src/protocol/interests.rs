@@ -44,9 +44,9 @@ use std::{
     sync::Arc,
 };
 
-use rtdb_typed_model::interest::{IndexedSelection, Selection};
+use rtdb_changes::interest::{IndexedSelection, Selection};
 use rtdb_query::interest::PrefixRows;
-use rtdb_typed_model::changes::KeyedSelection;
+use rtdb_changes::changes::KeyedSelection;
 use rtdb_budget::memory::MemoryReservation;
 use bijection_effects::WallTime;
 use rtdb_schema::model::TableName;
@@ -624,7 +624,7 @@ impl<A> InterestIndex<A> {
         self.ranged.iter().copied()
             .flat_map(move |interest| {
                 let selection = self.get(interest).expect("a range posting owns a row selection");
-                rtdb_typed_model::changes::range_completeness(selection, rtdb_storage_encoding::coord::Version(through), partial)
+                rtdb_changes::changes::range_completeness(selection, rtdb_storage_encoding::coord::Version(through), partial)
                     .map(move |bound| proto::ChangeRangeCompleteness {
                         interest,
                         range: Some(proto::ByteRange { start: bound.start.into(), end: bound.end.map(Into::into) }),
@@ -734,7 +734,7 @@ mod tests {
             partition_in: places.iter().map(|place| place.to_vec()).collect(),
             partition_prefixes: families.iter().map(|family| family.to_vec()).collect(),
             filter: None,
-            projection: rtdb_typed_model::interest::ChangeProjection::Full,
+            projection: rtdb_changes::interest::ChangeProjection::Full,
         }
     }
 
@@ -827,7 +827,8 @@ mod tests {
 
     #[test]
     fn shaped_candidates_preserve_the_linear_projection_for_generated_puts() {
-        use rtdb_typed_model::{changes::{ChangeAction, PutOrigin, RowChange}, filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey}};
+        use rtdb_changes::changes::{ChangeAction, PutOrigin, RowChange};
+        use rtdb_typed_model::filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey};
         use rtdb_schema::model::{Row, ValidTime, Value};
 
         let row = |id, score, name: &str| Arc::new(Row {
@@ -884,7 +885,8 @@ mod tests {
 
     #[test]
     fn before_images_probe_intervals_and_residuals_still_decide_delivery() {
-        use rtdb_typed_model::{changes::{ChangeAction, PutOrigin, RowChange}, filter::{Column, Filter, Keyset, KeysetSide, OrderKey}};
+        use rtdb_changes::changes::{ChangeAction, PutOrigin, RowChange};
+        use rtdb_typed_model::filter::{Column, Filter, Keyset, KeysetSide, OrderKey};
         use rtdb_schema::model::{Row, ValidTime, Value};
         let row = |score| Arc::new(Row {
             key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
@@ -1201,7 +1203,8 @@ mod tests {
 
     #[test]
     fn only_the_interests_that_a_new_definition_cannot_answer_are_named() {
-        use rtdb_typed_model::{filter::{Column, Compare, Filter}, interest::ChangeProjection};
+        use rtdb_typed_model::filter::{Column, Compare, Filter};
+        use rtdb_changes::interest::ChangeProjection;
         use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, Value};
 
         let mut index = InterestIndex::default();

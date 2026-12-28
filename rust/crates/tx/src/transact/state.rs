@@ -356,7 +356,7 @@ fn check_adapter_rebind_envelope(
     );
     let receipt_ok = state_step::adapter_receipt_rebind_eligible(
         matches!(receipt.outcome, Outcome::Then), receipt.replayed, receipt.erasure.is_none(),
-        matches!(receipt.adapter, Some(rtdb_typed_model::submit::Evidence::Applied { .. })),
+        matches!(receipt.adapter, Some(rtdb_submit::submit::Evidence::Applied { .. })),
         receipt.reservation_guard.is_none(),
     );
     let tx_ok = state_step::adapter_tx_write_rebind_eligible(
@@ -365,8 +365,8 @@ fn check_adapter_rebind_envelope(
     head_ok && receipt_ok && tx_ok
 }
 
-fn adapter_submit_before_bound(submit: &rtdb_typed_model::submit::Submit) -> Option<Option<Timestamp>> {
-    use rtdb_typed_model::submit::HistoryWindow;
+fn adapter_submit_before_bound(submit: &rtdb_submit::submit::Submit) -> Option<Option<Timestamp>> {
+    use rtdb_submit::submit::HistoryWindow;
     let before = match submit.within {
         None => None,
         Some(HistoryWindow::Before(before)) => Some(before),
@@ -379,7 +379,7 @@ fn adapter_submit_before_bound(submit: &rtdb_typed_model::submit::Submit) -> Opt
     ok.then_some(before)
 }
 
-fn adapter_submit_no_sweeps(submit: &rtdb_typed_model::submit::Submit) -> bool {
+fn adapter_submit_no_sweeps(submit: &rtdb_submit::submit::Submit) -> bool {
     rebind_step::no_maintenance(
         submit.names_sweep().is_none(),
         submit.names_bound_reclaim().is_none(),
@@ -389,9 +389,9 @@ fn adapter_submit_no_sweeps(submit: &rtdb_typed_model::submit::Submit) -> bool {
 }
 
 fn check_rebindable_typed_guard(
-    guard: &rtdb_typed_model::submit::Guard, tables: &mut BTreeSet<rtdb_schema::model::TableName>, bases: &mut Vec<u64>,
+    guard: &rtdb_submit::submit::Guard, tables: &mut BTreeSet<rtdb_schema::model::TableName>, bases: &mut Vec<u64>,
 ) -> bool {
-    use rtdb_typed_model::submit::Guard as TypedGuard;
+    use rtdb_submit::submit::Guard as TypedGuard;
     match guard {
         TypedGuard::Absent { predicate } if !predicate.has_membership() => { tables.insert(predicate.table.clone()); true }
         TypedGuard::Unchanged { predicate, since } if !predicate.has_membership() => {
@@ -401,32 +401,32 @@ fn check_rebindable_typed_guard(
     }
 }
 
-fn rebindable_put_row_plain(table: &rtdb_schema::model::TableName, row: &rtdb_typed_model::submit::PutRow) -> bool {
-    use rtdb_typed_model::submit::Term;
+fn rebindable_put_row_plain(table: &rtdb_schema::model::TableName, row: &rtdb_submit::submit::PutRow) -> bool {
+    use rtdb_submit::submit::Term;
     rebind_step::plain_put(
-        rtdb_typed_model::bound::is_bound_table(table), row.valid_from.is_none(), row.valid_to.is_none(), row.expires.is_none(),
+        rtdb_bounds::bound::is_bound_table(table), row.valid_from.is_none(), row.valid_to.is_none(), row.expires.is_none(),
     )
         && row.columns.values().all(|term| matches!(term, Term::Value(_)))
 }
 
 fn rebindable_delete_plain(table: &rtdb_schema::model::TableName, units: &BTreeSet<Vec<u8>>) -> bool {
-    rebind_step::plain_delete(rtdb_typed_model::bound::is_bound_table(table), units.is_empty())
+    rebind_step::plain_delete(rtdb_bounds::bound::is_bound_table(table), units.is_empty())
 }
 
 fn check_rebindable_mutation(
-    op: &rtdb_typed_model::submit::Mutation, tables: &mut BTreeSet<rtdb_schema::model::TableName>,
+    op: &rtdb_submit::submit::Mutation, tables: &mut BTreeSet<rtdb_schema::model::TableName>,
 ) -> bool {
-    use rtdb_typed_model::submit::Mutation;
+    use rtdb_submit::submit::Mutation;
     match op {
         Mutation::Put { table, row } if rebindable_put_row_plain(table, row) => { tables.insert(table.clone()); true }
         Mutation::Delete { table, units, .. } if rebindable_delete_plain(table, units) => { tables.insert(table.clone()); true }
-        Mutation::AtomicAdd(add) if !rtdb_typed_model::bound::is_bound_table(&add.table) => { tables.insert(add.table.clone()); true }
+        Mutation::AtomicAdd(add) if !rtdb_bounds::bound::is_bound_table(&add.table) => { tables.insert(add.table.clone()); true }
         _ => false,
     }
 }
 
 fn collect_adapter_referenced_tables(
-    submit: &rtdb_typed_model::submit::Submit,
+    submit: &rtdb_submit::submit::Submit,
 ) -> Option<(BTreeSet<rtdb_schema::model::TableName>, Vec<u64>)> {
     let mut tables = BTreeSet::new();
     let mut bases = Vec::new();
@@ -436,10 +436,10 @@ fn collect_adapter_referenced_tables(
 }
 
 fn adapter_frame_write_rebindable(
-    fw: &rtdb_typed_model::submit::Write, referenced_tables: &BTreeSet<rtdb_schema::model::TableName>,
+    fw: &rtdb_submit::submit::Write, referenced_tables: &BTreeSet<rtdb_schema::model::TableName>,
 ) -> bool {
     use rtdb_schema::model::ValidTime as TypedValidTime;
-    use rtdb_typed_model::submit::{DeleteValidTime, Write as TypedWrite};
+    use rtdb_submit::submit::{DeleteValidTime, Write as TypedWrite};
     match fw {
         TypedWrite::Put { table, row } => rebind_step::frame_put(
             row.valid == TypedValidTime::ALWAYS, row.expires.is_none(), referenced_tables.contains(table),
@@ -449,8 +449,8 @@ fn adapter_frame_write_rebindable(
     }
 }
 
-fn adapter_frame_outcome_writes(frame: &crate::adapter::SubmitFrame) -> Option<&Vec<rtdb_typed_model::submit::Write>> {
-    use rtdb_typed_model::submit::BatchOutcome;
+fn adapter_frame_outcome_writes(frame: &crate::adapter::SubmitFrame) -> Option<&Vec<rtdb_submit::submit::Write>> {
+    use rtdb_submit::submit::BatchOutcome;
     let BatchOutcome::Writes { writes, erasures, .. } = frame.outcome() else {
         return None;
     };
@@ -462,7 +462,7 @@ fn adapter_frame_outcome_writes(frame: &crate::adapter::SubmitFrame) -> Option<&
 
 fn decode_rebindable_adapter_frame(
     frame_bytes: &[u8], referenced_tables: &BTreeSet<rtdb_schema::model::TableName>,
-) -> Result<Option<(SplitSubmitFrame, Vec<rtdb_typed_model::submit::Write>)>> {
+) -> Result<Option<(SplitSubmitFrame, Vec<rtdb_submit::submit::Write>)>> {
     let frame = crate::adapter::SubmitFrame::decode(frame_bytes)?;
     let Some(writes) = adapter_frame_outcome_writes(&frame) else { return Ok(None) };
     if !writes.iter().all(|fw| adapter_frame_write_rebindable(fw, referenced_tables)) { return Ok(None); }
@@ -548,9 +548,10 @@ fn adapter_index_delta_valid(
 }
 
 fn build_adapter_staged_changes(
-    frame_writes: &[rtdb_typed_model::submit::Write], old_pos: u64,
+    frame_writes: &[rtdb_submit::submit::Write], old_pos: u64,
 ) -> Option<BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>> {
-    use rtdb_typed_model::{seek::Index as TypedIndex, submit::Write as TypedWrite};
+    use rtdb_typed_model::seek::Index as TypedIndex;
+    use rtdb_submit::submit::Write as TypedWrite;
     let mut staged_changes = BTreeMap::new();
     for write in frame_writes {
         let (table, key) = match write {
@@ -792,7 +793,7 @@ impl PreparedAppend {
         &self, tx: &ResolvedTransact, head: &HeadState, reads: &ReadSet,
         referenced_tables: &BTreeSet<rtdb_schema::model::TableName>, unchanged_bases: Vec<u64>,
         before_bound: Option<Timestamp>, split_frame: SplitSubmitFrame,
-        frame_writes: &[rtdb_typed_model::submit::Write], frame_len: usize,
+        frame_writes: &[rtdb_submit::submit::Write], frame_len: usize,
     ) -> Result<Option<(AdapterRebindable, usize, Arc<MemoryBudget>, usize)>> {
         let (old_pos, old_time) = (tx.receipt.basis.position(), tx.receipt.system_time);
         let Some(sets) = collect_adapter_table_sets(referenced_tables, head, reads, old_time) else { return Ok(None) };
@@ -2273,7 +2274,7 @@ fn attach_notice_metadata(
     at: rtdb_storage_encoding::coord::Version, keys: &rtdb_keys::lineage::LineageKeys,
 ) -> Result<OwedNotice> {
     let ids = match &tx.receipt.adapter {
-        Some(rtdb_typed_model::submit::Evidence::Applied { erasures, .. }) => erasures.as_slice(),
+        Some(rtdb_submit::submit::Evidence::Applied { erasures, .. }) => erasures.as_slice(),
         _ => &[],
     };
     let ordinals = super::erasure_ids::ordinals(at, ids).ok_or_else(invalid_record)?;

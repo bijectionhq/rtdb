@@ -5,7 +5,7 @@ use std::{future::Future, pin::pin, sync::{Arc, atomic::{AtomicI64, Ordering}}, 
 use bijection_effects::{WallClock, WallTime};
 use super::EmbeddedConfig;
 use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
-use rtdb_typed_model::submit::{EraseScope, Instant, Mutation, PutRow, Submit, Term};
+use rtdb_submit::submit::{EraseScope, Instant, Mutation, PutRow, Submit, Term};
 use {rtdb_storage_encoding::{coord::{DatabaseId, LogId}, hash::Digest}, rtdb_domain::{retry_identity::RetryIdentity}};
 
 pub const ID: [u8; 16] = [7; 16];

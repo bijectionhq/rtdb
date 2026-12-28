@@ -1,7 +1,7 @@
 {
   "summary": "Pure steps for submission envelopes, process defaults, local paths, secret references, trajectories, credential fences and boundary roots, and the moved rows of a bound.",
   "caller_sources": [
-    "rust/crates/typed-model/src/submit/envelope.rs",
+    "rust/crates/submit/src/submit/envelope.rs",
     "rust/crates/deploy-config/src/lib.rs",
     "rust/crates/deploy-config/src/secret.rs",
     "rust/crates/geometry/src/trajectory.rs",
@@ -34,16 +34,16 @@
     "laws"
   ],
   "required_functions": {
-    "proof::envelope_step::records_fit": "rust/crates/typed-model/src/submit/envelope_step.rs",
-    "proof::envelope_step::admission": "rust/crates/typed-model/src/submit/envelope_step.rs",
-    "proof::envelope_step::admits_fresh": "rust/crates/typed-model/src/submit/envelope_step.rs",
-    "proof::envelope_step::measured": "rust/crates/typed-model/src/submit/envelope_step.rs",
-    "proof::envelope_step::joined": "rust/crates/typed-model/src/submit/envelope_step.rs",
-    "proof::envelope_step::remaining": "rust/crates/typed-model/src/submit/envelope_step.rs",
-    "proof::envelope_step::take_guard": "rust/crates/typed-model/src/submit/envelope_step.rs",
-    "proof::envelope_step::take_edit": "rust/crates/typed-model/src/submit/envelope_step.rs",
-    "proof::envelope_step::part_charges_fit": "rust/crates/typed-model/src/submit/envelope_step.rs",
-    "proof::envelope_step::whole_plan": "rust/crates/typed-model/src/submit/envelope_step.rs",
+    "proof::envelope_step::records_fit": "rust/crates/submit/src/submit/envelope_step.rs",
+    "proof::envelope_step::admission": "rust/crates/submit/src/submit/envelope_step.rs",
+    "proof::envelope_step::admits_fresh": "rust/crates/submit/src/submit/envelope_step.rs",
+    "proof::envelope_step::measured": "rust/crates/submit/src/submit/envelope_step.rs",
+    "proof::envelope_step::joined": "rust/crates/submit/src/submit/envelope_step.rs",
+    "proof::envelope_step::remaining": "rust/crates/submit/src/submit/envelope_step.rs",
+    "proof::envelope_step::take_guard": "rust/crates/submit/src/submit/envelope_step.rs",
+    "proof::envelope_step::take_edit": "rust/crates/submit/src/submit/envelope_step.rs",
+    "proof::envelope_step::part_charges_fit": "rust/crates/submit/src/submit/envelope_step.rs",
+    "proof::envelope_step::whole_plan": "rust/crates/submit/src/submit/envelope_step.rs",
     "proof::secret_step::names_something": "rust/crates/deploy-config/src/secret_step.rs",
     "proof::secret_step::is_single": "rust/crates/deploy-config/src/secret_step.rs",
     "proof::secret_step::keyed_source": "rust/crates/deploy-config/src/secret_step.rs",
@@ -101,14 +101,14 @@
       "defect": "Lets a request carry any number of edits.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "find": "    guards <= max_guards as usize && mutations <= max_mutations as usize\n",
           "replace": "    guards <= max_guards as usize\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "function": "records_fit",
           "category": "postcondition not satisfied"
         }
@@ -118,14 +118,14 @@
       "defect": "Admits a request above its envelope as a retry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "find": "        Some(SubmissionPlan::Exceeded) => None,\n    }\n}\n\n#[",
           "replace": "        Some(SubmissionPlan::Exceeded) => Some(Admission::Retained),\n    }\n}\n\n#["
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "function": "admission",
           "category": "postcondition not satisfied"
         }
@@ -135,14 +135,14 @@
       "defect": "Lets a prepared replay authorize a fresh request.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "find": "pub(crate) fn admits_fresh(admission: Admission, expects_versions: bool) -> bool {\n    match admission {\n        Admission::Retained => false,",
           "replace": "pub(crate) fn admits_fresh(admission: Admission, expects_versions: bool) -> bool {\n    match admission {\n        Admission::Retained => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "function": "admits_fresh",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "Counts an encoding that cannot be measured for no bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "find": "        None => usize::MAX,\n    }\n}\n\n#[",
           "replace": "        None => 0,\n    }\n}\n\n#["
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "function": "measured",
           "category": "postcondition not satisfied"
         }
@@ -169,14 +169,14 @@
       "defect": "Starts again at zero where the sum leaves its range.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "find": "if more > usize::MAX - held { usize::MAX }",
           "replace": "if more > usize::MAX - held { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "function": "joined",
           "category": "postcondition not satisfied"
         }
@@ -186,14 +186,14 @@
       "defect": "Gives the whole back where the part is as large.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "find": "    if whole > part { whole - part } else { 0 }\n",
           "replace": "    if whole > part { whole - part } else { whole }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "function": "remaining",
           "category": "postcondition not satisfied"
         }
@@ -203,14 +203,14 @@
       "defect": "Admits an answer guard whose non-recipe bytes exceed one operation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "find": "if remaining(bytes, recipe) > operation { return None; }",
           "replace": "if remaining(bytes, recipe) > total { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "function": "take_guard",
           "category": "postcondition not satisfied"
         }
@@ -220,14 +220,14 @@
       "defect": "Charges an erase without counting it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "find": "Some(Terminal { count: joined(held.count, 1), bytes",
           "replace": "Some(Terminal { count: held.count, bytes"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "function": "take_edit",
           "category": "postcondition not satisfied"
         }
@@ -237,14 +237,14 @@
       "defect": "Lets the erases of one part take any number of bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "find": "    erases.count <= max_mutations as usize && erases.bytes <= total && recipes.bytes <= total\n",
           "replace": "    erases.count <= max_mutations as usize && recipes.bytes <= total\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "function": "part_charges_fit",
           "category": "postcondition not satisfied"
         }
@@ -254,14 +254,14 @@
       "defect": "Allows recipes to use the larger batch allowance instead of their shared read limit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "find": "    erases.count <= max_mutations as usize && erases.bytes <= total && recipes.bytes <= total\n",
           "replace": "    erases.count <= max_mutations as usize && erases.bytes <= total\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "function": "part_charges_fit",
           "category": "postcondition not satisfied"
         }
@@ -271,14 +271,14 @@
       "defect": "Charges the recipe payload against the append allowance as well.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "find": "    if recipes.bytes <= total && remaining(whole, recipes.bytes) <= total {",
           "replace": "    if recipes.bytes <= total && whole <= total {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/envelope_step.rs",
+          "file": "rust/crates/submit/src/submit/envelope_step.rs",
           "function": "whole_plan",
           "category": "postcondition not satisfied"
         }

@@ -2,7 +2,7 @@
 //! Keep the incarnation check alongside the submission when binding the writer's log.
 
 use rtdb_storage_encoding::coord::LogId;
-use rtdb_typed_model::submit as tx;
+use rtdb_submit::submit as tx;
 
 pub struct WritePlan {
     pub retry_key: rtdb_domain::retry_identity::RetryIdentity,

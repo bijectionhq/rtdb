@@ -3,17 +3,17 @@
   "caller_sources": [
     "rust/crates/typed-model/src/filter.rs",
     "rust/crates/schema/src/model.rs",
-    "rust/crates/typed-model/src/submit.rs",
+    "rust/crates/submit/src/submit.rs",
     "rust/crates/query/src/judge.rs",
-    "rust/crates/typed-model/src/changes.rs"
+    "rust/crates/changes/src/changes.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::edit_time::written": "rust/crates/typed-model/src/submit/edit_time.rs",
-    "proof::edit_time::deleted": "rust/crates/typed-model/src/submit/edit_time.rs",
-    "proof::edit_time::or_always": "rust/crates/typed-model/src/submit/edit_time.rs",
+    "proof::edit_time::written": "rust/crates/submit/src/submit/edit_time.rs",
+    "proof::edit_time::deleted": "rust/crates/submit/src/submit/edit_time.rs",
+    "proof::edit_time::or_always": "rust/crates/submit/src/submit/edit_time.rs",
     "proof::valid_time::kept_parts": "rust/crates/value/src/valid_time.rs",
     "proof::valid_time::one_more_part": "rust/crates/value/src/valid_time.rs",
     "proof::laws::a_write_changes_only_the_instants_it_covers": "verification/verus/valid_selection/laws.rs",
@@ -35,8 +35,8 @@
     "proof::valid::ValidSelect::present": "rust/crates/typed-model/src/filter/valid.rs",
     "proof::valid::ValidSelect::at_commit": "rust/crates/typed-model/src/filter/valid.rs",
     "proof::valid::ValidSelect::before_present": "rust/crates/typed-model/src/filter/valid.rs",
-    "proof::instant::Instant::at_commit": "rust/crates/typed-model/src/submit/instant.rs",
-    "proof::instant::Instant::retract_interval": "rust/crates/typed-model/src/submit/instant.rs",
+    "proof::instant::Instant::at_commit": "rust/crates/submit/src/submit/instant.rs",
+    "proof::instant::Instant::retract_interval": "rust/crates/submit/src/submit/instant.rs",
     "proof::valid_time::an_overwrite_leaves_the_rest": "rust/crates/value/src/valid_time.rs",
     "proof::valid_time::ValidTime::stored": "rust/crates/value/src/valid_time.rs"
   },
@@ -45,14 +45,14 @@
       "defect": "A put ignores its explicit end on a table without valid time.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/edit_time.rs",
+          "file": "rust/crates/submit/src/submit/edit_time.rs",
           "find": "return if from.is_none() && to.is_none()",
           "replace": "return if from.is_none()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/edit_time.rs",
+          "file": "rust/crates/submit/src/submit/edit_time.rs",
           "function": "written",
           "category": "postcondition not satisfied"
         }
@@ -62,14 +62,14 @@
       "defect": "A valid-time delete reaches versions that ended before the commit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/edit_time.rs",
+          "file": "rust/crates/submit/src/submit/edit_time.rs",
           "find": "from: if valid_time { time } else { i64::MIN }",
           "replace": "from: i64::MIN"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/edit_time.rs",
+          "file": "rust/crates/submit/src/submit/edit_time.rs",
           "function": "deleted",
           "category": "postcondition not satisfied"
         }
@@ -79,14 +79,14 @@
       "defect": "When publication cannot form the edit interval, Stage checks only versions from the epoch on.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/edit_time.rs",
+          "file": "rust/crates/submit/src/submit/edit_time.rs",
           "find": "None => ValidTime { from: i64::MIN, to: None },",
           "replace": "None => ValidTime { from: 0, to: None },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/edit_time.rs",
+          "file": "rust/crates/submit/src/submit/edit_time.rs",
           "function": "or_always",
           "category": "postcondition not satisfied"
         }
@@ -317,14 +317,14 @@
       "defect": "An offset that runs before the first instant resolves to the last.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/instant.rs",
+          "file": "rust/crates/submit/src/submit/instant.rs",
           "find": "if plus_micros < 0 { i64::MIN }",
           "replace": "if plus_micros < 0 { i64::MAX }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/instant.rs",
+          "file": "rust/crates/submit/src/submit/instant.rs",
           "function": "at_commit",
           "category": "postcondition not satisfied"
         }
@@ -487,14 +487,14 @@
       "defect": "`retract_interval` always ends with the answer `None`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/instant.rs",
+          "file": "rust/crates/submit/src/submit/instant.rs",
           "find": "ValidTime::new(from, to)",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/instant.rs",
+          "file": "rust/crates/submit/src/submit/instant.rs",
           "function": "retract_interval",
           "category": "postcondition not satisfied"
         }

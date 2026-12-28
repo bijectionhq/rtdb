@@ -34,12 +34,14 @@ verus = ["rtdb-schema/verus", "rtdb-identity-records/verus",
     "rtdb-auth/verus",
     "rtdb-trust/verus",
     "rtdb-tx-contract/verus",
-    "rtdb-typed-model/verus",
+    "rtdb-typed-model/verus", "rtdb-series/verus", "rtdb-submit/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-series.workspace = true
+rtdb-submit.workspace = true
 rtdb-schema.workspace = true
 rtdb-identity-records.workspace = true
 rtdb-pool-feed.workspace = true

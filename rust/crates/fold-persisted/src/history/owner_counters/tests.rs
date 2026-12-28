@@ -1,4 +1,4 @@
-use rtdb_typed_model::owner_counter::Key;
+use rtdb_bounds::owner_counter::Key;
 use rtdb_storage_encoding::coord::DatabaseId;
 
 use super::*;

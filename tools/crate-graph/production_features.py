@@ -38,7 +38,7 @@ REPO = Path(__file__).resolve().parents[2]
 # that other repositories link.
 PRODUCTION_ROOTS = ("rtdb-cli", "rtdb-ffi", "rtdb-ffi-ephemeral", "rtdb-ffi-sql", "rtdb-embedded", "rtdb-identity-issuer")
 PLANNING = ("rtdb-lang", "rtdb-plan", "rtdb-sql", "rtdb-xtql")
-CLIENT_TYPES = ("rtdb-typed-model", "rtdb-client-api")
+CLIENT_TYPES = ("rtdb-bounds", "rtdb-changes", "rtdb-client-api", "rtdb-series", "rtdb-submit", "rtdb-typed-model", "rtdb-typed-plan")
 FORMAT_FREE = (
     "rtdb-format-keys", "rtdb-schema-vocab", "rtdb-log", "rtdb-unit-store", "rtdb-head-look",
     "rtdb-pool-feed", "rtdb-reclaim-ledger", "rtdb-erase-ledger", "rtdb-token-issuer", "rtdb-record-payload",

@@ -7,13 +7,13 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod work_step;
 
-use rtdb_typed_model::{
+use rtdb_typed_plan::{
     planning::{
         MAX_REJECTED_ALTERNATIVES, PhysicalStrategy, PlanDomain, PlanReceipt, RejectedCandidate, RejectionReason,
         SelectionBasis,
     },
-    read::{AccessPath, ExactFallback, Executor},
 };
+use rtdb_typed_model::read::{AccessPath, ExactFallback, Executor};
 use rtdb_wire::status::Status;
 
 use super::{invalid, proto};

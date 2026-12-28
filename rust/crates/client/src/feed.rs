@@ -6,8 +6,9 @@ use rtdb_adapter_api::{
     typed::{self, changes::{HostedChange, InterestChange}},
 };
 use rtdb_client_api::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
-use rtdb_typed_model::{
-    changes::{page::{InvalidPage, Window}, ChangeGroup, LeftOut}, interest::{ChangeProjection, Selection},
+use rtdb_changes::{
+    changes::{page::{InvalidPage, Window}, ChangeGroup, LeftOut},
+    interest::{ChangeProjection, Selection},
 };
 use rtdb_storage_encoding::coord::{DatabaseId, Version};
 use rtdb_value::error::{Anomaly, Kind, UnavailableKind};
@@ -263,7 +264,7 @@ fn event(InterestChange { change, replaced, .. }: InterestChange) -> ChangeEvent
 #[cfg(test)]
 mod tests {
     use proto::{RefusalEffect, refusal, row_change_page::LeftOut as Left};
-    use rtdb_typed_model::changes::LastRestore;
+    use rtdb_changes::changes::LastRestore;
     use rtdb_schema::model::TableName;
     use rtdb_value::timestamp::Timestamp;
 

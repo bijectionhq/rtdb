@@ -16,10 +16,10 @@ pub mod tree;
 #[path = "../../../rust/crates/storage-encoding/src/order/matching.rs"]
 pub mod matching;
 
-#[path = "../../../rust/crates/typed-model/src/changes/delivery.rs"]
+#[path = "../../../rust/crates/changes/src/changes/delivery.rs"]
 pub mod delivery;
 pub mod changes { pub use crate::delivery; }
-#[path = "../../../rust/crates/typed-model/src/changes/whole_step.rs"]
+#[path = "../../../rust/crates/changes/src/changes/whole_step.rs"]
 mod whole_step;
 
 #[path = "../../../rust/crates/host/src/meters/pending_retirements_step.rs"]

@@ -12,7 +12,7 @@
     "laws"
   ],
   "required_functions": {
-    "proof::erase_notice::erase_notice": "rust/crates/typed-model/src/changes/erase_notice.rs",
+    "proof::erase_notice::erase_notice": "rust/crates/changes/src/changes/erase_notice.rs",
     "proof::laws::a_reader_who_may_hold_the_row_is_told": "verification/verus/erase_notice/laws.rs",
     "proof::laws::a_reader_who_never_could_read_the_row_learns_nothing": "verification/verus/erase_notice/laws.rs",
     "proof::laws::a_reader_from_genesis_is_never_ended": "verification/verus/erase_notice/laws.rs",
@@ -27,21 +27,21 @@
     "proof::laws::a_reader_from_genesis_passes_the_restore": "verification/verus/erase_notice/laws.rs",
     "proof::laws::the_marker_names_the_judged_interval": "verification/verus/erase_notice/laws.rs",
     "proof::laws::a_reader_at_the_cap_is_never_inside": "verification/verus/erase_notice/laws.rs",
-    "proof::erase_notice::reaches_table": "rust/crates/typed-model/src/changes/erase_notice.rs"
+    "proof::erase_notice::reaches_table": "rust/crates/changes/src/changes/erase_notice.rs"
   },
   "controls": {
     "unproven_erase_passed": {
       "defect": "A reader who may hold the row, but can no longer be proved to read it, passes the erase in silence and keeps the row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
+          "file": "rust/crates/changes/src/changes/erase_notice.rs",
           "find": "} else if (row.reads || row.may_read) && !row.starts_empty {",
           "replace": "} else if row.reads && !row.starts_empty {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
+          "file": "rust/crates/changes/src/changes/erase_notice.rs",
           "function": "erase_notice",
           "category": "postcondition not satisfied"
         }
@@ -51,14 +51,14 @@
       "defect": "A reader who never could read the row learns of the erase.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
+          "file": "rust/crates/changes/src/changes/erase_notice.rs",
           "find": "} else if (row.reads || row.may_read) && !row.starts_empty {",
           "replace": "} else if !row.starts_empty {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
+          "file": "rust/crates/changes/src/changes/erase_notice.rs",
           "function": "erase_notice",
           "category": "postcondition not satisfied"
         }
@@ -68,7 +68,7 @@
       "defect": "The decision promises nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
+          "file": "rust/crates/changes/src/changes/erase_notice.rs",
           "find": "        out == (if shows(row.reads, row.named) { EraseNotice::Show }\n            else if may_hold(row.reads, row.may_read, row.starts_empty) { EraseNotice::End }\n            else { EraseNotice::Pass }),",
           "replace": "        true,"
         }
@@ -178,14 +178,14 @@
       "defect": "A table whose rows an erase has hidden and not named yet is not told of it, so its reader keeps an erased row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
+          "file": "rust/crates/changes/src/changes/erase_notice.rs",
           "find": "pub fn reaches_table(resolved: bool, names: bool) -> bool { !resolved || names }",
           "replace": "pub fn reaches_table(resolved: bool, names: bool) -> bool { names }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
+          "file": "rust/crates/changes/src/changes/erase_notice.rs",
           "function": "reaches_table",
           "category": "postcondition not satisfied"
         }
@@ -229,14 +229,14 @@
       "defect": "Reports an erase even when the feed cannot name the row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
+          "file": "rust/crates/changes/src/changes/erase_notice.rs",
           "find": "if row.reads && row.named {",
           "replace": "if row.reads {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
+          "file": "rust/crates/changes/src/changes/erase_notice.rs",
           "function": "erase_notice",
           "category": "postcondition not satisfied"
         }
@@ -246,14 +246,14 @@
       "defect": "Stops a reader that started with no rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
+          "file": "rust/crates/changes/src/changes/erase_notice.rs",
           "find": "(row.reads || row.may_read) && !row.starts_empty",
           "replace": "row.reads || row.may_read"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
+          "file": "rust/crates/changes/src/changes/erase_notice.rs",
           "function": "erase_notice",
           "category": "postcondition not satisfied"
         }

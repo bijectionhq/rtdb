@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-model/src/submit/decision_step.rs"]
+#[path = "../../../rust/crates/submit/src/submit/decision_step.rs"]
 mod decision_step;
 #[path = "../../../rust/crates/ipc/src/errors_step.rs"]
 mod errors_step;

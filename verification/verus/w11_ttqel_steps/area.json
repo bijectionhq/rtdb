@@ -8,11 +8,11 @@
     "rust/crates/lang/src/functions/string/execution.rs",
     "rust/crates/lang/src/functions/temporal.rs",
     "rust/crates/lang/src/functions/temporal/execution.rs",
-    "rust/crates/typed-model/src/changes.rs",
+    "rust/crates/changes/src/changes.rs",
     "rust/crates/query/src/changes/events.rs",
-    "rust/crates/typed-model/src/changes/hash_range.rs",
-    "rust/crates/typed-model/src/changes/page.rs",
-    "rust/crates/typed-model/src/changes/transition.rs",
+    "rust/crates/changes/src/changes/hash_range.rs",
+    "rust/crates/changes/src/changes/page.rs",
+    "rust/crates/changes/src/changes/transition.rs",
     "rust/crates/query/src/sections/query/ranked.rs",
     "rust/crates/eval/src/run/column.rs"
   ],
@@ -92,27 +92,27 @@
     "proof::temporal_step::range_bins_origin_micros": "rust/crates/lang/src/temporal_step.rs",
     "proof::temporal_step::age_prev_month": "rust/crates/lang/src/temporal_step.rs",
     "proof::temporal_step::epoch_nanos_checked": "rust/crates/lang/src/temporal_step.rs",
-    "proof::changes_step::ChangeActionTag::names_place": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::ChangeActionTag::admits_projection": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::delivery_shape": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::keyed_place_valid": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::transition_matches": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::transition_source": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::transition_selection": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::image_is_clear": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::series_event_total_bytes": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::series_unit_entry_bytes": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::coalescing_key_applicable": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::matching_is_anywhere": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::matching_table_and_place_admitted": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::matching_ids_delete_skipped": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::matching_clears_before": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::series_projection_incomplete": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::masked_columns_incomplete": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::projected_cell_valid": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::valid_end_bound": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::visible_history_effective_limit": "rust/crates/typed-model/src/changes/changes_step.rs",
-    "proof::changes_step::end_action_is_unfiltered_non_delete": "rust/crates/typed-model/src/changes/changes_step.rs",
+    "proof::changes_step::ChangeActionTag::names_place": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::ChangeActionTag::admits_projection": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::delivery_shape": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::keyed_place_valid": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::transition_matches": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::transition_source": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::transition_selection": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::image_is_clear": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::series_event_total_bytes": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::series_unit_entry_bytes": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::coalescing_key_applicable": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::matching_is_anywhere": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::matching_table_and_place_admitted": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::matching_ids_delete_skipped": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::matching_clears_before": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::series_projection_incomplete": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::masked_columns_incomplete": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::projected_cell_valid": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::valid_end_bound": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::visible_history_effective_limit": "rust/crates/changes/src/changes/changes_step.rs",
+    "proof::changes_step::end_action_is_unfiltered_non_delete": "rust/crates/changes/src/changes/changes_step.rs",
     "proof::ranked_step::hit_page_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
     "proof::ranked_step::cursor_position_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
     "proof::ranked_step::footprint_base_bytes": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
@@ -181,36 +181,36 @@
     },
     "w11_change_address_disclosure": {
       "defect": "An erased address names a place.",
-      "mutate": [{"file":"rust/crates/typed-model/src/changes/changes_step.rs","find":"!matches!(self, Self::Schema | Self::ErasedAddress)","replace":"!matches!(self, Self::Schema)"}],
-      "expect": [{"file":"rust/crates/typed-model/src/changes/changes_step.rs","function":"names_place","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/changes/src/changes/changes_step.rs","find":"!matches!(self, Self::Schema | Self::ErasedAddress)","replace":"!matches!(self, Self::Schema)"}],
+      "expect": [{"file":"rust/crates/changes/src/changes/changes_step.rs","function":"names_place","category":"postcondition not satisfied"}]
     },
     "w11_change_ids_predecessor": {
       "defect": "An identifiers-only delivery exposes a predecessor.",
-      "mutate": [{"file":"rust/crates/typed-model/src/changes/changes_step.rs","find":"if ids_only && before != 0 { return false; }","replace":"if ids_only && before > 1 { return false; }"}],
-      "expect": [{"file":"rust/crates/typed-model/src/changes/changes_step.rs","function":"admits_projection","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/changes/src/changes/changes_step.rs","find":"if ids_only && before != 0 { return false; }","replace":"if ids_only && before > 1 { return false; }"}],
+      "expect": [{"file":"rust/crates/changes/src/changes/changes_step.rs","function":"admits_projection","category":"postcondition not satisfied"}]
     },
     "w11_change_bare_position": {
       "defect": "A positioned schema event omits its receipt.",
-      "mutate": [{"file":"rust/crates/typed-model/src/changes/changes_step.rs","find":"positioned || !matches!(action, ChangeActionTag::Schema | ChangeActionTag::Erased)","replace":"!matches!(action, ChangeActionTag::Schema | ChangeActionTag::Erased)"}],
-      "expect": [{"file":"rust/crates/typed-model/src/changes/changes_step.rs","function":"delivery_shape","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/changes/src/changes/changes_step.rs","find":"positioned || !matches!(action, ChangeActionTag::Schema | ChangeActionTag::Erased)","replace":"!matches!(action, ChangeActionTag::Schema | ChangeActionTag::Erased)"}],
+      "expect": [{"file":"rust/crates/changes/src/changes/changes_step.rs","function":"delivery_shape","category":"postcondition not satisfied"}]
     },
     "w11_change_empty_row": {
       "defect": "A put names a place without identifying a row.",
-      "mutate": [{"file":"rust/crates/typed-model/src/changes/changes_step.rs","find":"(id != 0 || matches!(action, ChangeActionTag::Erased)) && id <= limit","replace":"id <= limit"}],
-      "expect": [{"file":"rust/crates/typed-model/src/changes/changes_step.rs","function":"delivery_shape","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/changes/src/changes/changes_step.rs","find":"(id != 0 || matches!(action, ChangeActionTag::Erased)) && id <= limit","replace":"id <= limit"}],
+      "expect": [{"file":"rust/crates/changes/src/changes/changes_step.rs","function":"delivery_shape","category":"postcondition not satisfied"}]
     },
     "w11_chg_transition_matches": {
       "defect": "A bare delete fabricates evidence for a matching predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "ChangeActionTag::Delete => if prior { Some(1) } else { None }",
           "replace": "ChangeActionTag::Delete => Some(1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "transition_matches",
           "category": "postcondition not satisfied"
         }
@@ -220,14 +220,14 @@
       "defect": "An empty place admits a keyed feed without an exact address.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "bytes != 0 && bytes <= limit",
           "replace": "bytes <= limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "keyed_place_valid",
           "category": "postcondition not satisfied"
         }
@@ -1461,14 +1461,14 @@
       "defect": "A source with two predecessors qualifies as a point edit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "    !valid_time && before <= 1\n}",
           "replace": "    !valid_time && before <= 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "transition_source",
           "category": "postcondition not satisfied"
         }
@@ -1478,14 +1478,14 @@
       "defect": "An ids-only projection binds a point transition.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "    !ids_only && valid_all && before <= 1\n}",
           "replace": "    ids_only && valid_all && before <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "transition_selection",
           "category": "postcondition not satisfied"
         }
@@ -1495,14 +1495,14 @@
       "defect": "A digest silently omits the expiry of a clear image.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "    same_address && units == 0 && !expires && always\n}",
           "replace": "    same_address && units == 0 && expires && always\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "image_is_clear",
           "category": "postcondition not satisfied"
         }
@@ -1512,14 +1512,14 @@
       "defect": "Drops payload_len from series event total bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "    f.saturating_add(payload_len)\n}",
           "replace": "    let _ = payload_len; f\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "series_event_total_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1529,14 +1529,14 @@
       "defect": "Drops 32-byte overhead from series unit entry.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "    unit_len.saturating_add(32)\n}",
           "replace": "    unit_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "series_unit_entry_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1546,14 +1546,14 @@
       "defect": "Treats Schema action as having a coalescing key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "        ChangeActionTag::Put | ChangeActionTag::Touched | ChangeActionTag::Delete | ChangeActionTag::Erased",
           "replace": "        ChangeActionTag::Put | ChangeActionTag::Touched | ChangeActionTag::Delete | ChangeActionTag::Erased | ChangeActionTag::Schema"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "coalescing_key_applicable",
           "category": "postcondition not satisfied"
         }
@@ -1563,14 +1563,14 @@
       "defect": "Treats non-empty ErasedAddress as anywhere.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "        || (matches!(action, ChangeActionTag::ErasedAddress) && place_empty)",
           "replace": "        || matches!(action, ChangeActionTag::ErasedAddress)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "matching_is_anywhere",
           "category": "postcondition not satisfied"
         }
@@ -1580,14 +1580,14 @@
       "defect": "Ignores same_table check.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "    same_table && (anywhere || place_admitted)\n}",
           "replace": "    anywhere || place_admitted\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "matching_table_and_place_admitted",
           "category": "postcondition not satisfied"
         }
@@ -1597,14 +1597,14 @@
       "defect": "Skips delete even when projection is not Ids.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "    is_ids && is_delete && filter_excludes_id\n}",
           "replace": "    is_delete && filter_excludes_id\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "matching_ids_delete_skipped",
           "category": "postcondition not satisfied"
         }
@@ -1614,14 +1614,14 @@
       "defect": "Keeps before images on Ids projection.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "    is_ids || matches!(action, ChangeActionTag::Erased | ChangeActionTag::Schema)\n}",
           "replace": "    matches!(action, ChangeActionTag::Erased | ChangeActionTag::Schema)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "matching_clears_before",
           "category": "postcondition not satisfied"
         }
@@ -1631,14 +1631,14 @@
       "defect": "Ignores has_filter on instant-series projection.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "    is_series && (!valid_all || has_filter || is_columns)\n}",
           "replace": "    is_series && (!valid_all || is_columns)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "series_projection_incomplete",
           "category": "postcondition not satisfied"
         }
@@ -1648,14 +1648,14 @@
       "defect": "Ignores place_admitted on masked column projection.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "    masked && is_columns && same_table && place_admitted\n}",
           "replace": "    masked && is_columns && same_table\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "masked_columns_incomplete",
           "category": "postcondition not satisfied"
         }
@@ -1665,14 +1665,14 @@
       "defect": "Admits null value even when column is non-nullable.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "    (nullable && value_is_null) || type_holds\n}",
           "replace": "    value_is_null || type_holds\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "projected_cell_valid",
           "category": "postcondition not satisfied"
         }
@@ -1682,14 +1682,14 @@
       "defect": "Maps open-ended valid time None to 0 instead of i64::MAX.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "        None => i64::MAX,",
           "replace": "        None => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "valid_end_bound",
           "category": "postcondition not satisfied"
         }
@@ -1699,14 +1699,14 @@
       "defect": "Returns 0 when limit == 0 instead of clamping to 1.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "    if limit >= 1 {\n        limit\n    } else {\n        1\n    }",
           "replace": "    if limit >= 1 {\n        limit\n    } else {\n        0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "visible_history_effective_limit",
           "category": "postcondition not satisfied"
         }
@@ -1716,14 +1716,14 @@
       "defect": "Returns true for filtered delete.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "find": "    valid_all || !is_delete\n}",
           "replace": "    let _ = (valid_all, is_delete); true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/changes/changes_step.rs",
+          "file": "rust/crates/changes/src/changes/changes_step.rs",
           "function": "end_action_is_unfiltered_non_delete",
           "category": "postcondition not satisfied"
         }

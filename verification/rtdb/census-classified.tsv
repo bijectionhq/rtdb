@@ -603,7 +603,7 @@ rust/crates/adapter-api/src/typed/append.rs	erases_fit	shell	with_erase adds up 
 rust/crates/adapter-api/src/typed/append.rs	framing	shell	runs the checks of a request in their order; each of them decides for itself
 rust/crates/adapter-api/src/typed/append.rs	guard	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	inline	shell	lease_fits admits the attached width and inline_bytes reserves the attempt while the meter takes and restores the transient fields
-rust/crates/adapter-api/src/typed/append.rs	limits	shell	Forwards the version premise unchanged to rtdb_typed_model::submit::SubmitEnvelope::limits.
+rust/crates/adapter-api/src/typed/append.rs	limits	shell	Forwards the version premise unchanged to rtdb_submit::submit::SubmitEnvelope::limits.
 rust/crates/adapter-api/src/typed/append.rs	measure	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	mutations	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	named_rows	shell	refuses a table named twice
@@ -35235,24 +35235,24 @@ rust/crates/query/src/bound/ledger.rs	judge_exact	shell	names the answer of sett
 rust/crates/query/src/bound/ledger.rs	judge_lending	shell	asks the block and then the parent; spend and borrow decide
 rust/crates/query/src/bound/ledger.rs	judge_reclaimed	shell	reclaims at one cut and borrows again, held by the shell law escrow-bounds; reclaim and borrow decide
 rust/crates/query/src/bound/ledger.rs	past_full	shell	refuses or owes as on_full says, held by the shell law bound-judge
-rust/crates/typed-model/src/changes/assembly.rs	accept	shell	joins seam, charge, group check, tail join and release in this order, and moves nothing before every check passed
-rust/crates/typed-model/src/changes/assembly.rs	charge	shell	Passes the turn, added work and assembly limits to assembly_page_step::charge.
-rust/crates/typed-model/src/changes/assembly.rs	check_groups	shell	walks the groups through assembly_page_step::next_group and leaves price, end and tail stamp to pays, closes and meets_tail
-rust/crates/typed-model/src/changes/assembly.rs	join_tail	shell	moves the tail events before those of the first group when assembly_page_step::continues_tail says that it is of one commit
-rust/crates/typed-model/src/changes/assembly.rs	native_page	shell	charges every event and range of the page, priced by assembly_page_step::counted and range_bytes, then the page as one read
-rust/crates/typed-model/src/changes/assembly.rs	page	shell	Hands the expansion and assembly limits to assembly_page_step::charge_page, which includes the read.
-rust/crates/typed-model/src/changes/assembly.rs	position	shell	projects the tail position into assembly_page_step::standing
-rust/crates/typed-model/src/changes/assembly.rs	release	shell	pops the unfinished group into the tail and publishes the prefix before it
-rust/crates/typed-model/src/changes/assembly.rs	retained	shell	Projects the held tail's work or the default empty charge.
-rust/crates/typed-model/src/changes/whole.rs	coalesce	shell	Claims for each interest the first equal entry of its key that it has not claimed and appends the entry if there is none.
-rust/crates/typed-model/src/changes/whole.rs	cover	shell	Marks the contribution, shortens the coverage by shortens and drops last groups while is_cut holds.
-rust/crates/typed-model/src/changes/whole.rs	finish	shell	Passes comparison by the caller's owned keys to finish_by.
-rust/crates/typed-model/src/changes/whole.rs	finish_by	shell	Uses coverage_end with the last retained key or the shared bound for an empty map and stably orders each group's entries.
-rust/crates/typed-model/src/changes/whole.rs	finish_receipts	shell	Passes comparison by the caller's borrowed receipt keys to finish_by.
-rust/crates/typed-model/src/changes/whole.rs	last	shell	Reads the greatest commit held from the ordered map; is_cut and last_shown decide by it.
-rust/crates/typed-model/src/changes/whole.rs	new	shell	Starts an empty window at the opening ceiling that no source has confirmed.
-rust/crates/typed-model/src/changes/whole.rs	page	shell	Returns the drain position from needs_drain or offers intersect_source to cover.
-rust/crates/typed-model/src/changes/whole.rs	push	shell	Admits a piece by admits, adds its bytes to its group and to the page and drops last groups while sheds holds.
+rust/crates/changes/src/changes/assembly.rs	accept	shell	joins seam, charge, group check, tail join and release in this order, and moves nothing before every check passed
+rust/crates/changes/src/changes/assembly.rs	charge	shell	Passes the turn, added work and assembly limits to assembly_page_step::charge.
+rust/crates/changes/src/changes/assembly.rs	check_groups	shell	walks the groups through assembly_page_step::next_group and leaves price, end and tail stamp to pays, closes and meets_tail
+rust/crates/changes/src/changes/assembly.rs	join_tail	shell	moves the tail events before those of the first group when assembly_page_step::continues_tail says that it is of one commit
+rust/crates/changes/src/changes/assembly.rs	native_page	shell	charges every event and range of the page, priced by assembly_page_step::counted and range_bytes, then the page as one read
+rust/crates/changes/src/changes/assembly.rs	page	shell	Hands the expansion and assembly limits to assembly_page_step::charge_page, which includes the read.
+rust/crates/changes/src/changes/assembly.rs	position	shell	projects the tail position into assembly_page_step::standing
+rust/crates/changes/src/changes/assembly.rs	release	shell	pops the unfinished group into the tail and publishes the prefix before it
+rust/crates/changes/src/changes/assembly.rs	retained	shell	Projects the held tail's work or the default empty charge.
+rust/crates/changes/src/changes/whole.rs	coalesce	shell	Claims for each interest the first equal entry of its key that it has not claimed and appends the entry if there is none.
+rust/crates/changes/src/changes/whole.rs	cover	shell	Marks the contribution, shortens the coverage by shortens and drops last groups while is_cut holds.
+rust/crates/changes/src/changes/whole.rs	finish	shell	Passes comparison by the caller's owned keys to finish_by.
+rust/crates/changes/src/changes/whole.rs	finish_by	shell	Uses coverage_end with the last retained key or the shared bound for an empty map and stably orders each group's entries.
+rust/crates/changes/src/changes/whole.rs	finish_receipts	shell	Passes comparison by the caller's borrowed receipt keys to finish_by.
+rust/crates/changes/src/changes/whole.rs	last	shell	Reads the greatest commit held from the ordered map; is_cut and last_shown decide by it.
+rust/crates/changes/src/changes/whole.rs	new	shell	Starts an empty window at the opening ceiling that no source has confirmed.
+rust/crates/changes/src/changes/whole.rs	page	shell	Returns the drain position from needs_drain or offers intersect_source to cover.
+rust/crates/changes/src/changes/whole.rs	push	shell	Admits a piece by admits, adds its bytes to its group and to the page and drops last groups while sheds holds.
 rust/crates/query/src/client_write.rs	admit	shell	gate::may_maintain decides over the page of the writer; the condition and the arms are admitted next
 rust/crates/query/src/client_write.rs	admits	shell	Applies the table and unit gates to the supplied operation.
 rust/crates/query/src/client_write.rs	clear_untyped	shell	Checks all the tables before issuing clearance.
@@ -36207,141 +36207,141 @@ rust/crates/budget/src/workspace.rs	split	shell	thin workspace-accounting shell 
 rust/crates/budget/src/workspace.rs	try_absorb	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/budget/src/workspace.rs	unlimited	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/budget/src/workspace.rs	with_scratch	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
-rust/crates/typed-model/src/algebra.rs	continuation_of	shell	names the continuation of each paging that a step function answers
-rust/crates/typed-model/src/algebra.rs	default	shell	fills the default requirements from constants
-rust/crates/typed-model/src/algebra.rs	fmt	shell	writes the message of the refusal
-rust/crates/typed-model/src/algebra.rs	index_scan	shell	fills the properties of an index scan from `clock_bound`, `read_paging` and its arguments
-rust/crates/typed-model/src/algebra.rs	ranked	shell	refuses a read of closed fields and what `pages_approximately` names, and fills the properties from `read_paging` and its arguments
-rust/crates/typed-model/src/algebra.rs	temporal_timeline	shell	fills the properties of a timeline from `clock_bound` and its arguments
-rust/crates/typed-model/src/bound.rs	beginning	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	block_bound	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	block_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	block_owner	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	block_row	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	bound_blocks_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	bound_ends_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	bound_seeds_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	bound_times_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	bounded	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	bounds_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	canonical_bytes	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	column	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	counts	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	decode_parent_mode	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	def	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	end_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	end_row	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	ended_generation	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	ending	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	generation_prefix	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	generation_range	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	id	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	int	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	is_bound_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	ledger_table_prefix	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	ledger_tables	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	new	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	of	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	parent_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	parent_row	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	read	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	read_binary_blocks	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	read_block	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	read_int	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	read_parent	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	read_parent_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	read_time	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	row	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	scope_bytes	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	scope_values	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	seed_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	table_prefix	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	time_id	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	time_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound.rs	time_row	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
-rust/crates/typed-model/src/bound/ledger.rs	decode_blocks	shell	reads each entry that lists_next admits
-rust/crates/typed-model/src/bound/ledger.rs	emptied	shell	sums headroom through summed; pool::emptied decides
-rust/crates/typed-model/src/bound/ledger.rs	encode_blocks	shell	writes the version and each entry
-rust/crates/typed-model/src/bound/ledger.rs	enter_exact	shell	folds and lapses every block, held by the shell law bound-judge
-rust/crates/typed-model/src/bound/ledger.rs	next_block	shell	reads two numbers
-rust/crates/typed-model/src/bound/ledger.rs	owners	shell	lists the owners of the blocks
-rust/crates/typed-model/src/bound/ledger.rs	reclaim	shell	folds each block that folds_back names; is_missing says what is still to read
-rust/crates/typed-model/src/changes.rs	always	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	apply_put_told	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	as_ref	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	bound	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	change_before_images	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	check_end_admitted	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	check_select_complete	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	cmp	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	coalescing_key	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	covers	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	feed_window	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	finalize_matched	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	from_iter	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	gap	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	incomplete_history_error	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	matching	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	matching_body	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	matching_erased_address	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	matching_precheck	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	meeting_spans	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	needed	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	ordinal	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	partial_cmp	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	prior_images	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	project_change_action	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	project_one_image	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	project_selected_columns	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	project_series_action	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	purge_series_event	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	put_masked_for_id	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	range_completeness	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	retain_latest_rows	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	select_valid	shell	Forwards to select_valid_with without a shared image map.
-rust/crates/typed-model/src/changes.rs	select_valid_with	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	series_event_bytes	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	settles	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	shared_selection	shell	Captures one projected image map and lends it to select_valid_with on each call.
-rust/crates/typed-model/src/changes.rs	span	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	surviving_slices	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	tag	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	take	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	valid	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	version	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	visible_history_len	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	window_closure	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	window_edges	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	with	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes/hash_range.rs	new	shell	changes_step::keyed_place_valid and keyed_step::key_admitted decide; builds the selection of one place
-rust/crates/typed-model/src/changes/hash_range.rs	place	shell	borrows the single place installed by KeyedSelection::new
-rust/crates/typed-model/src/changes/page.rs	admit	shell	checks window and group bounds with delivery and page_admit_step, threads the delivery count and reconciles the final cursor
-rust/crates/typed-model/src/changes/page.rs	admit_entries	shell	projects cursor and prior key comparisons into owed and receipt_admitted, then charges each accepted delivery with charge
-rust/crates/typed-model/src/changes/page.rs	admit_evidence	shell	reads the claim, the images and the transition of an entry and passes them to page_evidence_step
-rust/crates/typed-model/src/changes/page.rs	admit_fragment	shell	compares neighbouring fragments; fragments_agree and fragment_admitted decide
-rust/crates/typed-model/src/changes/page.rs	admit_shape	shell	reads the action and the address of an event and passes each fact to page_evidence_step
-rust/crates/typed-model/src/changes/page.rs	change_bytes	shell	reads native image sizes and folds their charges through change_page_step
-rust/crates/typed-model/src/changes/page.rs	claim	shell	maps each stated replacement to its tag for page_evidence_step
-rust/crates/typed-model/src/changes/page.rs	evidence	shell	names the refusal of evidence that page_evidence_step does not take
-rust/crates/typed-model/src/changes/page.rs	image_agrees	shell	compares the address of an image and passes the result to page_evidence_step
-rust/crates/typed-model/src/changes/page.rs	native	shell	maps the groups of a native answer to window entries; is_of_cut, within_limits and range_agrees decide
-rust/crates/typed-model/src/changes/page.rs	ranges_admitted	shell	passes each stated prefix to range_agrees
-rust/crates/typed-model/src/changes/page.rs	reserve	shell	passes the proposed totals and the effective limits to native_charge and commits both counters on success
-rust/crates/typed-model/src/changes/page.rs	series_agrees	shell	reads the edit of a series and passes its address and unit count to page_evidence_step
-rust/crates/typed-model/src/changes/page.rs	whole	shell	maps each group count to its whole entry witness before admission
-rust/crates/typed-model/src/changes/transition.rs	append_digest	shell	forwards one serializable value to the digest writer
-rust/crates/typed-model/src/changes/transition.rs	clear_image	shell	projects row metadata for changes_step::image_is_clear
-rust/crates/typed-model/src/changes/transition.rs	clear_point	shell	checks source metadata and borrows the projected images for point action admission
-rust/crates/typed-model/src/changes/transition.rs	image_digest	shell	checks the projected shape and hashes only clear images with stable cells
-rust/crates/typed-model/src/changes/transition.rs	stable_cell	shell	walks nested cells and applies transition stability checks to floats, points and members
-rust/crates/typed-model/src/changes/transition.rs	transition	shell	binds eligible prior and put images with the match count from changes_step
-rust/crates/typed-model/src/changes/transition.rs	transition_binding	shell	serializes the normalized selection and transition fields into the prefixed digest
-rust/crates/typed-model/src/changes/transition.rs	transition_columns	shell	writes the address and each ordered column into the image digest
-rust/crates/typed-model/src/changes/transition.rs	transition_image	shell	borrows the address and ordered columns for transition_columns
-rust/crates/typed-model/src/client_write.rs	keeps_version	shell	client_write_w41_step::is_versioned decides over the owner of the table
-rust/crates/typed-model/src/client_write.rs	owner	shell	Projects schema and table facts into gate::owner_of.
-rust/crates/typed-model/src/client_write.rs	posts_units	shell	Projects the table reference through owner and passes the result to gate::posts_units.
+rust/crates/typed-plan/src/algebra.rs	continuation_of	shell	names the continuation of each paging that a step function answers
+rust/crates/typed-plan/src/algebra.rs	default	shell	fills the default requirements from constants
+rust/crates/typed-plan/src/algebra.rs	fmt	shell	writes the message of the refusal
+rust/crates/typed-plan/src/algebra.rs	index_scan	shell	fills the properties of an index scan from `clock_bound`, `read_paging` and its arguments
+rust/crates/typed-plan/src/algebra.rs	ranked	shell	refuses a read of closed fields and what `pages_approximately` names, and fills the properties from `read_paging` and its arguments
+rust/crates/typed-plan/src/algebra.rs	temporal_timeline	shell	fills the properties of a timeline from `clock_bound` and its arguments
+rust/crates/bounds/src/bound.rs	beginning	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	block_bound	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	block_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	block_owner	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	block_row	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	bound_blocks_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	bound_ends_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	bound_seeds_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	bound_times_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	bounded	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	bounds_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	canonical_bytes	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	column	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	counts	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	decode_parent_mode	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	def	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	end_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	end_row	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	ended_generation	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	ending	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	generation_prefix	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	generation_range	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	id	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	int	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	is_bound_table	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	ledger_table_prefix	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	ledger_tables	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	new	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	of	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	parent_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	parent_row	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	read	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	read_binary_blocks	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	read_block	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	read_int	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	read_parent	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	read_parent_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	read_time	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	row	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	scope_bytes	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	scope_values	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	seed_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	table_prefix	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	time_id	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	time_key	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound.rs	time_row	shell	thin bound-ledger shell delegating authority, mode, key-layout and seed rules to bound_step
+rust/crates/bounds/src/bound/ledger.rs	decode_blocks	shell	reads each entry that lists_next admits
+rust/crates/bounds/src/bound/ledger.rs	emptied	shell	sums headroom through summed; pool::emptied decides
+rust/crates/bounds/src/bound/ledger.rs	encode_blocks	shell	writes the version and each entry
+rust/crates/bounds/src/bound/ledger.rs	enter_exact	shell	folds and lapses every block, held by the shell law bound-judge
+rust/crates/bounds/src/bound/ledger.rs	next_block	shell	reads two numbers
+rust/crates/bounds/src/bound/ledger.rs	owners	shell	lists the owners of the blocks
+rust/crates/bounds/src/bound/ledger.rs	reclaim	shell	folds each block that folds_back names; is_missing says what is still to read
+rust/crates/changes/src/changes.rs	always	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	apply_put_told	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	as_ref	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	bound	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	change_before_images	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	check_end_admitted	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	check_select_complete	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	cmp	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	coalescing_key	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	covers	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	feed_window	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	finalize_matched	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	from_iter	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	gap	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	incomplete_history_error	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	matching	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	matching_body	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	matching_erased_address	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	matching_precheck	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	meeting_spans	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	needed	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	ordinal	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	partial_cmp	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	prior_images	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	project_change_action	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	project_one_image	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	project_selected_columns	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	project_series_action	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	purge_series_event	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	put_masked_for_id	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	range_completeness	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	retain_latest_rows	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	select_valid	shell	Forwards to select_valid_with without a shared image map.
+rust/crates/changes/src/changes.rs	select_valid_with	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	series_event_bytes	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	settles	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	shared_selection	shell	Captures one projected image map and lends it to select_valid_with on each call.
+rust/crates/changes/src/changes.rs	span	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	surviving_slices	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	tag	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	take	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	valid	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	version	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	visible_history_len	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	window_closure	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	window_edges	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes.rs	with	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
+rust/crates/changes/src/changes/hash_range.rs	new	shell	changes_step::keyed_place_valid and keyed_step::key_admitted decide; builds the selection of one place
+rust/crates/changes/src/changes/hash_range.rs	place	shell	borrows the single place installed by KeyedSelection::new
+rust/crates/changes/src/changes/page.rs	admit	shell	checks window and group bounds with delivery and page_admit_step, threads the delivery count and reconciles the final cursor
+rust/crates/changes/src/changes/page.rs	admit_entries	shell	projects cursor and prior key comparisons into owed and receipt_admitted, then charges each accepted delivery with charge
+rust/crates/changes/src/changes/page.rs	admit_evidence	shell	reads the claim, the images and the transition of an entry and passes them to page_evidence_step
+rust/crates/changes/src/changes/page.rs	admit_fragment	shell	compares neighbouring fragments; fragments_agree and fragment_admitted decide
+rust/crates/changes/src/changes/page.rs	admit_shape	shell	reads the action and the address of an event and passes each fact to page_evidence_step
+rust/crates/changes/src/changes/page.rs	change_bytes	shell	reads native image sizes and folds their charges through change_page_step
+rust/crates/changes/src/changes/page.rs	claim	shell	maps each stated replacement to its tag for page_evidence_step
+rust/crates/changes/src/changes/page.rs	evidence	shell	names the refusal of evidence that page_evidence_step does not take
+rust/crates/changes/src/changes/page.rs	image_agrees	shell	compares the address of an image and passes the result to page_evidence_step
+rust/crates/changes/src/changes/page.rs	native	shell	maps the groups of a native answer to window entries; is_of_cut, within_limits and range_agrees decide
+rust/crates/changes/src/changes/page.rs	ranges_admitted	shell	passes each stated prefix to range_agrees
+rust/crates/changes/src/changes/page.rs	reserve	shell	passes the proposed totals and the effective limits to native_charge and commits both counters on success
+rust/crates/changes/src/changes/page.rs	series_agrees	shell	reads the edit of a series and passes its address and unit count to page_evidence_step
+rust/crates/changes/src/changes/page.rs	whole	shell	maps each group count to its whole entry witness before admission
+rust/crates/changes/src/changes/transition.rs	append_digest	shell	forwards one serializable value to the digest writer
+rust/crates/changes/src/changes/transition.rs	clear_image	shell	projects row metadata for changes_step::image_is_clear
+rust/crates/changes/src/changes/transition.rs	clear_point	shell	checks source metadata and borrows the projected images for point action admission
+rust/crates/changes/src/changes/transition.rs	image_digest	shell	checks the projected shape and hashes only clear images with stable cells
+rust/crates/changes/src/changes/transition.rs	stable_cell	shell	walks nested cells and applies transition stability checks to floats, points and members
+rust/crates/changes/src/changes/transition.rs	transition	shell	binds eligible prior and put images with the match count from changes_step
+rust/crates/changes/src/changes/transition.rs	transition_binding	shell	serializes the normalized selection and transition fields into the prefixed digest
+rust/crates/changes/src/changes/transition.rs	transition_columns	shell	writes the address and each ordered column into the image digest
+rust/crates/changes/src/changes/transition.rs	transition_image	shell	borrows the address and ordered columns for transition_columns
+rust/crates/bounds/src/client_write.rs	keeps_version	shell	client_write_w41_step::is_versioned decides over the owner of the table
+rust/crates/bounds/src/client_write.rs	owner	shell	Projects schema and table facts into gate::owner_of.
+rust/crates/bounds/src/client_write.rs	posts_units	shell	Projects the table reference through owner and passes the result to gate::posts_units.
 rust/crates/typed-model/src/count_contributors.rs	framed	shell	Delegates measured frame admission to cursor::whole.
 rust/crates/typed-model/src/count_contributors.rs	frames	shell	Encodes projected contributors and compares their measured charge to the page.
 rust/crates/typed-model/src/count_contributors.rs	open	shell	Checks the whole frame budget before decoding contributors in order.
@@ -36513,45 +36513,45 @@ rust/crates/typed-model/src/index_projection.rs	typed_recipe	shell	typed index d
 rust/crates/typed-model/src/index_projection.rs	typed_value	shell	typed image and covered field adapter over the index codecs
 rust/crates/typed-model/src/index_projection.rs	unmaintained	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-model/src/index_projection.rs	vector_dimensions	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/instant.rs	admits_put	shell	Passes label and expiry facts to instant_step::put_stands, the unit set to admitted_row_units and each unit length through has_key to instant_step::key_fits.
-rust/crates/typed-model/src/instant.rs	at_commit	shell	sets the times of the sample; instant_step::committed_expiry gives the expiry
-rust/crates/typed-model/src/instant.rs	begun_by	shell	one lookup of the last displaced interval that begins by an instant
-rust/crates/typed-model/src/instant.rs	covers	shell	passes the extent to instant_step::reaches
-rust/crates/typed-model/src/instant.rs	deciding	shell	finds the last edit at the address whose extent covers the instant
-rust/crates/typed-model/src/instant.rs	displaces_other_label	shell	looks for a staged sample of another label in the extent of the edit
-rust/crates/typed-model/src/instant.rs	extent	shell	reads the bounds of one edit variant; masks::extent decides those of a span
-rust/crates/typed-model/src/instant.rs	forget	shell	carries out what edit_keeps decides
-rust/crates/typed-model/src/instant.rs	forget_key	shell	clears the key and turns a put into the removal of its instant
-rust/crates/typed-model/src/instant.rs	forget_sample	shell	sets the extent that instant_step::kept_extent gives and clears the key
-rust/crates/typed-model/src/instant.rs	into_row	shell	copies a sample into a row; instant_step::next_instant gives the end of its instant
-rust/crates/typed-model/src/instant.rs	lost_key	shell	passes the marks of the edit to instant_step::key_is_lost
-rust/crates/typed-model/src/instant.rs	masks	shell	passes the interval to masks::masked
-rust/crates/typed-model/src/instant.rs	names_no_series	shell	compares the series with the erased one
-rust/crates/typed-model/src/instant.rs	next_gap	shell	follows masks::judge past the displaced intervals; masks::gap_end gives the end
-rust/crates/typed-model/src/instant.rs	overlay	shell	drops the masked samples and adds the staged ones
-rust/crates/typed-model/src/instant.rs	push	shell	delegates to push_with and retains an owned sample
-rust/crates/typed-model/src/instant.rs	push_borrowed	shell	delegates to push_with and borrows the query's sample
-rust/crates/typed-model/src/instant.rs	push_with	shell	replaces the staged samples in the extent and joins the intervals that masks::taken_in takes in
-rust/crates/typed-model/src/instant.rs	units	shell	reads the units of a put
-rust/crates/typed-model/src/instant.rs	unmasked	shell	iterates over the samples that masks::judge shows
-rust/crates/typed-model/src/instant.rs	valid	shell	asks has_key about the names and the step or admits_put about the operation
-rust/crates/typed-model/src/interest.rs	admits_place	shell	asks filter::places::takes for one place
-rust/crates/typed-model/src/interest.rs	check	shell	looks up each named column
-rust/crates/typed-model/src/interest.rs	check_projection	shell	calls the checks of its parts; interest_step::narrows_series judges a series
-rust/crates/typed-model/src/interest.rs	delivers	shell	names the kind of a projection for interest_step
-rust/crates/typed-model/src/interest.rs	every_place	shell	asks filter::places::takes for a place without a name
-rust/crates/typed-model/src/interest.rs	include_fields	shell	does what interest_step::adds says
-rust/crates/typed-model/src/interest.rs	literal_union	shell	the union of the predicate under the same projection
-rust/crates/typed-model/src/interest.rs	matches	shell	interest_step::selects over the place and the filter
-rust/crates/typed-model/src/interest.rs	partition_selection	shell	projects the named places
-rust/crates/typed-model/src/interest.rs	naming	shell	asks filter::places::naming
-rust/crates/typed-model/src/interest.rs	new	shell	builds the predicate and projects its first membership into an indexed selection
-rust/crates/typed-model/src/interest.rs	own_fields	shell	adds the named columns and the fields of the filter
-rust/crates/typed-model/src/interest.rs	predicate	shell	Borrows the indexed predicate or copies the selection fields into an all-valid-time predicate.
-rust/crates/typed-model/src/bound.rs	bound_table_named	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-model/src/bound.rs	from	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-model/src/bound.rs	named	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-model/src/bound.rs	table	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/series/src/instant.rs	admits_put	shell	Passes label and expiry facts to instant_step::put_stands, the unit set to admitted_row_units and each unit length through has_key to instant_step::key_fits.
+rust/crates/series/src/instant.rs	at_commit	shell	sets the times of the sample; instant_step::committed_expiry gives the expiry
+rust/crates/series/src/instant.rs	begun_by	shell	one lookup of the last displaced interval that begins by an instant
+rust/crates/series/src/instant.rs	covers	shell	passes the extent to instant_step::reaches
+rust/crates/series/src/instant.rs	deciding	shell	finds the last edit at the address whose extent covers the instant
+rust/crates/series/src/instant.rs	displaces_other_label	shell	looks for a staged sample of another label in the extent of the edit
+rust/crates/series/src/instant.rs	extent	shell	reads the bounds of one edit variant; masks::extent decides those of a span
+rust/crates/series/src/instant.rs	forget	shell	carries out what edit_keeps decides
+rust/crates/series/src/instant.rs	forget_key	shell	clears the key and turns a put into the removal of its instant
+rust/crates/series/src/instant.rs	forget_sample	shell	sets the extent that instant_step::kept_extent gives and clears the key
+rust/crates/series/src/instant.rs	into_row	shell	copies a sample into a row; instant_step::next_instant gives the end of its instant
+rust/crates/series/src/instant.rs	lost_key	shell	passes the marks of the edit to instant_step::key_is_lost
+rust/crates/series/src/instant.rs	masks	shell	passes the interval to masks::masked
+rust/crates/series/src/instant.rs	names_no_series	shell	compares the series with the erased one
+rust/crates/series/src/instant.rs	next_gap	shell	follows masks::judge past the displaced intervals; masks::gap_end gives the end
+rust/crates/series/src/instant.rs	overlay	shell	drops the masked samples and adds the staged ones
+rust/crates/series/src/instant.rs	push	shell	delegates to push_with and retains an owned sample
+rust/crates/series/src/instant.rs	push_borrowed	shell	delegates to push_with and borrows the query's sample
+rust/crates/series/src/instant.rs	push_with	shell	replaces the staged samples in the extent and joins the intervals that masks::taken_in takes in
+rust/crates/series/src/instant.rs	units	shell	reads the units of a put
+rust/crates/series/src/instant.rs	unmasked	shell	iterates over the samples that masks::judge shows
+rust/crates/series/src/instant.rs	valid	shell	asks has_key about the names and the step or admits_put about the operation
+rust/crates/changes/src/interest.rs	admits_place	shell	asks filter::places::takes for one place
+rust/crates/changes/src/interest.rs	check	shell	looks up each named column
+rust/crates/changes/src/interest.rs	check_projection	shell	calls the checks of its parts; interest_step::narrows_series judges a series
+rust/crates/changes/src/interest.rs	delivers	shell	names the kind of a projection for interest_step
+rust/crates/changes/src/interest.rs	every_place	shell	asks filter::places::takes for a place without a name
+rust/crates/changes/src/interest.rs	include_fields	shell	does what interest_step::adds says
+rust/crates/changes/src/interest.rs	literal_union	shell	the union of the predicate under the same projection
+rust/crates/changes/src/interest.rs	matches	shell	interest_step::selects over the place and the filter
+rust/crates/changes/src/interest.rs	partition_selection	shell	projects the named places
+rust/crates/changes/src/interest.rs	naming	shell	asks filter::places::naming
+rust/crates/changes/src/interest.rs	new	shell	builds the predicate and projects its first membership into an indexed selection
+rust/crates/changes/src/interest.rs	own_fields	shell	adds the named columns and the fields of the filter
+rust/crates/changes/src/interest.rs	predicate	shell	Borrows the indexed predicate or copies the selection fields into an all-valid-time predicate.
+rust/crates/bounds/src/bound.rs	bound_table_named	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/bounds/src/bound.rs	from	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/bounds/src/bound.rs	named	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/bounds/src/bound.rs	table	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-model/src/lib.rs	checkpoint_bytes	shell	serializes the recorded state with the checkpoint codec
 rust/crates/typed-model/src/lib.rs	decode	shell	passes checkpoint bytes to the catalog decoder
 rust/crates/typed-model/src/lib.rs	deserialize	shell	decodes optional fields from the serialized byte vector
@@ -36647,20 +36647,20 @@ rust/crates/schema/src/model.rs	validate_primary_key	shell	Passes partition and 
 rust/crates/schema/src/model.rs	validate_secondary_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/schema/src/model.rs	validate_total_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/schema/src/model.rs	validate_vector_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/owner_counter.rs	terms	shell	Projects a counter outcome to its delay and attempt or the byte length of its cause.
-rust/crates/typed-model/src/owner_counter.rs	valid	shell	Passes key, add or settlement fields and the configured width limit to counter admission.
-rust/crates/typed-model/src/owner_counter.rs	waits_within_bound	shell	Projects outcome terms and the current delay ceiling into wait_allowed.
-rust/crates/typed-model/src/planning.rs	as_str	shell	Uses strategy_name_step for the physical strategy and maps the domain, selection basis and rejection reason to their public names.
-rust/crates/typed-model/src/planning.rs	as_str_cost_stats	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	as_str_index_filter	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	as_str_scope_temporal	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	as_str_state_bound	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	domain	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	is_rejected_compatible_with	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	is_well_formed	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	may_reject	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	push_rejected	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
-rust/crates/typed-model/src/planning.rs	with_rejected	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/bounds/src/owner_counter.rs	terms	shell	Projects a counter outcome to its delay and attempt or the byte length of its cause.
+rust/crates/bounds/src/owner_counter.rs	valid	shell	Passes key, add or settlement fields and the configured width limit to counter admission.
+rust/crates/bounds/src/owner_counter.rs	waits_within_bound	shell	Projects outcome terms and the current delay ceiling into wait_allowed.
+rust/crates/typed-plan/src/planning.rs	as_str	shell	Uses strategy_name_step for the physical strategy and maps the domain, selection basis and rejection reason to their public names.
+rust/crates/typed-plan/src/planning.rs	as_str_cost_stats	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/typed-plan/src/planning.rs	as_str_index_filter	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/typed-plan/src/planning.rs	as_str_scope_temporal	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/typed-plan/src/planning.rs	as_str_state_bound	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/typed-plan/src/planning.rs	domain	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/typed-plan/src/planning.rs	is_rejected_compatible_with	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/typed-plan/src/planning.rs	is_well_formed	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/typed-plan/src/planning.rs	may_reject	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/typed-plan/src/planning.rs	push_rejected	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/typed-plan/src/planning.rs	with_rejected	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/erase-ledger/src/purge.rs	attests_destruction	shell	Projects distributed custody and the validated report variant into purge_step::attests_destruction.
 rust/crates/erase-ledger/src/purge.rs	counted	shell	reads the state of a line for purge_w31_step::counted_time
 rust/crates/erase-ledger/src/purge.rs	decode_kept_totals	shell	decodes ordered identities and forwards to kept_totals
@@ -37213,252 +37213,252 @@ rust/crates/typed-model/src/seek.rs	prefix	shell	passes the entry and index colu
 rust/crates/typed-model/src/seek.rs	row_of	shell	dispatches storage row recovery to unit_row or entry_row for row-bearing indexes
 rust/crates/typed-model/src/seek.rs	sought_posting	shell	extracts the first binary units containment from the top-level conjuncts
 rust/crates/typed-model/src/seek.rs	suffix	shell	supplies the storage suffix of each built-in index for of and named
-rust/crates/typed-model/src/series_buckets.rs	absorb	shell	charges what first_bytes says and merges the terms in order
-rust/crates/typed-model/src/series_buckets.rs	as_f64	shell	converts each kind of number to a double
-rust/crates/typed-model/src/series_buckets.rs	charge_sample	shell	asks opens_pane and charges pane_charge or the growth
-rust/crates/typed-model/src/series_buckets.rs	compare	shell	compares two numbers by their OrderKey
-rust/crates/typed-model/src/series_buckets.rs	copied	shell	charges a state and clones it
-rust/crates/typed-model/src/series_buckets.rs	edges	shell	gives each refusal of Cut::edges its anomaly
-rust/crates/typed-model/src/series_buckets.rs	empty	shell	gives each measure its empty term
-rust/crates/typed-model/src/series_buckets.rs	enter	shell	merges a pane into the newer part of the window
-rust/crates/typed-model/src/series_buckets.rs	every	shell	gives each refusal of Cut::every its anomaly
-rust/crates/typed-model/src/series_buckets.rs	field	shell	names the field of a measure
-rust/crates/typed-model/src/series_buckets.rs	finish	shell	answers each term from its exact sum or its number, and picks the tumbling or the rolling run
-rust/crates/typed-model/src/series_buckets.rs	finish_rolling	shell	moves the panes that enters and left_behind name through the window and answers each
-rust/crates/typed-model/src/series_buckets.rs	finish_tumbling	shell	answers each pane in order and releases it
-rust/crates/typed-model/src/series_buckets.rs	fold	shell	finds the pane, asks follows, and pushes the numbers into their terms
-rust/crates/typed-model/src/series_buckets.rs	growth	shell	names the exact state that a number begins, for first_bytes
-rust/crates/typed-model/src/series_buckets.rs	held	shell	adds up the bytes that sums and panes hold
-rust/crates/typed-model/src/series_buckets.rs	improve	shell	stores a number that takes_extremum prefers
-rust/crates/typed-model/src/series_buckets.rs	incorrect	shell	one anomaly with the given detail
-rust/crates/typed-model/src/series_buckets.rs	is_decimal	shell	names the decimal variant
-rust/crates/typed-model/src/series_buckets.rs	is_exact	shell	names the two measures that answer a text
-rust/crates/typed-model/src/series_buckets.rs	leave	shell	pops the panes that left_behind names and releases them
-rust/crates/typed-model/src/series_buckets.rs	merge	shell	merges two parts of one kind through their exact sums or takes_extremum
-rust/crates/typed-model/src/series_buckets.rs	merged	shell	merges the older and the newer part of the window into one state
-rust/crates/typed-model/src/series_buckets.rs	of	shell	reads the number of a value, with decimal_fits for a decimal
-rust/crates/typed-model/src/series_buckets.rs	order_key	shell	gives each kind of number its OrderKey
-rust/crates/typed-model/src/series_buckets.rs	push	shell	hands a sample or a number to the sum or term of its kind
-rust/crates/typed-model/src/series_buckets.rs	push_answer	shell	charges answer_charge, finishes the terms, and releases answer_release
-rust/crates/typed-model/src/series_buckets.rs	push_number	shell	hands a number to the term of its kind, with takes_extremum for an extremum
-rust/crates/typed-model/src/series_buckets.rs	push_sample	shell	reads the numbers of a frame and folds them
-rust/crates/typed-model/src/series_buckets.rs	range	shell	names the first and the last edge of a range that has a pane
-rust/crates/typed-model/src/series_buckets.rs	require_unmixed	shell	asks mixes about each measured field
-rust/crates/typed-model/src/series_buckets.rs	rolling	shell	sets the span that span_fits admits
-rust/crates/typed-model/src/series_buckets.rs	state_bytes	shell	adds up the bytes of the terms of a state
-rust/crates/typed-model/src/series_buckets.rs	takes	shell	compares two numbers for takes_extremum
-rust/crates/typed-model/src/series_buckets.rs	too_many	shell	one fixed anomaly
-rust/crates/typed-model/src/series_buckets.rs	turn	shell	moves the entered panes to the older stack, each merged with those after it
-rust/crates/typed-model/src/series_buckets.rs	value	shell	gives each kind of number its value
-rust/crates/typed-model/src/series_frames.rs	checked_held_bytes	shell	refuses a frame whose bytes counted_bytes does not count
-rust/crates/typed-model/src/series_frames.rs	counted_bytes	shell	passes the lengths of a frame to series_frames_step and folds its columns through added
-rust/crates/typed-model/src/series_frames.rs	emit	shell	walks the indices selected by frame_bounds and releases the frame on either callback outcome
-rust/crates/typed-model/src/series_frames.rs	finish	shell	flushes the held frame using the exclusive axis end if present
-rust/crates/typed-model/src/series_frames.rs	held_bytes	shell	held_or_most decides over counted_bytes
-rust/crates/typed-model/src/series_frames.rs	incorrect	shell	wraps the detail as the fixed invalid predicate anomaly
-rust/crates/typed-model/src/series_frames.rs	new	shell	delegates cardinality, column alignment and placement to series_axis and maps refusals
-rust/crates/typed-model/src/series_frames.rs	number	shell	looks the column up; series_frames_step::present drops a NaN
-rust/crates/typed-model/src/series_frames.rs	push	shell	follows decides the order; charges the frame before it emits the one before, and releases both on a failed emit
-rust/crates/typed-model/src/series_frames.rs	release	shell	returns the held frame charge to Admission if present
-rust/crates/typed-model/src/series_query.rs	admits	shell	follows decides the order of the groups; admits_cells judges the cells of each
-rust/crates/typed-model/src/series_query.rs	admits_cells	shell	ends_inside and fits decide the cells of a pane; admits_reading those of a reading
-rust/crates/typed-model/src/series_query.rs	admits_reading	shell	is_reading decides; projects the four cells
-rust/crates/typed-model/src/series_query.rs	begin	shell	charges the memory of a fold and assembles it
-rust/crates/typed-model/src/series_query.rs	check	shell	matches the one shape and predicate that a reduction takes and names both refusals
-rust/crates/typed-model/src/series_query.rs	fields	shell	passes the fields of one record to its fold
-rust/crates/typed-model/src/series_query.rs	finish	shell	ends the walk and the fold and releases their memory
-rust/crates/typed-model/src/series_query.rs	held	shell	projects a value to what a reduction asks of it
-rust/crates/typed-model/src/series_query.rs	panes	shell	cuts the edges into panes and rolls them
-rust/crates/typed-model/src/series_query.rs	prior_lo	shell	subtracts the frame span from the start, down to the first instant
-rust/crates/typed-model/src/series_query.rs	push	shell	decodes one record into samples and gives them to the walk or the fold
-rust/crates/typed-model/src/series_query.rs	reading	shell	charges and stores one group with the number of its basis
-rust/crates/typed-model/src/series_query.rs	sample	shell	passes one sample of a frame to its fold
-rust/crates/typed-model/src/series_query.rs	spend	shell	takes an amount from a budget and names the limit that it passed
-rust/crates/typed-model/src/series_query.rs	support	shell	takes_span and is_measured decide; asks the panes or the resampler for its range
-rust/crates/typed-model/src/series_query.rs	visit	shell	spends one record and its bytes
-rust/crates/typed-model/src/series_query.rs	wants	shell	projects a measure to what it answers
-rust/crates/typed-model/src/series_query/numeric.rs	attach	shell	numeric_w40_step::payload_extent gives the length; writes it and the attachment
-rust/crates/typed-model/src/series_query/numeric.rs	encode_fields	shell	passes the fields on without an attachment
-rust/crates/typed-model/src/series_query/numeric.rs	encode_fields_with_attachment	shell	writes each field with write_name and write_value
-rust/crates/typed-model/src/series_query/numeric.rs	encode_frame	shell	passes the frame on without an attachment
-rust/crates/typed-model/src/series_query/numeric.rs	encode_frame_with_attachment	shell	numeric_w40_step::spacing_tag and stored_count give the head; writes the columns
-rust/crates/typed-model/src/series_query/numeric.rs	fields	shell	numeric_w40_step::field_charge gives the cost; reads each field and refuses a second of one name
-rust/crates/typed-model/src/series_query/numeric.rs	fields_attachment	shell	hands on the attachment that split finds
-rust/crates/typed-model/src/series_query/numeric.rs	frame	shell	frame_size_valid decides and numeric_w40_step::column_charge gives the cost; reads each column and refuses a second of one name
-rust/crates/typed-model/src/series_query/numeric.rs	frame_attachment	shell	hands on the attachment that split finds
-rust/crates/typed-model/src/series_query/numeric.rs	malformed	shell	words one refusal
-rust/crates/typed-model/src/series_query/numeric.rs	name	shell	takes a length and that many bytes of text
-rust/crates/typed-model/src/series_query/numeric.rs	payload_len	shell	compares the magic and reads the length
-rust/crates/typed-model/src/series_query/numeric.rs	prefix_len	shell	numeric_w40_step::stored_end decides; picks the magic of the input
-rust/crates/typed-model/src/series_query/numeric.rs	read_spacing	shell	numeric_w40_step::tagged_spacing decides the kind and numbers_charge the cost; reads the spacing
-rust/crates/typed-model/src/series_query/numeric.rs	read_value	shell	numeric_w40_step::tagged_value decides the kind; reads the value of it
-rust/crates/typed-model/src/series_query/numeric.rs	replace	shell	puts another attachment behind the same payload
-rust/crates/typed-model/src/series_query/numeric.rs	replace_fields_attachment	shell	passes the magic of fields to replace
-rust/crates/typed-model/src/series_query/numeric.rs	replace_frame_attachment	shell	passes the magic of frames to replace
-rust/crates/typed-model/src/series_query/numeric.rs	split	shell	divides the bytes at the length that the header names
-rust/crates/typed-model/src/series_query/numeric.rs	take	shell	takes N bytes off the front
-rust/crates/typed-model/src/series_query/numeric.rs	words	shell	reads as many words as it is told
-rust/crates/typed-model/src/series_query/numeric.rs	write_name	shell	numeric_w40_step::stored_count decides; writes the length and the text
-rust/crates/typed-model/src/series_query/numeric.rs	write_value	shell	numeric_w40_step::value_tag gives the tag; writes the value of each kind
-rust/crates/typed-model/src/series_resample.rs	every	shell	maps grid_plan refusals and wraps the grid_times output unchanged
-rust/crates/typed-model/src/series_resample.rs	finish	shell	passes each remaining instant to reading with no next sample and propagates callback failure
-rust/crates/typed-model/src/series_resample.rs	held_bytes	shell	passes the inline and variable sizes to the reading and grid charge steps
-rust/crates/typed-model/src/series_resample.rs	incorrect	shell	wraps the detail as the fixed invalid predicate anomaly
-rust/crates/typed-model/src/series_resample.rs	line	shell	converts the exact fraction to floating point and clamps the finite interpolation to its endpoints
-rust/crates/typed-model/src/series_resample.rs	listed	shell	maps each listed_grid verdict to the corresponding refusal or wraps the unchanged grid
-rust/crates/typed-model/src/series_resample.rs	new	shell	checks the gap and reads the grid endpoints for series_axis support
-rust/crates/typed-model/src/series_resample.rs	push	shell	advances pending readings up to the accepted sample and forwards callback errors
-rust/crates/typed-model/src/series_resample.rs	reading	shell	materializes the series_axis basis with held timestamps or a linear reading
-rust/crates/typed-model/src/series_resample.rs	too_many	shell	constructs the fixed row count limit anomaly
-rust/crates/typed-model/src/submit.rs	absorb	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	acknowledges_only	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	activate_index_stage	shell	Bind the stage stamp and attempt to a perpetual retry key for one activation.
-rust/crates/typed-model/src/submit.rs	add_reclaimed_rows	shell	names each reclaimed row and the end of its generation
-rust/crates/typed-model/src/submit.rs	add_rows	shell	projects the rows that an operation names
-rust/crates/typed-model/src/submit.rs	add_tables	shell	projects the tables that an operation names
-rust/crates/typed-model/src/submit.rs	adds_owner_counters	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	admits_unlabelled_writes	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	all_guards	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	all_ops	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	answers	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	applied	shell	projects the receipt into submit_step::is_applied
-rust/crates/typed-model/src/submit.rs	asks	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	at	shell	thin guard or option-projection shell delegating decisions to verified rules
-rust/crates/typed-model/src/submit.rs	batch_digest	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	bound_denial	shell	delegates refusal site attribution to submit_step::denial_branch
-rust/crates/typed-model/src/submit.rs	bound_reclaim	shell	delegates bound reclaim page validation to submit_step::admits_canonical_page
-rust/crates/typed-model/src/submit.rs	bound_seed	shell	thin guard or option-projection shell delegating decisions to verified rules
-rust/crates/typed-model/src/submit.rs	capture	shell	thin collection traversal shell over bounded entries
-rust/crates/typed-model/src/submit.rs	decision_records	shell	sums scheduling records via submit_step::decision_record_total
-rust/crates/typed-model/src/submit.rs	defined	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	definition	shell	borrows the definition from the four schema-carrying mutation variants
-rust/crates/typed-model/src/submit.rs	definitions	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	ends	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	erased_units	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	erases	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	evidence_kind	shell	projects the receipt and unrecorded refusal variants for is_applied and prior_use_unknown
-rust/crates/typed-model/src/submit.rs	evolves	shell	thin projection, arithmetic or adapter shell within ceiling 8
-rust/crates/typed-model/src/submit.rs	from	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	from_columns	shell	Build a put from the primary address and wrap column values as terms.
-rust/crates/typed-model/src/submit.rs	incompatible_definition	shell	thin projection, arithmetic or adapter shell within ceiling 8
-rust/crates/typed-model/src/submit.rs	index_activation	shell	Decode a single perpetual activation and pass its stamp match and isolation to admits_stage_expiry.
-rust/crates/typed-model/src/submit.rs	indexed_basis	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	limits	shell	names the envelope with or without an epoch premise
-rust/crates/typed-model/src/submit.rs	maintenance_key	shell	thin projection, arithmetic or adapter shell within ceiling 8
-rust/crates/typed-model/src/submit.rs	matches_recorded_head	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	named_row	shell	projects the one row that an operation names
-rust/crates/typed-model/src/submit.rs	named_table	shell	projects the one table that an operation names
-rust/crates/typed-model/src/submit.rs	names	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	names_bound_reclaim	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	names_bound_seed	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	names_index_activation	shell	Look up the activation ordinal through the submission name resolver.
-rust/crates/typed-model/src/submit.rs	names_sweep	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	needs_round	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	new_units	shell	collects the units that each operation carries
-rust/crates/typed-model/src/submit.rs	of	shell	delegates delete valid-time coverage to submit_step::delete_coverage or constructs holder
-rust/crates/typed-model/src/submit.rs	overwrite	shell	thin guard or option-projection shell delegating decisions to verified rules
-rust/crates/typed-model/src/submit.rs	owner_counter_settlement	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	predicate	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	prior_use_unknown	shell	passes the receipt tag to submit_step::prior_use_unknown
-rust/crates/typed-model/src/submit.rs	put_units	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	reads_rows	shell	thin guard or option-projection shell delegating decisions to verified rules
-rust/crates/typed-model/src/submit.rs	receipt_key	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	reclaim_bounds	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	recorded	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	refused	shell	thin constructor or default accessor returning a fixed structural value
-rust/crates/typed-model/src/submit.rs	removable	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	reply_cut	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	resolve_literal_union	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	resolve_literal_unions	shell	thin guard or option-projection shell delegating decisions to verified rules
-rust/crates/typed-model/src/submit.rs	rests_on	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	row_addresses	shell	collects the rows that each operation names
-rust/crates/typed-model/src/submit.rs	row_key	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	sets_global	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	sort	shell	Projects the operation kind for sorts::answers and delegates ordinary and maintenance pages to writer_sort.
-rust/crates/typed-model/src/submit.rs	supplied_units	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	sweep	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	sweep_entries	shell	delegates sweep page validation to submit_step::admits_canonical_page and valid_sweep_key_parts
-rust/crates/typed-model/src/submit.rs	tables	shell	collects the tables that each operation names
-rust/crates/typed-model/src/submit.rs	taken	shell	thin guard or option-projection shell delegating decisions to verified rules
-rust/crates/typed-model/src/submit.rs	untold	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	upkeep	shell	Projects the writer maintenance page tag, if present, without carrying row or stage payloads.
-rust/crates/typed-model/src/submit.rs	valid	shell	delegates bound seed page bounds check to submit_step::valid_seed_page and page::lies_between
-rust/crates/typed-model/src/submit.rs	with_contributors	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit/columnar.rs	arrow_value_at	shell	columnar_step::present decides; hands each type to its own decoder
-rust/crates/typed-model/src/submit/columnar.rs	arrow_value_charged_bytes	shell	hands each type to its own charge
-rust/crates/typed-model/src/submit/columnar.rs	binary_at	shell	gives the bytes to their type
-rust/crates/typed-model/src/submit/columnar.rs	binary_type	shell	gives each mark its type
-rust/crates/typed-model/src/submit/columnar.rs	bytes_at	shell	columnar_step::next_row gives the range
-rust/crates/typed-model/src/submit/columnar.rs	cell	shell	reads the row of a page
-rust/crates/typed-model/src/submit/columnar.rs	charged_columns	shell	charge::named decides
-rust/crates/typed-model/src/submit/columnar.rs	charged_items	shell	charge::plus adds
-rust/crates/typed-model/src/submit/columnar.rs	charged_members	shell	charge::named adds
-rust/crates/typed-model/src/submit/columnar.rs	charged_text	shell	the length of the bytes
-rust/crates/typed-model/src/submit/columnar.rs	column_type_from_field	shell	ColumnType::valid decides
-rust/crates/typed-model/src/submit/columnar.rs	decimal_at	shell	ColumnType::admits decides
-rust/crates/typed-model/src/submit/columnar.rs	decimal_type	shell	columnar_step::decimal_scale and ColumnType::decimal decide
-rust/crates/typed-model/src/submit/columnar.rs	decimals	shell	compares the declared precision and scale
-rust/crates/typed-model/src/submit/columnar.rs	fixed_charge	shell	the charge of each type of one size
-rust/crates/typed-model/src/submit/columnar.rs	from_batches	shell	columnar_step::rows_after counts; judges the batches in turn
-rust/crates/typed-model/src/submit/columnar.rs	infer_layout	shell	refuses a repeated name, and gives every other column its type
-rust/crates/typed-model/src/submit/columnar.rs	infer_type	shell	hands each Arrow type to its own reading
-rust/crates/typed-model/src/submit/columnar.rs	is_empty	shell	compares the length with zero
-rust/crates/typed-model/src/submit/columnar.rs	is_point	shell	compares the two coordinates with those of a point
-rust/crates/typed-model/src/submit/columnar.rs	items_of	shell	every_item decides
-rust/crates/typed-model/src/submit/columnar.rs	list_at	shell	decodes the items in turn
-rust/crates/typed-model/src/submit/columnar.rs	list_items	shell	columnar_step::present decides; page::row_span gives the range
-rust/crates/typed-model/src/submit/columnar.rs	locate	shell	placed decides
-rust/crates/typed-model/src/submit/columnar.rs	member_type	shell	puts each value in the field that names it
-rust/crates/typed-model/src/submit/columnar.rs	plain_type	shell	gives each Arrow type its declared one
-rust/crates/typed-model/src/submit/columnar.rs	point_at	shell	reads the two coordinates
-rust/crates/typed-model/src/submit/columnar.rs	put_columns	shell	reads each declared column that the row has
-rust/crates/typed-model/src/submit/columnar.rs	put_row	shell	reads each system column of the row
-rust/crates/typed-model/src/submit/columnar.rs	resolve_system_indices	shell	columnar_step::needed_column decides
-rust/crates/typed-model/src/submit/columnar.rs	row_charged_bytes	shell	charge::row and charge::distinct decide
-rust/crates/typed-model/src/submit/columnar.rs	row_units	shell	collects the units of a row
-rust/crates/typed-model/src/submit/columnar.rs	scalar_at	shell	reads the row as its type
-rust/crates/typed-model/src/submit/columnar.rs	struct_at	shell	columnar_step::member_admitted decides
-rust/crates/typed-model/src/submit/columnar.rs	struct_type	shell	tells a point from a struct, and refuses a repeated field
-rust/crates/typed-model/src/submit/columnar.rs	timestamp_at	shell	reads the time of a row, from a column with a zone
-rust/crates/typed-model/src/submit/columnar.rs	typed	shell	one downcast
-rust/crates/typed-model/src/submit/columnar.rs	unit_items	shell	takes the items as bytes
-rust/crates/typed-model/src/submit/columnar.rs	validate_batch	shell	columnar_step::states_valid_time decides; judges the rows and the columns in turn
-rust/crates/typed-model/src/submit/columnar.rs	validate_column_array	shell	columnar_step::all_null decides; hands each type to its own check
-rust/crates/typed-model/src/submit/columnar.rs	validate_decimals	shell	ColumnType::admits decides for each row
-rust/crates/typed-model/src/submit/columnar.rs	validate_element_at	shell	hands each type to its own check
-rust/crates/typed-model/src/submit/columnar.rs	validate_geometries	shell	canonical_geometry decides for each row
-rust/crates/typed-model/src/submit/columnar.rs	validate_geometry_at	shell	canonical_geometry decides
-rust/crates/typed-model/src/submit/columnar.rs	validate_keys	shell	columnar_step::keys_whole decides
-rust/crates/typed-model/src/submit/columnar.rs	validate_lists	shell	judges the items of each list that is there
-rust/crates/typed-model/src/submit/columnar.rs	validate_member_at	shell	columnar_step::member_admitted decides
-rust/crates/typed-model/src/submit/columnar.rs	validate_members	shell	columnar_step::member_admitted decides
-rust/crates/typed-model/src/submit/columnar.rs	validate_plain	shell	one downcast for each type
-rust/crates/typed-model/src/submit/columnar.rs	vector_items	shell	columnar_step::width_agrees, page::fixed_span and all_live decide
-rust/crates/typed-model/src/submit/columnar.rs	vector_type	shell	columnar_step::vector_dims decides
-rust/crates/typed-model/src/submit/decision.rs	of	shell	names the class of each refusal, and of_cause that of the rest
-rust/crates/typed-model/src/submit/envelope.rs	charged_erases	shell	take_edit of the verified envelope_step decides for each edit
-rust/crates/typed-model/src/submit/envelope.rs	charged_recipes	shell	take_guard of the verified envelope_step decides for each guard
-rust/crates/typed-model/src/submit/envelope.rs	guard_charge	shell	gives each form of guard its own charge; take_guard of the verified envelope_step judges it
-rust/crates/typed-model/src/submit/envelope.rs	local_plan	shell	Checks record counts, folds guard and edit charges, then passes the admitted parts to whole_plan after part_charges_fit accepts them.
-rust/crates/typed-model/src/submit/envelope.rs	prepare_local	shell	admission of the verified envelope_step decides
-rust/crates/typed-model/src/submit/envelope.rs	records	shell	counts the guards; remaining of the verified envelope_step gives the rest
-rust/crates/typed-model/src/submit/envelope.rs	size	shell	measured of the verified envelope_step decides; reads the length that the codec would write
-rust/crates/typed-model/src/submit/ordinal.rs	capacity	shell	passes the disclosure of a capacity refusal to contributors
-rust/crates/typed-model/src/submit/ordinal.rs	contributors	shell	follows discloses and keeps_each around submitted_slot, and writes only when each slot is known
-rust/crates/typed-model/src/submit/ordinal.rs	evidence	shell	renumbers the edits of an applied arm, and sorts those of a permuted one
-rust/crates/typed-model/src/submit/ordinal.rs	mutation	shell	Conditions have no mutation arm. Dispatches each mutation site to submitted_slot on its own map.
-rust/crates/typed-model/src/submit/ordinal.rs	named	shell	follows names_mutation and ordinal_of around submitted_slot
-rust/crates/typed-model/src/submit/ordinal.rs	named_mutation	shell	gives the mutation index of each refusal that has one
-rust/crates/typed-model/src/submit/ordinal.rs	refusal	shell	finds the site of a refusal and passes on its cause
-rust/crates/typed-model/src/submit/ordinal.rs	validate	shell	rewrites each submitted ordinal with mutation and propagates a missing slot
-rust/crates/typed-model/src/submit/recorded.rs	commit	shell	hashes the tag, the blinding and the key of a part in one order
-rust/crates/typed-model/src/submit/recorded.rs	denied_units	shell	Projects the refusal disclosure and gathers submitted mutation units with new_units for a bound denial.
-rust/crates/typed-model/src/submit/recorded.rs	eq	shell	keeps the comparison from the optimizer; recorded_step::difference and is_same decide
-rust/crates/typed-model/src/submit/recorded.rs	note	shell	adds the effect of one operation to its own list
-rust/crates/typed-model/src/submit/recorded.rs	of	shell	gathers the effects of an arm; recorded_step::named_place refuses a receipt without an edit
-rust/crates/typed-model/src/submit/recorded.rs	of_part	shell	hashes the value of the requester with the tag of the part
-rust/crates/typed-model/src/submit/recorded.rs	tag	shell	gives each part its own text
+rust/crates/series/src/series_buckets.rs	absorb	shell	charges what first_bytes says and merges the terms in order
+rust/crates/series/src/series_buckets.rs	as_f64	shell	converts each kind of number to a double
+rust/crates/series/src/series_buckets.rs	charge_sample	shell	asks opens_pane and charges pane_charge or the growth
+rust/crates/series/src/series_buckets.rs	compare	shell	compares two numbers by their OrderKey
+rust/crates/series/src/series_buckets.rs	copied	shell	charges a state and clones it
+rust/crates/series/src/series_buckets.rs	edges	shell	gives each refusal of Cut::edges its anomaly
+rust/crates/series/src/series_buckets.rs	empty	shell	gives each measure its empty term
+rust/crates/series/src/series_buckets.rs	enter	shell	merges a pane into the newer part of the window
+rust/crates/series/src/series_buckets.rs	every	shell	gives each refusal of Cut::every its anomaly
+rust/crates/series/src/series_buckets.rs	field	shell	names the field of a measure
+rust/crates/series/src/series_buckets.rs	finish	shell	answers each term from its exact sum or its number, and picks the tumbling or the rolling run
+rust/crates/series/src/series_buckets.rs	finish_rolling	shell	moves the panes that enters and left_behind name through the window and answers each
+rust/crates/series/src/series_buckets.rs	finish_tumbling	shell	answers each pane in order and releases it
+rust/crates/series/src/series_buckets.rs	fold	shell	finds the pane, asks follows, and pushes the numbers into their terms
+rust/crates/series/src/series_buckets.rs	growth	shell	names the exact state that a number begins, for first_bytes
+rust/crates/series/src/series_buckets.rs	held	shell	adds up the bytes that sums and panes hold
+rust/crates/series/src/series_buckets.rs	improve	shell	stores a number that takes_extremum prefers
+rust/crates/series/src/series_buckets.rs	incorrect	shell	one anomaly with the given detail
+rust/crates/series/src/series_buckets.rs	is_decimal	shell	names the decimal variant
+rust/crates/series/src/series_buckets.rs	is_exact	shell	names the two measures that answer a text
+rust/crates/series/src/series_buckets.rs	leave	shell	pops the panes that left_behind names and releases them
+rust/crates/series/src/series_buckets.rs	merge	shell	merges two parts of one kind through their exact sums or takes_extremum
+rust/crates/series/src/series_buckets.rs	merged	shell	merges the older and the newer part of the window into one state
+rust/crates/series/src/series_buckets.rs	of	shell	reads the number of a value, with decimal_fits for a decimal
+rust/crates/series/src/series_buckets.rs	order_key	shell	gives each kind of number its OrderKey
+rust/crates/series/src/series_buckets.rs	push	shell	hands a sample or a number to the sum or term of its kind
+rust/crates/series/src/series_buckets.rs	push_answer	shell	charges answer_charge, finishes the terms, and releases answer_release
+rust/crates/series/src/series_buckets.rs	push_number	shell	hands a number to the term of its kind, with takes_extremum for an extremum
+rust/crates/series/src/series_buckets.rs	push_sample	shell	reads the numbers of a frame and folds them
+rust/crates/series/src/series_buckets.rs	range	shell	names the first and the last edge of a range that has a pane
+rust/crates/series/src/series_buckets.rs	require_unmixed	shell	asks mixes about each measured field
+rust/crates/series/src/series_buckets.rs	rolling	shell	sets the span that span_fits admits
+rust/crates/series/src/series_buckets.rs	state_bytes	shell	adds up the bytes of the terms of a state
+rust/crates/series/src/series_buckets.rs	takes	shell	compares two numbers for takes_extremum
+rust/crates/series/src/series_buckets.rs	too_many	shell	one fixed anomaly
+rust/crates/series/src/series_buckets.rs	turn	shell	moves the entered panes to the older stack, each merged with those after it
+rust/crates/series/src/series_buckets.rs	value	shell	gives each kind of number its value
+rust/crates/series/src/series_frames.rs	checked_held_bytes	shell	refuses a frame whose bytes counted_bytes does not count
+rust/crates/series/src/series_frames.rs	counted_bytes	shell	passes the lengths of a frame to series_frames_step and folds its columns through added
+rust/crates/series/src/series_frames.rs	emit	shell	walks the indices selected by frame_bounds and releases the frame on either callback outcome
+rust/crates/series/src/series_frames.rs	finish	shell	flushes the held frame using the exclusive axis end if present
+rust/crates/series/src/series_frames.rs	held_bytes	shell	held_or_most decides over counted_bytes
+rust/crates/series/src/series_frames.rs	incorrect	shell	wraps the detail as the fixed invalid predicate anomaly
+rust/crates/series/src/series_frames.rs	new	shell	delegates cardinality, column alignment and placement to series_axis and maps refusals
+rust/crates/series/src/series_frames.rs	number	shell	looks the column up; series_frames_step::present drops a NaN
+rust/crates/series/src/series_frames.rs	push	shell	follows decides the order; charges the frame before it emits the one before, and releases both on a failed emit
+rust/crates/series/src/series_frames.rs	release	shell	returns the held frame charge to Admission if present
+rust/crates/series/src/series_query.rs	admits	shell	follows decides the order of the groups; admits_cells judges the cells of each
+rust/crates/series/src/series_query.rs	admits_cells	shell	ends_inside and fits decide the cells of a pane; admits_reading those of a reading
+rust/crates/series/src/series_query.rs	admits_reading	shell	is_reading decides; projects the four cells
+rust/crates/series/src/series_query.rs	begin	shell	charges the memory of a fold and assembles it
+rust/crates/series/src/series_query.rs	check	shell	matches the one shape and predicate that a reduction takes and names both refusals
+rust/crates/series/src/series_query.rs	fields	shell	passes the fields of one record to its fold
+rust/crates/series/src/series_query.rs	finish	shell	ends the walk and the fold and releases their memory
+rust/crates/series/src/series_query.rs	held	shell	projects a value to what a reduction asks of it
+rust/crates/series/src/series_query.rs	panes	shell	cuts the edges into panes and rolls them
+rust/crates/series/src/series_query.rs	prior_lo	shell	subtracts the frame span from the start, down to the first instant
+rust/crates/series/src/series_query.rs	push	shell	decodes one record into samples and gives them to the walk or the fold
+rust/crates/series/src/series_query.rs	reading	shell	charges and stores one group with the number of its basis
+rust/crates/series/src/series_query.rs	sample	shell	passes one sample of a frame to its fold
+rust/crates/series/src/series_query.rs	spend	shell	takes an amount from a budget and names the limit that it passed
+rust/crates/series/src/series_query.rs	support	shell	takes_span and is_measured decide; asks the panes or the resampler for its range
+rust/crates/series/src/series_query.rs	visit	shell	spends one record and its bytes
+rust/crates/series/src/series_query.rs	wants	shell	projects a measure to what it answers
+rust/crates/series/src/series_query/numeric.rs	attach	shell	numeric_w40_step::payload_extent gives the length; writes it and the attachment
+rust/crates/series/src/series_query/numeric.rs	encode_fields	shell	passes the fields on without an attachment
+rust/crates/series/src/series_query/numeric.rs	encode_fields_with_attachment	shell	writes each field with write_name and write_value
+rust/crates/series/src/series_query/numeric.rs	encode_frame	shell	passes the frame on without an attachment
+rust/crates/series/src/series_query/numeric.rs	encode_frame_with_attachment	shell	numeric_w40_step::spacing_tag and stored_count give the head; writes the columns
+rust/crates/series/src/series_query/numeric.rs	fields	shell	numeric_w40_step::field_charge gives the cost; reads each field and refuses a second of one name
+rust/crates/series/src/series_query/numeric.rs	fields_attachment	shell	hands on the attachment that split finds
+rust/crates/series/src/series_query/numeric.rs	frame	shell	frame_size_valid decides and numeric_w40_step::column_charge gives the cost; reads each column and refuses a second of one name
+rust/crates/series/src/series_query/numeric.rs	frame_attachment	shell	hands on the attachment that split finds
+rust/crates/series/src/series_query/numeric.rs	malformed	shell	words one refusal
+rust/crates/series/src/series_query/numeric.rs	name	shell	takes a length and that many bytes of text
+rust/crates/series/src/series_query/numeric.rs	payload_len	shell	compares the magic and reads the length
+rust/crates/series/src/series_query/numeric.rs	prefix_len	shell	numeric_w40_step::stored_end decides; picks the magic of the input
+rust/crates/series/src/series_query/numeric.rs	read_spacing	shell	numeric_w40_step::tagged_spacing decides the kind and numbers_charge the cost; reads the spacing
+rust/crates/series/src/series_query/numeric.rs	read_value	shell	numeric_w40_step::tagged_value decides the kind; reads the value of it
+rust/crates/series/src/series_query/numeric.rs	replace	shell	puts another attachment behind the same payload
+rust/crates/series/src/series_query/numeric.rs	replace_fields_attachment	shell	passes the magic of fields to replace
+rust/crates/series/src/series_query/numeric.rs	replace_frame_attachment	shell	passes the magic of frames to replace
+rust/crates/series/src/series_query/numeric.rs	split	shell	divides the bytes at the length that the header names
+rust/crates/series/src/series_query/numeric.rs	take	shell	takes N bytes off the front
+rust/crates/series/src/series_query/numeric.rs	words	shell	reads as many words as it is told
+rust/crates/series/src/series_query/numeric.rs	write_name	shell	numeric_w40_step::stored_count decides; writes the length and the text
+rust/crates/series/src/series_query/numeric.rs	write_value	shell	numeric_w40_step::value_tag gives the tag; writes the value of each kind
+rust/crates/series/src/series_resample.rs	every	shell	maps grid_plan refusals and wraps the grid_times output unchanged
+rust/crates/series/src/series_resample.rs	finish	shell	passes each remaining instant to reading with no next sample and propagates callback failure
+rust/crates/series/src/series_resample.rs	held_bytes	shell	passes the inline and variable sizes to the reading and grid charge steps
+rust/crates/series/src/series_resample.rs	incorrect	shell	wraps the detail as the fixed invalid predicate anomaly
+rust/crates/series/src/series_resample.rs	line	shell	converts the exact fraction to floating point and clamps the finite interpolation to its endpoints
+rust/crates/series/src/series_resample.rs	listed	shell	maps each listed_grid verdict to the corresponding refusal or wraps the unchanged grid
+rust/crates/series/src/series_resample.rs	new	shell	checks the gap and reads the grid endpoints for series_axis support
+rust/crates/series/src/series_resample.rs	push	shell	advances pending readings up to the accepted sample and forwards callback errors
+rust/crates/series/src/series_resample.rs	reading	shell	materializes the series_axis basis with held timestamps or a linear reading
+rust/crates/series/src/series_resample.rs	too_many	shell	constructs the fixed row count limit anomaly
+rust/crates/submit/src/submit.rs	absorb	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	acknowledges_only	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	activate_index_stage	shell	Bind the stage stamp and attempt to a perpetual retry key for one activation.
+rust/crates/submit/src/submit.rs	add_reclaimed_rows	shell	names each reclaimed row and the end of its generation
+rust/crates/submit/src/submit.rs	add_rows	shell	projects the rows that an operation names
+rust/crates/submit/src/submit.rs	add_tables	shell	projects the tables that an operation names
+rust/crates/submit/src/submit.rs	adds_owner_counters	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	admits_unlabelled_writes	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	all_guards	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	all_ops	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	answers	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	applied	shell	projects the receipt into submit_step::is_applied
+rust/crates/submit/src/submit.rs	asks	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	at	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/submit/src/submit.rs	batch_digest	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	bound_denial	shell	delegates refusal site attribution to submit_step::denial_branch
+rust/crates/submit/src/submit.rs	bound_reclaim	shell	delegates bound reclaim page validation to submit_step::admits_canonical_page
+rust/crates/submit/src/submit.rs	bound_seed	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/submit/src/submit.rs	capture	shell	thin collection traversal shell over bounded entries
+rust/crates/submit/src/submit.rs	decision_records	shell	sums scheduling records via submit_step::decision_record_total
+rust/crates/submit/src/submit.rs	defined	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	definition	shell	borrows the definition from the four schema-carrying mutation variants
+rust/crates/submit/src/submit.rs	definitions	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	ends	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	erased_units	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	erases	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	evidence_kind	shell	projects the receipt and unrecorded refusal variants for is_applied and prior_use_unknown
+rust/crates/submit/src/submit.rs	evolves	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/submit/src/submit.rs	from	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	from_columns	shell	Build a put from the primary address and wrap column values as terms.
+rust/crates/submit/src/submit.rs	incompatible_definition	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/submit/src/submit.rs	index_activation	shell	Decode a single perpetual activation and pass its stamp match and isolation to admits_stage_expiry.
+rust/crates/submit/src/submit.rs	indexed_basis	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	limits	shell	names the envelope with or without an epoch premise
+rust/crates/submit/src/submit.rs	maintenance_key	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/submit/src/submit.rs	matches_recorded_head	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	named_row	shell	projects the one row that an operation names
+rust/crates/submit/src/submit.rs	named_table	shell	projects the one table that an operation names
+rust/crates/submit/src/submit.rs	names	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	names_bound_reclaim	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	names_bound_seed	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	names_index_activation	shell	Look up the activation ordinal through the submission name resolver.
+rust/crates/submit/src/submit.rs	names_sweep	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	needs_round	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	new_units	shell	collects the units that each operation carries
+rust/crates/submit/src/submit.rs	of	shell	delegates delete valid-time coverage to submit_step::delete_coverage or constructs holder
+rust/crates/submit/src/submit.rs	overwrite	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/submit/src/submit.rs	owner_counter_settlement	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	predicate	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	prior_use_unknown	shell	passes the receipt tag to submit_step::prior_use_unknown
+rust/crates/submit/src/submit.rs	put_units	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	reads_rows	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/submit/src/submit.rs	receipt_key	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	reclaim_bounds	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	recorded	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	refused	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/submit/src/submit.rs	removable	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	reply_cut	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	resolve_literal_union	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	resolve_literal_unions	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/submit/src/submit.rs	rests_on	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	row_addresses	shell	collects the rows that each operation names
+rust/crates/submit/src/submit.rs	row_key	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	sets_global	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	sort	shell	Projects the operation kind for sorts::answers and delegates ordinary and maintenance pages to writer_sort.
+rust/crates/submit/src/submit.rs	supplied_units	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	sweep	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit.rs	sweep_entries	shell	delegates sweep page validation to submit_step::admits_canonical_page and valid_sweep_key_parts
+rust/crates/submit/src/submit.rs	tables	shell	collects the tables that each operation names
+rust/crates/submit/src/submit.rs	taken	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/submit/src/submit.rs	untold	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/submit/src/submit.rs	upkeep	shell	Projects the writer maintenance page tag, if present, without carrying row or stage payloads.
+rust/crates/submit/src/submit.rs	valid	shell	delegates bound seed page bounds check to submit_step::valid_seed_page and page::lies_between
+rust/crates/submit/src/submit.rs	with_contributors	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/submit/src/submit/columnar.rs	arrow_value_at	shell	columnar_step::present decides; hands each type to its own decoder
+rust/crates/submit/src/submit/columnar.rs	arrow_value_charged_bytes	shell	hands each type to its own charge
+rust/crates/submit/src/submit/columnar.rs	binary_at	shell	gives the bytes to their type
+rust/crates/submit/src/submit/columnar.rs	binary_type	shell	gives each mark its type
+rust/crates/submit/src/submit/columnar.rs	bytes_at	shell	columnar_step::next_row gives the range
+rust/crates/submit/src/submit/columnar.rs	cell	shell	reads the row of a page
+rust/crates/submit/src/submit/columnar.rs	charged_columns	shell	charge::named decides
+rust/crates/submit/src/submit/columnar.rs	charged_items	shell	charge::plus adds
+rust/crates/submit/src/submit/columnar.rs	charged_members	shell	charge::named adds
+rust/crates/submit/src/submit/columnar.rs	charged_text	shell	the length of the bytes
+rust/crates/submit/src/submit/columnar.rs	column_type_from_field	shell	ColumnType::valid decides
+rust/crates/submit/src/submit/columnar.rs	decimal_at	shell	ColumnType::admits decides
+rust/crates/submit/src/submit/columnar.rs	decimal_type	shell	columnar_step::decimal_scale and ColumnType::decimal decide
+rust/crates/submit/src/submit/columnar.rs	decimals	shell	compares the declared precision and scale
+rust/crates/submit/src/submit/columnar.rs	fixed_charge	shell	the charge of each type of one size
+rust/crates/submit/src/submit/columnar.rs	from_batches	shell	columnar_step::rows_after counts; judges the batches in turn
+rust/crates/submit/src/submit/columnar.rs	infer_layout	shell	refuses a repeated name, and gives every other column its type
+rust/crates/submit/src/submit/columnar.rs	infer_type	shell	hands each Arrow type to its own reading
+rust/crates/submit/src/submit/columnar.rs	is_empty	shell	compares the length with zero
+rust/crates/submit/src/submit/columnar.rs	is_point	shell	compares the two coordinates with those of a point
+rust/crates/submit/src/submit/columnar.rs	items_of	shell	every_item decides
+rust/crates/submit/src/submit/columnar.rs	list_at	shell	decodes the items in turn
+rust/crates/submit/src/submit/columnar.rs	list_items	shell	columnar_step::present decides; page::row_span gives the range
+rust/crates/submit/src/submit/columnar.rs	locate	shell	placed decides
+rust/crates/submit/src/submit/columnar.rs	member_type	shell	puts each value in the field that names it
+rust/crates/submit/src/submit/columnar.rs	plain_type	shell	gives each Arrow type its declared one
+rust/crates/submit/src/submit/columnar.rs	point_at	shell	reads the two coordinates
+rust/crates/submit/src/submit/columnar.rs	put_columns	shell	reads each declared column that the row has
+rust/crates/submit/src/submit/columnar.rs	put_row	shell	reads each system column of the row
+rust/crates/submit/src/submit/columnar.rs	resolve_system_indices	shell	columnar_step::needed_column decides
+rust/crates/submit/src/submit/columnar.rs	row_charged_bytes	shell	charge::row and charge::distinct decide
+rust/crates/submit/src/submit/columnar.rs	row_units	shell	collects the units of a row
+rust/crates/submit/src/submit/columnar.rs	scalar_at	shell	reads the row as its type
+rust/crates/submit/src/submit/columnar.rs	struct_at	shell	columnar_step::member_admitted decides
+rust/crates/submit/src/submit/columnar.rs	struct_type	shell	tells a point from a struct, and refuses a repeated field
+rust/crates/submit/src/submit/columnar.rs	timestamp_at	shell	reads the time of a row, from a column with a zone
+rust/crates/submit/src/submit/columnar.rs	typed	shell	one downcast
+rust/crates/submit/src/submit/columnar.rs	unit_items	shell	takes the items as bytes
+rust/crates/submit/src/submit/columnar.rs	validate_batch	shell	columnar_step::states_valid_time decides; judges the rows and the columns in turn
+rust/crates/submit/src/submit/columnar.rs	validate_column_array	shell	columnar_step::all_null decides; hands each type to its own check
+rust/crates/submit/src/submit/columnar.rs	validate_decimals	shell	ColumnType::admits decides for each row
+rust/crates/submit/src/submit/columnar.rs	validate_element_at	shell	hands each type to its own check
+rust/crates/submit/src/submit/columnar.rs	validate_geometries	shell	canonical_geometry decides for each row
+rust/crates/submit/src/submit/columnar.rs	validate_geometry_at	shell	canonical_geometry decides
+rust/crates/submit/src/submit/columnar.rs	validate_keys	shell	columnar_step::keys_whole decides
+rust/crates/submit/src/submit/columnar.rs	validate_lists	shell	judges the items of each list that is there
+rust/crates/submit/src/submit/columnar.rs	validate_member_at	shell	columnar_step::member_admitted decides
+rust/crates/submit/src/submit/columnar.rs	validate_members	shell	columnar_step::member_admitted decides
+rust/crates/submit/src/submit/columnar.rs	validate_plain	shell	one downcast for each type
+rust/crates/submit/src/submit/columnar.rs	vector_items	shell	columnar_step::width_agrees, page::fixed_span and all_live decide
+rust/crates/submit/src/submit/columnar.rs	vector_type	shell	columnar_step::vector_dims decides
+rust/crates/submit/src/submit/decision.rs	of	shell	names the class of each refusal, and of_cause that of the rest
+rust/crates/submit/src/submit/envelope.rs	charged_erases	shell	take_edit of the verified envelope_step decides for each edit
+rust/crates/submit/src/submit/envelope.rs	charged_recipes	shell	take_guard of the verified envelope_step decides for each guard
+rust/crates/submit/src/submit/envelope.rs	guard_charge	shell	gives each form of guard its own charge; take_guard of the verified envelope_step judges it
+rust/crates/submit/src/submit/envelope.rs	local_plan	shell	Checks record counts, folds guard and edit charges, then passes the admitted parts to whole_plan after part_charges_fit accepts them.
+rust/crates/submit/src/submit/envelope.rs	prepare_local	shell	admission of the verified envelope_step decides
+rust/crates/submit/src/submit/envelope.rs	records	shell	counts the guards; remaining of the verified envelope_step gives the rest
+rust/crates/submit/src/submit/envelope.rs	size	shell	measured of the verified envelope_step decides; reads the length that the codec would write
+rust/crates/submit/src/submit/ordinal.rs	capacity	shell	passes the disclosure of a capacity refusal to contributors
+rust/crates/submit/src/submit/ordinal.rs	contributors	shell	follows discloses and keeps_each around submitted_slot, and writes only when each slot is known
+rust/crates/submit/src/submit/ordinal.rs	evidence	shell	renumbers the edits of an applied arm, and sorts those of a permuted one
+rust/crates/submit/src/submit/ordinal.rs	mutation	shell	Conditions have no mutation arm. Dispatches each mutation site to submitted_slot on its own map.
+rust/crates/submit/src/submit/ordinal.rs	named	shell	follows names_mutation and ordinal_of around submitted_slot
+rust/crates/submit/src/submit/ordinal.rs	named_mutation	shell	gives the mutation index of each refusal that has one
+rust/crates/submit/src/submit/ordinal.rs	refusal	shell	finds the site of a refusal and passes on its cause
+rust/crates/submit/src/submit/ordinal.rs	validate	shell	rewrites each submitted ordinal with mutation and propagates a missing slot
+rust/crates/submit/src/submit/recorded.rs	commit	shell	hashes the tag, the blinding and the key of a part in one order
+rust/crates/submit/src/submit/recorded.rs	denied_units	shell	Projects the refusal disclosure and gathers submitted mutation units with new_units for a bound denial.
+rust/crates/submit/src/submit/recorded.rs	eq	shell	keeps the comparison from the optimizer; recorded_step::difference and is_same decide
+rust/crates/submit/src/submit/recorded.rs	note	shell	adds the effect of one operation to its own list
+rust/crates/submit/src/submit/recorded.rs	of	shell	gathers the effects of an arm; recorded_step::named_place refuses a receipt without an edit
+rust/crates/submit/src/submit/recorded.rs	of_part	shell	hashes the value of the requester with the tag of the part
+rust/crates/submit/src/submit/recorded.rs	tag	shell	gives each part its own text
 rust/crates/typed-model/src/summary_witness.rs	commit	shell	dispatches to each witness fold and refuses a group patch when contributors differ
 rust/crates/typed-model/src/summary_witness.rs	count_changed	shell	folds covered entries with net_count, accumulates contributor digests and returns count_moved
 rust/crates/typed-model/src/summary_witness.rs	deserialize	shell	reads the fields and refuses those that tuple names no bytes for

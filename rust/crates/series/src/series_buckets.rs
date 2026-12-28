@@ -251,7 +251,7 @@ impl SumTerm {
         match (self, exact) {
             (Self::Linear(sum), true) => sum.exact_text().map_or(Value::Null, Value::Utf8),
             (Self::Decimal(dec), true) => dec.exact_text().map_or(Value::Null, Value::Utf8),
-            (Self::Linear(sum), false) => crate::query::fresh_sum(sum.total()),
+            (Self::Linear(sum), false) => crate::fresh_sum(sum.total()),
             (Self::Decimal(dec), false) => dec.to_decimal_128()
                 .map_or(Value::Null, |(unscaled, scale)| Value::Decimal { scale, unscaled }),
         }

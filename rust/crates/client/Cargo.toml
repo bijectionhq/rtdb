@@ -22,7 +22,7 @@ verus = [
     "rtdb-net/verus",
     "rtdb-outbound/verus",
     "rtdb-trust/verus",
-    "rtdb-typed-model/verus",
+    "rtdb-typed-model/verus", "rtdb-changes/verus", "rtdb-submit/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-scalar/verus",
     "rtdb-value/verus",
@@ -30,6 +30,8 @@ verus = [
 ]
 
 [dependencies]
+rtdb-changes.workspace = true
+rtdb-submit.workspace = true
 rtdb-schema.workspace = true
 rtdb-scalar.workspace = true
 arrow-array.workspace = true

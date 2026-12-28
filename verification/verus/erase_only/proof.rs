@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_typed_model;
+extern crate self as rtdb_submit;
 
 use vstd::prelude::*;
 

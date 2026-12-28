@@ -4,7 +4,8 @@ use std::{cmp::Ordering, collections::BTreeMap};
 use {rtdb_storage_encoding::{coord::Version, key_id::KeyId}, rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 use sha2::{Digest, Sha256};
 use rtdb_schema::instant::Sample;
-use crate::{filter::{Keyset, ValidSelect}, instant::Reduction, query::{Answer, Query, Shape, effective_limit}, query_witness::AnswerErasure};
+use crate::{filter::{Keyset, ValidSelect}, query::{Answer, Group, Query, Shape, effective_limit}, query_witness::AnswerErasure};
+use rtdb_series::{instant::Reduction, pending::Pending};
 use rtdb_schema::model::Value;
 use rtdb_storage_encoding::key_span::after_row;
 use super::{AdapterOrigin, AdapterRow, Admission, SectionPageCut, invalid_predicate};
@@ -198,37 +199,6 @@ pub fn select<S: Seek, A: Admission>(
     resident(select_with(&Local, query, lower_bound, time, access, visibility, closed, budget, purpose))
 }
 
-/// Track only this operation's admissions, even when the parent account is shared.
-/// Failed or cancelled operations return all outstanding bytes to the caller.
-pub(crate) struct Pending<'a, A: Admission> {
-    parent: &'a mut A,
-    held: u64,
-}
-
-impl<'a, A: Admission> Pending<'a, A> {
-    pub fn new(parent: &'a mut A) -> Self { Self { parent, held: 0 } }
-    pub fn retain(mut self) -> u64 { std::mem::take(&mut self.held) }
-}
-
-impl<A: Admission> Admission for Pending<'_, A> {
-    fn admit(&mut self, bytes: u64) -> Result<()> {
-        self.parent.admit(bytes)?;
-        self.held += bytes;
-        Ok(())
-    }
-    fn charged(&self) -> u64 { self.parent.charged() }
-    fn release(&mut self, bytes: u64) {
-        self.held -= bytes;
-        self.parent.release(bytes);
-    }
-    fn ceiling(&mut self) -> &mut Option<u64> { self.parent.ceiling() }
-    fn headroom(&self) -> Option<u64> { self.parent.headroom() }
-}
-
-impl<A: Admission> Drop for Pending<'_, A> {
-    fn drop(&mut self) { if self.held != 0 { self.parent.release(self.held); } }
-}
-
 pub async fn select_with<S: Seek, A: Admission>(
     values: &impl Values,
     query: &Query, lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
@@ -257,8 +227,8 @@ struct SeriesRead<'a, V, C> {
 }
 
 struct FoldWalk<'a> {
-    plan: &'a crate::series_query::Reduction,
-    fold: Option<crate::series_query::Accumulator<'a>>,
+    plan: &'a rtdb_series::series_query::Reduction,
+    fold: Option<rtdb_series::series_query::Accumulator<'a>>,
     stream: range::Stream,
 }
 
@@ -314,7 +284,7 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
             if edit.table != query.predicate.table || !query.predicate.admits_place(&edit.place) {
                 return Err(invalid_predicate("Series edits must belong to the selected table and places"));
             }
-            if let crate::instant::Op::Put(sample) = &edit.op {
+            if let rtdb_series::instant::Op::Put(sample) = &edit.op {
                 if sample.is_erased(&self.closed) { return Err(invalid_predicate("A staged series unit is closed")); }
                 self.erasure.add_unit_refs(&sample.units, budget)?;
             }
@@ -337,10 +307,10 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
     }
 
     async fn reduce<S: Seek>(
-        mut self, query: &Query, plan: &crate::series_query::Reduction, ids: &std::collections::BTreeSet<Vec<u8>>,
+        mut self, query: &Query, plan: &rtdb_series::series_query::Reduction, ids: &std::collections::BTreeSet<Vec<u8>>,
         mut lower_bound: impl FnMut(&Address) -> Option<(Address, S)>, overlays: &Overlays<'_>, budget: &mut impl Admission,
     ) -> Result<Selection> {
-        let support = plan.check(query)?;
+        let support = query.check_series_reduction(plan)?;
         let place = query.predicate.partition_in.first().ok_or_else(cursor_error)?;
         let id = ids.first().ok_or_else(cursor_error)?;
         let key = (place.clone(), id.clone());
@@ -362,7 +332,9 @@ impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
     }
 
     fn finish_fold(self, walk: FoldWalk<'_>, key: Address, budget: &mut impl Admission) -> Result<Selection> {
-        let groups = walk.fold.map(|fold| fold.finish(budget)).transpose()?;
+        let groups = walk.fold.map(|fold| {
+            fold.finish(budget).map(|groups| groups.into_iter().map(|g| Group { key: g.key, measures: g.measures }).collect())
+        }).transpose()?;
         budget.release(self.scratch);
         let digest = (self.purpose != Purpose::Page).then(|| {
             let mut hash = Sha256::new_with_prefix(b"rtdb.instant.reduction/v1\0");
@@ -546,10 +518,10 @@ fn exact_source<S>(next: Option<(Address, S)>, key: &Address) -> Option<S> {
     next.filter(|(address, _)| address == key).map(|(_, source)| source)
 }
 
-fn fold_probes(plan: &crate::series_query::Reduction, (from, to): (i64, i64)) -> (Option<window::Probe>, window::Probe) {
+fn fold_probes(plan: &rtdb_series::series_query::Reduction, (from, to): (i64, i64)) -> (Option<window::Probe>, window::Probe) {
     // Only the nearest visible frame before the support can cross its left edge.
     let prior_lo = plan.prior_lo(from);
-    let prior = series_w40_step::prior_end(plan.input == crate::series_query::Input::Frames, prior_lo, from)
+    let prior = series_w40_step::prior_end(plan.input == rtdb_series::series_query::Input::Frames, prior_lo, from)
         .map(|hi| (prior_lo, hi, true));
     (prior, series_w50_step::support_probe(from, to))
 }
@@ -674,9 +646,9 @@ impl SeriesKeys<'_> {
 }
 
 /// The reduction and the window of a read that folds frames.
-fn framed(query: &Query) -> Option<(&crate::series_query::Reduction, rtdb_schema::model::ValidTime)> {
+fn framed(query: &Query) -> Option<(&rtdb_series::series_query::Reduction, rtdb_schema::model::ValidTime)> {
     match (&query.shape, query.predicate.valid) {
-        (Shape::InstantSeries { reduction: Some(plan), .. }, ValidSelect::Overlaps(window)) if plan.input == crate::series_query::Input::Frames =>
+        (Shape::InstantSeries { reduction: Some(plan), .. }, ValidSelect::Overlaps(window)) if plan.input == rtdb_series::series_query::Input::Frames =>
             Some((plan, window)),
         _ => None,
     }
@@ -704,18 +676,18 @@ impl Selection {
     /// On disagreement retain the first candidate for the refusal diagnostic.
     /// After equality, spans cannot add a transient winner and removing a
     /// committed winner cannot restore its version. Points may be purged puts.
-    pub fn intersects(&self, query: &Query, edit: &crate::instant::Edit, agrees: bool) -> bool {
-        use crate::instant::Op;
+    pub fn intersects(&self, query: &Query, edit: &rtdb_series::instant::Edit, agrees: bool) -> bool {
+        use rtdb_series::instant::Op;
         if !series_step::edit_address(edit.table == query.predicate.table, selects(query, &edit.place, &edit.series_id)) { return false; }
         let Some((first, last)) = edit.op.extent() else { return false; };
         if !series_step::check_extent(matches!(&edit.op, Op::Span { .. }), agrees) { return false; }
         let relevant = self.touches(query, edit, (first, last));
         let masked = relevant && series_step::probe_mask(first, last)
-            && crate::instant::Edit::deciding(&query.staged.instant_series, &edit.table, &edit.place, &edit.series_id, first).is_some();
+            && rtdb_series::instant::Edit::deciding(&query.staged.instant_series, &edit.table, &edit.place, &edit.series_id, first).is_some();
         series_step::disturbs(relevant, first, last, masked)
     }
 
-    fn touches(&self, query: &Query, edit: &crate::instant::Edit, extent: (i64, i64)) -> bool {
+    fn touches(&self, query: &Query, edit: &rtdb_series::instant::Edit, extent: (i64, i64)) -> bool {
         let times = self.boundaries.get(&(edit.place.clone(), edit.series_id.clone()));
         let Some((plan, window)) = framed(query) else { return depends(query.predicate.valid, times, extent) };
         let first = times.and_then(|times| times.first()).copied().unwrap_or_else(|| plan.prior_lo(window.from));
@@ -743,9 +715,9 @@ impl Selection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{filter::Predicate, instant::{Edit, Op}, workspace::Workspace};
+    use crate::{filter::Predicate, workspace::Workspace};
     use rtdb_schema::model::{TableName, ValidTime};
-    use crate::{series_query::{Input, Operator, Reduction as Plan, encode_fields_with_attachment, encode_frame},
+    use rtdb_series::{instant::{Edit, Op}, series_query::{Input, Operator, Reduction as Plan, encode_fields_with_attachment, encode_frame},
         series_buckets::SeriesMeasure, series_frames::Spacing, series_resample::Method};
     use rtdb_storage_encoding::coord::{Cut, TimedCut};
     use rtdb_value::error::LimitKind;
@@ -1101,7 +1073,9 @@ mod tests {
         replacement.units.insert(b"unit/closed".to_vec());
         let mut edit = Edit { table: query.predicate.table.clone(), place: vec![1], series_id: vec![3],
             op: Op::Put(replacement), key_payload: vec![1], label: vec![1] };
-        crate::changes::purge_series_event(&mut edit, |unit| *unit == KeyId::of(b"unit/closed"));
+        if let Op::Put(sample) = &edit.op && sample.is_erased(|unit| *unit == KeyId::of(b"unit/closed")) {
+            edit.forget_key();
+        }
         assert_eq!(edit.op, Op::Point(20));
         assert!(answer.intersects(&query, &edit, true));
         edit.op = Op::Span { from: -10, to: Some(5) };

@@ -716,7 +716,7 @@ fn derived_write(effect: &Effect, derived: &std::collections::BTreeSet<rtdb_stor
         _ => return false,
     };
     let bound = rtdb_schema::model::TableName::new(&table.schema, &table.table)
-        .is_some_and(|name| rtdb_typed_model::bound::is_bound_table(&name));
+        .is_some_and(|name| rtdb_bounds::bound::is_bound_table(&name));
     log_entry_step::erasure_write(bound, put, derived.contains(table))
 }
 

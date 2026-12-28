@@ -4,10 +4,10 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_typed_model::{
     filter::{Column, Filter, IndexedMembership, Keyset, KeysetSide, MembershipRegistry, MembershipSelector, OrderKey, KeySource, Predicate, ValidSelect},
-    interest::{ChangeProjection, Selection},
     query::{FuseComponent, FuseRank, JoinLeft, JoinRight, Measure, Nearness, Projection, Query, Shape, SpatialArea, SpatialRelation, Staged},
-    submit::Guard,
 };
+use rtdb_changes::interest::{ChangeProjection, Selection};
+use rtdb_submit::submit::Guard;
 use rtdb_wire::status::Status;
 
 use crate::carried::{self, SelectorRow};
@@ -707,7 +707,7 @@ mod tests {
     #[test]
     fn only_answer_guards_carry_recipes_and_globals_stay_local() {
         use proto::guard::Guard as Wire;
-        use rtdb_typed_model::submit::GlobalRef;
+        use rtdb_submit::submit::GlobalRef;
         use rtdb_storage_encoding::coord::Version;
 
         let sealed = vec![1, 2];

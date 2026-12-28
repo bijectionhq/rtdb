@@ -28,12 +28,14 @@ verus = [
     "rtdb-keys/verus",
     "rtdb-tx-contract/verus",
     "rtdb-query/verus",
-    "rtdb-typed-model/verus",
+    "rtdb-typed-model/verus", "rtdb-changes/verus", "rtdb-submit/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-changes.workspace = true
+rtdb-submit.workspace = true
 rtdb-schema.workspace = true
 rtdb-format-keys.workspace = true
 rtdb-adapter-feeds = { workspace = true, features = ["writer"] }

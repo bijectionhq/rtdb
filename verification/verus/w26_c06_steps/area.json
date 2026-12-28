@@ -7,7 +7,7 @@
     "rust/crates/fold-persisted/src/persisted/read_set/charge.rs",
     "rust/crates/telemetry/src/metric_export/otlp/mod.rs",
     "rust/crates/session/src/inputs.rs",
-    "rust/crates/typed-model/src/submit/ordinal.rs"
+    "rust/crates/submit/src/submit/ordinal.rs"
   ],
   "flags": [
     "--edition",
@@ -49,8 +49,8 @@
     "proof::ledger_step::gained": "rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs",
     "proof::input_step::bind_one": "rust/crates/session/src/inputs/input_step.rs",
     "proof::laws::one_page_and_one_row_bind_the_original_arguments": "verification/verus/w26_c06_steps/laws.rs",
-    "proof::ordinal_step::ordinal_of": "rust/crates/typed-model/src/submit/ordinal_step.rs",
-    "proof::ordinal_step::index_of": "rust/crates/typed-model/src/submit/ordinal_step.rs",
+    "proof::ordinal_step::ordinal_of": "rust/crates/submit/src/submit/ordinal_step.rs",
+    "proof::ordinal_step::index_of": "rust/crates/submit/src/submit/ordinal_step.rs",
     "proof::laws::a_written_scale_reads_back_within_one_group": "verification/verus/w26_c06_steps/laws.rs",
     "proof::laws::the_lift_fills_the_last_fraction_group": "verification/verus/w26_c06_steps/laws.rs",
     "proof::laws::zero_groups_are_sized_like_digits": "verification/verus/w26_c06_steps/laws.rs",
@@ -541,14 +541,14 @@
       "defect": "Refuses the largest ordinal.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/ordinal_step.rs",
+          "file": "rust/crates/submit/src/submit/ordinal_step.rs",
           "find": "index as u64 > 0xffff_ffff",
           "replace": "index as u64 >= 0xffff_ffff"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/ordinal_step.rs",
+          "file": "rust/crates/submit/src/submit/ordinal_step.rs",
           "function": "ordinal_of",
           "category": "postcondition not satisfied"
         }
@@ -558,14 +558,14 @@
       "defect": "Tells the first slot for every mutation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/ordinal_step.rs",
+          "file": "rust/crates/submit/src/submit/ordinal_step.rs",
           "find": "    slot as usize\n}",
           "replace": "    0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/ordinal_step.rs",
+          "file": "rust/crates/submit/src/submit/ordinal_step.rs",
           "function": "index_of",
           "category": "postcondition not satisfied"
         }

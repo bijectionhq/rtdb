@@ -6,9 +6,9 @@ use rtdb_typed_model::{
     filter::{Column, Compare, Filter, Predicate, ValidSelect, WitnessSelection},
     query::{Answer, Query, Shape},
     read::TypedAnswer,
-    submit::{AtomicAdd, EraseScope, Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
     summary_witness::SummaryWitness,
 };
+use rtdb_submit::submit::{AtomicAdd, EraseScope, Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term};
 use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value as Typed};
 use rtdb_query::sections::query_witness::QueryReplay;
 use rtdb_index_witness::witness::WitnessEvidence;

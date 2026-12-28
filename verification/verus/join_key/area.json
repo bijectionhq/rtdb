@@ -21,12 +21,12 @@
   ],
   "required_functions": {
     "proof::model::F64::order_key": "verification/verus/join_key/proof.rs",
-    "proof::join_key::held_values_compare_alike": "rust/crates/typed-model/src/interest/ordered_key.rs",
-    "proof::join_key::has_order": "rust/crates/typed-model/src/interest/ordered_key.rs",
-    "proof::join_key::OrderedKey::values": "rust/crates/typed-model/src/interest/ordered_key.rs",
-    "proof::join_key::OrderedKey::eq": "rust/crates/typed-model/src/interest/ordered_key.rs",
-    "proof::join_key::OrderedKey::partial_cmp": "rust/crates/typed-model/src/interest/ordered_key.rs",
-    "proof::join_key::OrderedKey::cmp": "rust/crates/typed-model/src/interest/ordered_key.rs",
+    "proof::join_key::held_values_compare_alike": "rust/crates/changes/src/interest/ordered_key.rs",
+    "proof::join_key::has_order": "rust/crates/changes/src/interest/ordered_key.rs",
+    "proof::join_key::OrderedKey::values": "rust/crates/changes/src/interest/ordered_key.rs",
+    "proof::join_key::OrderedKey::eq": "rust/crates/changes/src/interest/ordered_key.rs",
+    "proof::join_key::OrderedKey::partial_cmp": "rust/crates/changes/src/interest/ordered_key.rs",
+    "proof::join_key::OrderedKey::cmp": "rust/crates/changes/src/interest/ordered_key.rs",
     "proof::laws::kinds_come_first": "verification/verus/join_key/laws.rs",
     "proof::laws::two_values": "verification/verus/join_key/laws.rs",
     "proof::laws::three_values": "verification/verus/join_key/laws.rs",
@@ -34,10 +34,10 @@
     "proof::laws::two_keys": "verification/verus/join_key/laws.rs",
     "proof::laws::three_keys": "verification/verus/join_key/laws.rs",
     "proof::laws::keys_are_ordered": "verification/verus/join_key/laws.rs",
-    "proof::join_key::OrderedKey::ordered": "rust/crates/typed-model/src/interest/ordered_key.rs",
-    "proof::join_key::OrderedKey::component": "rust/crates/typed-model/src/interest/ordered_key.rs",
-    "proof::join_key::OrderedKey::compare_under": "rust/crates/typed-model/src/interest/ordered_key.rs",
-    "proof::join_key::key_order_under_is": "rust/crates/typed-model/src/interest/ordered_key.rs"
+    "proof::join_key::OrderedKey::ordered": "rust/crates/changes/src/interest/ordered_key.rs",
+    "proof::join_key::OrderedKey::component": "rust/crates/changes/src/interest/ordered_key.rs",
+    "proof::join_key::OrderedKey::compare_under": "rust/crates/changes/src/interest/ordered_key.rs",
+    "proof::join_key::key_order_under_is": "rust/crates/changes/src/interest/ordered_key.rs"
   },
   "controls": {
     "f64_order_key_returns_raw_bits": {
@@ -61,14 +61,14 @@
       "defect": "A list counts as a value with an order, and a key holds it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "find": "pub fn has_order(value: &Value) -> bool {\n    match value {\n        Value::Null | Value::Bool(_) | Value::Int64(_) | Value::Float64(_) | Value::Utf8(_) | Value::Binary(_)\n        | Value::Timestamp(_) | Value::Id(_) | Value::Decimal { .. } => true,\n        Value::Vector(_) | Value::Point { .. } | Value::List(_) | Value::Struct(_) | Value::Geometry(_) => false,",
           "replace": "pub fn has_order(value: &Value) -> bool {\n    match value {\n        Value::Null | Value::Bool(_) | Value::Int64(_) | Value::Float64(_) | Value::Utf8(_) | Value::Binary(_)\n        | Value::Timestamp(_) | Value::Id(_) | Value::Decimal { .. } | Value::List(_) => true,\n        Value::Vector(_) | Value::Point { .. } | Value::Struct(_) | Value::Geometry(_) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "function": "has_order",
           "category": "postcondition not satisfied"
         }
@@ -78,14 +78,14 @@
       "defect": "The components that an index is asked for are left out.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "find": "{ self.0.as_slice() }",
           "replace": "{ &[] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "function": "values",
           "category": "postcondition not satisfied"
         }
@@ -95,14 +95,14 @@
       "defect": "No key equals another, so a map holds one key twice.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "find": "{ matches!(self.cmp(other), Ordering::Equal) }",
           "replace": "{ matches!(self.cmp(other), Ordering::Less) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -112,14 +112,14 @@
       "defect": "Two keys are told to have no order.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "find": "{ Some(self.cmp(other)) }",
           "replace": "{ None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }
@@ -129,14 +129,14 @@
       "defect": "The order of two keys is told the wrong way round.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "find": "keyset::componentwise(self.0.as_slice(), other.0.as_slice(), compare_values)",
           "replace": "keyset::componentwise(other.0.as_slice(), self.0.as_slice(), compare_values)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "function": "cmp",
           "category": "assertion failed"
         }
@@ -146,14 +146,14 @@
       "defect": "A key is made of a value that has no order.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "find": "            if !has_order(&values[at]) { return None; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "function": "ordered",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -163,14 +163,14 @@
       "defect": "Two positions compare as if every component ascended.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "find": "(compare_values(&left[i], &right[i]), descends(i)) }",
           "replace": "{ let _ = descends(i); (compare_values(&left[i], &right[i]), false) } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "function": "compare_under",
           "category": "unable to prove post-condition of closure"
         }
@@ -180,14 +180,14 @@
       "defect": "The text of a row is read as null.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "find": "Value::Utf8(text) => Some(Value::Utf8(text.clone())),",
           "replace": "Value::Utf8(_) => Some(Value::Null),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/ordered_key.rs",
+          "file": "rust/crates/changes/src/interest/ordered_key.rs",
           "function": "component",
           "category": "postcondition not satisfied"
         }

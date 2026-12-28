@@ -17,7 +17,7 @@ the newer-first overlay; it does not commute, so a history is a prefix and its
 tail, never an arbitrary hot/cold partition.
 
 A read over a window `W` is the fold read at its cut (`Fold.readCut`)
-restricted to `W`. The stop rule (`rtdb_typed_model::changes::HistoryWindow`, used by
+restricted to `W`. The stop rule (`rtdb_changes::changes::HistoryWindow`, used by
 the embedded `visible_history` and the hosted `VisibleHistory::settle`) keeps
 the newest versions until they define every instant of `W`, or until an erase,
 and drops the older tail. `stop_sound` is the law it rests on: once the kept
@@ -31,7 +31,7 @@ not, as long as it keeps the newest definer of every instant it reports.
 The Rust choice of versions is `changes/window_step.rs`, whose Verus laws conclude `RTDB.Read.PageLaws.KeepsNewest`.
 The Rust oracles are `the_needed_prefix_shows_what_the_whole_history_shows_in_the_window`
 and `the_window_closure_reports_what_the_whole_history_reports` in
-`rust/crates/typed-model/src/changes.rs`.
+`rust/crates/changes/src/changes.rs`.
 -/
 
 namespace RTDB.Read.VisibleWindow

@@ -232,7 +232,7 @@ pub fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A
         let transition = event.transition.as_ref().map(|_| {
             matches!(interests.target(interest), Some(super::interests::Target::Selection(_)))
         });
-        let ids_only = selection.projection == rtdb_typed_model::interest::ChangeProjection::Ids;
+        let ids_only = selection.projection == rtdb_changes::interest::ChangeProjection::Ids;
         if !step::event_disclosed(
             of_table, transition, event.writer_receipt.is_some(), event.event.is_some(), event_images(event, ids_only),
         ) {

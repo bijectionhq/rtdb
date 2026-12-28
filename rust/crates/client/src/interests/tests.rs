@@ -8,7 +8,8 @@ use rtdb_client_api::{
     ReadPage, ReadRequest, Rebuild, Schema, SchemaError, SchemaStatus, SubmitError,
 };
 use rtdb_client_api::RaisedFloor;
-use rtdb_typed_model::{changes::{ChangeGroup, LastRestore}, interest::ChangeProjection, submit::Submit};
+use rtdb_changes::{changes::{ChangeGroup, LastRestore}, interest::ChangeProjection};
+use rtdb_submit::submit::Submit;
 use rtdb_schema::model::TableName;
 use rtdb_storage_encoding::coord::{Cut, DatabaseId};
 use rtdb_value::{error::{Kind, UnavailableKind}, timestamp::Timestamp};

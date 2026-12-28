@@ -1,7 +1,7 @@
 {
   "summary": "Application and prior use of a retry key from typed submission evidence.",
   "caller_sources": [
-    "rust/crates/typed-model/src/submit.rs"
+    "rust/crates/submit/src/submit.rs"
   ],
   "flags": [
     "--edition",
@@ -13,22 +13,22 @@
   "required_functions": {
     "proof::laws::applied_has_known_prior_use": "verification/verus/w44_a15_steps/laws.rs",
     "proof::laws::neither_applied_nor_uncertain": "verification/verus/w44_a15_steps/laws.rs",
-    "proof::submit_step::is_applied": "rust/crates/typed-model/src/submit/submit_step.rs",
-    "proof::submit_step::prior_use_unknown": "rust/crates/typed-model/src/submit/submit_step.rs"
+    "proof::submit_step::is_applied": "rust/crates/submit/src/submit/submit_step.rs",
+    "proof::submit_step::prior_use_unknown": "rust/crates/submit/src/submit/submit_step.rs"
   },
   "controls": {
     "w44-a15-is-applied": {
       "defect": "Reports a validation as an applied submission.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "find": "matches!(kind, EvidenceKind::Applied)",
           "replace": "matches!(kind, EvidenceKind::Applied | EvidenceKind::Validated)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "function": "is_applied",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "Reports an ordinary unrecorded refusal as uncertain prior use.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "find": "matches!(kind, EvidenceKind::IncarnationChanged)",
           "replace": "matches!(kind, EvidenceKind::IncarnationChanged | EvidenceKind::OtherUnrecorded)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "function": "prior_use_unknown",
           "category": "postcondition not satisfied"
         }

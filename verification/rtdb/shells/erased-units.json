@@ -399,7 +399,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/client_write.rs",
+        "rust/crates/bounds/src/client_write.rs",
         "rust/crates/query/src/client_write.rs"
       ],
       "require": {

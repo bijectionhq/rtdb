@@ -2,7 +2,7 @@
   "summary": "The order and the bytes of a cut in rtdb_storage_encoding::coord: versions of two logs have no order (order), a basis is the database and then the version most significant byte first (encode, decode), and only sixteen bytes name a database (DatabaseId::from_slice). A submission incarnation preserves the database identity and all eight bytes of its marker.",
   "caller_sources": [
     "rust/crates/storage-encoding/src/coord.rs",
-    "rust/crates/typed-model/src/submit.rs"
+    "rust/crates/submit/src/submit.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -25,8 +25,8 @@
     "proof::laws::versions_of_two_logs_have_no_order": "verification/verus/cut_line/laws.rs",
     "proof::laws::one_log_is_a_line": "verification/verus/cut_line/laws.rs",
     "proof::laws::only_sixteen_bytes_name_a_database": "verification/verus/cut_line/laws.rs",
-    "proof::incarnation::DatabaseIncarnation::from_bytes": "rust/crates/typed-model/src/submit/incarnation.rs",
-    "proof::incarnation::DatabaseIncarnation::bytes": "rust/crates/typed-model/src/submit/incarnation.rs",
+    "proof::incarnation::DatabaseIncarnation::from_bytes": "rust/crates/submit/src/submit/incarnation.rs",
+    "proof::incarnation::DatabaseIncarnation::bytes": "rust/crates/submit/src/submit/incarnation.rs",
     "proof::laws::an_incarnation_reads_back": "verification/verus/cut_line/laws.rs"
   },
   "controls": {
@@ -153,14 +153,14 @@
       "defect": "Discards the high byte of the incarnation marker.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/incarnation.rs",
+          "file": "rust/crates/submit/src/submit/incarnation.rs",
           "find": "(b[16] as u64) << 56 | (b[17] as u64) << 48",
           "replace": "(b[17] as u64) << 48"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/incarnation.rs",
+          "file": "rust/crates/submit/src/submit/incarnation.rs",
           "function": "from_bytes",
           "category": "postcondition not satisfied"
         }
@@ -170,14 +170,14 @@
       "defect": "Writes the genesis marker for every incarnation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/incarnation.rs",
+          "file": "rust/crates/submit/src/submit/incarnation.rs",
           "find": "version: self.marker }.to_bytes()",
           "replace": "version: Version(0) }.to_bytes()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/incarnation.rs",
+          "file": "rust/crates/submit/src/submit/incarnation.rs",
           "function": "bytes",
           "category": "postcondition not satisfied"
         }

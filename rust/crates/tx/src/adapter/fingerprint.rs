@@ -6,7 +6,7 @@ mod fingerprint_step;
 use fingerprint_step as step;
 
 use prost::Message;
-use rtdb_typed_model::submit::{Commitments, Refusal, Submit};
+use rtdb_submit::submit::{Commitments, Refusal, Submit};
 use {rtdb_storage_encoding::hash::Digest, rtdb_value::error::Result as Checked};
 use sha2::{Digest as _, Sha256};
 
@@ -14,7 +14,7 @@ use rtdb_tx_contract::proto;
 pub(crate) use crate::family::request::recorded::{arm_commitment, commitments};
 use crate::family::{request::RecordedSubmission, typed};
 use crate::model::AdapterSubmission;
-use rtdb_typed_model::submit::DatabaseIncarnation;
+use rtdb_submit::submit::DatabaseIncarnation;
 
 /// SHA-256 of the submission's `rtdb.tx.SubmitCommitments` message, which has one encoding, under its domain tag.
 pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {

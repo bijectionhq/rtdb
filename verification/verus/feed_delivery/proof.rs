@@ -5,19 +5,19 @@ pub mod record_field;
 #[path = "../../../rust/crates/value/src/database/identity.rs"]
 pub mod database;
 
-#[path = "../../../rust/crates/typed-model/src/changes/delivery.rs"]
+#[path = "../../../rust/crates/changes/src/changes/delivery.rs"]
 mod delivery;
 
-#[path = "../../../rust/crates/typed-model/src/changes/replaced.rs"]
+#[path = "../../../rust/crates/changes/src/changes/replaced.rs"]
 mod replaced;
 
-#[path = "../../../rust/crates/typed-model/src/changes/told.rs"]
+#[path = "../../../rust/crates/changes/src/changes/told.rs"]
 mod told;
 
 #[path = "../../../rust/crates/query/src/changes/coverage.rs"]
 mod coverage;
 
-#[path = "../../../rust/crates/typed-model/src/changes/scoped_number.rs"]
+#[path = "../../../rust/crates/changes/src/changes/scoped_number.rs"]
 mod scoped_number;
 
 #[path = "../../../rust/crates/fold-persisted/src/history/signed_line.rs"]
@@ -39,8 +39,9 @@ pub mod position;
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_query;
 extern crate self as rtdb_typed_model;
+extern crate self as rtdb_changes;
 extern crate self as rtdb_value;
-#[path = "../../../rust/crates/typed-model/src/changes/writer_cursor.rs"]
+#[path = "../../../rust/crates/changes/src/changes/writer_cursor.rs"]
 mod writer_cursor;
 pub mod changes {
     pub use crate::coverage::Reach;

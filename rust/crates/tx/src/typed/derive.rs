@@ -74,7 +74,7 @@ pub trait RowHistories {
 }
 
 fn least_read(table: &TableRef, from: Timestamp) -> Timestamp {
-    let bound = TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_typed_model::bound::is_bound_table(&name));
+    let bound = TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_bounds::bound::is_bound_table(&name));
     if rtdb_typed_model::model::typed_table(&table.schema, &table.table) && !bound { Timestamp::MIN } else { from }
 }
 
@@ -1105,7 +1105,7 @@ impl RowEnds {
 /// effects of its own decision. A version an erase hid at the basis is no image, as every read takes it.
 fn record_wholesale_definition_changes(
     write: &StagedWrite, at_version: rtdb_storage_encoding::coord::Version, histories: &dyn RowHistories,
-    changes: &mut BTreeMap<TableName, rtdb_typed_model::submit::TableChanges>,
+    changes: &mut BTreeMap<TableName, rtdb_submit::submit::TableChanges>,
 ) -> Result<()> {
     let registry = cells::definitions();
     let Some(batch) = write.tables().get(&registry).and_then(|written| written.batch()) else { return Ok(()); };
@@ -1130,7 +1130,7 @@ fn record_wholesale_definition_changes(
 fn collect_table_candidate_images(
     defined: &Defined, table: &TableRef, generation: u64, batch: &rtdb_fold_persisted::live::IndexBatch,
     at_version: rtdb_storage_encoding::coord::Version, histories: &dyn RowHistories, erasures: &LineageErasures,
-    change: &mut rtdb_typed_model::submit::TableChanges,
+    change: &mut rtdb_submit::submit::TableChanges,
 ) -> Result<()> {
     let mut seen = BTreeSet::new();
     let view = batch.view();
@@ -1152,9 +1152,9 @@ fn collect_table_candidate_images(
 
 pub fn candidate_changes(
     write: &StagedWrite, at: u64, histories: &dyn RowHistories, base: &HeadState,
-) -> Result<BTreeMap<TableName, rtdb_typed_model::submit::TableChanges>> {
+) -> Result<BTreeMap<TableName, rtdb_submit::submit::TableChanges>> {
     let at_version = rtdb_storage_encoding::coord::Version(at);
-    let mut changes: BTreeMap<TableName, rtdb_typed_model::submit::TableChanges> = BTreeMap::new();
+    let mut changes: BTreeMap<TableName, rtdb_submit::submit::TableChanges> = BTreeMap::new();
     record_wholesale_definition_changes(write, at_version, histories, &mut changes)?;
     let definitions = definitions(write, histories)?;
     let erasures = base.snapshot().lineage_erasures();

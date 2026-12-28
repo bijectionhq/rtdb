@@ -3,9 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_typed_model::bound::ledger::{BlockRow, BoundRow, LEASE_MICROS, Mode};
-use rtdb_typed_model::{
-    bound::{self, BoundKey, LedgerKey, timeline::{Node, Place}},
+use rtdb_bounds::bound::ledger::{BlockRow, BoundRow, LEASE_MICROS, Mode};
+use rtdb_bounds::bound::{self, BoundKey, LedgerKey, timeline::{Node, Place}};
+use rtdb_submit::{
     submit::BatchOutcome,
     submit::{DeleteValidTime, Instant, BoundContributors, BoundCrossing, AtomicAdd, Capacity, CapacityDisclosure, Mutation, PutRow, Refusal, Submit, Term, UnitVersion, Write},
 };
@@ -451,7 +451,7 @@ fn a_zero_member_keeps_its_position_and_only_an_earlier_credit_can_fund_the_debi
     let frame = crate::adapter::SubmitFrame::decode(&bytes).unwrap();
     let cause = capacity(false, &[1], (1, 5));
     assert_eq!(frame.outcome(), &BatchOutcome::Refused(cause.clone()));
-    assert_eq!(frame.evidence([0; 32]), rtdb_typed_model::submit::Evidence::Refused(cause));
+    assert_eq!(frame.evidence([0; 32]), rtdb_submit::submit::Evidence::Refused(cause));
     let accepted = writes(&empty, vec![zero, credit, debit]);
     assert_eq!(moved(&accepted).1[&0].spent, 5);
 }
@@ -648,14 +648,14 @@ fn seeds(writes: &[Write]) -> Vec<bound::SeedRow> {
 
 fn seed_page(basis: u64, after: Option<&[u8]>, through: Option<&[u8]>, ids: &[&[u8]]) -> Submit {
     let at = |id: &[u8]| seat(id, 0).key();
-    Submit::seed_bound(super::DATABASE_ID.bytes(), super::page_key(), rtdb_typed_model::submit::BoundSeedPage {
+    Submit::seed_bound(super::DATABASE_ID.bytes(), super::page_key(), rtdb_submit::submit::BoundSeedPage {
         table: seats(), index: "charges".into(), generation: 3, basis, after: after.map(at), through: through.map(at),
         keys: ids.iter().map(|id| at(id)).collect(),
     })
 }
 
 fn seeding(view: &View, page: &Submit) -> Result<Resolution, Refusal> {
-    super::decide_with_principal(view, rtdb_typed_model::submit::SWEEP_PRINCIPAL, page)
+    super::decide_with_principal(view, rtdb_submit::submit::SWEEP_PRINCIPAL, page)
 }
 
 #[test]
@@ -668,7 +668,7 @@ fn a_stage_begins_a_bound_on_a_table_with_rows_and_counts_none_of_them() {
 
     let renewed = writes(&seeded(5, &[], Some(b"b"), false), vec![Mutation::Define(bounded(8, "amount"))]);
     assert!(seeds(&renewed).is_empty() && ended(&renewed).is_empty());
-    assert!(renewed.iter().any(|write| matches!(write, Write::Define { lineage: rtdb_typed_model::submit::Lineage::Evolves { staged, .. }, .. }
+    assert!(renewed.iter().any(|write| matches!(write, Write::Define { lineage: rtdb_submit::submit::Lineage::Evolves { staged, .. }, .. }
         if staged[0].seed == Some(3))), "a renewal keeps what is counted");
 }
 
@@ -728,7 +728,7 @@ fn a_definition_begins_a_bound_on_existing_rows_only_once_they_are_all_counted()
     with_block(&mut whole, &ledger, 0, &BlockRow { spent: 5, headroom: 0, lease_until: ALIVE, lent_under: 5 });
     let BatchOutcome::Writes { writes: activated, .. } = outcome_at(activate(&whole)) else { panic!("activation") };
     assert!(ended(&activated).is_empty() && activated.iter().any(|write| matches!(write,
-        Write::Define { lineage: rtdb_typed_model::submit::Lineage::Evolves { staged, bounds, .. }, .. }
+        Write::Define { lineage: rtdb_submit::submit::Lineage::Evolves { staged, bounds, .. }, .. }
             if staged.is_empty() && *bounds == std::collections::BTreeMap::from([("charges".to_owned(), 3)]))), "the declared bound keeps the seeded generation");
 
 }
@@ -805,7 +805,7 @@ fn a_definition_that_ends_a_bound_records_its_generation_and_deletes_no_ledger_r
     let lowered = writes(&two_owners(), vec![Mutation::Define(bounded(4, ""))]);
     assert!(ledger_puts(&lowered).is_empty() && deleted(&lowered).is_empty(),
         "a moved maximum binds at the bound's next movement: no row is rewritten");
-    assert!(lowered.iter().any(|write| matches!(write, Write::Define { lineage: rtdb_typed_model::submit::Lineage::Evolves { bounds, .. }, .. }
+    assert!(lowered.iter().any(|write| matches!(write, Write::Define { lineage: rtdb_submit::submit::Lineage::Evolves { bounds, .. }, .. }
         if *bounds == BTreeMap::from([("charges".to_owned(), 0)]))), "the bound keeps its generation");
 }
 
@@ -829,7 +829,7 @@ fn a_bound_declared_again_reads_nothing_an_earlier_declaration_left() {
 
 #[test]
 fn a_reclamation_deletes_only_stored_rows_of_an_ended_generation_and_only_for_the_writer() {
-    use rtdb_typed_model::submit::LedgerRow;
+    use rtdb_submit::submit::LedgerRow;
 
     let mut held = two_owners();
     let current = key(10, "").bound.begun(9);
@@ -844,7 +844,7 @@ fn a_reclamation_deletes_only_stored_rows_of_an_ended_generation_and_only_for_th
         nominated(bound::bound_ends_table().table, end.key()),
     ];
     let submit = Submit::reclaim_bounds(super::DATABASE_ID.bytes(), super::page_key(), page);
-    let decided = |view: &View| super::decide_with_principal(view, rtdb_typed_model::submit::SWEEP_PRINCIPAL, &submit);
+    let decided = |view: &View| super::decide_with_principal(view, rtdb_submit::submit::SWEEP_PRINCIPAL, &submit);
     assert!(matches!(decided(&held), Ok(Resolution::Validated { .. })), "no generation has ended");
     held.rows.insert((bound::bound_ends_table().table, end.key()), vec![end.clone()]);
     let BatchOutcome::Writes { writes, .. } = outcome_at(decided(&held)) else { panic!("a reclaimed page") };
@@ -855,7 +855,7 @@ fn a_reclamation_deletes_only_stored_rows_of_an_ended_generation_and_only_for_th
     assert!(writes.iter().all(|write| matches!(write, Write::Delete { valid: DeleteValidTime::All, .. })));
     assert!(matches!(decide(&held, &submit), Err(Refusal::InvalidMutation { mutation: 0 })), "only the writer reclaims");
     let foreign = Submit::reclaim_bounds(super::DATABASE_ID.bytes(), super::page_key(), vec![nominated(seats(), seat(b"a", 1).key())]);
-    assert!(matches!(super::decide_with_principal(&held, rtdb_typed_model::submit::SWEEP_PRINCIPAL, &foreign), Err(Refusal::InvalidMutation { mutation: 0 })));
+    assert!(matches!(super::decide_with_principal(&held, rtdb_submit::submit::SWEEP_PRINCIPAL, &foreign), Err(Refusal::InvalidMutation { mutation: 0 })));
 }
 
 #[test]

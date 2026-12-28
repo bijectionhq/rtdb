@@ -15,7 +15,7 @@
   "required_functions": {
     "proof::received_w42_step::resolve": "rust/crates/adapter-api/src/status/received/received_w42_step.rs",
     "proof::pause_step::bounded_nanos": "rust/crates/domain/src/pause/pause_step.rs",
-    "proof::bound_step::scope_value_admitted": "rust/crates/typed-model/src/bound/bound_step.rs",
+    "proof::bound_step::scope_value_admitted": "rust/crates/bounds/src/bound/bound_step.rs",
     "proof::laws::nested_detail": "verification/verus/w42_a15_steps/laws.rs",
     "proof::laws::widen_column": "verification/verus/w42_a15_steps/laws.rs",
     "proof::laws::missing_column": "verification/verus/w42_a15_steps/laws.rs",
@@ -60,14 +60,14 @@
       "defect": "Admits null in a non-nullable column.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "find": "    ty_admits || (nullable && is_null)",
           "replace": "    ty_admits || is_null"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "function": "scope_value_admitted",
           "category": "postcondition not satisfied"
         }

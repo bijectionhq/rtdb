@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/query/src/sections/index_seek/seek_step.rs"]
 mod seek_step;
-#[path = "../../../rust/crates/typed-model/src/planning/planning_step.rs"]
+#[path = "../../../rust/crates/typed-plan/src/planning/planning_step.rs"]
 mod planning_step;
 #[path = "../../../rust/crates/typed-model/src/query_witness/query_witness_step.rs"]
 mod query_witness_step;

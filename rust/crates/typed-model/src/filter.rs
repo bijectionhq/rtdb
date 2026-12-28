@@ -566,7 +566,7 @@ pub fn index_shape(filter: &Filter, most_ids: usize) -> Asked<'_> {
 }
 
 /// Both exact and prefix restrictions require nonempty partition keys.
-pub(crate) fn check_partitions(places: &BTreeSet<Vec<u8>>, families: &BTreeSet<Vec<u8>>) -> Result<(), String> {
+pub fn check_partitions(places: &BTreeSet<Vec<u8>>, families: &BTreeSet<Vec<u8>>) -> Result<(), String> {
     if !places.iter().all(|place| is_place(place)) {
         return Err("A partition key must be nonempty and fit in a key".to_owned());
     }

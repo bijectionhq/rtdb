@@ -5,9 +5,9 @@
 use std::collections::BTreeSet;
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_typed_model::changes::{EraseMarks, EraseSpan};
+use rtdb_changes::changes::{EraseMarks, EraseSpan};
 use rtdb_schema::instant::Sample;
-use rtdb_typed_model::instant::{Edit, Op, Reduction};
+use rtdb_series::instant::{Edit, Op, Reduction};
 use rtdb_typed_model::read::series::range::Index;
 use rtdb_format::timeseries::{TimeSeriesColumn, TimeSeriesValueRef, TimeSeriesValueType};
 use prost::Message;
@@ -851,7 +851,7 @@ impl InstantSeriesManifest {
         admit_cut(self.retained_floor, cut)
     }
 
-    pub fn record_edits(&mut self, version: Version, edits: &[rtdb_typed_model::instant::Edit]) {
+    pub fn record_edits(&mut self, version: Version, edits: &[rtdb_series::instant::Edit]) {
         if edits.is_empty() { return; }
         let mut batch = Revisions::default();
         for (i, edit) in edits.iter().enumerate() { batch.insert(i as u64, edit.clone()); }

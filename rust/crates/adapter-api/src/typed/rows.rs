@@ -17,10 +17,10 @@ use rtdb_schema::model::{
     self as typed, ColumnType, EXPIRES, ID, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value,
 };
 use rtdb_typed_model::read::arrow_rows;
-use rtdb_typed_model::submit::{ColumnarSubmitBatch, Instant, PutRow, Term};
+use rtdb_submit::submit::{ColumnarSubmitBatch, Instant, PutRow, Term};
 use rtdb_wire::status::Status;
 
-pub use rtdb_typed_model::submit::ColumnarSubmitBatch as SubmitBatch;
+pub use rtdb_submit::submit::ColumnarSubmitBatch as SubmitBatch;
 
 use super::{append::AppendEnvelopeError, reply_bytes::ReplyBytes};
 use rtdb_columnar::ipc::FundedIpcAllocator;
@@ -87,7 +87,7 @@ fn write_batch(batch: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Resul
 }
 
 pub(super) fn value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<Value, Status> {
-    rtdb_typed_model::submit::columnar::arrow_value_at(ty, array, index).map_err(invalid)
+    rtdb_submit::submit::columnar::arrow_value_at(ty, array, index).map_err(invalid)
 }
 
 fn micros(batch: &RecordBatch, name: &str, index: usize) -> Result<Option<i64>, Status> {
@@ -276,7 +276,7 @@ fn decode_row(
     let columns = decode_columns(def, batch, index)?;
     Ok(Row {
         key: rtdb_schema::model::PrimaryKey { prefix: place, suffix: id.to_vec() },
-        units: rtdb_typed_model::submit::columnar::row_units(units, index).map_err(invalid)?,
+        units: rtdb_submit::submit::columnar::row_units(units, index).map_err(invalid)?,
         valid,
         expires,
         columns,
@@ -381,7 +381,7 @@ fn untyped_layout(bytes: &[u8]) -> Result<TableDef, Status> {
 }
 
 pub(super) fn column_type(field: &Field) -> Result<ColumnType, Status> {
-    rtdb_typed_model::submit::columnar::column_type_from_field(field).map_err(invalid)
+    rtdb_submit::submit::columnar::column_type_from_field(field).map_err(invalid)
 }
 
 #[cfg(test)]

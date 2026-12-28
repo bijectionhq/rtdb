@@ -11,6 +11,7 @@ sql = ["dep:rtdb-sql-syntax"]
 ephemeral = ["dep:rtdb-engine", "dep:rtdb-engine-memory", "dep:rtdb-trust", "dep:rtdb-schema-vocab", "dep:rtdb-session", "dep:tokio", "dep:tokio-util"]
 
 [dependencies]
+rtdb-submit = { workspace = true, features = ["arrow"] }
 rtdb-schema.workspace = true
 rtdb-sql-syntax = { workspace = true, optional = true }
 rtdb-budget.workspace = true

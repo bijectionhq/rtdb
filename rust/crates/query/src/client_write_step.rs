@@ -6,7 +6,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_typed_model::client_write::gate::{may_touch, Act, Caller, Owner};
+use rtdb_bounds::client_write::gate::{may_touch, Act, Caller, Owner};
 
 /// The only table check a mutation requires, independently of the units it names.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

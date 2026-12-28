@@ -15,12 +15,12 @@ use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinStat
 use rtdb_domain::region_answer::RegionServed;
 use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
-use rtdb_typed_model::submit::HistoryWindow;
+use rtdb_submit::submit::HistoryWindow;
 use rtdb_storage_encoding::coord::TerminalCut;
 use rtdb_fold_persisted::obligations::Disposition;
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use {
-    rtdb_typed_model::submit::{AdapterHandoff, AdapterWriter},
+    rtdb_submit::submit::{AdapterHandoff, AdapterWriter},
     rtdb_storage_encoding::coord::{TimedCut as Cut, Version, WriterEpoch},
     rtdb_value::timestamp::Timestamp,
 };

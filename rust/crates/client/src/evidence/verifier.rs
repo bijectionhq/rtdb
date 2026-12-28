@@ -69,7 +69,7 @@ impl EvidenceVerifier {
 
     /// Reconstructs the expected decision from the caller's submission, never from the proof.
     pub fn decision(
-        &self, database: DatabaseId, owner: crate::OwnerId, submit: &rtdb_typed_model::submit::Submit,
+        &self, database: DatabaseId, owner: crate::OwnerId, submit: &rtdb_submit::submit::Submit,
         proof: &CommitProof, require_keeper_quorum: bool,
     ) -> Result<CommitReceipt, Anomaly> {
         let bytes = proof::open(proof::DECISION_V1, proof.as_bytes()).ok_or_else(malformed)?;

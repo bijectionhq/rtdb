@@ -368,7 +368,7 @@ class Architecture(unittest.TestCase):
     def test_another_repository_reaches_the_storage_model_through_the_facade(self):
         target = '## Internal crates\n**Internal to RTDB.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.INTERNAL)) + '.'
         self.assertEqual(ideal.check_internal(target, '# comment\nrtdb-client-api\tanother\tpinned'), [])
-        for name in ('budget', 'conformance', 'frame-evidence', 'history', 'storage-encoding', 'typed-model'):
+        for name in ('bounds', 'budget', 'changes', 'conformance', 'frame-evidence', 'history', 'series', 'storage-encoding', 'submit', 'typed-model', 'typed-plan'):
             self.assertEqual(len(ideal.check_internal(target, f'rtdb-{name}\tanother\tpinned')), 1, name)
         self.assertEqual(len(ideal.check_internal('', '')), len(ideal.INTERNAL))
 
@@ -395,7 +395,7 @@ class Architecture(unittest.TestCase):
             source = repo / 'lib.rs'
             source.write_text('// maintained views\npub use rtdb_typed_model::query::Query; fn show(maintained: bool) {}')
             self.assertEqual(ideal.module_uses(packages, repo), set())
-            for module in ('seek', 'planning', 'workspace', 'algebra', 'replication', 'maintained'):
+            for module in ('seek', 'workspace', 'replication', 'maintained'):
                 source.write_text(f'use rtdb_typed_model as model; pub use model::{{query::Query, {module} as leaked}};')
                 edge = ('module', 'lib.rs', f'rtdb-typed-model::{module}')
                 self.assertEqual(ideal.module_uses(packages, repo), {edge})

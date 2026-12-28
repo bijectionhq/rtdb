@@ -15,8 +15,8 @@
   "required_functions": {
     "proof::laws::posted_entry_recovers_row": "verification/verus/change_reach/laws.rs",
     "proof::primary_key::encode_row_key": "rust/crates/schema/src/model/primary_key.rs",
-    "proof::addresses::block_key_of": "rust/crates/typed-model/src/bound/addresses.rs",
-    "proof::addresses::parent_key_of": "rust/crates/typed-model/src/bound/addresses.rs",
+    "proof::addresses::block_key_of": "rust/crates/bounds/src/bound/addresses.rs",
+    "proof::addresses::parent_key_of": "rust/crates/bounds/src/bound/addresses.rs",
     "proof::keys::entry_row": "rust/crates/typed-model/src/seek/keys.rs",
     "proof::keys::places_key": "rust/crates/typed-model/src/seek/keys.rs",
     "proof::keys::row_point": "rust/crates/typed-model/src/seek/keys.rs",
@@ -91,14 +91,14 @@
       "defect": "Swaps the bound identity and parent place.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/addresses.rs",
+          "file": "rust/crates/bounds/src/bound/addresses.rs",
           "find": "encode_row_key(&PARENT_PREFIX, id)",
           "replace": "encode_row_key(id, &PARENT_PREFIX)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/addresses.rs",
+          "file": "rust/crates/bounds/src/bound/addresses.rs",
           "function": "parent_key_of",
           "category": "postcondition not satisfied"
         }
@@ -108,14 +108,14 @@
       "defect": "Writes an owner block at the parent place.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/addresses.rs",
+          "file": "rust/crates/bounds/src/bound/addresses.rs",
           "find": "encode_row_key(&big_endian::encode(owner), id)",
           "replace": "encode_row_key(&PARENT_PREFIX, id)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/addresses.rs",
+          "file": "rust/crates/bounds/src/bound/addresses.rs",
           "function": "block_key_of",
           "category": "postcondition not satisfied"
         }

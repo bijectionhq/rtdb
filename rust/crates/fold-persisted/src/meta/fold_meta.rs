@@ -333,7 +333,7 @@ impl Default for HeadLimits {
         Self {
             tables: 16_384, definitions_per_table: 256, scoped_holds: 256,
             pins: rtdb_history::history_pin::DEFAULT_PIN_LIMITS,
-            instant_series_bytes: rtdb_typed_model::instant::MAX_INSTANT_SERIES_BYTES,
+            instant_series_bytes: rtdb_series::instant::MAX_INSTANT_SERIES_BYTES,
         }
     }
 }
@@ -657,7 +657,7 @@ impl DbHead {
             // On another line the rows are named by the record that reflects the erase, and it has no version before that.
             if !self.contains_origin(Basis::new(issuer, at)) || !asked(at) { return None; }
             let names = resolved.is_some_and(|last| self.closing_names_table(masks, table, at, last.0));
-            rtdb_typed_model::changes::reaches_table(resolved.is_some(), names).then_some(at)
+            rtdb_changes::changes::reaches_table(resolved.is_some(), names).then_some(at)
         })
     }
 

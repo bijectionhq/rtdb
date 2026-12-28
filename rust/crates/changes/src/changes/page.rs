@@ -51,7 +51,7 @@ impl RowChange {
     /// Whether the edit of a series is of the event's own address. Any other action has no edit.
     fn series_agrees(&self) -> bool {
         let ChangeAction::InstantSeries(edit) = &self.action else { return true; };
-        let units = if let crate::instant::Op::Put(sample) = &edit.op { Some(sample.units.len()) } else { None };
+        let units = if let rtdb_series::instant::Op::Put(sample) = &edit.op { Some(sample.units.len()) } else { None };
         page_evidence_step::series_agrees(
             edit.place == self.place, edit.table == self.table, edit.series_id == self.id, units,
         )

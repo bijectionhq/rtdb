@@ -25,7 +25,7 @@ fn query_work_plan_receipt_round_trips_over_protobuf_wire_bytes() {
         v1::tables::{QueryWork, query_work},
         typed::work::{plan_receipt_from_wire, plan_receipt_to_wire},
     };
-    use rtdb_typed_model::planning::{
+    use rtdb_typed_plan::planning::{
         PhysicalStrategy, PlanDomain, PlanReceipt, RejectedCandidate, RejectionReason, SelectionBasis,
     };
 

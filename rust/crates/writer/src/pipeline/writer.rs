@@ -137,7 +137,7 @@ use rtdb_fold_persisted::router_rows::{decode_generation, router_row_id};
 use rtdb_index::generation::{router_generations_table, router_models_table};
 use crate::speculation::{DecisionSnapshot, PreResolved, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision, unread_status};
 use rtdb_writer_index::publication::PublicationAdmission;
-use rtdb_typed_model::submit::Decided;
+use rtdb_submit::submit::Decided;
 use super::adapter_submit::not_seat;
 use super::grant::scope_step;
 use super::receipt_evidence::{ReceiptsNow, Recorded};
@@ -231,7 +231,7 @@ pub enum Origin {
     /// receipt and the frame that proves it.
     Typed {
         epoch: u64,
-        grant: Option<rtdb_typed_model::submit::SubmitGrant>,
+        grant: Option<rtdb_submit::submit::SubmitGrant>,
         options: AdapterSubmitOptions,
         reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
     },
@@ -328,7 +328,7 @@ pub(super) enum TransactionOrder<'a> {
     Granted { epoch: u64, expiry: Timestamp, erases: bool },
     Typed {
         epoch: u64,
-        grant: Option<&'a rtdb_typed_model::submit::SubmitGrant>,
+        grant: Option<&'a rtdb_submit::submit::SubmitGrant>,
         scope: Option<&'a SubmitScope>,
         require_dedicated_turn: bool,
     },
@@ -880,8 +880,8 @@ impl WriterHandle {
     /// head and group-committed with the writes beside it, one frame of a shared batch, and keeps its own receipt.
     /// The answer carries its own frame with its inclusion proof under the original seal of the batch holding it.
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
-        grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_submit::submit::Submit,
+        grant: Option<rtdb_submit::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_premises(
             epoch, principal, submit, grant, visibility,
@@ -893,8 +893,8 @@ impl WriterHandle {
     /// Carries the optional attempt and the writer's standing to the owner that decides the submission.
     /// Public writers also use the reservation book because they can overlap a public reservation.
     pub async fn adapter_submit_ordered(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
-        grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_submit::submit::Submit,
+        grant: Option<rtdb_submit::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         turn: rtdb_tx_contract::reservation::Turn, work: Option<rtdb_query::submit::SubmitWork>, options: AdapterSubmitOptions,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_premises(epoch, principal, submit, grant, visibility, turn, work, options,
@@ -902,10 +902,10 @@ impl WriterHandle {
     }
 
     pub async fn adapter_submit_with_premises(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
-        grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_submit::submit::Submit,
+        grant: Option<rtdb_submit::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         turn: rtdb_tx_contract::reservation::Turn, work: Option<rtdb_query::submit::SubmitWork>, options: AdapterSubmitOptions,
-        expected_incarnation: Option<rtdb_typed_model::submit::DatabaseIncarnation>,
+        expected_incarnation: Option<rtdb_submit::submit::DatabaseIncarnation>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         maintenance_authority::require_public_submit(&submit).map_err(Anomaly::with_prior_use_unknown)?;
         let database = Uuid::from_bytes(self.database_id);
@@ -927,7 +927,7 @@ impl WriterHandle {
     }
 
     async fn order_adapter(
-        &self, epoch: u64, request: GuardedWrite, grant: Option<rtdb_typed_model::submit::SubmitGrant>,
+        &self, epoch: u64, request: GuardedWrite, grant: Option<rtdb_submit::submit::SubmitGrant>,
         mut options: AdapterSubmitOptions, looked_up: Arc<OwnAnswers>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let mut reordering = Reordering::new(reorder_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant));
@@ -1176,10 +1176,10 @@ impl WriterHandle {
 
     /// Locates the ordered submit port even while there is no speculative head.
     /// Only the writer's ordered decision admits fresh work under this epoch.
-    pub fn bind_submit_writer(&self) -> Result<rtdb_typed_model::submit::AdapterWriter> {
+    pub fn bind_submit_writer(&self) -> Result<rtdb_submit::submit::AdapterWriter> {
         if self.actor_gone() { return Err(self.unsent(asked::Asked::Step)); }
         let epoch = self.status.borrow().seated_epoch.ok_or_else(no_writer)?;
-        Ok(rtdb_typed_model::submit::AdapterWriter { db_log: LogId::of(DatabaseId(self.database_id)), epoch })
+        Ok(rtdb_submit::submit::AdapterWriter { db_log: LogId::of(DatabaseId(self.database_id)), epoch })
     }
 
     /// Reads the live floor and committed family masks on the caller's task, even with appends in flight.
@@ -3203,7 +3203,7 @@ impl Reordering {
 }
 
 fn reorder_caller_end(
-    within: Option<rtdb_typed_model::submit::HistoryWindow>, grant: Option<rtdb_typed_model::submit::SubmitGrant>,
+    within: Option<rtdb_submit::submit::HistoryWindow>, grant: Option<rtdb_submit::submit::SubmitGrant>,
 ) -> Option<Timestamp> {
     rtdb_storage_encoding::tighter_limit::tighter_limit(within.and_then(|within| within.before()), grant.map(|grant| grant.expiry))
 }

@@ -61,7 +61,7 @@ impl StoredPartBody {
 #[cfg(test)]
 mod tests {
     use rtdb_schema::model::{TableDef, TableName, ValidMode};
-    use rtdb_typed_model::submit::{Guard, Mutation};
+    use rtdb_submit::submit::{Guard, Mutation};
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;

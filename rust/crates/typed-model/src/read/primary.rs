@@ -18,7 +18,6 @@ use rtdb_storage_encoding::primary_order::primary_cmp;
 pub mod primary_step;
 
 /// Metadata key tagging columns whose Arrow physical type alone does not name their RTDB typed type.
-#[cfg(feature = "arrow")]
 pub const ARROW_TYPED_KEY: &str = "rtdb.typed";
 #[cfg(feature = "arrow")]
 pub const ARROW_ORIGIN: &str = "_origin";

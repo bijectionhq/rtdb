@@ -1,6 +1,6 @@
 //! What a frame header states of a recorded decision.
 //!
-//! [`rtdb_typed_model::submit::decision::commitment`] says what the commitment binds. This rule says of whom: the header states
+//! [`rtdb_submit::submit::decision::commitment`] says what the commitment binds. This rule says of whom: the header states
 //! that function's value at the binding, key and outcome of the one record it is given. The Verus area
 //! `header_commitment` proves it.
 

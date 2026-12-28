@@ -37,7 +37,7 @@ use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalRecord, fixture_decisions};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
 use fixtures::{hosted_cell::HostedCell, sealed::{CellLogs, cut_views, register_database, sealed_changes_reader, seal_with_hold}};
-use rtdb_typed_model::submit as adapter;
+use rtdb_submit::submit as adapter;
 use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_value::{
@@ -1206,7 +1206,8 @@ fn counted(page: &proto::ReadPage) -> u64 {
 
 #[tokio::test]
 async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_its_pin() {
-    use rtdb_typed_model::{filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, KeySource, KeyInputs}, interest::Selection};
+    use rtdb_typed_model::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, KeySource, KeyInputs};
+    use rtdb_changes::interest::Selection;
     use rtdb_schema::model::{IndexDef, IndexKind};
     use rtdb_adapter_api::v1::changes_frame::Outcome;
 
@@ -1272,7 +1273,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         selector: MembershipSelector::Range { lower: None, upper: None },
     };
     let selection = Selection {
-        table: table(), partition_in: Default::default(), partition_prefixes: Default::default(), projection: rtdb_typed_model::interest::ChangeProjection::Ids,
+        table: table(), partition_in: Default::default(), partition_prefixes: Default::default(), projection: rtdb_changes::interest::ChangeProjection::Ids,
         filter: Some(Filter::KeyIn {
             union: KeyInputs::new([
                 KeySource::Indexed { output_prefix: b"team".to_vec(), membership: membership.clone() },

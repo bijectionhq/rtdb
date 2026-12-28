@@ -8,7 +8,7 @@ use prost::Message;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_index::read_token::READ_ENVELOPE_BYTES;
 use rtdb_schema::model::{MAX_KEY_BYTES, TableName};
-use rtdb_typed_model::submit::{SUBMIT_ENVELOPE, SubmitEnvelope, SubmitRecords};
+use rtdb_submit::submit::{SUBMIT_ENVELOPE, SubmitEnvelope, SubmitRecords};
 use rtdb_value::error::Anomaly;
 use rtdb_wire::status::Status;
 
@@ -129,7 +129,7 @@ pub fn limits(expects_versions: bool) -> SubmitEnvelope {
     SubmitEnvelope::limits(expects_versions)
 }
 
-/// Whether the submitted erases fit the one piece that they share, as [`rtdb_typed_model::submit::Submit::local_plan`] has it.
+/// Whether the submitted erases fit the one piece that they share, as [`rtdb_submit::submit::Submit::local_plan`] has it.
 fn erases_fit(request: &crate::v1::TransactRequest) -> bool {
     let (mutations, bytes) = arm_erases(request)
         .fold((0, 0), |held, erase| append_w38_step::with_erase(held, erase.encoded_len()));
@@ -383,7 +383,7 @@ mod tests {
             ..Default::default()
         };
         let piece = SUBMIT_ENVELOPE.max_bytes as usize;
-        let batch = rtdb_typed_model::submit::SUBMIT_BATCH.max_bytes as usize;
+        let batch = rtdb_submit::submit::SUBMIT_BATCH.max_bytes as usize;
         let exceeded = |request: &crate::v1::TransactRequest, bytes|
             matches!(framing(request, bytes), Err(AppendEnvelopeError::EnvelopeExceeded));
         assert_eq!(framing(&request, batch).unwrap().bytes, batch);
@@ -419,7 +419,7 @@ mod tests {
 
     #[test]
     fn both_codecs_apply_the_same_indivisible_erase_limit() {
-        use rtdb_typed_model::submit::{EraseScope, Mutation, SubmissionPlan, Submit};
+        use rtdb_submit::submit::{EraseScope, Mutation, SubmissionPlan, Submit};
         use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_domain::retry_identity::RetryIdentity};
         let database = DatabaseId([6; 16]);
         let erase = |n: u32| Mutation::Erase(EraseScope { scope_keys: [u64::from(n).to_be_bytes().to_vec()].into() });

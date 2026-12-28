@@ -175,9 +175,9 @@ pub fn at(index: usize) -> i64 {
 }
 
 /// The typed submission of `ops` at step `index`.
-fn submission(ops: &[Typed], index: usize) -> rtdb_typed_model::submit::Submit {
+fn submission(ops: &[Typed], index: usize) -> rtdb_submit::submit::Submit {
     use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value as CellValue};
-    use rtdb_typed_model::submit::{AtomicAdd, EraseScope, Instant, Mutation, PutRow, Submit, Term};
+    use rtdb_submit::submit::{AtomicAdd, EraseScope, Instant, Mutation, PutRow, Submit, Term};
 
     const KEY_PREFIX: &[u8] = b"home";
     let table = TableName::new("app", "rows").unwrap();
@@ -482,7 +482,7 @@ async fn run(workload: &Workload) -> Result<(DifferentialCell, Vec<Json>)> {
             (Some(request), _) => {
                 requests.push(json!(hex(&rtdb_tx::transact::peer::encode(&request)?)));
                 let receipt = pipeline.transact(request).await?;
-                assert!(receipt.adapter.is_none() || matches!(receipt.adapter, Some(rtdb_typed_model::submit::Evidence::Applied { .. })),
+                assert!(receipt.adapter.is_none() || matches!(receipt.adapter, Some(rtdb_submit::submit::Evidence::Applied { .. })),
                     "{}: step {index} was not applied: {receipt:?}", workload.name);
             }
             (None, Write::Restore(to)) => {

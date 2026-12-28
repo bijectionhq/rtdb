@@ -250,7 +250,7 @@ pub fn router_rows_changed(head: &HeadState, after: u64) -> bool {
 #[test]
 fn series_only_activity_includes_retractions_and_replacements_at_the_exclusive_resume() {
     use rtdb_schema::instant::Sample;
-    use rtdb_typed_model::instant::{Edit, Op};
+    use rtdb_series::instant::{Edit, Op};
     use rtdb_storage_encoding::coord::Version;
     let keys = rtdb_keys::lineage::LineageKeys::derive(&[7; 32]).unwrap();
     let mut manifest = rtdb_fold_persisted::history::InstantSeriesManifest::default();

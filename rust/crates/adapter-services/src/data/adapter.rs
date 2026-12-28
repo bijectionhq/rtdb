@@ -16,7 +16,7 @@ use rtdb_query::sections::query_witness::QueryReplay;
 
 use bytes::Bytes;
 use rtdb_typed_model::filter::WitnessSelection;
-use rtdb_typed_model::interest::IndexedSelection;
+use rtdb_changes::interest::IndexedSelection;
 use rtdb_query::interest::WitnessInterest;
 use rtdb_query::sections::read::AnswerWitness;
 use rtdb_adapter_api::typed as typed_wire;
@@ -1016,7 +1016,7 @@ impl ReadCall {
                     after_event: request.after_event.cloned(), through_event: None,
                     range_completeness: Vec::new(),
                     // It answers no interest in rows, so it leaves none of their changes out.
-                    left_out: Some(rtdb_adapter_api::typed::changes::left_out_to_wire(rtdb_typed_model::changes::LeftOut::Nothing)),
+                    left_out: Some(rtdb_adapter_api::typed::changes::left_out_to_wire(rtdb_changes::changes::LeftOut::Nothing)),
                 }),
             }
         } else {
@@ -1095,7 +1095,7 @@ impl WriteCall {
         let nothing_appended = !self.cancellation.is_cancelled() && !append.is_decided();
         match (outcome, retry_key) {
             (Err(refused), Some(retry_key)) => {
-                let key = rtdb_typed_model::submit::receipt_key(&self.receipt_principal(), &retry_key);
+                let key = rtdb_submit::submit::receipt_key(&self.receipt_principal(), &retry_key);
                 if refused.leaves_open(crate::protocol::Verb::Transact) || self.key_applied(&change, &key).await {
                     Ok(unsettled_submit(refused.into_reason(), nothing_appended))
                 } else {
@@ -1179,7 +1179,7 @@ impl WriteCall {
     async fn finish_submit(
         &self, writer: WriterBinding, principal: [u8; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity,
         requirement: rtdb_frame_evidence::commit_proof::CommitRequirement, expected_versions: Option<VersionExpectation>,
-        result: rtdb_value::error::Result<(rtdb_typed_model::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
+        result: rtdb_value::error::Result<(rtdb_submit::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
     ) -> WriteOutcome<SubmitResult> {
         use crate::protocol::status::indeterminate_submit;
         use authority_step::SubmitFailure;
@@ -1246,7 +1246,7 @@ impl WriteCall {
     /// The reply to `receipt`, with its own frame under that frame's Exact seal. It proves an applied batch and a recorded
     /// refusal alike: a caller that cannot check a refusal could not tell a lost write from a refused one.
     async fn submit_receipt(
-        &self, database: DatabaseId, receipt: &rtdb_typed_model::submit::AdapterReceipt,
+        &self, database: DatabaseId, receipt: &rtdb_submit::submit::AdapterReceipt,
         exact: Option<rtdb_log::sealed_frame::SealedFrame>,
         requirement: rtdb_frame_evidence::commit_proof::CommitRequirement,
     ) -> Outcome<SubmitResult> {
@@ -1281,7 +1281,7 @@ impl WriteCall {
     }
 
     fn recorded_evidence(
-        receipt: &rtdb_typed_model::submit::AdapterReceipt, cut: &proto::Cut, exact: Option<rtdb_log::sealed_frame::SealedFrame>,
+        receipt: &rtdb_submit::submit::AdapterReceipt, cut: &proto::Cut, exact: Option<rtdb_log::sealed_frame::SealedFrame>,
     ) -> Outcome<Option<proto::RecordedRefusalEvidence>> {
         // A decision of an in-process caller signed no commitment, and its refusal stays unproved.
         let evidence = match receipt.decision {
@@ -1326,7 +1326,7 @@ impl WriteCall {
             cell: capability.cell().as_str(), pool: capability.pool().as_str(),
         };
         let mut certificate = proto::ErasureCertificate {
-            erasure_id: Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(position, ordinal)),
+            erasure_id: Bytes::copy_from_slice(&rtdb_submit::submit::erasure_id(position, ordinal)),
             erased_at_micros: Some(erased.system_time.0), status: Some(status as i32), proof: Bytes::new(),
         };
         rtdb_adapter_api::evidence::answer::seal_erasure(
@@ -1480,7 +1480,7 @@ impl WriteCall {
 
     async fn release_submit_work(
         &self, writer: WriterBinding, basis: Option<InflightBasis>, work: Option<SubmitWork>, refusal: Option<authority_step::WorkRefusal>,
-    ) -> Option<rtdb_typed_model::submit::SubmitWorkReport> {
+    ) -> Option<rtdb_submit::submit::SubmitWorkReport> {
         match authority_step::refusal_work(basis, work, refusal) {
             Some((basis, work)) => {
                 let attachment = self.attachment();
@@ -1537,8 +1537,8 @@ fn floor_holder_to_wire(holder: rtdb_history::history_pin::FloorHolder) -> proto
 }
 
 /// A capability's expiry and independently granted erasure authority for writer order.
-fn submit_grant(principal: &Principal) -> Option<rtdb_typed_model::submit::SubmitGrant> {
-    principal.role_session().map(|cap| rtdb_typed_model::submit::SubmitGrant {
+fn submit_grant(principal: &Principal) -> Option<rtdb_submit::submit::SubmitGrant> {
+    principal.role_session().map(|cap| rtdb_submit::submit::SubmitGrant {
         expiry: rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros()),
         erases: cap.rights().contains(Right::Erase),
     })
@@ -1825,7 +1825,7 @@ mod tests {
         use crate::protocol::proto::WriterEpochStale;
         use rtdb_cell::maintenance::due_store::DueStore;
         use rtdb_cell::seat::Seat;
-        use rtdb_typed_model::submit::AdapterReceipt;
+        use rtdb_submit::submit::AdapterReceipt;
         use rtdb_value::timestamp::Timestamp;
         use uuid::Uuid;
 
@@ -1990,7 +1990,7 @@ mod tests {
         async fn fused_observations_open_at_the_reply_cut_with_their_own_table_selections() {
             use proto::query::{Fuse, Shape, Text, fuse::Component, fuse::component::Rank};
             use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName};
-            use rtdb_typed_model::submit as typed;
+            use rtdb_submit::submit as typed;
 
             let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
@@ -2064,8 +2064,8 @@ mod tests {
             use rtdb_typed_model::{
                 filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, KeySource, KeyInputs, Predicate, ValidSelect},
                 query::{FuseComponent, FuseRank, Projection, Query, Shape},
-                submit as typed,
             };
+            use rtdb_submit::submit as typed;
             use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value};
 
             let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
@@ -2197,16 +2197,16 @@ mod tests {
             interests.register_target(10, Target::Witnessed(witness), 1, None).unwrap();
             let witness = port.admit_witness(interests.admission(1).unwrap(), &home_seal, true, &Default::default()).await.unwrap();
             interests.register_target(9, Target::Witnessed(witness), 1, None).unwrap();
-            let selection = IndexedSelection::new(rtdb_typed_model::interest::Selection {
+            let selection = IndexedSelection::new(rtdb_changes::interest::Selection {
                 table: table.clone(), partition_in: Default::default(), partition_prefixes: Default::default(),
-                filter: union.predicate.filter, projection: rtdb_typed_model::interest::ChangeProjection::Ids,
+                filter: union.predicate.filter, projection: rtdb_changes::interest::ChangeProjection::Ids,
             }).unwrap();
             let mut capture_charge = cell.memory.try_reserve(0).unwrap();
             let witness = port.admit_indexed_selection(
                 interests.admission(1).unwrap(), selection.clone(), before, true, Arc::get_mut(&mut capture_charge).unwrap(), &Default::default(),
             ).await.unwrap();
             assert!(capture_charge.bytes() > 0);
-            assert!(witness.interest.rows().unwrap().projection == rtdb_typed_model::interest::ChangeProjection::Ids);
+            assert!(witness.interest.rows().unwrap().projection == rtdb_changes::interest::ChangeProjection::Ids);
             interests.register_target(12, Target::Witnessed(witness), 1, Some(capture_charge)).unwrap();
             let mut exhausted = rtdb_budget::memory::MemoryBudget::new(0).try_reserve(0).unwrap();
             assert_eq!(port.admit_indexed_selection(
@@ -2300,7 +2300,7 @@ mod tests {
         #[tokio::test]
         async fn a_sealed_total_guard_ignores_another_group_and_rejects_tampering() {
             use crate::protocol::{ChangeFeedPort, interests::Target};
-            use rtdb_typed_model::submit as typed;
+            use rtdb_submit::submit as typed;
             use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value};
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &DueStore::in_memory()).await;
@@ -2414,7 +2414,7 @@ mod tests {
         #[tokio::test]
         async fn a_witness_invalidation_is_stamped_with_its_causing_commit_past_which_the_head_moved() {
             use crate::protocol::{ChangeFeedPort, interests::Target};
-            use rtdb_typed_model::submit as typed;
+            use rtdb_submit::submit as typed;
             use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value};
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &DueStore::in_memory()).await;
@@ -2537,7 +2537,7 @@ mod tests {
         }
 
         /// A selection of every place of `app.rows`.
-        fn every_row() -> rtdb_typed_model::interest::Selection {
+        fn every_row() -> rtdb_changes::interest::Selection {
             typed_wire::selection(&proto::Selection { table: Some(table()), ..Default::default() }).unwrap()
         }
 
@@ -2619,13 +2619,13 @@ mod tests {
             ).unwrap();
             assert_eq!(
                 decoded_plan,
-                rtdb_typed_model::planning::PlanReceipt::with_rejected(
-                    rtdb_typed_model::planning::PlanDomain::Scan,
-                    rtdb_typed_model::planning::PhysicalStrategy::PartitionScan,
-                    rtdb_typed_model::planning::SelectionBasis::DeterministicFallback,
-                    [rtdb_typed_model::planning::RejectedCandidate::new(
-                        rtdb_typed_model::planning::PhysicalStrategy::GroupIndexOnly,
-                        rtdb_typed_model::planning::RejectionReason::MissingIndex,
+                rtdb_typed_plan::planning::PlanReceipt::with_rejected(
+                    rtdb_typed_plan::planning::PlanDomain::Scan,
+                    rtdb_typed_plan::planning::PhysicalStrategy::PartitionScan,
+                    rtdb_typed_plan::planning::SelectionBasis::DeterministicFallback,
+                    [rtdb_typed_plan::planning::RejectedCandidate::new(
+                        rtdb_typed_plan::planning::PhysicalStrategy::GroupIndexOnly,
+                        rtdb_typed_plan::planning::RejectionReason::MissingIndex,
                     )],
                 )
             );
@@ -2760,7 +2760,7 @@ mod tests {
         /// `pause` once its page is captured.
         async fn paused_poll(writer: &Arc<HostedDatabase>, epoch: u64, pause: &Arc<Pause>) -> tokio::task::JoinHandle<Outcome<FeedPage>> {
             use rtdb_schema::model::TableName;
-            use rtdb_typed_model::submit as typed;
+            use rtdb_submit::submit as typed;
 
             let after = writer.handle().applied_head().await.unwrap().cut().basis.position();
             let change = typed::Submit {
@@ -2814,7 +2814,7 @@ mod tests {
         async fn an_applied_write_outside_the_watched_table_or_place_does_not_open_a_page() {
             use crate::protocol::ChangeFeedPort;
             use rtdb_schema::model::{TableDef, TableName};
-            use rtdb_typed_model::submit as typed;
+            use rtdb_submit::submit as typed;
 
             let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -2845,7 +2845,7 @@ mod tests {
             let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
             let mut interests = InterestIndex::default();
             assert!(interests.register_authority(1, admission, None));
-            let selection = rtdb_typed_model::interest::Selection { partition_in: [b"home".to_vec()].into(), ..every_row() };
+            let selection = rtdb_changes::interest::Selection { partition_in: [b"home".to_vec()].into(), ..every_row() };
             interests.register(1, selection, 1, None).unwrap();
             let open = typed_changes();
             let read = FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None };
@@ -2929,7 +2929,7 @@ mod tests {
 
         #[tokio::test]
         async fn table_tags_do_not_restrict_authorized_reads_followers_or_changes() {
-            use rtdb_typed_model::submit as typed;
+            use rtdb_submit::submit as typed;
             use rtdb_schema::model::TableName;
             use crate::protocol::ChangeFeedPort;
 
@@ -3097,7 +3097,7 @@ mod tests {
         #[tokio::test]
         async fn a_certified_replica_read_answers_the_certified_cut_even_with_a_newer_applied_head() {
             use rtdb_schema::model::TableName;
-            use rtdb_typed_model::submit as typed;
+            use rtdb_submit::submit as typed;
 
             let registers = DueStore::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -3147,8 +3147,8 @@ mod tests {
             let replica_plan = rtdb_adapter_api::typed::work::plan_receipt_from_wire(
                 page.work[0].plan.as_ref().expect("replica read carries plan receipt"),
             ).unwrap();
-            assert_eq!(replica_plan.domain, rtdb_typed_model::planning::PlanDomain::Scan);
-            assert_eq!(replica_plan.chosen, rtdb_typed_model::planning::PhysicalStrategy::PartitionScan);
+            assert_eq!(replica_plan.domain, rtdb_typed_plan::planning::PlanDomain::Scan);
+            assert_eq!(replica_plan.chosen, rtdb_typed_plan::planning::PhysicalStrategy::PartitionScan);
             assert!(matches!(page.answers[0].answer, Some(proto::answer::Answer::Count(0))));
             let ahead = rtdb_storage_encoding::coord::Cut::new(basis.database_id(), applied.position() + 1);
             assert_eq!(read_on(ahead).await.err(), basis_ahead_refusal());

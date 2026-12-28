@@ -36,7 +36,7 @@ use live_items::{all_live, every_item};
 use placed::placed;
 
 /// Metadata key marking columns whose Arrow data type alone does not distinguish their RTDB type.
-pub use crate::read::ARROW_TYPED_KEY as TYPED_KEY;
+pub use rtdb_typed_model::read::ARROW_TYPED_KEY as TYPED_KEY;
 
 const SYSTEM_COLUMNS: [&str; 5] = [ID, UNITS, VALID_FROM, VALID_TO, EXPIRES];
 

@@ -32,7 +32,6 @@ use rtdb_typed_model::{
     },
     index_projection::{ordered_slices, section_key},
     maintained::{RankedIndexVersion, TextCorpusMode},
-    planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis},
     query::{
         binding::{before_request, joined}, effective_limit, spatial::Met, AggregateFold, AggregateFragment, Answer,
         JoinCursor, JoinLeft, LiveRows, Nearness, Projection, Query, RankedPage, RankedPageMeta, RankedPosition, ReadFootprint,
@@ -48,6 +47,7 @@ use rtdb_typed_model::{
     summary_witness::{CoveredInputs, GroupInputs, SummaryWitness},
     workspace::Workspace,
 };
+use rtdb_typed_plan::planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis};
 use rtdb_schema::model::{ColumnType, Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue};
 use rtdb_budget::admission::Admission;
 use rtdb_storage_encoding::coord::WriterEpoch;
@@ -294,7 +294,7 @@ pub trait SectionSource: OwnerSectionSource {
 
     /// Filter at the cut clock for ordinary pages. Only expiry pages omit the time filter.
     /// `valid` is the valid time the read asks for: a row's history is read only as far as it needs to answer there
-    /// ([`rtdb_typed_model::changes::HistoryWindow`]).
+    /// ([`rtdb_changes::changes::HistoryWindow`]).
     fn primary_rows(
         &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: rtdb_typed_model::filter::ValidSelect,
         live_at: Option<Timestamp>, budget: &mut Self::Budget,
@@ -1515,9 +1515,9 @@ fn table_allow_cost_alternatives(def: &TableDef, access: RowAccess) -> bool {
     page_policy::cost_alternatives(access == RowAccess::All, def.partition_by.is_some(), def.expires)
 }
 
-fn table_admission(def: &TableDef, access: RowAccess) -> rtdb_typed_model::algebra::AccessPredicate {
+fn table_admission(def: &TableDef, access: RowAccess) -> rtdb_typed_plan::algebra::AccessPredicate {
     let (row_filtered, clear_fields_only) = read_w42_step::access_flags(scope_reach(access));
-    rtdb_typed_model::algebra::AccessPredicate {
+    rtdb_typed_plan::algebra::AccessPredicate {
         row_filtered,
         clear_fields_only,
         row_exclusion_sensitive: false,
@@ -1525,11 +1525,11 @@ fn table_admission(def: &TableDef, access: RowAccess) -> rtdb_typed_model::algeb
     }
 }
 
-fn table_scan_properties(def: &TableDef, access: RowAccess, paged: bool) -> rtdb_typed_model::algebra::Properties {
-    rtdb_typed_model::algebra::Properties::index_scan(
+fn table_scan_properties(def: &TableDef, access: RowAccess, paged: bool) -> rtdb_typed_plan::algebra::Properties {
+    rtdb_typed_plan::algebra::Properties::index_scan(
         Vec::new(),
         false,
-        if def.valid_time() { rtdb_typed_model::algebra::ValidTime::FixedInstant } else { rtdb_typed_model::algebra::ValidTime::Atemporal },
+        if def.valid_time() { rtdb_typed_plan::algebra::ValidTime::FixedInstant } else { rtdb_typed_plan::algebra::ValidTime::Atemporal },
         table_admission(def, access),
         paged,
         None,

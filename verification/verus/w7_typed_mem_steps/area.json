@@ -2,7 +2,7 @@
   "summary": "Model validation, schema evolution, bound ledgers and workspace budgets.",
   "caller_sources": [
     "rust/crates/schema/src/model.rs",
-    "rust/crates/typed-model/src/bound.rs",
+    "rust/crates/bounds/src/bound.rs",
     "rust/crates/budget/src/workspace.rs"
   ],
   "flags": [
@@ -27,16 +27,16 @@
     "proof::model_step::row_unit_len_valid": "rust/crates/schema/src/model/model_step.rs",
     "proof::model_step::row_column_admission_verdict": "rust/crates/schema/src/model/model_step.rs",
     "proof::model_step::struct_field_fits": "rust/crates/schema/src/model/model_step.rs",
-    "proof::bound_step::parent_mode_from_i64": "rust/crates/typed-model/src/bound/bound_step.rs",
-    "proof::bound_step::parent_mode_to_i64": "rust/crates/typed-model/src/bound/bound_step.rs",
-    "proof::bound_step::parent_exact_disjoint_ok": "rust/crates/typed-model/src/bound/bound_step.rs",
-    "proof::bound_step::parent_credit_within_limit": "rust/crates/typed-model/src/bound/bound_step.rs",
-    "proof::bound_step::ledger_end_key_length": "rust/crates/typed-model/src/bound/bound_step.rs",
-    "proof::bound_step::ledger_end_key_valid": "rust/crates/typed-model/src/bound/bound_step.rs",
-    "proof::bound_step::seed_whole_from_u64": "rust/crates/typed-model/src/bound/bound_step.rs",
-    "proof::bound_step::seed_counts_key": "rust/crates/typed-model/src/bound/bound_step.rs",
-    "proof::bound_step::scope_value_admitted": "rust/crates/typed-model/src/bound/bound_step.rs",
-    "proof::bound_step::bound_row_identity_matches": "rust/crates/typed-model/src/bound/bound_step.rs",
+    "proof::bound_step::parent_mode_from_i64": "rust/crates/bounds/src/bound/bound_step.rs",
+    "proof::bound_step::parent_mode_to_i64": "rust/crates/bounds/src/bound/bound_step.rs",
+    "proof::bound_step::parent_exact_disjoint_ok": "rust/crates/bounds/src/bound/bound_step.rs",
+    "proof::bound_step::parent_credit_within_limit": "rust/crates/bounds/src/bound/bound_step.rs",
+    "proof::bound_step::ledger_end_key_length": "rust/crates/bounds/src/bound/bound_step.rs",
+    "proof::bound_step::ledger_end_key_valid": "rust/crates/bounds/src/bound/bound_step.rs",
+    "proof::bound_step::seed_whole_from_u64": "rust/crates/bounds/src/bound/bound_step.rs",
+    "proof::bound_step::seed_counts_key": "rust/crates/bounds/src/bound/bound_step.rs",
+    "proof::bound_step::scope_value_admitted": "rust/crates/bounds/src/bound/bound_step.rs",
+    "proof::bound_step::bound_row_identity_matches": "rust/crates/bounds/src/bound/bound_step.rs",
     "proof::workspace_step::hierarchy_walk_noop": "rust/crates/budget/src/workspace/workspace_step.rs",
     "proof::workspace_step::hold_set_action": "rust/crates/budget/src/workspace/workspace_step.rs",
     "proof::workspace_step::checked_add_u64": "rust/crates/budget/src/workspace/workspace_step.rs",
@@ -447,14 +447,14 @@
       "defect": "Decodes unknown parent mode as Exact.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "find": "        1 => Some(ParentModeTag::Exact),\n        _ => None,",
           "replace": "        1 => Some(ParentModeTag::Exact),\n        _ => Some(ParentModeTag::Exact),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "function": "parent_mode_from_i64",
           "category": "postcondition not satisfied"
         }
@@ -464,14 +464,14 @@
       "defect": "Encodes Exact mode as 0 instead of 1.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "find": "        ParentModeTag::Lending => 0,\n        ParentModeTag::Exact => 1,",
           "replace": "        ParentModeTag::Lending => 0,\n        ParentModeTag::Exact => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "function": "parent_mode_to_i64",
           "category": "postcondition not satisfied"
         }
@@ -481,14 +481,14 @@
       "defect": "Allows credit/block overlap in Exact mode.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "find": "        ParentModeTag::Exact => !has_credit_block_overlap,\n        ParentModeTag::Lending => true,",
           "replace": "        ParentModeTag::Exact => true,\n        ParentModeTag::Lending => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "function": "parent_exact_disjoint_ok",
           "category": "postcondition not satisfied"
         }
@@ -498,14 +498,14 @@
       "defect": "Rejects credit equal to MAX_CREDIT_MAGNITUDE.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "find": "pub fn parent_credit_within_limit(credit: u64) -> bool {\n    credit <= MAX_CREDIT_MAGNITUDE\n}",
           "replace": "pub fn parent_credit_within_limit(credit: u64) -> bool {\n    credit < MAX_CREDIT_MAGNITUDE\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "function": "parent_credit_within_limit",
           "category": "postcondition not satisfied"
         }
@@ -515,14 +515,14 @@
       "defect": "Returns 48 instead of 57 for Times ledger key length.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "find": "        LedgerTableKind::Times => TIME_ID_LEN,",
           "replace": "        LedgerTableKind::Times => BOUND_ID_LEN,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "function": "ledger_end_key_length",
           "category": "postcondition not satisfied"
         }
@@ -532,14 +532,14 @@
       "defect": "Ignores identity byte length when validating ledger end key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "find": "    placed && id_len == ledger_end_key_length(kind)\n}",
           "replace": "    placed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "function": "ledger_end_key_valid",
           "category": "postcondition not satisfied"
         }
@@ -549,14 +549,14 @@
       "defect": "Decodes raw whole flag 2 as Some(true).",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "find": "        1 => Some(true),\n        _ => None,",
           "replace": "        1 => Some(true),\n        _ => Some(true),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "function": "seed_whole_from_u64",
           "category": "postcondition not satisfied"
         }
@@ -566,14 +566,14 @@
       "defect": "Treats key as counted even when reached is absent.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "find": "pub fn seed_counts_key(whole: bool, has_reached: bool, key_le_reached: bool) -> bool {\n    whole || (has_reached && key_le_reached)\n}",
           "replace": "pub fn seed_counts_key(whole: bool, has_reached: bool, key_le_reached: bool) -> bool {\n    whole || key_le_reached\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "function": "seed_counts_key",
           "category": "postcondition not satisfied"
         }
@@ -583,14 +583,14 @@
       "defect": "Allows null scope value on non-nullable column.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "find": "pub fn scope_value_admitted(ty_admits: bool, nullable: bool, is_null: bool) -> bool {\n    ty_admits || (nullable && is_null)\n}",
           "replace": "pub fn scope_value_admitted(ty_admits: bool, nullable: bool, is_null: bool) -> bool {\n    ty_admits || is_null\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "function": "scope_value_admitted",
           "category": "postcondition not satisfied"
         }
@@ -600,14 +600,14 @@
       "defect": "Ignores block_bound match when validating ledger row identity.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "find": "pub fn bound_row_identity_matches(row_key_matches: bool, block_bound_matches: bool) -> bool {\n    row_key_matches && block_bound_matches\n}",
           "replace": "pub fn bound_row_identity_matches(row_key_matches: bool, block_bound_matches: bool) -> bool {\n    row_key_matches\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_step.rs",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
           "function": "bound_row_identity_matches",
           "category": "postcondition not satisfied"
         }

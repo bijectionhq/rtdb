@@ -443,7 +443,7 @@ async fn imported_boundary_orders_five_files_and_keeps_the_covered_cut() {
     use crate::pipeline::writer::{Planned, TransactionOrder};
     use rtdb_fold_persisted::sections::{CatalogPublish, FlushCut, RootPublish};
     use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName};
-    use rtdb_typed_model::submit::{self as adapter, Mutation, Submit};
+    use rtdb_submit::submit::{self as adapter, Mutation, Submit};
     use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
     let typed = |database: Uuid, key: u8, ops| GuardedWrite::adapter([4; 32], Submit {
@@ -1007,7 +1007,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
         erase_seal::{SealPoint, activation_for_test},
         recovery::{RegionalFamilyRead, check_recovery_image_for_test, family_state::{FamilyHeads, RegionalMedium}, witness::{RecoveryWitness, WitnessTime, memory::MemoryWitnessTable}},
     };
-    use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation, Submit};
+    use rtdb_submit::submit::{EraseScope, Evidence, Mutation, Submit};
     use rtdb_storage_encoding::{coord::{DatabaseId, LogId, WriterEpoch}, key_id::KeyId};
 
     let (source_cell, _, _) = source().await;
@@ -1122,7 +1122,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
 /// root that covers the erase changes nothing, because the image names it as open.
 #[tokio::test]
 async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_replacement() {
-    use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation, Submit};
+    use rtdb_submit::submit::{EraseScope, Evidence, Mutation, Submit};
     use rtdb_storage_encoding::{coord::{DatabaseId, LogId}, key_id::KeyId};
 
     let (source_cell, _, _) = source().await;
@@ -1183,7 +1183,7 @@ async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_repl
 #[tokio::test]
 async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
     use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName};
-    use rtdb_typed_model::submit::{self as adapter, Mutation, Submit};
+    use rtdb_submit::submit::{self as adapter, Mutation, Submit};
     use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
     let raw = b"unit/unpurged".to_vec();

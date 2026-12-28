@@ -2,57 +2,57 @@
   "summary": "Section planning preserves admitted properties, withholds data-dependent reasons from restricted readers and lists fitting alternatives at most once.",
   "caller_sources": [
     "rust/crates/plan/src/sections/access.rs",
-    "rust/crates/typed-model/src/planning.rs"
+    "rust/crates/typed-plan/src/planning.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::properties::a_view_without_evidence_is_plain": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Order::is_tie_broken": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Identity::is_stable": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::ValidTime::requires_clock_invalidation": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::AccessPredicate::join": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Maintenance::join": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Dependency::snapshot": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Dependency::join": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Approximation::is_exact": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Approximation::is_recall_bounded": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Approximation::exact_fallback": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Approximation::join": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Continuation::recomputes_per_page": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Bounds::join": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Properties::satisfies": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Properties::can_use_retained_pages": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Properties::can_use_maintained_answers": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Properties::check_scoped_maintained_structure": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Properties::can_use_ordered_seek": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Properties::can_use_existence_access": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Properties::can_use_ranked_top_k_maintenance": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::FastPathRefusal::into_composition_refusal": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::scope_admitted::is_public_clear": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-    "proof::scope_admitted::SelectionBasis::shown": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-    "proof::scope_admitted::RejectionReason::is_data_dependent": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-    "proof::scope_admitted::RejectionReason::is_shown": "rust/crates/typed-model/src/planning/scope_admitted.rs",
-    "proof::checked::may_list": "rust/crates/typed-model/src/planning/checked.rs",
-    "proof::properties::ValidTime::join": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Dependency::resting_on": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Basis::join": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::properties::Properties::basis": "rust/crates/typed-model/src/algebra/properties.rs"
+    "proof::properties::a_view_without_evidence_is_plain": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Order::is_tie_broken": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Identity::is_stable": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::ValidTime::requires_clock_invalidation": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::AccessPredicate::join": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Maintenance::join": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Dependency::snapshot": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Dependency::join": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Approximation::is_exact": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Approximation::is_recall_bounded": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Approximation::exact_fallback": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Approximation::join": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Continuation::recomputes_per_page": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Bounds::join": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Properties::satisfies": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Properties::can_use_retained_pages": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Properties::can_use_maintained_answers": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Properties::check_scoped_maintained_structure": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Properties::can_use_ordered_seek": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Properties::can_use_existence_access": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Properties::can_use_ranked_top_k_maintenance": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::FastPathRefusal::into_composition_refusal": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::scope_admitted::is_public_clear": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
+    "proof::scope_admitted::SelectionBasis::shown": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
+    "proof::scope_admitted::RejectionReason::is_data_dependent": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
+    "proof::scope_admitted::RejectionReason::is_shown": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
+    "proof::checked::may_list": "rust/crates/typed-plan/src/planning/checked.rs",
+    "proof::properties::ValidTime::join": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Dependency::resting_on": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Basis::join": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::properties::Properties::basis": "rust/crates/typed-plan/src/algebra/properties.rs"
   },
   "controls": {
     "a_join_forgets_a_reader": {
       "defect": "A join of a table with row labels and one without is taken for public.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "row_filtered: self.row_filtered || other.row_filtered,\n            clear",
           "replace": "row_filtered: self.row_filtered && other.row_filtered,\n            clear"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "join",
           "category": "postcondition not satisfied"
         }
@@ -62,14 +62,14 @@
       "defect": "An operator that counts rows takes distinct tuples with copies for single rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "Multiplicity::Bag => {},\n                Multiplicity::CountedBag => return Err(CompositionRefusal::MultiplicityCollapse),",
           "replace": "Multiplicity::Bag => {},\n                Multiplicity::CountedBag => {},"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "satisfies",
           "category": "postcondition not satisfied"
         }
@@ -79,14 +79,14 @@
       "defect": "A governed view over a table whose rows can be erased asks for no proof of the erasure.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "            || requires_unit_exclusion\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "check_scoped_maintained_structure",
           "category": "postcondition not satisfied"
         }
@@ -96,14 +96,14 @@
       "defect": "A governed view whose answer changes with time asks for no bound on it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "            || self.dependency.clock_bound\n            || matches!",
           "replace": "            || matches!"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "check_scoped_maintained_structure",
           "category": "postcondition not satisfied"
         }
@@ -113,14 +113,14 @@
       "defect": "A seek resumes in an order that leaves ties open, so a page repeats or drops a row.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "        if !self.order.is_tie_broken() {\n            return Err(FastPathRefusal::OrderNotTieBroken);\n        }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "can_use_ordered_seek",
           "category": "postcondition not satisfied"
         }
@@ -130,14 +130,14 @@
       "defect": "A receipt of a protected read names a cost.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
+          "file": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
           "find": "{ clear || !self.is_data_dependent() }",
           "replace": "{ true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
+          "file": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
           "function": "is_shown",
           "category": "postcondition not satisfied"
         }
@@ -147,14 +147,14 @@
       "defect": "A read of expiring rows counts as clear.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
+          "file": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
           "find": "        && !access_predicate.expiry_enforced\n}",
           "replace": "}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
+          "file": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
           "function": "is_public_clear",
           "category": "postcondition not satisfied"
         }
@@ -164,14 +164,14 @@
       "defect": "A protected read shows that it found nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
+          "file": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
           "find": "Self::CostEstimated | Self::CompleteZero => Self::DeterministicFallback,\n            Self::OnlyLegal",
           "replace": "Self::CostEstimated => Self::DeterministicFallback,\n            Self::CompleteZero | Self::OnlyLegal"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
+          "file": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
           "function": "shown",
           "category": "postcondition not satisfied"
         }
@@ -181,14 +181,14 @@
       "defect": "A receipt lists one alternative twice.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/planning/checked.rs",
+          "file": "rust/crates/typed-plan/src/planning/checked.rs",
           "find": "            if same(&items[earlier], &items[at]) {",
           "replace": "            if false && same(&items[earlier], &items[at]) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/planning/checked.rs",
+          "file": "rust/crates/typed-plan/src/planning/checked.rs",
           "function": "may_list",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -198,14 +198,14 @@
       "defect": "The dependency of an answer over expiring rows does not name the clock.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "valid_time.requires_clock_invalidation() || access_predicate.expiry_enforced,",
           "replace": "valid_time.requires_clock_invalidation(),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "resting_on",
           "category": "postcondition not satisfied"
         }
@@ -215,14 +215,14 @@
       "defect": "`is_tie_broken` answers `false` where it must answer `true` for `| Self::LeftMajorRightIndex`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "Self::ValidTime { .. } | Self::LeftMajorRightIndex => true,",
           "replace": "Self::ValidTime { .. } | Self::LeftMajorRightIndex => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "is_tie_broken",
           "category": "postcondition not satisfied"
         }
@@ -232,14 +232,14 @@
       "defect": "`is_stable` takes `!matches!(self, Self::Anonymous)` without its negation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "!matches!(self, Self::Anonymous)",
           "replace": "matches!(self, Self::Anonymous)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "is_stable",
           "category": "postcondition not satisfied"
         }
@@ -249,14 +249,14 @@
       "defect": "`requires_clock_invalidation` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "matches!(self, Self::MovingPresent)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "requires_clock_invalidation",
           "category": "postcondition not satisfied"
         }
@@ -266,14 +266,14 @@
       "defect": "`is_exact` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "matches!(self, Self::Exact | Self::ExactFallback(_))",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "is_exact",
           "category": "postcondition not satisfied"
         }
@@ -283,14 +283,14 @@
       "defect": "`is_recall_bounded` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "matches!(self, Self::RecallBounded { .. })",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "is_recall_bounded",
           "category": "postcondition not satisfied"
         }
@@ -300,14 +300,14 @@
       "defect": "`exact_fallback` always ends with the answer `None`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "match self {\n            Self::ExactFallback(reason) => Some(reason),\n            Self::Exact | Self::RecallBounded { .. } | Self::DepthTruncated => None,\n        }",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "exact_fallback",
           "category": "postcondition not satisfied"
         }
@@ -317,14 +317,14 @@
       "defect": "`recomputes_per_page` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "matches!(self, Self::RecomputesPerPage { .. })",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "recomputes_per_page",
           "category": "postcondition not satisfied"
         }
@@ -334,14 +334,14 @@
       "defect": "`can_use_existence_access` no longer asks for `self.access_predicate.clear_fields_only`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "self.access_predicate.clear_fields_only && !self.access_predicate.row_filtered\n    }",
           "replace": "!self.access_predicate.row_filtered\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "can_use_existence_access",
           "category": "postcondition not satisfied"
         }
@@ -351,14 +351,14 @@
       "defect": "A join of a series read over an interval and a table read at the present is taken for a read of the present, and a governed view answers it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "                Self::Interval { .. } => other,\n                Self::MovingPresent | Self::FixedInstant | Self::Atemporal => self,",
           "replace": "                Self::Interval { .. } | Self::MovingPresent | Self::FixedInstant | Self::Atemporal => self,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "join",
           "category": "postcondition not satisfied"
         }
@@ -368,14 +368,14 @@
       "defect": "An input at the present does not name the clock in what an answer over it rests on, so an answer that joins it with an interval never ends.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "dependency: self.dependency.resting_on(self.valid_time, self.access_predicate),",
           "replace": "dependency: self.dependency,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "basis",
           "category": "postcondition not satisfied"
         }
@@ -385,14 +385,14 @@
       "defect": "`join` wants both sides of `calibrated || too` where one suffices.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "Self::RankedLookahead { calibrated: too } => Self::RankedLookahead { calibrated: calibrated || too },",
           "replace": "Self::RankedLookahead { calibrated: too } => Self::RankedLookahead { calibrated: calibrated && too },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "join",
           "category": "postcondition not satisfied"
         }
@@ -402,14 +402,14 @@
       "defect": "`join` wants both sides of `self.clock_bound || other.clock_bound` where one suffices.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "clock_bound: self.clock_bound || other.clock_bound,",
           "replace": "clock_bound: self.clock_bound && other.clock_bound,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "join",
           "category": "postcondition not satisfied"
         }
@@ -419,14 +419,14 @@
       "defect": "`join` wants both sides of `truncated || too` where one suffices.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "Self::RecallBounded { truncated: too } => Self::RecallBounded { truncated: truncated || too },",
           "replace": "Self::RecallBounded { truncated: too } => Self::RecallBounded { truncated: truncated && too },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "join",
           "category": "postcondition not satisfied"
         }
@@ -436,14 +436,14 @@
       "defect": "`join` no longer asks for `self.work_charged`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "work_charged: self.work_charged && other.work_charged,",
           "replace": "work_charged: other.work_charged,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "join",
           "category": "postcondition not satisfied"
         }
@@ -453,14 +453,14 @@
       "defect": "`can_use_retained_pages` omits the check `!self.approximation.is_exact()`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "pub const fn can_use_retained_pages(&self) -> Result<(), FastPathRefusal> {\n        if !self.approximation.is_exact() {",
           "replace": "pub const fn can_use_retained_pages(&self) -> Result<(), FastPathRefusal> {\n        if false && !self.approximation.is_exact() {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "can_use_retained_pages",
           "category": "postcondition not satisfied"
         }
@@ -470,14 +470,14 @@
       "defect": "`can_use_maintained_answers` omits the check `self.access_predicate.row_filtered`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "return Err(refusal);\n        }\n        if self.access_predicate.row_filtered {",
           "replace": "return Err(refusal);\n        }\n        if false && self.access_predicate.row_filtered {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "can_use_maintained_answers",
           "category": "postcondition not satisfied"
         }
@@ -487,14 +487,14 @@
       "defect": "`can_use_ranked_top_k_maintenance` omits the check `self.approximation.is_recall_bounded() || matches!(self.dependency.maintenance, Maintenance::Rank...`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "if self.approximation.is_recall_bounded()\n            || matches!(self.dependency.maintenance, Maintenance::RankedLookahead { calibrated: true })",
           "replace": "if false && (self.approximation.is_recall_bounded()\n            || matches!(self.dependency.maintenance, Maintenance::RankedLookahead { calibrated: true }))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "can_use_ranked_top_k_maintenance",
           "category": "postcondition not satisfied"
         }
@@ -504,14 +504,14 @@
       "defect": "`into_composition_refusal` answers `CompositionRefusal::ScopeUnsatisfied` where it must answer `CompositionRefusal::ApproximateNotAllowed` for `Self::NotExact`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "Self::NotExact => CompositionRefusal::ApproximateNotAllowed,",
           "replace": "Self::NotExact => CompositionRefusal::ScopeUnsatisfied,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "into_composition_refusal",
           "category": "postcondition not satisfied"
         }
@@ -521,14 +521,14 @@
       "defect": "A join rests on the access_predicate of its first input alone.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "            access_predicate: self.access_predicate.join(other.access_predicate),\n",
           "replace": "            access_predicate: self.access_predicate,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "join",
           "category": "postcondition not satisfied"
         }
@@ -538,14 +538,14 @@
       "defect": "A snapshot forgets its erasure bound.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "find": "        Self { maintenance: Maintenance::SnapshotOnly, clock_bound, erasure_bound }",
           "replace": "        Self { maintenance: Maintenance::SnapshotOnly, clock_bound, erasure_bound: clock_bound }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/algebra/properties.rs",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
           "function": "snapshot",
           "category": "postcondition not satisfied"
         }
@@ -555,14 +555,14 @@
       "defect": "Treats structural reasons for rejecting a strategy as dependent on row data.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
+          "file": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
           "find": "| Self::UnsupportedShape => false,",
           "replace": "| Self::UnsupportedShape => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/planning/scope_admitted.rs",
+          "file": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
           "function": "is_data_dependent",
           "category": "postcondition not satisfied"
         }

@@ -18,7 +18,7 @@ pub const MAX_STAGED_BYTES: usize = 1 << 20;
 pub struct Staged {
     #[serde(deserialize_with = "split_rows")]
     rows: BTreeMap<Vec<u8>, Option<Arc<Row>>>,
-    pub instant_series: Vec<crate::instant::Edit>,
+    pub instant_series: Vec<rtdb_series::instant::Edit>,
 }
 
 /// Refuses a key that has no place and id, which [`Staged::keys`] could not name.
@@ -46,11 +46,11 @@ fn check_row(key: &[u8], replacement: Option<&Row>, predicate: &Predicate, def: 
 }
 
 fn check_series_edit(
-    edit: &crate::instant::Edit, predicate: &Predicate, def: &TableDef, prior: usize,
+    edit: &rtdb_series::instant::Edit, predicate: &Predicate, def: &TableDef, prior: usize,
 ) -> Result<usize, String> {
     let sample = match &edit.op {
-        crate::instant::Op::Put(sample) => Some(sample),
-        crate::instant::Op::Point(_) | crate::instant::Op::Span { .. } => None,
+        rtdb_series::instant::Op::Put(sample) => Some(sample),
+        rtdb_series::instant::Op::Point(_) | rtdb_series::instant::Op::Span { .. } => None,
     };
     let payload = sample.map(|row| admission::sample_fits(
         def.expires, row.accepted_micros.is_some(), row.expires_micros.is_some(), row.expires_after_micros.is_some(),
@@ -155,7 +155,8 @@ fn a_decoded_overlay_refuses_a_key_without_a_place_and_an_id() {
 
 #[test]
 fn series_staging_checks_table_and_place_before_selection() {
-    use crate::{filter::ValidSelect, instant::{Edit, Op}};
+    use crate::filter::ValidSelect;
+    use rtdb_series::instant::{Edit, Op};
     use rtdb_schema::model::{ColumnDef, ColumnType, TableName};
     let table = TableName::new("app", "samples").unwrap();
     let def = TableDef {

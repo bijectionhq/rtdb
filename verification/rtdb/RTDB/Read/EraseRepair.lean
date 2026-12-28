@@ -20,8 +20,8 @@ whatever it held before. `one_image_loses_a_slice` and
 `an_unclipped_image_revives_an_erased_slice` are the two faults of sending only
 the image at the erase time.
 
-`afterErase` is `rtdb_typed_model::changes::after_erase`, linked by the area
-`after_erase`. `repair` is the fold of `rtdb_typed_model::changes::surviving_slices`,
+`afterErase` is `rtdb_changes::changes::after_erase`, linked by the area
+`after_erase`. `repair` is the fold of `rtdb_changes::changes::surviving_slices`,
 which the hosted `RangeErasures::surviving` and the embedded `Table::surviving`
 call. That the Rust fold clips as `uncovered` does is tested
 (`an_erase_marker_and_the_surviving_slices_rebuild_what_the_history_shows`), not

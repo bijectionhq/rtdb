@@ -1,0 +1,20 @@
+[package]
+name = "rtdb-typed-plan"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[features]
+default = []
+verus = ["rtdb-typed-model/verus"]
+
+[dependencies]
+rtdb-typed-model.workspace = true
+
+[lints]
+workspace = true

@@ -1,7 +1,7 @@
 //! What the answers of a commit's bounds decide together, and how one bound's net change meets its credit.
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::bound::exposure::Unread;
+use rtdb_bounds::bound::exposure::Unread;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

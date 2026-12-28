@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_schema::model::TableName;
-use rtdb_typed_model::submit as tx;
+use rtdb_submit::submit as tx;
 use rtdb_storage_encoding::coord::{DatabaseId, Version};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_wire::status::Status;

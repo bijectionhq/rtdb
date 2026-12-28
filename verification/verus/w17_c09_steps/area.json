@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/wire_ipc.rs",
     "rust/crates/database/src/adapter.rs",
-    "rust/crates/typed-model/src/instant.rs",
+    "rust/crates/series/src/instant.rs",
     "rust/crates/geometry/src/cells.rs",
     "rust/crates/keys/src/bucket.rs",
     "rust/crates/keys/src/keyrings/lineage_secrets.rs"
@@ -39,15 +39,15 @@
     "proof::adapter_step::collection_due": "rust/crates/database/src/adapter/adapter_step.rs",
     "proof::adapter_step::is_recorded": "rust/crates/database/src/adapter/adapter_step.rs",
     "proof::adapter_step::teller": "rust/crates/database/src/adapter/adapter_step.rs",
-    "proof::instant_step::reaches": "rust/crates/typed-model/src/instant/instant_step.rs",
-    "proof::instant_step::next_instant": "rust/crates/typed-model/src/instant/instant_step.rs",
-    "proof::instant_step::expiry_at": "rust/crates/typed-model/src/instant/instant_step.rs",
-    "proof::instant_step::committed_expiry": "rust/crates/typed-model/src/instant/instant_step.rs",
-    "proof::instant_step::key_fits": "rust/crates/typed-model/src/instant/instant_step.rs",
-    "proof::instant_step::key_is_lost": "rust/crates/typed-model/src/instant/instant_step.rs",
-    "proof::instant_step::span_stands": "rust/crates/typed-model/src/instant/instant_step.rs",
-    "proof::instant_step::put_stands": "rust/crates/typed-model/src/instant/instant_step.rs",
-    "proof::instant_step::kept_extent": "rust/crates/typed-model/src/instant/instant_step.rs",
+    "proof::instant_step::reaches": "rust/crates/series/src/instant/instant_step.rs",
+    "proof::instant_step::next_instant": "rust/crates/series/src/instant/instant_step.rs",
+    "proof::instant_step::expiry_at": "rust/crates/series/src/instant/instant_step.rs",
+    "proof::instant_step::committed_expiry": "rust/crates/series/src/instant/instant_step.rs",
+    "proof::instant_step::key_fits": "rust/crates/series/src/instant/instant_step.rs",
+    "proof::instant_step::key_is_lost": "rust/crates/series/src/instant/instant_step.rs",
+    "proof::instant_step::span_stands": "rust/crates/series/src/instant/instant_step.rs",
+    "proof::instant_step::put_stands": "rust/crates/series/src/instant/instant_step.rs",
+    "proof::instant_step::kept_extent": "rust/crates/series/src/instant/instant_step.rs",
     "proof::cells_step::next_corner": "rust/crates/geometry/src/cells/cells_step.rs",
     "proof::cells_step::face_axis": "rust/crates/geometry/src/cells/cells_step.rs",
     "proof::cells_step::face_sides": "rust/crates/geometry/src/cells/cells_step.rs",
@@ -435,14 +435,14 @@
       "defect": "Lets an edit reach every instant behind its first.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "find": "=> first <= at && at <= last,",
           "replace": "=> first <= at,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -452,14 +452,14 @@
       "defect": "Ends a sample at its own instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "find": "{ Some(at + 1) } else { None }",
           "replace": "{ Some(at) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "function": "next_instant",
           "category": "postcondition not satisfied"
         }
@@ -469,14 +469,14 @@
       "defect": "Lets a sample expire when it commits.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "find": "i64::MAX - after { Some(time + after) }",
           "replace": "i64::MAX - after { Some(time) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "function": "expiry_at",
           "category": "postcondition not satisfied"
         }
@@ -486,14 +486,14 @@
       "defect": "Drops the expiry that a sample states itself.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "find": "        None => Some(by),\n",
           "replace": "        None => Some(None),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "function": "committed_expiry",
           "category": "postcondition not satisfied"
         }
@@ -503,14 +503,14 @@
       "defect": "Admits an empty key.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "find": "    length > 0 && length <= most\n",
           "replace": "    length <= most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "function": "key_fits",
           "category": "postcondition not satisfied"
         }
@@ -520,14 +520,14 @@
       "defect": "Takes the empty key of a client for an erased one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "find": "    nameless || (reached && empty)\n",
           "replace": "    nameless || empty\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "function": "key_is_lost",
           "category": "postcondition not satisfied"
         }
@@ -537,14 +537,14 @@
       "defect": "Admits a span that holds no instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "find": "        Some(end) => from < end,\n",
           "replace": "        Some(end) => from <= end,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "function": "span_stands",
           "category": "postcondition not satisfied"
         }
@@ -554,14 +554,14 @@
       "defect": "Admits a put that states its expiry twice.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "find": "    same_label && (after.is_none() || by.is_none())\n",
           "replace": "    same_label\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "function": "put_stands",
           "category": "postcondition not satisfied"
         }
@@ -571,14 +571,14 @@
       "defect": "Clamps an expiry before the first instant to the minimum timestamp.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "find": "if time >= i64::MIN - after { Some(time + after) } else { None }",
           "replace": "if time >= i64::MIN - after { Some(time + after) } else { Some(i64::MIN) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "function": "expiry_at",
           "category": "postcondition not satisfied"
         }
@@ -588,14 +588,14 @@
       "defect": "Drops the last sample that an edit still ends.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "find": "Kept::Span(first, next_instant(last))",
           "replace": "Kept::Span(first, Some(last))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/instant/instant_step.rs",
+          "file": "rust/crates/series/src/instant/instant_step.rs",
           "function": "kept_extent",
           "category": "postcondition not satisfied"
         }

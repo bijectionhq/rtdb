@@ -184,7 +184,7 @@ pub(crate) fn change_page<A>(
 ) -> Result<u64, Status> {
     let invalid = || internal("invalid adapter changes page");
     let (cut, through) = change_frontier(page, open, after)?;
-    let window = rtdb_typed_model::changes::page::Window { after, through: open.through, groups: open.limit_groups };
+    let window = rtdb_changes::changes::page::Window { after, through: open.through, groups: open.limit_groups };
     let admitted = rtdb_adapter_api::typed::changes::admit_page(page, window, after_event, open.event_limits)
         .map_err(|_| invalid())?;
     match live_proof(

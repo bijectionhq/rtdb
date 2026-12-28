@@ -12,7 +12,7 @@
 use vstd::prelude::*;
 
 use bytes::Bytes;
-use rtdb_typed_model::submit::Instant;
+use rtdb_submit::submit::Instant;
 use rtdb_storage_encoding::reach::{reach, Reach};
 use crate::{
     peer::observation::v1::{RegionLoss, RestoreRequest},

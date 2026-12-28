@@ -2,7 +2,8 @@
 use std::{fmt, io, path::{Path, PathBuf}};
 
 use {crate::{decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, Refusal as LogRefusal, Settled, Tip}}, rtdb_history::history_pin::RaisedFloor};
-use rtdb_typed_model::{query::Query, submit::{Evidence, Refusal, Submit}};
+use rtdb_typed_model::query::Query;
+use rtdb_submit::submit::{Evidence, Refusal, Submit};
 use rtdb_query::sections::read::{ReadRefusal, WorkClock};
 use rtdb_journal::AnswerGuard;
 use crate::{

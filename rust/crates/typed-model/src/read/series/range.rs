@@ -7,7 +7,7 @@ use {rtdb_storage_encoding::{coord::Version, key_id::KeyId}, rtdb_value::{error:
 use sha2::{Digest, Sha256};
 
 use super::{Address, Admission, AnswerErasure, Reduction, Sample, verdict::{Judged, Run, ends_at, first_end, judged, last_end, stands}};
-use crate::instant::Op;
+use rtdb_series::instant::Op;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod range_step;

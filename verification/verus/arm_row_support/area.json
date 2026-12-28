@@ -1,7 +1,7 @@
 {
   "summary": "What the answer to an arm tells of rows that its request does not give. submit::reads_rows asks tells_of_rows, and an arm that tells of a row needs Read. An arm that needs no right has one answer whatever is stored, and one that needs it does tell of a row.",
   "caller_sources": [
-    "rust/crates/typed-model/src/submit.rs",
+    "rust/crates/submit/src/submit.rs",
     "rust/crates/tx/src/publication.rs",
     "rust/crates/adapter-services/src/protocol/native.rs"
   ],
@@ -9,7 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::row_support::tells_of_rows": "rust/crates/typed-model/src/submit/row_support.rs",
+    "proof::row_support::tells_of_rows": "rust/crates/submit/src/submit/row_support.rs",
     "proof::laws::an_arm_without_the_right_learns_nothing": "verification/verus/arm_row_support/laws.rs",
     "proof::laws::an_arm_with_the_right_tells_of_a_row": "verification/verus/arm_row_support/laws.rs"
   },
@@ -18,14 +18,14 @@
       "defect": "Reading a stored row is treated as a request-only decision.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/row_support.rs",
+          "file": "rust/crates/submit/src/submit/row_support.rs",
           "find": "                return true;",
           "replace": "                return false;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/row_support.rs",
+          "file": "rust/crates/submit/src/submit/row_support.rs",
           "function": "tells_of_rows",
           "category": "postcondition not satisfied"
         }
@@ -35,14 +35,14 @@
       "defect": "Only the first operation of an arm is asked, and a guard behind it is answered to a caller without Read.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/row_support.rs",
+          "file": "rust/crates/submit/src/submit/row_support.rs",
           "find": "        next += 1;\n    }\n    false",
           "replace": "        next += 1;\n        return false;\n    }\n    false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/row_support.rs",
+          "file": "rust/crates/submit/src/submit/row_support.rs",
           "function": "tells_of_rows",
           "category": "postcondition not satisfied"
         }

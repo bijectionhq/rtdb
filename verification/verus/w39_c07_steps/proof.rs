@@ -11,9 +11,9 @@ mod messages_w40_step;
 mod answers_w40_step;
 #[path = "../../../rust/crates/client/src/answers/answers_step.rs"]
 mod answers_step;
-#[path = "../../../rust/crates/typed-model/src/series_axis.rs"]
+#[path = "../../../rust/crates/series/src/series_axis.rs"]
 mod series_axis;
-#[path = "../../../rust/crates/typed-model/src/series_query/series_query_w40_step.rs"]
+#[path = "../../../rust/crates/series/src/series_query/series_query_w40_step.rs"]
 mod series_query_w40_step;
 
 mod laws;

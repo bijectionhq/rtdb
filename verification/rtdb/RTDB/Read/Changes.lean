@@ -127,9 +127,9 @@ theorem erase_scope_uses_visibility_and_withholding (basis : Basis) (atPosition 
 /-- What a selected erase owes the reader of the range it meets. It reaches the reader
 (`selected_erase_retains_scope`); a reader holding a slice the erase removed is shown the erase or
 ended, never passed over (`EraseNotice.a_holder_is_told`, given the batch names the label of every
-removed slice, `rtdb_typed_model::changes::erase_notice`, Verus area `erase_notice`); and the marker with
+removed slice, `rtdb_changes::changes::erase_notice`, Verus area `erase_notice`); and the marker with
 the repair of every surviving slice leaves a follower holding what a fresh read at the same cut shows
-(`EraseRepair.follower_equals_fresh_read`, `rtdb_typed_model::changes::after_erase`, Verus area
+(`EraseRepair.follower_equals_fresh_read`, `rtdb_changes::changes::after_erase`, Verus area
 `after_erase`). -/
 theorem selected_erase_tells_its_holders_and_rebuilds {L V : Type} (range scope : KeyRange)
     (overlap : intersects range scope = true)

@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::submit::Mutation;
+use rtdb_submit::submit::Mutation;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;

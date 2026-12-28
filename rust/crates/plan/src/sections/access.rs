@@ -1,14 +1,14 @@
 //! Project section access decisions onto the work receipt disclosed to this reader.
 
 use crate::section_access;
-use rtdb_typed_model::{
+use rtdb_typed_plan::{
     algebra::{AccessPredicate, Properties},
     planning::{
         scope_admitted::is_public_clear, PhysicalStrategy, PlanDomain, PlanReceipt, RejectedCandidate,
         RejectionReason, SelectionBasis,
     },
-    read::ExactFallback,
 };
+use rtdb_typed_model::read::ExactFallback;
 
 /// A receipt as the reader of its answer may see it.
 pub trait ShownReceipt {
@@ -260,7 +260,7 @@ pub fn plan_rank(inputs: RankPlanInputs<'_>) -> PlanChoice<RankStrategy> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::algebra::ValidTime;
+    use rtdb_typed_plan::algebra::ValidTime;
 
     #[test]
     fn row_filter_forces_exact_ranking_even_with_an_active_router() {

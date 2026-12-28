@@ -90,11 +90,11 @@ class ReadShellTests(ShellCase):
         closure = "default histories keep the full prefix and only settled narrow windows use a live closure"
         start = "a movable start belongs to the put at the left edge and uses its own clipped newer bound"
         for law, original, mutant in (
-            (closure, "Self::within(rtdb_typed_model::changes::HistoryWindow::always())", "Self::within(window)"),
+            (closure, "Self::within(rtdb_changes::changes::HistoryWindow::always())", "Self::within(window)"),
             (closure, "if !scan::narrow(from, to)", "if scan::narrow(from, to)"),
             (closure, "HistoryWindow::settles(self.window.clone(), edits)", "HistoryWindow::settles(self.window.clone(), edits.skip(1))"),
             (closure, "window_closure(&by_valid(headers), from, to)", "window_closure(&by_valid(headers), to, from)"),
-            (start, "edge.side == rtdb_typed_model::changes::EdgeSide::Before", "edge.side == rtdb_typed_model::changes::EdgeSide::After"),
+            (start, "edge.side == rtdb_changes::changes::EdgeSide::Before", "edge.side == rtdb_changes::changes::EdgeSide::After"),
             (start, "start_probe(shown.op == EventOp::Put,", "start_probe(true,"),
             (start, "edge.reach(index.span(position))", "edge.reach(index.span(edge.position))"),
             (start, "start::undecided(edge.from, edge.to, ended)", "start::undecided(edge.from, edge.to, None)"),
@@ -1592,7 +1592,7 @@ class ReadShellTests(ShellCase):
              "home, owner, cells, storage, request.start(), request.through, seen, 0, Follows::Rows(request), &time"),
             ("open_window(head, head, None, storage, start, through, current.basis.position(), min_floor, follows, &time)",
              "open_window(head, head, None, storage, start, through, current.basis.position(), 0, follows, &time)"),
-            ("rtdb_typed_model::changes::expired(start.after, min_floor, after_time.0, floor_time.0, dropped)",
+            ("rtdb_changes::changes::expired(start.after, min_floor, after_time.0, floor_time.0, dropped)",
              "dropped"),
             ("if !home.state().holds_full_history() { return Ok(shows(start, seen, seen)); }",
              ""),

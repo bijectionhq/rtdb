@@ -11,8 +11,8 @@
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_typed_model::changes::erase_notice::may_hold;
-use rtdb_typed_model::changes::{erase_notice::erase_notice, EraseNotice, ErasedRow};
+use rtdb_changes::changes::erase_notice::may_hold;
+use rtdb_changes::changes::{erase_notice::erase_notice, EraseNotice, ErasedRow};
 
 /// A restore that the reader may pass: from the cap without a rebuild, and from inside the interval after a rebuild from
 /// the cap.

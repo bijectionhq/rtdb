@@ -1125,11 +1125,11 @@ pub struct FollowerSeed {
 /// outcome, so it is drawn at random and never derived from the request.
 fn bind_decision(
     entropy: &dyn bijection_effects::Entropy, request: Option<rtdb_storage_encoding::hash::Digest>,
-) -> Result<Option<rtdb_typed_model::submit::decision::Binding>> {
+) -> Result<Option<rtdb_submit::submit::decision::Binding>> {
     let Some(request) = request else { return Ok(None) };
     let mut salt = [0; 32];
     entropy.fill_bytes(&mut salt).map_err(|_| rtdb_value::errors::entropy_failed())?;
-    Ok(Some(rtdb_typed_model::submit::decision::Binding { salt, request }))
+    Ok(Some(rtdb_submit::submit::decision::Binding { salt, request }))
 }
 
 fn missing_receipt() -> Anomaly {

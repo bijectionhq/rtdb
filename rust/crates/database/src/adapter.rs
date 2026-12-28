@@ -9,7 +9,7 @@ use rtdb_tx_contract::receipt::Receipt;
 use {
     rtdb_storage_encoding::coord::TimedCut as Cut,
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
-    rtdb_typed_model::submit::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit},
+    rtdb_submit::submit::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit},
     rtdb_log::writer_seal::WriterSeal,
 };
 
@@ -129,16 +129,16 @@ impl DatabaseHandle {
 
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: Submit,
-        grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
+        grant: Option<rtdb_submit::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, Default::default(), None, AdapterSubmitOptions::default(), Default::default()).await
     }
 
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: Submit,
-        grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
+        grant: Option<rtdb_submit::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         turn: rtdb_tx_contract::reservation::Turn, work: Option<rtdb_query::submit::SubmitWork>, options: AdapterSubmitOptions,
-        expected_incarnation: Option<rtdb_typed_model::submit::DatabaseIncarnation>,
+        expected_incarnation: Option<rtdb_submit::submit::DatabaseIncarnation>,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let (receipt, seal) = self.writes.adapter_submit_with_premises(epoch, principal, submit, grant, visibility, turn, work, options, expected_incarnation).await?;
         Ok((adapter_answer(receipt), seal))
@@ -154,7 +154,7 @@ impl DatabaseHandle {
         &self, principal: &[u8; 32], retry_key: &rtdb_domain::retry_identity::RetryIdentity,
         requirement: rtdb_frame_evidence::commit_proof::CommitRequirement,
     ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {
-        let receipt = self.writes.tx_status(&rtdb_typed_model::submit::receipt_key(principal, retry_key)).await?;
+        let receipt = self.writes.tx_status(&rtdb_submit::submit::receipt_key(principal, retry_key)).await?;
         let frame = self.writes.reopen_adapter_frame(receipt.clone(), requirement).await?;
         Ok((adapter_answer(receipt), frame))
     }

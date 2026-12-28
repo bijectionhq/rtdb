@@ -9,7 +9,7 @@ pub mod filter_step;
 #[path = "../../../rust/crates/query/src/judge/decision_step.rs"]
 pub mod decision_step;
 
-#[path = "../../../rust/crates/typed-model/src/bound/bound_step.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/bound_step.rs"]
 mod bound_step;
 
 mod laws;

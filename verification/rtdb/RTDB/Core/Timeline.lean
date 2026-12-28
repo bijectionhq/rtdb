@@ -1,7 +1,7 @@
 set_option autoImplicit false
 
 /-!
-The shape of a bound's timeline (`rust/crates/typed-model/src/bound/timeline.rs`).
+The shape of a bound's timeline (`rust/crates/bounds/src/bound/timeline.rs`).
 
 A tree holds an ordered list of change points. A range with at most
 `limit` points is one leaf. A fuller range is an inner node at the first

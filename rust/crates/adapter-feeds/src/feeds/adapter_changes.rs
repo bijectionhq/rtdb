@@ -23,7 +23,7 @@ use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sect
 use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{EventPosition, Marker}, line_point::LinePoint, noted_erases::{NotedErase, all_named, note}, opening::{Cursor, Opening, floor_of, last_passed, shows}, page_span, page_start::PageStart, range_change::{Removed, RowErase, SeriesEdit, puts_range_again, requested, tells_series}, row_change::{Ended, LedgerErase, RowErases, RowVersion, Stored, Told, within_time}, row_commit::RowCommit};
 use rtdb_domain::cell::KeyHashRange;
 use rtdb_storage_encoding::coord::Version;
-use rtdb_typed_model::{
+use rtdb_changes::{
     changes::{BeforeImages, CHANGE_WINDOW, Keep, KeyedSelection, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, change_before_images, erase_notice, FeedEnd, WhyEnded, feed_end, keep},
     interest::IndexedSelection,
 };
@@ -40,7 +40,7 @@ use rtdb_fold_core::erasure::Slot;
 use rtdb_fold_persisted::persisted::{FeedRanges, timeseries_store::{Displaced, DisplacedSamples, Revisions}};
 use rtdb_storage_encoding::id::RowIids;
 use rtdb_schema::instant::Sample;
-use rtdb_typed_model::instant::{Edit, Op};
+use rtdb_series::instant::{Edit, Op};
 use crate::read_files::{DatabaseFiles, ReadBudget};
 use super::adapter_changes_step as step;
 use adapter_changes_w29_step as page_step;
@@ -70,7 +70,7 @@ mod adapter_changes_w40_step;
 /// What a key's touch did at its position.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdapterChange {
-    InstantSeries(rtdb_typed_model::instant::Edit),
+    InstantSeries(rtdb_series::instant::Edit),
     /// An edit of a series that an erase leaves without a sample to show. It tells a reader the table alone, on every page.
     ErasedSample,
     /// An erase by unit hid rows at its own version and left their names to later records. It tells a reader the table alone:
@@ -284,8 +284,8 @@ async fn read_keyed_owner_page<Fut: Future<Output = Result<Timestamp>> + Send>(
     let certified = certified_owner_cursor(&window);
     let candidates = head.fold().meta.index()
         .keyed_row_addresses(&request.table, place, range, request.first_receipt(), certified.version());
-    let limit = rtdb_typed_model::changes::examined(
-        step::keyed_scan_limit(request.scan_events, rtdb_typed_model::changes::ChangeLimits::default().event_limit()),
+    let limit = rtdb_changes::changes::examined(
+        step::keyed_scan_limit(request.scan_events, rtdb_changes::changes::ChangeLimits::default().event_limit()),
         request.after_event.is_some(),
     );
     let mut receipt_memory = budget.projection()?;
@@ -1494,7 +1494,7 @@ struct TouchWindow<'a> {
 
 impl TouchWindow<'_> {
     fn includes(&self, position: u64) -> bool {
-        rtdb_typed_model::changes::within(position, self.after, self.through, self.request.after_event.is_some())
+        rtdb_changes::changes::within(position, self.after, self.through, self.request.after_event.is_some())
     }
 
     fn includes_time(&self, time: Timestamp) -> bool {
@@ -1542,7 +1542,7 @@ impl TouchWindow<'_> {
                 if edit.table.table_ref() != self.request.table { continue; }
                 let event_key = series_change_key(&self.request.table, ordinal);
                 let Some(key) = self.series_key(version.0, event_key, edit)? else { continue; };
-                charge_touch(budget, &key, rtdb_typed_model::changes::series_event_bytes(edit))?;
+                charge_touch(budget, &key, rtdb_changes::changes::series_event_bytes(edit))?;
                 let named = self.displaced_edit(version, ordinal, edit, marked, &puts, &mut displaced, budget)?;
                 let change = self.series_image(version, edit, named, budget).await?;
                 touches.push(AdapterTouch {
@@ -2368,7 +2368,7 @@ async fn readable_floor(
         let survivor = storage.first_surviving_version_at_or_after(home, floor_time).await?;
         erase_step::surviving_floor(survivor, home.cut().basis.position(), seen, min_floor)
     };
-    let at = rtdb_typed_model::changes::floor_after(start.after, start.inside, kept.max(least));
+    let at = rtdb_changes::changes::floor_after(start.after, start.inside, kept.max(least));
     Ok(at)
 }
 
@@ -2463,7 +2463,7 @@ async fn cursor_is_expired(
     floor_time: Timestamp,
 ) -> Result<bool> {
     let dropped = after_time < floor_time && floor_drops_a_version(home, storage, start, seen, floor_time).await?;
-    Ok(rtdb_typed_model::changes::expired(start.after, min_floor, after_time.0, floor_time.0, dropped))
+    Ok(rtdb_changes::changes::expired(start.after, min_floor, after_time.0, floor_time.0, dropped))
 }
 
 /// Whether the time floor passed a version that a page from `start` can show, up to `seen`. The page of a follower at the
@@ -3208,7 +3208,7 @@ mod tests {
     /// complete if it did not name what it leaves out. The ordinary feed reads the rows themselves instead.
     #[tokio::test]
     async fn a_keyed_page_from_before_the_signed_line_names_its_loss_and_the_ordinary_feed_reads_every_row() {
-        use rtdb_typed_model::changes::{LeftOut, LossReason, LostHistory};
+        use rtdb_changes::changes::{LeftOut, LossReason, LostHistory};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);

@@ -13,6 +13,8 @@ sim = ["rtdb-local-log/sim"]
 test-support = []
 
 [dependencies]
+rtdb-changes.workspace = true
+rtdb-submit = { workspace = true, features = ["arrow"] }
 futures.workspace = true
 bijection-effects = { workspace = true, features = ["fs"] }
 bytes.workspace = true

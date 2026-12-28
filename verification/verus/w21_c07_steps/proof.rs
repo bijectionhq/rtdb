@@ -46,11 +46,11 @@ pub mod lawful_keys;
 mod storage_keys;
 pub mod hash { pub type Digest = [u8; 32]; }
 
-#[path = "../../../rust/crates/typed-model/src/owner_counter/actor.rs"]
+#[path = "../../../rust/crates/bounds/src/owner_counter/actor.rs"]
 mod actor;
-#[path = "../../../rust/crates/typed-model/src/owner_counter/address.rs"]
+#[path = "../../../rust/crates/bounds/src/owner_counter/address.rs"]
 pub mod address;
-#[path = "../../../rust/crates/typed-model/src/owner_counter/admission.rs"]
+#[path = "../../../rust/crates/bounds/src/owner_counter/admission.rs"]
 mod counter_admission;
 
 #[path = "../../../rust/crates/cell-registers/src/records/drop/drop_step.rs"]

@@ -8,7 +8,8 @@ use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witn
 use rtdb_schema::model::TableName;
 use rtdb_fold_persisted::errors::RESERVATION_INVALID;
 use rtdb_tx_contract::reservation::{Footprint, Limits, ticket::{self, AfterConflict}};
-use rtdb_typed_model::{filter::Predicate, submit::TableChanges};
+use rtdb_typed_model::filter::Predicate;
+use rtdb_submit::submit::TableChanges;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use book::{Book, Check, Reservation};

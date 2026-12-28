@@ -12,7 +12,7 @@ use rtdb_log::{DatabaseLog, log_error};
 use rtdb_maintenance::jobs::{PlanningTurns, ReceiptWork};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_domain::typed_tables::IndexActivation;
-use rtdb_typed_model::submit::{Evidence, Refusal, WindowSide};
+use rtdb_submit::submit::{Evidence, Refusal, WindowSide};
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_storage_encoding::{coord::Version, id::Iid};

@@ -17,17 +17,17 @@ mod lex;
 #[path = "../../../rust/crates/storage-encoding/src/signed_word.rs"]
 pub mod signed_word;
 
-#[path = "../../../rust/crates/typed-model/src/bound/timeline/span.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/timeline/span.rs"]
 mod span;
-#[path = "../../../rust/crates/typed-model/src/bound/timeline/scan.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/timeline/scan.rs"]
 mod scan;
-#[path = "../../../rust/crates/typed-model/src/bound/timeline/place.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/timeline/place.rs"]
 mod place;
-#[path = "../../../rust/crates/typed-model/src/bound/timeline/tree.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/timeline/tree.rs"]
 mod tree;
-#[path = "../../../rust/crates/typed-model/src/bound/timeline/stored.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/timeline/stored.rs"]
 mod stored;
-#[path = "../../../rust/crates/typed-model/src/bound/timeline/node_bytes.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/timeline/node_bytes.rs"]
 mod node_bytes;
 
 mod laws;

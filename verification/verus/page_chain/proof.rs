@@ -2,6 +2,7 @@
 
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_typed_model;
+extern crate self as rtdb_changes;
 extern crate self as rtdb_value;
 
 extern crate self as rtdb_scalar;
@@ -27,9 +28,9 @@ pub mod iid_order;
 mod line;
 pub mod coord { pub use crate::database::Version; }
 
-#[path = "../../../rust/crates/typed-model/src/changes/delivery.rs"]
+#[path = "../../../rust/crates/changes/src/changes/delivery.rs"]
 mod delivery;
-#[path = "../../../rust/crates/typed-model/src/changes/writer_cursor.rs"]
+#[path = "../../../rust/crates/changes/src/changes/writer_cursor.rs"]
 mod writer_cursor;
 pub mod changes {
     pub use crate::delivery::{is_owed, is_within, owed};

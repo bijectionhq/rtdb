@@ -4,7 +4,7 @@
 mod paid_step;
 #[path = "../../../rust/crates/columnar/src/ipc/ipc_step.rs"]
 mod ipc_step;
-#[path = "../../../rust/crates/typed-model/src/interest/interest_step.rs"]
+#[path = "../../../rust/crates/changes/src/interest/interest_step.rs"]
 mod interest_step;
 #[path = "../../../rust/crates/query/src/sections/read/select_step.rs"]
 mod select_step;

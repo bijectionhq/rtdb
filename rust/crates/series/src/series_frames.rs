@@ -17,7 +17,7 @@ use rtdb_value::error::public;
 use rtdb_budget::admission::Admission;
 use crate::series_axis::{self, Misplaced};
 #[cfg(feature = "execution")]
-use crate::workspace::exhausted;
+use rtdb_budget::workspace::exhausted;
 use rtdb_value::model::entry_bytes;
 use rtdb_value::error::{Anomaly, Kind, Result};
 use std::collections::BTreeMap;
@@ -177,7 +177,7 @@ mod tests {
     use rtdb_schema::model::{F64, Value};
     use crate::series_buckets::{BucketFold, Panes, SeriesMeasure};
     use crate::series_resample::{Basis, Instants, Method, Resampler};
-    use crate::workspace::Workspace;
+    use rtdb_budget::workspace::Workspace;
     use rtdb_value::error::BusyKind;
 
     fn frame(at: i64, step: i64, values: &[f64]) -> Frame {

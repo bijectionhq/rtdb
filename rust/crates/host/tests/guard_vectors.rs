@@ -11,7 +11,8 @@ use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use serde_json::Value as Json;
 use fixtures::hosted_cell::HostedCell;
-use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, submit::{self as adapter, Evidence, Guard, Instant, Refusal, Term}};
+use rtdb_typed_model::filter::{Column, Compare, Filter, Predicate, ValidSelect};
+use rtdb_submit::submit::{self as adapter, Evidence, Guard, Instant, Refusal, Term};
 use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, ValidTime, Value};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;

@@ -2284,7 +2284,7 @@ pub(super) mod tests {
         cell.create(DATABASE).await;
         let mut database = cell.writer(DATABASE, 1).await;
         let submit = typed_submit(database.database_id(), 7,
-            vec![rtdb_typed_model::submit::Mutation::Define(typed_items_def())], None);
+            vec![rtdb_submit::submit::Mutation::Define(typed_items_def())], None);
         let request = GuardedWrite::adapter([4; 32], submit);
         let mut native = put(1, 1, "other");
         native.key = request.key.clone();
@@ -2526,9 +2526,9 @@ pub(super) mod tests {
         }
     }
 
-    pub(in super::super) fn typed_put(place: &[u8], id: &[u8], val: &[u8], count: i64) -> rtdb_typed_model::submit::Mutation {
+    pub(in super::super) fn typed_put(place: &[u8], id: &[u8], val: &[u8], count: i64) -> rtdb_submit::submit::Mutation {
         use rtdb_schema::model::Value as TypedValue;
-        use rtdb_typed_model::submit::{Mutation, PutRow, Term};
+        use rtdb_submit::submit::{Mutation, PutRow, Term};
         Mutation::Put {
             table: typed_items_table(),
             row: PutRow {
@@ -2546,9 +2546,9 @@ pub(super) mod tests {
     }
 
     pub(in super::super) fn typed_submit(
-        database_id: [u8; 16], retry: u8, ops: Vec<rtdb_typed_model::submit::Mutation>, within: Option<rtdb_typed_model::submit::HistoryWindow>,
-    ) -> rtdb_typed_model::submit::Submit {
-        rtdb_typed_model::submit::Submit {
+        database_id: [u8; 16], retry: u8, ops: Vec<rtdb_submit::submit::Mutation>, within: Option<rtdb_submit::submit::HistoryWindow>,
+    ) -> rtdb_submit::submit::Submit {
+        rtdb_submit::submit::Submit {
             blinding: None,
             database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(database_id)).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
@@ -2561,7 +2561,7 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn decide_group_rebinds_typed_adapter_submits_identically_to_fresh_dispatch() {
-        use rtdb_typed_model::submit::{AtomicAdd, HistoryWindow, Mutation};
+        use rtdb_submit::submit::{AtomicAdd, HistoryWindow, Mutation};
 
         async fn seed_db(cell: &Cell) -> (WriterCore, u64) {
             cell.create(DATABASE).await;
@@ -2699,7 +2699,7 @@ pub(super) mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
     #[ignore = "release throughput measurement"]
     async fn disjoint_writer_throughput() {
-        use rtdb_typed_model::submit::{Evidence, Mutation};
+        use rtdb_submit::submit::{Evidence, Mutation};
         use std::time::Instant;
 
         const TOTAL: usize = 2048;
@@ -2752,7 +2752,7 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn typed_adapter_submits_take_their_time_from_a_round_and_keep_to_their_window() {
-        use rtdb_typed_model::submit::{Evidence, HistoryWindow, Mutation};
+        use rtdb_submit::submit::{Evidence, HistoryWindow, Mutation};
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -2820,7 +2820,7 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn prepared_stamp_cannot_cover_a_parallel_adapter_suffix() {
-        use rtdb_typed_model::submit::Mutation;
+        use rtdb_submit::submit::Mutation;
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut db = cell.writer(DATABASE, 1).await;
@@ -2840,7 +2840,7 @@ pub(super) mod tests {
         let mut batch = Vec::new();
         for n in 2..8 {
             let req = GuardedWrite::adapter_admitted([4; 32],
-                typed_submit(id, n, vec![typed_put(b"p1", &[n], b"value", i64::from(n))], Some(rtdb_typed_model::submit::HistoryWindow::Before(Timestamp(999_999_999)))),
+                typed_submit(id, n, vec![typed_put(b"p1", &[n], b"value", i64::from(n))], Some(rtdb_submit::submit::HistoryWindow::Before(Timestamp(999_999_999)))),
                 DecisionScope::unrestricted());
             let prepared = db.writes().prefetch_at_snapshot(&req, &claims).await.unwrap();
             assert!(prepared.resolved.as_ref().is_some_and(|r| r.is_parallel_adapter_eligible()));
@@ -2868,7 +2868,7 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn decide_group_and_apply_staged_group_fast_promotes_typed_adapter_writes() {
-        use rtdb_typed_model::submit::{Evidence, HistoryWindow, Mutation};
+        use rtdb_submit::submit::{Evidence, HistoryWindow, Mutation};
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -2892,7 +2892,7 @@ pub(super) mod tests {
             let mut rk = vec![0u8; 16];
             rk[..8].copy_from_slice(&seq.to_be_bytes());
             let id = format!("k-{seq}");
-            let submit = rtdb_typed_model::submit::Submit {
+            let submit = rtdb_submit::submit::Submit {
                 blinding: None,
                 database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(db_id)).bytes(),
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(rk).unwrap(),

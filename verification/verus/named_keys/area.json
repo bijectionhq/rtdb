@@ -25,21 +25,21 @@
     "proof::table_name::TableName::eq": "rust/crates/domain/src/typed_tables/table_name.rs",
     "proof::table_name::TableName::partial_cmp": "rust/crates/domain/src/typed_tables/table_name.rs",
     "proof::table_name::TableName::cmp": "rust/crates/domain/src/typed_tables/table_name.rs",
-    "proof::bound_key::two_bounds": "rust/crates/typed-model/src/bound/bound_key.rs",
-    "proof::bound_key::bounds_are_ordered": "rust/crates/typed-model/src/bound/bound_key.rs",
-    "proof::bound_key::BoundKey::eq": "rust/crates/typed-model/src/bound/bound_key.rs",
-    "proof::bound_key::BoundKey::partial_cmp": "rust/crates/typed-model/src/bound/bound_key.rs",
-    "proof::bound_key::BoundKey::cmp": "rust/crates/typed-model/src/bound/bound_key.rs",
+    "proof::bound_key::two_bounds": "rust/crates/bounds/src/bound/bound_key.rs",
+    "proof::bound_key::bounds_are_ordered": "rust/crates/bounds/src/bound/bound_key.rs",
+    "proof::bound_key::BoundKey::eq": "rust/crates/bounds/src/bound/bound_key.rs",
+    "proof::bound_key::BoundKey::partial_cmp": "rust/crates/bounds/src/bound/bound_key.rs",
+    "proof::bound_key::BoundKey::cmp": "rust/crates/bounds/src/bound/bound_key.rs",
     "proof::laws::one_table_is_found_and_no_other": "verification/verus/named_keys/laws.rs",
     "proof::laws::one_bound_is_found_and_no_other": "verification/verus/named_keys/laws.rs",
     "proof::laws::the_judge_asks_with_lawful_keys": "verification/verus/named_keys/laws.rs",
     "proof::seen::Seen::new": "rust/crates/schema/src/seen.rs",
     "proof::seen::Seen::holds": "rust/crates/schema/src/seen.rs",
     "proof::seen::Seen::enter": "rust/crates/schema/src/seen.rs",
-    "proof::at_order::instants_are_ordered": "rust/crates/typed-model/src/bound/timeline/at_order.rs",
-    "proof::scan::At::eq": "rust/crates/typed-model/src/bound/timeline/at_order.rs",
-    "proof::scan::At::partial_cmp": "rust/crates/typed-model/src/bound/timeline/at_order.rs",
-    "proof::scan::At::cmp": "rust/crates/typed-model/src/bound/timeline/at_order.rs",
+    "proof::at_order::instants_are_ordered": "rust/crates/bounds/src/bound/timeline/at_order.rs",
+    "proof::scan::At::eq": "rust/crates/bounds/src/bound/timeline/at_order.rs",
+    "proof::scan::At::partial_cmp": "rust/crates/bounds/src/bound/timeline/at_order.rs",
+    "proof::scan::At::cmp": "rust/crates/bounds/src/bound/timeline/at_order.rs",
     "proof::laws::one_instant_is_found_and_no_other": "verification/verus/named_keys/laws.rs",
     "proof::timestamp_order::times_are_ordered": "rust/crates/value/src/timestamp_order.rs",
     "proof::timestamp::Timestamp::eq": "rust/crates/value/src/timestamp_order.rs",
@@ -221,14 +221,14 @@
       "defect": "Two groups of one bounded total share their charges.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_key.rs",
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
           "find": "Ordering::Equal => self.scope.cmp(&other.scope),",
           "replace": "Ordering::Equal => Ordering::Equal,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_key.rs",
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -238,14 +238,14 @@
       "defect": "The index of a bound is left out of the order.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_key.rs",
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
           "find": "Ordering::Equal => match self.index.cmp(&other.index) {",
           "replace": "Ordering::Equal => match Ordering::Equal {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_key.rs",
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -255,14 +255,14 @@
       "defect": "Two bounds are equal where they differ.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_key.rs",
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
           "find": "matches!(self.cmp(other), Ordering::Equal)",
           "replace": "!matches!(self.cmp(other), Ordering::Equal)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_key.rs",
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -272,14 +272,14 @@
       "defect": "Two bounds answer that they have no order.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_key.rs",
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
           "find": "Some(self.cmp(other))",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_key.rs",
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }
@@ -289,7 +289,7 @@
       "defect": "The rule does not say that bounds that compare equal have the same parts.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/bound_key.rs",
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
           "find": "        forall|a: BoundKey, b: BoundKey| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> one_bound(a, b),\n{",
           "replace": "{"
         }
@@ -328,14 +328,14 @@
       "defect": "Instants sort from the last to the first.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/timeline/at_order.rs",
+          "file": "rust/crates/bounds/src/bound/timeline/at_order.rs",
           "find": "{ Ordering::Less } else if other.0 < self.0 { Ordering::Greater }",
           "replace": "{ Ordering::Greater } else if other.0 < self.0 { Ordering::Less }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/timeline/at_order.rs",
+          "file": "rust/crates/bounds/src/bound/timeline/at_order.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -345,14 +345,14 @@
       "defect": "Two instants are equal.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/timeline/at_order.rs",
+          "file": "rust/crates/bounds/src/bound/timeline/at_order.rs",
           "find": "{ self.0 == other.0 }\n}\n\nimpl Eq",
           "replace": "{ true }\n}\n\nimpl Eq"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/timeline/at_order.rs",
+          "file": "rust/crates/bounds/src/bound/timeline/at_order.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -362,14 +362,14 @@
       "defect": "Two instants answer that they have no order.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/timeline/at_order.rs",
+          "file": "rust/crates/bounds/src/bound/timeline/at_order.rs",
           "find": "Some(self.cmp(other))",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/bound/timeline/at_order.rs",
+          "file": "rust/crates/bounds/src/bound/timeline/at_order.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }
@@ -379,7 +379,7 @@
       "defect": "The rule does not say that instants that compare equal are one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/bound/timeline/at_order.rs",
+          "file": "rust/crates/bounds/src/bound/timeline/at_order.rs",
           "find": "    ensures obeys_cmp::<At>(), obeys_cmp_concrete_eq::<At>(),",
           "replace": "    ensures obeys_cmp::<At>(),"
         }

@@ -83,7 +83,7 @@ pub(crate) fn row_read(table: &TableRef, iid: Iid, from: Timestamp) -> ReadKey {
 /// A row of a typed table is read over all of valid time. Its definition may let it expire, and then a slice that the write
 /// leaves alone decides too. A row of a bound never expires.
 pub(crate) fn least_read(table: &TableRef, from: Timestamp) -> Timestamp {
-    let bound = TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_typed_model::bound::is_bound_table(&name));
+    let bound = TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_bounds::bound::is_bound_table(&name));
     if writer_step::reads_all_valid_time(typed_data_table(table), bound) { Timestamp::MIN } else { from }
 }
 
@@ -537,7 +537,7 @@ impl<'a> Reads<'a> {
     /// The receipt row at `(anchor, namespace, key)`: its body, and the decision binding it holds beside it.
     pub(crate) fn receipt_at(
         &self, anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_domain::retry_identity::RetryIdentity,
-    ) -> Result<Option<super::receipts::Retained<((&[u8], Option<rtdb_typed_model::submit::decision::Binding>), u64, Timestamp)>>> {
+    ) -> Result<Option<super::receipts::Retained<((&[u8], Option<rtdb_submit::submit::decision::Binding>), u64, Timestamp)>>> {
         let fetched = self.set.receipt(anchor, namespace.as_ref(), key.as_bytes());
         let row = super::receipts::require(fetched, &mut self.misses.borrow_mut()).ok_or_else(need_reads)?;
         super::receipts::from_read(row, |cells| {
@@ -722,7 +722,7 @@ pub(crate) fn stage(
 fn settled_pins(meta: Arc<DbHead>, receipt: &rtdb_tx_contract::receipt::Receipt) -> Result<Arc<DbHead>> {
     let committed = writer_step::pins_settled_as_committed(
         matches!(receipt.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then),
-        receipt.adapter.as_ref().is_none_or(rtdb_typed_model::submit::Evidence::applied),
+        receipt.adapter.as_ref().is_none_or(rtdb_submit::submit::Evidence::applied),
     );
     Ok(Arc::new(meta.settle_pins(receipt.key.as_bytes(), committed)?))
 }
@@ -1062,7 +1062,7 @@ fn settle_events(
 
 fn settle_expiries(
     base: &HeadState, mut meta: DbHead, cut: Cut, floor: Timestamp, table: &TableName, place: &Vec<u8>, projection: &[u8; 32],
-    events: &BTreeSet<rtdb_typed_model::submit::ExpiredEvent>,
+    events: &BTreeSet<rtdb_submit::submit::ExpiredEvent>,
 ) -> Result<DbHead> {
     let table = table.table_ref();
     let generation = meta.table(&table).ok_or_else(crate::errors::invalid_record)?.generation;
@@ -1084,7 +1084,7 @@ fn settle_expiries(
     Ok(meta)
 }
 
-fn require_expiry_group(projection: &[u8; 32], event: &rtdb_typed_model::submit::ExpiredEvent) -> Result<()> {
+fn require_expiry_group(projection: &[u8; 32], event: &rtdb_submit::submit::ExpiredEvent) -> Result<()> {
     if !writer_step::expiry_fold_group_valid(rtdb_index::projection::Projection::is_expiry_folded_count(projection), event.group.is_some()) {
         return Err(kept_event_forged("An expiry fold does not carry its projection's contribution"));
     }
@@ -1092,7 +1092,7 @@ fn require_expiry_group(projection: &[u8; 32], event: &rtdb_typed_model::submit:
 }
 
 fn validate_expiry(
-    iid: Iid, identity: &rtdb_index::kept_total::KeptEvent, event: &rtdb_typed_model::submit::ExpiredEvent, cut: Cut, place: &Vec<u8>,
+    iid: Iid, identity: &rtdb_index::kept_total::KeptEvent, event: &rtdb_submit::submit::ExpiredEvent, cut: Cut, place: &Vec<u8>,
 ) -> Result<()> {
     if iid.0 != event.version.iid || identity.ending(cut.system_time.0) != rtdb_index::kept_total::Ending::Expiry
         || !rtdb_storage_encoding::row_key::split_key(&event.key).is_some_and(|(name, _)| &name == place)
@@ -1508,7 +1508,7 @@ pub(crate) struct ReceiptRow {
     pub(crate) encoded: Vec<u8>,
     pub(crate) anchor: Place,
     pub(crate) units: BTreeSet<Vec<u8>>,
-    pub(crate) decision: Option<rtdb_typed_model::submit::decision::Binding>,
+    pub(crate) decision: Option<rtdb_submit::submit::decision::Binding>,
 }
 
 impl ReceiptRow {
@@ -1541,11 +1541,11 @@ impl ReceiptRow {
     }
 
     /// The row's decision column: absent or null for a decision that signed no commitment.
-    pub(super) fn decision(cells: &StructFields<Value>) -> Result<Option<rtdb_typed_model::submit::decision::Binding>> {
+    pub(super) fn decision(cells: &StructFields<Value>) -> Result<Option<rtdb_submit::submit::decision::Binding>> {
         let invalid = || Anomaly::from_code(crate::errors::RECEIPT_ROW, "A receipt row's decision binding is not 64 bytes");
         match cells.get(RECEIPT_DECISION) {
             Some(Value::FixedSizeBinary(bytes)) => bytes.as_slice().try_into()
-                .map(|bytes| Some(rtdb_typed_model::submit::decision::Binding::from_bytes(bytes))).map_err(|_| invalid()),
+                .map(|bytes| Some(rtdb_submit::submit::decision::Binding::from_bytes(bytes))).map_err(|_| invalid()),
             Some(Value::Null) | None => Ok(None),
             Some(_) => Err(invalid()),
         }

@@ -7,11 +7,11 @@ use std::cmp::Ordering;
 
 use rtdb_schema::model::Value;
 use rtdb_storage_encoding::ordered_merge::keyset;
-use crate::query::tuple_expr::compare_values;
+use rtdb_typed_model::query::tuple_expr::compare_values;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_storage_encoding::ordered_merge::{keyset::{between, shorter}, position::{answers, beside, settled, Keys, Steps}};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use crate::{
+use rtdb_typed_model::{
     query::tuple_expr::value_order::{order, rank_of}, seek::term::ordered,
 };
 #[cfg(all(verus_keep_ghost, typed_area))]

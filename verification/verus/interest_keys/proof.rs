@@ -5,6 +5,7 @@ extern crate self as rtdb_schema;
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
+extern crate self as rtdb_changes;
 
 extern crate self as rtdb_scalar;
 
@@ -180,7 +181,7 @@ pub mod query {
     pub mod tuple_expr { pub use crate::value_order::{self, compare_values}; }
 }
 
-#[path = "../../../rust/crates/typed-model/src/interest/ordered_key.rs"]
+#[path = "../../../rust/crates/changes/src/interest/ordered_key.rs"]
 pub mod join_key;
 pub mod interest { pub use crate::join_key as ordered_key; }
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]

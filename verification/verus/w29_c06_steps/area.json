@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/history/src/feed_coverage.rs",
     "rust/crates/frame-evidence/src/fence_evidence.rs",
-    "rust/crates/typed-model/src/submit.rs",
+    "rust/crates/submit/src/submit.rs",
     "rust/crates/writer/src/pipeline/writer/submission.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
   ],

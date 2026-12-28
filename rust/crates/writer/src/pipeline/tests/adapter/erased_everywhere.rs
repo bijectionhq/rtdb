@@ -32,7 +32,7 @@ use rtdb_blob::{BlobStore as _, memory::MemoryBlobStore};
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_keys::memory::ManualLeaseClock;
 use rtdb_schema::instant::Sample;
-use rtdb_typed_model::instant::{self, Op};
+use rtdb_series::instant::{self, Op};
 use rtdb_schema::model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, TableDef, TableName, ValidMode, Value as CellValue};
 use rtdb_unit_store::unit_store::PlaintextTier;
 use {rtdb_domain::scope::{ScopeFilter, ScopeTagColumn}, rtdb_storage_encoding::key_id::KeyId};

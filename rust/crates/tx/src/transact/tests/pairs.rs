@@ -15,9 +15,7 @@
 
 use super::*;
 use crate::transact::batches::{self, ACTOR, Batch, Batches, Feature, KEY_PREFIX, possible};
-use rtdb_typed_model::{
-    submit::{BoundSeedPage, Evidence, ExpiryEntry, LedgerRow, Lineage, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, Write},
-};
+use rtdb_submit::submit::{BoundSeedPage, Evidence, ExpiryEntry, LedgerRow, Lineage, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, Write};
 use rtdb_fold_persisted::sections::{TextEraseCorrections, TextWriteUpdates};
 use rtdb_history::admission::SchemaAdmitted;
 use rtdb_index::section::SectionKey;
@@ -169,14 +167,14 @@ impl Pairs {
         let receipt = self.done("the author's fold and its replay", at, Some(&record), &states, folded);
         self.position = at;
         self.mask(&record);
-        let rtdb_typed_model::submit::BatchOutcome::Writes { writes, .. } = frame.outcome() else {
+        let rtdb_submit::submit::BatchOutcome::Writes { writes, .. } = frame.outcome() else {
             self.answered = receipt.adapter;
             return Ok(None);
         };
         assert_eq!(receipt.outcome, Outcome::Then);
         assert_eq!(self.other.cut(), self.seats.author.cut());
         self.ledger.extend(writes.iter().filter_map(|write| match write {
-            Write::Put { table, row } => rtdb_typed_model::bound::end_key(table, &row.key()).map(|_| LedgerRow { table: table.clone(), key: row.key() }),
+            Write::Put { table, row } => rtdb_bounds::bound::end_key(table, &row.key()).map(|_| LedgerRow { table: table.clone(), key: row.key() }),
             _ => None,
         }));
         Ok(Some(writes.clone()))

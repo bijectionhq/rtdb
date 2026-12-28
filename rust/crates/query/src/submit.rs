@@ -4,8 +4,8 @@ mod erase_only;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod distinct;
 
-use rtdb_typed_model::{
-    filter::Predicate,
+use rtdb_typed_model::filter::Predicate;
+use rtdb_submit::{
     submit::{
         ChangeError, GlobalRef, Head, IndexedGuardError, IndexedGuardSelection, Key,
         Recorded, Refusal, RetainedReceipt, RowEnds, SubmitWorkReport, TableChanges, UniqueRead, UnitVersion, VersionAt,
@@ -58,7 +58,7 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn label_column(&self, table: &TableName) -> Option<&str>;
     /// Check every live label the edit would displace, including a put's implicit point removal.
     fn require_series_labels(
-        &self, _edit: &rtdb_typed_model::instant::Edit, _admits: &dyn Fn(&rtdb_schema::instant::Sample) -> bool,
+        &self, _edit: &rtdb_series::instant::Edit, _admits: &dyn Fn(&rtdb_schema::instant::Sample) -> bool,
     ) -> Result<(), Refusal> { Err(Refusal::EvidenceUnavailable) }
     fn receipt(&self, principal: &Digest, key: &RetryIdentity) -> Result<Option<RetainedReceipt<Recorded>>, Refusal>;
     /// The table's definition at the head; `None` for a table never defined or dropped.
@@ -101,7 +101,7 @@ pub trait Predecessor: crate::erase::ErasedUnits {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed_model::submit::{EraseScope, Mutation};
+    use rtdb_submit::submit::{EraseScope, Mutation};
     use super::*;
 
     fn erase() -> Mutation { Mutation::Erase(EraseScope { scope_keys: [b"subject".to_vec()].into() }) }

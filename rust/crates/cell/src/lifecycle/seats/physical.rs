@@ -4,7 +4,8 @@
 use std::sync::Arc;
 use rtdb_cell_registers::records::ServingScope;
 use rtdb_schema::instant::Sample;
-use rtdb_typed_model::{instant::{Edit, Op}, submit::{Evidence, Mutation, Submit}};
+use rtdb_series::instant::{Edit, Op};
+use rtdb_submit::submit::{Evidence, Mutation, Submit};
 use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
@@ -71,7 +72,7 @@ impl Seats {
         &self, scope: &ServingScope, namespace: [u8; 32], retry: &RetryIdentity, fingerprint: [u8; 32],
     ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         let seat = self.physical_seat(scope).await?;
-        let key = rtdb_typed_model::submit::receipt_key(&namespace, retry);
+        let key = rtdb_submit::submit::receipt_key(&namespace, retry);
         let result = seat.writer().anchored_receipt(
             &key, None, rtdb_storage_encoding::id::Place::Home, rtdb_tx_contract::receipt::ReceiptMatch::AdapterFingerprint(fingerprint),
         ).await;

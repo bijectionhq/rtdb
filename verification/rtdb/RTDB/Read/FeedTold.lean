@@ -9,7 +9,7 @@ What a page of the change feed tells of one selection.
 
 `Read.FeedPage` says that a page reaches every stored event between its cursor and its end. This file says what an
 interest is told of each, and what the groups of a page are then complete for. `told` is the rule of
-`RowChange::matching` (`rtdb_typed_model::changes`) for a row without valid time, with the masked deletes that
+`RowChange::matching` (`rtdb_changes::changes`) for a row without valid time, with the masked deletes that
 `project_row_touches` and `StoredChange::masked` settle before it. The selection `S` includes what the reader's label
 admits. `Event.masked` says that an erase hides the image which the event replaced.
 
@@ -229,7 +229,7 @@ theorem speaks_of {t : Told V} (said : t ≠ .nothing) : t.speaks = true := by
 
 /-! ## The answers as decisions over what is seen
 
-`told_of_put` and `told_of_end` of `rtdb_typed_model::changes` decide by these (`RTDB.Link.feed_told`). -/
+`told_of_put` and `told_of_end` of `rtdb_changes::changes` decide by these (`RTDB.Link.feed_told`). -/
 
 /-- A put that shows no new row ends one that the selection held. -/
 def deleted (shown ended : Bool) : Bool := !shown && ended

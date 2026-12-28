@@ -1,7 +1,8 @@
-use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, submit::{Guard, PutRow, Term}};
+use rtdb_typed_model::filter::{Column, Compare, Filter, Predicate, ValidSelect};
+use rtdb_submit::submit::{Guard, PutRow, Term};
 use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value};
 use rtdb_schema::model::{TableDef, TableName};
-use rtdb_typed_model::submit::{Evidence, Mutation, Submit};
+use rtdb_submit::submit::{Evidence, Mutation, Submit};
 use rtdb_embedded::reference::Model;
 use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::DecisionScope};
 use std::{

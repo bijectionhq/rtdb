@@ -10,9 +10,12 @@
 #![allow(unexpected_cfgs)]
 #![allow(clippy::ptr_arg, reason = "The contracts speak of the vector that a read keeps.")]
 
-use crate::{filter::ValidSelect, instant::extent};
+use crate::filter::ValidSelect;
+use rtdb_series::instant::extent;
 #[cfg(verus_keep_ghost)]
-use crate::{filter::valid::admitted, instant::within};
+use crate::filter::valid::admitted;
+#[cfg(verus_keep_ghost)]
+use rtdb_series::instant::within;
 #[cfg(verus_keep_ghost)]
 use rtdb_schema::model::ValidTime;
 #[cfg(verus_keep_ghost)]

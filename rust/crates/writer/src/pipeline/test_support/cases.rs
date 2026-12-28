@@ -177,8 +177,8 @@ macro_rules! writer_case_helpers {
         }
 
         /// A put of the adapter row `id` holding `value`, carrying `units`.
-        pub(super) fn adapter_put(id: &[u8], value: &[u8], units: &[&[u8]]) -> rtdb_typed_model::submit::Mutation {
-            use rtdb_typed_model::submit as adapter;
+        pub(super) fn adapter_put(id: &[u8], value: &[u8], units: &[&[u8]]) -> rtdb_submit::submit::Mutation {
+            use rtdb_submit::submit as adapter;
             adapter::Mutation::Put {
                 table: adapter_table(),
                 row: adapter::PutRow {
@@ -199,7 +199,7 @@ macro_rules! writer_case_helpers {
         /// Writes the adapter row `key` under retry key `retry`, defining the adapter table in the same submission: an
         /// adapter row is keyed by its place and its binary id, which no native `RowEffect::Put` names.
         pub(super) async fn put_adapter_key(writer: &mut WriterCore, retry: u8, key: &'static [u8]) {
-            use rtdb_typed_model::submit as adapter;
+            use rtdb_submit::submit as adapter;
             let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
             let submit = adapter::Submit {
                 blinding: None,
@@ -247,7 +247,7 @@ macro_rules! typed_submission_fixture {
         const PRINCIPAL: [u8; 32] = [4; 32];
         /// The fixture principal's authenticated stable counter actor, distinct from its receipt principal.
         #[allow(dead_code)]
-        const COUNTER_ACTOR: rtdb_typed_model::owner_counter::CounterActor = rtdb_typed_model::owner_counter::CounterActor::new([5; 32]);
+        const COUNTER_ACTOR: rtdb_bounds::owner_counter::CounterActor = rtdb_bounds::owner_counter::CounterActor::new([5; 32]);
 
         /// The retry key the adapter table's definition is submitted under, apart from every test's own.
         const DEFINE_RETRY: u8 = 0xd0;

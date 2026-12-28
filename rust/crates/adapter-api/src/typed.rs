@@ -1,7 +1,7 @@
 //! The shared codec between `rtdb.v1.tables` and the portable typed data plane.
 
 use rtdb_schema::model::ColumnRules;
-use rtdb_typed_model::interest::{ChangeProjection, Selection};
+use rtdb_changes::interest::{ChangeProjection, Selection};
 use rtdb_typed_model::filter::{
     IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector,
     KeySource, KeyInputs,
@@ -10,7 +10,7 @@ use rtdb_index::projection::RouterScheme;
 use rtdb_index::total::Overflow;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::read::{CursorCut, CursorCuts, Described, DescribedStage, Read, StageFailure};
-use rtdb_typed_model::submit::Mutation;
+use rtdb_submit::submit::Mutation;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
@@ -1857,7 +1857,7 @@ pub fn group_to_wire(group: &Group) -> proto::Group {
 
 pub enum ChangeSelection {
     Rows(Selection),
-    Indexed(rtdb_typed_model::interest::IndexedSelection),
+    Indexed(rtdb_changes::interest::IndexedSelection),
 }
 
 /// Decode a selection for consumers that project literal row destinations.
@@ -1898,7 +1898,7 @@ pub fn change_selection(selection: &proto::Selection) -> Result<ChangeSelection,
     };
     if selection.filter.as_ref().is_some_and(Filter::contains_key_in) {
         if let Some(rows) = selection.literal_union() { return Ok(ChangeSelection::Rows(rows)); }
-        return rtdb_typed_model::interest::IndexedSelection::new(selection).map(ChangeSelection::Indexed)
+        return rtdb_changes::interest::IndexedSelection::new(selection).map(ChangeSelection::Indexed)
             .ok_or_else(|| invalid("a change interest names its indexed IN as the top-level filter"));
     }
     Ok(ChangeSelection::Rows(selection))
@@ -1918,16 +1918,16 @@ pub fn submit_rows_columnar(
         .collect()
 }
 
-pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed_model::submit::Guard, Status> {
+pub fn guard(wire: &proto::Guard) -> Result<rtdb_submit::submit::Guard, Status> {
     use proto::guard::Guard;
     match &wire.guard {
-        Some(Guard::Unchanged(unchanged)) => Ok(rtdb_typed_model::submit::Guard::Unchanged {
+        Some(Guard::Unchanged(unchanged)) => Ok(rtdb_submit::submit::Guard::Unchanged {
             predicate: predicate(unchanged.predicate.as_ref())?,
             since: unchanged.since,
         }),
-        Some(Guard::Absent(selection)) => Ok(rtdb_typed_model::submit::Guard::Absent { predicate: predicate(Some(selection))? }),
-        Some(Guard::Witnessed(sealed)) => Ok(rtdb_typed_model::submit::Guard::Witnessed { sealed: sealed.to_vec() }),
-        Some(Guard::Query(witness)) => Ok(rtdb_typed_model::submit::Guard::Query(rtdb_typed_model::query_witness::QueryWitness {
+        Some(Guard::Absent(selection)) => Ok(rtdb_submit::submit::Guard::Absent { predicate: predicate(Some(selection))? }),
+        Some(Guard::Witnessed(sealed)) => Ok(rtdb_submit::submit::Guard::Witnessed { sealed: sealed.to_vec() }),
+        Some(Guard::Query(witness)) => Ok(rtdb_submit::submit::Guard::Query(rtdb_typed_model::query_witness::QueryWitness {
             sealed: witness.token.to_vec(), recipe: witness.recipe.to_vec(),
         })),
         Some(Guard::Claim(_) | Guard::Version(_) | Guard::CountAtMost(_)) => Err(invalid("Unexpected statement guard")),
@@ -1941,10 +1941,10 @@ mod round_trip;
 mod submit_refusal;
 pub use submit_refusal::{recorded_refusal_class, submit_cut_to_wire, submit_refusal_from_wire, submit_refusal_to_wire};
 
-pub fn instant_edit(wire: &proto::InstantSeriesEdit) -> Result<rtdb_typed_model::instant::Edit, Status> {
+pub fn instant_edit(wire: &proto::InstantSeriesEdit) -> Result<rtdb_series::instant::Edit, Status> {
     use proto::instant_series_edit::Op as Wire;
     use rtdb_schema::instant::Sample;
-    use rtdb_typed_model::instant::{Edit, Op};
+    use rtdb_series::instant::{Edit, Op};
     let op = match wire.op.as_ref().ok_or_else(|| invalid("missing series operation"))? {
         Wire::Put(row) => {
             let units = row.units.iter().map(|unit| unit.to_vec()).collect::<std::collections::BTreeSet<_>>();
@@ -1970,9 +1970,9 @@ pub fn instant_edit(wire: &proto::InstantSeriesEdit) -> Result<rtdb_typed_model:
     Ok(edit)
 }
 
-pub fn instant_edit_to_wire(edit: &rtdb_typed_model::instant::Edit) -> proto::InstantSeriesEdit {
+pub fn instant_edit_to_wire(edit: &rtdb_series::instant::Edit) -> proto::InstantSeriesEdit {
     use proto::instant_series_edit::{Op as Wire, Sample};
-    use rtdb_typed_model::instant::Op;
+    use rtdb_series::instant::Op;
     proto::InstantSeriesEdit {
         table: Some(table_to_wire(&edit.table)), primary_key: rtdb_storage_encoding::row_key::row_key(&edit.place, &edit.series_id).into(),
         key_payload: edit.key_payload.clone().into(), label: edit.label.clone().into(),

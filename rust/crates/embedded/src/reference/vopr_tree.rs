@@ -17,8 +17,8 @@ use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinTerms};
 use rtdb_typed_model::{
     filter::{Predicate, ValidSelect},
     query::{Answer, Projection, Query, Shape},
-    submit::{EraseScope, Evidence, Instant, Mutation, PutRow, Refusal, Submit, Term},
 };
+use rtdb_submit::submit::{EraseScope, Evidence, Instant, Mutation, PutRow, Refusal, Submit, Term};
 use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value};
 use rtdb_query::sections::read::AnswerWitness;
 use super::Model;

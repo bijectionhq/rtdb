@@ -1,7 +1,7 @@
 //! Protobuf codec for adapter refusals carried by submit frames and stored receipts.
 
 use rtdb_index::lifecycle::SectionCoverage;
-use rtdb_typed_model::submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Refusal, WindowSide};
+use rtdb_submit::submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Refusal, WindowSide};
 use rtdb_storage_encoding::coord::Version as LogVersion;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 

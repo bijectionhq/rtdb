@@ -3,13 +3,13 @@ use super::*;
 fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
 #[test]
 fn bound_put_checks_its_exact_payload() -> Result<()> {
-    use rtdb_typed_model::bound;
+    use rtdb_bounds::bound;
 
     let table = bound::bounds_table().table;
     let group = bound::BoundKey {
         table: TableName::new("app", "accounts").unwrap(), index: "total".into(), scope: Vec::new(),
     };
-    let row = bound::parent_row(&group.begun(3), &rtdb_typed_model::bound::ledger::BoundRow::new(2)).unwrap().into_row();
+    let row = bound::parent_row(&group.begun(3), &rtdb_bounds::bound::ledger::BoundRow::new(2)).unwrap().into_row();
     let cut = Cut { basis: Basis::new([1; 16], 7), system_time: Timestamp(100) };
     let cells = cells::cells(&row)?;
     let mut stored = cells.clone();
@@ -29,7 +29,7 @@ fn bound_put_checks_its_exact_payload() -> Result<()> {
 /// batch and in the record of a refusal.
 #[test]
 fn an_old_and_a_new_end_of_a_ledger_row_replay_side_by_side() -> Result<()> {
-    use rtdb_typed_model::bound::{self, ledger::{BoundRow, Mode}};
+    use rtdb_bounds::bound::{self, ledger::{BoundRow, Mode}};
 
     let group = bound::BoundKey { table: table(), index: "total".into(), scope: Vec::new() }.begun(3);
     let cut = Cut { basis: Basis::new([1; 16], 7), system_time: Timestamp(100) };

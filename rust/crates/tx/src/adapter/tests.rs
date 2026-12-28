@@ -1,9 +1,9 @@
 use rtdb_storage_encoding::coord::LogCut;
 use rtdb_storage_encoding::coord::LogId;
-use rtdb_typed_model::submit::BatchOutcome;
+use rtdb_submit::submit::BatchOutcome;
 use rtdb_query::judge::{Resolution, SubmitJudge};
 
-use rtdb_typed_model::submit::{EraseScope, TableChanges, UnitVersion, VersionAt};
+use rtdb_submit::submit::{EraseScope, TableChanges, UnitVersion, VersionAt};
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::filter::{Column, Compare, Filter, Predicate, ValidSelect};
 use rtdb_schema::model::{ColumnDef, Defined, StagedIndex};
@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_storage_encoding::hash::Digest;
 use rtdb_schema::model::{ColumnType, Row, TableDef, TableName, ValidTime, Value};
-use rtdb_typed_model::submit::{ChangeError, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, PutRow, Recorded, Refusal, RetainedReceipt, Submit, Term, WitnessError, Write, SWEEP_PRINCIPAL};
+use rtdb_submit::submit::{ChangeError, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, PutRow, Recorded, Refusal, RetainedReceipt, Submit, Term, WitnessError, Write, SWEEP_PRINCIPAL};
 use rtdb_query::submit::Predecessor;
 use rtdb_index::total::Overflow;
 use {rtdb_storage_encoding::{coord::Version, row_key::row_key}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::DecisionScope};
@@ -95,7 +95,7 @@ impl Predecessor for View {
     }
 
     fn versions(&self, table: &TableName, id: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> {
-        if rtdb_typed_model::bound::is_bound_table(table) && self.bounds_unread.contains(id) {
+        if rtdb_bounds::bound::is_bound_table(table) && self.bounds_unread.contains(id) {
             return Err(Refusal::EvidenceUnavailable);
         }
         Ok(Cow::Borrowed(self.rows.get(&(table.clone(), id.to_vec())).map_or(&[], Vec::as_slice)))
@@ -106,14 +106,14 @@ impl Predecessor for View {
     fn expiry_version(&self, table: &TableName, key: &[u8], _: i64) -> Result<rtdb_index::projection::VersionId, Refusal> {
         self.expiry_versions.get(&(table.clone(), key.to_vec())).copied().ok_or(Refusal::EvidenceUnavailable)
     }
-    fn unique_holders(&self, _: &rtdb_typed_model::submit::UniqueRead) -> Result<u64, Refusal> { Err(Refusal::EvidenceUnavailable) }
+    fn unique_holders(&self, _: &rtdb_submit::submit::UniqueRead) -> Result<u64, Refusal> { Err(Refusal::EvidenceUnavailable) }
 
     fn visible(&self, table: &TableName, _: &rtdb_typed_model::filter::Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> {
         Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows).map(Cow::Borrowed).collect())
     }
 
-    fn indexed_guard_selection(&self, _: &Predicate, _: Option<Version>) -> Result<&rtdb_typed_model::submit::IndexedGuardSelection, rtdb_typed_model::submit::IndexedGuardError> {
-        Err(rtdb_typed_model::submit::IndexedGuardError::History(ChangeError::Unavailable))
+    fn indexed_guard_selection(&self, _: &Predicate, _: Option<Version>) -> Result<&rtdb_submit::submit::IndexedGuardSelection, rtdb_submit::submit::IndexedGuardError> {
+        Err(rtdb_submit::submit::IndexedGuardError::History(ChangeError::Unavailable))
     }
 
     fn changes(&self, predicate: &Predicate, _: Version) -> Result<&TableChanges, ChangeError> {
@@ -132,13 +132,13 @@ impl Predecessor for View {
     fn coverage(&self, _: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal> {
         Ok(SectionCoverage { held: 2, missing: u64::from(self.building.contains(identity)), owners: 1 })
     }
-    fn global_generation(&self, _: &rtdb_typed_model::submit::GlobalRef) -> Option<Version> { None }
+    fn global_generation(&self, _: &rtdb_submit::submit::GlobalRef) -> Option<Version> { None }
     fn erases_in_parts(&self) -> bool { false }
-    fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<rtdb_typed_model::submit::RowEnds, Refusal> {
+    fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<rtdb_submit::submit::RowEnds, Refusal> {
         let held = self.unit_versions.iter().filter(|version| version.table == *table && version.key == key).filter_map(|version| {
             Some(rtdb_domain::row_ends::Ending { name: version.version.into(), at: version.expires? })
         }).collect();
-        Ok(rtdb_typed_model::submit::RowEnds { held, ..Default::default() })
+        Ok(rtdb_submit::submit::RowEnds { held, ..Default::default() })
     }
 }
 
@@ -280,7 +280,7 @@ fn typed_decisions_refuse_unreadable_guards_and_atomic_adds() {
 #[test]
 fn unindexed_escrow_storage_cannot_certify_a_predicate() {
     let mut view = defined();
-    for def in rtdb_typed_model::bound::ledger_tables() {
+    for def in rtdb_bounds::bound::ledger_tables() {
         let predicate = Predicate { table: def.table.clone(), filter: None, ..owner_is("ada") };
         view.definitions.insert(def.table.clone(), Defined::fresh(def));
         for guard in [Guard::Absent { predicate: predicate.clone() }, Guard::Unchanged { predicate, since: 3 }] {
@@ -432,7 +432,7 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it() {
     view.unit_versions = vec![version(erased_a, 50), version(row(b"b", "old", &[b"unit/subject"]), 40)];
     let erase = Mutation::Erase(EraseScope { scope_keys: [b"unit/subject".to_vec()].into() });
     let BatchOutcome::Writes { writes, erasures, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
-    assert_eq!(erasures, vec![rtdb_typed_model::submit::erasure_id(Version(6), 0)]);
+    assert_eq!(erasures, vec![rtdb_submit::submit::erasure_id(Version(6), 0)]);
     assert!(!writes.iter().any(|write| matches!(write, Write::Put { .. })));
     let erased = |id: &[u8], at: i64, ends_visible| Write::Erase {
         table: table(), key: row_key(b"home", id), units: [b"unit/subject".to_vec()].into(),
@@ -855,9 +855,9 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn expiry_version(&self, table: &TableName, id: &[u8], time: i64) -> Result<rtdb_index::projection::VersionId, Refusal> {
             self.0.expiry_version(table, id, time)
         }
-        fn unique_holders(&self, read: &rtdb_typed_model::submit::UniqueRead) -> Result<u64, Refusal> { self.0.unique_holders(read) }
+        fn unique_holders(&self, read: &rtdb_submit::submit::UniqueRead) -> Result<u64, Refusal> { self.0.unique_holders(read) }
         fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> { self.0.visible(table, predicate) }
-        fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&rtdb_typed_model::submit::IndexedGuardSelection, rtdb_typed_model::submit::IndexedGuardError> {
+        fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&rtdb_submit::submit::IndexedGuardSelection, rtdb_submit::submit::IndexedGuardError> {
             self.0.indexed_guard_selection(predicate, since)
         }
         fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> { self.0.changes(predicate, after) }
@@ -866,9 +866,9 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { self.0.unit_versions() }
         fn has_open_ancestor(&self) -> bool { self.0.has_open_ancestor() }
         fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal> { self.0.coverage(table, identity) }
-        fn global_generation(&self, _: &rtdb_typed_model::submit::GlobalRef) -> Option<Version> { None }
+        fn global_generation(&self, _: &rtdb_submit::submit::GlobalRef) -> Option<Version> { None }
         fn erases_in_parts(&self) -> bool { false }
-        fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<rtdb_typed_model::submit::RowEnds, Refusal> { self.0.row_ends(table, key) }
+        fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<rtdb_submit::submit::RowEnds, Refusal> { self.0.row_ends(table, key) }
     }
     assert_eq!(decide_with(&Unread(defined()), &submit(vec![put_in(b"a", &[b"missing-unit-id"])])).unwrap_err(), Refusal::EvidenceUnavailable);
     assert!(matches!(decide_with(&Unread(defined()), &submit(vec![put(b"a", "ada")])), Ok(Resolution::Append(_))), "a row without units reads no unit");
@@ -986,7 +986,7 @@ fn a_sweep_removes_expired_rows_and_leaves_live_rows() {
 #[test]
 fn a_sweep_waits_for_the_assigned_clock_to_reach_the_entries() {
     let (view, page) = expiring(vec![(vec![expiring_row(b"live", Some(121))], &[121])]);
-    assert_eq!(sweep(&view, page).unwrap_err(), Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Early));
+    assert_eq!(sweep(&view, page).unwrap_err(), Refusal::OutsideWindow(rtdb_submit::submit::WindowSide::Early));
 }
 
 #[test]
@@ -1023,7 +1023,7 @@ fn a_sweep_is_authorised_alone_and_bounded() {
     let mut guarded = swept;
     guarded.guards = vec![Guard::Absent { predicate: owner_is("ada") }];
     assert_eq!(decide_with_principal(&view, SWEEP_PRINCIPAL, &guarded).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
-    let too_many = (0..=rtdb_typed_model::submit::SWEEP_PAGE_SIZE)
+    let too_many = (0..=rtdb_submit::submit::SWEEP_PAGE_SIZE)
         .map(|index| ExpiryEntry { expires: index as i64, ..page[0].clone() }).collect();
     assert_eq!(sweep(&view, too_many).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
 }
@@ -1164,7 +1164,7 @@ fn a_delete_has_a_deterministic_decision_and_replay() {
     assert_eq!(first, second);
     let frame = SubmitFrame::from_batch(first.at_log_position(Version(6)).unwrap()).encode().unwrap();
     let decoded = SubmitFrame::decode(&frame).unwrap();
-    assert!(matches!(decoded.evidence(rtdb_typed_model::submit::batch_digest(&frame)), rtdb_typed_model::submit::Evidence::Applied { .. }));
+    assert!(matches!(decoded.evidence(rtdb_submit::submit::batch_digest(&frame)), rtdb_submit::submit::Evidence::Applied { .. }));
 }
 
 #[test]
@@ -1211,7 +1211,7 @@ fn assert_failed_reports_the_earliest_competing_commit_version() {
 
 
 fn balance_delta(delta: i64) -> Mutation {
-    Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
+    Mutation::AtomicAdd(rtdb_submit::submit::AtomicAdd {
         table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, column: "balance".into(),
         delta, min: None, max: None,
     })
@@ -1254,7 +1254,7 @@ fn an_overflowing_prefix_refuses_before_compensation_and_charges_only_reached_ch
 
 #[test]
 fn atomic_add_enforces_both_endpoints_in_order_and_never_revives_an_expired_row() {
-    let add = |delta| Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
+    let add = |delta| Mutation::AtomicAdd(rtdb_submit::submit::AtomicAdd {
         table: table(), key: rtdb_schema::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"c".to_vec() }, column: "balance".into(),
         delta, min: Some(0), max: Some(10),
     });

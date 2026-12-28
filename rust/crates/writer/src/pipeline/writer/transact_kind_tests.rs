@@ -1,5 +1,5 @@
 use rtdb_schema::model::TableName;
-use rtdb_typed_model::submit::{self as adapter, AtomicAdd, EraseScope};
+use rtdb_submit::submit::{self as adapter, AtomicAdd, EraseScope};
 
 use super::*;
 

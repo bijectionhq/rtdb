@@ -3,7 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 use {rtdb_storage_encoding::coord::{Cut as Basis, TimedCut as Cut}, rtdb_value::timestamp::Timestamp, rtdb_domain::retry_identity::RetryIdentity};
-use rtdb_typed_model::submit::Evidence;
+use rtdb_submit::submit::Evidence;
 use crate::transaction_api::settlement::Outcome;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -20,14 +20,14 @@ pub struct Receipt {
     pub erasure: Option<Timestamp>,
     /// An adapter submission's outcome beyond its cut; its record restores it from the submit frame it carries.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(default, skip_serializing_if = "Option::is_none"))]
-    pub adapter: Option<rtdb_typed_model::submit::Evidence>,
+    pub adapter: Option<rtdb_submit::submit::Evidence>,
     /// Request-local evidence of the common guard that refused an adapter submission.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
-    pub reservation_guard: Option<rtdb_typed_model::submit::Guard>,
+    pub reservation_guard: Option<rtdb_submit::submit::Guard>,
     /// What the frame header commits to beside the typed outcome.
     /// The entry stores the binding in its owner section and the receipt row stores it in the decision column.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
-    pub decision: Option<rtdb_typed_model::submit::decision::Binding>,
+    pub decision: Option<rtdb_submit::submit::decision::Binding>,
 }
 
 #[cfg(verus_keep_ghost)]

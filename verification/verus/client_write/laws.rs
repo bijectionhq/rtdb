@@ -1,5 +1,5 @@
 // What a client's write may touch: one law for each row of `verification/rtdb/TRACE.md`, "State that only RTDB writes".
-// `rtdb_typed_model::client_write` reads a table's name into its `Owner` and a unit's bytes into its `UnitName`, and admits
+// `rtdb_bounds::client_write` reads a table's name into its `Owner` and a unit's bytes into its `UnitName`, and admits
 // nothing that these functions refuse. `owner_of` gives the owner from what the name says. That each name says it is tested
 // by name and is not proved here.
 use crate::gate::{may_maintain, may_name, may_touch, owner_of, posts_units, Act, Caller, Named, Owner, UnitName, UnitUse};

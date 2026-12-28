@@ -9,7 +9,7 @@ mod change_feed_w50_step;
 use super::*;
 use crate::cell::heads::route::FloorsSealer;
 use crate::protocol::{interests::{Recheck, WatchedWitness}, lapse_step::micros_until_lapse, change_feed::{changes_read_refusal, require_every_row}};
-use rtdb_typed_model::changes::KeyedSelection;
+use rtdb_changes::changes::KeyedSelection;
 use rtdb_query::sections::read::ReadReport;
 
 /// Each interest retains the authenticated opener and may name its own writer epoch.
@@ -282,7 +282,7 @@ impl ChangeFeedPort for FeedPort {
         )
     }
 
-    async fn admit(&self, admission: &Admission<ReadCall>, selection: &rtdb_typed_model::interest::Selection) -> Outcome<()> {
+    async fn admit(&self, admission: &Admission<ReadCall>, selection: &rtdb_changes::interest::Selection) -> Outcome<()> {
         let opened = &self.opened;
         admission.authority.interest_scope().await?;
         admission.authority.admit_every_place(selection.every_place())?;

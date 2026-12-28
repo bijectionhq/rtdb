@@ -13,7 +13,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, OnceLock}};
 
 use rtdb_format::event::{StoredEvent, StoredOperation, written_basis};
 use rtdb_schema_vocab::{SystemColumn, relation_types::Backfill};
-use rtdb_typed_model::client_write::{gate::Owner, owner};
+use rtdb_bounds::client_write::{gate::Owner, owner};
 use rtdb_schema::model::{ColumnType, Defined, EXPIRES, KEY_PREFIX, TableName, UNITS};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::coord::{TimedCut, Version};

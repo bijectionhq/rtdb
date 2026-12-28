@@ -12,7 +12,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_cow_tree::cow_page::{RootRef, Row};
 use rtdb_tx::{publication::{self, Part, PartKey, PublicationId, PublicationPlacements, StoredPartBody}, transact::GuardedWrite};
-use rtdb_typed_model::submit::HistoryWindow;
+use rtdb_submit::submit::HistoryWindow;
 use {rtdb_storage_encoding::{hash::Digest, key_id::KeyId}, rtdb_value::{error::{Anomaly, ConflictKind, ForbiddenKind, Kind, PublicationMoveCause, Result}, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, RowAnswers}, retry_identity::split_derived}};
 
 use super::{
@@ -426,7 +426,7 @@ impl<'a> Directory<'a> {
     #[allow(clippy::too_many_arguments)]
     async fn finish_publish_request(
         &self, root: &StagingRoot, id: &PublicationId, expected: Digest, tail: Option<&Part>,
-        visibility: DecisionScope, snapshot: &Snapshot, submit: rtdb_typed_model::submit::Submit,
+        visibility: DecisionScope, snapshot: &Snapshot, submit: rtdb_submit::submit::Submit,
         entries: &BTreeMap<PartKey, StagingPartRef>, parts: Vec<Part>, live_until: Option<Timestamp>,
         memory: Arc<MemoryReservation>,
     ) -> Result<GuardedWrite> {
@@ -825,7 +825,7 @@ mod tests {
         for identity in [RetryIdentity::perpetual([3; 16]).unwrap(), RetryIdentity::bounded(Timestamp(500), [3; 16]).unwrap()] {
             for disposition in [StagingDisposition::Abandoned, StagingDisposition::Erased, StagingDisposition::Restored { cap: 1 },
                 StagingDisposition::Lapsed] {
-                let key = rtdb_typed_model::submit::receipt_key(&[1; 32], &identity);
+                let key = rtdb_submit::submit::receipt_key(&[1; 32], &identity);
                 let release = release_fact([7; 32], 10, 2, Timestamp(20), disposition).unwrap();
                 let ledger = directory.record_releases(&StagingRoot::EMPTY, [(key.into_bytes(), release)]).await.unwrap();
                 let root = StagingRoot::EMPTY.with_releases(ledger);
@@ -863,7 +863,7 @@ mod tests {
 
     fn staged_body(units: std::collections::BTreeSet<Vec<u8>>) -> Part {
         use rtdb_schema::model::TableName;
-        use rtdb_typed_model::submit::{Mutation, PutRow};
+        use rtdb_submit::submit::{Mutation, PutRow};
         Part::new(Vec::new(), vec![Mutation::Put {
             table: TableName::new("app", "counts").unwrap(),
             row: PutRow {
@@ -1007,7 +1007,7 @@ mod tests {
 
     #[tokio::test]
     async fn staged_replacement_and_abandon_replay_at_their_exact_roots() {
-        use rtdb_typed_model::submit::Mutation;
+        use rtdb_submit::submit::Mutation;
         use rtdb_storage_encoding::schema::Framed;
 
         let pages = PackedPageStore::default();
@@ -1059,7 +1059,7 @@ mod tests {
 
     #[tokio::test]
     async fn rooted_publication_assembles_parts_in_manifest_order_before_the_tail() {
-        use rtdb_typed_model::submit::Guard;
+        use rtdb_submit::submit::Guard;
 
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
@@ -1091,7 +1091,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_publish_needs_read_for_the_parts_that_were_staged_with_it() {
-        use rtdb_typed_model::submit::Guard;
+        use rtdb_submit::submit::Guard;
 
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);

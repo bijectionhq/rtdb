@@ -55,7 +55,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/submit/recorded.rs"
+        "rust/crates/submit/src/submit/recorded.rs"
       ],
       "require": {
         "a commitment binds its part, its key and whether and with what it is blinded": "Sha256::new_with_prefix\\(domain\\)\\.chain_update\\(self\\.tag\\(\\)\\);\\s+let\\s+digest\\s+=\\s+match\\s+blinding\\s+\\{\\s+Some\\(blinding\\)\\s+=>\\s+digest\\.chain_update\\(b\"blinded\\\\0\"\\)\\.chain_update\\(blinding\\.0\\),\\s+None\\s+=>\\s+digest\\.chain_update\\(b\"plain\\\\0\"\\),\\s+\\};\\s+digest\\.chain_update\\(\\(key\\.len\\(\\)\\s+as\\s+u64\\)\\.to_be_bytes\\(\\)\\)\\.chain_update\\(key\\)",

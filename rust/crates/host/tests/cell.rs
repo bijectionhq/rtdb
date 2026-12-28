@@ -4224,7 +4224,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
     use rtdb_erasure::purge::ErasureState;
     use rtdb_erase_ledger::erase_ledger;
     use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
-    use rtdb_typed_model::submit::{EraseScope, Mutation, PutRow, Submit, Term};
+    use rtdb_submit::submit::{EraseScope, Mutation, PutRow, Submit, Term};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -4348,7 +4348,7 @@ async fn a_maintenance_pass_tells_the_feeds_of_an_awake_fork_of_its_parents_eras
 async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both_record() {
     use rtdb_cell::agent::{mover::AdapterOrigin, residency::WakeKind};
     use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
-    use rtdb_typed_model::submit::{Evidence, Mutation, PutRow, Submit, Term};
+    use rtdb_submit::submit::{Evidence, Mutation, PutRow, Submit, Term};
     use rtdb_storage_encoding::coord::{DatabaseId, LogId};
     use rtdb_value::error::Kind;
 

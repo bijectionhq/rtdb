@@ -1456,8 +1456,8 @@ mod tests {
         assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), wrong, &*rtdb_effects::system::monotonic()).unwrap_err().code,
             rtdb_tx::errors::INVALID_RESOLVED_TRANSACTION);
         let mut local = receipts.clone();
-        local[1].reservation_guard = Some(rtdb_typed_model::submit::Guard::Global {
-            record: rtdb_typed_model::submit::GlobalRef::Named(vec![1]), generation: Version(2),
+        local[1].reservation_guard = Some(rtdb_submit::submit::Guard::Global {
+            record: rtdb_submit::submit::GlobalRef::Named(vec![1]), generation: Version(2),
         });
         assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), local, &*rtdb_effects::system::monotonic()).unwrap_err().code,
             rtdb_tx::errors::INVALID_RESOLVED_TRANSACTION);
@@ -1982,9 +1982,9 @@ mod tests {
         }
     }
 
-    fn adapter_put_item(place: &[u8], id: &[u8], val: &[u8], grp: &str, count: i64) -> rtdb_typed_model::submit::Mutation {
+    fn adapter_put_item(place: &[u8], id: &[u8], val: &[u8], grp: &str, count: i64) -> rtdb_submit::submit::Mutation {
         use rtdb_schema::model::Value as TypedValue;
-        use rtdb_typed_model::submit::{Mutation, PutRow, Term};
+        use rtdb_submit::submit::{Mutation, PutRow, Term};
         Mutation::Put {
             table: adapter_items_table(),
             row: PutRow {
@@ -2002,9 +2002,9 @@ mod tests {
         }
     }
 
-    fn adapter_put_other(place: &[u8], id: &[u8], note: &str) -> rtdb_typed_model::submit::Mutation {
+    fn adapter_put_other(place: &[u8], id: &[u8], note: &str) -> rtdb_submit::submit::Mutation {
         use rtdb_schema::model::Value as TypedValue;
-        use rtdb_typed_model::submit::{Mutation, PutRow, Term};
+        use rtdb_submit::submit::{Mutation, PutRow, Term};
         Mutation::Put {
             table: adapter_other_table(),
             row: PutRow {
@@ -2020,11 +2020,11 @@ mod tests {
 
     fn adapter_write(
         retry: u8,
-        guards: Vec<rtdb_typed_model::submit::Guard>,
-        ops: Vec<rtdb_typed_model::submit::Mutation>,
-        within: Option<rtdb_typed_model::submit::HistoryWindow>,
+        guards: Vec<rtdb_submit::submit::Guard>,
+        ops: Vec<rtdb_submit::submit::Mutation>,
+        within: Option<rtdb_submit::submit::HistoryWindow>,
     ) -> GuardedWrite {
-        let submit = rtdb_typed_model::submit::Submit {
+        let submit = rtdb_submit::submit::Submit {
             blinding: None,
             database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId([1; 16])).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
@@ -2048,8 +2048,8 @@ mod tests {
             1,
             vec![],
             vec![
-                rtdb_typed_model::submit::Mutation::Define(adapter_items_def(valid_time, expires)),
-                rtdb_typed_model::submit::Mutation::Define(adapter_other_def()),
+                rtdb_submit::submit::Mutation::Define(adapter_items_def(valid_time, expires)),
+                rtdb_submit::submit::Mutation::Define(adapter_other_def()),
             ],
             None,
         );
@@ -2177,7 +2177,8 @@ mod tests {
 
     #[tokio::test]
     async fn judge_preresolved_matches_fresh_dispatch_for_typed_adapter_submits() -> Result<()> {
-        use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, submit::{AtomicAdd, Guard, HistoryWindow, Mutation}};
+        use rtdb_typed_model::filter::{Column, Compare, Filter, Predicate, ValidSelect};
+        use rtdb_submit::submit::{AtomicAdd, Guard, HistoryWindow, Mutation};
         use rtdb_schema::model::Value as TypedValue;
 
         // 1. Single-row put on an indexed typed table (Ordered + Total), same place as intervening write.
@@ -2268,7 +2269,8 @@ mod tests {
 
     #[tokio::test]
     async fn judge_preresolved_declines_typed_adapter_conflicts_and_expired_windows() -> Result<()> {
-        use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, submit::{Guard, HistoryWindow}};
+        use rtdb_typed_model::filter::{Column, Compare, Filter, Predicate, ValidSelect};
+        use rtdb_submit::submit::{Guard, HistoryWindow};
         use rtdb_schema::model::Value as TypedValue;
 
         let store = rtdb_unit_store::memory::writer();
@@ -2366,7 +2368,7 @@ mod tests {
 
     #[tokio::test]
     async fn judge_preresolved_excludes_unsafe_typed_adapter_submits() -> Result<()> {
-        use rtdb_typed_model::submit::{HistoryWindow, Mutation, PutRow, Term};
+        use rtdb_submit::submit::{HistoryWindow, Mutation, PutRow, Term};
 
         let store = rtdb_unit_store::memory::writer();
         let (pipeline, buffers, mut admission) = setup_adapter_pipeline(&store, false, false).await?;
@@ -2394,7 +2396,7 @@ mod tests {
                 columns: [("count".to_owned(), Term::CommitPosition)].into(),
             },
         };
-        let erase = Mutation::Erase(rtdb_typed_model::submit::EraseScope { scope_keys: [b"unit-0001".to_vec()].into() });
+        let erase = Mutation::Erase(rtdb_submit::submit::EraseScope { scope_keys: [b"unit-0001".to_vec()].into() });
         let cases = [
             adapter_write(30, vec![], vec![commit_time_put], None),
             adapter_write(31, vec![], vec![commit_pos_put], None),

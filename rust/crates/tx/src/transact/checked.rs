@@ -21,7 +21,7 @@ use checked_step as step;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_typed_model::client_write::posts_units;
+use rtdb_bounds::client_write::posts_units;
 use rtdb_schema::model::TableName;
 use rtdb_storage_encoding::coord::{Cut as Basis, DatabaseId};
 use rtdb_value::error::{Anomaly, FaultKind, Kind, Result};

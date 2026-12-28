@@ -1732,7 +1732,7 @@ mod tests {
 
     #[tokio::test]
     async fn intake_charges_whole_typed_requests_across_passes_without_consuming_the_next_arrival() {
-        use rtdb_typed_model::submit::{Mutation, Submit};
+        use rtdb_submit::submit::{Mutation, Submit};
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
@@ -2210,7 +2210,8 @@ mod tests {
     async fn hot_delta_burst(guarded: bool, balance: i64) {
         use super::super::decisions::tests::{typed_items_def, typed_items_table, typed_put, typed_submit};
         use crate::pipeline::cut_evidence::HomeFrameLookup;
-        use rtdb_typed_model::{filter::{Predicate, ValidSelect}, submit::{Evidence, AtomicAdd, Guard, Mutation, Refusal}};
+        use rtdb_typed_model::filter::{Predicate, ValidSelect};
+        use rtdb_submit::submit::{Evidence, AtomicAdd, Guard, Mutation, Refusal};
         use std::sync::Mutex;
 
         let cell = Cell::new();
@@ -2375,8 +2376,8 @@ mod tests {
         let wrong = Receipt { key: b.key.clone(), ..a.clone() };
         assert_eq!(answers(vec![wrong, b.clone()]), (None, Some(b.clone())));
         let mut guarded = b.clone();
-        guarded.reservation_guard = Some(rtdb_typed_model::submit::Guard::Global {
-            record: rtdb_typed_model::submit::GlobalRef::Named(vec![1]), generation: Version(1),
+        guarded.reservation_guard = Some(rtdb_submit::submit::Guard::Global {
+            record: rtdb_submit::submit::GlobalRef::Named(vec![1]), generation: Version(1),
         });
         for rows in [
             vec![], vec![b.clone(), a.clone()], vec![a.clone(), b.clone(), b.clone()],
@@ -2682,7 +2683,7 @@ mod tests {
     #[tokio::test]
     async fn a_refusal_judged_on_a_staged_write_waits_for_that_write() {
         use super::super::decisions::tests::{typed_items_def, typed_items_table, typed_put, typed_submit};
-        use rtdb_typed_model::submit::{Evidence, AtomicAdd, Mutation, Refusal};
+        use rtdb_submit::submit::{Evidence, AtomicAdd, Mutation, Refusal};
         for stored in [true, false] {
             let cell = Cell::new();
             cell.create(DATABASE).await;

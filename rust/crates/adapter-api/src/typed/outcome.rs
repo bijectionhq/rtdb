@@ -1,6 +1,6 @@
 //! The recorded outcome an [`Applied`](proto::Applied) reply states, as the decision's signed commitment binds it.
 
-use rtdb_typed_model::submit::{
+use rtdb_submit::submit::{
     AddResult, Evidence, Head,
     erasure_bytes,
 };

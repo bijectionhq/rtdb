@@ -1,14 +1,14 @@
 {
   "summary": "Global writes and counter settlements require both read and write authority over every label.",
   "caller_sources": [
-    "rust/crates/typed-model/src/submit.rs",
+    "rust/crates/submit/src/submit.rs",
     "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::scope_ceiling::admits": "rust/crates/typed-model/src/submit/scope_ceiling.rs",
+    "proof::scope_ceiling::admits": "rust/crates/submit/src/submit/scope_ceiling.rs",
     "proof::laws::a_writer_of_some_labels_is_refused": "verification/verus/scope_ceiling/laws.rs",
     "proof::laws::a_reader_of_some_labels_settles_nothing": "verification/verus/scope_ceiling/laws.rs",
     "proof::laws::an_ordinary_submission_is_not_refused": "verification/verus/scope_ceiling/laws.rs"
@@ -18,14 +18,14 @@
       "defect": "A caller that cannot read every label settles the counter of an actor that it cannot name.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/scope_ceiling.rs",
+          "file": "rust/crates/submit/src/submit/scope_ceiling.rs",
           "find": "!writes || (may_write && may_read)",
           "replace": "!writes || may_write"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/scope_ceiling.rs",
+          "file": "rust/crates/submit/src/submit/scope_ceiling.rs",
           "function": "admits",
           "category": "postcondition not satisfied"
         }
@@ -35,14 +35,14 @@
       "defect": "A writer restricted to a subset of labels can settle a counter.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/scope_ceiling.rs",
+          "file": "rust/crates/submit/src/submit/scope_ceiling.rs",
           "find": "!writes || (may_write && may_read)",
           "replace": "!writes || may_read"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/scope_ceiling.rs",
+          "file": "rust/crates/submit/src/submit/scope_ceiling.rs",
           "function": "admits",
           "category": "postcondition not satisfied"
         }

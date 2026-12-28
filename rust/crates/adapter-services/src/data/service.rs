@@ -2529,7 +2529,7 @@ mod tests {
         use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{HostedDatabase, ServingAttachment}};
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
         use rtdb_schema::model::{TableDef, TableName};
-        use rtdb_typed_model::submit::{Mutation, PutRow, Submit};
+        use rtdb_submit::submit::{Mutation, PutRow, Submit};
         use rtdb_storage_encoding::coord::LogId;
         use rtdb_value::timestamp::Timestamp;
         use tokio_util::sync::CancellationToken;
@@ -2688,7 +2688,7 @@ mod tests {
             table: grants_table.clone(),
             row: PutRow {
                 key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: id.to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
-                columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_schema::model::Value::Utf8(holder.into())))]),
+                columns: BTreeMap::from([("holder".to_owned(), rtdb_submit::submit::Term::Value(rtdb_schema::model::Value::Utf8(holder.into())))]),
 
             },
         };
@@ -2844,7 +2844,8 @@ mod tests {
         use rtdb_history::attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
         use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{CommittedReadOutcome, HostedDatabase, ServingAttachment}};
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
-        use rtdb_typed_model::{filter::Predicate, query::{Projection, Query, Shape}, submit::{Mutation, PutRow, Submit}};
+        use rtdb_typed_model::{filter::Predicate, query::{Projection, Query, Shape}};
+        use rtdb_submit::submit::{Mutation, PutRow, Submit};
         use rtdb_schema::model::{TableDef, TableName};
         use rtdb_storage_encoding::coord::LogId;
         use rtdb_value::timestamp::Timestamp;
@@ -2985,7 +2986,7 @@ mod tests {
             table: grants_table.clone(),
             row: PutRow {
                 key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: b"g1".to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
-                columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_schema::model::Value::Utf8("alice".into())))]),
+                columns: BTreeMap::from([("holder".to_owned(), rtdb_submit::submit::Term::Value(rtdb_schema::model::Value::Utf8("alice".into())))]),
 
             },
         };
@@ -3114,8 +3115,8 @@ mod tests {
         use rtdb_typed_model::{
             filter::{Column, Compare, Filter, Predicate, ValidSelect},
             query::{Projection, Query, Shape},
-            submit::{Mutation, PutRow, Submit},
         };
+        use rtdb_submit::submit::{Mutation, PutRow, Submit};
         use rtdb_schema::model::{TableDef, TableName, Value as TV};
         use rtdb_storage_encoding::coord::LogId;
         use rtdb_value::timestamp::Timestamp;
@@ -3251,7 +3252,7 @@ mod tests {
                 table: items_table.clone(),
                 row: PutRow {
                     key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: b"k1".to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
-                    columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(TV::Utf8("alice".into())))]),
+                    columns: BTreeMap::from([("holder".to_owned(), rtdb_submit::submit::Term::Value(TV::Utf8("alice".into())))]),
 
                 },
             },
@@ -3259,7 +3260,7 @@ mod tests {
                 table: items_table.clone(),
                 row: PutRow {
                     key: rtdb_schema::model::PrimaryKey { prefix: KEY_PREFIX.to_vec(), suffix: b"k2".to_vec() }, units: Default::default(), valid_from: None, valid_to: None, expires: None,
-                    columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(TV::Utf8("bob".into())))]),
+                    columns: BTreeMap::from([("holder".to_owned(), rtdb_submit::submit::Term::Value(TV::Utf8("bob".into())))]),
 
                 },
             },

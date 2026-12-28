@@ -18,13 +18,13 @@ use {
     rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows, FeedDefinition, MissedRestores},
 };
 use rtdb_storage_encoding::coord::{DatabaseId, Version};
-use rtdb_typed_model::changes::{
+use rtdb_changes::changes::{
     ChangeAction, ChangeGroup, ChangeLimits, FeedEnd, KeyedSelection, LeftOut, Replaced, RowChange,
     WriterChangeCursor, group_limit, owed, retain_latest_rows,
 };
 use rtdb_query::changes::PastRestore;
 use rtdb_schema::model::{Defined, Row, TableName};
-use rtdb_typed_model::interest::ChangeProjection;
+use rtdb_changes::interest::ChangeProjection;
 use rtdb_typed_model::read::TypedAnswer;
 
 type SharedChange = InterestChange<Arc<Row>>;
@@ -865,7 +865,7 @@ pub fn strict_scan_evidence(
 mod tests {
     use std::sync::Mutex;
 
-    use rtdb_typed_model::changes::PutOrigin;
+    use rtdb_changes::changes::PutOrigin;
     use rtdb_schema::model::TableDef;
     use {rtdb_storage_encoding::id::TableRef, rtdb_value::{time::Interval, timestamp::Timestamp}};
 
@@ -954,13 +954,13 @@ mod tests {
         async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
     }
 
-    fn selection(name: &str, places: &[&[u8]]) -> rtdb_typed_model::interest::Selection {
-        rtdb_typed_model::interest::Selection {
+    fn selection(name: &str, places: &[&[u8]]) -> rtdb_changes::interest::Selection {
+        rtdb_changes::interest::Selection {
             table: TableName::new("app", name).unwrap(),
             partition_in: places.iter().map(|place| place.to_vec()).collect(),
             partition_prefixes: Default::default(),
             filter: None,
-            projection: rtdb_typed_model::interest::ChangeProjection::Full,
+            projection: rtdb_changes::interest::ChangeProjection::Full,
         }
     }
 
@@ -1187,7 +1187,7 @@ mod tests {
         let mut interests = InterestIndex::with_scope(ScopeFilter::Database);
         for (interest, id) in [(1, b"one"), (2, b"two")] {
             let filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()) });
-            interests.register(interest, rtdb_typed_model::interest::Selection { filter, ..selection("items", &[b"home"]) }, 0, None).unwrap();
+            interests.register(interest, rtdb_changes::interest::Selection { filter, ..selection("items", &[b"home"]) }, 0, None).unwrap();
         }
         for (visible, expected) in [(false, &[1][..]), (true, &[1, 2])] {
             let cells = rtdb_storage_encoding::ordered::StructFields::from([(

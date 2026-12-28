@@ -10,7 +10,7 @@ mod erasure_w33_step;
 
 use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowered}, part_room::{charge_versions, history_limit, history_probe, retire_numbered_posting, row_complete, rows_to_read, units_left, versions_that_fit}};
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, Told};
-use rtdb_typed_model::submit::RowEnds;
+use rtdb_submit::submit::RowEnds;
 use rtdb_storage_encoding::key_id::KeyId;
 use crate::{transact::left_counts::LeftCounts, typed::derive::RowHistories};
 

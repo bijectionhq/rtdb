@@ -1,7 +1,7 @@
 //! One original operation index per erasure receipt, from ordered replay to the ledger notice.
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::submit::erasure_at;
+use rtdb_submit::submit::erasure_at;
 use rtdb_storage_encoding::coord::Version;
 #[cfg(all(verus_keep_ghost, tx_area))]
 use crate::erasure::{fields, operation, valid, wire};

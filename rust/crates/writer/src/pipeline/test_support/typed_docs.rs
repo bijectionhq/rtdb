@@ -3,7 +3,7 @@
 use rtdb_tx::transact::GuardedWrite;
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
-use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation, PutRow, Submit, Term};
+use rtdb_submit::submit::{EraseScope, Evidence, Mutation, PutRow, Submit, Term};
 use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_storage_encoding::id::TableRef, rtdb_domain::retry_identity::RetryIdentity};
 use uuid::Uuid;
 

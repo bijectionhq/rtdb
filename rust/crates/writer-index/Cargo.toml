@@ -27,7 +27,7 @@ storage = [
     "dep:rtdb-reclaim-ledger",
     "dep:rtdb-tx",
     "dep:rtdb-schema",
-    "dep:rtdb-typed-model",
+    "dep:rtdb-submit",
     "dep:rtdb-unit-store",
     "dep:rtdb-storage-encoding",
     "dep:uuid",
@@ -44,7 +44,7 @@ verus = [
     "rtdb-reclaim-ledger?/verus",
     "rtdb-tx?/verus",
     "rtdb-schema?/verus",
-    "rtdb-typed-model?/verus",
+    "rtdb-submit?/verus",
     "rtdb-storage-encoding?/verus",
     "rtdb-value/verus",
 ]
@@ -65,7 +65,7 @@ rtdb-log = { workspace = true, optional = true }
 rtdb-reclaim-ledger = { workspace = true, optional = true }
 rtdb-tx = { workspace = true, optional = true }
 rtdb-schema = { workspace = true, optional = true }
-rtdb-typed-model = { workspace = true, optional = true }
+rtdb-submit = { workspace = true, optional = true }
 rtdb-unit-store = { workspace = true, optional = true }
 rtdb-storage-encoding = { workspace = true, optional = true }
 rtdb-value.workspace = true

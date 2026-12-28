@@ -898,7 +898,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
     use rtdb_cell::maintenance::due_runner::FireOutcome;
     use rtdb_erasure::{Collector, Reclamation, progress::EraseProgressRecords};
     use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
-    use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation, PutRow, Submit, Term};
+    use rtdb_submit::submit::{EraseScope, Evidence, Mutation, PutRow, Submit, Term};
 
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());

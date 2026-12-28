@@ -23,7 +23,7 @@ pub open spec fn within(range: Option<(i64, i64)>, at: i64) -> bool {
         forall|at: i64| #[trigger] within(out, at) == (from <= at && (to matches Some(end) ==> at < end)),
 ))]
 #[allow(clippy::arithmetic_side_effects, reason = "Verus proves the differences in range.")]
-pub(crate) fn extent(from: i64, to: Option<i64>) -> Option<(i64, i64)> {
+pub fn extent(from: i64, to: Option<i64>) -> Option<(i64, i64)> {
     match to {
         Some(end) => if from < end { Some((from, end - 1)) } else { None },
         None => Some((from, i64::MAX)),

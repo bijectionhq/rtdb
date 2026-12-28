@@ -1,7 +1,7 @@
 //! Admission codecs for keyed Changes: a feed over one partition and a range of the key hashes of its rows.
 
 use rtdb_domain::cell::KeyHashRange;
-use rtdb_typed_model::changes::{KeyedSelection, LossReason, LostHistory};
+use rtdb_changes::changes::{KeyedSelection, LossReason, LostHistory};
 use rtdb_storage_encoding::coord::Version;
 use rtdb_wire::status::Status;
 
@@ -51,7 +51,7 @@ pub fn lost_history_to_wire(lost: LostHistory) -> proto::LostHistory {
 mod tests {
     use super::*;
     use prost::Message;
-    use rtdb_typed_model::interest::ChangeProjection;
+    use rtdb_changes::interest::ChangeProjection;
 
     #[test]
     fn keyed_changes_names_one_place_and_a_nonempty_range() {

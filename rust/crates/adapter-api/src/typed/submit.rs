@@ -2,7 +2,7 @@ use rtdb_schema::model::ColumnRules;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
-use rtdb_typed_model::{submit::DatabaseIncarnation, submit::{EraseScope, HistoryWindow, Instant, Mutation, PutRow, Submit, Term, UniqueCondition}};
+use rtdb_submit::{submit::DatabaseIncarnation, submit::{EraseScope, HistoryWindow, Instant, Mutation, PutRow, Submit, Term, UniqueCondition}};
 use rtdb_schema::model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value};
 use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::timestamp::Timestamp, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_wire::status::Status;
@@ -356,7 +356,7 @@ fn struct_type_of(values: &[&Value]) -> Result<ColumnType, Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::submit::PutRow;
+    use rtdb_submit::submit::PutRow;
 
     #[test]
     fn opaque_scope_keys_use_the_repeated_put_field() {

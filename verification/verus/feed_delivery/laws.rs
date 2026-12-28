@@ -1,4 +1,4 @@
-// What the pages of one feed give together. `rtdb_typed_model::changes::owed` decides both ends of a page: the page builder
+// What the pages of one feed give together. `rtdb_changes::changes::owed` decides both ends of a page: the page builder
 // (`adapter-services/src/protocol/pages.rs`), the scan (`AdapterChangesRequest::retains_event`) and the check of each reply
 // (`fields::change_groups`) use it.
 use crate::clear_history::{Entry, Leaves, is_clear};

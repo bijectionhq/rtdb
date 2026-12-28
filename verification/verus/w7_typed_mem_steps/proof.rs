@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/schema/src/model/model_step.rs"]
 mod model_step;
-#[path = "../../../rust/crates/typed-model/src/bound/bound_step.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/bound_step.rs"]
 mod bound_step;
 #[path = "../../../rust/crates/budget/src/workspace/workspace_step.rs"]
 mod workspace_step;

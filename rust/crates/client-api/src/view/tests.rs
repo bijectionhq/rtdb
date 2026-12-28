@@ -2,7 +2,8 @@ use std::{collections::VecDeque, sync::{Arc, Mutex}};
 
 use async_trait::async_trait;
 use crate::RaisedFloor;
-use rtdb_typed_model::{filter::{Keyset, ValidSelect}, read::AdapterOrigin, submit::Submit};
+use rtdb_typed_model::{filter::{Keyset, ValidSelect}, read::AdapterOrigin};
+use rtdb_submit::submit::Submit;
 use rtdb_schema::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime};
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Version};
 use rtdb_value::timestamp::Timestamp;

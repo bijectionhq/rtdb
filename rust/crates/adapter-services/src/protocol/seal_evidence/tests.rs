@@ -342,7 +342,7 @@ fn quorum_proof(trust: &TestIdentities, segment: &SegmentGenesis, at: Lsn, chain
 #[test]
 fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outcome() {
     use rtdb_adapter_api::evidence::{reply::ReplyVerifier, request::DecisionRequest};
-    use rtdb_typed_model::submit::{self as tx, decision};
+    use rtdb_submit::submit::{self as tx, decision};
     use {rtdb_storage_encoding::coord::{Cut, DatabaseId, LogCut, LogId}, rtdb_value::timestamp::Timestamp, rtdb_domain::retry_identity::RetryIdentity};
 
     let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
@@ -499,7 +499,7 @@ fn a_batch_counts_as_committed_only_under_a_signed_commit_that_reaches_it() {
 fn a_recorded_refusal_settles_only_the_request_it_answers() {
     use proto::{Reason, refusal::{self, outside_window::Side}};
     use rtdb_adapter_api::evidence::{reply::ReplyVerifier, request::DecisionRequest};
-    use rtdb_typed_model::submit::{self as tx, decision};
+    use rtdb_submit::submit::{self as tx, decision};
     use {rtdb_storage_encoding::coord::DatabaseId, rtdb_domain::retry_identity::RetryIdentity};
 
     let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
@@ -1299,7 +1299,7 @@ mod birth_cut {
         let (signer, trust, pool) = (Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap(), TestIdentities::new(), PoolSigner::new(1, &[7; 32]));
         let birth = evidence(&signer, &forked_segment(&signer), successor(SOURCE), VERSION as i64, 0);
         let opened = |issuer: [u8; 16], position: u64, lineage: Vec<proto::ReadCutEvidence>| {
-            let erasure = rtdb_typed_model::submit::erasure_id(position, 0);
+            let erasure = rtdb_submit::submit::erasure_id(position, 0);
             let mut receipt = proto::ErasureCertificate {
                 erasure_id: Bytes::copy_from_slice(&erasure), erased_at_micros: Some(TIME),
                 status: Some(proto::erasure_certificate::Status::Destroyed as i32), proof: Bytes::new(),

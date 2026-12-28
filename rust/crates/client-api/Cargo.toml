@@ -11,6 +11,9 @@ default = []
 arrow = ["dep:arrow-array"]
 
 [dependencies]
+rtdb-changes.workspace = true
+rtdb-series.workspace = true
+rtdb-submit.workspace = true
 rtdb-schema.workspace = true
 arrow-array = { workspace = true, optional = true }
 async-trait.workspace = true

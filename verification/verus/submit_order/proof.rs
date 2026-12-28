@@ -2,9 +2,9 @@
 
 #[path = "../../../rust/crates/query/src/judge/arm.rs"]
 mod arm;
-#[path = "../../../rust/crates/typed-model/src/submit/order.rs"]
+#[path = "../../../rust/crates/submit/src/submit/order.rs"]
 mod order;
-#[path = "../../../rust/crates/typed-model/src/submit/page.rs"]
+#[path = "../../../rust/crates/submit/src/submit/page.rs"]
 mod page;
 mod laws;
 

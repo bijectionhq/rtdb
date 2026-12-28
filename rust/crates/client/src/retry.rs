@@ -94,7 +94,7 @@ fn unsettled() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use bijection_effects::EntropyFailed;
-    use rtdb_typed_model::submit::Refusal;
+    use rtdb_submit::submit::Refusal;
     use rtdb_value::error::{BusyKind, FaultKind, IncorrectKind};
 
     use super::*;

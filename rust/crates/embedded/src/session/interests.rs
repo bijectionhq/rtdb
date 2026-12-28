@@ -6,7 +6,7 @@ use rtdb_client_api::{
     Anomaly, ChangePage, CursorEnd, Cut, Feed, Follow, InterestEvent, InterestPage, InterestSource, InterestStream, Notice, Version,
     changes::ChangeGroup, interest::Selection,
 };
-use rtdb_typed_model::changes::delivery;
+use rtdb_changes::changes::delivery;
 use tokio::sync::watch;
 
 mod interest_step;

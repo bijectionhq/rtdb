@@ -16,7 +16,8 @@ use rtdb_database::{
     serving::{AttachmentAccess, HostedDatabase, ServingAttachment},
 };
 use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
-use rtdb_typed_model::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}, submit::{Mutation, PutRow, Submit, Term}};
+use rtdb_typed_model::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}};
+use rtdb_submit::submit::{Mutation, PutRow, Submit, Term};
 use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
 use rtdb_storage_encoding::coord::LogId;
 use rtdb_value::timestamp::Timestamp;

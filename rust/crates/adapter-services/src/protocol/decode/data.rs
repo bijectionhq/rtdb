@@ -15,7 +15,7 @@ use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_grpc::request_body::DecodeMemory;
 use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken, TokenPayload};
-use rtdb_typed_model::changes::ChangeLimits;
+use rtdb_changes::changes::ChangeLimits;
 use rtdb_query::sections::read::AnswerWitness;
 use rtdb_storage_encoding::coord::{DatabaseId, Version, WriterEpoch};
 use tonic::Status;
@@ -205,9 +205,9 @@ impl TryFrom<&proto::EraseStatusRequest> for DecodedEraseStatus {
 
     fn try_from(request: &proto::EraseStatusRequest) -> std::result::Result<Self, Status> {
         let database = database(&request.database_id)?;
-        let erasure = rtdb_typed_model::submit::erasure_bytes(&request.erasure)
+        let erasure = rtdb_submit::submit::erasure_bytes(&request.erasure)
             .ok_or_else(|| invalid_request_status("an erasure id is 16 bytes"))?;
-        Ok(Self { database, operation: rtdb_typed_model::submit::erasure_of(erasure) })
+        Ok(Self { database, operation: rtdb_submit::submit::erasure_of(erasure) })
     }
 }
 
@@ -790,7 +790,7 @@ mod tests {
 
     #[test]
     fn erase_status_decodes_the_position_and_preserves_receipt_identity() {
-        let erasure = rtdb_typed_model::submit::erasure_id(Version(12), 7);
+        let erasure = rtdb_submit::submit::erasure_id(Version(12), 7);
         let mut request = proto::EraseStatusRequest {
             database_id: Bytes::from_static(&[6; 16]), erasure: Bytes::copy_from_slice(&erasure),
             ..Default::default()

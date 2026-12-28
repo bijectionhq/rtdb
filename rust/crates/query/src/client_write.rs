@@ -7,10 +7,8 @@
 #[path = "client_write_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod client_write_step;
-use rtdb_typed_model::{
-    client_write::{gate::{may_maintain, may_name, Act, UnitName}, owner},
-    submit::{supplied_units, Mutation, Refusal, SWEEP_PRINCIPAL, Submit},
-};
+use rtdb_bounds::client_write::{gate::{may_maintain, may_name, Act, UnitName}, owner};
+use rtdb_submit::submit::{supplied_units, Mutation, Refusal, SWEEP_PRINCIPAL, Submit};
 use rtdb_schema::model::TableName;
 use client_write_step::{self as step, Reach};
 
@@ -48,7 +46,7 @@ fn reach(op: &Mutation) -> Reach<&TableName> {
         Mutation::Put { table, .. } => step::put(table),
         Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => step::removal(table),
         Mutation::InstantSeries(edit) => step::series(&edit.table),
-        Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd { table, .. }) => step::counter(table),
+        Mutation::AtomicAdd(rtdb_submit::submit::AtomicAdd { table, .. }) => step::counter(table),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ActivateIndexStage(_) => Reach::Maintenance,
         Mutation::Erase(_) | Mutation::RequireUnique(_)
         | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => Reach::NoTable,
@@ -90,7 +88,7 @@ pub fn clear_untyped<'t>(tables: impl IntoIterator<Item = &'t TableRef>) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed_model::client_write::{gate::{may_touch, Caller, Owner}, keeps_version, owner};
+    use rtdb_bounds::client_write::{gate::{may_touch, Caller, Owner}, keeps_version, owner};
     use super::*;
 
     /// Every row of `verification/rtdb/TRACE.md`, "State that only RTDB writes", by its name.
@@ -117,7 +115,7 @@ mod tests {
 
     #[test]
     fn only_the_writer_submits_a_page_of_its_maintenance_and_only_alone() {
-        use rtdb_typed_model::submit::ExpiryEntry;
+        use rtdb_submit::submit::ExpiryEntry;
         use {rtdb_storage_encoding::row_key::row_key, rtdb_domain::retry_identity::RetryIdentity};
 
         let sweep = |id: &[u8]| Mutation::SweepExpired(vec![ExpiryEntry {

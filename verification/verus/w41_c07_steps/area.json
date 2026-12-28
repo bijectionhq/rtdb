@@ -4,7 +4,7 @@
     "rust/crates/writer/src/pipeline/writer/submission.rs",
     "rust/crates/cell-registers/src/standing/mod.rs",
     "rust/crates/trust/src/principal/mod.rs",
-    "rust/crates/typed-model/src/submit.rs",
+    "rust/crates/submit/src/submit.rs",
     "rust/crates/cell/src/lifecycle/node_heads.rs",
     "rust/crates/crypto/src/signing_domain.rs",
     "rust/crates/keys/src/keyrings/lineage_secrets.rs",
@@ -24,7 +24,7 @@
     "proof::submission_w41_step::samples_decision": "rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs",
     "proof::standing_w41_step::begin": "rust/crates/cell-registers/src/standing/standing_w41_step.rs",
     "proof::principal_w41_step::charged": "rust/crates/trust/src/principal/principal_w41_step.rs",
-    "proof::submit_w41_step::is_unbounded": "rust/crates/typed-model/src/submit/submit_w41_step.rs",
+    "proof::submit_w41_step::is_unbounded": "rust/crates/submit/src/submit/submit_w41_step.rs",
     "proof::node_heads_w41_step::stands_at": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w41_step.rs",
     "proof::signing_domain_w41_step::begins": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
     "proof::signing_domain_w41_step::can_begin": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
@@ -138,14 +138,14 @@
       "defect": "Takes a row that is over at some time for one that is live.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_w41_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_w41_step.rs",
           "find": "    !from && !to\n",
           "replace": "    !from\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_w41_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_w41_step.rs",
           "function": "is_unbounded",
           "category": "postcondition not satisfied"
         }

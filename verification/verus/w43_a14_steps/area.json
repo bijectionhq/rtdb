@@ -2,7 +2,7 @@
   "summary": "Recovery failures retain earlier write uncertainty and each operation matching a request in a submission prefix remains a witness in every longer prefix.",
   "caller_sources": [
     "rust/crates/log/src/recovery_history.rs",
-    "rust/crates/typed-model/src/submit.rs"
+    "rust/crates/submit/src/submit.rs"
   ],
   "flags": [
     "--edition",
@@ -16,7 +16,7 @@
     "proof::laws::a_longer_arm_keeps_its_witness": "verification/verus/w43_a14_steps/laws.rs",
     "proof::laws::a_negative_scan_covers_each_prefix": "verification/verus/w43_a14_steps/laws.rs",
     "proof::ship_step::prior_unknown": "rust/crates/log/src/recovery_history/ship_step.rs",
-    "proof::sorts::answers": "rust/crates/typed-model/src/submit/sorts.rs"
+    "proof::sorts::answers": "rust/crates/submit/src/submit/sorts.rs"
   },
   "controls": {
     "w43-a14-prior-unknown": {
@@ -40,14 +40,14 @@
       "defect": "Counter settlement no longer asks for authority over all labels.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/sorts.rs",
+          "file": "rust/crates/submit/src/submit/sorts.rs",
           "find": "Ask::Unlabelled => matches!(sort, Sort::Global | Sort::SettleCounter),",
           "replace": "Ask::Unlabelled => matches!(sort, Sort::Global),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/sorts.rs",
+          "file": "rust/crates/submit/src/submit/sorts.rs",
           "function": "answers",
           "category": "postcondition not satisfied"
         }

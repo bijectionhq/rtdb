@@ -1,5 +1,5 @@
 use prost::Message;
-use rtdb_typed_model::owner_counter::{CounterActor, Key};
+use rtdb_bounds::owner_counter::{CounterActor, Key};
 use rtdb_storage_encoding::{coord::DatabaseId, schema::SchemaId};
 
 use super::*;

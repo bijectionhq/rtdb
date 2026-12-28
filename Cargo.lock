@@ -1408,15 +1408,15 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "const-oid"
-version = "0.9.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
-
-[[package]]
-name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
+name = "const-oid"
+version = "0.9.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
 
 [[package]]
 name = "const-random"
@@ -3531,6 +3531,12 @@ dependencies = [
 
 [[package]]
 name = "rand_core"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
+
+[[package]]
+name = "rand_core"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
@@ -3543,12 +3549,6 @@ name = "rand_core"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76afc826de14238e6e8c374ddcc1fa19e374fd8dd986b0d2af0d02377261d83c"
-
-[[package]]
-name = "rand_core"
-version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "rand_xoshiro"
@@ -3675,6 +3675,7 @@ dependencies = [
  "rtdb-schema",
  "rtdb-storage-encoding",
  "rtdb-typed-model",
+ "rtdb-typed-plan",
  "rtdb-value",
  "rtdb-wire",
  "rustix",
@@ -3706,7 +3707,9 @@ dependencies = [
  "protoc-bin-vendored",
  "rtdb-adapter-api",
  "rtdb-arrow-ipc",
+ "rtdb-bounds",
  "rtdb-budget",
+ "rtdb-changes",
  "rtdb-columnar",
  "rtdb-crypto",
  "rtdb-domain",
@@ -3715,8 +3718,11 @@ dependencies = [
  "rtdb-index",
  "rtdb-recovery-proof",
  "rtdb-schema",
+ "rtdb-series",
  "rtdb-storage-encoding",
+ "rtdb-submit",
  "rtdb-typed-model",
+ "rtdb-typed-plan",
  "rtdb-value",
  "rtdb-wire",
  "rtdb-wire-build",
@@ -3745,6 +3751,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-catalog",
+ "rtdb-changes",
  "rtdb-columnar",
  "rtdb-domain",
  "rtdb-effects",
@@ -3766,12 +3773,15 @@ dependencies = [
  "rtdb-scalar",
  "rtdb-schema",
  "rtdb-schema-vocab",
+ "rtdb-series",
  "rtdb-storage-encoding",
+ "rtdb-submit",
  "rtdb-text-epochs",
  "rtdb-token-issuer",
  "rtdb-tx",
  "rtdb-tx-contract",
  "rtdb-typed-model",
+ "rtdb-typed-plan",
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-writer",
@@ -3823,6 +3833,7 @@ dependencies = [
  "rtdb-cell-membership",
  "rtdb-cell-records",
  "rtdb-cell-registers",
+ "rtdb-changes",
  "rtdb-crypto",
  "rtdb-database",
  "rtdb-domain",
@@ -3855,9 +3866,11 @@ dependencies = [
  "rtdb-seal-history",
  "rtdb-storage-encoding",
  "rtdb-store",
+ "rtdb-submit",
  "rtdb-trust",
  "rtdb-tx-contract",
  "rtdb-typed-model",
+ "rtdb-typed-plan",
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-wire",
@@ -3968,6 +3981,20 @@ dependencies = [
  "tokio",
  "tokio-util",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-bounds"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "rtdb-domain",
+ "rtdb-scalar",
+ "rtdb-schema",
+ "rtdb-storage-encoding",
+ "rtdb-value",
+ "serde",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -4084,8 +4111,10 @@ dependencies = [
  "rtdb-register-schema",
  "rtdb-schema",
  "rtdb-seal-history",
+ "rtdb-series",
  "rtdb-storage-encoding",
  "rtdb-store",
+ "rtdb-submit",
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-tx-contract",
@@ -4282,6 +4311,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-changes"
+version = "0.1.0"
+dependencies = [
+ "rtdb-domain",
+ "rtdb-history",
+ "rtdb-index",
+ "rtdb-schema",
+ "rtdb-series",
+ "rtdb-storage-encoding",
+ "rtdb-typed-model",
+ "rtdb-value",
+ "serde",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "rtdb-cli"
 version = "0.1.0"
 dependencies = [
@@ -4314,6 +4359,7 @@ dependencies = [
  "rcgen",
  "rtdb-adapter-api",
  "rtdb-arrow-ipc",
+ "rtdb-changes",
  "rtdb-client-api",
  "rtdb-crypto",
  "rtdb-domain",
@@ -4326,6 +4372,7 @@ dependencies = [
  "rtdb-scalar",
  "rtdb-schema",
  "rtdb-storage-encoding",
+ "rtdb-submit",
  "rtdb-trust",
  "rtdb-typed-model",
  "rtdb-value",
@@ -4341,12 +4388,15 @@ dependencies = [
  "arrow-array",
  "async-trait",
  "futures",
+ "rtdb-changes",
  "rtdb-domain",
  "rtdb-frame-evidence",
  "rtdb-history",
  "rtdb-index",
  "rtdb-schema",
+ "rtdb-series",
  "rtdb-storage-encoding",
+ "rtdb-submit",
  "rtdb-typed-model",
  "rtdb-value",
  "serde",
@@ -4450,6 +4500,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-catalog",
+ "rtdb-changes",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
@@ -4469,6 +4520,7 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-schema",
  "rtdb-storage-encoding",
+ "rtdb-submit",
  "rtdb-tx",
  "rtdb-tx-contract",
  "rtdb-typed-model",
@@ -4650,6 +4702,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-catalog",
+ "rtdb-changes",
  "rtdb-client-api",
  "rtdb-conformance",
  "rtdb-crypto",
@@ -4670,6 +4723,7 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-schema",
  "rtdb-storage-encoding",
+ "rtdb-submit",
  "rtdb-tx",
  "rtdb-tx-contract",
  "rtdb-typed-model",
@@ -4741,8 +4795,8 @@ dependencies = [
  "rtdb-session",
  "rtdb-storage-encoding",
  "rtdb-store",
+ "rtdb-submit",
  "rtdb-trust",
- "rtdb-typed-model",
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-writer",
@@ -4801,6 +4855,7 @@ dependencies = [
  "ciborium",
  "futures",
  "rtdb-blob",
+ "rtdb-bounds",
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-catalog",
@@ -4827,6 +4882,7 @@ dependencies = [
  "rtdb-schema",
  "rtdb-storage-encoding",
  "rtdb-store",
+ "rtdb-submit",
  "rtdb-typed-model",
  "rtdb-unit-store",
  "rtdb-value",
@@ -4899,6 +4955,7 @@ dependencies = [
  "rtdb-session",
  "rtdb-sql-syntax",
  "rtdb-storage-encoding",
+ "rtdb-submit",
  "rtdb-trust",
  "rtdb-typed-model",
  "rtdb-value",
@@ -5057,9 +5114,11 @@ dependencies = [
  "prost-types",
  "protoc-bin-vendored",
  "rtdb-blob",
+ "rtdb-bounds",
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-catalog",
+ "rtdb-changes",
  "rtdb-columnar",
  "rtdb-cow-tree",
  "rtdb-domain",
@@ -5085,8 +5144,10 @@ dependencies = [
  "rtdb-schema",
  "rtdb-schema-vocab",
  "rtdb-scratch",
+ "rtdb-series",
  "rtdb-storage-encoding",
  "rtdb-store",
+ "rtdb-submit",
  "rtdb-text",
  "rtdb-text-epochs",
  "rtdb-tx-contract",
@@ -5332,6 +5393,7 @@ dependencies = [
  "rtdb-adapter-services",
  "rtdb-auth",
  "rtdb-blob",
+ "rtdb-bounds",
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-catalog",
@@ -5342,6 +5404,7 @@ dependencies = [
  "rtdb-cell-membership",
  "rtdb-cell-records",
  "rtdb-cell-registers",
+ "rtdb-changes",
  "rtdb-columnar",
  "rtdb-crypto",
  "rtdb-database",
@@ -5392,12 +5455,14 @@ dependencies = [
  "rtdb-resolve",
  "rtdb-schema",
  "rtdb-schema-vocab",
+ "rtdb-series",
  "rtdb-session",
  "rtdb-sql",
  "rtdb-sql-indexes",
  "rtdb-storage-encoding",
  "rtdb-store",
  "rtdb-store-fs",
+ "rtdb-submit",
  "rtdb-telemetry",
  "rtdb-text",
  "rtdb-text-epochs",
@@ -5952,8 +6017,10 @@ dependencies = [
  "rtdb-schema",
  "rtdb-schema-vocab",
  "rtdb-storage-encoding",
+ "rtdb-submit",
  "rtdb-text",
  "rtdb-typed-model",
+ "rtdb-typed-plan",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -5998,9 +6065,11 @@ dependencies = [
  "parking_lot",
  "rtdb-arrow-ipc",
  "rtdb-blob",
+ "rtdb-bounds",
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-catalog",
+ "rtdb-changes",
  "rtdb-columnar",
  "rtdb-domain",
  "rtdb-effects",
@@ -6024,11 +6093,14 @@ dependencies = [
  "rtdb-scalar",
  "rtdb-schema",
  "rtdb-schema-vocab",
+ "rtdb-series",
  "rtdb-storage-encoding",
  "rtdb-store",
+ "rtdb-submit",
  "rtdb-text",
  "rtdb-text-epochs",
  "rtdb-typed-model",
+ "rtdb-typed-plan",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",
@@ -6376,6 +6448,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-series"
+version = "0.1.0"
+dependencies = [
+ "rtdb-budget",
+ "rtdb-schema",
+ "rtdb-series",
+ "rtdb-storage-encoding",
+ "rtdb-value",
+ "serde",
+]
+
+[[package]]
 name = "rtdb-served"
 version = "0.1.0"
 dependencies = [
@@ -6458,6 +6542,7 @@ dependencies = [
  "rtdb-buggify",
  "rtdb-cell",
  "rtdb-cell-registers",
+ "rtdb-changes",
  "rtdb-client-api",
  "rtdb-columnar",
  "rtdb-domain",
@@ -6471,6 +6556,7 @@ dependencies = [
  "rtdb-session",
  "rtdb-storage-encoding",
  "rtdb-store",
+ "rtdb-submit",
  "rtdb-trust",
  "rtdb-tx-contract",
  "rtdb-typed-model",
@@ -6623,6 +6709,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-submit"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "bincode",
+ "bytes",
+ "rtdb-bounds",
+ "rtdb-columnar",
+ "rtdb-domain",
+ "rtdb-history",
+ "rtdb-index",
+ "rtdb-index-witness",
+ "rtdb-schema",
+ "rtdb-series",
+ "rtdb-storage-encoding",
+ "rtdb-typed-model",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-telemetry"
 version = "0.1.0"
 dependencies = [
@@ -6763,9 +6874,11 @@ dependencies = [
  "bytes",
  "futures",
  "prost",
+ "rtdb-bounds",
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-catalog",
+ "rtdb-changes",
  "rtdb-columnar",
  "rtdb-cow-tree",
  "rtdb-domain",
@@ -6787,8 +6900,10 @@ dependencies = [
  "rtdb-scalar",
  "rtdb-schema",
  "rtdb-schema-vocab",
+ "rtdb-series",
  "rtdb-storage-encoding",
  "rtdb-store",
+ "rtdb-submit",
  "rtdb-text-epochs",
  "rtdb-token-issuer",
  "rtdb-tx-contract",
@@ -6814,6 +6929,7 @@ dependencies = [
  "prost",
  "prost-build",
  "protoc-bin-vendored",
+ "rtdb-bounds",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-domain",
@@ -6823,6 +6939,7 @@ dependencies = [
  "rtdb-scalar",
  "rtdb-schema-vocab",
  "rtdb-storage-encoding",
+ "rtdb-submit",
  "rtdb-typed-model",
  "rtdb-value",
  "serde",
@@ -6840,14 +6957,13 @@ dependencies = [
  "bincode",
  "bytes",
  "rtdb-budget",
- "rtdb-columnar",
  "rtdb-domain",
  "rtdb-geometry",
- "rtdb-history",
  "rtdb-index",
  "rtdb-index-witness",
  "rtdb-scalar",
  "rtdb-schema",
+ "rtdb-series",
  "rtdb-storage-encoding",
  "rtdb-text",
  "rtdb-typed-model",
@@ -6855,7 +6971,13 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "uuid",
+]
+
+[[package]]
+name = "rtdb-typed-plan"
+version = "0.1.0"
+dependencies = [
+ "rtdb-typed-model",
 ]
 
 [[package]]
@@ -6961,6 +7083,7 @@ dependencies = [
  "logkeeper-testkit",
  "lz4_flex 0.13.1",
  "rtdb-blob",
+ "rtdb-bounds",
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-catalog",
@@ -6993,9 +7116,11 @@ dependencies = [
  "rtdb-restore-plan",
  "rtdb-schema",
  "rtdb-schema-vocab",
+ "rtdb-series",
  "rtdb-served",
  "rtdb-storage-encoding",
  "rtdb-store",
+ "rtdb-submit",
  "rtdb-text-epochs",
  "rtdb-token-issuer",
  "rtdb-tx",
@@ -7037,8 +7162,8 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-schema",
  "rtdb-storage-encoding",
+ "rtdb-submit",
  "rtdb-tx",
- "rtdb-typed-model",
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-writer-index",

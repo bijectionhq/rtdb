@@ -24,10 +24,10 @@ mod submit {
     pub struct AddResult { pub mutation_ordinal: u32, pub effective_delta: i64 }
 }
 
-#[path = "../../../rust/crates/typed-model/src/submit/evidence.rs"]
+#[path = "../../../rust/crates/submit/src/submit/evidence.rs"]
 mod evidence;
 
-#[path = "../../../rust/crates/typed-model/src/submit/decision/layout.rs"]
+#[path = "../../../rust/crates/submit/src/submit/decision/layout.rs"]
 mod layout;
 
 fn main() {}

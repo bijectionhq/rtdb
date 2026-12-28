@@ -66,7 +66,7 @@ pub fn unit_entries(unit: &[u8]) -> KeyRange { digest_entries(&KeyId::of(unit).0
 fn posted_digests(row: &Row) -> impl Iterator<Item = [u8; 32]> + '_ { row.units.iter().map(|unit| KeyId::of(unit).0) }
 
 /// The `expires` entries at `expiries` that name the row at storage key `key`, which a sweep ends
-/// ([`rtdb_typed_model::submit::Write::EndExpiries`]).
+/// ([`rtdb_submit::submit::Write::EndExpiries`]).
 pub fn expiry_ends(table: &TableName, key: &[u8], expiries: &BTreeSet<i64>) -> Vec<Entry> {
     let Some((place, id)) = split_key(key) else { return Vec::new() };
     let place = place.as_slice();

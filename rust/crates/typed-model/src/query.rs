@@ -189,7 +189,7 @@ pub enum SeriesDirection { Ascending, Descending }
 pub enum Shape {
     InstantSeries {
         direction: SeriesDirection, ids: BTreeSet<Vec<u8>>, prefix: Option<Vec<u8>>, limit: u32, after: Option<Keyset>,
-        reduction: Option<crate::series_query::Reduction>,
+        reduction: Option<rtdb_series::series_query::Reduction>,
     },
     Rows { project: Projection, order: Vec<OrderKey>, limit: u32, after: Option<Keyset> },
     Count,
@@ -575,9 +575,22 @@ impl Query {
         }
     }
 
+    /// Checks that this query selects one complete ascending series over `plan`'s support.
+    pub fn check_series_reduction(&self, plan: &rtdb_series::series_query::Reduction) -> rtdb_value::error::Result<(i64, i64)> {
+        let ids_len = match &self.shape {
+            Shape::InstantSeries { ids, prefix: None, direction: SeriesDirection::Ascending, limit: 0, after: None, .. } => Some(ids.len()),
+            _ => None,
+        };
+        let overlap = match self.predicate.valid {
+            ValidSelect::Overlaps(window) => Some((window.from, window.to)),
+            _ => None,
+        };
+        plan.check_selection(ids_len, self.predicate.closed_partitions().map(|places| places.len()), overlap)
+    }
+
     fn check_instant_series(&self, ids: &BTreeSet<Vec<u8>>, prefix: &Option<Vec<u8>>, limit: u32) -> Result<(), String> {
         if let Shape::InstantSeries { reduction: Some(plan), .. } = &self.shape {
-            plan.check(self).map_err(|error| error.to_string())?;
+            self.check_series_reduction(plan).map_err(|error| error.to_string())?;
         }
         if !series_admission::valid_request(&self.predicate, ids, prefix.as_deref(), limit, self.staged.changes().next().is_some()) {
             return Err("Select exactly one series id set or prefix within the page limit, with no filter but the instant its samples are live at".into());

@@ -2,7 +2,7 @@
   "summary": "Submit scope and refusal, read admission and paging.",
   "caller_sources": [
     "rust/crates/client-api/src/schema.rs",
-    "rust/crates/typed-model/src/submit.rs",
+    "rust/crates/submit/src/submit.rs",
     "rust/crates/query/src/sections/read.rs"
   ],
   "flags": [
@@ -30,12 +30,12 @@
     "proof::read_step::stage_failure_replaces": "rust/crates/typed-model/src/read/read_step.rs",
     "proof::read_step::stage_blocker_step": "rust/crates/typed-model/src/read/read_step.rs",
     "proof::read_step::text_meta_admitted": "rust/crates/typed-model/src/read/read_step.rs",
-    "proof::submit_step::admits_canonical_page": "rust/crates/typed-model/src/submit/submit_step.rs",
-    "proof::submit_step::admits_stage_expiry": "rust/crates/typed-model/src/submit/submit_step.rs",
-    "proof::submit_step::decision_record_total": "rust/crates/typed-model/src/submit/submit_step.rs",
-    "proof::submit_step::delete_coverage": "rust/crates/typed-model/src/submit/submit_step.rs",
-    "proof::submit_step::valid_seed_page": "rust/crates/typed-model/src/submit/submit_step.rs",
-    "proof::submit_step::valid_sweep_key_parts": "rust/crates/typed-model/src/submit/submit_step.rs"
+    "proof::submit_step::admits_canonical_page": "rust/crates/submit/src/submit/submit_step.rs",
+    "proof::submit_step::admits_stage_expiry": "rust/crates/submit/src/submit/submit_step.rs",
+    "proof::submit_step::decision_record_total": "rust/crates/submit/src/submit/submit_step.rs",
+    "proof::submit_step::delete_coverage": "rust/crates/submit/src/submit/submit_step.rs",
+    "proof::submit_step::valid_seed_page": "rust/crates/submit/src/submit/submit_step.rs",
+    "proof::submit_step::valid_sweep_key_parts": "rust/crates/submit/src/submit/submit_step.rs"
   },
   "controls": {
     "stage_blocker_rejects_healthy": {
@@ -59,14 +59,14 @@
       "defect": "An oversized row id passes sweep key validation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "find": ") -> bool {\n    place_len > 0 && place_len <= max_key_bytes && id_len > 0 && id_len <= max_key_bytes\n}",
           "replace": ") -> bool {\n    place_len > 0 && place_len <= max_key_bytes && id_len > 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "function": "valid_sweep_key_parts",
           "category": "postcondition not satisfied"
         }
@@ -76,14 +76,14 @@
       "defect": "A non-alone submission passes canonical upkeep page admission.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "find": ") -> bool {\n    alone && filled && ascends && all_valid\n}",
           "replace": ") -> bool {\n    filled && ascends && all_valid\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "function": "admits_canonical_page",
           "category": "postcondition not satisfied"
         }
@@ -93,14 +93,14 @@
       "defect": "Out-of-bounds seed keys pass bound-seed page validation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "find": ") -> bool {\n    keys_len <= max_keys && bounds_non_empty && lies_between\n}",
           "replace": ") -> bool {\n    keys_len <= max_keys && bounds_non_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "function": "valid_seed_page",
           "category": "postcondition not satisfied"
         }
@@ -110,14 +110,14 @@
       "defect": "The scheduling estimate drops the operation count.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "find": "if guards <= usize::MAX - ops { guards + ops } else { usize::MAX }",
           "replace": "guards"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "function": "decision_record_total",
           "category": "postcondition not satisfied"
         }
@@ -127,14 +127,14 @@
       "defect": "A valid-time table delete covers all valid time instead of from-commit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "find": "if valid_time { DeleteCoverage::FromCommit } else { DeleteCoverage::All }",
           "replace": "DeleteCoverage::All"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "function": "delete_coverage",
           "category": "postcondition not satisfied"
         }
@@ -144,14 +144,14 @@
       "defect": "A mismatched perpetual stamp passes stage-expiry admission.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "find": ") -> bool {\n    alone && stamp_matches\n}",
           "replace": ") -> bool {\n    alone\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "file": "rust/crates/submit/src/submit/submit_step.rs",
           "function": "admits_stage_expiry",
           "category": "postcondition not satisfied"
         }

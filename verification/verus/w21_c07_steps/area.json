@@ -1,7 +1,7 @@
 {
   "summary": "Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells.",
   "caller_sources": [
-    "rust/crates/typed-model/src/owner_counter.rs",
+    "rust/crates/bounds/src/owner_counter.rs",
     "rust/crates/cell-registers/src/records/drop.rs",
     "rust/crates/eval/src/run/column/nested.rs",
     "rust/crates/identity/src/trust.rs",
@@ -17,16 +17,16 @@
     "silent"
   ],
   "required_functions": {
-    "proof::actor::actors_are_ordered": "rust/crates/typed-model/src/owner_counter/actor.rs",
-    "proof::actor::CounterActor::new": "rust/crates/typed-model/src/owner_counter/actor.rs",
-    "proof::actor::CounterActor::digest": "rust/crates/typed-model/src/owner_counter/actor.rs",
-    "proof::actor::CounterActor::eq": "rust/crates/typed-model/src/owner_counter/actor.rs",
-    "proof::actor::CounterActor::partial_cmp": "rust/crates/typed-model/src/owner_counter/actor.rs",
-    "proof::actor::CounterActor::cmp": "rust/crates/typed-model/src/owner_counter/actor.rs",
-    "proof::counter_admission::counter_key": "rust/crates/typed-model/src/owner_counter/admission.rs",
-    "proof::counter_admission::counter_add": "rust/crates/typed-model/src/owner_counter/admission.rs",
-    "proof::counter_admission::settlement": "rust/crates/typed-model/src/owner_counter/admission.rs",
-    "proof::counter_admission::wait_allowed": "rust/crates/typed-model/src/owner_counter/admission.rs",
+    "proof::actor::actors_are_ordered": "rust/crates/bounds/src/owner_counter/actor.rs",
+    "proof::actor::CounterActor::new": "rust/crates/bounds/src/owner_counter/actor.rs",
+    "proof::actor::CounterActor::digest": "rust/crates/bounds/src/owner_counter/actor.rs",
+    "proof::actor::CounterActor::eq": "rust/crates/bounds/src/owner_counter/actor.rs",
+    "proof::actor::CounterActor::partial_cmp": "rust/crates/bounds/src/owner_counter/actor.rs",
+    "proof::actor::CounterActor::cmp": "rust/crates/bounds/src/owner_counter/actor.rs",
+    "proof::counter_admission::counter_key": "rust/crates/bounds/src/owner_counter/admission.rs",
+    "proof::counter_admission::counter_add": "rust/crates/bounds/src/owner_counter/admission.rs",
+    "proof::counter_admission::settlement": "rust/crates/bounds/src/owner_counter/admission.rs",
+    "proof::counter_admission::wait_allowed": "rust/crates/bounds/src/owner_counter/admission.rs",
     "proof::laws::adds_and_settlements_share_the_key": "verification/verus/w21_c07_steps/laws.rs",
     "proof::laws::retry_wait_is_decision_only": "verification/verus/w21_c07_steps/laws.rs",
     "proof::order_step::scalar_class": "rust/crates/query-operators/src/sort/order_step.rs",
@@ -50,7 +50,7 @@
     "proof::trust_step::checks_client": "rust/crates/identity/src/trust/trust_step.rs",
     "proof::trust_step::starts_later": "rust/crates/identity/src/trust/trust_step.rs",
     "proof::trust_step::last_place": "rust/crates/identity/src/trust/trust_step.rs",
-    "proof::address::address_step::end_agrees": "rust/crates/typed-model/src/owner_counter/address_step.rs",
+    "proof::address::address_step::end_agrees": "rust/crates/bounds/src/owner_counter/address_step.rs",
     "proof::drop_step::label_fits": "rust/crates/cell-registers/src/records/drop/drop_step.rs",
     "proof::flat_keys_step::place_word": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
     "proof::flat_keys_step::place_number": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
@@ -60,16 +60,16 @@
     "proof::flat_keys_step::holds_cells": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
     "proof::flat_keys_step::kind_stands": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
     "proof::flat_keys_step::reads_nulls": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
-    "proof::address::Tenure::opened_all": "rust/crates/typed-model/src/owner_counter/address.rs",
-    "proof::address::Address::cmp": "rust/crates/typed-model/src/owner_counter/address.rs",
-    "proof::address::Address::partial_cmp": "rust/crates/typed-model/src/owner_counter/address.rs",
-    "proof::address::Address::eq": "rust/crates/typed-model/src/owner_counter/address.rs",
-    "proof::address::Key::cmp": "rust/crates/typed-model/src/owner_counter/address.rs",
-    "proof::address::Key::eq": "rust/crates/typed-model/src/owner_counter/address.rs",
-    "proof::address::Key::partial_cmp": "rust/crates/typed-model/src/owner_counter/address.rs",
-    "proof::address::Tenure::eq": "rust/crates/typed-model/src/owner_counter/address.rs",
-    "proof::address::Tenure::partial_cmp": "rust/crates/typed-model/src/owner_counter/address.rs",
-    "proof::address::Tenure::cmp": "rust/crates/typed-model/src/owner_counter/address.rs",
+    "proof::address::Tenure::opened_all": "rust/crates/bounds/src/owner_counter/address.rs",
+    "proof::address::Address::cmp": "rust/crates/bounds/src/owner_counter/address.rs",
+    "proof::address::Address::partial_cmp": "rust/crates/bounds/src/owner_counter/address.rs",
+    "proof::address::Address::eq": "rust/crates/bounds/src/owner_counter/address.rs",
+    "proof::address::Key::cmp": "rust/crates/bounds/src/owner_counter/address.rs",
+    "proof::address::Key::eq": "rust/crates/bounds/src/owner_counter/address.rs",
+    "proof::address::Key::partial_cmp": "rust/crates/bounds/src/owner_counter/address.rs",
+    "proof::address::Tenure::eq": "rust/crates/bounds/src/owner_counter/address.rs",
+    "proof::address::Tenure::partial_cmp": "rust/crates/bounds/src/owner_counter/address.rs",
+    "proof::address::Tenure::cmp": "rust/crates/bounds/src/owner_counter/address.rs",
     "proof::laws::fallible_keys_keep_the_whole_input": "verification/verus/w21_c07_steps/laws.rs",
     "proof::laws::the_order_of_legs_does_not_count": "verification/verus/w21_c07_steps/laws.rs",
     "proof::laws::a_ruled_out_type_stays_out": "verification/verus/w21_c07_steps/laws.rs",
@@ -80,23 +80,23 @@
   "controls": {
     "counter_empty_scope": {
       "defect": "Admits an empty scope as an actor counter key.",
-      "mutate": [{"file":"rust/crates/typed-model/src/owner_counter/admission.rs","find":"end > 0 && width != 0 && width <= cap","replace":"end > 0 && width <= cap"}],
-      "expect": [{"file":"rust/crates/typed-model/src/owner_counter/admission.rs","function":"counter_key","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/bounds/src/owner_counter/admission.rs","find":"end > 0 && width != 0 && width <= cap","replace":"end > 0 && width <= cap"}],
+      "expect": [{"file":"rust/crates/bounds/src/owner_counter/admission.rs","function":"counter_key","category":"postcondition not satisfied"}]
     },
     "counter_zero_amount": {
       "defect": "Admits an add with no units.",
-      "mutate": [{"file":"rust/crates/typed-model/src/owner_counter/admission.rs","find":"amount != 0 && counter_key","replace":"counter_key"}],
-      "expect": [{"file":"rust/crates/typed-model/src/owner_counter/admission.rs","function":"counter_add","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/bounds/src/owner_counter/admission.rs","find":"amount != 0 && counter_key","replace":"counter_key"}],
+      "expect": [{"file":"rust/crates/bounds/src/owner_counter/admission.rs","function":"counter_add","category":"postcondition not satisfied"}]
     },
     "counter_absent_revision": {
       "defect": "Settles a counter at revision zero.",
-      "mutate": [{"file":"rust/crates/typed-model/src/owner_counter/admission.rs","find":"if epoch == 0 || !key || revision == 0","replace":"if epoch == 0 || !key"}],
-      "expect": [{"file":"rust/crates/typed-model/src/owner_counter/admission.rs","function":"settlement","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/bounds/src/owner_counter/admission.rs","find":"if epoch == 0 || !key || revision == 0","replace":"if epoch == 0 || !key"}],
+      "expect": [{"file":"rust/crates/bounds/src/owner_counter/admission.rs","function":"settlement","category":"postcondition not satisfied"}]
     },
     "counter_oversized_wait": {
       "defect": "Permits a new retry beyond the decision bound.",
-      "mutate": [{"file":"rust/crates/typed-model/src/owner_counter/admission.rs","find":"delay <= limit,\n        Terms::Retire |","replace":"true,\n        Terms::Retire |"}],
-      "expect": [{"file":"rust/crates/typed-model/src/owner_counter/admission.rs","function":"wait_allowed","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/bounds/src/owner_counter/admission.rs","find":"delay <= limit,\n        Terms::Retire |","replace":"true,\n        Terms::Retire |"}],
+      "expect": [{"file":"rust/crates/bounds/src/owner_counter/admission.rs","function":"wait_allowed","category":"postcondition not satisfied"}]
     },
     "w21_c07_flat_place_word": {
       "defect": "Refuse the last legal group number.",
@@ -602,14 +602,14 @@
       "defect": "Finds another tenure in a set without counters.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address_step.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address_step.rs",
           "find": "        None => true,",
           "replace": "        None => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address_step.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address_step.rs",
           "function": "end_agrees",
           "category": "postcondition not satisfied"
         }
@@ -636,14 +636,14 @@
       "defect": "Overlooks a counter that an older tenure opened.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "find": "        from && through\n",
           "replace": "        through\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "function": "opened_all",
           "category": "postcondition not satisfied"
         }
@@ -653,14 +653,14 @@
       "defect": "Orders two counters of one actor as one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "find": "                Ordering::Equal => self.key.cmp(&other.key),",
           "replace": "                Ordering::Equal => Ordering::Equal,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -670,14 +670,14 @@
       "defect": "Leaves two addresses without an order.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "find": "impl PartialOrd for Address {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
           "replace": "impl PartialOrd for Address {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(address_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }
@@ -687,14 +687,14 @@
       "defect": "Meets the adds of two actors in one counter.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "find": "self.tenure == other.tenure && one_actor && self.key == other.key",
           "replace": "self.tenure == other.tenure && self.key == other.key"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -704,14 +704,14 @@
       "defect": "Orders two windows as one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "find": "match self.window_end_micros.cmp(&other.window_end_micros) {",
           "replace": "match Ordering::Equal {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -721,14 +721,14 @@
       "defect": "Takes different keys for one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "find": "        matches!(self.cmp(other), Ordering::Equal)",
           "replace": "        !matches!(self.cmp(other), Ordering::Equal)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -738,14 +738,14 @@
       "defect": "Leaves two keys without an order.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "find": "impl PartialOrd for Key {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
           "replace": "impl PartialOrd for Key {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(key_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }
@@ -755,14 +755,14 @@
       "defect": "Takes two epochs for one tenure.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "find": "        same && self.owner == other.owner && self.epoch == other.epoch",
           "replace": "        same && self.owner == other.owner"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -772,14 +772,14 @@
       "defect": "Leaves two tenures without an order.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "find": "impl PartialOrd for Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }\n}",
           "replace": "impl PartialOrd for Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(tenure_order(*self, *other))))]\n    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }
@@ -789,14 +789,14 @@
       "defect": "Orders two epochs as one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "find": "Ordering::Equal => self.epoch.cmp(&other.epoch),",
           "replace": "Ordering::Equal => Ordering::Equal,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/address.rs",
+          "file": "rust/crates/bounds/src/owner_counter/address.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -806,14 +806,14 @@
       "defect": "`partial_cmp` answers `None` in place of `Some(self.cmp(other))`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/actor.rs",
+          "file": "rust/crates/bounds/src/owner_counter/actor.rs",
           "find": "fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
           "replace": "fn partial_cmp(&self, other: &Self) -> Option<Ordering> { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/actor.rs",
+          "file": "rust/crates/bounds/src/owner_counter/actor.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }
@@ -823,14 +823,14 @@
       "defect": "Counter actor eq is inverted.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/actor.rs",
+          "file": "rust/crates/bounds/src/owner_counter/actor.rs",
           "find": "        proof! { if same { assert(self.0@ =~= other.0@); } }\n        same",
           "replace": "        proof! { if same { assert(self.0@ =~= other.0@); } }\n        !same"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/actor.rs",
+          "file": "rust/crates/bounds/src/owner_counter/actor.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -840,14 +840,14 @@
       "defect": "Counter actor new zeroes digest.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/actor.rs",
+          "file": "rust/crates/bounds/src/owner_counter/actor.rs",
           "find": "    pub const fn new(digest: Digest) -> Self { Self(digest) }",
           "replace": "    pub const fn new(digest: Digest) -> Self { let _ = digest; Self([0; 32]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/actor.rs",
+          "file": "rust/crates/bounds/src/owner_counter/actor.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -857,14 +857,14 @@
       "defect": "Counter actor digest zeroes bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/actor.rs",
+          "file": "rust/crates/bounds/src/owner_counter/actor.rs",
           "find": "    pub const fn digest(self) -> Digest { self.0 }",
           "replace": "    pub const fn digest(self) -> Digest { [0; 32] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/actor.rs",
+          "file": "rust/crates/bounds/src/owner_counter/actor.rs",
           "function": "digest",
           "category": "postcondition not satisfied"
         }
@@ -874,14 +874,14 @@
       "defect": "Every actor is one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/actor.rs",
+          "file": "rust/crates/bounds/src/owner_counter/actor.rs",
           "find": "        self.0.cmp(&other.0)\n",
           "replace": "        Ordering::Equal\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/owner_counter/actor.rs",
+          "file": "rust/crates/bounds/src/owner_counter/actor.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }

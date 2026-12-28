@@ -35,7 +35,7 @@ pub fn ends_answer(
 /// The index entries that a version loses at its expiry.
 /// Their keys and statistics alone are matched, so the version keeps no identity of its row.
 fn withdrawn(defined: &Defined, generation: u64, row: Row, at: u64, time: i64) -> IndexDelta {
-    let slice = rtdb_typed_model::changes::span(row.valid);
+    let slice = rtdb_changes::changes::span(row.valid);
     let image = Image { row, version: VersionId { iid: [0; 16], system_from: time, version: 0, ordinal: 0 } };
     index_targets(defined, generation, time).map(|target| {
         let mut entries = Vec::new();

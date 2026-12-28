@@ -37,11 +37,11 @@ use rtdb_fold_persisted::persisted::{ProjectedEvent, RowWindowAllowance};
 use rtdb_index::{derive::{Edit, Timeline}, projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey, front::{RangeFront, Reading}}};
 use rtdb_typed_model::{
     filter::Predicate,
-    interest::IndexedSelection,
     query::Query,
     read::{self, AdapterOrigin, AdapterRow, OwnerSectionSource, TypedAnswer},
-    submit::columnar::arrow_value_at,
 };
+use rtdb_changes::interest::IndexedSelection;
+use rtdb_submit::submit::columnar::arrow_value_at;
 use rtdb_schema::model::{Defined, ID, Row, TableName, ValidTime};
 use rtdb_query::sections::read as engine_read;
 use rtdb_plan::sections::access::ShownReceipt;
@@ -956,9 +956,9 @@ fn primary_work(
             &defined.def,
             access,
             batch.scope == &ScopeFilter::Database,
-            rtdb_typed_model::planning::PlanDomain::Scan,
-            rtdb_typed_model::planning::PhysicalStrategy::PrimaryColumnarScan,
-            rtdb_typed_model::planning::SelectionBasis::DeclarativePreference,
+            rtdb_typed_plan::planning::PlanDomain::Scan,
+            rtdb_typed_plan::planning::PhysicalStrategy::PrimaryColumnarScan,
+            rtdb_typed_plan::planning::SelectionBasis::DeclarativePreference,
         )),
         join: None,
         executor: if query.predicate.row_filter().is_some() {
@@ -2857,11 +2857,11 @@ fn fast_path_plan_receipt(
     def: &rtdb_schema::model::TableDef,
     access: RowAccess,
     unrestricted_scope: bool,
-    domain: rtdb_typed_model::planning::PlanDomain,
-    chosen: rtdb_typed_model::planning::PhysicalStrategy,
-    basis: rtdb_typed_model::planning::SelectionBasis,
-) -> rtdb_typed_model::planning::PlanReceipt {
-    let access_predicate = rtdb_typed_model::algebra::AccessPredicate {
+    domain: rtdb_typed_plan::planning::PlanDomain,
+    chosen: rtdb_typed_plan::planning::PhysicalStrategy,
+    basis: rtdb_typed_plan::planning::SelectionBasis,
+) -> rtdb_typed_plan::planning::PlanReceipt {
+    let access_predicate = rtdb_typed_plan::algebra::AccessPredicate {
         row_filtered: access != RowAccess::All,
         clear_fields_only: access != RowAccess::Hidden,
         row_exclusion_sensitive: false,
@@ -2871,7 +2871,7 @@ fn fast_path_plan_receipt(
         && access == RowAccess::All
         && def.partition_by.is_none()
         && !def.expires;
-    rtdb_typed_model::planning::PlanReceipt::new(domain, chosen, basis)
+    rtdb_typed_plan::planning::PlanReceipt::new(domain, chosen, basis)
         .sanitize_for_scope(&access_predicate, allow_cost)
 }
 
@@ -3013,9 +3013,9 @@ fn count_work(
             &defined.def,
             access,
             access == RowAccess::All,
-            rtdb_typed_model::planning::PlanDomain::Group,
-            rtdb_typed_model::planning::PhysicalStrategy::GroupIndexOnly,
-            rtdb_typed_model::planning::SelectionBasis::DeclarativePreference,
+            rtdb_typed_plan::planning::PlanDomain::Group,
+            rtdb_typed_plan::planning::PhysicalStrategy::GroupIndexOnly,
+            rtdb_typed_plan::planning::SelectionBasis::DeclarativePreference,
         )),
         join: None,
         executor: read::Executor::IndexOnlyCount,

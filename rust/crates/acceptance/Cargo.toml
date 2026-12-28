@@ -27,6 +27,7 @@ tonic = { version = "=0.14.5", default-features = false, features = ["transport"
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-typed-plan.workspace = true
 rtdb-schema.workspace = true
 bytes.workspace = true
 futures.workspace = true

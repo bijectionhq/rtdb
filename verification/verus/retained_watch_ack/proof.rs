@@ -8,6 +8,7 @@ extern crate self as rtdb_value;
 extern crate self as rtdb_tx;
 extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_typed_model;
+extern crate self as rtdb_submit;
 extern crate self as rtdb_schema_vocab;
 extern crate self as rtdb_fold_core;
 extern crate self as rtdb_fold_persisted;
@@ -45,9 +46,9 @@ pub mod record_field;
 #[path = "../../../rust/crates/value/src/database/identity.rs"]
 pub mod database;
 
-#[path = "../../../rust/crates/typed-model/src/submit/evidence.rs"]
+#[path = "../../../rust/crates/submit/src/submit/evidence.rs"]
 mod submission_evidence;
-#[path = "../../../rust/crates/typed-model/src/submit/reply_cut.rs"]
+#[path = "../../../rust/crates/submit/src/submit/reply_cut.rs"]
 mod reply_cut;
 #[path = "../../../rust/crates/tx-contract/src/receipt.rs"]
 mod receipt;

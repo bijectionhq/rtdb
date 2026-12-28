@@ -38,7 +38,7 @@ verus = [
     "rtdb-geometry/verus",
     "rtdb-index/verus",
     "rtdb-index-witness/verus",
-    "rtdb-typed-model/verus",
+    "rtdb-typed-model/verus", "rtdb-bounds/verus", "rtdb-changes/verus", "rtdb-series/verus", "rtdb-submit/verus", "rtdb-typed-plan/verus",
     "rtdb-lang/verus",
     "rtdb-plan/verus",
     "rtdb-query-operators/verus",
@@ -51,6 +51,11 @@ verus = [
 ]
 
 [dependencies]
+rtdb-bounds.workspace = true
+rtdb-changes.workspace = true
+rtdb-series = { workspace = true, features = ["execution"] }
+rtdb-submit = { workspace = true, features = ["arrow"] }
+rtdb-typed-plan.workspace = true
 rtdb-schema.workspace = true
 rtdb-format-keys.workspace = true
 rtdb-buggify.workspace = true

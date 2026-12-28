@@ -36,15 +36,15 @@
     "proof::ipc_step::text_bound": "rust/crates/columnar/src/ipc/ipc_step.rs",
     "proof::ipc_step::entry_bound": "rust/crates/columnar/src/ipc/ipc_step.rs",
     "proof::ipc_step::together": "rust/crates/columnar/src/ipc/ipc_step.rs",
-    "proof::interest_step::comparison_step": "rust/crates/typed-model/src/interest/interest_step.rs",
-    "proof::interest_step::opening_stands": "rust/crates/typed-model/src/interest/interest_step.rs",
-    "proof::interest_step::is_next": "rust/crates/typed-model/src/interest/interest_step.rs",
-    "proof::interest_step::tells_change": "rust/crates/typed-model/src/interest/interest_step.rs",
-    "proof::interest_step::narrows_series": "rust/crates/typed-model/src/interest/interest_step.rs",
-    "proof::interest_step::adds": "rust/crates/typed-model/src/interest/interest_step.rs",
-    "proof::interest_step::selects": "rust/crates/typed-model/src/interest/interest_step.rs",
-    "proof::interest_step::names_prefix": "rust/crates/typed-model/src/interest/interest_step.rs",
-    "proof::interest_step::captured_bytes": "rust/crates/typed-model/src/interest/interest_step.rs",
+    "proof::interest_step::comparison_step": "rust/crates/changes/src/interest/interest_step.rs",
+    "proof::interest_step::opening_stands": "rust/crates/changes/src/interest/interest_step.rs",
+    "proof::interest_step::is_next": "rust/crates/changes/src/interest/interest_step.rs",
+    "proof::interest_step::tells_change": "rust/crates/changes/src/interest/interest_step.rs",
+    "proof::interest_step::narrows_series": "rust/crates/changes/src/interest/interest_step.rs",
+    "proof::interest_step::adds": "rust/crates/changes/src/interest/interest_step.rs",
+    "proof::interest_step::selects": "rust/crates/changes/src/interest/interest_step.rs",
+    "proof::interest_step::names_prefix": "rust/crates/changes/src/interest/interest_step.rs",
+    "proof::interest_step::captured_bytes": "rust/crates/changes/src/interest/interest_step.rs",
     "proof::select_step::is_passed": "rust/crates/query/src/sections/read/select_step.rs",
     "proof::select_step::with_next": "rust/crates/query/src/sections/read/select_step.rs",
     "proof::select_step::together": "rust/crates/query/src/sections/read/select_step.rs",
@@ -104,14 +104,14 @@
       "defect": "Report a skipped prefix when comparison starts at the opening.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "find": "if base > after { Some(opening) }",
           "replace": "if base >= after { Some(opening) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "function": "comparison_step",
           "category": "postcondition not satisfied"
         }
@@ -461,14 +461,14 @@
       "defect": "Opens a window that ends before it begins.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "find": "at == after && after <= through && match same",
           "replace": "at == after && match same"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "function": "opening_stands",
           "category": "postcondition not satisfied"
         }
@@ -478,14 +478,14 @@
       "defect": "Takes a snapshot of another database.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "find": "    same_database && at == asked\n",
           "replace": "    at == asked\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "function": "is_next",
           "category": "postcondition not satisfied"
         }
@@ -495,14 +495,14 @@
       "defect": "Tells a change before the end of the window.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "find": "    at_end && changed\n",
           "replace": "    changed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "function": "tells_change",
           "category": "postcondition not satisfied"
         }
@@ -512,14 +512,14 @@
       "defect": "Admits some columns of a series.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "find": "    series && (filtered || matches!(delivers, Delivers::Named))\n",
           "replace": "    series && filtered\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "function": "narrows_series",
           "category": "postcondition not satisfied"
         }
@@ -529,14 +529,14 @@
       "defect": "Drops the fields that a selection needs.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "find": "Delivers::Envelope | Delivers::Named => Adds::Own,",
           "replace": "Delivers::Envelope | Delivers::Named => Adds::Nothing,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "function": "adds",
           "category": "postcondition not satisfied"
         }
@@ -546,14 +546,14 @@
       "defect": "Selects a row of a place that is not selected.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "find": "    placed && match taken {",
           "replace": "    match taken {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "function": "selects",
           "category": "postcondition not satisfied"
         }
@@ -563,14 +563,14 @@
       "defect": "Takes a family whose length no key can give.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "find": "    length > 0 && length <= 0xffff\n",
           "replace": "    length > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "function": "names_prefix",
           "category": "postcondition not satisfied"
         }
@@ -580,14 +580,14 @@
       "defect": "Never charges the selection of the rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "find": "{ (evidence + rows) as usize }",
           "replace": "{ evidence as usize }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/interest/interest_step.rs",
+          "file": "rust/crates/changes/src/interest/interest_step.rs",
           "function": "captured_bytes",
           "category": "postcondition not satisfied"
         }

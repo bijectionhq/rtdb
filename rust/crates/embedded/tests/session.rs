@@ -16,9 +16,9 @@ use rtdb_client_api::{
 use rtdb_schema::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value};
 use rtdb_typed_model::{
     read::{arrow_read_schema_with_system_from, ARROW_SYSTEM_FROM},
-    submit::{EraseScope, Mutation, Refusal, Term},
     view::{DistinctValue, ViewContent, ViewDef, ViewKind},
 };
+use rtdb_submit::submit::{EraseScope, Mutation, Refusal, Term};
 use {rtdb_storage_encoding::coord::{DatabaseId, Version}, rtdb_value::{error::Kind, timestamp::Timestamp}, rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter, table_versions::{VersionExpectation, VersionMismatch}}};
 
 mod common;

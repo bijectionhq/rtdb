@@ -1,4 +1,4 @@
-// What the check of a record accepts, against what admission clears and what an earlier build replayed. `rtdb_typed_model::client_write::gate::may_touch` is the table by which
+// What the check of a record accepts, against what admission clears and what an earlier build replayed. `rtdb_bounds::client_write::gate::may_touch` is the table by which
 // admission judges the operations of a client, and `licensed` the one by which that check judges the writes of a record.
 //
 // What these laws do not say, so that a decision could still be refused before its append (`rtdb.tx/unrecordable-decision`):

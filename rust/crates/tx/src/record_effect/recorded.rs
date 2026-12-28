@@ -48,7 +48,7 @@ pub enum Effect {
     RowsOwed { subjects: u64 },
     FoldExpired {
         table: rtdb_schema::model::TableName, place: Vec<u8>, projection: [u8; 32],
-        events: BTreeSet<rtdb_typed_model::submit::ExpiredEvent>,
+        events: BTreeSet<rtdb_submit::submit::ExpiredEvent>,
     },
 }
 

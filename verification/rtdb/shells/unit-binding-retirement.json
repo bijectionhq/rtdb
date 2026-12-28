@@ -142,12 +142,12 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "AD1 a probe replan keeps its reservation": "let write = match planned \\{\\s*Planned::Answer\\(unsent\\) => \\{\\s*let receipt = unsent\\.answer\\(self\\)\\.await\\?;\\s*if matches!\\(&receipt\\.adapter, Some\\(rtdb_typed_model::submit::Evidence::Unrecorded\\(\\s*rtdb_typed_model::submit::Refusal::DescendantBindingUnread \\{ \\.\\. \\},\\s*\\)\\)\\) \\{\\s*return Ok\\(SerialReceipt \\{ receipt, new_position: None \\}\\);\\s*\\}\\s*if !receipt\\.replayed && !self\\.is_suspended\\(\\)\\s*&& let Some\\(ticket\\)"
+        "AD1 a probe replan keeps its reservation": "let write = match planned \\{\\s*Planned::Answer\\(unsent\\) => \\{\\s*let receipt = unsent\\.answer\\(self\\)\\.await\\?;\\s*if matches!\\(&receipt\\.adapter, Some\\(rtdb_submit::submit::Evidence::Unrecorded\\(\\s*rtdb_submit::submit::Refusal::DescendantBindingUnread \\{ \\.\\. \\},\\s*\\)\\)\\) \\{\\s*return Ok\\(SerialReceipt \\{ receipt, new_position: None \\}\\);\\s*\\}\\s*if !receipt\\.replayed && !self\\.is_suspended\\(\\)\\s*&& let Some\\(ticket\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/client_write.rs", "rust/crates/query/src/client_write.rs"
+        "rust/crates/bounds/src/client_write.rs", "rust/crates/query/src/client_write.rs"
       ],
       "require": {
         "a client must be allowed to name every supplied unit including receipt dependencies": "(?s)fn\\s+unit_name\\(unit:\\s+&\\[u8\\]\\)\\s+->\\s+UnitName\\s+\\{\\s+if\\s+names_receipt_dependency\\(unit\\)\\s+\\{\\s+return\\s+UnitName::Receipt;\\s+\\}\\s+UnitName::Free\\s+\\}.*?table\\s+&&\\s+supplied_units\\(op\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.all\\(\\|unit\\|\\s+may_name\\(unit_name\\(unit\\)\\)\\)"

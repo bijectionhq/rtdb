@@ -8,7 +8,8 @@ use std::borrow::Borrow;
 use rtdb_storage_encoding::coord::Cut;
 
 use super::{ChangeAction, RowChange, changes_step};
-use crate::{Sha256Writer, filter::ValidSelect, interest::{ChangeProjection, Selection}};
+use rtdb_typed_model::{Sha256Writer, filter::ValidSelect};
+use crate::interest::{ChangeProjection, Selection};
 use rtdb_schema::model::{Row, TableDef, ValidTime, Value};
 
 #[path = "transition_step.rs"]

@@ -255,7 +255,7 @@ async fn indexed_rows(
     let rows = if interests.is_empty() {
         RowChangeResponse::Page(proto::RowChangePage {
             after: request.after, through: Some(wire_cut(window.through)),
-            left_out: Some(rtdb_adapter_api::typed::changes::left_out_to_wire(rtdb_typed_model::changes::LeftOut::Nothing)),
+            left_out: Some(rtdb_adapter_api::typed::changes::left_out_to_wire(rtdb_changes::changes::LeftOut::Nothing)),
             ..Default::default()
         })
     } else {

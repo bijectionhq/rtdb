@@ -127,7 +127,7 @@ struct PublishCall<'a> {
     id: &'a rtdb_tx::publication::PublicationId,
     manifest: [u8; 32],
     tail: Option<&'a rtdb_tx::publication::Part>,
-    within: Option<rtdb_typed_model::submit::HistoryWindow>,
+    within: Option<rtdb_submit::submit::HistoryWindow>,
     require_turn_support: bool,
 }
 
@@ -492,7 +492,7 @@ impl WriterCore {
     /// Orders all parts as one typed decision and releases their stock only with the applied receipt.
     pub(super) async fn publish_publication(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
-        manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed_model::submit::HistoryWindow>,
+        manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_submit::submit::HistoryWindow>,
         visibility: DecisionScope,
     ) -> Result<Receipt> {
         self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), false, None).await
@@ -501,7 +501,7 @@ impl WriterCore {
     /// Orders Publish under the caller's reservation turn and classifies retained results before fresh admission.
     pub(in crate::pipeline) async fn publish_publication_ordered(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
-        manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed_model::submit::HistoryWindow>,
+        manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_submit::submit::HistoryWindow>,
         visibility: DecisionScope, turn: rtdb_tx_contract::reservation::Turn,
         require_turn_support: bool,
         looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
@@ -645,7 +645,7 @@ impl WriterCore {
         self.require_admitted(RequestKind::Write)?;
         let epoch = admission.writer.epoch;
         match admission.grant {
-            Some(rtdb_typed_model::submit::SubmitGrant { expiry, erases }) => {
+            Some(rtdb_submit::submit::SubmitGrant { expiry, erases }) => {
                 self.require_scope_admitting(epoch, None, RequestKind::Write).await?;
                 self.require_grant_unexpired(expiry)?;
                 Ok(TransactionOrder::Granted { epoch, expiry, erases })

@@ -33,7 +33,7 @@
 //! Time is the commit's history time in microseconds, which every replay of the commit judges at again: a lease decision is a
 //! pure function of the rows and the commit.
 
-use rtdb_typed_model::bound::{
+use rtdb_bounds::bound::{
     account::{refusal, Loan, Settled},
     ledger::{ledger_step::{self, FirstMove}, BlockRow, BoundRow, LEASE_MICROS, Missing, Mode, Refused},
 };
@@ -160,7 +160,7 @@ fn past_full(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed_model::bound::ledger::Missing;
+    use rtdb_bounds::bound::ledger::Missing;
     use super::*;
 
     const NOW: i64 = 1_000_000;

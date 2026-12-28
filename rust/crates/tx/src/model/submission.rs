@@ -14,7 +14,7 @@ use {rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}, rtdb_st
 use vstd::prelude::*;
 
 use crate::model::{AnswerFloor, Guard, OpenedWitness, Window, effects::Effects};
-use rtdb_typed_model::submit::DatabaseIncarnation;
+use rtdb_submit::submit::DatabaseIncarnation;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
@@ -31,12 +31,12 @@ pub(crate) enum Span {
 pub struct AdapterSubmission {
     pub principal: [u8; 32],
     pub(crate) span: Option<Span>,
-    pub submit: rtdb_typed_model::submit::Submit,
+    pub submit: rtdb_submit::submit::Submit,
     /// What the commitment this submission's recorded decision signs binds besides the outcome. The writer draws its salt and
     /// the request digest covers the wire request, so the canonical bytes and every comparison of two requests leave it out.
-    pub(crate) decision: Option<rtdb_typed_model::submit::decision::Binding>,
+    pub(crate) decision: Option<rtdb_submit::submit::decision::Binding>,
     pub(crate) expected_incarnation: Option<DatabaseIncarnation>,
-    pub(crate) counter_actor: Option<rtdb_typed_model::owner_counter::CounterActor>,
+    pub(crate) counter_actor: Option<rtdb_bounds::owner_counter::CounterActor>,
     pub(crate) work: Option<rtdb_query::submit::SubmitWork>,
     pub(crate) append: rtdb_tx_contract::adapter::AppendMark,
     /// The exact ordered parts of a publication, when it is this submission's source.
@@ -103,12 +103,12 @@ verus! {
 
 impl AdapterSubmission {
     /// What its caller submitted.
-    pub closed spec fn asked(self) -> rtdb_typed_model::submit::Submit { self.submit }
+    pub closed spec fn asked(self) -> rtdb_submit::submit::Submit { self.submit }
 
     /// The principal that submitted it.
     pub closed spec fn owner(self) -> [u8; 32] { self.principal }
 
-    pub closed spec fn deciding(self, decision: Option<rtdb_typed_model::submit::decision::Binding>) -> Self { Self { decision, ..self } }
+    pub closed spec fn deciding(self, decision: Option<rtdb_submit::submit::decision::Binding>) -> Self { Self { decision, ..self } }
 
     pub closed spec fn spanning(self, span: bool) -> Self {
         Self { span: if span { Some(Span::Requested) } else { None }, ..self }
@@ -157,7 +157,7 @@ impl GuardedWrite {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.submitting(match self.adapter { Some(held) => Some(held.deciding(decision)), None => None }),
     ))]
-    pub fn with_decision(mut self, decision: Option<rtdb_typed_model::submit::decision::Binding>) -> Self {
+    pub fn with_decision(mut self, decision: Option<rtdb_submit::submit::decision::Binding>) -> Self {
         self.adapter = match self.adapter {
             Some(held) => Some(AdapterSubmission { decision, ..held }),
             None => None,
@@ -171,7 +171,7 @@ impl GuardedWrite {
             self.adapter matches Some(held) && *principal == held.owner() && *submit == held.asked(),
         out is None ==> self.adapter is None,
     ))]
-    pub fn adapter_submit(&self) -> Option<(&[u8; 32], &rtdb_typed_model::submit::Submit)> {
+    pub fn adapter_submit(&self) -> Option<(&[u8; 32], &rtdb_submit::submit::Submit)> {
         match &self.adapter {
             Some(submission) => Some((&submission.principal, &submission.submit)),
             None => None,

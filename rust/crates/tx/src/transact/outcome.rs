@@ -10,7 +10,7 @@ use rtdb_tx_contract::proto;
 use rtdb_storage_encoding::{coord::{LogCut, LogId}, id::Iid};
 
 use {
-    rtdb_typed_model::submit::{Evidence, Head},
+    rtdb_submit::submit::{Evidence, Head},
     crate::family::{self, array, entity_id, entity_id_of, fields, fields_of, iid_of, interval, interval_of, placement, placement_of, refusal::{adapter_refusal, adapter_refusal_of}, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of}},
 };
 
@@ -89,7 +89,7 @@ fn adopt_frame(receipt: &mut Receipt, frame: Option<&[u8]>) -> Result<()> {
         return Err(invalid_record());
     }
     if let Some(frame) = frame {
-        let evidence = crate::adapter::SubmitFrame::decode(frame)?.evidence(rtdb_typed_model::submit::batch_digest(frame));
+        let evidence = crate::adapter::SubmitFrame::decode(frame)?.evidence(rtdb_submit::submit::batch_digest(frame));
         receipt.adapter = Some(evidence);
         check_adapter_receipt(receipt)?;
     }
@@ -732,7 +732,7 @@ mod tests {
     use rtdb_storage_encoding::{coord::{DatabaseId, Version as LogVersion}, id::PlacementClass, key_id::KeyId};
 
     use super::*;
-    use rtdb_typed_model::submit::{AddResult, Refusal};
+    use rtdb_submit::submit::{AddResult, Refusal};
 
     fn check_owner_writers(stored: &Receipt) {
         for include_adapter in [false, true] {
@@ -1276,8 +1276,8 @@ mod tests {
         };
         for adapter in [
             applied, conditional_denial,
-            Evidence::Refused(Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Early)),
-            Evidence::Refused(Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Late)),
+            Evidence::Refused(Refusal::OutsideWindow(rtdb_submit::submit::WindowSide::Early)),
+            Evidence::Refused(Refusal::OutsideWindow(rtdb_submit::submit::WindowSide::Late)),
             Evidence::Refused(Refusal::ClockExhausted),
         ] {
             let outcome = match &adapter {

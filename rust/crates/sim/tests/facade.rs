@@ -7,10 +7,10 @@ use rtdb_client_api::{
 use rtdb_sim::{Call, CallEnd, DiskFaults, EffectKind, EffectTrace, FaultProfile, LinkFaults, PerMille, SimConfig, SimDatabase, SimError, SimHandle};
 use rtdb_typed_model::{
     filter::{Predicate, ValidSelect},
-    interest::{ChangeProjection, Selection},
     query::{Answer, Projection, Query, Shape},
-    submit::{Mutation, PutRow, Submit, Term},
 };
+use rtdb_changes::interest::{ChangeProjection, Selection};
+use rtdb_submit::submit::{Mutation, PutRow, Submit, Term};
 use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
 use {rtdb_storage_encoding::coord::{LogId, Version}, rtdb_domain::retry_identity::RetryIdentity};
 

@@ -13,7 +13,7 @@
 use rtdb_index::total::Overflow;
 use rtdb_typed_model::filter::{Column, Compare, KeysetSide, ValidSelect};
 use rtdb_schema::model::{OnExpire, TableName, ValidTime};
-use rtdb_typed_model::submit::{HistoryWindow, Instant, VersionAt};
+use rtdb_submit::submit::{HistoryWindow, Instant, VersionAt};
 use rtdb_storage_encoding::id::PlacementClass;
 use rtdb_storage_encoding::id::TableRef;
 use rtdb_storage_encoding::logical::TimeUnit;

@@ -10,7 +10,7 @@ use std::sync::{
 use async_stream::try_stream;
 use futures::{poll, stream};
 use prost::Message;
-use rtdb_typed_model::submit as tx;
+use rtdb_submit::submit as tx;
 use rtdb_storage_encoding::coord::LogId;
 use rtdb_storage_encoding::coord::WriterEpoch;
 use tokio::sync::Semaphore;
@@ -911,7 +911,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             == grants.get(next).copied().unwrap_or_default().every_place
     }
 
-    async fn admit(&self, admission: &Admission<u64>, selection: &rtdb_typed_model::interest::Selection) -> Outcome<()> {
+    async fn admit(&self, admission: &Admission<u64>, selection: &rtdb_changes::interest::Selection) -> Outcome<()> {
         if selection.table.name == "undefined" {
             return Err(proto::Reason::UnknownTable(proto::refusal::UnknownTable { table: None }));
         }
@@ -948,13 +948,13 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         Ok(WatchedWitness::new(WitnessInterest::new(evidence, None, positioned), |table, place| keys.change_place(table, place)))
     }
 
-    async fn admit_keyed(&self, admission: &Admission<u64>, keyed: &rtdb_typed_model::changes::KeyedSelection) -> Outcome<()> {
+    async fn admit_keyed(&self, admission: &Admission<u64>, keyed: &rtdb_changes::changes::KeyedSelection) -> Outcome<()> {
         if !self.signs_keys { return Err(proto::Reason::Unindexed(proto::Empty {})); }
         self.admit(admission, keyed.rows()).await
     }
 
     async fn admit_indexed_selection(
-        &self, _: &Admission<u64>, _: rtdb_typed_model::interest::IndexedSelection, _: u64, _: bool,
+        &self, _: &Admission<u64>, _: rtdb_changes::interest::IndexedSelection, _: u64, _: bool,
         _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
     ) -> Outcome<WatchedWitness> {
         Err(proto::Reason::InvalidReadWitness(Default::default()))
@@ -1877,7 +1877,7 @@ fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
     request.guards = vec![answer(Bytes::from(recipe))];
     request.conditions = 1;
     let wire = request.encoded_len();
-    assert!(wire > rtdb_typed_model::submit::SUBMIT_ENVELOPE.max_bytes as usize);
+    assert!(wire > rtdb_submit::submit::SUBMIT_ENVELOPE.max_bytes as usize);
     let writer = TestBackend::new().bind_writer();
     assert!(crate::protocol::lower_data_submit(&writer, &request, wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok());
 
@@ -3088,7 +3088,7 @@ async fn a_raise_answers_where_it_went_and_refuses_an_answer_above_its_ask_or_of
 async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     use crate::verbs::SubmitSession;
     use crate::protocol::{DecodedSubmit, SubmitAnswer, WriterBinding, receipt_submit};
-    use rtdb_typed_model::submit::{AdapterReceipt, Evidence, Refusal as TypedRefusal, WindowSide};
+    use rtdb_submit::submit::{AdapterReceipt, Evidence, Refusal as TypedRefusal, WindowSide};
     use rtdb_storage_encoding::coord::{Cut as Basis, DatabaseId, LogId, WriterEpoch};
     use rtdb_value::{error::Anomaly, timestamp::Timestamp};
     use crate::protocol::{
@@ -3169,7 +3169,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
 
 #[test]
 fn a_submit_carries_the_incarnation_that_its_caller_observed() {
-    use rtdb_typed_model::submit::DatabaseIncarnation;
+    use rtdb_submit::submit::DatabaseIncarnation;
     use rtdb_storage_encoding::coord::Version;
 
     let database = DatabaseId([6; 16]);

@@ -10,9 +10,9 @@
 //! same position.
 
 use prost::Message as _;
-use rtdb_typed_model::owner_counter::CounterActor;
-use rtdb_typed_model::submit::BatchOutcome;
-use rtdb_typed_model::submit::{Commitments, Mutation, Part, PartBlinding, SWEEP_PRINCIPAL, Submit};
+use rtdb_bounds::owner_counter::CounterActor;
+use rtdb_submit::submit::BatchOutcome;
+use rtdb_submit::submit::{Commitments, Mutation, Part, PartBlinding, SWEEP_PRINCIPAL, Submit};
 use {rtdb_storage_encoding::{hash::Digest, id::Place}, rtdb_value::error::Result, rtdb_domain::retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
 
@@ -23,7 +23,7 @@ use super::{
 use crate::errors::invalid_record;
 use rtdb_tx_contract::proto;
 use crate::family::{array, required, typed};
-use rtdb_typed_model::submit::DatabaseIncarnation;
+use rtdb_submit::submit::DatabaseIncarnation;
 use crate::model::GuardedWrite;
 
 pub use super::canonical::RecordedRequest;
@@ -248,7 +248,7 @@ impl Recorded {
                     answered,
                     premises: commitments.premises,
                     primary: (!kept).then_some(commitments.primary),
-                    blinding: submit.blinding.filter(|_| kept).map(|value| value.of_part(rtdb_typed_model::submit::Part::Primary)),
+                    blinding: submit.blinding.filter(|_| kept).map(|value| value.of_part(rtdb_submit::submit::Part::Primary)),
                     submit: Submit {
                         blinding: None,
                         database_id: submit.database_id,
@@ -333,7 +333,7 @@ mod tests {
     use super::*;
     use crate::model::Effects;
     use rtdb_schema::model::TableName;
-    use rtdb_typed_model::submit::{Guard, GlobalRef};
+    use rtdb_submit::submit::{Guard, GlobalRef};
     use rtdb_storage_encoding::coord::Version;
 
     fn holds(bytes: &[u8], content: &str) -> bool { bytes.windows(content.len()).any(|window| window == content.as_bytes()) }
@@ -378,7 +378,7 @@ mod tests {
 
     #[test]
     fn a_record_of_a_blinded_submission_holds_its_kept_arm_s_blinding_alone() {
-        use rtdb_typed_model::submit::{Blinding, Part};
+        use rtdb_submit::submit::{Blinding, Part};
 
         let blinding = Blinding::new([0xB7; 32]);
         let mut request = guarded_delete();
@@ -411,7 +411,7 @@ mod tests {
         let request = guarded_delete();
         let refused = RecordedRequest::refused(&request).unwrap();
         let edits: [fn(&mut Submit); 3] = [
-            |submit| submit.blinding = Some(rtdb_typed_model::submit::Blinding::new([0; 32])),
+            |submit| submit.blinding = Some(rtdb_submit::submit::Blinding::new([0; 32])),
             |submit| submit.guards.clear(),
             |submit| submit.ops.push(delete("more")),
         ];

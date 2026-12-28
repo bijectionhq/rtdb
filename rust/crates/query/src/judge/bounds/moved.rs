@@ -4,7 +4,7 @@
 //! the judge holds it is written back.
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed_model::bound::ledger::BlockRow;
+use rtdb_bounds::bound::ledger::BlockRow;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(verus_keep_ghost)]

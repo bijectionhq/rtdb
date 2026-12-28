@@ -4,7 +4,7 @@
 mod verifier_w40_step;
 #[path = "../../../rust/crates/client/src/evidence/evidence_w40_step.rs"]
 mod evidence_w40_step;
-#[path = "../../../rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs"]
+#[path = "../../../rust/crates/series/src/series_query/numeric/numeric_w40_step.rs"]
 mod numeric_w40_step;
 #[path = "../../../rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs"]
 mod failover_w40_step;

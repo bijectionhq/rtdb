@@ -168,7 +168,7 @@ pub struct HostedDatabase {
 impl HostedDatabase {
     /// Captures the scoped registry dependencies of an indexed Changes selection at its complete basis.
     pub async fn adapter_indexed_interest(
-        &self, selection: rtdb_typed_model::interest::IndexedSelection, at: u64, positioned: bool, now: Timestamp,
+        &self, selection: rtdb_changes::interest::IndexedSelection, at: u64, positioned: bool, now: Timestamp,
         scope: &ScopeFilter, cancellation: &CancellationToken, report: &rtdb_query::sections::read::ReadReport,
     ) -> Result<rtdb_query::interest::WitnessInterest> {
         let selection = &selection;
@@ -848,7 +848,7 @@ impl HostedDatabase {
 
     /// Reads a keyed feed from the never-placed owner's signed postings and ordinary read admission.
     pub async fn adapter_keyed_changes(
-        &self, request: rtdb_adapter_feeds::feeds::AdapterChangesRequest, keyed: &rtdb_typed_model::changes::KeyedSelection,
+        &self, request: rtdb_adapter_feeds::feeds::AdapterChangesRequest, keyed: &rtdb_changes::changes::KeyedSelection,
         cancellation: &CancellationToken,
     ) -> Result<rtdb_adapter_feeds::feeds::AdapterChanges> {
         cancellation.run_until_cancelled(read_past_erase(None, || async {
@@ -1114,21 +1114,21 @@ impl HostedDatabase {
     pub fn feed_key(&self) -> Option<&[u8]> { self.capability_scope.as_ref().map(|(_, key)| key.as_slice()) }
 
     /// The writer an adapter exchange binds: the log and writer epoch this database appends under.
-    pub async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_typed_model::submit::AdapterWriter> {
+    pub async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_submit::submit::AdapterWriter> {
         self.handle.adapter_writer().await
     }
 
-    pub async fn adapter_submit_writer(&self) -> Result<rtdb_typed_model::submit::AdapterWriter> {
+    pub async fn adapter_submit_writer(&self) -> Result<rtdb_submit::submit::AdapterWriter> {
         self.handle.writes.bind_submit_writer()
     }
 
     /// The adapter's submit, under the writer epoch its exchange bound. The answer carries its own frame with its
     /// inclusion proof under the original seal of its batch.
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
-        grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_submit::submit::Submit,
+        grant: Option<rtdb_submit::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         cancellation: &CancellationToken,
-    ) -> Result<(rtdb_typed_model::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    ) -> Result<(rtdb_submit::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, None, Default::default(), Default::default(), cancellation).await
     }
 
@@ -1139,12 +1139,12 @@ impl HostedDatabase {
     }
 
     pub async fn adapter_submit_ordered(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
-        grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_submit::submit::Submit,
+        grant: Option<rtdb_submit::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         work: Option<rtdb_query::submit::SubmitWork>, options: rtdb_tx_contract::adapter::AdapterSubmitOptions,
-        expected_incarnation: Option<rtdb_typed_model::submit::DatabaseIncarnation>,
+        expected_incarnation: Option<rtdb_submit::submit::DatabaseIncarnation>,
         cancellation: &CancellationToken,
-    ) -> Result<(rtdb_typed_model::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    ) -> Result<(rtdb_submit::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve_keyed(cancellation, self.handle.adapter_submit_ordered(
             epoch, principal, submit, grant, visibility, Default::default(), work, options, expected_incarnation,
         )).await
@@ -1153,7 +1153,7 @@ impl HostedDatabase {
     pub async fn recorded_adapter_answer(
         &self, principal: &[u8; 32], retry_key: &rtdb_domain::retry_identity::RetryIdentity,
         requirement: rtdb_frame_evidence::commit_proof::CommitRequirement, cancellation: &CancellationToken,
-    ) -> Result<(rtdb_typed_model::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    ) -> Result<(rtdb_submit::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         cancellation.run_until_cancelled(self.handle.recorded_adapter_answer(principal, retry_key, requirement)).await.ok_or_else(interrupted)?
     }
 

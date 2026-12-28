@@ -24,8 +24,8 @@ mod replay_w32_step;
 mod replay_w49_step;
 use replay_w32_step::Page;
 
-fn owner_of(table: &TableName) -> rtdb_typed_model::client_write::gate::Owner {
-    rtdb_typed_model::client_write::owner(&table.schema, &table.name)
+fn owner_of(table: &TableName) -> rtdb_bounds::client_write::gate::Owner {
+    rtdb_bounds::client_write::owner(&table.schema, &table.name)
 }
 
 /// The kind under which an incident counts `change`.
@@ -262,7 +262,7 @@ fn valid_activation(adapter: &RecordedSubmission, frame: &SubmitFrame) -> bool {
 }
 
 fn is_bound_end(write: &adapter::Write) -> bool {
-    matches!(write, adapter::Write::Put { table, .. } if *table == rtdb_typed_model::bound::bound_ends_table().table)
+    matches!(write, adapter::Write::Put { table, .. } if *table == rtdb_bounds::bound::bound_ends_table().table)
 }
 
 fn check_applied(
@@ -727,7 +727,7 @@ fn changed(write: &adapter::Write) -> Option<(&TableName, Change)> {
     Some(match write {
         adapter::Write::SetGlobal { .. } => return None,
         adapter::Write::FoldExpired { table, .. } => (table, Change::Fold),
-        adapter::Write::Define { def: TableDef { table, .. }, .. } | adapter::Write::InstantSeries(rtdb_typed_model::instant::Edit { table, .. }) => (table, Change::Declare),
+        adapter::Write::Define { def: TableDef { table, .. }, .. } | adapter::Write::InstantSeries(rtdb_series::instant::Edit { table, .. }) => (table, Change::Declare),
         adapter::Write::Put { table, .. } => (table, Change::Put),
         adapter::Write::Drop(table) => (table, Change::Drop),
         adapter::Write::Erase { table, .. } => (table, Change::Erase),
@@ -945,7 +945,7 @@ fn ended_expiries<'w>(write: &'w adapter::Write, entry: &adapter::ExpiryEntry) -
 /// Whether the judge moved a bound's ledger by this write, as it does for each change of a quantity that the bound counts.
 /// How far a bound's seeding has read is not a part of its ledger.
 fn moves_ledger(write: &adapter::Write) -> bool {
-    use rtdb_typed_model::bound::{bound_seeds_table, is_bound_table};
+    use rtdb_bounds::bound::{bound_seeds_table, is_bound_table};
     let (adapter::Write::Put { table, .. } | adapter::Write::Delete { table, .. }) = write else { return false };
     change_step::is_ledger(is_bound_table(table), *table == bound_seeds_table().table)
 }
@@ -962,7 +962,7 @@ fn check_bound_reclaim(rows: &[adapter::LedgerRow], writes: &[adapter::Write]) -
 
 /// A seeding page advances its own seed to where it read and otherwise moves only the ledger.
 fn seeds_only(page: &adapter::BoundSeedPage, writes: &[adapter::Write]) -> bool {
-    use rtdb_typed_model::bound::{SeedRow, bound_seeds_table};
+    use rtdb_bounds::bound::{SeedRow, bound_seeds_table};
     let seeds = bound_seeds_table().table;
     let [adapter::Write::Put { table, row }, moved @ ..] = writes else { return false };
     *table == seeds
@@ -971,7 +971,7 @@ fn seeds_only(page: &adapter::BoundSeedPage, writes: &[adapter::Write]) -> bool 
 }
 
 /// Whether a stored seed is the one of `page`, moved to where the page read.
-fn seed_advances(seed: &rtdb_typed_model::bound::SeedRow, page: &adapter::BoundSeedPage) -> bool {
+fn seed_advances(seed: &rtdb_bounds::bound::SeedRow, page: &adapter::BoundSeedPage) -> bool {
     let same_seed = seed.table == page.table && seed.index == page.index && seed.generation == page.generation;
     let reached = page.through.as_ref().or(page.after.as_ref());
     change_step::seed_fits(same_seed, seed.whole, page.through.is_none(), seed.reached.as_ref() == reached)
@@ -1008,7 +1008,7 @@ mod tests {
     #[test]
     fn replay_requires_the_exact_put_scope_keys() {
         let table = TableName::new("app", "stock").unwrap();
-        let ops = [Mutation::Put { table: table.clone(), row: rtdb_typed_model::submit::PutRow {
+        let ops = [Mutation::Put { table: table.clone(), row: rtdb_submit::submit::PutRow {
             key: rtdb_schema::model::PrimaryKey { prefix: vec![1], suffix: vec![2] }, units: [vec![0, 1]].into(), valid_from: None, valid_to: None,
             expires: None, columns: Default::default(),
         } }];
@@ -1023,11 +1023,11 @@ mod tests {
     #[test]
     fn replay_needs_a_live_in_bounds_image_for_each_atomic_add() {
         let table = TableName::new("app", "stock").unwrap();
-        let add = Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
+        let add = Mutation::AtomicAdd(rtdb_submit::submit::AtomicAdd {
             table: table.clone(), key: rtdb_schema::model::PrimaryKey { prefix: vec![1], suffix: vec![2] }, column: "count".into(),
             delta: 1, min: Some(0), max: Some(5),
         });
-        let put = Mutation::Put { table: table.clone(), row: rtdb_typed_model::submit::PutRow {
+        let put = Mutation::Put { table: table.clone(), row: rtdb_submit::submit::PutRow {
             key: rtdb_schema::model::PrimaryKey { prefix: vec![1], suffix: vec![2] }, units: BTreeSet::new(), valid_from: None, valid_to: None,
             expires: None, columns: Default::default(),
         } };
@@ -1068,7 +1068,7 @@ mod tests {
         assert!(!asked.erases(&[b"unit".to_vec(), b"other".to_vec()].into()));
         assert!(!asked.erases(&BTreeSet::new()) && !asked.erases(&[b"else".to_vec()].into()));
 
-        let bounds = rtdb_typed_model::bound::bounds_table().table;
+        let bounds = rtdb_bounds::bound::bounds_table().table;
         for change in [Change::Put, Change::Erase, Change::Drop, Change::RemoveFromCommit] {
             let licence = licensed(By::Batch, owner_of(&table), change, false, true);
             assert_eq!(ruling(Occasion::BeforeAppend, licence), Ruling::Refuse);
@@ -1110,9 +1110,9 @@ mod tests {
         for valid in [adapter::DeleteValidTime::FromCommit, adapter::DeleteValidTime::All] {
             let refund = |table: TableName| adapter::Write::Delete { table, key: key.clone(), valid, units: BTreeSet::new() };
             let swept = |last| check_sweep(&page, &[delete.clone(), end([1, 2].into()), last]);
-            assert!(swept(refund(rtdb_typed_model::bound::bound_blocks_table().table)).is_ok());
-            assert!(swept(refund(rtdb_typed_model::bound::bounds_table().table)).is_ok());
-            assert!(swept(refund(rtdb_typed_model::bound::bound_seeds_table().table)).is_err());
+            assert!(swept(refund(rtdb_bounds::bound::bound_blocks_table().table)).is_ok());
+            assert!(swept(refund(rtdb_bounds::bound::bounds_table().table)).is_ok());
+            assert!(swept(refund(rtdb_bounds::bound::bound_seeds_table().table)).is_err());
             assert!(swept(refund(TableName::new("app", "other").unwrap())).is_err());
         }
     }

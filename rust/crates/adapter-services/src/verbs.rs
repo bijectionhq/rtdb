@@ -6,7 +6,7 @@
 //! route ([`BoundHeads`], [`BoundLifecycle`]); a data verb's port is the bound data call's method the service passes in.
 
 use acknowledge_step::event_reach;
-use rtdb_typed_model::changes::assembly::DeliveryPosition;
+use rtdb_changes::changes::assembly::DeliveryPosition;
 use answer_step::{Met, Next, Progress, collection_observation, floor_position, proceed, progress, restore_meets, rose};
 use submitted::submit_reply;
 use rtdb_query::interest::PrefixRows;

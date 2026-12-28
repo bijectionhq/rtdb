@@ -6,7 +6,7 @@ use super::{*, predecessor_step::{GuardSeek, bounded_expiry, closed_unit, marker
 mod view_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod predecessor_w41_step;
-use rtdb_typed_model::submit::WitnessError;
+use rtdb_submit::submit::WitnessError;
 use {rtdb_scalar::lookup, rtdb_storage_encoding::walks};
 use crate::transact::left_counts::LeftCounts;
 
@@ -193,7 +193,7 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     /// How many more versions than `unit_versions` holds a row has that carry an erased unit.
     unnamed_versions: BTreeMap<(TableName, Vec<u8>), usize>,
     /// The ends of the rows of `unit_versions`.
-    row_ends: BTreeMap<(TableName, Vec<u8>), rtdb_typed_model::submit::RowEnds>,
+    row_ends: BTreeMap<(TableName, Vec<u8>), rtdb_submit::submit::RowEnds>,
     /// Each unit read, with whether an erase at or before the head closed it.
     erased: BTreeMap<Vec<u8>, bool>,
     /// The units that only a page of the closed units knows. The page is being fetched. The caller hears of it only where the judge
@@ -596,7 +596,7 @@ impl ViewPredecessor<'_, '_> {
 
 impl Predecessor for ViewPredecessor<'_, '_> {
     fn require_series_labels(
-        &self, edit: &rtdb_typed_model::instant::Edit, admits: &dyn Fn(&rtdb_schema::instant::Sample) -> bool,
+        &self, edit: &rtdb_series::instant::Edit, admits: &dyn Fn(&rtdb_schema::instant::Sample) -> bool,
     ) -> std::result::Result<(), Refusal> {
         use rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey;
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
@@ -620,7 +620,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         Ok(())
     }
 
-    fn global_generation(&self, record: &rtdb_typed_model::submit::GlobalRef) -> Option<Version> {
+    fn global_generation(&self, record: &rtdb_submit::submit::GlobalRef) -> Option<Version> {
         self.view.meta().global_generation_at(record, self.global_through)
     }
 
@@ -638,7 +638,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn receipt(&self, principal: &[u8; 32], key: &RetryIdentity) -> std::result::Result<Option<RetainedReceipt<adapter::Recorded>>, Refusal> {
-        if rtdb_typed_model::submit::receipt_key(principal, key) != self.key {
+        if rtdb_submit::submit::receipt_key(principal, key) != self.key {
             return Err(Refusal::EvidenceUnavailable);
         }
         Ok(None)
@@ -701,7 +701,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         read_pieces::counted(&self.unnamed_versions, &(table.clone(), key.to_vec()))
     }
 
-    fn row_ends(&self, table: &TableName, key: &[u8]) -> std::result::Result<rtdb_typed_model::submit::RowEnds, Refusal> {
+    fn row_ends(&self, table: &TableName, key: &[u8]) -> std::result::Result<rtdb_submit::submit::RowEnds, Refusal> {
         self.row_ends.get(&(table.clone(), key.to_vec())).cloned().ok_or(Refusal::EvidenceUnavailable)
     }
 
@@ -817,7 +817,7 @@ fn decode_definitions_from_rows(
     registry: &TableRef,
     rows: &[(Vec<u8>, Vec<StoredEvent>)],
 ) -> Result<BTreeMap<TableName, Defined>> {
-    let mut definitions: BTreeMap<TableName, Defined> = rtdb_typed_model::bound::ledger_tables().into_iter()
+    let mut definitions: BTreeMap<TableName, Defined> = rtdb_bounds::bound::ledger_tables().into_iter()
         .map(|def| (def.table.clone(), Defined::fresh(def))).collect();
     for (_, events) in rows {
         let history = unmasked(view, registry, events);

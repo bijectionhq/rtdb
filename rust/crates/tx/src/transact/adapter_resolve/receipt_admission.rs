@@ -53,7 +53,7 @@ pub(super) fn check_seat(cut: Cut, principal: &[u8; 32], submit: &adapter::Submi
     let log = LogId::of(cut.basis.database);
     let same_history = !receipt_admission_step::wrong_log(submit.database_id, log.bytes());
     let same_key = same_history && {
-        let expected = rtdb_typed_model::submit::receipt_key(principal, &submit.retry_key);
+        let expected = rtdb_submit::submit::receipt_key(principal, &submit.retry_key);
         receipt_admission_step::matches_slot(
             matches!(&expected, RetryIdentity::Bounded(_)), expected.as_bytes(),
             matches!(key, RetryIdentity::Bounded(_)), key.as_bytes(),

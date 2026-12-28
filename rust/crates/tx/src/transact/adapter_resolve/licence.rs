@@ -11,7 +11,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_typed_model::client_write::gate::Owner;
+use rtdb_bounds::client_write::gate::Owner;
 
 /// Whose decision the frame records.
 #[derive(Clone, Copy)]

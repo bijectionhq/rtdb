@@ -603,11 +603,11 @@ fn an_unlisted_fold_depends_on_its_table_and_a_bare_row_on_its_own() {
         read.points.insert((fold.clone(), Iid([3; 16])), cells.into_iter().map(|cells| put(3, 1, (0, i64::MAX), cells)).collect());
         read.dependencies()
     };
-    let bounds = rtdb_typed_model::bound::bounds_table().table.table_ref();
+    let bounds = rtdb_bounds::bound::bounds_table().table.table_ref();
     assert_eq!(fold(&bounds, None), rows.entries(), "a bound never lent folds no row");
     let parent = StructFields::from([("table".into(), Value::Utf8("public.seats".into()))]);
     assert_eq!(fold(&bounds, Some(parent.clone())), aggregate.entries());
-    let times = rtdb_typed_model::bound::bound_times_table().table.table_ref();
+    let times = rtdb_bounds::bound::bound_times_table().table.table_ref();
     assert_eq!(fold(&times, Some(parent)), aggregate.entries(), "a timeline node folds the rows of its table alone");
 
     let group = crate::history::CountedGroup { table: table.clone(), constraint: "one-per-room".into(), epoch: 2, group: [5; 32] };
@@ -626,7 +626,7 @@ fn an_unlisted_fold_depends_on_its_table_and_a_bare_row_on_its_own() {
     assert_eq!(fold(&crate::history::group_counts_table(), Some(count)), aggregate.entries(),
         "a constraint group's shared count folds every member");
 
-    let blocks = rtdb_typed_model::bound::bound_blocks_table().table.table_ref();
+    let blocks = rtdb_bounds::bound::bound_blocks_table().table.table_ref();
     let mut any = rows.clone();
     any.any();
     let no_key = StructFields::from([("table".into(), Value::Utf8("public.seats".into()))]);

@@ -5,7 +5,7 @@
     "rust/crates/client/src/answers.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs",
     "rust/crates/log/src/settled_children.rs",
-    "rust/crates/typed-model/src/series_query.rs"
+    "rust/crates/series/src/series_query.rs"
   ],
   "flags": [
     "--edition",
@@ -31,16 +31,16 @@
     "proof::answers_w40_step::is_unchanged": "rust/crates/client/src/answers/answers_w40_step.rs",
     "proof::answers_step::is_whole": "rust/crates/client/src/answers/answers_step.rs",
     "proof::answers_step::fits": "rust/crates/client/src/answers/answers_step.rs",
-    "proof::series_query_w40_step::takes_span": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::is_measured": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::is_one_series": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::is_support": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::follows": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::ends_inside": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::is_numeric": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::fits": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::distance": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::is_reading": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::takes_span": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_measured": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_one_series": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_support": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::follows": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::ends_inside": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_numeric": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::fits": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::distance": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_reading": "rust/crates/series/src/series_query/series_query_w40_step.rs",
     "proof::laws::an_undone_head_fits_one_order": "verification/verus/w39_c07_steps/laws.rs",
     "proof::laws::a_silent_page_checked_nothing": "verification/verus/w39_c07_steps/laws.rs",
     "proof::laws::told_epochs_are_compared_or_refused": "verification/verus/w39_c07_steps/laws.rs",
@@ -193,14 +193,14 @@
       "defect": "Admits a fold over several series.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
           "find": "ids == 1 && matches!(places, Some(1))",
           "replace": "ids >= 1 && matches!(places, Some(1))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
           "function": "is_one_series",
           "category": "postcondition not satisfied"
         }
@@ -210,14 +210,14 @@
       "defect": "Admits a window past the support.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
           "find": "Some(end) => end == support.1",
           "replace": "Some(end) => end >= support.1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
           "function": "is_support",
           "category": "postcondition not satisfied"
         }

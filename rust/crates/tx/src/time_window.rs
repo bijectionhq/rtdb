@@ -15,7 +15,7 @@
 
 use std::time::Duration;
 
-use rtdb_typed_model::submit::HistoryWindow;
+use rtdb_submit::submit::HistoryWindow;
 use rtdb_value::error::Anomaly;
 use rtdb_value::timestamp::Timestamp;
 

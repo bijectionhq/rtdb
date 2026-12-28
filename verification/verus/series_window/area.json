@@ -2,7 +2,7 @@
   "summary": "At which instants a read of instant series looks, and which changes reach its answer: the window that was asked for, or the latest sample up to an instant with the gap behind it, and for the present the first later sample too.",
   "caller_sources": [
     "rust/crates/typed-model/src/read/series.rs",
-    "rust/crates/typed-model/src/instant.rs"
+    "rust/crates/series/src/instant.rs"
   ],
   "flags": [
     "--no-external-by-default"

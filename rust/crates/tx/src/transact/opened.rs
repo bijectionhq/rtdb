@@ -12,7 +12,7 @@ mod opened_step;
 
 use std::sync::{Arc, OnceLock};
 
-use rtdb_typed_model::{submit::{batch_digest, Evidence}};
+use rtdb_submit::submit::{batch_digest, Evidence};
 use rtdb_value::error::Result;
 
 use super::{Recorded, ResolvedTransact};
@@ -74,7 +74,7 @@ impl ResolvedTransact {
     /// under the principal that no client can submit as. [`check_sweep`](super::adapter_resolve) holds such a record to
     /// the removal of rows that had expired at its time. Its request is opened only where every write has a sweep's form.
     pub(super) fn is_expiry_sweep(&self) -> Result<bool> {
-        use rtdb_typed_model::submit::{BatchOutcome, Submit, Write};
+        use rtdb_submit::submit::{BatchOutcome, Submit, Write};
 
         let Some(BatchOutcome::Writes { writes, .. }) = self.submit_frame()?.map(SubmitFrame::outcome) else { return Ok(false) };
         if !writes.iter().all(|write| opened_step::sweep_write(

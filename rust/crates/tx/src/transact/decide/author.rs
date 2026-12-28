@@ -1,6 +1,6 @@
 //! Who wrote the effects that a decision stages.
 //!
-//! A decision reaches staging with its [`Author`]. A client's comes from [`rtdb_typed_model::client_write`], which cleared every
+//! A decision reaches staging with its [`Author`]. A client's comes from [`rtdb_bounds::client_write`], which cleared every
 //! table it names and every unit of a typed one. The database's own comes from the two writers in this directory, `resolve` and `router`.
 
 #![allow(unexpected_cfgs)]

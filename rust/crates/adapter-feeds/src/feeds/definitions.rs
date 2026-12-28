@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use rtdb_format::event::{StoredOperation, schema_change_key};
 use rtdb_tx::typed::cells;
-use rtdb_typed_model::changes::{PutOrigin, WriterChangeCursor};
+use rtdb_changes::changes::{PutOrigin, WriterChangeCursor};
 use rtdb_schema::model::{Defined, TableName};
 use rtdb_query::sections::read::unknown_table;
 use {

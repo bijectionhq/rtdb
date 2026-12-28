@@ -1,8 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-model/src/bound/timeline/span.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/timeline/span.rs"]
 mod span;
-#[path = "../../../rust/crates/typed-model/src/bound/timeline/scan.rs"]
+#[path = "../../../rust/crates/bounds/src/bound/timeline/scan.rs"]
 mod scan;
 
 mod laws;

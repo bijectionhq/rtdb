@@ -7,7 +7,8 @@
 //! Both are the bytes that the source gave. Neither has an erasure epoch: what an erase removes, it removes from the rows.
 use std::{collections::BTreeMap, fmt};
 
-use rtdb_typed_model::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}, submit::{Mutation, PutRow, Submit, Term}};
+use rtdb_typed_model::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}};
+use rtdb_submit::submit::{Mutation, PutRow, Submit, Term};
 use rtdb_schema::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
 use crate::engine::Engine;
 use {rtdb_storage_encoding::hash::Digest, rtdb_value::error::Anomaly, rtdb_domain::scope::{DecisionScope, ScopeFilter}};

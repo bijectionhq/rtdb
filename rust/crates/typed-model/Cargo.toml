@@ -11,18 +11,17 @@ verify = true
 
 [features]
 default = []
-execution = ["dep:rtdb-budget"]
-arrow = ["rtdb-storage-encoding/arrow", "dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:rtdb-columnar"]
+execution = ["dep:rtdb-budget", "rtdb-series/execution"]
+arrow = ["rtdb-storage-encoding/arrow", "dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema"]
 test-support = []
 verus = [
     "rtdb-schema/verus",
     "rtdb-budget?/verus",
-    "rtdb-columnar?/verus",
     "rtdb-domain/verus",
     "rtdb-geometry/verus",
-    "rtdb-history/verus",
     "rtdb-index-witness/verus",
     "rtdb-index/verus",
+    "rtdb-series/verus",
     "rtdb-text/verus",
     "rtdb-storage-encoding/verus",
     "rtdb-scalar/verus",
@@ -38,19 +37,17 @@ arrow-schema = { workspace = true, optional = true }
 bincode.workspace = true
 bytes.workspace = true
 rtdb-budget = { workspace = true, optional = true }
-rtdb-columnar = { workspace = true, optional = true }
 rtdb-domain.workspace = true
 rtdb-geometry.workspace = true
-rtdb-history.workspace = true
 rtdb-index-witness.workspace = true
 rtdb-index.workspace = true
+rtdb-series.workspace = true
 rtdb-text.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-uuid.workspace = true
 
 [dev-dependencies]
 rtdb-typed-model = { path = ".", features = ["execution"] }

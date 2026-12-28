@@ -2,7 +2,7 @@
   "summary": "Seek, planning, query witnesses and primary reads.",
   "caller_sources": [
     "rust/crates/query/src/sections/index_seek.rs",
-    "rust/crates/typed-model/src/planning.rs",
+    "rust/crates/typed-plan/src/planning.rs",
     "rust/crates/query/src/sections/query_witness.rs",
     "rust/crates/typed-model/src/query.rs",
     "rust/crates/query/src/sections/read/primary.rs"
@@ -26,9 +26,9 @@
     "proof::seek_step::ordered_page_sets_admitted": "rust/crates/query/src/sections/index_seek/seek_step.rs",
     "proof::seek_step::read_seek_score_admitted": "rust/crates/query/src/sections/index_seek/seek_step.rs",
     "proof::prefix::consumed": "rust/crates/typed-model/src/seek/prefix.rs",
-    "proof::planning_step::strategy_name_step": "rust/crates/typed-model/src/planning/planning_step.rs",
-    "proof::planning_step::receipt_push_admitted": "rust/crates/typed-model/src/planning/planning_step.rs",
-    "proof::planning_step::may_reject_candidate": "rust/crates/typed-model/src/planning/planning_step.rs",
+    "proof::planning_step::strategy_name_step": "rust/crates/typed-plan/src/planning/planning_step.rs",
+    "proof::planning_step::receipt_push_admitted": "rust/crates/typed-plan/src/planning/planning_step.rs",
+    "proof::planning_step::may_reject_candidate": "rust/crates/typed-plan/src/planning/planning_step.rs",
     "proof::query_witness_step::overlay_step": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
     "proof::query_witness_step::admits_series_replay_distance": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
     "proof::query_witness_step::can_reuse_count_erasure": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
@@ -333,14 +333,14 @@
       "defect": "Reports an exact vector rank as approximate.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "file": "rust/crates/typed-plan/src/planning/planning_step.rs",
           "find": "PhysicalStrategy::RankVectorExact => \"rank_vector_exact\",",
           "replace": "PhysicalStrategy::RankVectorExact => \"rank_vector_approximate\","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "file": "rust/crates/typed-plan/src/planning/planning_step.rs",
           "function": "strategy_name_step",
           "category": "postcondition not satisfied"
         }
@@ -350,14 +350,14 @@
       "defect": "Labels a units seek as an ordered index seek.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "file": "rust/crates/typed-plan/src/planning/planning_step.rs",
           "find": "PhysicalStrategy::UnitsSeek => \"units_seek\",",
           "replace": "PhysicalStrategy::UnitsSeek => \"ordered_index_seek\","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "file": "rust/crates/typed-plan/src/planning/planning_step.rs",
           "function": "strategy_name_step",
           "category": "postcondition not satisfied"
         }
@@ -367,14 +367,14 @@
       "defect": "Admits duplicate rejected candidate into receipt.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "file": "rust/crates/typed-plan/src/planning/planning_step.rs",
           "find": "pub fn receipt_push_admitted(current_len: usize, already_contains: bool) -> bool {\n    current_len < MAX_REJECTED_ALTERNATIVES && !already_contains\n}",
           "replace": "pub fn receipt_push_admitted(current_len: usize, already_contains: bool) -> bool {\n    current_len < MAX_REJECTED_ALTERNATIVES\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "file": "rust/crates/typed-plan/src/planning/planning_step.rs",
           "function": "receipt_push_admitted",
           "category": "postcondition not satisfied"
         }
@@ -384,14 +384,14 @@
       "defect": "Admits rejected candidate from incompatible plan domain.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "file": "rust/crates/typed-plan/src/planning/planning_step.rs",
           "find": ") -> bool {\n    domain_compat && (!same_strategy || (chosen_is_ordered_seek && reason_is_cost_or_budget))\n}",
           "replace": ") -> bool {\n    !same_strategy || (chosen_is_ordered_seek && reason_is_cost_or_budget)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "file": "rust/crates/typed-plan/src/planning/planning_step.rs",
           "function": "may_reject_candidate",
           "category": "postcondition not satisfied"
         }

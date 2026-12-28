@@ -55,11 +55,11 @@ pub(crate) fn selects_address(
     let listed = series_step::asks_ids(admitted, prefix.is_some()) && ids.contains(id);
     series_step::selected_id(admitted, prefix.map(|p| id.starts_with(p)), listed)
 }
-pub use primary::{primary_order, primary_position};
+pub use primary::{ARROW_TYPED_KEY, primary_order, primary_position};
 #[cfg(feature = "arrow")]
 pub use primary::{
     arrow_data_type, arrow_field, arrow_read_schema, arrow_read_schema_with_system_from,
-    ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_SYSTEM_FROM, ARROW_TYPED_KEY, ColumnarRows,
+    ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_SYSTEM_FROM, ColumnarRows,
 };
 pub use page_cuts::{CursorCut, CursorCuts};
 pub(crate) use primary::check_cursor as check_primary_cursor;

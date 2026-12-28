@@ -9,9 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_typed_model::{
-    submit::{ChangeError, IndexedGuardError, Key, Refusal, UniqueRead},
-};
+use rtdb_submit::submit::{ChangeError, IndexedGuardError, Key, Refusal, UniqueRead};
 use rtdb_storage_encoding::keyed::{Grouped, Members, Tables};
 #[cfg(all(verus_keep_ghost, tx_area))]
 use rtdb_storage_encoding::keyed::{Contained, Shown};

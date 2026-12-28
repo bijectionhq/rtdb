@@ -480,7 +480,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     use rtdb_store::register::{Cell as CellId, Db, Pool};
     use rtdb_auth::policy_cache::PolicyCache;
     use rtdb_schema::model::{TableDef, TableName};
-    use rtdb_typed_model::submit::{Mutation, PutRow, Submit};
+    use rtdb_submit::submit::{Mutation, PutRow, Submit};
     use rtdb_storage_encoding::{coord::LogId};
     use rtdb_domain::{cell::CellRange};
 
@@ -1999,10 +1999,10 @@ use rtdb_adapter_services::data::service::DataRoutes;
             proto::Refusal { error: Some(rtdb_wire::error::v1::Error { kind: 14, .. }), .. }
         )));
         unsigned(status(&mut client, &erasure).await);
-        let sibling = Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_storage_encoding::coord::Version(erased_at), 1));
+        let sibling = Bytes::copy_from_slice(&rtdb_submit::submit::erasure_id(rtdb_storage_encoding::coord::Version(erased_at), 1));
         assert!(matches!(status(&mut client, &sibling).await,
             erase_status_reply::Outcome::Refusal(proto::Refusal { error: Some(rtdb_wire::error::v1::Error { kind: 1, .. }), .. })));
-        let no_erase = Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_storage_encoding::coord::Version(written), 0));
+        let no_erase = Bytes::copy_from_slice(&rtdb_submit::submit::erasure_id(rtdb_storage_encoding::coord::Version(written), 0));
         match status(&mut client, &no_erase).await {
             erase_status_reply::Outcome::Refusal(proto::Refusal { error: Some(rtdb_wire::error::v1::Error { kind: 1, .. }), .. }) => {}
             other => panic!("a batch whose ledger records no erase has no erase status: {other:?}"),
@@ -2200,7 +2200,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         assert_eq!(reply.database_id.as_ref(), FORK.as_bytes(), "the reply is the fork's");
         assert!(matches!(reply.outcome, Some(erase_status_reply::Outcome::Refusal(proto::Refusal { error: Some(rtdb_wire::error::v1::Error { kind: 14, .. }), .. }))));
 
-        let none = ask(Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_storage_encoding::coord::Version(written), 0))).await;
+        let none = ask(Bytes::copy_from_slice(&rtdb_submit::submit::erasure_id(rtdb_storage_encoding::coord::Version(written), 0))).await;
         assert!(!matches!(none.outcome, Some(erase_status_reply::Outcome::Certificate(_))));
         running.stop().await;
     }

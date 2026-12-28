@@ -5,8 +5,8 @@ use rtdb_schema::model::{F32, F64, ValidTime};
 use rtdb_typed_model::{
     query::{AggregateFragment, Answer, FuseComponent, FuseRank, FusedHit, GroupFragment, MeasureFragment, RankedPage},
     read::AdapterOrigin,
-    submit::Guard,
 };
+use rtdb_submit::submit::Guard;
 
 use super::*;
 
@@ -219,7 +219,7 @@ fn a_literal_union_interest_stays_an_exact_selection() {
     assert!(!selection.every_place());
     assert!(!selection.admits_place(b"group\0other"));
     assert_eq!(selection.filter, Some(Filter::IsNull(Column::Expires)));
-    assert!(selection.projection == rtdb_typed_model::interest::ChangeProjection::Ids);
+    assert!(selection.projection == rtdb_changes::interest::ChangeProjection::Ids);
     interest.partition_in.push(Bytes::from_static(b"extra"));
     assert!(super::selection(&interest).is_err());
 }
