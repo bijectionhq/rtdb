@@ -797,7 +797,7 @@ mod tests {
             key: rtdb_typed_model::model::PrimaryKey { prefix: b"work".to_vec(), suffix: vec![2] }, units: Default::default(), valid: ValidTime::ALWAYS,
             expires: None, columns: BTreeMap::new(),
         });
-        assert_eq!(index.reading(&table("items"), b"work", Some((&work.id, &[], &work)))
+        assert_eq!(index.reading(&table("items"), &work.key.prefix, Some((&work.key.suffix, &[], &work)))
             .map(|(id, ..)| id).collect::<Vec<_>>(), [4]);
 
         let mut oversized = selection("items", &[b"home", b"work"], &[]);

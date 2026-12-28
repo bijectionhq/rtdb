@@ -115,6 +115,7 @@ verification/verus/guarded_write/proof.rs	Payload	carrier	crate	The mounted code
 verification/verus/interest_keys/proof.rs	filter::Column	model	crate	The real type has the same columns
 verification/verus/interest_keys/proof.rs	filter::OrderKey	model	crate	The real type has the same two fields
 verification/verus/interest_keys/proof.rs	model::F64	model	crate	The real `F64` holds the `f64` and this one its bits. `get` answers that float, and `order_key` the word of its bits, as `rtdb_scalar::float_order` computes it
+verification/verus/interest_keys/proof.rs	model::PrimaryKey	model	crate	The real key has the same two byte vectors for place and row id
 verification/verus/interest_keys/proof.rs	model::Row	model	crate	The real row has more fields. The mounted code reads only these four
 verification/verus/interest_keys/proof.rs	model::ValidTime	model	crate	The real type has the same two fields
 verification/verus/interest_keys/proof.rs	model::Value	carrier	crate	The real `Value` has the same kinds. A struct and a geometry hold more there, which no contract here reads

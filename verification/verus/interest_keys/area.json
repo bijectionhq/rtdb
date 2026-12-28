@@ -189,6 +189,23 @@
         }
       ]
     },
+    "a_row_id_reads_the_place": {
+      "defect": "The index uses the place prefix as the row id, making distinct rows at the same place tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "find": "    Value::Id(id)\n}",
+          "replace": "    let _ = id;\n    Value::Id(row.key.prefix.clone())\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "function": "read_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_row_id_reads_as_null": {
       "defect": "Reading a row id returns null in place of its identifier bytes.",
       "mutate": [

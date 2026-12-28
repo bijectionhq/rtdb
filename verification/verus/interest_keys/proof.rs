@@ -103,7 +103,7 @@ pub mod model {
     }
 
     /// The fields that the index reads.
-    pub struct PrimaryKey { pub suffix: Vec<u8> }
+    pub struct PrimaryKey { pub prefix: Vec<u8>, pub suffix: Vec<u8> }
 
     pub struct Row {
         pub key: PrimaryKey,
