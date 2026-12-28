@@ -4,6 +4,7 @@
 //! FenceBacked evidence checks the certified cut under trusted keeper identities.
 
 use bytes::Bytes;
+use rtdb_frame_evidence::certificate::{ForkRefused, Invalid, opened_fork};
 use rtdb_frame_evidence::frame_facts::{FrameFacts, VerifiedOpening};
 use rtdb_history::lineage::{Birth, ForkedBirth};
 use rtdb_storage_encoding::coord::{DatabaseId, WriterEpoch};
@@ -365,23 +366,20 @@ pub fn verify_fork_birth_with_genesis(
     evidence: &proto::ForkBirthEvidence,
 ) -> Result<(ForkedBirth, SegmentGenesis), SealRefused> {
     let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
-    let opened = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
-    if sealed.kind() != proto::SealKind::Exact {
-        return Err(SealRefused::Malformed);
+    let frame = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
+    let (genesis, batch) = decode(sealed)?;
+    let batch = batch.ok_or(SealRefused::Malformed)?;
+    if batch.last != genesis.base || batch.previous_last != genesis.predecessor_end() {
+        return Err(SealRefused::Discontinuous);
     }
-    let [id, genesis, seal] = sealed.batch_fields().ok_or(SealRefused::Malformed)?;
-    let frame = rtdb_frame_evidence::certificate::SealedFrame::decode_birth(
-        id, genesis, seal, &opened.header, &opened.record_leaf, opened.batch_index, &opened.siblings,
-    ).map_err(|_| SealRefused::Malformed)?;
+    let opened = verify_frame(frame, sealed, genesis.base)?;
     let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;
-    let birth = frame.forked_birth(facts).map_err(|error| {
-        if error.code == rtdb_frame_evidence::errors::REPLICATION_DIFFERS {
-            SealRefused::OtherReplication
-        } else {
-            frame_fact_error(error, SealRefused::Discontinuous)
-        }
+    let birth = opened_fork(&genesis, &batch, &opened, facts).map_err(|refused| match refused {
+        ForkRefused::Facts(error) => frame_fact_error(error, SealRefused::Malformed),
+        ForkRefused::Birth(Invalid::Malformed) => SealRefused::Malformed,
+        ForkRefused::Birth(_) => SealRefused::Discontinuous,
     })?;
-    Ok((birth, frame.genesis))
+    Ok((birth, genesis))
 }
 
 pub fn verify_birth(

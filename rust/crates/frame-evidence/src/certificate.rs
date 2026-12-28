@@ -84,6 +84,47 @@ impl Invalid {
     }
 }
 
+/// Why an authenticated frame opens no fork of its segment's database.
+#[derive(Debug)]
+pub enum ForkRefused {
+    /// The installed interpreter refused the frame.
+    Facts(Anomaly),
+    /// `Malformed` where the frame carries no fork. Otherwise its birth is not the one that this segment begins with.
+    Birth(Invalid),
+}
+
+/// The fork that the authenticated `opening` records: that of the segment's database, alone in the segment's first batch.
+/// An imported birth must also open its regional import at this frame's position and coordinates.
+/// The caller has authenticated `opening` under `genesis` and `seal`.
+pub fn opened_fork(
+    genesis: &SegmentGenesis, seal: &BatchSeal, opening: &crate::frame_facts::VerifiedOpening, facts: &dyn crate::frame_facts::FrameFacts,
+) -> Result<rtdb_history::lineage::ForkedBirth, ForkRefused> {
+    let birth = facts.birth(opening).map_err(ForkRefused::Facts)?
+        .and_then(rtdb_history::lineage::Birth::forked).ok_or(ForkRefused::Birth(Invalid::Malformed))?;
+    begins_segment(genesis, seal, rtdb_history::lineage::Birth::Forked(birth)).map_err(ForkRefused::Birth)?;
+    if birth.import_cut().is_some() && facts.imported(opening).map_err(ForkRefused::Facts)?.is_none() {
+        return Err(ForkRefused::Birth(Invalid::Seal));
+    }
+    Ok(birth)
+}
+
+/// `birth` is the segment's database's, alone in the first batch of the segment. A created database continues nothing.
+fn begins_segment(genesis: &SegmentGenesis, seal: &BatchSeal, birth: rtdb_history::lineage::Birth) -> Result<(), Invalid> {
+    if !step::first_batch(seal.last.0, genesis.base.0, seal.previous_last.0, genesis.predecessor_end().0) {
+        return Err(Invalid::Seal);
+    }
+    if !crate::frame_header::commitment::birth_matches_database(&birth.database().0, &genesis.log_ref.log.0.to_be_bytes()) {
+        return Err(Invalid::Identity);
+    }
+    if !step::predecessor_allowed(
+        matches!(birth, rtdb_history::lineage::Birth::Created { .. }),
+        matches!(genesis.predecessor, logkeeper_proto::Predecessor::Empty { .. }),
+    ) {
+        return Err(Invalid::Seal);
+    }
+    Ok(())
+}
+
 /// A frame under its segment writer's Exact seal (R79 §3.2 "Sources of seals"), with its segment's genesis inlined.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SealedFrame {
@@ -263,19 +304,16 @@ impl SealedFrame {
         Ok(Self { genesis, seal, opening, path })
     }
 
-    /// Opens a database's singleton forked birth: the first frame of its segment, alone in its batch.
-    /// An imported birth must also open its regional import at this frame's position and coordinates.
+    /// Opens a database's singleton forked birth, as [`opened_fork`] judges it.
     pub fn forked_birth(&self, facts: &dyn crate::frame_facts::FrameFacts) -> rtdb_value::error::Result<rtdb_history::lineage::ForkedBirth> {
         if !self.opening.header.is_genesis() {
             return Err(Invalid::Seal.anomaly());
         }
         let verified = self.verified_opening().map_err(Invalid::anomaly)?;
-        let birth = facts.birth(&verified)?.and_then(rtdb_history::lineage::Birth::forked).ok_or_else(|| Invalid::Malformed.anomaly())?;
-        self.require_birth_place(rtdb_history::lineage::Birth::Forked(birth)).map_err(Invalid::anomaly)?;
-        if birth.import_cut().is_some() && facts.imported(&verified)?.is_none() {
-            return Err(Invalid::Seal.anomaly());
-        }
-        Ok(birth)
+        opened_fork(&self.genesis, &self.seal, &verified, facts).map_err(|refused| match refused {
+            ForkRefused::Facts(error) => error,
+            ForkRefused::Birth(invalid) => invalid.anomaly(),
+        })
     }
 
     /// Authenticates the frame at its physical position under the Exact seal.
@@ -332,21 +370,8 @@ impl SealedFrame {
         Ok(birth)
     }
 
-    /// `birth` is this segment's database's, alone in the first batch of the segment. A created database continues nothing.
     fn require_birth_place(&self, birth: rtdb_history::lineage::Birth) -> Result<(), Invalid> {
-        if !step::first_batch(self.seal.last.0, self.genesis.base.0, self.seal.previous_last.0, self.genesis.predecessor_end().0) {
-            return Err(Invalid::Seal);
-        }
-        if !crate::frame_header::commitment::birth_matches_database(&birth.database().0, &self.genesis.log_ref.log.0.to_be_bytes()) {
-            return Err(Invalid::Identity);
-        }
-        if !step::predecessor_allowed(
-            matches!(birth, rtdb_history::lineage::Birth::Created { .. }),
-            matches!(self.genesis.predecessor, logkeeper_proto::Predecessor::Empty { .. }),
-        ) {
-            return Err(Invalid::Seal);
-        }
-        Ok(())
+        begins_segment(&self.genesis, &self.seal, birth)
     }
 
     /// The digest of the root that the database was born on, if the frame's segment is the first of its log.

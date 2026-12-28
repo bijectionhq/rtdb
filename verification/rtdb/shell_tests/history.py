@@ -4502,8 +4502,14 @@ class HistoryShellTests(ShellCase):
              "self.birth(frame)?.and_then(rtdb_history::lineage::Birth::forked)",
              ("frame.opening().header.birth().and_then(rtdb_history::lineage::Birth::forked)",)),
             ("a birth that names an import cut is refused unless the interpreter opens it",
-             "&& facts.imported(&header).map_err(|error| frame_fact_error(error, SealRefused::Malformed))?.is_none()",
-             ("", " && false",)),
+             "&& facts.imported(opening).map_err(ForkRefused::Facts)?.is_none()",
+             ("", "&& false",)),
+            ("an authenticated fork birth keeps a missing fork apart from a misplaced one",
+             "ForkRefused::Birth(Invalid::Malformed) => SealRefused::Malformed,",
+             ("", "ForkRefused::Birth(Invalid::Malformed) => SealRefused::Discontinuous,")),
+            ("an authenticated fork birth keeps a missing fork apart from a misplaced one",
+             "ForkRefused::Facts(error) => frame_fact_error(error, SealRefused::Malformed),",
+             ("ForkRefused::Facts(error) => frame_fact_error(error, SealRefused::Discontinuous),",)),
         ):
             self.check_rejected_replacements("frame-facts", law, original, mutants)
 

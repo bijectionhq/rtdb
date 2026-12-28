@@ -92,10 +92,18 @@
     },
     {
       "paths": [
+        "rust/crates/frame-evidence/src/certificate.rs"
+      ],
+      "require": {
+        "a birth that names an import cut is refused unless the interpreter opens it": "if\\s+birth\\.import_cut\\(\\)\\.is_some\\(\\)\\s+\\&\\&\\s+facts\\.imported\\(opening\\)\\.map_err\\(ForkRefused::Facts\\)\\?\\.is_none\\(\\)\\s+\\{\\s*return\\s+Err\\(ForkRefused::Birth\\(Invalid::Seal\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-services/src/protocol/seal_evidence.rs"
       ],
       "require": {
-        "a birth that names an import cut is refused unless the interpreter opens it": "if\\s+birth\\.import_cut\\(\\)\\.is_some\\(\\)\\s+\\&\\&\\s+facts\\.imported\\(\\&header\\)\\.map_err\\(\\|error\\|\\s+frame_fact_error\\(error,\\s+SealRefused::Malformed\\)\\)\\?\\.is_none\\(\\)"
+        "an authenticated fork birth keeps a missing fork apart from a misplaced one": "let\\s+opened\\s+=\\s+verify_frame\\(frame,\\s+sealed,\\s+genesis\\.base\\)\\?;[\\s\\S]*?opened_fork\\(\\&genesis,\\s+\\&batch,\\s+\\&opened,\\s+facts\\)\\.map_err\\(\\|refused\\|\\s+match\\s+refused\\s+\\{\\s*ForkRefused::Facts\\(error\\)\\s+=>\\s+frame_fact_error\\(error,\\s+SealRefused::Malformed\\),\\s*ForkRefused::Birth\\(Invalid::Malformed\\)\\s+=>\\s+SealRefused::Malformed,\\s*ForkRefused::Birth\\(_\\)\\s+=>\\s+SealRefused::Discontinuous,\\s*\\}\\)\\?;"
       }
     },
     {

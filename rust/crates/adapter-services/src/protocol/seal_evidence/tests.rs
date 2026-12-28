@@ -1398,6 +1398,38 @@ mod birth_cut {
             "an import numbers its versions from its cut");
     }
 
+    #[test]
+    fn a_fork_birth_tells_apart_what_it_refuses() {
+        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
+        let segment = forked_segment(&signer);
+        let fork = |signer: &Signer, birth, offset, after| {
+            let evidence = evidence(signer, &segment, birth, offset, after);
+            proto::ForkBirthEvidence { sealed: evidence.sealed, frame: evidence.frame }
+        };
+        let honest = fork(&signer, branch(), VERSION as i64, 0);
+        assert_eq!(verify_fork_birth_with_genesis(&honest), Ok((branch(), segment.clone())));
+        assert_eq!(verify_fork_birth(&fork(&signer, import(), VERSION as i64, 0)), Ok(import()));
+
+        let created = created_birth_evidence(child().0, 1, "pool", "cell");
+        let created = proto::ForkBirthEvidence { sealed: created.sealed, frame: created.frame };
+        assert_eq!(verify_fork_birth(&created), Err(SealRefused::Malformed), "a created database is no fork");
+        let covering = proto::SealEvidence { kind: proto::SealKind::Covering.into(), ..honest.sealed.clone().unwrap() };
+        assert_eq!(verify_fork_birth(&proto::ForkBirthEvidence { sealed: Some(covering), ..honest.clone() }), Err(SealRefused::Malformed));
+
+        assert_eq!(verify_fork_birth(&fork(&signer, import(), 0, 0)), Err(SealRefused::Discontinuous), "the import opens elsewhere");
+        assert_eq!(verify_fork_birth(&fork(&signer, branch(), VERSION as i64, 1)), Err(SealRefused::Discontinuous), "a birth begins its segment");
+
+        let forger = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
+        assert_eq!(verify_fork_birth(&fork(&forger, branch(), VERSION as i64, 0)), Err(SealRefused::BadSignature));
+        let (_, batch) = decode(honest.sealed.as_ref().unwrap()).unwrap();
+        let mut sealed = Vec::new();
+        batch.unwrap().put(&mut sealed);
+        let other = proto::SealEvidence {
+            proof: Some(proto::CommitProof::batch(&[1; 16], &segment.bytes(), &sealed)), kind: proto::SealKind::Exact.into(),
+        };
+        assert_eq!(verify_fork_birth(&proto::ForkBirthEvidence { sealed: Some(other), ..honest }), Err(SealRefused::OtherSegment));
+    }
+
     /// A lane that starts below the birth takes two inherited pages, then one of this database's own frames.
     #[test]
     fn a_lane_that_starts_below_the_birth_passes_it() {

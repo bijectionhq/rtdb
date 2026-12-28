@@ -18214,6 +18214,7 @@ rust/crates/frame-evidence/src/audit.rs	write_utf8	shell	SHA-256 hashing, canoni
 rust/crates/frame-evidence/src/certificate.rs	admit_page	shell	hold_stands, scan_start and page_turn decide around the verified page
 rust/crates/frame-evidence/src/certificate.rs	anomaly	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	authenticate	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
+rust/crates/frame-evidence/src/certificate.rs	begins_segment	shell	first_batch, birth_matches_database and predecessor_allowed decide; names each refusal
 rust/crates/frame-evidence/src/certificate.rs	birth	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	cell	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	committed	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
@@ -18231,6 +18232,7 @@ rust/crates/frame-evidence/src/certificate.rs	judge_embedded	shell	embedded_cut 
 rust/crates/frame-evidence/src/certificate.rs	open	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	open_single_log	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	opened_after	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
+rust/crates/frame-evidence/src/certificate.rs	opened_fork	shell	Reads the birth and the import through the installed interpreter and asks begins_segment for the place
 rust/crates/frame-evidence/src/certificate.rs	position	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	require_birth_place	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	require_cells	shell	holds_a_cell decides
