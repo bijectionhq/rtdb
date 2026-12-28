@@ -14,6 +14,8 @@
   ],
   "required_functions": {
     "proof::relation_node::RelationNode::pushdown_barrier": "rust/crates/plan/src/relation/relation_node.rs",
+    "proof::relation_node::RelationNode::rewrite_inputs_step": "rust/crates/plan/src/relation/relation_node.rs",
+    "proof::relation_node::RelationNode::rewrite_step": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::edges::changed_inputs_step": "rust/crates/plan/src/rewrite/edges.rs",
     "proof::projection_step::shape_step": "rust/crates/plan/src/physical/projection_step.rs",
     "proof::projection_step::operator_step": "rust/crates/plan/src/physical/projection_step.rs",

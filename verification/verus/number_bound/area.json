@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::physical_step::label_step": "rust/crates/plan/src/physical_step.rs",
+    "proof::physical_step::schema_step": "rust/crates/plan/src/physical_step.rs",
     "proof::number_bound::numbered_limit": "rust/crates/plan/src/number_bound.rs",
     "proof::physical_step::row_number_key": "rust/crates/plan/src/physical_step.rs",
     "proof::number_bound::partition_limit": "rust/crates/plan/src/number_bound.rs",

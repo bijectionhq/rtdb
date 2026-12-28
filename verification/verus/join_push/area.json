@@ -14,6 +14,7 @@
     "production"
   ],
   "required_functions": {
+    "proof::production::join_name_step": "rust/crates/plan/src/join_push.rs",
     "proof::production::inherits_equalities": "rust/crates/plan/src/join_push.rs",
     "proof::production::null_extends": "rust/crates/plan/src/join_push.rs",
     "proof::production::pushes_into": "rust/crates/plan/src/join_push.rs",

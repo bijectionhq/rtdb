@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::apply_push::apply_name_step": "rust/crates/plan/src/apply_push.rs",
     "proof::apply_push::selection_moves": "rust/crates/plan/src/apply_push.rs"
   },
   "controls": {
