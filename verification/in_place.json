@@ -57072,9 +57072,9 @@
         "another_version_is_the_named_end": {
           "function": "rtdb_head_look::told_end::own_look",
           "file": "rust/crates/head-look/src/told_end.rs",
-          "find": "if same_version && same_position {",
-          "replace": "if same_position {",
-          "defect": "An End at another version of the head passes for the one that was named."
+          "find": "as_named: same_version && same_position,",
+          "replace": "as_named: same_position,",
+          "defect": "Accept a different version at the requested position."
         },
         "equal_end_kinds_disagree": {
           "function": "rtdb_head_look::told_end::same_end",
@@ -57096,6 +57096,27 @@
           "find": "(_, NameRead::Freed) => ToldEnd::UnderWay,",
           "replace": "(_, NameRead::Freed) => ToldEnd::Dropped,",
           "defect": "A name that is marked free tells of a drop, although a lost or a split database frees its name too."
+        },
+        "head_report_loses_successor": {
+          "function": "rtdb_head_look::told_end::own_look",
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "successor: if matches!(end, EndRead::Lost) { successor } else { None },",
+          "replace": "successor: None,",
+          "defect": "Discard the successor named by a declared loss."
+        },
+        "head_report_loses_order": {
+          "function": "rtdb_head_look::told_end::own_look",
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "        order,\n    }",
+          "replace": "        order: None,\n    }",
+          "defect": "Omit the order of the observed End."
+        },
+        "head_report_swaps_coordinates": {
+          "function": "rtdb_head_look::told_end::own_look",
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "        at,\n        as_named:",
+          "replace": "        at: EndPlace { head_version: at.position, position: at.head_version },\n        as_named:",
+          "defect": "Swap the observed version and position in the report."
         }
       }
     },

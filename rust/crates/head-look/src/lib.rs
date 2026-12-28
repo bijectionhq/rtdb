@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 use look_step::BirthKind;
 pub use told_end::ReportedKind;
-use told_end::{EndKind, EndPlace, EndRead, HeadLook, NamedPlace, OwnLook, exit_code, own_look, read_end, reported_kind};
+use told_end::{EndKind, EndPlace, EndRead, NamedPlace, OwnLook, RootRead, exit_code, own_look, read_end};
 
 /// How a database ended, as its classified End says.
 pub fn read_head_end(end: &HeadEnd) -> EndRead {
@@ -140,44 +140,33 @@ pub async fn look_at_birth(reader: &(impl HeadReader + ?Sized), asked: &AskedHea
     reader.birth(asked).await
 }
 
-fn head_look_and_place(shown: &std::result::Result<DurableRoot, String>) -> (HeadLook, EndPlace) {
-    let zero = EndPlace { head_version: 0, position: 0 };
+fn root_read(shown: std::result::Result<DurableRoot, String>) -> RootRead<Uuid, String, String> {
     match shown {
-        Err(_) => (HeadLook::Unread, zero),
-        Ok(DurableRoot::Unborn) => (HeadLook::Unborn, zero),
-        Ok(DurableRoot::Settled { at, end, .. }) => (HeadLook::Read(end.as_ref().map_or(EndRead::Silent, read_head_end)), *at),
-    }
-}
-
-fn ended_report(kind: EndRead, shown: std::result::Result<DurableRoot, String>, at: EndPlace, as_named: bool) -> HeadReport {
-    let (successor, order) = match shown {
-        Ok(DurableRoot::Settled { end: Some(HeadEnd::Lost { successor }), order, .. }) => (successor.map(|successor| successor.db), order),
-        Ok(DurableRoot::Settled { order, .. }) => (None, order),
-        Ok(DurableRoot::Unborn) | Err(_) => (None, None),
-    };
-    HeadReport::Ended {
-        kind: reported_kind(kind),
-        successor,
-        head_version: at.head_version,
-        position: at.position,
-        as_named,
-        order,
+        Err(because) => RootRead::Unread(because),
+        Ok(DurableRoot::Unborn) => RootRead::Unborn,
+        Ok(DurableRoot::Settled { at, end, order }) => {
+            let read = end.as_ref().map_or(EndRead::Silent, read_head_end);
+            let successor = match end {
+                Some(HeadEnd::Lost { successor }) => successor.map(|next| next.db),
+                Some(HeadEnd::Dropped | HeadEnd::Decided(_)) | None => None,
+            };
+            RootRead::Settled { at, end: read, successor, order }
+        }
     }
 }
 
 fn report(shown: std::result::Result<DurableRoot, String>, named: NamedPlace) -> Looked {
-    let (look, at) = head_look_and_place(&shown);
-    let answer = own_look(look, at, named);
+    let answer = own_look(root_read(shown), named);
+    let exit_code = exit_code(&answer);
     let report = match answer {
-        OwnLook::Ended(end) => ended_report(end, shown, at, true),
-        OwnLook::EndedElsewhere(end) => ended_report(end, shown, at, false),
+        OwnLook::Ended { kind, at, as_named, successor, order } => HeadReport::Ended {
+            kind, successor, head_version: at.head_version, position: at.position, as_named, order,
+        },
         OwnLook::Living => HeadReport::Living,
         OwnLook::NeverBorn => HeadReport::NeverBorn,
-        OwnLook::Unreadable => HeadReport::Unreadable {
-            because: match shown { Err(because) => because, Ok(_) => "There is no head".to_owned() },
-        },
+        OwnLook::Unreadable(because) => HeadReport::Unreadable { because },
     };
-    Looked { report, exit_code: exit_code(answer) }
+    Looked { report, exit_code }
 }
 
 #[cfg(test)]
@@ -199,7 +188,7 @@ mod tests {
     #[test]
     fn only_a_recorded_drop_is_printed_as_dropped() {
         let kinds = [EndRead::Dropped, EndRead::Ended, EndRead::Lost, EndRead::Unexplained, EndRead::Silent];
-        assert_eq!(serde_json::to_value(kinds.map(reported_kind)).unwrap(),
+        assert_eq!(serde_json::to_value(kinds.map(told_end::reported_kind)).unwrap(),
             serde_json::json!(["dropped", "ended", "lost", "not_stated", "not_stated"]));
     }
 
@@ -208,13 +197,28 @@ mod tests {
         assert_eq!(report(dropped(), NamedPlace::default()), Looked { exit_code: 0, report: HeadReport::Ended {
             kind: ReportedKind::Dropped, successor: None, head_version: 4, position: 9, as_named: true, order: None,
         } });
-        let at = EndPlace { head_version: 4, position: 9 };
-        let lost = |successor| ended_report(read_head_end(&HeadEnd::Lost { successor: Option::clone(&successor) }), settled(HeadEnd::Lost { successor }), at, true);
+        let lost = |successor| report(settled(HeadEnd::Lost { successor }), NamedPlace::default()).report;
         assert_eq!(serde_json::to_value(lost(Some(successor(8)))).unwrap(), serde_json::json!({
             "answer": "ended", "kind": "lost", "successor": "00000000-0000-0000-0000-000000000008",
             "head_version": 4, "position": 9, "as_named": true,
         }));
         assert!(matches!(lost(None), HeadReport::Ended { kind: ReportedKind::NotStated, successor: None, .. }));
+    }
+
+    #[test]
+    fn a_mismatch_preserves_the_observed_place_and_order_and_a_failed_read_keeps_its_reason() {
+        let root = DurableRoot::Settled {
+            at: EndPlace { head_version: 7, position: 11 },
+            end: Some(HeadEnd::Dropped),
+            order: Some("abc0".into()),
+        };
+        let named = NamedPlace { head_version: Some(8), position: Some(11) };
+        assert_eq!(report(Ok(root), named), Looked { exit_code: 12, report: HeadReport::Ended {
+            kind: ReportedKind::Dropped, successor: None, head_version: 7, position: 11, as_named: false, order: Some("abc0".into()),
+        } });
+        assert_eq!(report(Err("denied".into()), named), Looked {
+            exit_code: 13, report: HeadReport::Unreadable { because: "denied".into() },
+        });
     }
 
     #[test]

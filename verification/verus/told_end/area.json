@@ -32,7 +32,8 @@
     "proof::told_end::exit_code": "rust/crates/head-look/src/told_end.rs",
     "proof::laws::only_an_end_exits_with_zero": "verification/verus/told_end/laws.rs",
     "proof::laws::an_end_elsewhere_exits_with_another_code": "verification/verus/told_end/laws.rs",
-    "proof::laws::a_stated_place_is_found": "verification/verus/told_end/laws.rs"
+    "proof::laws::a_stated_place_is_found": "verification/verus/told_end/laws.rs",
+    "proof::laws::a_loss_preserves_its_successor": "verification/verus/told_end/laws.rs"
   },
   "controls": {
     "reported_kind_confuses_dropped_with_ended": {
@@ -291,12 +292,12 @@
       ]
     },
     "an_unread_head_is_an_end": {
-      "defect": "A head that could not be read, or a missing one, passes for ended.",
+      "defect": "Report success for an unreadable head.",
       "mutate": [
         {
           "file": "rust/crates/head-look/src/told_end.rs",
-          "find": "HeadLook::Unread | HeadLook::Absent => return OwnLook::Unreadable,",
-          "replace": "HeadLook::Unread | HeadLook::Absent => return OwnLook::Ended(EndRead::Unexplained),"
+          "find": "RootRead::Unread(reason) => return OwnLook::Unreadable(reason),",
+          "replace": "RootRead::Unread(_) => return OwnLook::Ended { kind: ReportedKind::NotStated, at: EndPlace { head_version: 0, position: 0 }, as_named: true, successor: None, order: None },"
         }
       ],
       "expect": [
@@ -308,12 +309,12 @@
       ]
     },
     "an_unborn_id_is_an_end": {
-      "defect": "An id that was retired before any birth passes for ended.",
+      "defect": "Mistake a retirement before birth for a recorded drop.",
       "mutate": [
         {
           "file": "rust/crates/head-look/src/told_end.rs",
-          "find": "HeadLook::Unborn => return OwnLook::NeverBorn,",
-          "replace": "HeadLook::Unborn => return OwnLook::Ended(EndRead::Dropped),"
+          "find": "RootRead::Unborn => return OwnLook::NeverBorn,",
+          "replace": "RootRead::Unborn => return OwnLook::Ended { kind: ReportedKind::Dropped, at: EndPlace { head_version: 0, position: 0 }, as_named: true, successor: None, order: None },"
         }
       ],
       "expect": [
@@ -329,7 +330,7 @@
       "mutate": [
         {
           "file": "rust/crates/head-look/src/told_end.rs",
-          "find": "HeadLook::Read(EndRead::Silent) => return OwnLook::Living,",
+          "find": "RootRead::Settled { end: EndRead::Silent, .. } => return OwnLook::Living,",
           "replace": ""
         }
       ],
@@ -342,12 +343,12 @@
       ]
     },
     "another_version_is_the_named_end": {
-      "defect": "An End at another version of the head passes for the one that was named.",
+      "defect": "Accept a different version at the requested position.",
       "mutate": [
         {
           "file": "rust/crates/head-look/src/told_end.rs",
-          "find": "if same_version && same_position {",
-          "replace": "if same_position {"
+          "find": "as_named: same_version && same_position,",
+          "replace": "as_named: same_position,"
         }
       ],
       "expect": [
@@ -359,12 +360,12 @@
       ]
     },
     "another_position_is_the_named_end": {
-      "defect": "An End at another position passes for the one that was named.",
+      "defect": "Accept a different position at the requested version.",
       "mutate": [
         {
           "file": "rust/crates/head-look/src/told_end.rs",
-          "find": "if same_version && same_position {",
-          "replace": "if same_version {"
+          "find": "as_named: same_version && same_position,",
+          "replace": "as_named: same_version,"
         }
       ],
       "expect": [
@@ -376,12 +377,12 @@
       ]
     },
     "an_end_elsewhere_exits_with_zero": {
-      "defect": "The program exits with zero for an End at another place.",
+      "defect": "Exit with zero when the requested place differs.",
       "mutate": [
         {
           "file": "rust/crates/head-look/src/told_end.rs",
-          "find": "OwnLook::EndedElsewhere(_) => 12,",
-          "replace": "OwnLook::EndedElsewhere(_) => 0,"
+          "find": "OwnLook::Ended { as_named: false, .. } => 12,",
+          "replace": "OwnLook::Ended { as_named: false, .. } => 0,"
         }
       ],
       "expect": [
@@ -410,12 +411,12 @@
       ]
     },
     "an_unreadable_head_exits_with_zero": {
-      "defect": "The program exits with zero where it knows nothing.",
+      "defect": "Exit with zero for an unreadable head.",
       "mutate": [
         {
           "file": "rust/crates/head-look/src/told_end.rs",
-          "find": "OwnLook::Unreadable => 13,",
-          "replace": "OwnLook::Unreadable => 0,"
+          "find": "OwnLook::Unreadable(_) => 13,",
+          "replace": "OwnLook::Unreadable(_) => 0,"
         }
       ],
       "expect": [
@@ -439,6 +440,57 @@
         {
           "file": "rust/crates/head-look/src/told_end.rs",
           "function": "same_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "head_report_loses_successor": {
+      "defect": "Discard the successor named by a declared loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "successor: if matches!(end, EndRead::Lost) { successor } else { None },",
+          "replace": "successor: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "function": "own_look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "head_report_loses_order": {
+      "defect": "Omit the order of the observed End.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "        order,\n    }",
+          "replace": "        order: None,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "function": "own_look",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "head_report_swaps_coordinates": {
+      "defect": "Swap the observed version and position in the report.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "        at,\n        as_named:",
+          "replace": "        at: EndPlace { head_version: at.position, position: at.head_version },\n        as_named:"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "function": "own_look",
           "category": "postcondition not satisfied"
         }
       ]

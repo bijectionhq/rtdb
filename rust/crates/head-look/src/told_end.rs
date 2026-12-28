@@ -179,20 +179,21 @@ pub struct NamedPlace {
     pub position: Option<u64>,
 }
 
-/// What a look at the head alone says of a database.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+/// One register observation, with coordinates only on a settled head.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum OwnLook {
-    /// Nothing is known. A missing object is here as well, because without the right to list S3 refuses it like a forbidden one.
-    Unreadable,
-    /// The id was retired before any birth.
+pub enum RootRead<S, O, E> {
+    Unread(E),
+    Unborn,
+    Settled { at: EndPlace, end: EndRead, successor: Option<S>, order: Option<O> },
+}
+
+/// The evidence in a report travels with the answer that determines its exit code.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum OwnLook<S, O, E> {
+    Unreadable(E),
     NeverBorn,
     Living,
-    /// The head has an End, and not at the place that the caller named.
-    EndedElsewhere(EndRead),
-    /// The head has an End, at the place that the caller named if it named one.
-    Ended(EndRead),
+    Ended { kind: ReportedKind, at: EndPlace, as_named: bool, successor: Option<S>, order: Option<O> },
 }
 
 #[cfg(verus_keep_ghost)]
@@ -302,44 +303,55 @@ pub fn told_end(end: EndRead, kept: bool, loss: LossRead, name: NameRead) -> Tol
     }
 }
 
-/// What `look` says to somebody who deletes on it. `at` is the place of the End, and counts only where one was read.
+/// Only an observed End can report coordinates, a successor or an order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches OwnLook::Ended(end) ==> look == HeadLook::Read(end) && !(end is Silent) && names(named, at),
-    look matches HeadLook::Read(end) ==> (!(end is Silent) ==>
-        out == (if names(named, at) { OwnLook::Ended(end) } else { OwnLook::EndedElsewhere(end) })),
-    out is Living <==> look == HeadLook::Read(EndRead::Silent),
-    out is NeverBorn <==> look is Unborn,
-    out is Unreadable <==> look is Unread || look is Absent,
+    root matches RootRead::Unread(reason) ==> out == OwnLook::Unreadable(reason),
+    out is Unreadable <==> root is Unread,
+    out is NeverBorn <==> root is Unborn,
+    out is Living <==> (root matches RootRead::Settled { end: EndRead::Silent, .. }),
+    root matches RootRead::Settled { at, end, successor, order } ==> (!(end is Silent) ==>
+        (out matches OwnLook::Ended { kind, at: place, as_named, successor: next, order: shown }
+            && place == at && as_named == names(named, at) && shown == order
+            && next == (if end is Lost { successor } else { None })
+            && (kind is Dropped <==> end is Dropped)
+            && (kind is Ended <==> end is Ended)
+            && (kind is Lost <==> end is Lost)
+            && (kind is NotStated <==> end is Unexplained))),
 ))]
-pub fn own_look(look: HeadLook, at: EndPlace, named: NamedPlace) -> OwnLook {
-    let end = match look {
-        HeadLook::Unread | HeadLook::Absent => return OwnLook::Unreadable,
-        HeadLook::Unborn => return OwnLook::NeverBorn,
-        HeadLook::Read(EndRead::Silent) => return OwnLook::Living,
-        HeadLook::Read(end) => end,
+pub fn own_look<S, O, E>(root: RootRead<S, O, E>, named: NamedPlace) -> OwnLook<S, O, E> {
+    let (at, end, successor, order) = match root {
+        RootRead::Unread(reason) => return OwnLook::Unreadable(reason),
+        RootRead::Unborn => return OwnLook::NeverBorn,
+        RootRead::Settled { end: EndRead::Silent, .. } => return OwnLook::Living,
+        RootRead::Settled { at, end, successor, order } => (at, end, successor, order),
     };
     let same_version = match named.head_version { Some(version) => version == at.head_version, None => true };
     let same_position = match named.position { Some(position) => position == at.position, None => true };
-    if same_version && same_position { OwnLook::Ended(end) } else { OwnLook::EndedElsewhere(end) }
+    OwnLook::Ended {
+        kind: reported_kind(end),
+        at,
+        as_named: same_version && same_position,
+        successor: if matches!(end, EndRead::Lost) { successor } else { None },
+        order,
+    }
 }
 
-/// The exit code of a program that looks. Zero says that the database ended, at the named place. One is for a program that
-/// could not look at all.
+/// Zero says the report names an End at the requested place.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == 0 <==> look is Ended,
+    out == 0 <==> (*look matches OwnLook::Ended { as_named: true, .. }),
     out != 1,
-    look is Living <==> out == 10,
-    look is NeverBorn <==> out == 11,
-    look is EndedElsewhere <==> out == 12,
-    look is Unreadable <==> out == 13,
+    *look is Living <==> out == 10,
+    *look is NeverBorn <==> out == 11,
+    out == 12 <==> (*look matches OwnLook::Ended { as_named: false, .. }),
+    *look is Unreadable <==> out == 13,
 ))]
-pub fn exit_code(look: OwnLook) -> u8 {
+pub fn exit_code<S, O, E>(look: &OwnLook<S, O, E>) -> u8 {
     match look {
-        OwnLook::Ended(_) => 0,
+        OwnLook::Ended { as_named: true, .. } => 0,
         OwnLook::Living => 10,
         OwnLook::NeverBorn => 11,
-        OwnLook::EndedElsewhere(_) => 12,
-        OwnLook::Unreadable => 13,
+        OwnLook::Ended { as_named: false, .. } => 12,
+        OwnLook::Unreadable(_) => 13,
     }
 }
 

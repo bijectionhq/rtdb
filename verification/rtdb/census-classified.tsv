@@ -19666,14 +19666,13 @@ rust/crates/guidance/src/lib.rs	write_bool	shell	thin guidance wrapper delegatin
 rust/crates/guidance/src/lib.rs	write_record_json	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/guidance/src/lib.rs	write_step_json	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
 rust/crates/guidance/src/lib.rs	write_u64	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
-rust/crates/head-look/src/lib.rs	ended_report	shell	Assembles the end report from the classified kind, successor, order and observed coordinates.
 rust/crates/head-look/src/lib.rs	exit_code	shell	Projects BirthLook into BirthKind for look_step::birth_exit_code.
-rust/crates/head-look/src/lib.rs	head_look_and_place	shell	Projects the root into HeadLook and its coordinates for told_end::own_look.
 rust/crates/head-look/src/lib.rs	look	shell	Awaits one HeadReader root and passes the observation and named place to report.
 rust/crates/head-look/src/lib.rs	look_at_birth	shell	Forwards the requested database to the caller’s HeadReader.
 rust/crates/head-look/src/lib.rs	new	shell	Builds the database reference with validated cell and domain names and a placeholder pool.
 rust/crates/head-look/src/lib.rs	read_head_end	shell	Projects HeadEnd and successor presence into EndKind for told_end::read_end.
-rust/crates/head-look/src/lib.rs	report	shell	Renders told_end::own_look and pairs it with told_end::exit_code for the same answer.
+rust/crates/head-look/src/lib.rs	report	shell	Renders the fields of own_look and takes exit_code from that same answer.
+rust/crates/head-look/src/lib.rs	root_read	shell	Projects one DurableRoot into RootRead with the decoded End, successor id, observed coordinates and order or the register error.
 rust/crates/head-look/src/registers.rs	birth	shell	Awaits the register read and passes the bytes to read_birth or carries its read error into BirthLook.
 rust/crates/head-look/src/registers.rs	decode_birth_step	shell	Adapts the log decoder and refusal text to BirthDecode, passing creation identity and witness selection to look_step.
 rust/crates/head-look/src/registers.rs	read_birth	shell	Renders birth_decode_immediate and consults read_head only for InspectHead, passing its result to birth_fallback_resolution.

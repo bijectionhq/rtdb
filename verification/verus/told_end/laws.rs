@@ -1,7 +1,7 @@
 //! A reader deletes what it keeps of a database that is told as dropped, so only the proof of a drop is told as one.
 
 use super::told_end::{
-    AudienceRead, EndKind, EndPlace, EndRead, EndStatement, HeadLook, KeptEnd, LossRead, NameRead, NamedPlace, OwnLook, SignedCause, ToldEnd,
+    AudienceRead, EndKind, EndPlace, EndRead, EndStatement, HeadLook, KeptEnd, LossRead, NameRead, NamedPlace, OwnLook, ReportedKind, RootRead, SignedCause, ToldEnd,
     exit_code, hears_end, own_look, read_end, state_end, told_end,
 };
 use vstd::prelude::*;
@@ -99,28 +99,42 @@ fn a_stated_end_is_signed(kind: EndKind)
     assert(alone is Sign && kept is Sign);
 }
 
-/// TOLD-13: whoever deletes on exit code zero has an End on the head. A head that was not read, one that is missing, an id
-/// that was never born and a living database give another code.
-fn only_an_end_exits_with_zero(look: HeadLook, at: EndPlace, named: NamedPlace)
-    requires !(look matches HeadLook::Read(end) && !(end is Silent)),
+/// TOLD-13: a failed read, an unborn id and a silent head cannot authorize deletion.
+fn only_an_end_exits_with_zero(root: RootRead<u128, u64, u8>, named: NamedPlace)
+    requires !(root matches RootRead::Settled { end, .. } && !(end is Silent)),
 {
-    let code = exit_code(own_look(look, at, named));
+    let look = own_look(root, named);
+    let code = exit_code(&look);
     assert(code != 0);
 }
 
-/// TOLD-14: an End at another version or position than the statement names is not the End that was stated.
-fn an_end_elsewhere_exits_with_another_code(look: HeadLook, at: EndPlace, version: u64, position: u64)
+/// TOLD-14: even on a mismatch, the report shows the coordinates and order actually read.
+fn an_end_elsewhere_exits_with_another_code(kind: EndKind, at: EndPlace, version: u64, position: u64, order: Option<u64>)
     requires version != at.head_version || position != at.position,
 {
-    let code = exit_code(own_look(look, at, NamedPlace { head_version: Some(version), position: Some(position) }));
-    assert(code != 0);
+    let named = NamedPlace { head_version: Some(version), position: Some(position) };
+    let root: RootRead<u128, u64, u8> = RootRead::Settled { at, end: read_end(kind), successor: None, order };
+    let look = own_look(root, named);
+    let code = exit_code(&look);
+    assert(code == 12);
+    assert(look matches OwnLook::Ended { at: place, order: shown, .. } && place == at && shown == order);
 }
 
-/// TOLD-15: an End that the head states, at the place that was named, is told, whatever its kind.
+/// TOLD-15: an end at the stated place succeeds, whatever its kind.
 fn a_stated_place_is_found(kind: EndKind, at: EndPlace) {
     let named = NamedPlace { head_version: Some(at.head_version), position: Some(at.position) };
-    let look = own_look(HeadLook::Read(read_end(kind)), at, named);
-    assert(look is Ended);
+    let root: RootRead<u128, u64, u8> = RootRead::Settled { at, end: read_end(kind), successor: None, order: None };
+    let look = own_look(root, named);
+    let code = exit_code(&look);
+    assert(look is Ended && code == 0);
+}
+
+/// TOLD-16: a loss names precisely the successor read from the head, even on a coordinate mismatch.
+fn a_loss_preserves_its_successor(at: EndPlace, named: NamedPlace, next: u128) {
+    let end = read_end(EndKind::Lost { succeeded: true });
+    let root: RootRead<u128, u64, u8> = RootRead::Settled { at, end, successor: Some(next), order: None };
+    let look = own_look(root, named);
+    assert(look matches OwnLook::Ended { kind: ReportedKind::Lost, successor, .. } && successor == Some(next));
 }
 
 }
