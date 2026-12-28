@@ -19806,6 +19806,12 @@
           "find": "None => WriterAdmission::Serving { retired_through },",
           "replace": "None => WriterAdmission::Serving { retired_through: 0 },"
         },
+        "bridge_replaces_closing_epoch_with_retired_epoch": {
+          "function": "rtdb_cell_bridge::standing_admission::step::admission",
+          "file": "rust/crates/cell-bridge/src/standing_admission/step.rs",
+          "find": "WriterAdmission::Suspended { scope, fence: Some(fence), retired_through }",
+          "replace": "WriterAdmission::Suspended { scope: ScopeRef { database_id: scope.database_id, writer_epoch: retired_through }, fence: Some(fence), retired_through }"
+        },
         "bridge_loses_suspension_fence": {
           "function": "rtdb_cell_bridge::standing_admission::step::admission",
           "file": "rust/crates/cell-bridge/src/standing_admission/step.rs",
