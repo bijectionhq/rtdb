@@ -54,6 +54,8 @@
     "proof::oidc_step::http_status_ok": "rust/crates/auth/src/oidc/oidc_step.rs",
     "proof::oidc_step::config_bounds_valid": "rust/crates/auth/src/oidc/oidc_step.rs",
     "proof::oidc_step::issuer_url_clean": "rust/crates/auth/src/oidc/oidc_step.rs",
+    "proof::oidc_step::json_storage": "rust/crates/auth/src/oidc/oidc_step.rs",
+    "proof::oidc_step::json_member": "rust/crates/auth/src/oidc/oidc_step.rs",
     "proof::oidc_step::token_memory_bytes": "rust/crates/auth/src/oidc/oidc_step.rs",
     "proof::oidc_step::client_credentials_bytes": "rust/crates/auth/src/oidc/oidc_step.rs",
     "proof::oidc_step::form_capacity_step": "rust/crates/auth/src/oidc/oidc_step.rs",
@@ -2179,6 +2181,40 @@
         {
           "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "release_disposition_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oidc_json_missing_header": {
+      "defect": "Omit the JSON value header from its reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/oidc_step.rs",
+          "find": "Some(storage) => header.checked_add(storage),",
+          "replace": "Some(storage) => Some(storage),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/oidc_step.rs",
+          "function": "json_storage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oidc_json_missing_key": {
+      "defect": "Omit object keys from the retained response budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/oidc_step.rs",
+          "find": "match held.checked_add(key) {",
+          "replace": "match held.checked_add(0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/oidc_step.rs",
+          "function": "json_member",
           "category": "postcondition not satisfied"
         }
       ]

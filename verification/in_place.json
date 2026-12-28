@@ -7575,6 +7575,8 @@
         "rtdb_auth::oidc::oidc_step::issuer_url_clean": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::oidc::oidc_step::response_within_limit": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::oidc::oidc_step::retry_backoff_secs": "rust/crates/auth/src/oidc/oidc_step.rs",
+        "rtdb_auth::oidc::oidc_step::json_storage": "rust/crates/auth/src/oidc/oidc_step.rs",
+        "rtdb_auth::oidc::oidc_step::json_member": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::oidc::oidc_step::token_memory_bytes": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::oidc::oidc_step::token_time_secs_valid": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::oidc::proof_step::lifetime": "rust/crates/auth/src/oidc/proof_step.rs",
@@ -7626,6 +7628,20 @@
         "rtdb_auth::token::token_step::within_limit": "rust/crates/auth/src/token/token_step.rs"
       },
       "controls": {
+        "oidc_json_missing_header": {
+          "function": "rtdb_auth::oidc::oidc_step::json_storage",
+          "file": "rust/crates/auth/src/oidc/oidc_step.rs",
+          "find": "Some(storage) => header.checked_add(storage),",
+          "replace": "Some(storage) => Some(storage),",
+          "defect": "Omit the JSON value header from its reservation."
+        },
+        "oidc_json_missing_key": {
+          "function": "rtdb_auth::oidc::oidc_step::json_member",
+          "file": "rust/crates/auth/src/oidc/oidc_step.rs",
+          "find": "match held.checked_add(key) {",
+          "replace": "match held.checked_add(0) {",
+          "defect": "Omit object keys from the retained response budget."
+        },
         "oidc_zero_lifetime": {
           "function": "rtdb_auth::oidc::proof_step::lifetime",
           "file": "rust/crates/auth/src/oidc/proof_step.rs",

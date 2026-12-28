@@ -105,6 +105,32 @@ pub fn issuer_url_clean(has_query: bool, has_fragment: bool) -> bool {
     !has_query && !has_fragment
 }
 
+/// A JSON value and its backing storage, before counting the children it retains.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> header as int + slots as int * width as int > usize::MAX,
+        out matches Some(bytes) ==> bytes as int == header as int + slots as int * width as int,
+))]
+pub fn json_storage(header: usize, slots: usize, width: usize) -> Option<usize> {
+    match slots.checked_mul(width) {
+        Some(storage) => header.checked_add(storage),
+        None => None,
+    }
+}
+
+/// Each child adds its whole subtree and the capacity of its key, zero for an array.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> held as int + key as int + child as int > usize::MAX,
+        out matches Some(bytes) ==> bytes as int == held as int + key as int + child as int,
+))]
+pub fn json_member(held: usize, key: usize, child: usize) -> Option<usize> {
+    match held.checked_add(key) {
+        Some(named) => named.checked_add(child),
+        None => None,
+    }
+}
+
 /// Checked byte size reserved for a parsed `Token` (access + optional refresh + struct header).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

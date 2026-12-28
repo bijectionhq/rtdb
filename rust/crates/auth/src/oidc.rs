@@ -782,14 +782,25 @@ impl AsRef<[u8]> for FormBody {
 fn body_limit() -> Anomaly {
     Anomaly::from_code(crate::errors::RESPONSE_TOO_LARGE, "OIDC exchange exceeds its byte limit")
 }
+
 fn json_bytes(value: &Value) -> Result<usize> {
-    let extra = match value {
-        Value::String(value) => value.capacity(),
-        Value::Array(values) => values.iter().try_fold(values.capacity() * std::mem::size_of::<Value>(), |bytes, value| bytes.checked_add(json_bytes(value)?).ok_or_else(body_limit))?,
-        Value::Object(values) => values.iter().try_fold(values.len() * (std::mem::size_of::<Value>() + 96), |bytes, (key, value)| bytes.checked_add(key.capacity()).and_then(|bytes| bytes.checked_add(json_bytes(value).ok()?)).ok_or_else(body_limit))?,
-        _ => 0,
-    };
-    std::mem::size_of::<Value>().checked_add(extra).ok_or_else(body_limit)
+    let header = std::mem::size_of::<Value>();
+    match value {
+        Value::String(text) => oidc_step::json_storage(header, text.capacity(), 1).ok_or_else(body_limit),
+        Value::Array(values) => {
+            let storage = oidc_step::json_storage(header, values.capacity(), header).ok_or_else(body_limit)?;
+            values.iter().try_fold(storage, |held, child| {
+                oidc_step::json_member(held, 0, json_bytes(child)?).ok_or_else(body_limit)
+            })
+        }
+        Value::Object(values) => {
+            let storage = oidc_step::json_storage(header, values.len(), header + 96).ok_or_else(body_limit)?;
+            values.iter().try_fold(storage, |held, (key, child)| {
+                oidc_step::json_member(held, key.capacity(), json_bytes(child)?).ok_or_else(body_limit)
+            })
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => Ok(header),
+    }
 }
 
 #[cfg(test)]
@@ -799,6 +810,21 @@ mod issuer_exchange_tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn json_reservation_counts_containers_keys_and_nested_values_without_wrapping() {
+        let header = std::mem::size_of::<Value>();
+        let value = json!({"aud": [true, null]});
+        let (key, array) = value.as_object().unwrap().iter().next().unwrap();
+        let slots = array.as_array().unwrap().capacity();
+        let expected = header + (header + 96) + key.capacity() + header + slots * header + 2 * header;
+        assert_eq!(json_bytes(&value).unwrap(), expected);
+        assert_eq!(oidc_step::json_storage(1, usize::MAX, 2), None);
+        assert_eq!(oidc_step::json_storage(1, usize::MAX, 1), None);
+        assert_eq!(oidc_step::json_member(usize::MAX - 2, 1, 1), Some(usize::MAX));
+        assert_eq!(oidc_step::json_member(usize::MAX - 2, 1, 2), None);
+        assert_eq!(oidc_step::json_member(usize::MAX, 1, 0), None);
+    }
 
     struct Recording {
         token_endpoint: &'static str,
