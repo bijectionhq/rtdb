@@ -1416,5 +1416,33 @@ fn geometry_bounds_and_part_accessors_agree_in_arrow_and_rows() {
     let boundary_ty = LogicalType::Scalar(ScalarType::Utf8).maybe();
     let boundary_batch = typed_batch(&[(&boundary_ty, &boundary_rows)], &budget);
     let bg = builtin_call(S::StGeomFromText, vec![Expr::column(ColumnId(0), boundary_ty)]);
-    assert_arrow_row_parity(&builtin_call(S::StBoundary, vec![bg]), &schema, &boundary_batch, &ctx);
+    let p0 = builtin_call(S::StMakePoint, vec![Expr::Literal(Value::F64(0.0)), Expr::Literal(Value::F64(0.0))]);
+    let eq_line = builtin_call(S::StGeomFromText, vec![Expr::Literal(Value::Utf8("LINESTRING(0 0,10 0)".into()))]);
+    for expr in [
+        builtin_call(S::StBoundary, vec![bg.clone()]),
+        builtin_call(S::StPointOnSurface, vec![bg.clone()]),
+        builtin_call(S::StConvexHull, vec![bg.clone()]),
+        builtin_call(S::StRelate, vec![bg.clone(), p0.clone()]),
+        builtin_call(S::StRelate, vec![bg, p0.clone(), Expr::Literal(Value::Utf8("T*****FF*".into()))]),
+        builtin_call(S::StLineInterpolatePoint, vec![eq_line.clone(), Expr::Literal(Value::F64(0.5))]),
+        builtin_call(S::StLineLocatePoint, vec![eq_line, p0.clone()]),
+    ] {
+        assert_arrow_row_parity(&expr, &schema, &boundary_batch, &ctx);
+    }
+    let pt_rows = [
+        Value::Utf8("POINT(1 0)".into()),
+        Value::Utf8("POINT(0 1)".into()),
+        Value::Utf8("POINT EMPTY".into()),
+        Value::Null,
+    ];
+    let pt_ty = LogicalType::Scalar(ScalarType::Utf8).maybe();
+    let pt_batch = typed_batch(&[(&pt_ty, &pt_rows)], &budget);
+    let pg = builtin_call(S::StGeomFromText, vec![Expr::column(ColumnId(0), pt_ty)]);
+    for expr in [
+        builtin_call(S::StAzimuth, vec![p0.clone(), pg.clone()]),
+        builtin_call(S::StProject, vec![pg.clone(), Expr::Literal(Value::I64(1000)), Expr::Literal(Value::F64(90.0))]),
+        builtin_call(S::StMakeLine, vec![p0, pg]),
+    ] {
+        assert_arrow_row_parity(&expr, &schema, &pt_batch, &ctx);
+    }
 }

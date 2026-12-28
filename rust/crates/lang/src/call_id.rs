@@ -30,6 +30,7 @@ pub enum AggregateId {
     StExtent,
     StCollect,
     StUnion,
+    StMakeLine,
     Extension(ExtensionFnId),
 }
 

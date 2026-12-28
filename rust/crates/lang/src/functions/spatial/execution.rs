@@ -4,8 +4,10 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 
 use rtdb_geometry::{
-    Coords, Geometry, GeometrySpace, GeometryWork, Kind, LARGE, Pos, arcs,
-    measure::{Measurement, measure}, operations::Overlay, predicates::{self, TopologyPredicate}, wkb, wkt,
+    Coords, Geometry, GeometryBound, GeometryRefusal, GeometryRefusalCode, GeometrySpace,
+    GeometryWork, Kind, LARGE, Pos, TierBound, arcs, construction, extent,
+    measure::{Measurement, measure}, operations::{self, Overlay},
+    predicates::{self, TopologyPredicate}, wkb, wkt,
 };
 use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS, geometry_error, invalid};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
@@ -187,9 +189,183 @@ pub(super) fn eval_st_buffer(args: &[Value], ctx: &EvalContext<'_>) -> Result<Va
 
 pub(super) fn eval_st_boundary(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     eval_st_unary(args, ctx, |geometry, work| {
-        let result = rtdb_geometry::operations::boundary(geometry, work).map_err(geometry_error)?;
+        let result = operations::boundary(geometry, work).map_err(geometry_error)?;
         tagged_result(result, work)
     })
+}
+
+pub(super) fn eval_st_relate(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a, b] = args else { return Err(invalid("ST_Relate expects 2 arguments")); };
+    if spatial_step::pair_null(is_null(a), is_null(b)) { return Ok(Value::Null); }
+    let (Value::Binary(ab), Value::Binary(bb)) = (a, b) else {
+        return Err(invalid("ST_Relate requires binary geometry"));
+    };
+    let _lease = ctx.budget.reserve(WORK_BYTES)?;
+    let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
+    let la = Location::decode(ab, &mut work)?;
+    let lb = Location::decode(bb, &mut work)?;
+    let matrix = predicates::relate(&la.geometry, &lb.geometry, &mut work).map_err(geometry_error)?;
+    Ok(Value::Utf8(matrix))
+}
+
+pub(super) fn eval_st_relate_pattern(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a, b, pattern] = args else { return Err(invalid("ST_Relate expects 3 arguments")); };
+    if spatial_step::spatial_null(is_null(a), is_null(b), is_null(pattern)) { return Ok(Value::Null); }
+    let (Value::Binary(ab), Value::Binary(bb), Value::Utf8(pattern)) = (a, b, pattern) else {
+        return Err(invalid("ST_Relate requires binary geometries and a text pattern"));
+    };
+    let _lease = ctx.budget.reserve(WORK_BYTES)?;
+    let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
+    let la = Location::decode(ab, &mut work)?;
+    let lb = Location::decode(bb, &mut work)?;
+    let matched = predicates::relate_pattern(&la.geometry, &lb.geometry, pattern, &mut work).map_err(geometry_error)?;
+    Ok(Value::Bool(matched))
+}
+
+pub(super) fn eval_st_azimuth(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a, b] = args else { return Err(invalid("ST_Azimuth expects 2 arguments")); };
+    if spatial_step::pair_null(is_null(a), is_null(b)) { return Ok(Value::Null); }
+    let (Value::Binary(ab), Value::Binary(bb)) = (a, b) else {
+        return Err(invalid("ST_Azimuth requires binary geometry"));
+    };
+    let _lease = ctx.budget.reserve(WORK_BYTES)?;
+    let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
+    let la = Location::decode(ab, &mut work)?;
+    let lb = Location::decode(bb, &mut work)?;
+    if la.geometry.kind != Kind::Point || lb.geometry.kind != Kind::Point {
+        return Err(invalid("ST_Azimuth requires Point operands"));
+    }
+    match (&la.geometry.coords, &lb.geometry.coords) {
+        (Coords::Point(from), Coords::Point(to)) => Ok(Value::F64(construction::initial_bearing(*from, *to))),
+        (Coords::Empty, _) | (_, Coords::Empty) => Ok(Value::Null),
+        _ => Err(invalid("ST_Azimuth requires Point operands")),
+    }
+}
+
+pub(super) fn eval_st_project(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [point, distance, azimuth] = args else {
+        return Err(invalid("ST_Project expects a point, distance in metres and azimuth in degrees"));
+    };
+    if spatial_step::spatial_null(is_null(point), is_null(distance), is_null(azimuth)) {
+        return Ok(Value::Null);
+    }
+    let Value::Binary(bytes) = point else {
+        return Err(invalid("ST_Project requires binary geometry"));
+    };
+    let distance_m = number(distance).ok_or_else(|| invalid("ST_Project requires a numeric distance"))?;
+    let azimuth_deg = number(azimuth).ok_or_else(|| invalid("ST_Project requires a numeric azimuth"))?;
+    let _lease = ctx.budget.reserve(WORK_BYTES)?;
+    let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
+    let geometry = decode_geometry(bytes, &mut work)?;
+    let result = construction::destination(geometry, azimuth_deg, distance_m, &mut work).map_err(geometry_error)?;
+    tagged_result(result, &mut work)
+}
+
+pub(super) fn eval_st_point_on_surface(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_st_unary(args, ctx, |geometry, work| {
+        let result = operations::point_on_surface(geometry, work).map_err(geometry_error)?;
+        tagged_result(result, work)
+    })
+}
+
+pub(super) fn eval_st_convex_hull(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_st_unary(args, ctx, |geometry, work| {
+        let result = operations::convex_hull(geometry, work).map_err(geometry_error)?;
+        tagged_result(result, work)
+    })
+}
+
+pub(super) fn eval_st_line_interpolate_point(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [line, fraction] = args else {
+        return Err(invalid("ST_LineInterpolatePoint expects a LineString and a fraction"));
+    };
+    if spatial_step::pair_null(is_null(line), is_null(fraction)) { return Ok(Value::Null); }
+    let fraction = number(fraction).ok_or_else(|| invalid("ST_LineInterpolatePoint requires a numeric fraction"))?;
+    eval_st_unary(std::slice::from_ref(line), ctx, |geometry, work| {
+        let result = operations::line_interpolate_point(geometry, fraction, work).map_err(geometry_error)?;
+        tagged_result(result, work)
+    })
+}
+
+pub(super) fn eval_st_line_locate_point(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [line, point] = args else {
+        return Err(invalid("ST_LineLocatePoint expects a LineString and a Point"));
+    };
+    if spatial_step::pair_null(is_null(line), is_null(point)) { return Ok(Value::Null); }
+    let (Value::Binary(lb), Value::Binary(pb)) = (line, point) else {
+        return Err(invalid("ST_LineLocatePoint requires binary geometry"));
+    };
+    let _lease = ctx.budget.reserve(WORK_BYTES)?;
+    let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
+    let line = decode_geometry(lb, &mut work)?;
+    let point = decode_geometry(pb, &mut work)?;
+    let located = operations::line_locate_point(&line, &point, &mut work).map_err(geometry_error)?;
+    Ok(located.map_or(Value::Null, Value::F64))
+}
+
+fn append_makeline_points(points: &mut Vec<Pos>, geometry: &Geometry, work: &mut GeometryWork) -> Result<()> {
+    if !matches!(geometry.kind, Kind::Point | Kind::MultiPoint | Kind::LineString) {
+        return Err(invalid("ST_MakeLine requires Point, MultiPoint, or LineString inputs"));
+    }
+    work.charge(geometry.position_count().saturating_add(1)).map_err(geometry_error)?;
+    if geometry.is_empty() { return Ok(()); }
+    let mut push_point = |point: Pos| -> Result<()> {
+        if points.last() == Some(&point) { return Ok(()); }
+        if points.len() >= LARGE.ring_coordinates {
+            return Err(geometry_error(GeometryRefusal {
+                code: GeometryRefusalCode::SpatialWorkLimit,
+                message: "Invalid geometry: ST_MakeLine exceeds maximum LineString positions".into(),
+                bound: Some(GeometryBound { kind: TierBound::Array, limit: LARGE.ring_coordinates as u64 }),
+            }));
+        }
+        if let Some(more) = spatial_step::member_step(points.len(), points.capacity()) {
+            work.allocate(more * size_of::<Pos>()).map_err(geometry_error)?;
+            points.reserve_exact(more);
+        }
+        points.push(point);
+        Ok(())
+    };
+    match &geometry.coords {
+        Coords::Empty => Ok(()),
+        Coords::Point(p) => push_point(*p),
+        Coords::MultiPoint(ps) => {
+            for p in ps.iter().flatten() { push_point(*p)?; }
+            Ok(())
+        }
+        Coords::Points(ps) => {
+            for p in ps { push_point(*p)?; }
+            Ok(())
+        }
+        _ => Err(invalid("ST_MakeLine requires Point, MultiPoint, or LineString inputs")),
+    }
+}
+
+fn finish_makeline(points: Vec<Pos>, space: GeometrySpace, work: &mut GeometryWork) -> Result<Geometry> {
+    if points.len() < 2 {
+        return Ok(Geometry::new(Kind::LineString, Coords::Empty, space));
+    }
+    let line = Geometry::new(Kind::LineString, Coords::Points(points), space);
+    work.allocate(line.wkb_len()).map_err(geometry_error)?;
+    wkb::decode_with_work(&line.wkb(), &line.space, &LARGE, work).map_err(geometry_error)
+}
+
+pub(super) fn eval_st_makeline(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [a, b] = args else { return Err(invalid("ST_MakeLine expects 2 arguments")); };
+    if spatial_step::pair_null(is_null(a), is_null(b)) { return Ok(Value::Null); }
+    let (Value::Binary(ab), Value::Binary(bb)) = (a, b) else {
+        return Err(invalid("ST_MakeLine requires binary geometry"));
+    };
+    let _lease = ctx.budget.reserve(WORK_BYTES)?;
+    let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
+    let result = work.scoped(|work| {
+        let a = decode_geometry(ab, work)?;
+        let b = decode_geometry(bb, work)?;
+        let mut points = Vec::new();
+        append_makeline_points(&mut points, &a, work)?;
+        append_makeline_points(&mut points, &b, work)?;
+        finish_makeline(points, GeometrySpace::wgs84_xy(), work)
+    })?;
+    tagged_result(result, &mut work)
 }
 
 pub(super) fn eval_st_overlay(args: &[Value], ctx: &EvalContext<'_>, operation: Overlay) -> Result<Value> {
@@ -593,9 +769,10 @@ pub(super) fn envelope(geometry: &Geometry, work: &mut GeometryWork) -> Result<G
     finish_extent(state, geometry.space.clone(), work)
 }
 
-fn finish_extent(mut state: ExtentState, space: GeometrySpace, work: &mut GeometryWork) -> Result<Geometry> {
-    let bounds = state.bounds(work);
-    let (kind, coords) = match bounds {
+fn finish_extent_bounds(
+    bounds: Option<[f64; 4]>, samples: &[f64], samples_overflowed: bool, work: &mut GeometryWork,
+) -> Result<(Kind, Coords)> {
+    Ok(match bounds {
         None => (Kind::Polygon, Coords::Empty),
         Some([west, south, east, north]) => {
             let lo = [west, south];
@@ -611,11 +788,16 @@ fn finish_extent(mut state: ExtentState, space: GeometrySpace, work: &mut Geomet
                     let line = if north - south >= 180.0 { vec![lo, [west, 0.0], hi] } else { vec![lo, hi] };
                     (Kind::LineString, Coords::Points(line))
                 }
-                Envelope::Parallel => work.scoped(|work| envelope_parallel(&state.samples, state.samples_overflowed, west, east, south, work))?,
+                Envelope::Parallel => work.scoped(|work| envelope_parallel(samples, samples_overflowed, west, east, south, work))?,
                 Envelope::Area => envelope_area([west, south, east, north]),
             }
         }
-    };
+    })
+}
+
+fn finish_extent(mut state: ExtentState, space: GeometrySpace, work: &mut GeometryWork) -> Result<Geometry> {
+    let bounds = state.bounds(work);
+    let (kind, coords) = finish_extent_bounds(bounds, &state.samples, state.samples_overflowed, work)?;
     work.release(std::mem::take(&mut state.samples_bytes));
     drop(state);
     let result = Geometry::new(kind, coords, space);
@@ -623,10 +805,36 @@ fn finish_extent(mut state: ExtentState, space: GeometrySpace, work: &mut Geomet
     wkb::decode_with_work(&result.wkb(), &result.space, &LARGE, work).map_err(geometry_error)
 }
 
-impl ExtentState {
+/// Streaming SQL `ST_Extent` state backed by `rtdb_geometry::extent::State`
+/// for geographic span accumulation, ring-pole detection, band preservation
+/// and periodic compaction, alongside parallel sample tracking for SQL envelope parity.
+struct StreamingExtent {
+    inner: Option<extent::State>,
+    south: f64,
+    north: f64,
+    samples_overflowed: bool,
+    samples_compact_at: usize,
+    samples: Vec<f64>,
+    samples_bytes: usize,
+}
+
+impl StreamingExtent {
+    fn new() -> Self {
+        Self {
+            inner: None,
+            south: 90.0,
+            north: -90.0,
+            samples_overflowed: false,
+            samples_compact_at: LARGE.coordinates + 1,
+            samples: Vec::new(),
+            samples_bytes: 0,
+        }
+    }
+
     fn add_extent(&mut self, band: &mut Option<Geometry>, geometry: Geometry, work: &mut GeometryWork) -> Result<()> {
         let duplicate = band.as_ref().map(|first| first == &geometry);
-        match band_step(duplicate, self.south > self.north, || is_envelope_band(&geometry)) {
+        let pristine = self.inner.as_ref().is_none_or(extent::State::is_empty);
+        match band_step(duplicate, pristine, || is_envelope_band(&geometry)) {
             Band::Hold => *band = Some(geometry),
             Band::Repeat => work.release(geometry.retained_bytes()),
             Band::Fold => {
@@ -640,9 +848,69 @@ impl ExtentState {
         }
         Ok(())
     }
+
+    fn extend(&mut self, geometry: &Geometry, work: &mut GeometryWork) -> Result<()> {
+        let count = geometry.position_count();
+        if count == 0 { return Ok(()); }
+        let state = match &mut self.inner {
+            Some(state) => state,
+            None => self.inner.insert(extent::State::new(GeometrySpace::wgs84_xy()).map_err(geometry_error)?),
+        };
+        state.add(geometry, work).map_err(geometry_error)?;
+        geometry.for_each(|&[_, y]| {
+            self.south = self.south.min(y);
+            self.north = self.north.max(y);
+        });
+        self.update_samples(geometry, count, work)
+    }
+
+    fn update_samples(&mut self, geometry: &Geometry, count: usize, work: &mut GeometryWork) -> Result<()> {
+        if self.samples_overflowed { return Ok(()); }
+        let level = arcs::direction([0., self.south]);
+        if spatial_step::keep_samples(level == arcs::direction([0., self.north]), level == arcs::direction([0., 0.])) {
+            reserve_batch(&mut self.samples, &mut self.samples_bytes, count, work, |xs| {
+                xs.sort_unstable_by(f64::total_cmp);
+                xs.dedup();
+            })?;
+            geometry.for_each(|&[x, _]| self.samples.push(x));
+            if self.samples.len() >= self.samples_compact_at {
+                work.charge(self.samples.len()).map_err(geometry_error)?;
+                self.samples.sort_unstable_by(f64::total_cmp);
+                self.samples.dedup();
+                if self.samples.len() > LARGE.coordinates {
+                    work.release(std::mem::take(&mut self.samples_bytes));
+                    self.samples = Vec::new();
+                    self.samples_overflowed = true;
+                } else {
+                    self.samples_compact_at = LARGE.coordinates.saturating_add(4096);
+                }
+            }
+        } else {
+            work.release(std::mem::take(&mut self.samples_bytes));
+            self.samples = Vec::new();
+        }
+        Ok(())
+    }
+
+    fn finish_streaming(mut self, space: GeometrySpace, work: &mut GeometryWork) -> Result<Geometry> {
+        let bounds = self.inner.as_ref()
+            .map(|state| state.bounds(work).map_err(geometry_error))
+            .transpose()?
+            .flatten()
+            .map(|[west, south, east, north]| {
+                let east = if east > 180.0 { arcs::add_up(east, -360.0).min(180.0) } else { east };
+                [west, south, east, north]
+            });
+        let (kind, coords) = finish_extent_bounds(bounds, &self.samples, self.samples_overflowed, work)?;
+        work.release(std::mem::take(&mut self.samples_bytes));
+        drop(self);
+        let result = Geometry::new(kind, coords, space);
+        work.allocate(result.retained_bytes()).map_err(geometry_error)?;
+        wkb::decode_with_work(&result.wkb(), &result.space, &LARGE, work).map_err(geometry_error)
+    }
 }
 
-impl Reduction<ExtentState, Geometry> {
+impl Reduction<StreamingExtent, Geometry, Pos> {
     fn add_member(&mut self, geometry: Geometry, work: &mut GeometryWork) -> Result<()> {
         match self {
             Self::Extent { state, band } => state.add_extent(band, geometry, work)?,
@@ -658,7 +926,7 @@ impl Reduction<ExtentState, Geometry> {
                     UnionState::Empty => UnionState::Single(geometry),
                     UnionState::Single(current) | UnionState::Dissolved(current) => {
                         let merged = work.scoped(|work| {
-                            rtdb_geometry::operations::overlay(&current, &geometry, Overlay::Union, work)
+                            operations::overlay(&current, &geometry, Overlay::Union, work)
                                 .map_err(geometry_error)
                         })?;
                         let current_bytes = current.retained_bytes();
@@ -672,6 +940,12 @@ impl Reduction<ExtentState, Geometry> {
                     }
                 };
             }
+            Self::MakeLine(points) => {
+                append_makeline_points(points, &geometry, work)?;
+                let bytes = geometry.retained_bytes();
+                drop(geometry);
+                work.release(bytes);
+            }
         }
         Ok(())
     }
@@ -680,7 +954,7 @@ impl Reduction<ExtentState, Geometry> {
         let space = GeometrySpace::wgs84_xy();
         match self {
             Self::Extent { band: Some(band), .. } => Ok(band),
-            Self::Extent { state, band: None } => finish_extent(state, space, work),
+            Self::Extent { state, band: None } => state.finish_streaming(space, work),
             Self::Collect(members) => {
                 let collection = Geometry::new(Kind::GeometryCollection, Coords::Collection(members), space);
                 work.allocate(collection.wkb_len()).map_err(geometry_error)?;
@@ -692,11 +966,12 @@ impl Reduction<ExtentState, Geometry> {
             {
                 let empty = Geometry::new(Kind::GeometryCollection, Coords::Empty, space);
                 work.scoped(|work| {
-                    rtdb_geometry::operations::overlay(&geometry, &empty, Overlay::Union, work)
+                    operations::overlay(&geometry, &empty, Overlay::Union, work)
                         .map_err(geometry_error)
                 })
             }
             Self::Union(UnionState::Single(geometry) | UnionState::Dissolved(geometry)) => Ok(geometry),
+            Self::MakeLine(points) => finish_makeline(points, space, work),
         }
     }
 }
@@ -711,13 +986,13 @@ impl SpatialAggregate {
         let _lease = budget.reserve(WORK_BYTES)?;
         let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
         let result = work.scoped(|work| -> Result<Option<Geometry>> {
-            let mut group: Option<Reduction<ExtentState, Geometry>> = None;
+            let mut group: Option<Reduction<StreamingExtent, Geometry, Pos>> = None;
             for row in rows {
                 let row = row?;
                 if is_null(row.as_ref()) { continue; }
                 let Value::Binary(bytes) = row.as_ref() else { return Err(invalid("Expected binary geometry")); };
                 let geometry = decode_geometry(bytes, work)?;
-                let reduction = group.get_or_insert_with(|| self.reduction(|| ExtentState::new(true)));
+                let reduction = group.get_or_insert_with(|| self.reduction(StreamingExtent::new));
                 if self.release_empty(|| geometry.is_empty()) {
                     work.release(geometry.retained_bytes());
                     continue;

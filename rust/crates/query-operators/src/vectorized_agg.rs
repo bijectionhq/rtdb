@@ -243,7 +243,7 @@ impl VectorizedKind {
             AggregateFunction::Max => Fold::Max,
             // Page-backed aggregates retain selected positions across batches.
             AggregateFunction::ArrayAgg | AggregateFunction::VecAgg | AggregateFunction::Percentile { .. }
-            | AggregateFunction::StExtent | AggregateFunction::StCollect | AggregateFunction::StUnion
+            | AggregateFunction::StExtent | AggregateFunction::StCollect | AggregateFunction::StUnion | AggregateFunction::StMakeLine
             | AggregateFunction::Count | AggregateFunction::CountStar | AggregateFunction::Every | AggregateFunction::Any
             | AggregateFunction::VariancePopulation | AggregateFunction::VarianceSample
             | AggregateFunction::StddevPopulation | AggregateFunction::StddevSample => return None,

@@ -18,6 +18,9 @@ use execution::{
     eval_st_within, eval_st_distance, eval_st_dwithin, tagged, envelope, eval_st_unary, eval_st_measure,
     eval_st_geomfromwkb, eval_constructor, eval_ordinate, eval_bound, eval_num_geometries,
     eval_geometry_n, eval_npoints, eval_st_buffer, eval_st_boundary, eval_st_overlay,
+    eval_st_relate, eval_st_relate_pattern, eval_st_azimuth, eval_st_project,
+    eval_st_point_on_surface, eval_st_convex_hull, eval_st_line_interpolate_point,
+    eval_st_line_locate_point, eval_st_makeline,
 };
 #[cfg(feature = "eval")]
 use rtdb_geometry::{centroid, measure::Measurement, operations::Overlay, predicates::TopologyPredicate, spatial_read::geometry_error, wkt};
@@ -81,6 +84,33 @@ pub fn defs() -> Vec<FunctionDef> {
         definition(ScalarId::StBuffer, "st_buffer", Params::fixed([TypePattern::Binary, TypePattern::Numeric]),
             ScalarType::Binary, callback!(eval_st_buffer)),
         definition(ScalarId::StBoundary, "st_boundary", unary(), ScalarType::Binary, callback!(eval_st_boundary)),
+        FunctionDef {
+            id: ScalarId::StRelate,
+            names: Nameable::named("st_relate"),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: pair(),
+                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Utf8)),
+                    kernel: Kernel::Elementwise(callback!(eval_st_relate)),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Binary, TypePattern::Binary, TypePattern::Text]),
+                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool)),
+                    kernel: Kernel::Elementwise(callback!(eval_st_relate_pattern)),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
+        },
+        definition(ScalarId::StAzimuth, "st_azimuth", pair(), ScalarType::F64, callback!(eval_st_azimuth)),
+        definition(ScalarId::StProject, "st_project", Params::fixed([TypePattern::Binary, TypePattern::Numeric, TypePattern::Numeric]),
+            ScalarType::Binary, callback!(eval_st_project)),
+        definition(ScalarId::StPointOnSurface, "st_pointonsurface", unary(), ScalarType::Binary, callback!(eval_st_point_on_surface)),
+        definition(ScalarId::StConvexHull, "st_convexhull", unary(), ScalarType::Binary, callback!(eval_st_convex_hull)),
+        definition(ScalarId::StLineInterpolatePoint, "st_lineinterpolatepoint", Params::fixed([TypePattern::Binary, TypePattern::Numeric]),
+            ScalarType::Binary, callback!(eval_st_line_interpolate_point)),
+        definition(ScalarId::StLineLocatePoint, "st_linelocatepoint", pair(), ScalarType::F64, callback!(eval_st_line_locate_point)),
+        definition(ScalarId::StMakeLine, "st_makeline", pair(), ScalarType::Binary, callback!(eval_st_makeline)),
         overlay(ScalarId::StIntersection, callback!(|a, c| eval_st_overlay(a, c, Overlay::Intersection))),
         overlay(ScalarId::StUnion, callback!(|a, c| eval_st_overlay(a, c, Overlay::Union))),
         overlay(ScalarId::StDifference, callback!(|a, c| eval_st_overlay(a, c, Overlay::Difference))),
@@ -289,12 +319,169 @@ mod construction_tests {
         }
         assert!(call("st_boundary", &[wkt("GEOMETRYCOLLECTION(POINT(0 0),LINESTRING(0 0,1 0))")]).is_err());
     }
+
+    #[test]
+    fn relate_computes_de9im_matrix_matches_patterns_and_propagates_null() {
+        let poly = wkt("POLYGON((0 0,2 0,2 2,0 2,0 0))");
+        let inside = point(1., 1.);
+        let edge = point(0., 1.);
+        let outside = point(5., 5.);
+        let bad = Value::Binary(vec![0]);
+
+        assert_eq!(call("st_relate", &[poly.clone(), inside.clone()]).unwrap(), Value::Utf8("0F2FF1FF2".into()));
+        assert_eq!(call("st_relate", &[poly.clone(), edge.clone()]).unwrap(), Value::Utf8("FF20F1FF2".into()));
+        assert_eq!(call("st_relate", &[poly.clone(), outside.clone()]).unwrap(), Value::Utf8("FF2FF10F2".into()));
+
+        // Contains pattern T*****FF* and case-insensitive t/f matching.
+        assert_eq!(call("st_relate", &[poly.clone(), inside.clone(), Value::Utf8("T*****FF*".into())]).unwrap(), Value::Bool(true));
+        assert_eq!(call("st_relate", &[poly.clone(), inside.clone(), Value::Utf8("t*****ff*".into())]).unwrap(), Value::Bool(true));
+        assert_eq!(call("st_relate", &[poly.clone(), edge, Value::Utf8("T*****FF*".into())]).unwrap(), Value::Bool(false));
+        assert_eq!(call("st_relate", &[poly.clone(), outside, Value::Utf8("FF*FF****".into())]).unwrap(), Value::Bool(true));
+
+        // Invalid pattern is refused; NULL propagates before decoding or pattern validation.
+        assert!(call("st_relate", &[poly.clone(), inside.clone(), Value::Utf8("SHORT".into())]).is_err());
+        assert!(call("st_relate", &[poly.clone(), inside.clone(), Value::Utf8("T*****FFX".into())]).is_err());
+        assert_eq!(call("st_relate", &[bad.clone(), Value::Null]).unwrap(), Value::Null);
+        assert_eq!(call("st_relate", &[Value::Null, bad.clone()]).unwrap(), Value::Null);
+        assert_eq!(call("st_relate", &[bad.clone(), poly.clone(), Value::Null]).unwrap(), Value::Null);
+        assert_eq!(call("st_relate", &[Value::Null, poly, Value::Utf8("BAD".into())]).unwrap(), Value::Null);
+    }
+
+    #[test]
+    fn azimuth_and_project_round_trip_in_degrees_and_enforce_point_contracts() {
+        let origin = point(0., 0.);
+        assert_eq!(call("st_azimuth", &[origin.clone(), origin.clone()]).unwrap(), Value::F64(0.0));
+        let Value::F64(east) = call("st_azimuth", &[origin.clone(), point(1., 0.)]).unwrap() else { panic!() };
+        assert!((east - 90.0).abs() < 1e-9, "{east}");
+        let Value::F64(south) = call("st_azimuth", &[origin.clone(), point(0., -1.)]).unwrap() else { panic!() };
+        assert!((south - 180.0).abs() < 1e-9, "{south}");
+        let Value::F64(west) = call("st_azimuth", &[origin.clone(), point(-1., 0.)]).unwrap() else { panic!() };
+        assert!((west - 270.0).abs() < 1e-9, "{west}");
+
+        // Round-trip ST_Project(point, distance_m, azimuth_deg) with ST_Azimuth and ST_Distance.
+        let start = point(12.5, 41.9);
+        let projected = call("st_project", &[start.clone(), Value::I64(25_000), Value::F64(37.0)]).unwrap();
+        let Value::F64(bearing) = call("st_azimuth", &[start.clone(), projected.clone()]).unwrap() else { panic!() };
+        assert!((bearing - 37.0).abs() < 1e-7, "{bearing}");
+        let Value::F64(dist) = call("st_distance", &[start.clone(), projected]).unwrap() else { panic!() };
+        assert!((dist - 25_000.0).abs() < 1e-3, "{dist}");
+        assert_eq!(call("st_project", &[start.clone(), Value::I64(0), Value::I64(90)]).unwrap(), start);
+
+        // Empties, NULL propagation, and refusals.
+        let empty_pt = wkt("POINT EMPTY");
+        assert_eq!(call("st_azimuth", &[empty_pt.clone(), start.clone()]).unwrap(), Value::Null);
+        assert_eq!(call("st_azimuth", &[start.clone(), empty_pt.clone()]).unwrap(), Value::Null);
+        assert_eq!(call("st_project", &[empty_pt.clone(), Value::I64(100), Value::I64(45)]).unwrap(), empty_pt);
+        assert_eq!(call("st_azimuth", &[Value::Null, start.clone()]).unwrap(), Value::Null);
+        assert_eq!(call("st_project", &[Value::Null, Value::I64(-1), Value::F64(f64::NAN)]).unwrap(), Value::Null);
+        assert_eq!(call("st_project", &[start.clone(), Value::Null, Value::I64(45)]).unwrap(), Value::Null);
+        assert_eq!(call("st_project", &[start.clone(), Value::I64(100), Value::Null]).unwrap(), Value::Null);
+
+        let line = wkt("LINESTRING(0 0,1 0)");
+        assert!(call("st_azimuth", &[line.clone(), start.clone()]).is_err());
+        assert!(call("st_azimuth", &[wkt("POLYGON EMPTY"), start.clone()]).is_err());
+        assert!(call("st_project", &[line, Value::I64(100), Value::I64(45)]).is_err());
+        assert!(call("st_project", &[start.clone(), Value::F64(-1.0), Value::I64(45)]).is_err());
+        assert!(call("st_project", &[start, Value::I64(100), Value::F64(f64::NAN)]).is_err());
+    }
+
+    #[test]
+    fn point_on_surface_and_convex_hull_handle_concave_holed_empty_and_null() {
+        // Concave U-shape whose centroid lies outside the polygon.
+        let u_shape = wkt("POLYGON((0 0,4 0,4 4,3 4,3 1,1 1,1 4,0 4,0 0))");
+        let u_pt = call("st_pointonsurface", std::slice::from_ref(&u_shape)).unwrap();
+        assert_eq!(call("st_geometrytype", std::slice::from_ref(&u_pt)).unwrap(), Value::Utf8("ST_Point".into()));
+        assert_eq!(call("st_contains", &[u_shape.clone(), u_pt]).unwrap(), Value::Bool(true));
+
+        // Holed donut whose centroid falls in the hole.
+        let donut = wkt("POLYGON((0 0,6 0,6 6,0 6,0 0),(1 1,1 5,5 5,5 1,1 1))");
+        let d_pt = call("st_pointonsurface", std::slice::from_ref(&donut)).unwrap();
+        assert_eq!(call("st_contains", &[donut, d_pt]).unwrap(), Value::Bool(true));
+
+        let empty_pos = call("st_pointonsurface", &[wkt("POLYGON EMPTY")]).unwrap();
+        assert_eq!(call("st_geometrytype", std::slice::from_ref(&empty_pos)).unwrap(), Value::Utf8("ST_Point".into()));
+        assert_eq!(call("st_isempty", &[empty_pos]).unwrap(), Value::Bool(true));
+        assert_eq!(call("st_pointonsurface", &[Value::Null]).unwrap(), Value::Null);
+
+        // Convex hull of concave U-shape covers it and becomes a convex Polygon.
+        let hull = call("st_convexhull", std::slice::from_ref(&u_shape)).unwrap();
+        assert_eq!(call("st_geometrytype", std::slice::from_ref(&hull)).unwrap(), Value::Utf8("ST_Polygon".into()));
+        assert_eq!(call("st_covers", &[hull, u_shape]).unwrap(), Value::Bool(true));
+
+        let collinear = call("st_convexhull", &[wkt("MULTIPOINT((0 0),(5 0),(10 0))")]).unwrap();
+        assert_eq!(call("st_geometrytype", &[collinear]).unwrap(), Value::Utf8("ST_LineString".into()));
+
+        let empty_hull = call("st_convexhull", &[wkt("MULTIPOINT EMPTY")]).unwrap();
+        assert_eq!(call("st_isempty", &[empty_hull]).unwrap(), Value::Bool(true));
+        assert_eq!(call("st_convexhull", &[Value::Null]).unwrap(), Value::Null);
+        assert!(call("st_convexhull", &[wkt("MULTIPOINT((0 0),(120 0),(-120 0))")]).is_err());
+    }
+
+    #[test]
+    fn linear_referencing_round_trips_and_validates_operands() {
+        let eq = wkt("LINESTRING(0 0,10 0)");
+        let start = call("st_lineinterpolatepoint", &[eq.clone(), Value::I64(0)]).unwrap();
+        assert_eq!(start, point(0., 0.));
+        let end = call("st_lineinterpolatepoint", &[eq.clone(), Value::I64(1)]).unwrap();
+        assert_eq!(end, point(10., 0.));
+        let quarter = call("st_lineinterpolatepoint", &[eq.clone(), Value::F64(0.25)]).unwrap();
+        let Value::F64(qx) = call("st_x", std::slice::from_ref(&quarter)).unwrap() else { panic!() };
+        assert!((qx - 2.5).abs() < 1e-7, "{qx}");
+
+        let Value::F64(loc) = call("st_linelocatepoint", &[eq.clone(), quarter]).unwrap() else { panic!() };
+        assert!((loc - 0.25).abs() < 1e-7, "{loc}");
+        let Value::F64(off_loc) = call("st_linelocatepoint", &[eq.clone(), point(5., 2.)]).unwrap() else { panic!() };
+        assert!((off_loc - 0.5).abs() < 1e-5, "{off_loc}");
+
+        // Empty and NULL handling.
+        let empty_line = wkt("LINESTRING EMPTY");
+        let empty_interp = call("st_lineinterpolatepoint", &[empty_line.clone(), Value::F64(0.5)]).unwrap();
+        assert_eq!(call("st_geometrytype", std::slice::from_ref(&empty_interp)).unwrap(), Value::Utf8("ST_Point".into()));
+        assert_eq!(call("st_isempty", &[empty_interp]).unwrap(), Value::Bool(true));
+        assert_eq!(call("st_linelocatepoint", &[empty_line, point(0., 0.)]).unwrap(), Value::Null);
+        assert_eq!(call("st_linelocatepoint", &[eq.clone(), wkt("POINT EMPTY")]).unwrap(), Value::Null);
+        assert_eq!(call("st_lineinterpolatepoint", &[Value::Null, Value::F64(0.5)]).unwrap(), Value::Null);
+        assert_eq!(call("st_lineinterpolatepoint", &[eq.clone(), Value::Null]).unwrap(), Value::Null);
+        assert_eq!(call("st_linelocatepoint", &[Value::Null, point(0., 0.)]).unwrap(), Value::Null);
+        assert_eq!(call("st_linelocatepoint", &[eq.clone(), Value::Null]).unwrap(), Value::Null);
+
+        // Invalid fraction or operand kind refused cleanly.
+        for bad in [-0.01, 1.01, f64::NAN, f64::INFINITY] {
+            assert!(call("st_lineinterpolatepoint", &[eq.clone(), Value::F64(bad)]).is_err());
+        }
+        assert!(call("st_lineinterpolatepoint", &[point(0., 0.), Value::F64(0.5)]).is_err());
+        assert!(call("st_linelocatepoint", &[point(0., 0.), point(0., 0.)]).is_err());
+        assert!(call("st_linelocatepoint", &[eq, wkt("LINESTRING(0 0,1 0)")]).is_err());
+    }
+
+    #[test]
+    fn makeline_scalar_connects_points_lines_skips_consecutive_dups_and_refuses_areas() {
+        let a = point(0., 0.);
+        let b = point(1., 1.);
+        let line = call("st_makeline", &[a.clone(), b.clone()]).unwrap();
+        assert_eq!(line, wkt("LINESTRING(0 0,1 1)"));
+
+        // Joins LineString + MultiPoint while deduplicating consecutive shared vertex.
+        let joined = call("st_makeline", &[line.clone(), wkt("MULTIPOINT((1 1),(2 0))")]).unwrap();
+        assert_eq!(joined, wkt("LINESTRING(0 0,1 1,2 0)"));
+
+        // Fewer than 2 distinct points -> LINESTRING EMPTY; NULL propagates before decoding.
+        assert_eq!(call("st_makeline", &[a.clone(), a.clone()]).unwrap(), wkt("LINESTRING EMPTY"));
+        assert_eq!(call("st_makeline", &[a.clone(), wkt("POINT EMPTY")]).unwrap(), wkt("LINESTRING EMPTY"));
+        assert_eq!(call("st_makeline", &[Value::Binary(vec![0]), Value::Null]).unwrap(), Value::Null);
+        assert_eq!(call("st_makeline", &[Value::Null, a.clone()]).unwrap(), Value::Null);
+
+        // Disallowed kinds refused even when empty.
+        for bad in ["POLYGON((0 0,1 0,1 1,0 0))", "POLYGON EMPTY", "MULTILINESTRING((0 0,1 0))", "GEOMETRYCOLLECTION EMPTY"] {
+            assert!(call("st_makeline", &[a.clone(), wkt(bad)]).is_err(), "{bad}");
+        }
+    }
 }
 
 #[cfg(all(test, feature = "eval"))]
 mod aggregate_tests {
     use super::execution::tests::call;
-    use crate::aggregate::SpatialAggregate::{self, Collect, Extent, Union};
+    use crate::aggregate::SpatialAggregate::{self, Collect, Extent, MakeLine, Union};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_geometry::LARGE;
     use super::Value;
@@ -310,7 +497,7 @@ mod aggregate_tests {
 
     #[test]
     fn spatial_aggregates_distinguish_absence_and_typed_empty_members() {
-        for operation in [Extent, Collect, Union] {
+        for operation in [Extent, Collect, Union, MakeLine] {
             assert_eq!(reduce(operation, &[]).unwrap(), Value::Null);
             assert_eq!(reduce(operation, &[Value::Null, Value::Undefined]).unwrap(), Value::Null);
             assert!(reduce(operation, &[Value::Binary(vec![0])]).is_err());
@@ -320,6 +507,7 @@ mod aggregate_tests {
         assert_eq!(reduce(Extent, &empty).unwrap(), geometry("POLYGON EMPTY"));
         assert_eq!(reduce(Collect, &empty).unwrap(), geometry("GEOMETRYCOLLECTION(POINT EMPTY,LINESTRING EMPTY)"));
         assert_eq!(reduce(Union, &empty).unwrap(), geometry("GEOMETRYCOLLECTION EMPTY"));
+        assert_eq!(reduce(MakeLine, &empty).unwrap(), geometry("LINESTRING EMPTY"));
         let point = geometry("POINT(3 4)");
         let rows = [point.clone(), Value::Null, geometry("GEOMETRYCOLLECTION(POINT EMPTY)"), point];
         assert_eq!(reduce(Collect, &rows).unwrap(),
@@ -348,12 +536,15 @@ mod aggregate_tests {
     fn extent_preserves_duplicate_envelope_bands_and_streams_large_point_groups() {
         let band = call("st_makeenvelope", &[-180., 10., 180., 20.].map(Value::F64)).unwrap();
         let cap = call("st_makeenvelope", &[-180., 80., 180., 90.].map(Value::F64)).unwrap();
+        let globe = call("st_makeenvelope", &[-180., -90., 180., 90.].map(Value::F64)).unwrap();
         let empty = geometry("POINT EMPTY");
-        for shape in [&band, &cap] {
+        for shape in [&band, &cap, &globe] {
             assert_eq!(reduce(Extent, &[shape.clone()]).unwrap(), *shape);
             assert_eq!(reduce(Extent, &[shape.clone(), shape.clone()]).unwrap(), *shape);
             assert_eq!(reduce(Extent, &[empty.clone(), shape.clone(), Value::Null, shape.clone()]).unwrap(), *shape);
         }
+        // Full-globe extent combined with another point stays the full globe.
+        assert_eq!(reduce(Extent, &[globe.clone(), geometry("POINT(12 34)")]).unwrap(), globe);
         // Stream 50,000 points across a group without exceeding the 8 MiB scratch lease.
         let count = 50_000usize;
         let rows = (0..count).map(|i| {
@@ -463,5 +654,42 @@ mod aggregate_tests {
         let expected_poly = call("st_union", &[single_mp, empty]).unwrap();
         assert_eq!(canonical_poly, expected_poly);
         assert_eq!(call("st_geometrytype", &[canonical_poly]).unwrap(), Value::Utf8("ST_Polygon".into()));
+    }
+
+    #[test]
+    fn makeline_aggregate_collects_ordered_points_dedups_consecutive_and_enforces_limits() {
+        let rows = [
+            Value::Null,
+            geometry("POINT EMPTY"),
+            geometry("POINT(0 0)"),
+            geometry("POINT(0 0)"),
+            geometry("MULTIPOINT((1 0),(1 1))"),
+            geometry("LINESTRING(1 1,2 1,2 2)"),
+            Value::Null,
+        ];
+        assert_eq!(reduce(MakeLine, &rows).unwrap(), geometry("LINESTRING(0 0,1 0,1 1,2 1,2 2)"));
+
+        // Fewer than 2 distinct points produces LINESTRING EMPTY.
+        assert_eq!(reduce(MakeLine, &[geometry("POINT(5 5)")]).unwrap(), geometry("LINESTRING EMPTY"));
+        assert_eq!(
+            reduce(MakeLine, &[geometry("POINT(5 5)"), geometry("POINT(5 5)")]).unwrap(),
+            geometry("LINESTRING EMPTY"),
+        );
+
+        // Disallowed kinds are refused cleanly.
+        for bad in ["POLYGON((0 0,1 0,1 1,0 0))", "POLYGON EMPTY", "MULTILINESTRING((0 0,1 0))", "GEOMETRYCOLLECTION(POINT(0 0))"] {
+            assert!(reduce(MakeLine, &[geometry("POINT(0 0)"), geometry(bad)]).is_err(), "{bad}");
+        }
+
+        // Exceeding LARGE.ring_coordinates distinct vertices is refused cleanly.
+        let too_many: Vec<Value> = (0..=LARGE.ring_coordinates)
+            .map(|i| {
+                super::GeometryInput::Point([-10.0 + (i as f64) * 0.001, 0.0])
+                    .encode(&mut rtdb_geometry::GeometryWork::default())
+                    .map(Value::Binary)
+                    .unwrap()
+            })
+            .collect();
+        assert!(reduce(MakeLine, &too_many).is_err());
     }
 }

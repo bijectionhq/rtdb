@@ -1426,10 +1426,10 @@ pub(crate) fn is_modified(over: bool, filter: bool, within_group: bool, quantifi
     step::is_modified(over, filter, within_group, quantified, ordered)
 }
 
-/// Unmodified two-argument ST_Union resolves to the binary overlay scalar; one-argument or modified calls bind as the aggregate.
+/// Unmodified two-argument ST_Union and ST_MakeLine resolve to their binary scalars; one-argument or modified calls bind as aggregates.
 pub(crate) fn is_ordinary_aggregate_call(raw_name: &str, arity: usize, modified: bool) -> bool {
     match aggregate_function(raw_name) {
-        Some(OrdinaryAggregate::StUnion) => arity != 2 || modified,
+        Some(OrdinaryAggregate::StUnion | OrdinaryAggregate::StMakeLine) => arity != 2 || modified,
         Some(_) => true,
         None => percentile_kind(raw_name).is_some(),
     }

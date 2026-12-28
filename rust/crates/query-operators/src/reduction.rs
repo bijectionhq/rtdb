@@ -32,7 +32,7 @@ pub(crate) fn aggregate_types(expression: &AggregateExpr, input: LogicalType, gl
     };
     let typed = match expression.function {
         AggregateFunction::ArrayAgg | AggregateFunction::VecAgg
-        | AggregateFunction::StExtent | AggregateFunction::StCollect | AggregateFunction::StUnion => declared.join(&input),
+        | AggregateFunction::StExtent | AggregateFunction::StCollect | AggregateFunction::StUnion | AggregateFunction::StMakeLine => declared.join(&input),
         _ => declared,
     };
     let filtered = reduction_step::is_filtered_execution(

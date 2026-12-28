@@ -67,6 +67,8 @@ pub enum ScalarId {
     StGeomFromGeoJson, StAsGeoJson, StMakePoint, StMakeEnvelope, StX, StY, StIsEmpty, StGeometryType,
     StXMin, StYMin, StXMax, StYMax, StNumGeometries, StGeometryN, StNPoints,
     StBuffer, StBoundary, StIntersection, StUnion, StDifference, StSymDifference,
+    StRelate, StAzimuth, StProject, StPointOnSurface, StConvexHull,
+    StLineInterpolatePoint, StLineLocatePoint, StMakeLine,
     // Volatile & effects
     Random, GenRandomUuid,
     Sleep,

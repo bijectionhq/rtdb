@@ -19,7 +19,7 @@ pub enum AggregateOp<Fraction> {
     Percentile { kind: PercentileKind, fraction: Fraction, descending: bool },
     /// The SUM of SQL. It refuses a finite floating total outside the range of its type, where `Sum` gives an infinity.
     SqlSum,
-    StExtent, StCollect, StUnion,
+    StExtent, StCollect, StUnion, StMakeLine,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -41,6 +41,7 @@ pub open spec fn catalog<F>(op: AggregateOp<F>) -> I {
         AggregateOp::StExtent => I::StExtent,
         AggregateOp::StCollect => I::StCollect,
         AggregateOp::StUnion => I::StUnion,
+        AggregateOp::StMakeLine => I::StMakeLine,
         AggregateOp::VariancePopulation => I::VarPop,
         AggregateOp::VarianceSample => I::VarSamp,
         AggregateOp::StddevPopulation => I::StddevPop,
@@ -69,6 +70,7 @@ impl<F> AggregateOp<F> {
             Self::StExtent => I::StExtent,
             Self::StCollect => I::StCollect,
             Self::StUnion => I::StUnion,
+            Self::StMakeLine => I::StMakeLine,
             Self::Every => I::BoolAnd,
             Self::Any => I::BoolOr,
             Self::VariancePopulation => I::VarPop,
@@ -83,11 +85,11 @@ impl<F> AggregateOp<F> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out <==> (catalog(*self) is Count || catalog(*self) is Sum || catalog(*self) is Avg
             || catalog(*self) is Min || catalog(*self) is Max || catalog(*self) is ArrayAgg
-            || catalog(*self) is StExtent || catalog(*self) is StCollect || catalog(*self) is StUnion),
+            || catalog(*self) is StExtent || catalog(*self) is StCollect || catalog(*self) is StUnion || catalog(*self) is StMakeLine),
     ))]
     pub(crate) fn supports_distinct(&self) -> bool {
         matches!(self, Self::Count | Self::Sum | Self::SqlSum | Self::Average | Self::Min | Self::Max
-            | Self::ArrayAgg | Self::StExtent | Self::StCollect | Self::StUnion)
+            | Self::ArrayAgg | Self::StExtent | Self::StCollect | Self::StUnion | Self::StMakeLine)
     }
 
     /// The factory symbol in a plan description agrees with the catalog identity.
@@ -104,6 +106,7 @@ impl<F> AggregateOp<F> {
             I::StExtent => out@ == "st_extent"@,
             I::StCollect => out@ == "st_collect"@,
             I::StUnion => out@ == "st_union"@,
+            I::StMakeLine => out@ == "st_makeline"@,
             I::BoolAnd => out@ == "every"@,
             I::BoolOr => out@ == "bool_or"@,
             I::VarPop => out@ == "var_pop"@,
@@ -128,6 +131,7 @@ impl<F> AggregateOp<F> {
             Self::StExtent => "st_extent",
             Self::StCollect => "st_collect",
             Self::StUnion => "st_union",
+            Self::StMakeLine => "st_makeline",
             Self::Every => "every",
             Self::Any => "bool_or",
             Self::VariancePopulation => "var_pop",
@@ -153,6 +157,7 @@ fn aggregate_identity_and_distinct_depend_on_the_operation() {
         (A::StExtent, I::StExtent, "st_extent", true),
         (A::StCollect, I::StCollect, "st_collect", true),
         (A::StUnion, I::StUnion, "st_union", true),
+        (A::StMakeLine, I::StMakeLine, "st_makeline", true),
         (A::VecAgg, I::VecAgg, "vec_agg", false),
         (A::VarianceSample, I::VarSamp, "var_samp", false),
         (A::StddevPopulation, I::StddevPop, "stddev_pop", false),

@@ -206,6 +206,7 @@ pub fn builtin_aggregates() -> Vec<AggregateDef> {
         spatial(SpatialAggregate::Extent),
         spatial(SpatialAggregate::Collect),
         spatial(SpatialAggregate::Union),
+        spatial(SpatialAggregate::MakeLine),
         definition(AggregateId::Count, Nameable::named("count"), count_output, Leaves::Zero),
         definition(AggregateId::CountStar, Nameable::SyntaxOnly, count_output, Leaves::Zero),
         definition(AggregateId::Sum, Nameable::named("sum"), sum_output, Leaves::Null),
@@ -263,7 +264,7 @@ mod tests {
     #[test]
     fn spatial_aggregates_skip_nulls_even_in_unfiltered_groups() {
         let binary = scalar(ScalarType::Binary).maybe();
-        for id in [AggregateId::StExtent, AggregateId::StCollect, AggregateId::StUnion] {
+        for id in [AggregateId::StExtent, AggregateId::StCollect, AggregateId::StUnion, AggregateId::StMakeLine] {
             for input in [LogicalType::Nothing, LogicalType::Null, binary.clone()] {
                 assert_eq!(output_type_for(id, &input, true, false).unwrap(), binary);
             }

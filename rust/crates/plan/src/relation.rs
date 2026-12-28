@@ -257,6 +257,7 @@ impl AggregateFunction {
             Self::StExtent => Some(SpatialAggregate::Extent),
             Self::StCollect => Some(SpatialAggregate::Collect),
             Self::StUnion => Some(SpatialAggregate::Union),
+            Self::StMakeLine => Some(SpatialAggregate::MakeLine),
             _ => None,
         }
     }
@@ -697,9 +698,9 @@ impl Relation {
             return Self::invalid_relation("The aggregate factory does not support DISTINCT");
         }
         if !aggregate.order_by.is_empty() && (matches!(aggregate.function, AggregateFunction::StExtent | AggregateFunction::StUnion)
-            || (aggregate.function == AggregateFunction::StCollect && aggregate.distinct))
+            || (matches!(aggregate.function, AggregateFunction::StCollect | AggregateFunction::StMakeLine) && aggregate.distinct))
         {
-            return Self::invalid_relation("Only unquantified ST_Collect accepts spatial input ordering");
+            return Self::invalid_relation("Only unquantified ST_Collect and ST_MakeLine accept spatial input ordering");
         }
         if !relation_step::percentile_modifiers_valid(matches!(aggregate.function, AggregateFunction::Percentile { .. }), aggregate.distinct, aggregate.order_by.is_empty()) {
             return Self::invalid_relation("Percentiles use their single input and direction, without DISTINCT or additional ordering");

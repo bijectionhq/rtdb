@@ -33,6 +33,12 @@
 -- ST_Intersection and ST_Difference use the great elliptic overlay with a one millimetre rounding budget.
 -- ST_Union dissolves shared interior boundaries under the same rounding budget and returns a single polygon for two overlapping squares.
 -- ST_SymDifference takes the union of both directed differences under the same rounding budget.
+-- ST_Relate returns the 9-character DE-9IM matrix for two geometries, or tests a 9-character pattern (T, F, *, 0, 1, 2) for three arguments, propagating null.
+-- ST_Azimuth returns the initial geodesic bearing in degrees clockwise from north in [0, 360) between two Points (0 for coincident points, null for empty or null, refusing non-Points).
+-- ST_Project projects a Point along a geodesic by finite nonnegative metres and finite azimuth degrees, propagating null and preserving Point EMPTY.
+-- ST_PointOnSurface returns a Point guaranteed on the highest-dimensional support (Point EMPTY for empty input) and ST_ConvexHull returns the convex hull of an open-hemisphere geometry (GeometryCollection EMPTY for empty input).
+-- ST_LineInterpolatePoint returns the Point at fraction in [0, 1] along a LineString (Point EMPTY for empty line) and ST_LineLocatePoint returns the closest fraction in [0, 1] for a LineString and Point (null for empty inputs).
+-- Two-argument ST_MakeLine builds a LineString from Point, MultiPoint or LineString inputs, skipping consecutive identical positions and returning LineString EMPTY when fewer than two distinct positions remain.
 -- ST_Centroid and ST_Envelope return tagged geometry in the input space.
 -- ST_Envelope takes the shortest circular longitude span covering the geometry and includes great elliptic edge extrema and enclosed poles.
 -- Empty input yields an empty polygon, and dimensions that coincide on the auxiliary sphere collapse to a line or a point.
@@ -269,16 +275,17 @@
 
 ---- Aggregates
 
--- ST_Extent, ST_Collect and one-argument ST_Union reduce one tagged WGS84 geometry expression per selected row, independently in each group.
--- Two-argument ST_Union without aggregate modifiers continues to resolve to the binary overlay scalar.
--- All three skip nulls and return null when no non-null input remains, including a global aggregate over zero rows.
+-- ST_Extent, ST_Collect, one-argument ST_Union and one-argument ST_MakeLine reduce one tagged WGS84 geometry expression per selected row, independently in each group.
+-- Two-argument ST_Union and two-argument ST_MakeLine without aggregate modifiers resolve to their binary scalar functions.
+-- All four skip nulls and return null when no non-null input remains, including a global aggregate over zero rows.
 -- FILTER selects rows before DISTINCT compares their tagged binary inputs within each group.
--- All three admit an explicit ALL or DISTINCT on an unordered argument.
--- ST_Collect also accepts argument ORDER BY without an explicit quantifier and keeps members in that order.
+-- All four admit an explicit ALL or DISTINCT on an unordered argument.
+-- ST_Collect and ST_MakeLine also accept argument ORDER BY without an explicit quantifier and keep members in that order.
 -- ST_Extent and ST_Union reject argument ordering.
 -- ST_Extent applies the ST_Envelope rules to all original samples, edge extrema and enclosed poles together.
 -- It chooses the longitude gap once across the group, preserves identical nonempty envelope bands without re-bowing and returns POLYGON EMPTY when every present input is empty.
 -- ST_Union dissolves overlapping interiors and shared boundaries across the group under the binary overlay rounding budget, returning GEOMETRYCOLLECTION EMPTY when every present input is empty.
+-- ST_MakeLine connects ordered Point, MultiPoint and LineString inputs (skipping consecutive identical positions and empty inputs, refusing other kinds) and returns LINESTRING EMPTY when fewer than two distinct positions remain.
 -- By default ST_Collect returns a GeometryCollection in input order, including duplicates, typed empty members and nested collections even when every member has the same kind.
 -- All spatial aggregate results use canonical tagged WKB and the large geometry tier.
 

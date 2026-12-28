@@ -37856,7 +37856,8 @@ rust/crates/lang/src/functions/session_info/execution.rs	setting_value	shell	rea
 rust/crates/lang/src/functions/session_info/execution.rs	small_integer	shell	reads one integer; session_info_step::narrowed decides whether it fits
 rust/crates/lang/src/functions/session_info/execution.rs	writes_relation	shell	resolves one relation and asks the names whether it is written
 rust/crates/lang/src/functions/spatial/execution.rs	add_extent	shell	Executes the hold, duplicate release or arc fold selected by band_step.
-rust/crates/lang/src/functions/spatial/execution.rs	add_member	shell	Routes each retained member to the extent fold, the charged collection append or the union overlay.
+rust/crates/lang/src/functions/spatial/execution.rs	add_member	shell	Routes each retained member to the extent fold, the charged collection append, the union overlay or makeline vertex extraction.
+rust/crates/lang/src/functions/spatial/execution.rs	append_makeline_points	shell	validates Point/MultiPoint/LineString input, skips consecutive duplicate positions, charges vertex capacity and enforces LARGE.ring_coordinates
 rust/crates/lang/src/functions/spatial/execution.rs	band_parallel	shell	checks each expected position after the contracted parallel length check
 rust/crates/lang/src/functions/spatial/execution.rs	bound	shell	converts an optional number and reports a failed valid_bound check
 rust/crates/lang/src/functions/spatial/execution.rs	bounds	shell	Releases the consumed spans and applies seam_endpoint to each longitude returned by longitude_cover.
@@ -37879,23 +37880,35 @@ rust/crates/lang/src/functions/spatial/execution.rs	eval_ordinate	shell	Projects
 rust/crates/lang/src/functions/spatial/execution.rs	eval_spatial_dispatch	shell	Projects the operands in region_and_operation order and applies valid_bounds, spatial_null and ordered before evaluating the predicate.
 rust/crates/lang/src/functions/spatial/execution.rs	eval_spatial_distance	shell	Uses distance_pair to route a pair to ST_Distance and other calls to spatial dispatch.
 rust/crates/lang/src/functions/spatial/execution.rs	eval_spatial_match	shell	dispatches the match overload
+rust/crates/lang/src/functions/spatial/execution.rs	eval_st_azimuth	shell	validates Point operands, handles empty/null and returns initial geodesic bearing in degrees via rtdb_geometry::construction::initial_bearing
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_boundary	shell	computes the topological boundary via rtdb_geometry::operations::boundary and encodes tagged WKB
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_buffer	shell	passes a finite distance and nearest deviation budget to the metered offset
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_contains	shell	binds the contains predicate
+rust/crates/lang/src/functions/spatial/execution.rs	eval_st_convex_hull	shell	computes the convex hull via rtdb_geometry::operations::convex_hull and encodes tagged WKB
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_distance	shell	checks pair_null and evaluates distance under the geometry budget
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_dwithin	shell	evaluates ST_DWithin through rtdb_geometry::predicates
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_geomfromwkb	shell	decodes ISO WKB into a tagged SQL geometry value
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_intersects	shell	binds the intersects predicate
+rust/crates/lang/src/functions/spatial/execution.rs	eval_st_line_interpolate_point	shell	interpolates a point along a LineString via rtdb_geometry::operations::line_interpolate_point and encodes tagged WKB
+rust/crates/lang/src/functions/spatial/execution.rs	eval_st_line_locate_point	shell	locates a point along a LineString via rtdb_geometry::operations::line_locate_point and maps empty operands to NULL
+rust/crates/lang/src/functions/spatial/execution.rs	eval_st_makeline	shell	decodes two binary geometries and builds an admitted LineString through append_makeline_points and finish_makeline
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_measure	shell	evaluates ST_Area and ST_Length through rtdb_geometry::measure
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_overlay	shell	decodes both operands and constructs the selected overlay under one lease
+rust/crates/lang/src/functions/spatial/execution.rs	eval_st_point_on_surface	shell	computes a guaranteed surface point via rtdb_geometry::operations::point_on_surface and encodes tagged WKB
+rust/crates/lang/src/functions/spatial/execution.rs	eval_st_project	shell	projects a point by metres and azimuth degrees via rtdb_geometry::construction::destination and encodes tagged WKB
+rust/crates/lang/src/functions/spatial/execution.rs	eval_st_relate	shell	computes the 9-character DE-9IM matrix via rtdb_geometry::predicates::relate
+rust/crates/lang/src/functions/spatial/execution.rs	eval_st_relate_pattern	shell	tests a 9-character DE-9IM pattern via rtdb_geometry::predicates::relate_pattern
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_topology	shell	checks pair_null and passes decoded geometry to the selected topology kernel
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_unary	shell	evaluates unary ST_* accessors and conversions
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_within	shell	binds the within predicate
 rust/crates/lang/src/functions/spatial/execution.rs	evaluate_region	shell	reserves work, evaluates the decoded geometry and filters by past_lower_bound
 rust/crates/lang/src/functions/spatial/execution.rs	extend	shell	Reserves span_batch slots for vertices and edges, folds their extrema, releases full-turn spans and forwards requested samples to update_samples.
 rust/crates/lang/src/functions/spatial/execution.rs	extend_arcs	shell	Charges the path and accumulates extrema for bounded_arc edges, retaining polar intervals or appending the one or two spans from arc_spans.
-rust/crates/lang/src/functions/spatial/execution.rs	finish	shell	Encodes the retained band, extent, ordered collection or union, running self-overlay once for every solitary non-Point non-Polygon geometry.
+rust/crates/lang/src/functions/spatial/execution.rs	finish	shell	Encodes the retained band, extent, ordered collection, union or makeline, running self-overlay once for every solitary non-Point non-Polygon union geometry.
 rust/crates/lang/src/functions/spatial/execution.rs	finish_extent	shell	builds and validates the canonical envelope geometry from accumulated extent state
+rust/crates/lang/src/functions/spatial/execution.rs	finish_extent_bounds	shell	maps optional directed bounds and level samples to the canonical SQL envelope kind and coordinates
+rust/crates/lang/src/functions/spatial/execution.rs	finish_makeline	shell	returns LineString EMPTY for fewer than two distinct positions or admits the assembled LineString under LARGE
+rust/crates/lang/src/functions/spatial/execution.rs	finish_streaming	shell	finalizes StreamingExtent from rtdb_geometry::extent::State bounds and validates the resulting envelope under LARGE
 rust/crates/lang/src/functions/spatial/execution.rs	full_band	shell	constructs bounding parallels or complementary hemispheres for a complete turn
 rust/crates/lang/src/functions/spatial/execution.rs	geometry_part	shell	Indexes the admitted ordinal from part_index and wraps the selected member with its geometry kind and part_coords.
 rust/crates/lang/src/functions/spatial/execution.rs	include_poles	shell	extends the latitude bounds through each contained pole and records a full turn

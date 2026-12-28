@@ -342,3 +342,67 @@ async fn sql_st_union_dispatches_one_arg_aggregate_and_two_arg_scalar() {
         &context.catalog, &PrepareOptions::default(),
     ).is_err());
 }
+
+#[tokio::test]
+async fn sql_st_makeline_and_new_spatial_surface_functions() {
+    let context = context();
+    // 1-arg ordered ST_MakeLine aggregate + 2-arg scalar ST_MakeLine alongside each other.
+    let makeline_query = "SELECT
+        ST_AsText(ST_MakeLine(ST_MakePoint(x, y) ORDER BY ord)) AS ordered_line,
+        ST_AsText(ST_MakeLine(DISTINCT ST_MakePoint(x, y)) FILTER (WHERE ord = 1)) AS single_pt_line,
+        ST_MakeLine(ST_MakePoint(x, y)) FILTER (WHERE FALSE) AS filtered_empty
+        FROM (VALUES (3, 2, 0), (1, 0, 0), (2, 1, 1), (4, 2, 0)) t(ord, x, y)";
+    let forms = aggregate_forms(&sql(&context, &format!("EXPLAIN {makeline_query}")).await.unwrap());
+    assert!(forms.iter().any(|form| form.starts_with("(st_makeline ") && form.contains(":order-specs")), "{forms:?}");
+    assert_eq!(sql(&context, makeline_query).await.unwrap(), [vec![
+        Value::Utf8("LINESTRING(0 0,1 1,2 0)".into()),
+        Value::Utf8("LINESTRING EMPTY".into()),
+        Value::Null,
+    ]]);
+
+    // 2-arg scalar ST_MakeLine in SELECT and WHERE, and 1-arg ST_MakeLine rejected in WHERE.
+    assert_eq!(sql(&context, "SELECT ST_AsText(ST_MakeLine(ST_MakePoint(0, 0), ST_MakePoint(1, 2)))").await.unwrap(),
+        [vec![Value::Utf8("LINESTRING(0 0,1 2)".into())]]);
+    assert!(prepare(
+        "SELECT g FROM (SELECT ST_MakePoint(0, 0) AS g) t WHERE NOT ST_IsEmpty(ST_MakeLine(g))",
+        &context.catalog, &PrepareOptions::default(),
+    ).is_err());
+    for invalid in [
+        "ST_MakeLine(1)", "ST_MakeLine(*)", "ST_MakeLine()",
+        "ST_MakeLine(DISTINCT g ORDER BY g)", "ST_MakeLine(ALL g ORDER BY g)",
+        "ST_MakeLine(g, g) FILTER (WHERE TRUE)", "ST_MakeLine(DISTINCT g, g)", "ST_MakeLine(g, g, g)",
+    ] {
+        let text = format!("SELECT {invalid} FROM (SELECT ST_MakePoint(0, 0) AS g) AS shapes");
+        assert!(prepare(&text, &context.catalog, &PrepareOptions::default()).is_err(), "{invalid}");
+    }
+
+    // ST_Relate (2-arg and 3-arg), ST_Azimuth, ST_Project, ST_PointOnSurface,
+    // ST_ConvexHull, ST_LineInterpolatePoint, ST_LineLocatePoint, and full-globe ST_Extent.
+    let surface = "SELECT
+        ST_Relate(ST_GeomFromText('POLYGON((0 0,2 0,2 2,0 2,0 0))'), ST_MakePoint(1, 1)),
+        ST_Relate(ST_GeomFromText('POLYGON((0 0,2 0,2 2,0 2,0 0))'), ST_MakePoint(1, 1), 'T*****FF*'),
+        ABS(ST_Azimuth(ST_MakePoint(0, 0), ST_Project(ST_MakePoint(0, 0), 10000, 90)) - 90) < 1e-6,
+        ST_Contains(
+            ST_GeomFromText('POLYGON((0 0,4 0,4 4,3 4,3 1,1 1,1 4,0 4,0 0))'),
+            ST_PointOnSurface(ST_GeomFromText('POLYGON((0 0,4 0,4 4,3 4,3 1,1 1,1 4,0 4,0 0))'))
+        ),
+        ST_Covers(
+            ST_ConvexHull(ST_GeomFromText('POLYGON((0 0,4 0,4 4,3 4,3 1,1 1,1 4,0 4,0 0))')),
+            ST_GeomFromText('POLYGON((0 0,4 0,4 4,3 4,3 1,1 1,1 4,0 4,0 0))')
+        ),
+        ABS(ST_LineLocatePoint(
+            ST_GeomFromText('LINESTRING(0 0,10 0)'),
+            ST_LineInterpolatePoint(ST_GeomFromText('LINESTRING(0 0,10 0)'), 0.25)
+        ) - 0.25) < 1e-6,
+        ST_GeometryType(ST_Extent(ST_MakeEnvelope(-180, -90, 180, 90)))
+        FROM (VALUES (1)) t(n)";
+    assert_eq!(sql(&context, surface).await.unwrap(), [vec![
+        Value::Utf8("0F2FF1FF2".into()),
+        Value::Bool(true),
+        Value::Bool(true),
+        Value::Bool(true),
+        Value::Bool(true),
+        Value::Bool(true),
+        Value::Utf8("ST_GeometryCollection".into()),
+    ]]);
+}

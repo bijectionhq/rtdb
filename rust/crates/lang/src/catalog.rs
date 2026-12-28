@@ -138,6 +138,12 @@ const SCALAR_CANONICAL_NAMES: &[(ScalarId, &str)] = &[
     (ScalarId::StNPoints, "st_npoints"),
     (ScalarId::StIsEmpty, "st_isempty"), (ScalarId::StGeometryType, "st_geometrytype"),
     (ScalarId::StAsText, "st_astext"), (ScalarId::StGeomFromText, "st_geomfromtext"),
+    (ScalarId::StRelate, "st_relate"), (ScalarId::StAzimuth, "st_azimuth"),
+    (ScalarId::StProject, "st_project"), (ScalarId::StPointOnSurface, "st_pointonsurface"),
+    (ScalarId::StConvexHull, "st_convexhull"),
+    (ScalarId::StLineInterpolatePoint, "st_lineinterpolatepoint"),
+    (ScalarId::StLineLocatePoint, "st_linelocatepoint"),
+    (ScalarId::StMakeLine, "st_makeline"),
     (ScalarId::Random, "random"), (ScalarId::GenRandomUuid, "gen_random_uuid"), (ScalarId::Sleep, "sleep"),
 ];
 

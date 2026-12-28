@@ -148,10 +148,10 @@ pub(crate) fn dense_groups(int64: bool, nulls: usize) -> bool {
 
 /// Only these collections read ORDER BY columns alongside the aggregate argument.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (id is ArrayAgg || id is StCollect),
+    ensures out <==> (id is ArrayAgg || id is StCollect || id is StMakeLine),
 ))]
 pub(super) fn collection_step(id: rtdb_lang::AggregateId) -> bool {
-    matches!(id, rtdb_lang::AggregateId::ArrayAgg | rtdb_lang::AggregateId::StCollect)
+    matches!(id, rtdb_lang::AggregateId::ArrayAgg | rtdb_lang::AggregateId::StCollect | rtdb_lang::AggregateId::StMakeLine)
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -160,6 +160,7 @@ fn ordered_collections_include_geometry_but_exclude_extent_and_vectors() {
     use rtdb_lang::AggregateId;
     assert!(collection_step(AggregateId::ArrayAgg));
     assert!(collection_step(AggregateId::StCollect));
+    assert!(collection_step(AggregateId::StMakeLine));
     assert!(!collection_step(AggregateId::StExtent));
     assert!(!collection_step(AggregateId::StUnion));
     assert!(!collection_step(AggregateId::VecAgg));
