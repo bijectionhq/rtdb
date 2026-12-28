@@ -562,7 +562,7 @@ mod tests {
     fn erase_doc(key: u8, id: i64) -> GuardedWrite {
         let mut write = put_doc(key, id);
         write.then = Effects::rows(vec![RowEffect::Erase {
-            table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(id)], permit_digest: None,
+            table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(id)],
         }]);
         write
     }

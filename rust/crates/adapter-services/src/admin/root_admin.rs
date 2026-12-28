@@ -71,10 +71,8 @@ impl OperatorDialer {
         Ok(OperatorClient::new(connect_operator(self, addr).await?))
     }
 
-    pub async fn request_admin(&self, addr: &str, request: rtdb_cell::admin::Request) -> rtdb_value::error::Result<rtdb_cell::admin::Reply> {
-        let json = serde_json::to_vec(&request).map_err(transport_error)?;
-        let reply = self.client(addr).await?.admin(proto::AdminRequest { json }).await.map_err(refusal)?;
-        serde_json::from_slice(&reply.into_inner().json).map_err(transport_error)
+    pub async fn execute_operator(&self, addr: &str, request: rtdb_cell::admin::Request) -> rtdb_value::error::Result<rtdb_cell::admin::Reply> {
+        super::commands::send(&mut self.client(addr).await?, request).await.map_err(refusal)
     }
 
     pub async fn move_database(

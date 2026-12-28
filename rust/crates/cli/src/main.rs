@@ -181,7 +181,7 @@ async fn run_operator_command(command: &str, arguments: &Arguments, effects: &rt
             let request = serde_json::from_str(arguments.required("request")?)
                 .map_err(|error| usage(format!("--request is not an admin request: {error}")))?;
             let reply = operator_dialer(arguments, effects).await?
-                .request_admin(arguments.required("control")?, request).await?;
+                .execute_operator(arguments.required("control")?, request).await?;
             print(&reply)
         }
         "members" => {

@@ -154,13 +154,6 @@ pub(super) fn resume_open(open: bool, quarantined: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (scoped || fenced),
-))]
-pub(super) fn drop_decided(scoped: bool, fenced: bool) -> bool {
-    scoped || fenced
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (last == end && same_chain),
 ))]
 pub(super) fn fenced_batch(last: u64, end: u64, same_chain: bool) -> bool {

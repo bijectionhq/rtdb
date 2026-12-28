@@ -684,7 +684,7 @@ async fn a_row_whose_history_is_above_the_limits_of_the_node_is_erased() {
     writer.write_state.unpublished = rtdb_catalog::UnpublishedBudget::new(small).unwrap();
     writer.options.memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
     let erased = writer.apply_transaction(&request(42, RowEffect::Erase {
-        table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None,
+        table: table(), ids: vec![EntityId::Integer(1)],
     })).await.unwrap();
     assert!(erased.erasure.is_some());
     assert_eq!(writer.options.memory.used_bytes(), 0, "the reads are given back");
@@ -720,7 +720,7 @@ async fn an_erase_without_unpublished_room_flushes_in_its_own_turn() {
     let refused = pipeline.transact(put(3, 3, "late")).await.unwrap_err();
     assert_eq!(refused.code.name, "rtdb/overloaded-unpublished-bytes");
     let erased = pipeline.transact(request(4, RowEffect::Erase {
-        table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None,
+        table: table(), ids: vec![EntityId::Integer(1)],
     })).await.unwrap();
     assert!(erased.erasure.is_some());
     assert!(pipeline.inspect(move |db| db.write_state.unpublished.unpublished() < live).await, "the flush made room");
@@ -1383,7 +1383,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     let rollup_keyrings = output_keyrings(&built);
     assert_eq!(writer.flush_writer().accept_job(&rollup, JobReply::Built(built)).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
 
-    let erased = cell.erase(&mut writer, &request(3, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap().basis.position();
+    let erased = cell.erase(&mut writer, &request(3, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(1)] })).await.unwrap().basis.position();
     writer.apply_transaction(&put(4, 4, "after")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let tainted = |writer: &WriterCore| {
@@ -1601,7 +1601,7 @@ async fn an_erase_leaves_no_sketch_of_the_erased_table_holding_its_values() {
     assert!(sketches(&writer).is_some_and(|hlls| !hlls.is_empty()), "the flush sketched the subject's values");
 
     writer.apply_transaction(&put(3, 3, "before the erase")).await.unwrap();
-    cell.erase(&mut writer, &request(4, RowEffect::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
+    cell.erase(&mut writer, &request(4, RowEffect::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await.unwrap();
     assert_eq!(sketches(&writer).map(|hlls| hlls.len()), Some(0), "the erase dropped every sketch of its table");
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     assert_eq!(sketches(&writer).map(|hlls| hlls.len()), Some(0), "a tail from before the erase adds no sketch");

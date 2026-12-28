@@ -1,11 +1,10 @@
 {
-  "summary": "Pure decisions for the digest of a drop order, the answers to an abort, columnar calls with a NULL operand, and the shipped search for a receipt.",
+  "summary": "Pure decisions for the answers to an abort, columnar calls with a NULL operand, and the shipped search for a receipt.",
   "caller_sources": [
     "rust/crates/blob/src/contract.rs",
     "rust/crates/blob/src/object.rs",
     "rust/crates/eval/src/run/column/calls.rs",
-    "rust/crates/fold-persisted/src/sections/addresses.rs",
-    "rust/crates/domain/src/end_order.rs"
+    "rust/crates/fold-persisted/src/sections/addresses.rs"
   ],
   "flags": [
     "--edition",
@@ -15,8 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::end_order_step::mark": "rust/crates/domain/src/end_order_step.rs",
-    "proof::end_order_step::payload": "rust/crates/domain/src/end_order_step.rs",
     "proof::contract_step::first_abort_holds": "rust/crates/blob/src/contract_step.rs",
     "proof::contract_step::second_abort_holds": "rust/crates/blob/src/contract_step.rs",
     "proof::calls_step::null_on_left": "rust/crates/eval/src/run/column/calls_step.rs",
@@ -24,8 +21,6 @@
     "proof::calls_step::evaluated_for_null": "rust/crates/eval/src/run/column/calls_step.rs",
     "proof::calls_step::evaluation_order": "rust/crates/eval/src/run/column/calls_step.rs",
     "proof::receipt_place::place_of": "rust/crates/fold-persisted/src/sections/addresses/receipt_place.rs",
-    "proof::laws::a_stated_value_is_read_back": "verification/verus/w28_c06_steps/laws.rs",
-    "proof::laws::an_order_names_its_restore_and_its_quarantine": "verification/verus/w28_c06_steps/laws.rs",
     "proof::laws::evaluated_arguments_return_to_their_places": "verification/verus/w28_c06_steps/laws.rs",
     "proof::laws::a_repeated_abort_answer_is_unconfirmed": "verification/verus/w28_c06_steps/laws.rs",
     "proof::laws::an_abort_never_tells_of_a_publication": "verification/verus/w28_c06_steps/laws.rs",
@@ -34,40 +29,6 @@
     "proof::contract_step::AbortSeen::publication": "rust/crates/blob/src/contract_step.rs"
   },
   "controls": {
-    "w28_c06_value_end_order_mark": {
-      "defect": "Marks a value that is there as absent.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/end_order_step.rs",
-          "find": "        Some(_) => 1,\n",
-          "replace": "        Some(_) => 0,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/end_order_step.rs",
-          "function": "mark",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c06_value_end_order_payload": {
-      "defect": "Leaves the bytes of a value out of the digest.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/end_order_step.rs",
-          "find": "        Some(bytes) => bytes.as_slice(),\n",
-          "replace": "        Some(_) => &[],\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/end_order_step.rs",
-          "function": "payload",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w28_c06_blob_contract_first_abort_holds": {
       "defect": "Accepts a first abort that finds the upload over.",
       "mutate": [

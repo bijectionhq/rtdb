@@ -154,7 +154,6 @@ entity InternalEraseSettlement {
     index_routers_retired: Boolean
     root_first: Boolean
     legal_bound_covers_target: Boolean
-    asked_for_before_commit: Boolean
     target_before_deadline: Boolean
     deadline_from_ledger: Boolean
 
@@ -175,12 +174,12 @@ entity InternalEraseSettlement {
 
     invariant TargetBeforeDeadline {
         -- The default legal bound covers the fixed 24-hour target, and custom regimes can set a shorter legal deadline.
-        -- The target runs from the commit and the deadline from the request, so an old request can put the deadline first.
-        (legal_bound_covers_target and not asked_for_before_commit) implies target_before_deadline
+        -- The target and legal deadline both run from the erase commit.
+        legal_bound_covers_target implies target_before_deadline
     }
 
     invariant DeadlineFromLedger {
-        -- The answer's admission time, request time and legal deadline are its ledger entry's, never ones the read computes afresh.
+        -- The ledger fixes the commit time and legal deadline.
         deadline_from_ledger
     }
 }
@@ -202,14 +201,13 @@ entity InternalEraseSettlement {
 
 rule EraseByUnit {
     -- An erase by unit is issued only by a database with no open fork ancestor.
-    -- Its request carries a 32-byte permit digest: the client's own reference to the approval that it acted on.
-    -- RTDB records the digest with the request, so an auditor can match the erase to that approval, and never judges it.
-    -- It is not the Permit that admitted the write, whose provenance the batch records on every path (trust.allium).
-    -- A native or SQL erase takes no such reference from its client, and the log keeps only a commitment to its request, so it records no digest.
+    -- EraseScope contains only the nonempty set of opaque scope_keys.
+    -- The transaction idempotency_key identifies a retry and replay checks that each erased set belongs to a submitted scope.
+    -- The commit fixes the start of the erase deadline.
     -- A database with any open ancestor refuses InvalidMutation.
     -- Ending or disposing the last open ancestor admits the fork to issue erases that reach its own descendants.
     -- It finds the rows it reaches through each table's unit index, and every version of them that carries an erased unit.
-    -- Where several erases of one submit reach a row, a later one names it only for a version or a unit that none before it named. The record keeps every erase with its permit, and each has its own answer.
+    -- Where several erases of one submit reach a row, a later one names it only for a version or a unit that none before it named. Each erase has its own answer.
     -- The issuer and each descendant remove the named event contributions from their census timelines, including future valid-time slices of those events.
     -- The totals of a table then count the rows that stay. The census keeps no sum over time, so nothing of an erased version stays in it.
     -- The unit index, marker and ledger use the same domain-separated digest, which suffices to seek a unit's rows without its plaintext.
@@ -1381,7 +1379,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The internal receipt records the audit digest even after batch collection.
 -- Before collecting sets, require strictly increasing shredded positions, member database identities and kept total identities.
 -- Compare each kept total by database, table, index, generation and projection. The database and generation are nonzero and the names are declared identifiers.
--- Observe no report before the erase, or with a request later than the erase. Retirement covers the erase strictly below its floor.
+-- Observe no report before the erase. Retirement covers the erase strictly below its floor.
 -- The pool signer binds the database, issuer, erasure id, erase commit time and status.
 -- An absent capability or unavailable pool signer refuses Unavailable.
 
@@ -1432,7 +1430,7 @@ rule FamilyEraseCompletesInTwoPhases {
 ---- CU0 no scan of a family
 
 -- RTDB names the units of an erase by digest and follows them itself through every history of the fork family. It never looks for units under a subject on behalf of a caller.
--- The caller names the exact keys in EraseUnits at the root.
+-- The caller names the exact keys in EraseScope at the root.
 
 ---- Archive, eligibility and retirement journal
 

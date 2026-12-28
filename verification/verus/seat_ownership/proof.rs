@@ -3,9 +3,6 @@
 #[path = "../../../rust/crates/log/src/head_annex/control.rs"]
 mod control;
 
-#[path = "../../../rust/crates/log/src/end_order/choice.rs"]
-mod choice;
-
 #[path = "../../../rust/crates/log/src/scoped_head/ownership.rs"]
 mod ownership;
 

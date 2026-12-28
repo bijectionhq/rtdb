@@ -95,9 +95,8 @@ fn upkeep_shape(mutation: &proto::Mutation) -> Result<(), Status> {
     use proto::mutation::Op;
     match &mutation.op {
         Some(Op::Erase(erase)) => {
-            permit(&erase.permit_digest)?;
             require(
-                !erase.units.is_empty(),
+                !erase.scope_keys.is_empty(),
                 "an erase names at least one unit",
             )?;
         }
@@ -461,12 +460,10 @@ mod tests {
 
     #[test]
     fn both_codecs_apply_the_same_indivisible_erase_limit() {
-        use rtdb_typed_model::submit::{EraseUnits, Mutation, SubmissionPlan, Submit};
+        use rtdb_typed_model::submit::{EraseScope, Mutation, SubmissionPlan, Submit};
         use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_domain::retry_identity::RetryIdentity};
         let database = DatabaseId([6; 16]);
-        let erase = |n: u32| Mutation::Erase(EraseUnits {
-            units: [u64::from(n).to_be_bytes().to_vec()].into(), permit: [9; 32], requested_at: None,
-        });
+        let erase = |n: u32| Mutation::Erase(EraseScope { scope_keys: [u64::from(n).to_be_bytes().to_vec()].into() });
         let mut submit = Submit {
             database_id: LogId::of(database).bytes(),
             retry_key: RetryIdentity::perpetual([1; 16]).unwrap(),

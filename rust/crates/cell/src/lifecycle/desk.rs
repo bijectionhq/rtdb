@@ -119,25 +119,18 @@ impl DropScope {
         }
     }
 
-    /// The scope of an operator's drop of `db` over the head in `view`. `holds_read_after` is the digest of the quarantine after
-    /// which the operator says that the holds were read. Nothing can suspend a quarantined database, so the digest stands in
-    /// for the fence that another order carries: whoever names it wrote the order after the quarantine. That the holds were
-    /// read after it too is the operator's word.
-    ///
-    /// Over a head that ended, the order is taken for a repetition whose first answer was lost. It ends nothing more, and
-    /// the act answers what the first one recorded.
-    pub(crate) fn ordered(db: Db, view: &HeadView, holds_read_after: Option<[u8; 32]>) -> Result<Self> {
+    /// Check the incident digest of a quarantined head. A retry reads the first outcome.
+    pub(crate) fn ordered(db: Db, view: &HeadView, quarantine_digest: Option<[u8; 32]>) -> Result<Self> {
         let read = Self::observed(view.version, &view.standing);
         let (quarantined, names_it) = match read {
-            Self::Quarantined { evidence_digest, .. } => (true, holds_read_after == Some(evidence_digest)),
+            Self::Quarantined { evidence_digest, .. } => (true, quarantine_digest == Some(evidence_digest)),
             Self::Ordinary => (false, false),
         };
-        match ordered_scope(view.standing.is_ended(), quarantined, holds_read_after.is_some(), names_it) {
+        match ordered_scope(view.standing.is_ended(), quarantined, quarantine_digest.is_some(), names_it) {
             OrderedScope::Repetition => Ok(Self::Ordinary),
             OrderedScope::AsRead => Ok(read),
             OrderedScope::Unnamed => Err(Anomaly::from_code(rtdb_cell_registers::errors::DROP_QUARANTINE, format!(
-                "The drop of {db} does not name the quarantine that stands. This database is quarantined: send `read_quarantine`, \
-                    then read its legal holds, and then name its `digest` as `holds_read_after_quarantine`",
+                "The drop of {db} must name the quarantine_digest returned by read_quarantine",
             ))),
             OrderedScope::NoneStands => Err(Self::no_quarantine(db)),
         }
@@ -146,8 +139,7 @@ impl DropScope {
     /// The refusal of an order that names a quarantine where none stands.
     pub(crate) fn no_quarantine(db: Db) -> Anomaly {
         Anomaly::from_code(rtdb_cell_registers::errors::DROP_QUARANTINE, format!(
-            "The drop of {db} names a quarantine, and none stands. Suspend the database, then read its legal holds, and then order \
-                the drop with the suspended epoch and its fence, without `holds_read_after_quarantine`",
+            "The drop of {db} names a quarantine, but none stands. Omit quarantine_digest",
         ))
     }
 }
@@ -191,7 +183,7 @@ pub enum LifecycleRequest {
         pool: Pool,
         db: Db,
         target: TerminalCut,
-        /// What was decided about the legal holds, and the suspension it was decided under.
+        /// The revision selected for deletion and its writer scope.
         statement: RestoreStatement,
         /// Who sends the order. The receipt key names the same caller, so a repeat needs no comparison of its own.
         sender: SuspensionParty,
@@ -392,12 +384,12 @@ impl LifecycleRequest {
 
     fn fingerprint_disposition(&self, h: &mut Sha256) -> Result<()> {
         match self {
-            // The receipt keeps the first statement, even if a retry carries a later one.
             Self::Drop { db, record, scope, .. } => {
                 self.fingerprint_header(h, Tag::Drop);
                 h.update(db.0.as_bytes());
                 json(h, &record.origin.caller_label)?;
                 json(h, &record.origin.scope_epoch)?;
+                json(h, &record.basis)?;
                 json(h, &record.counters.abandoned)?;
                 json(h, scope)?;
             }

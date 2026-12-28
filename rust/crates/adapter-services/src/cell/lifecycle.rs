@@ -15,14 +15,14 @@ use hosted::{Acts, LifecycleApi};
 pub use verb_step::Verb;
 use verb_step::needed;
 use crate::protocol::decode::admin::{DecodedDatabaseFork, DecodedDatabaseRestore, DecodedDatabaseSuspend};
-use crate::protocol::decode::cell::{drop_statement, DecodedDrop, DecodedRestore, DecodedResume, DecodedSuspend};
+use crate::protocol::decode::cell::{DecodedDrop, DecodedRestore, DecodedResume, DecodedSuspend};
 
 use std::{fmt, sync::Arc};
 
 use prost::Message;
 use rtdb_cell::lifecycle::placement::BirthPlacement;
 use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleDesk};
-use rtdb_cell_registers::records::{Db, Pool};
+use rtdb_cell_registers::{name::DatabaseName, records::{Db, Pool}};
 use bijection_effects::WallClock;
 use rtdb_wire::admin::v1 as admin;
 use rtdb_trust::trust_roots::DatabaseSession;
@@ -210,8 +210,10 @@ pub trait DatabaseLifecycle: Send + Sync {
         &self, request: admin::CreateDatabaseRequest, actor: &rtdb_domain::tenant::PrincipalIdentity,
     ) -> rtdb_value::error::Result<admin::NamedDatabase>;
 
+    async fn delete_name(&self, database: Db) -> Result<DatabaseName>;
+
     async fn delete_database(
-        &self, request: admin::DeleteDatabaseRequest, actor: &rtdb_domain::tenant::PrincipalIdentity,
+        &self, database: Db, name: DatabaseName, expected_version: u64, actor: &rtdb_domain::tenant::PrincipalIdentity,
     ) -> rtdb_value::error::Result<admin::ErasureProof>;
 
     async fn fork_database(
@@ -265,17 +267,20 @@ impl DatabaseLifecycle for PoolLifecycle {
         response
     }
 
-    async fn delete_database(&self, request: admin::DeleteDatabaseRequest, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::ErasureProof> {
+    async fn delete_name(&self, database: Db) -> Result<DatabaseName> {
+        let binding = self.api.desk().records().binding(self.api.desk().cell(), database).await?;
+        let name = binding.and_then(|binding| binding.birth.name).ok_or_else(|| Anomaly::from_code(
+            rtdb_cell_registers::errors::UNKNOWN_DATABASE, "No named database at this id",
+        ))?;
+        DatabaseName::parse(&name)
+    }
+
+    async fn delete_database(&self, database: Db, name: DatabaseName, expected_version: u64, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::ErasureProof> {
         self.api.require_current_administrator(actor).await?;
         let caller = CallerScope::Pool { principal: rtdb_trust::actor::administrator_principal(actor), pool: self.pool.clone() };
-        let statement = drop_statement(request.statement.clone()).map_err(|_| admin_refusal(&Reason::InvalidRequest(Default::default())))?;
-        let scope = crate::protocol::decode::admin::suspension_scope(&request.suspension_token)
-            .map_err(|_| rtdb_cell_registers::records::DropOrigin::without_writer())?;
-        if scope.database_id != statement.dropped {
-            return Err(admin_refusal(&Reason::InvalidRequest(Default::default())));
-        }
-        let response = match self.api.delete_database(&caller, &request, statement, scope.writer_epoch).await {
-            Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.name, &dropped)),
+        let response = match self.api.delete_database(&caller, database, name, expected_version).await {
+            Ok(Done::Dropped(dropped)) if dropped.database_id.as_ref() == database.0.as_bytes() =>
+                Ok(admin::ErasureProof { database_id: database.0.as_bytes().to_vec(), proof: dropped.encode_to_vec() }),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(refused) => Err(admin_refusal(refused.reason())),
         };
@@ -395,11 +400,6 @@ fn named_database(request: admin::CreateDatabaseRequest, created: proto::Created
         basis: None,
         database_id: created.database_id.to_vec(),
     })
-}
-
-/// The `ErasureProof` a delete answers: the recorded `Dropped`, encoded, and its deadline.
-fn erasure_proof(name: String, dropped: &proto::Dropped) -> admin::ErasureProof {
-    admin::ErasureProof { name, proof: dropped.encode_to_vec(), unreadable_by_micros: dropped.unreadable_by_micros }
 }
 
 /// The anomaly an admin call answers for the control process's refusal.

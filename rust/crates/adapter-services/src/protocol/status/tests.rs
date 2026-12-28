@@ -724,7 +724,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
             }),
             retry_key: Bytes::from_static(&[2; 16]),
             caller_label: Bytes::from(vec![b'x'; max_caller_label + 1]),
-            statement: None,
+            expected_version: Some(1),
             owed_counters_abandoned: false,
         })
         .unwrap_err(),

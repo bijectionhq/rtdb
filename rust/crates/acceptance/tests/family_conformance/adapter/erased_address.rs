@@ -1,7 +1,7 @@
 //! What a page with event positions gives of a put whose image is erased.
 use super::{Adapter, Decision, Result, now, typed, wire};
 use rtdb_conformance::{Change, vectors::{Fixture, HERE, row, table_unit}};
-use rtdb_client_api::{changes::ChangeAction, interest::{ChangeProjection, Selection}, submit::{EraseUnits, Mutation}};
+use rtdb_client_api::{changes::ChangeAction, interest::{ChangeProjection, Selection}, submit::{EraseScope, Mutation}};
 
 fn applied(decision: Decision) -> Result<u64> {
     rtdb_conformance::applied_position(&decision)
@@ -21,7 +21,7 @@ impl Adapter {
         };
         let defined = applied(self.submit_batch(&fixture.batch(1, vec![Mutation::Define(def.clone())])).await?)?;
         let put = applied(self.submit_batch(&fixture.batch(2, vec![Mutation::Put { table: def.table.clone(), row: erased }])).await?)?;
-        let erase = Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], requested_at: None });
+        let erase = Mutation::Erase(EraseScope { scope_keys: [subject].into() });
         applied(self.submit_batch(&fixture.batch(3, vec![erase])).await?)?;
 
         let target = wire::interest::Target::Selection(typed::selection_to_wire(&selection));

@@ -1932,7 +1932,7 @@ async fn an_erase_by_id_answers_for_the_labels_of_the_dropped_table_of_its_name(
         id: EntityId::Integer(1), valid: None,
         cells: StructFields::from([("label".to_owned(), TxCell::Value(Value::Binary(label.to_vec())))]),
     }], if_absent: false });
-    let erase = |key: u8| request(key, RowEffect::Erase { table: secret.clone(), ids: vec![EntityId::Integer(1)], permit_digest: None });
+    let erase = |key: u8| request(key, RowEffect::Erase { table: secret.clone(), ids: vec![EntityId::Integer(1)] });
     async fn erased_as(writer: &mut WriterCore, request: &GuardedWrite, labels: &[Vec<u8>]) -> Outcome {
         let labels: BTreeSet<_> = labels.iter().cloned().collect();
         let scope = ScopeGrant { read: labels.clone(), write: labels };
@@ -4983,41 +4983,27 @@ async fn an_erase_of_a_unit_no_row_carries_yet_closes_it_for_a_fork_taken_before
     assert!(put_refused(&cell, &mut fork, epoch, 1, b"late", b"unit/unwritten").await);
 }
 
-/// The legal deadline runs from the time the erasure was asked for. One that has passed is stated as it is, also after another
-/// erase, and the ledger entry gives both times. A time after the commit is refused.
 #[tokio::test(start_paused = true)]
-async fn an_erase_is_due_from_when_it_was_asked_for_even_where_that_has_passed() {
-    use rtdb_value::timestamp::Timestamp;
-
-    let asked_for = |unit: &[u8], requested| adapter::Mutation::Erase(adapter::EraseUnits {
-        units: [unit.to_vec()].into(), permit: [7; 32], requested_at: Some(requested),
-    });
+async fn a_scope_erase_reopens_with_its_commit_deadline() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let bound = writer.options.legal_erasure_bound;
-    let foreseen = submission(&cell, &writer, 1, vec![], vec![asked_for(UNIT, Timestamp(i64::MAX))]);
-    let refused = submit(&mut writer, epoch, foreseen).await;
-    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::InvalidMutation { mutation: 0 }))), "{refused:?}");
-    assert!(!put_refused(&cell, &mut writer, epoch, 2, b"free", UNIT).await, "nothing was erased");
-
-    let asked = Timestamp(writer.head().cut().system_time.0 - 2 * i64::try_from(bound.as_micros()).unwrap());
-    let erase = submission(&cell, &writer, 3, vec![], vec![asked_for(UNIT, asked)]);
+    let erase = submission(&cell, &writer, 3, vec![], vec![erase_unit(UNIT)]);
     let receipt = submit(&mut writer, epoch, erase).await;
-    let deadline = rtdb_history::erasure_time::legal_erase_by_bound(asked, bound).unwrap();
-    assert!(deadline < receipt.system_time, "the erase is late when it commits");
+    let deadline = rtdb_history::erasure_time::legal_erase_by_bound(receipt.system_time, bound).unwrap();
     assert_eq!(receipt.erasure, Some(deadline));
     let next = submission(&cell, &writer, 4, vec![], vec![erase_unit(b"unit/other")]);
     submit(&mut writer, epoch, next).await;
     let entry = rtdb_erase_ledger::erase_ledger::entry(
         writer.store.as_ref(), &writer.options.domain, DATABASE, receipt.basis.position(),
     ).await.unwrap();
-    assert_eq!((entry.t_e, entry.requested_at, entry.erase_by), (receipt.system_time, Some(asked), deadline));
+    assert_eq!((entry.t_e, entry.erase_by), (receipt.system_time, deadline));
 
     drop(writer);
     let mut writer = cell.writer(DATABASE, 2).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    assert!(put_refused(&cell, &mut writer, epoch, 5, b"late", UNIT).await, "the record opens again with its passed deadline");
+    assert!(put_refused(&cell, &mut writer, epoch, 5, b"late", UNIT).await, "the record opens again with its original deadline");
 }
 
 /// The position of the newest entry of `database`'s erase ledger.
@@ -6271,9 +6257,7 @@ async fn append_after_root_unit_erase(written: &[u8]) -> Result<Vec<Receipt>> {
         child.writes().decide_one(&put, TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
     else { panic!("the child plans its append before the erase"); };
 
-    let erase = adapter::Mutation::Erase(adapter::EraseUnits {
-        units: [UNIT.to_vec()].into(), permit: [7; 32], requested_at: None,
-    });
+    let erase = adapter::Mutation::Erase(adapter::EraseScope { scope_keys: [UNIT.to_vec()].into() });
     let erase = submission(&cell, &root, 2, vec![], vec![erase]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let writer = child.authority().unwrap();
@@ -6705,11 +6689,11 @@ async fn a_purge_finds_the_row_of_an_earlier_table_that_no_erase_entry_names() {
         let ledger = root.erase_ledger();
         ledger.write(&sealing, OwedEntry {
             erase_ordinals: owed.erase_ordinals.clone(), position, t_e: owed.t_e, erase_by: owed.erase_by,
-            requested_at: owed.requested_at, erased: &[], versions: &[], places: &BTreeSet::new(), units: &units, after: None, resolves: &[],
+            erased: &[], versions: &[], places: &BTreeSet::new(), units: &units, after: None, resolves: &[],
             rows_owed: false, part_of: None, scope: vec![DATABASE], inflight: owed.inflight().unwrap(),
         }).await.unwrap();
         ledger.publish_and_mark(position, None, Issued {
-            time: owed.t_e, requested_at: owed.requested_at, ordinals: &owed.erase_ordinals, units: &units,
+            time: owed.t_e, ordinals: &owed.erase_ordinals, units: &units,
             resolves: &[], rows_owed: false, part_of: None, rows: Rows::NONE,
         }).await.unwrap();
 
@@ -7305,7 +7289,7 @@ async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
     }).collect();
     let archive = ArchivedPurge {
         recovery_bucket: entry.recovery_bucket.clone(), erase_ordinals: entry.erase_ordinals.clone(),
-        erased, requested_at: entry.requested_at,
+        erased,
         observed: settled, target: settled, erase_by: entry.erase_by,
         evidence: PurgeEvidence {
             surfaces, key_posture: [4; 32], databases, held: 0, audit: [5; 32], kept_totals: entry.kept_totals.clone(),
@@ -7347,7 +7331,7 @@ impl ClosedBehind {
         let mut erases = [0; 2];
         for (erase, position) in erases.iter_mut().enumerate() {
             let units = (0..64).map(|number| Self::unit(erase, number)).collect();
-            let erased = adapter::Mutation::Erase(adapter::EraseUnits { units, permit: [7; 32], requested_at: None });
+            let erased = adapter::Mutation::Erase(adapter::EraseScope { scope_keys: units });
             let erased = submission(&cell, &root, 2 + u8::try_from(erase).unwrap(), vec![], vec![erased]);
             assert!(matches!(submit(&mut root, epoch, erased).await.adapter, Some(Evidence::Applied { .. })));
             *position = newest_erase(&root, DATABASE).await;
@@ -7511,7 +7495,7 @@ async fn a_stage_judges_the_right_to_a_row_before_its_units() {
     };
     let define = submission(&cell, &root, 1, vec![], vec![define]);
     assert!(matches!(submit(&mut root, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
-    let erase = adapter::Mutation::Erase(adapter::EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [7; 32], requested_at: None });
+    let erase = adapter::Mutation::Erase(adapter::EraseScope { scope_keys: [b"unit/gone".to_vec()].into() });
     let erase = submission(&cell, &root, 2, vec![], vec![erase]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
 

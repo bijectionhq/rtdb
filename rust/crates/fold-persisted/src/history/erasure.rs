@@ -23,7 +23,7 @@ use crate::{history::DbHead, meta::Map};
 pub type KeptCarries = std::collections::BTreeMap<(SectionKey, Vec<u8>, (Timestamp, u64)), u64>;
 
 /// How long after its commit an erase is named at least, in microseconds. Work that was in flight then may be answered for
-/// as long. The deadline of an erase that was asked for long ago can lie before that work ends, or before the commit.
+/// as long, even when the deadline has already passed.
 const INFLIGHT: i64 = rtdb_fold_core::erasure::EraseInflight::MAX.as_micros() as i64;
 
 /// The erases that the fold recorded, and the counts and copies that they left.
@@ -313,9 +313,8 @@ impl DbHead {
             })
     }
 
-    /// Records an erase committed at the head with `erase_by`, the legal deadline its receipt stated: the head's system time,
-    /// or the earlier one the erase was asked for at, plus the bound in force at its commit, which this ledger holds from then
-    /// on. Erases whose deadline the head has passed are dropped first, oldest first.
+    /// Record the deadline fixed at commit time under the bound then in force.
+    /// Erases whose deadline the head has passed are dropped first, oldest first.
     pub fn record_erase(&self, erase_by: Timestamp) -> Result<Self> {
         let mut next = self.clone();
         next.index_mut().erasure.record(self.index.cut, erase_by);
@@ -778,8 +777,6 @@ mod tests {
         Ok(())
     }
 
-    /// An erase that was asked for too long ago is late when it commits. The next erase does not close it, or work that was
-    /// opened before it would be refused at once.
     #[test]
     fn an_erase_late_at_its_commit_stays_named_while_work_opened_before_it_may_be_answered() {
         let day = i64::try_from(rtdb_fold_core::erasure::EraseInflight::MAX.as_micros()).unwrap();

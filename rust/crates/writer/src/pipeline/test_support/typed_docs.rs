@@ -4,7 +4,7 @@ use rtdb_tx::transact::GuardedWrite;
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term},
+    submit::{EraseScope, Evidence, Mutation, PutRow, Submit, Term},
 };
 use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::id::TableRef, rtdb_domain::retry_identity::RetryIdentity};
 use uuid::Uuid;
@@ -35,7 +35,7 @@ pub fn put(place: &[u8], id: u8, text: &str, unit: Option<&[u8]>) -> Mutation {
 }
 
 pub fn erase(unit: &[u8]) -> Mutation {
-    Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [7; 32], requested_at: None })
+    Mutation::Erase(EraseScope { scope_keys: [unit.to_vec()].into() })
 }
 
 /// Commits `op` to `database` under the retry key `key`.

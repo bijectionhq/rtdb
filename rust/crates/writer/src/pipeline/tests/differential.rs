@@ -177,7 +177,7 @@ pub fn at(index: usize) -> i64 {
 /// The typed submission of `ops` at step `index`.
 fn submission(ops: &[Typed], index: usize) -> rtdb_typed_model::submit::Submit {
     use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value as CellValue};
-    use rtdb_typed_model::submit::{AtomicAdd, EraseUnits, Instant, Mutation, PutRow, Submit, Term};
+    use rtdb_typed_model::submit::{AtomicAdd, EraseScope, Instant, Mutation, PutRow, Submit, Term};
 
     const KEY_PREFIX: &[u8] = b"home";
     let table = TableName::new("app", "rows").unwrap();
@@ -202,7 +202,7 @@ fn submission(ops: &[Typed], index: usize) -> rtdb_typed_model::submit::Submit {
             delta, min: Some(0), max: Some(100),
         }),
         Typed::Delete(id) => Mutation::Delete { table: table.clone(), place: KEY_PREFIX.to_vec(), id: id.as_bytes().to_vec(), units: Default::default() },
-        Typed::Erase(unit) => Mutation::Erase(EraseUnits { units: [unit.as_bytes().to_vec()].into(), permit: [7; 32], requested_at: None }),
+        Typed::Erase(unit) => Mutation::Erase(EraseScope { scope_keys: [unit.as_bytes().to_vec()].into() }),
         Typed::Global(key) => Mutation::SetGlobal { key: key.as_bytes().to_vec(), value_digest: [8; 32] },
     }).collect();
     Submit {

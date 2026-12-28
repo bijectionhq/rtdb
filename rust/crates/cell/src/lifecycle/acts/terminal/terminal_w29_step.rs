@@ -42,3 +42,9 @@ pub(super) fn timer_end(ended: bool, held: bool) -> TimerEnd {
         TimerEnd::Left
     }
 }
+
+/// A named deletion can select only the head observed by its caller.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (expected == current)))]
+pub(super) fn selects_head(expected: u64, current: u64) -> bool {
+    expected == current
+}

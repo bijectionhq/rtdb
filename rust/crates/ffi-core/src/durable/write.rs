@@ -11,10 +11,10 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_client_api::{Database, Decision, SubmitError};
 use rtdb_embedded::EmbeddedDatabase;
 use rtdb_typed_model::{
-    submit::{ColumnarSubmitBatch, EraseUnits, Mutation, Submit},
+    submit::{ColumnarSubmitBatch, EraseScope, Mutation, Submit},
 };
 use rtdb_storage_encoding::coord::LogId;
-use rtdb_value::{error::{public, BusyKind, Kind}, timestamp::Timestamp};
+use rtdb_value::error::{public, BusyKind, Kind};
 use crate::{errors, fault::{Answer, Fault, Status}, handles::Reply, wire::{self, receipt::Outcome}};
 use super::{Durable, malformed, ready};
 
@@ -167,11 +167,8 @@ fn mutation(change: wire::Change) -> Answer<Mutation> {
             }
         }
         Change::Erase(erase) => {
-            erase.whole().map_err(|_| crate::invalid("The erase does not count its lists, or counts them wrongly"))?;
-            Mutation::Erase(EraseUnits {
-                units: erase.units.iter().map(|unit| unit.to_vec()).collect(), permit: digest(&erase.permit_digest)?,
-                requested_at: erase.requested_micros.map(Timestamp),
-            })
+            if erase.scope_keys.is_empty() { return Err(crate::invalid("An erase needs at least one scope key")); }
+            Mutation::Erase(EraseScope { scope_keys: erase.scope_keys.iter().map(|unit| unit.to_vec()).collect() })
         }
     })
 }

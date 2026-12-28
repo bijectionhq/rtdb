@@ -27,7 +27,6 @@ const UNPROVEN_ERASE: Code = public::CORRUPT_OBJECT.named("rtdb.erasure/unproven
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnprovenErase {
     pub erased: TimedCut,
-    pub requested_at: Option<Timestamp>,
     pub target: Timestamp,
     pub erase_by: Timestamp,
     pub erase_ordinals: BTreeSet<u32>,

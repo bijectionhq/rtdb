@@ -304,7 +304,7 @@ async fn a_full_write_and_another_definition_leave_waiting_rows_to_later_writes(
 #[tokio::test]
 async fn an_erase_counts_no_waiting_row() -> Result<()> {
     let mut docs = Docs::waiting().await?;
-    let erase = RowEffect::Erase { table: Docs::sql(), ids: vec![EntityId::Integer(0)], permit_digest: None };
+    let erase = RowEffect::Erase { table: Docs::sql(), ids: vec![EntityId::Integer(0)] };
     assert!(docs.decide(Vec::new(), Effects::rows(vec![erase])).await?.is_none(), "the erase corrects the place alone");
     assert_eq!(docs.held(), (0, 0, true));
     for (id, rows) in [(10, 2), (11, 4), (12, 6), (13, 8)] {

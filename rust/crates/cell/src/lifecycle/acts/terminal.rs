@@ -328,6 +328,9 @@ impl LifecycleActs {
         ) {
             return Err(Anomaly::ended());
         }
+        if !matches!(&evidence, DropEvidence::Named { record, .. } if record.basis == order.record.basis) {
+            return Err(Anomaly::ended());
+        }
         let outcome = Self::drop_outcome(db, name, &evidence, end_position)?;
         self.finish_standing_seal_locked(tenancy, version, end_position, &dropped, super::drop_projections(db, evidence)).await?;
         Ok(Told::Finished(outcome))
@@ -338,7 +341,11 @@ impl LifecycleActs {
         let DropOrder { name, record, scope } = order;
         let DropDue { version, lsn, current, damaged, dropped } = due;
         let (record, scope) = (record.clone(), *scope);
-        self.require_listed(db, &record.basis).await?;
+        if let rtdb_cell_registers::records::DropBasis::Ordered { expected_version } = record.basis
+            && !terminal_w29_step::selects_head(expected_version, version)
+        {
+            return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db} is at head revision {version}")));
+        }
         self.retain_completed_resume(db, &current).await?;
         current.step(StandingEvent::End(TerminalDecision::Dropped { end_position: lsn }))
             .map_err(|refusal| refusal.into_anomaly())?;
@@ -363,43 +370,6 @@ impl LifecycleActs {
                 Ok(Told::Sealed(Self::drop_outcome(db, name, &self.heads.selected_drop(db, version).await?, lsn)?)),
             SealOutcome::Equivocated(_) => Err(quarantined_during("drop")),
         }
-    }
-
-    /// Refuses the drop of `db` unless it is the database that the owner of the holds listed, or continues it. A database
-    /// continues another one only if the signed birth of each successor, from the last back to the listed one, says that it
-    /// succeeds the declared loss of the one before it. A birth that cannot be read shows nothing.
-    ///
-    /// The owner learned the successor from an answer. A wrong answer would end the database of somebody else under a decision
-    /// that never looked at its holds. RTDB's records of the names come from the same source as that answer, so they decide
-    /// nothing here.
-    async fn require_listed(&self, db: Db, basis: &rtdb_cell_registers::records::DropBasis) -> Result<()> {
-        use rtdb_cell_registers::records::DropBasis;
-        use rtdb_history::disposal::{Custody, Operation};
-        use terminal_step::{DropProof, DropRoute};
-
-        let evidence = match basis {
-            DropBasis::Unbound => DropProof::Unbound {
-                managed: self.records.named(&self.cell, db).await?.map(|birth| birth.value.custody == Custody::Managed),
-            },
-            DropBasis::Ordered(statement) => {
-                statement.require_dropped(db)?;
-                let custody = self.records.custody(&self.cell, db).await?;
-                DropProof::Ordered { listed: statement.listed, admitted: custody.admits(Operation::Drop, statement.evidence()) }
-            }
-        };
-        let listed = match terminal_step::drop_route(evidence) {
-            DropRoute::Refuse => return Err(Anomaly::from_code(rtdb_cell_registers::errors::DROP_STATEMENT,
-                format!("{db} requires its custodian's statement before drop"))),
-            DropRoute::Unbound => return Ok(()),
-            DropRoute::Trace(listed) => listed,
-        };
-        let (mut at, mut line) = (db, std::collections::BTreeSet::from([db]));
-        while at != listed {
-            let signed = self.heads.signed_predecessor(at).await?.map(|lost| (lost, line.insert(lost)));
-            at = terminal_step::next_link(signed).ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::DROP_STATEMENT,
-                format!("The statement was made for {listed}, and no signed birth shows that {db} continues it")))?;
-        }
-        Ok(())
     }
 
     fn drop_outcome(db: Db, name: &DatabaseName, evidence: &DropEvidence, end_position: u64) -> Result<LifecycleOutcome> {

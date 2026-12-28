@@ -18,7 +18,7 @@ pub(in crate::transact) enum RowEdit {
     Put { valid: Option<ValidTime>, cells: StructFields<Value> },
     Delete { valid: Option<ValidTime>, units: BTreeSet<Vec<u8>> },
     /// Masks exactly `versions`. `ends_visible` as in [`LoweredOp::EraseVersions`].
-    Erase { versions: Vec<EraseMark>, permit_digest: Option<[u8; 32]>, ends_visible: bool },
+    Erase { versions: Vec<EraseMark>, ends_visible: bool },
 }
 
 /// A row of a table that holds bounds. Those tables have no index and take no guard, so its change has no entry.
@@ -48,7 +48,6 @@ pub(in crate::transact) enum EngineOp {
 pub(in crate::transact) struct Placing {
     /// Whether the table is placed, so that the row and each entry name their place.
     pub(super) placed: bool,
-    pub(super) permit: Option<[u8; 32]>,
 }
 
 /// A typed batch under construction. A row of an indexed table changes only through [`rtdb_typed_engine::seek::put_row`] and
@@ -87,7 +86,6 @@ pub(in crate::transact) enum LoweredOp {
         table: TableRef,
         id: EntityId,
         versions: Vec<EraseMark>,
-        permit_digest: Option<[u8; 32]>,
         /// Whether the row's visible version is among them, so the erase removes the row.
         ends_visible: bool,
     },
@@ -99,7 +97,7 @@ pub(in crate::transact) enum LoweredOp {
 /// The units the operations of the selected arm erase, which its batch closes.
 pub(in crate::transact) fn closed_units(ops: &[adapter::Mutation]) -> BTreeSet<Vec<u8>> {
     ops.iter().filter_map(|op| match op {
-        adapter::Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
+        adapter::Mutation::Erase(erase) => Some(erase.scope_keys.iter().cloned()),
         _ => None,
     }).flatten().collect()
 }
@@ -162,9 +160,9 @@ impl Lowering<'_> {
             adapter::Write::Drop(table) => Ok(Self::lower_drop(batch, table)),
             adapter::Write::Put { table, row } => self.lower_put(batch, table, row),
             adapter::Write::Delete { table, key, valid, units } => self.lower_delete(batch, table, key, valid, units),
-            adapter::Write::Erase { table, key, permit, units, versions, ends_visible, expiries } =>
+            adapter::Write::Erase { table, key, units, versions, ends_visible, expiries } =>
                 erase_posted(batch, table, key, units.iter().map(|unit| rtdb_storage_encoding::key_id::KeyId::of(unit).0),
-                    versions, expiries, Some(*permit), *ends_visible, self.is_placed(table)),
+                    versions, expiries, *ends_visible, self.is_placed(table)),
             adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => Ok(batch),
             adapter::Write::EndExpiries { table, key, expiries } => Ok(self.lower_expiries(batch, table, key, expiries)),
             adapter::Write::FoldExpired { table, place, projection, events } => Ok(batch.other(EngineOp::FoldExpired {
@@ -235,7 +233,7 @@ impl Lowering<'_> {
             batch.other(EngineOp::Bound { row: bound, edit: edit(self.from_commit()?, stored), placed: is_placed })
         } else {
             let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, valid_end(row.valid.to))?);
-            let note = Placing { placed: is_placed, permit: None };
+            let note = Placing { placed: is_placed };
             rtdb_typed_engine::seek::put_row(batch, table, row, edit(valid, stored), note).ok_or_else(invalid_record)?
         };
         Ok(batch)
@@ -257,7 +255,7 @@ impl Lowering<'_> {
         let batch = if let Some(bound) = BoundRow::of(table, key) {
             batch.other(EngineOp::Bound { row: bound, edit, placed: is_placed })
         } else {
-            let note = Placing { placed: is_placed, ..Placing::default() };
+            let note = Placing { placed: is_placed };
             rtdb_typed_engine::seek::remove_row(batch, table, key, false, units, edit, note).ok_or_else(invalid_record)?
         };
         Ok(batch)
@@ -268,7 +266,7 @@ impl Lowering<'_> {
     ) -> TypedBatch {
         let is_placed = self.is_placed(table);
         for entry in rtdb_typed_engine::seek::expiry_ends(table, key, expiries) {
-            batch = batch.entry(entry, Placing { placed: is_placed, ..Placing::default() });
+            batch = batch.entry(entry, Placing { placed: is_placed });
         }
         batch
     }
@@ -280,11 +278,11 @@ impl Lowering<'_> {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn erase_posted(
     batch: TypedBatch, table: &TableName, key: &[u8], digests: impl IntoIterator<Item = [u8; 32]>, versions: &[VersionAt],
-    expiries: &BTreeSet<i64>, permit_digest: Option<[u8; 32]>, ends_visible: bool, placed: bool,
+    expiries: &BTreeSet<i64>, ends_visible: bool, placed: bool,
 ) -> Result<TypedBatch> {
     let versions = versions.iter().map(|version| EraseMark { time: version.system_from, version: version.version, ordinal: version.ordinal }).collect();
-    let edit = RowEdit::Erase { versions, permit_digest, ends_visible };
-    rtdb_typed_engine::seek::remove_posted(batch, table, key, true, digests, expiries, edit, Placing { placed, permit: permit_digest }).ok_or_else(invalid_record)
+    let edit = RowEdit::Erase { versions, ends_visible };
+    rtdb_typed_engine::seek::remove_posted(batch, table, key, true, digests, expiries, edit, Placing { placed }).ok_or_else(invalid_record)
 }
 
 /// The operations of a finished batch, one for each step, in order.
@@ -307,8 +305,8 @@ fn row_op(table: &TableName, key: &[u8], edit: RowEdit, is_placed: bool) -> Lowe
             locality: rtdb_storage_encoding::row_key::split_key(key).filter(|_| is_placed).map(|(place, _)| entity_id(&place)),
             valid, units,
         },
-        RowEdit::Erase { versions, permit_digest, ends_visible } =>
-            LoweredOp::EraseVersions { table: table.table_ref(), id: entity_id(key), versions, permit_digest, ends_visible },
+        RowEdit::Erase { versions, ends_visible } =>
+            LoweredOp::EraseVersions { table: table.table_ref(), id: entity_id(key), versions, ends_visible },
     }
 }
 
@@ -327,7 +325,7 @@ fn engine_op(op: EngineOp) -> LoweredOp {
 
 /// The write of one index entry. An entry of a placed table names the place of its row.
 fn entry_op(entry: rtdb_typed_engine::seek::Entry, note: Placing) -> Result<LoweredOp> {
-    let Placing { placed, permit } = note;
+    let Placing { placed } = note;
     // The row `id` of a placed table, named with the locality value that places it: its key's place.
     let located = |id: &[u8], place: &[u8]| PlacedEntity { id: entity_id(id), locality: entity_id(place) };
     let put_entry = |index, key: Vec<u8>, row, place| {
@@ -336,9 +334,9 @@ fn entry_op(entry: rtdb_typed_engine::seek::Entry, note: Placing) -> Result<Lowe
         Ok::<_, Anomaly>(LoweredOp::Put { table: index, id: entity_id(&key), valid: None, cells })
     };
     let erase = |index, key: Vec<u8>, place: Vec<u8>| if placed {
-        LoweredOp::Row(RowEffect::ErasePlaced { table: index, rows: vec![located(&key, &place)], permit_digest: permit })
+        LoweredOp::Row(RowEffect::ErasePlaced { table: index, rows: vec![located(&key, &place)] })
     } else {
-        LoweredOp::Row(RowEffect::Erase { table: index, ids: vec![entity_id(&key)], permit_digest: permit })
+        LoweredOp::Row(RowEffect::Erase { table: index, ids: vec![entity_id(&key)] })
     };
     let end = |index, key: Vec<u8>, place: Vec<u8>| if placed {
         LoweredOp::Row(RowEffect::DeletePlaced {

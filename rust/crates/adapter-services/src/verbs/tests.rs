@@ -2993,10 +2993,7 @@ fn the_feed_of_a_sealed_range_ends_at_its_version_or_at_a_page_that_does_not_adv
 fn a_submit_erases_only_when_nonempty_and_every_mutation_erases() {
     let erase = || proto::Mutation {
 
-        op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-            units: vec![Bytes::from_static(b"subject-unit")], permit_digest: Bytes::from_static(&[7; 32]),
-            requested_micros: None, listed: Some(1),
-        })),
+        op: Some(proto::mutation::Op::Erase(proto::EraseScope { scope_keys: vec![Bytes::from_static(b"subject-unit")] })),
     };
     let delete = || proto::Mutation {
 

@@ -387,7 +387,7 @@ fn lower_erased(
     let mut left = LeftCounts::default();
     for ErasedRow { table, key, versions, carried, expiries, ends_visible, erased, expired, lacks, expires } in rows {
         let versions: Vec<_> = versions.into_iter().collect();
-        batch = erase_posted(batch, &table, &key, carried, &versions, &expiries, None, ends_visible, placed(&table.table_ref()))?;
+        batch = erase_posted(batch, &table, &key, carried, &versions, &expiries, ends_visible, placed(&table.table_ref()))?;
         if step::count_debt(lacks.len(), erased.len()) && let Some(defined) = definitions.get(&table) {
             left.row(&table, rtdb_typed_engine::judge::stays_charged(defined, &lacks), rtdb_typed_engine::judge::goes_uncounted(defined, &lacks, expires, at.0));
         }

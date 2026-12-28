@@ -44,10 +44,47 @@ pub mod region_admin_paths {
     pub const FAILOVER_REGION: &str = "/rtdb.admin.v1.RegionAdmin/FailoverRegion";
 }
 
+macro_rules! control_methods {
+    ($visit:ident) => {
+        $visit! {
+            create CREATE Create(CreateRequest) -> Creation,
+            drop_database DROP Drop(DropRequest) -> Completed,
+            fork FORK Fork(ForkRequest) -> Creation,
+            restore RESTORE Restore(RestoreRequest) -> Restoration,
+            move_pool MOVE_POOL MovePool(MovePoolRequest) -> RouteResult,
+            declare_loss DECLARE_LOSS DeclareLoss(DeclareLossRequest) -> Creation,
+            route ROUTE Route(RouteRequest) -> RouteResult,
+            set_history_window SET_HISTORY_WINDOW SetHistoryWindow(SetHistoryWindowRequest) -> HistoryResult,
+            restore_points RESTORE_POINTS RestorePoints(NameRequest) -> PointsResult,
+            resolve RESOLVE Resolve(NameRequest) -> Resolved,
+            read_stale_work_bound READ_STALE_WORK_BOUND ReadStaleWorkBound(FounderRequest) -> StaleWorkBound,
+            raise_stale_work_bound RAISE_STALE_WORK_BOUND RaiseStaleWorkBound(RaiseBoundRequest) -> StaleWorkBound,
+            rotate_founder_trust ROTATE_FOUNDER_TRUST RotateFounderTrust(RotateTrustRequest) -> TrustRotated,
+            read_quarantine READ_QUARANTINE ReadQuarantine(NameRequest) -> QuarantineResult,
+            read_lost_erases READ_LOST_ERASES ReadLostErases(NameRequest) -> LostErasesResult,
+            accept_quarantine ACCEPT_QUARANTINE AcceptQuarantine(AcceptQuarantineRequest) -> Completed,
+            pool_signer POOL_SIGNER PoolSigner(PoolSignerRequest) -> Signer,
+            members MEMBERS Members(MembersRequest) -> Membership,
+            settle_member SETTLE_MEMBER SettleMember(SettleMemberRequest) -> SettledMember,
+            read_pool_kek READ_POOL_KEK ReadPoolKek(PoolRequest) -> PoolKek,
+            rotate_pool_kek ROTATE_POOL_KEK RotatePoolKek(RotatePoolKekRequest) -> KekOrder,
+            set_account SET_ACCOUNT SetAccount(SetAccountRequest) -> AccountEdit,
+            list_accounts LIST_ACCOUNTS ListAccounts(ListAccountsRequest) -> Accounts,
+            read_store_admission READ_STORE_ADMISSION ReadStoreAdmission(Empty) -> StoreAdmission,
+            set_store_admission SET_STORE_ADMISSION SetStoreAdmission(SetStoreAdmissionRequest) -> StoreAdmission,
+        }
+    };
+}
+
 pub mod operator_paths {
     pub const SERVICE: &str = "rtdb.operator.v1.Operator";
     pub const RETIRE_POOL: &str = "/rtdb.operator.v1.Operator/RetirePool";
-    pub const ADMIN: &str = "/rtdb.operator.v1.Operator/Admin";
+    macro_rules! paths {
+        ($($method:ident $path:ident $rpc:ident($input:ident) -> $output:ident,)*) => {
+            $(pub const $path: &str = concat!("/rtdb.operator.v1.Operator/", stringify!($rpc));)*
+        };
+    }
+    control_methods!(paths);
     pub const MOVE: &str = "/rtdb.operator.v1.Operator/Move";
     pub const DRAIN: &str = "/rtdb.operator.v1.Operator/Drain";
     pub const FINISH_BLOCK: &str = "/rtdb.operator.v1.Operator/FinishBlock";
@@ -318,6 +355,12 @@ client!(
     OperatorClient, CheckedReplyCodec, CheckedReplyCodec::new
 );
 
+macro_rules! control_clients {
+    ($($method:ident $path:ident $rpc:ident($input:ident) -> $output:ident,)*) => {
+        $(unary!($method, operator_paths::$path, operator::$input, operator::$output);)*
+    };
+}
+
 impl<T> OperatorClient<T>
 where
     T: GrpcService<tonic::body::Body>,
@@ -326,11 +369,21 @@ where
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
     unary!(retire_pool, operator_paths::RETIRE_POOL, operator::RetirePoolRequest, operator::RetirePoolReply);
-    unary!(admin, operator_paths::ADMIN, operator::AdminRequest, operator::AdminReply);
+    control_methods!(control_clients);
 
     /// Read or raise a named founder's bound through the authenticated Control service.
     pub async fn founder_bound(&mut self, order: crate::founder::FounderRequest) -> Result<crate::founder::FounderBound, Status> {
-        let reply = self.admin(order.encode()?).await?.into_inner();
+        use crate::founder::FounderRequest;
+        order.validate()?;
+        let reply = match order {
+            FounderRequest::ReadStaleWorkBound { founder } =>
+                self.read_stale_work_bound(operator::FounderRequest { founder: founder.as_bytes().to_vec() }).await?,
+            FounderRequest::RaiseStaleWorkBound { founder, expected_revision, bound_micros, retry_key } =>
+                self.raise_stale_work_bound(operator::RaiseBoundRequest {
+                    founder: founder.as_bytes().to_vec(), expected_revision: expected_revision.get(),
+                    bound_micros: bound_micros.get(), retry_key: retry_key.to_vec(),
+                }).await?,
+        }.into_inner();
         order.decode(reply)
     }
 
@@ -449,17 +502,18 @@ mod tests {
         let (paths, service) = recording();
         let mut client = OperatorClient::new(service);
         client.retire_pool(operator::RetirePoolRequest::default()).await.unwrap_err();
-        client.admin(operator::AdminRequest::default()).await.unwrap_err();
+        macro_rules! exercise {
+            ($($method:ident $path:ident $rpc:ident($input:ident) -> $output:ident,)*) => {{
+                $(client.$method(operator::$input::default()).await.unwrap_err();)*
+                vec![operator_paths::RETIRE_POOL, $(operator_paths::$path,)*]
+            }};
+        }
+        let mut expected = control_methods!(exercise);
         client.move_database(operator::MoveRequest::default()).await.unwrap_err();
         client.drain(operator::DrainRequest::default()).await.unwrap_err();
         client.finish_block(operator::FinishBlockRequest::default()).await.unwrap_err();
-        assert_eq!(*paths.lock().unwrap(), [
-            operator_paths::RETIRE_POOL,
-            operator_paths::ADMIN,
-            operator_paths::MOVE,
-            operator_paths::DRAIN,
-            operator_paths::FINISH_BLOCK,
-        ]);
+        expected.extend([operator_paths::MOVE, operator_paths::DRAIN, operator_paths::FINISH_BLOCK]);
+        assert_eq!(*paths.lock().unwrap(), expected);
     }
 
     #[test]
@@ -470,7 +524,7 @@ mod tests {
         for path in peer_paths::DIRECTORY {
             assert!(path.starts_with(&format!("/{}/", peer_paths::SERVICE)));
         }
-        for path in [operator_paths::RETIRE_POOL, operator_paths::ADMIN] {
+        for path in [operator_paths::RETIRE_POOL, operator_paths::RESOLVE] {
             assert!(path.starts_with(&format!("/{}/", operator_paths::SERVICE)));
         }
         for path in [

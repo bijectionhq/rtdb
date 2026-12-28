@@ -94,29 +94,15 @@ pub(super) fn drop_epoch_for(suspended: Option<u64>, writer_epoch: u64) -> u64 {
     match suspended { Some(epoch) => epoch, None => writer_epoch }
 }
 
-/// Whether an order is void over a head that a ledger bars and nobody suspended. Nothing froze it, so the order can only name
-/// the epoch of the head itself, and no fence.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> is_barred_unsuspended(unparkable, suspended)
-        && (names_fence || (named is Some && named != Some(writer_epoch))),
-))]
-pub(super) fn names_no_freeze(
-    unparkable: Option<Unparkable>, suspended: bool, named: Option<u64>, writer_epoch: u64, names_fence: bool,
-) -> bool {
-    let names_other_epoch = match named { Some(epoch) => epoch != writer_epoch, None => false };
-    is_of_ledger(unparkable) && !suspended && (names_other_epoch || names_fence)
-}
-
-/// Whether the order can have been issued before a commit of the writer epoch it names. Without a suspension nothing else puts
-/// the holds that it was issued over behind the last commit. `read_holds`: the order names an epoch or a reading of the holds.
+/// Whether a scoped order can precede a commit in a writer epoch without a suspension.
 /// `tail`: the last segment holds a record. `rolled`: the epoch had segments before this one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> is_barred_unsuspended(unparkable, suspended) && read_holds && (tail || rolled),
+    out <==> is_barred_unsuspended(unparkable, suspended) && scoped && (tail || rolled),
 ))]
 pub(super) fn may_precede_commits(
-    unparkable: Option<Unparkable>, suspended: bool, read_holds: bool, tail: bool, rolled: bool,
+    unparkable: Option<Unparkable>, suspended: bool, scoped: bool, tail: bool, rolled: bool,
 ) -> bool {
-    is_of_ledger(unparkable) && read_holds && !suspended && (tail || rolled)
+    is_of_ledger(unparkable) && scoped && !suspended && (tail || rolled)
 }
 
 /// What the receipt of a restore that hides the head says.

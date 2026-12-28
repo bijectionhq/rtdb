@@ -16,9 +16,6 @@
       "unreadable_by_micros": 1767225599999000,
       "dropped_at_micros": 1767225599998000,
       "ordered": {
-        "release_base64url": "CwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCws",
-        "restore_base64url": "DAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw",
-        "quarantine_base64url": null,
         "order_base64url": "O4e3AT_ZkVTrPz2xhpaCdy4ekOM1yHYV9Uo4lDkEJu4"
       },
       "recorded_at_micros": 1767225599999500,

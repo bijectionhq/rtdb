@@ -1186,11 +1186,11 @@ fn verified_end(signed: &[u8], db: Uuid, birth_key: &[u8]) -> EndStatedByPool {
 #[tokio::test]
 async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradicts_the_head_signs_nothing() {
     use rtdb_cell_registers::records::{
-        DatabaseEnd, DropBasis, DropOrigin, DropRecord, EndedAccess, EndedAt, EndedDatabase, DropCoverage, DropStatement,
+        DatabaseEnd, DropBasis, DropOrigin, DropRecord, EndedAccess, EndedAt, EndedDatabase,
     };
     use rtdb_history::attachment::access::AttachmentAccess;
     use rtdb_trust::capability::{Coverage, LabelCoverage};
-    use rtdb_domain::end_order::{DropOrdered, EndOrder};
+    use rtdb_domain::end_order::DropOrdered;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
@@ -1202,16 +1202,15 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     let db = fixture.create("orders", 81).await;
     let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
     let hot = log.seal(log.head().await.unwrap().version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
-    let statement = DropStatement { dropped: db, listed: db, restore: None, coverage: DropCoverage::Family { statement: [3; 32], fence_version: None } };
-    let made_by = EndOrder::on_statement(&[3; 32], None, None);
     let record = DropRecord {
         unreadable_by_micros: 9_000_000, admitted_at_micros: Some(2_000_000), counters: Default::default(), origin: DropOrigin::default(),
-        basis: DropBasis::Ordered(statement),
+        basis: DropBasis::Ordered { expected_version: hot.version.0 },
     };
     let order = serde_json::json!({
         "predecessor": hot.version.0, "database": db, "cut": 0, "over_restore": null,
         "evidence": { "Named": { "name": "orders", "record": &record, "scope": "Ordinary" } },
     });
+    let made_by = rtdb_log::end_order::stated_order(order.to_string().as_bytes()).unwrap().unwrap();
     log.seal_terminal_at(hot.version, LogEnding::Drop { through: Lsn(0) }, Lsn(0), Bytes::from(order.to_string())).await.unwrap();
 
     let own = |birth_key: &[u8]| Coverage::Database { id: db.0.into_bytes(), birth_key: birth_key.to_vec(), labels: LabelCoverage::All };
@@ -1317,7 +1316,8 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
     for db in [dropped, closed] {
         let log = logs.database(db.0);
         let hot = log.seal(log.head().await.unwrap().version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
-        log.seal_terminal_at(hot.version, LogEnding::Drop { through: Lsn(0) }, Lsn(0), act(hot.version)).await.unwrap();
+        let made_by = rtdb_log::end_order::stated_order(order.to_string().as_bytes()).unwrap().unwrap();
+    log.seal_terminal_at(hot.version, LogEnding::Drop { through: Lsn(0) }, Lsn(0), act(hot.version)).await.unwrap();
     }
     let log = logs.database(lost.0);
     let (hot, writer) = log.seal(log.head().await.unwrap().version, Next::Open { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();

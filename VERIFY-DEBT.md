@@ -12336,5 +12336,18 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
     Reconcile retired register proof areas, source mounts, shell reviews, mutation anchors and link bindings with the changed Rust and specs.
     Check decision encoding, counter actor order, submission identity, predecessor admission, replay, succession and writer turns with the affected Verus, Lean, Link and TLA+ suites.
 
+- `refactor(rtdb): bind deletion to one head and type erase and operator requests (unverified)` (Wave 30, cuts 87 and 90).
+  - [ ] Regenerate and review Prost descriptors, SDKs and persisted-name inventories with `cargo build --locked -p rtdb-adapter-api -p rtdb-wire -p rtdb-tx-contract -p rtdb-ffi-core`.
+    Check the descriptor and stored-record changes against the source schemas and confirm that retired shapes are refused.
+  - [ ] Run `cargo test --locked -p rtdb-cell drop`, `cargo test --locked -p rtdb-host drop`, `cargo test --locked -p rtdb-host delete`, `cargo test --locked -p rtdb-client delete`, `cargo test --locked -p rtdb-adapter-api operator`, and `cargo test --locked -p rtdb-adapter-services operator`.
+    Exercise every typed operator method over mutual TLS including denied principals, absent fields and moved revisions.
+    Check the DatabaseStatus revision and proof envelope against the caller’s database ID.
+    Race deletion against a head change, name reuse and a fork, then retry after a lost reply.
+  - [ ] Run `cargo test --locked -p rtdb-tx erase`, `cargo test --locked -p rtdb-typed-memory erase`, `cargo test --locked -p rtdb-erase-ledger`, `cargo test --locked -p rtdb-erasure` and `cargo test --locked -p rtdb-reclaim disposal`.
+    Check transaction idempotency, scope-key replay, snapshots, commit-based deadlines, unread disposal evidence and physical settlement.
+  - [ ] Run `dev/check-static.sh`, `dev/lint-vocabulary.sh` and the affected crate checks, builds, tests, shell, Verus, Lean, Link and TLA+ obligations from `python3 verification/verify_queue.py --since HEAD^ --emit-commands`.
+    Reconcile proof registrations, mutation controls, census, generated inventories and links for the retired drop laws, receipt timing, reclamation kernel and operator schema before qualification.
+    Implementation used source and diff review only.
+
 - [ ] refactor(read): subscribe directly to indexed selections at the resume cut (unverified)
   - [ ] Regenerate v1 bindings and review capability and descriptor changes. Compile and lint affected adapter, embedded and conformance consumers. Exercise indexed subscriptions, authority and memory refusals, partial cursor resume, invalidation and erasure in targeted tests and recheck the read and transaction verification shells.

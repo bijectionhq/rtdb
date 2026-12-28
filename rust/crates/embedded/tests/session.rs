@@ -16,7 +16,7 @@ use rtdb_client_api::{
 };
 use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value},
-    read::{arrow_read_schema_with_system_from, ARROW_SYSTEM_FROM}, submit::{EraseUnits, Mutation, Refusal, Term},
+    read::{arrow_read_schema_with_system_from, ARROW_SYSTEM_FROM}, submit::{EraseScope, Mutation, Refusal, Term},
     view::{DistinctValue, ViewContent, ViewDef, ViewKind},
 };
 use {rtdb_storage_encoding::coord::{DatabaseId, Version}, rtdb_value::{error::Kind, timestamp::Timestamp}, rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter, table_versions::{VersionExpectation, VersionMismatch}}};
@@ -388,7 +388,7 @@ fn a_retired_scope_takes_its_rows_and_no_others() {
     let (_parent, session) = open();
     commit(&session, 1, vec![define()]);
     commit(&session, 2, vec![put_of(1, "a", b"0123456789abcdef"), put(2, "b")]);
-    let scope = EraseUnits { units: [b"0123456789abcdef".to_vec()].into(), permit: [1; 32], requested_at: None };
+    let scope = EraseScope { scope_keys: [b"0123456789abcdef".to_vec()].into() };
     let retired = wait(session.retire_scope(RetryIdentity::perpetual([5; 16]).unwrap(), scope));
     assert!(matches!(retired, Ok(Decision::Applied(_))));
     assert_eq!(count(&session, ReadAt::Head), 1);

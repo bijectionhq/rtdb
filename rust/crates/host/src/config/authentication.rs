@@ -387,7 +387,7 @@ mod administration_tests {
         let Yaml::Sequence(creators) = serde_yaml::from_str("[{kind: local, realm: one, subject: operator, incarnation: 01010101-0101-0101-0101-010101010101}]").unwrap() else { panic!() };
         let authority = database_administrators(Some(admins), Some(creators)).unwrap().unwrap();
         let create = Create { name: "ledger" };
-        let delete = Delete { name: "ledger" };
+        let delete = Delete { database: Db(uuid::Uuid::from_u128(7)) };
         assert!(authority.authorize(&issuer("https://one.example"), delete).is_ok());
         assert!(authority.authorize(&issuer("https://two.example"), create).is_err());
         assert!(authority.authorize(&local("one"), create).is_ok());

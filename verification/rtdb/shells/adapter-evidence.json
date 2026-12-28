@@ -42,11 +42,11 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/disposal.rs"
+        "rust/crates/client/src/admin/messages.rs"
       ],
       "require": {
-        "A drop statement carries distinct dropped and listed databases and the optional restore identity": "DropStatement \\{\\s*dropped_database_id: statement\\.dropped\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*listed_database_id: statement\\.listed\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*hidden_restore_id: statement\\.restore\\.map\\(\\|id\\| id\\.to_vec\\(\\)\\),\\s*coverage: Some\\(match statement\\.coverage \\{",
-        "All three coverages keep their own evidence": "Coverage::Family \\{ statement, fence_version \\} => drop_statement::Coverage::Family\\(Family \\{\\s*statement_digest: statement\\.to_vec\\(\\), fence_version: fence_version\\.map\\(\\|at\\| at\\.0\\),\\s*\\}\\),\\s*Coverage::TargetOnly => drop_statement::Coverage::TargetOnly\\(TargetOnly \\{\\}\\),\\s*Coverage::EndedBranch \\{ parent \\} => drop_statement::Coverage::EndedBranch\\(EndedBranch \\{\\s*parent_database_id: parent\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*\\}\\),\\s*\\}\\),"
+        "A delete carries the exact database and compared revision": "database_id: order\\.database_id\\.0\\.to_vec\\(\\), expected_version: Some\\(order\\.expected_version\\)",
+        "The proof belongs to the requested database": "step::is_proof\\(&told\\.database_id, &order\\.database_id\\.0, told\\.proof\\.len\\(\\)\\)"
       }
     },
     {

@@ -4,7 +4,7 @@
 use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, MutexGuard}};
 
-use rtdb_history::{basis::RestoreLink, disposal::{Custody, LocalRefusal, Statement}};
+use rtdb_history::basis::RestoreLink;
 use rtdb_typed_engine::suspension::{Receipt, Standing};
 use super::register::{WriterRegister, WritePermit};
 use rtdb_storage_encoding::coord::{DatabaseId, LogCut, LogId, TimedCut, Version};
@@ -519,15 +519,6 @@ impl<'a, W: MemberWriter, S, R> LifecycleWriter<'a, W, S, R> {
     }
 }
 
-/// The installation supplies the target's creation custody and authenticated
-/// disposal statement. An order may also bind an explicit suspension position
-/// even for a parent end or target exemption.
-pub struct DropOrder {
-    pub custody: Custody,
-    pub statement: Statement<uuid::Uuid>,
-    pub fence: Option<Version>,
-}
-
 impl FamilySet<Registered> {
     pub fn control_registered<T: FamilyMember, R>(
         &mut self, permit: WritePermit, member: &mut T, apply: impl FnOnce(&mut T) -> R,
@@ -570,26 +561,11 @@ impl FamilySet<Registered> {
         Ok(restored)
     }
 
-    /// Check the disposal evidence against this directory and the live
-    /// register, including the custody-specific exceptions to a fenced read.
     pub fn drop_registered<W: MemberWriter, S, R>(
-        &mut self, writer: LifecycleWriter<'_, W, S, R>, order: DropOrder, position: fn(&S) -> Version,
+        &mut self, writer: LifecycleWriter<'_, W, S, R>, expected: FamilyCut,
     ) -> Result<(), Anomaly> {
-        let LifecycleWriter { database, standing } = writer;
-        let DropOrder { custody, statement, fence } = order;
-        statement.require_dropped(uuid::Uuid::from_bytes(database.id))?;
-        if statement.listed != statement.dropped { return Err(invalid("Local families have no loss successors")); }
-        let held = standing.held().map(position);
-        if !step::fence_stands(fence.map(|at| at.0), held.map(|at| at.0)) {
-            return Err(invalid("The drop statement was not made over the suspension that stands"));
-        }
-        let parent = self.fork_source(database.id).map(|cut| uuid::Uuid::from_bytes(cut.database));
-        statement.check_local_head(custody, parent, held).map_err(|reason| invalid(match reason {
-            LocalRefusal::Custody => "Managed data requires its owner's statement before drop",
-            LocalRefusal::Restore => "Local families have no hidden restore",
-            LocalRefusal::Fence => "The drop statement does not name the fence of the suspension",
-            LocalRefusal::Parent => "The drop statement names a database that is not the branch's parent",
-        }))?;
+        let LifecycleWriter { database, .. } = writer;
+        if database.family_cut() != expected { return Err(invalid("The database head moved before deletion")); }
         self.drop_published(database)
     }
 }

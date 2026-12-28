@@ -766,60 +766,6 @@ fn a_drop_record_without_its_basis_is_refused() {
 }
 
 #[test]
-fn a_statement_drops_only_the_database_it_names() {
-    let (dropped, other) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(2)));
-    for coverage in [DropCoverage::Family { statement: [3; 32], fence_version: Some(Version(40)) }, DropCoverage::TargetOnly] {
-        let statement = DropStatement { dropped, listed: dropped, restore: None, coverage };
-        assert_eq!(DropBasis::ordered(statement.clone(), dropped).unwrap(), DropBasis::Ordered(statement.clone()));
-        for (scope_epoch, admitted) in [(None, false), (Some(0), false), (Some(3), true)] {
-            let order = DropRecord {
-                admitted_at_micros: None, unreadable_by_micros: 7, counters: Default::default(), origin: DropOrigin { scope_epoch, ..DropOrigin::default() },
-                basis: DropBasis::Ordered(statement.clone()),
-            };
-            assert_eq!(order.require_writer().map_err(|refused| refused.code), if admitted { Ok(()) } else { Err(crate::errors::DROP_WRITER) });
-        }
-        DropRecord { admitted_at_micros: None, unreadable_by_micros: 7, counters: Default::default(), origin: DropOrigin::default(), basis: DropBasis::Unbound }.require_writer().unwrap();
-        assert_eq!(DropBasis::ordered(statement, other).unwrap_err().code, crate::errors::DROP_STATEMENT);
-    }
-}
-
-#[test]
-fn a_drop_decision_names_the_exact_restore_or_reports_what_now_hides_the_head() {
-    let dropped = Db(Uuid::from_u128(1));
-    let mut other = [3; 32];
-    other[31] = 4;
-    for named in [None, Some([3; 32])] {
-        let order = DropBasis::ordered(DropStatement {
-            dropped, listed: dropped, restore: named, coverage: DropCoverage::TargetOnly,
-        }, dropped).unwrap();
-        for hidden in [None, Some([3; 32]), Some(other)] {
-            let result = order.require_restore(dropped, hidden);
-            if named == hidden {
-                result.unwrap();
-            } else {
-                let refused = result.unwrap_err();
-                assert_eq!(refused.code, crate::errors::DROP_RESTORE);
-                assert_eq!(refused.remedy(), Some(rtdb_value::error::Remedy::HoldsOverRestore { restore: hidden }));
-            }
-        }
-    }
-    assert!(DropBasis::Unbound.require_restore(dropped, Some(other)).is_err());
-}
-
-#[test]
-fn only_a_statement_over_a_family_names_a_fence() {
-    let (dropped, parent) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(3)));
-    let told = |coverage| DropStatement { dropped, listed: dropped, restore: None, coverage }.fence_told();
-    for fence in [None, Some(Version(40))] {
-        assert_eq!(told(DropCoverage::Family { statement: [3; 32], fence_version: fence }), Some(FenceTold { fence }));
-    }
-    assert_eq!(told(DropCoverage::TargetOnly), None);
-    assert_eq!(told(DropCoverage::EndedBranch { parent }), None);
-    let silent = r#"{"family":{"statement":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]}}"#;
-    assert!(serde_json::from_str::<DropCoverage>(silent).is_err(), "a stored statement always says whether it was made over a fence");
-}
-
-#[test]
 fn a_drop_uses_the_same_checked_bound_as_an_erase() {
     let stamp = |at, duration| DropRecord::stamp(at, duration, DropOrigin::default(), DropBasis::Unbound);
     assert_eq!(stamp(31, Duration::from_nanos(1)).unwrap().unreadable_by_micros, 32);
@@ -838,9 +784,7 @@ async fn the_first_recorded_drop_stands() {
     let first = DropRecord {
         admitted_at_micros: None, unreadable_by_micros: 10,
         counters: Default::default(), origin: DropOrigin { caller_label: vec![0, 255], ..DropOrigin::default() },
-        basis: DropBasis::ordered(DropStatement {
-            dropped: db1, listed: db1, restore: None, coverage: DropCoverage::Family { statement: [3; 32], fence_version: Some(Version(40)) },
-        }, db1).unwrap(),
+        basis: DropBasis::Ordered { expected_version: 40 },
     };
     assert_eq!(records.record_drop(&pool, db1, &first).await.unwrap(), first);
     assert_eq!(

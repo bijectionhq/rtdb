@@ -8,7 +8,7 @@ use rtdb_typed_engine::client_write::{self, Admitted};
 use super::super::AdapterSubmission;
 use rtdb_storage_encoding::coord::HOME_OWNER;
 use super::super::decide::author::Author;
-use super::{*, closing_step::{is_leg_live, runs_from}};
+use super::{*, closing_step::is_leg_live};
 
 enum Judged<T> {
     Answer(Receipt),
@@ -269,7 +269,7 @@ fn append_adapter<'v>(
     let typed = TypedArtifacts {
         publication_intent: request.retained_publication_intent(),
     };
-    let erasure = erase_deadline(input, submit, cut, &effects, &batch)?;
+    let erasure = erase_deadline(input, cut, &effects)?;
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure,
@@ -356,19 +356,13 @@ fn finish_writes(
 }
 
 fn erase_deadline(
-    input: &AdapterResolve<'_>, submit: &adapter::Submit, cut: Cut, effects: &[Effect], batch: &SubmitFrame,
+    input: &AdapterResolve<'_>, cut: Cut, effects: &[Effect],
 ) -> Result<Option<Timestamp>> {
     let (witnessed_upper, legal_erasure_bound) = (input.witnessed_upper, input.legal_erasure_bound);
     // An erase's `t_e` is its witness ceiling (Logkeeper `Stamp`): every cutoff armed from it is bounded (R17).
     let erasure = if effects.iter().any(Effect::records_erasure) {
         crate::time_window::erase_stamp(cut.system_time, witnessed_upper)?;
-        // The deadline runs from the request where the submit names an earlier one, and may lie before the commit already.
-        let requested = match batch.outcome() {
-            BatchOutcome::Writes { .. } => rtdb_typed_model::submit::erase_requested(&submit.ops),
-            BatchOutcome::Refused(_) => None,
-        };
-        let from = runs_from(requested.map(|asked| asked.0), cut.system_time.0);
-        Some(crate::time_window::erase_by(Timestamp(from), legal_erasure_bound)?)
+        Some(crate::time_window::erase_by(cut.system_time, legal_erasure_bound)?)
     } else {
         None
     };

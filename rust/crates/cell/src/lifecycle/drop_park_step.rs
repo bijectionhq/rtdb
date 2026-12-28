@@ -1,7 +1,7 @@
 //! Which quarantine an ordered Drop may end, and what a Drop does with a head that did not park. Verus area `drop_park_step`.
 //!
-//! Whoever orders the Drop of a quarantined database read its legal holds after the quarantine, and shows it by naming the
-//! quarantine. A Drop ends a parked head. Ending a head straight from `Open` is final for a writer that could still park it, so it needs
+//! An ordered drop of a quarantined database must identify its incident.
+//! A Drop ends a parked head. Ending a head straight from `Open` is final for a writer that could still park it, so it needs
 //! that no writer can: neither the one that this node holds, nor one on another node.
 
 #![allow(unexpected_cfgs)]

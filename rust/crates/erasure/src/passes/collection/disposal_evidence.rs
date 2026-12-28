@@ -4,15 +4,14 @@
 mod disposal_evidence_w50_step;
 
 use super::{Reclamation, lineage};
-use crate::passes::collector::{RuledDrop, RuledDrops};
 use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::masking_mark::ClosedMark;
 use rtdb_unit_store::{lineage::{fork_fence::{self, ForkFence}, owed_erase::OwedErase, unread::{DisposedUnread, UnreadableProof, UnreadableRange}}, birth_records};
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked, UncoveredHistory, Undecided, UndecidedOn}};
 use rtdb_reclaim::{
     CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalObservation, DisposalRead,
-    Coverage, DisposalVerdict, DroppedOriginal, EndedBranch, FamilyReaders, HoldOrigin, StatementDigest, LaterHolds, LineageEvidence, OrderedHolds, RecordedEnding,
-    UnreadEvidence, Witness, disposal_verdict, later_holds_step,
+    Coverage, DisposalVerdict, FamilyReaders, LineageEvidence, RecordedEnding,
+    UnreadEvidence, Witness, disposal_verdict,
 };
 use std::{collections::BTreeSet, sync::Mutex};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::{DisposalEnd, FinalRetirement, Tombstone}};
@@ -33,20 +32,15 @@ pub(in crate::passes) enum Ending {
 pub(in crate::passes) struct UnreadInquiry<'a> {
     pub(in crate::passes) log: &'a DatabaseLog,
     pub(in crate::passes) ended: LogEnded,
-    pub(in crate::passes) holds: OrderedHolds,
+    pub(in crate::passes) expected_version: Option<u64>,
     pub(in crate::passes) over_restore: bool,
     pub(in crate::passes) mark: Option<ClosedMark>,
-    pub(in crate::passes) dropped: &'a dyn RuledDrops,
 }
 
 /// Why a drop with an uncertified range stays, and what ends the wait. [`std::fmt::Display`] says both.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum UnreadWait {
-    /// The drop's order carries no statement that covers this range.
-    Statement,
-    /// A hold placed after the drop was ordered may cover the database ([`LaterHolds::Possible`]). Its order names neither the
-    /// recorded end of this branch nor, for a proven original, a writer epoch, and no drop of its original settles it.
-    LaterHold,
+    MissingOrder,
     /// This storage domain has no masking marks to close, or the database lost its own.
     MaskingMark,
     /// The stored roots and packs reach past the checked end.
@@ -86,8 +80,7 @@ const CERTIFICATION: &str = "It can finish only once every generation is certifi
 impl UnreadWait {
     fn reason(&self) -> &'static str {
         match self {
-            Self::Statement => "The drop's order carries no statement of its owner that covers this range, which counts as a hold.",
-            Self::LaterHold => "A legal hold placed after the drop was ordered may cover the database.",
+            Self::MissingOrder => "The selected drop record could not be confirmed.",
             Self::MaskingMark => "The database has no masking mark that could be closed, so an erase can still be under way.",
             Self::StoredPastEnd => "The stored generations reach past the end of the log.",
             Self::Birth => "The database has no birth record, so its fork family and lineage key are unknown.",
@@ -100,7 +93,7 @@ impl UnreadWait {
             Self::Segment(..) => "The records from position",
             Self::UnconfirmedHolds { .. } => "The dropped database left",
             Self::UnconfirmedHoldsUnread { .. } => "The record `lineage/<database>/unconfirmed-holds` of the retention holds that the dropped database left failed",
-            Self::HoldRelease => "The ended database left legal holds, or the record of them failed, and the statement in the order of its drop is missing or may be older than one of them.",
+            Self::HoldRelease => "The selected End could not be confirmed for release.",
             Self::LossStart { .. } => "The record of this declared loss does not say where its successor starts, because",
             Self::Uploads { .. } => "uploads of the ended database are not settled",
             Self::Unavailable { .. } => "The uncertified range could not be judged",
@@ -110,15 +103,9 @@ impl UnreadWait {
     fn fmt_remedy(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let never = "Nothing in RTDB can end this wait, so the database is kept until a person decides about it.";
         match self {
-            Self::Statement | Self::StoredPastEnd | Self::Family => write!(f, " {CERTIFICATION}"),
+            Self::MissingOrder | Self::StoredPastEnd | Self::Family => write!(f, " {CERTIFICATION}"),
             Self::MaskingMark => write!(f, " {CERTIFICATION} {never}"),
             Self::HoldInstance => write!(f, " {never}"),
-            Self::LaterHold => write!(f, " The order of an original must \
-                        name its writer epoch, and the origin of the database must be readable. The order of a branch must name the \
-                        branch's recorded end in its parent (`ended_branch`). Otherwise the wait of a branch ends once the original \
-                        that it was forked from is dropped too, under the same statement and with a suspended writer. \
-                        A drop that an earlier version of RTDB recorded for the original counts as well. \
-                        A repeated order does not change the first one. {CERTIFICATION}"),
             Self::Birth => write!(f, " RTDB writes the record before the first root and deletes it only after an admitted disposal, so it was lost or removed. \
                         A person must look in the storage bucket for the object whose name ends in `family/` and the database id without hyphens, \
                         and find out what deleted it and what else is missing. If a bucket version or a backup still has that object, put back \
@@ -157,7 +144,7 @@ impl std::fmt::Display for UnreadWait {
                         An upload settles once the lease of its writer and the leases of its keys have ended, which takes up to about \
                         15 minutes after a drop, with an answer from the provider or without one. If this message repeats for longer, \
                         a person must find out why the pass keeps this upload."),
-            Self::Statement | Self::LaterHold | Self::MaskingMark | Self::StoredPastEnd | Self::Birth
+            Self::MissingOrder | Self::MaskingMark | Self::StoredPastEnd | Self::Birth
             | Self::Family | Self::PendingBirth | Self::StillForkable | Self::HoldInstance | Self::LastSegment
             | Self::HoldRelease => f.write_str(reason),
         }?;
@@ -368,27 +355,26 @@ fn admitted_unread(stored: Option<DisposedUnread>, ending: &RecordedEnding) -> U
     let RecordedEnding::Terminal { end } = ending else { return UnreadEvidence::unknown() };
     match stored.filter(|record| step::of_end(Some(record.end), *end)) {
         Some(record) => UnreadEvidence {
-            recorded: true, holds: OrderedHolds::Clear { decision: record.holds, listed: None, ended: None, writer_epoch: None, ruling: None },
-            later_holds: LaterHolds::SettledAtAdmission, mark_closed: true, readers: readers(&record.relatives), accounted: true,
+            recorded: true, selected: true, mark_closed: true, readers: readers(&record.relatives), accounted: true,
         },
         None => UnreadEvidence::unknown(),
     }
 }
 
 /// The range of a drop that nothing certifies, with what its order and its closed mark say about it.
-struct Uncertified<'a> {
+struct Uncertified {
     database: Uuid,
     end: u64,
     ranges: Vec<(u64, u64)>,
-    decision: &'a str,
+    expected_version: u64,
     mark: ClosedMark,
     relatives: BTreeSet<Uuid>,
 }
 
-impl Uncertified<'_> {
+impl Uncertified {
     /// Whether the stored incident is the one that this pass would write.
     fn is_recorded(&self, stored: &DisposedUnread) -> bool {
-        step::incident_stands(stored.covers(self.end, &self.ranges, &self.relatives), stored.holds == self.decision,
+        step::incident_stands(stored.covers(self.end, &self.ranges, &self.relatives), stored.expected_version == self.expected_version,
             stored.erased_through == self.mark.erase())
     }
 
@@ -403,59 +389,13 @@ impl Uncertified<'_> {
     fn incident(self, history: &UncoveredHistory, last_masking: u64) -> DisposedUnread {
         DisposedUnread {
             database: self.database, end: self.end, uncertified: self.ranges, not_asked: history.not_asked().to_vec(),
-            unreadable: unreadable(history), holds: self.decision.to_owned(), erased_through: self.mark.erase(),
+            unreadable: unreadable(history), expected_version: self.expected_version, erased_through: self.mark.erase(),
             last_masking, relatives: self.relatives,
         }
     }
 }
 
-/// Judges the order against what RTDB itself recorded about the database's origin. `listed`, `ended` and `writer_epoch` are all
-/// that the order adds. A missing or unreadable birth record proves nothing. The successor of a lost branch continues that branch, so
-/// the database that recorded the end is the one that the whole line was forked from.
-async fn later_holds(
-    store: &UnitStore, database: Uuid, listed: Option<u128>, ended: Option<EndedBranch>, writer_epoch: Option<u64>,
-    ruling: Option<StatementDigest>, drops: &dyn RuledDrops,
-) -> LaterHolds {
-    let Ok(parent) = lineage::forked_from(store, database).await else { return LaterHolds::Possible };
-    let original = match (ended, parent) {
-        (None, Some(parent)) => dropped_original(store, parent, drops).await,
-        _ => None,
-    };
-    later_holds_step(&HoldOrigin {
-        database: database.as_u128(),
-        founder: birth_records::lineage_of(store, database).await.ok().map(|founder| founder.as_u128()),
-        parent: parent.map(|parent| parent.as_u128()),
-        ended,
-        writer_epoch,
-        ruling,
-        original,
-        listed: match listed {
-            Some(listed) => lineage::continues(store, database, Uuid::from_u128(listed)).await.unwrap_or(false),
-            None => false,
-        },
-    })
-}
-
-/// The drop of `parent` and the origin of that database. The record of the drop outlives every branch that is still judged: the
-/// disposal of `parent` waits for each linked child, and a branch is unlinked only after its own disposal was admitted.
-async fn dropped_original(store: &UnitStore, parent: Uuid, drops: &dyn RuledDrops) -> Option<DroppedOriginal> {
-    let RuledDrop { ruling, writer_epoch, fence } = drops.of(parent).await?;
-    Some(DroppedOriginal {
-        database: parent.as_u128(),
-        founder: Some(birth_records::lineage_of(store, parent).await.ok()?.as_u128()),
-        parent: lineage::forked_from(store, parent).await.ok()?.map(|parent| parent.as_u128()),
-        ruling, writer_epoch, fence,
-    })
-}
-
-/// The statement that the order of the drop carries, and whether a hold can have followed it. `None` without a usable one.
-async fn ordered_holds<'a>(store: &UnitStore, inquiry: &'a UnreadInquiry<'_>) -> Option<(&'a String, LaterHolds)> {
-    let OrderedHolds::Clear { decision, listed, ended, writer_epoch, ruling } = &inquiry.holds else { return None };
-    Some((decision, later_holds(store, inquiry.ended.db(), *listed, *ended, *writer_epoch, *ruling, inquiry.dropped).await))
-}
-
-/// What the custodian's decision says about the holds that the ended database left. The incident of an admitted disposal keeps
-/// the answer after the records are gone that it was judged on.
+/// A selected terminal record governs only its own database.
 pub(in crate::passes) async fn hold_ruling(store: &UnitStore, inquiry: &UnreadInquiry<'_>) -> Result<fork_fence::HoldRuling> {
     let database = inquiry.ended.db();
     if inquiry.ended.kind() != EndKind::Dropped { return Ok(fork_fence::HoldRuling::NeverOpened); }
@@ -464,8 +404,8 @@ pub(in crate::passes) async fn hold_ruling(store: &UnitStore, inquiry: &UnreadIn
     {
         return Ok(fork_fence::HoldRuling::Decided { current: true });
     }
-    Ok(match ordered_holds(store, inquiry).await {
-        Some((_, later)) => fork_fence::HoldRuling::Decided { current: later != LaterHolds::Possible },
+    Ok(match inquiry.expected_version {
+        Some(_) => fork_fence::HoldRuling::Decided { current: true },
         None => fork_fence::HoldRuling::Unknown,
     })
 }
@@ -505,8 +445,7 @@ impl Reader<'_, '_> {
         &self, database: Uuid, inquiry: &UnreadInquiry<'_>, stored: Option<DisposedUnread>, generations: &StoredGenerations,
     ) -> Result<UnreadEvidence> {
         let store = self.reclamation.storage.store().as_ref();
-        let Some((decision, later_holds)) = ordered_holds(store, inquiry).await else { return Ok(self.waits(UnreadWait::Statement)) };
-        if later_holds == LaterHolds::Possible { return Ok(self.waits(UnreadWait::LaterHold)); }
+        let Some(expected_version) = inquiry.expected_version else { return Ok(self.waits(UnreadWait::MissingOrder)) };
         let Some(mark) = inquiry.mark else { return Ok(self.waits(UnreadWait::MaskingMark)) };
         let end = inquiry.ended.end().0;
         // A restore appends exactly one record after its parked base, and may have stored it before the Drop.
@@ -516,17 +455,17 @@ impl Reader<'_, '_> {
         };
         match named_relatives(store, database).await {
             Ok(relatives) =>
-                self.judged_unread(inquiry, later_holds, Uncertified { database, end, ranges: uncovered, decision, mark, relatives }, stored).await,
+                self.judged_unread(inquiry, Uncertified { database, end, ranges: uncovered, expected_version, mark, relatives }, stored).await,
             Err(wait) => Ok(self.waits(wait)),
         }
     }
 
     /// The evidence of the range, from the stored incident where this still accounts for it and else from the log.
     async fn judged_unread(
-        &self, inquiry: &UnreadInquiry<'_>, later_holds: LaterHolds, range: Uncertified<'_>, stored: Option<DisposedUnread>,
+        &self, inquiry: &UnreadInquiry<'_>, range: Uncertified, stored: Option<DisposedUnread>,
     ) -> Result<UnreadEvidence> {
         let mut evidence = UnreadEvidence {
-            recorded: stored.as_ref().is_some_and(|record| range.is_recorded(record)), holds: inquiry.holds.clone(), later_holds,
+            recorded: stored.as_ref().is_some_and(|record| range.is_recorded(record)), selected: true,
             mark_closed: true, readers: readers(&range.relatives), accounted: false,
         };
         evidence.accounted = evidence.recorded || self.accounted_by_log(inquiry, range).await?;
@@ -534,7 +473,7 @@ impl Reader<'_, '_> {
     }
 
     /// Whether the log accounts for the whole range now. It leaves the incident to record, or the reason to wait.
-    async fn accounted_by_log(&self, inquiry: &UnreadInquiry<'_>, range: Uncertified<'_>) -> Result<bool> {
+    async fn accounted_by_log(&self, inquiry: &UnreadInquiry<'_>, range: Uncertified) -> Result<bool> {
         // An erase that was never published reaches nobody where nobody else reads.
         // One that the mark closed over is on record with every relative it still concerns.
         let (asked, owed) = if range.relatives.is_empty() { (Asked::LastSegment, false) } else { (Asked::Every, true) };
@@ -842,7 +781,6 @@ async fn list(store: &UnitStore, directories: impl IntoIterator<Item = ScopedObj
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::passes::collector::NoDrops;
     use bytes::Bytes;
     use {logkeeper_proto::{DurablePoint, EndCause, Head, SealedCut, Versioned}, logkeeper_contract::HeadVersion};
 
@@ -962,96 +900,6 @@ mod tests {
         lineage::close_to_readers(&store, first).await.unwrap();
         // The fork of the other import reads the same rows too.
         assert_eq!(relatives(&store, &records, first).await.unwrap(), Relatives::Named(BTreeSet::from([second, fork])));
-    }
-
-    #[tokio::test]
-    async fn only_a_proven_original_or_a_branch_with_a_recorded_end_is_free_of_later_holds() {
-        let store = rtdb_unit_store::memory::units();
-        let (parent, fork, unlinked) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
-        let ordered = async |database, ended, writer_epoch| {
-            later_holds(&store, database, Some(database.as_u128()), ended, writer_epoch, None, &NoDrops).await
-        };
-        let judged = async |database| ordered(database, None, Some(3)).await;
-        assert_eq!(judged(parent).await, LaterHolds::Possible, "no birth record");
-        birth_records::write_birth(&store, parent, parent).await.unwrap();
-        assert_eq!(judged(parent).await, LaterHolds::ClosedBeforeOrder);
-        assert_eq!(ordered(parent, None, None).await, LaterHolds::Possible, "the order names no writer");
-        for listed in [Some(unlinked.as_u128()), None] {
-            assert_eq!(later_holds(&store, parent, listed, None, Some(3), None, &NoDrops).await, LaterHolds::Possible,
-                "the owner decided about another database");
-        }
-        birth_records::write_birth(&store, fork, fork).await.unwrap();
-        lineage::record_child(&store, parent, fork, rtdb_lineage::Birth::Fork { at: 7, as_of: None }, None, rtdb_lineage::BornOn::default()).await.unwrap();
-        assert_eq!(judged(fork).await, LaterHolds::Possible, "a lineage link names a parent");
-        let ended = |branch: Uuid, original: Uuid| Some(EndedBranch { branch: branch.as_u128(), original: original.as_u128() });
-        assert_eq!(ordered(fork, ended(fork, parent), None).await, LaterHolds::BranchEndedFirst);
-        assert_eq!(ordered(fork, ended(unlinked, parent), Some(3)).await, LaterHolds::Possible, "the end of another branch");
-        assert_eq!(ordered(fork, ended(fork, unlinked), Some(3)).await, LaterHolds::Possible, "its parent did not record the end");
-        assert_eq!(ordered(parent, ended(fork, parent), Some(3)).await, LaterHolds::Possible, "the end of a branch says nothing about its original");
-        // The branch was declared lost twice. The last successor continues it, and the original's record covers that one.
-        let [next, last] = [4, 5].map(Uuid::from_u128);
-        lineage::record_loss(&store, fork, next, 9, None, rtdb_lineage::BornOn::default()).await.unwrap();
-        lineage::record_loss(&store, next, last, 9, None, rtdb_lineage::BornOn::default()).await.unwrap();
-        for successor in [next, last] {
-            assert_eq!(ordered(successor, ended(successor, parent), Some(3)).await, LaterHolds::BranchEndedFirst);
-            assert_eq!(ordered(successor, ended(successor, fork), Some(3)).await, LaterHolds::Possible, "a lost branch recorded no end");
-            assert_eq!(ordered(successor, ended(fork, parent), Some(3)).await, LaterHolds::Possible, "the order names the lost database");
-            assert_eq!(judged(successor).await, LaterHolds::Possible);
-        }
-        // The successor of an original continues that original and is no branch of it.
-        let replacement = Uuid::from_u128(6);
-        lineage::record_loss(&store, parent, replacement, 9, None, rtdb_lineage::BornOn::default()).await.unwrap();
-        birth_records::write_birth(&store, replacement, parent).await.unwrap();
-        assert_eq!(ordered(replacement, ended(replacement, parent), Some(3)).await, LaterHolds::Possible);
-        assert_eq!(judged(replacement).await, LaterHolds::Possible);
-        birth_records::write_birth(&store, unlinked, parent).await.unwrap();
-        assert_eq!(judged(unlinked).await, LaterHolds::Possible, "another database founded its family");
-    }
-
-    /// Every database of the list was dropped under the same order.
-    struct Dropped(Vec<Uuid>, RuledDrop);
-
-    impl RuledDrops for Dropped {
-        fn of<'a>(&'a self, database: Uuid) -> futures::future::BoxFuture<'a, Option<RuledDrop>> {
-            Box::pin(async move { self.0.contains(&database).then_some(self.1) })
-        }
-    }
-
-    #[tokio::test]
-    async fn the_drop_of_its_original_settles_a_branch_and_what_continues_it_and_no_copy_or_deeper_fork() {
-        let store = rtdb_unit_store::memory::units();
-        let [original, branch, deeper, lost, successor, again, founderless] = [1, 2, 3, 4, 5, 6, 7].map(Uuid::from_u128);
-        birth_records::write_birth(&store, original, original).await.unwrap();
-        for (parent, child) in [(original, branch), (branch, deeper), (original, lost)] {
-            birth_records::write_birth(&store, child, parent).await.unwrap();
-            lineage::record_child(&store, parent, child, rtdb_lineage::Birth::Fork { at: 7, as_of: None }, None, rtdb_lineage::BornOn::default()).await.unwrap();
-        }
-        for (lost, successor) in [(lost, successor), (successor, again), (original, founderless)] {
-            lineage::record_loss(&store, lost, successor, 9, None, rtdb_lineage::BornOn::default()).await.unwrap();
-            birth_records::write_birth(&store, successor, lost).await.unwrap();
-        }
-        let ruling = StatementDigest { high: 8, low: 5 };
-        let drop = RuledDrop { ruling, writer_epoch: Some(3), fence: Some(7) };
-        let dropped = Dropped(vec![original, branch, lost, successor], drop);
-        let judged = async |database, own, drops: &dyn RuledDrops| {
-            later_holds(&store, database, Some(database.as_u128()), None, Some(4), Some(own), drops).await
-        };
-        assert_eq!(judged(branch, ruling, &NoDrops).await, LaterHolds::Possible, "the original still lives");
-        assert_eq!(judged(branch, ruling, &Dropped(vec![deeper], drop)).await, LaterHolds::Possible, "another database was dropped");
-        assert_eq!(judged(branch, ruling, &dropped).await, LaterHolds::OriginalDroppedFirst);
-        assert_eq!(judged(successor, ruling, &dropped).await, LaterHolds::OriginalDroppedFirst, "it continues a branch of the original");
-        assert_eq!(judged(again, ruling, &dropped).await, LaterHolds::OriginalDroppedFirst, "the successor was lost too");
-        for (listed, settled) in [(lost, true), (successor, true), (branch, false), (original, false)] {
-            let later = later_holds(&store, again, Some(listed.as_u128()), None, Some(4), Some(ruling), &dropped).await;
-            assert_eq!(later == LaterHolds::OriginalDroppedFirst, settled, "the owner listed {listed}");
-        }
-        assert_eq!(judged(again, StatementDigest { high: 9, low: 5 }, &dropped).await, LaterHolds::Possible, "it carries another statement");
-        assert_eq!(judged(founderless, ruling, &dropped).await, LaterHolds::Possible, "the successor of a lost original");
-        assert_eq!(judged(deeper, ruling, &dropped).await, LaterHolds::Possible, "a branch of a branch");
-        assert_eq!(judged(branch, StatementDigest { high: 9, low: 5 }, &dropped).await, LaterHolds::Possible, "a Copy is decided about by itself");
-        assert_eq!(judged(branch, StatementDigest { high: 8, low: 6 }, &dropped).await, LaterHolds::Possible, "a digest that differs in its second half");
-        let quarantined = Dropped(vec![original], RuledDrop { fence: None, ..drop });
-        assert_eq!(judged(branch, ruling, &quarantined).await, LaterHolds::Possible, "nothing froze its writer");
     }
 
     #[tokio::test]

@@ -6,7 +6,7 @@ use rtdb_typed_model::{
     filter::{Column, Compare, Filter, Predicate, ValidSelect, WitnessSelection},
     model::{ColumnDef, ColumnType, TableDef, TableName, Value as Typed}, query::{Answer, Query, Shape},
     read::TypedAnswer,
-    submit::{AtomicAdd, EraseUnits, Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
+    submit::{AtomicAdd, EraseScope, Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
     summary_witness::SummaryWitness,
 };
 use rtdb_typed_engine::recorded_answer::RecordedAnswer;
@@ -230,7 +230,7 @@ async fn a_receipt_names_the_unit_of_the_version_at_the_basis_and_of_no_older_on
         assert_eq!(named, [5]);
         assert_eq!(seats.adopt_and_replay_prepared(append, 6).await?.outcome, Outcome::Then);
 
-        let erase = Mutation::Erase(EraseUnits { units: [unit(erased)].into(), permit: [7; 32], requested_at: None });
+        let erase = Mutation::Erase(EraseScope { scope_keys: [unit(erased)].into() });
         let append = prepare_typed(&seats.author, &seats.buffers, &request(7, vec![], vec![erase]), 7, None).await?;
         // Each head takes the masks of the ledger entry, as a writer does before it answers again.
         let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
@@ -263,7 +263,7 @@ async fn a_sql_claim_from_before_an_erase_by_unit_fails_and_one_since_it_holds()
     use rtdb_domain::claim::footprint::{ClaimFootprint, ClaimRegion};
 
     let mut seats = named_row(5).await?;
-    let erase = Mutation::Erase(EraseUnits { units: [unit(5)].into(), permit: [7; 32], requested_at: None });
+    let erase = Mutation::Erase(EraseScope { scope_keys: [unit(5)].into() });
     let append = prepare_typed(&seats.author, &seats.buffers, &request(6, vec![], vec![erase]), 6, None).await?;
     let TransactionRecord::Tx(tx) = append.record();
     let at = tx.receipt.system_time;

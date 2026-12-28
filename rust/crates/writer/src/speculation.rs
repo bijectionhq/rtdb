@@ -2401,11 +2401,7 @@ mod tests {
                 columns: [("count".to_owned(), Term::CommitPosition)].into(),
             },
         };
-        let erase = Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
-            units: [b"unit-0001".to_vec()].into(),
-            permit: [9; 32],
-            requested_at: None,
-        });
+        let erase = Mutation::Erase(rtdb_typed_model::submit::EraseScope { scope_keys: [b"unit-0001".to_vec()].into() });
         let cases = [
             adapter_write(30, vec![], vec![commit_time_put], None),
             adapter_write(31, vec![], vec![commit_pos_put], None),

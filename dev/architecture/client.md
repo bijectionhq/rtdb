@@ -216,7 +216,7 @@ A database that the cell does not have, and one in a pool that the client's cert
 ### Administration
 
 The admin client creates, forks, suspends, resumes, restores and deletes databases.
-DatabaseStatus returns the lifecycle state without revealing placement or log history.
+DatabaseStatus returns the lifecycle state and the head revision for DeleteDatabase without revealing placement or log history.
 For account discovery and creation the ingress chooses an authorized serving member.
 A create order carries the new name and id in its body.
 Every other order names its database by its id, as a read does, and the router of the cell finds the pool.
@@ -234,9 +234,9 @@ A create and a delete are told apart by their database, and the others by an `Or
 The caller writes the key down first, because only that key finds out what became of an order whose client is gone.
 An error says whether any send of the order may have had an effect.
 
-A suspension is kept as it was answered: a resume and a delete are ordered over it.
+The client keeps the suspension for a subsequent resume.
 A restore needs none. It is one order that stops the database, restores it and lets it serve again, and names the head that the caller judged.
-A delete also carries the statement of the owner that the data may go, and with `cascade_forks` it ends every fork of the database under that one statement.
+A delete compares one database ID and head revision and returns an opaque erasure proof.
 A restore carries no statement about holds.
 An answer about another database, name or key is not an answer.
 

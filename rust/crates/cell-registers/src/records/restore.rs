@@ -4,7 +4,7 @@
 mod restore_w50_step;
 
 use super::*;
-use rtdb_history::disposal::{Custody, Evidence, Operation};
+use rtdb_history::disposal::Custody;
 use super::restore_step::{Frozen, Ground, Refusal, RestoreRefusal, Stand, admit_restore, refused_for_good};
 use crate::standing::{Service, Standing, SuspensionParty};
 use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version};
@@ -89,14 +89,11 @@ impl RestoreStatement {
         &self, custody: Custody, current: &ServingScope, standing: &Standing, last_commit: Version, sender: &SuspensionParty,
     ) -> Result<AdmittedRestore> {
         let id = current.r#ref.database_id;
-        let evidence = match restore_w50_step::owner_evidence(
+        let by_owner = restore_w50_step::owner_evidence(
             matches!(self.basis, RestoreBasis::Suspension { .. }),
             matches!(sender, SuspensionParty::Caller { .. }),
-        ) {
-            Some(by_owner) => Evidence::Suspension { by_owner },
-            None => Evidence::TargetOnly,
-        };
-        if !custody.admits(Operation::Restore, evidence) {
+        );
+        if custody == Custody::Managed && by_owner != Some(true) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_STATEMENT,
                 format!("{id} is a managed database, which only its owner restores, under a suspension")));
         }

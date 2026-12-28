@@ -2217,7 +2217,6 @@ async fn a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_i
 #[tokio::test(flavor = "multi_thread")]
 async fn an_operator_drops_a_quarantined_database_only_by_naming_its_quarantine() {
     use rtdb_cell::admin::{Reply, Request};
-    use rtdb_cell_registers::records::{DropCoverage, DropStatement};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -2228,14 +2227,11 @@ async fn an_operator_drops_a_quarantined_database_only_by_naming_its_quarantine(
     let (_, marked) = quarantined(&node, db).await;
 
     let read = cell.admin(Request::ReadQuarantine { name: "disputed".into() }).await.unwrap();
-    let Reply::Quarantine { db: read, writer_epoch, digest, incident: None } = read else { panic!("no evidence was recorded: {read:?}") };
-    assert_eq!((read, digest), (db, Some([7; 32])));
+    let Reply::Quarantine { db: read, head_version, writer_epoch: _, digest, incident: None } = read else { panic!("no evidence was recorded: {read:?}") };
+    assert_eq!((read, head_version, digest), (db, marked.version.0, Some([7; 32])));
     let order = |name: &str, dropped, quarantine| Request::Drop {
-        name: name.into(), writer_epoch: writer_epoch.try_into().unwrap(),
-        statement: DropStatement {
-            dropped, listed: dropped, restore: None, coverage: DropCoverage::Family { statement: [9; 32], fence_version: None },
-        },
-        holds_read_after_quarantine: quarantine, owed_counters_abandoned: false,
+        name: name.into(), database_id: dropped, expected_version: marked.version.0,
+        quarantine_digest: quarantine, owed_counters_abandoned: false,
     };
     let code = rtdb_cell_registers::errors::DROP_QUARANTINE.name;
     for named in [None, Some([8; 32])] {
@@ -3460,23 +3456,23 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     node.kill().await;
 }
 
-/// Ends the frozen `db` as its owner does: the order names the frozen writer and its statement.
+/// Ends the frozen `db` as its owner does: the order names the frozen writer and current head.
 async fn drop_frozen(
-    node: &Node, db: Db, name: &str, writer_epoch: u64, coverage: rtdb_cell_registers::records::DropCoverage,
+    node: &Node, db: Db, name: &str, writer_epoch: u64,
 ) -> rtdb_value::error::Result<LifecycleOutcome> {
-    drop_frozen_saying(node, db, name, writer_epoch, coverage, false).await
+    drop_frozen_saying(node, db, name, writer_epoch, false).await
 }
 
 /// [`drop_frozen`], where the order also says whether the owner counters that `db` still owes are `abandoned`.
 async fn drop_frozen_saying(
-    node: &Node, db: Db, name: &str, writer_epoch: u64, coverage: rtdb_cell_registers::records::DropCoverage, abandoned: bool,
+    node: &Node, db: Db, name: &str, writer_epoch: u64, abandoned: bool,
 ) -> rtdb_value::error::Result<LifecycleOutcome> {
-    use rtdb_cell_registers::records::{DropCounters, DropBasis, DropOrigin, DropRecord, DropStatement};
+    use rtdb_cell_registers::records::{DropCounters, DropBasis, DropOrigin, DropRecord};
 
     let record = DropRecord {
         admitted_at_micros: None, unreadable_by_micros: now_micros() + 60_000_000,
         counters: DropCounters::ordered(abandoned), origin: DropOrigin { scope_epoch: Some(writer_epoch), ..DropOrigin::default() },
-        basis: DropBasis::ordered(DropStatement { dropped: db, listed: db, restore: None, coverage }, db)?,
+        basis: DropBasis::Ordered { expected_version: node.log().database(db.0).head().await.unwrap().version.0 },
     };
     node.acts().drop_database(db, &DatabaseName::parse(name)?, record, rtdb_cell::lifecycle::desk::DropScope::Ordinary).await
 }
@@ -3551,7 +3547,7 @@ async fn an_order_at_another_cut_or_suspension_tells_its_caller_what_stands() {
 // 4. Both are disposed of, and no uploaded object is left.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fork_of_a_dropped_parent_is_frozen_resumed_and_dropped_by_its_writer() {
-    use rtdb_cell_registers::{records::DropCoverage, standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
+    use rtdb_cell_registers::{standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -3561,7 +3557,7 @@ async fn a_fork_of_a_dropped_parent_is_frozen_resumed_and_dropped_by_its_writer(
     node.put(parent, &[(2, "parent only")]).await.unwrap();
 
     let (parent_writer, _) = freeze(&node, parent, 1).await;
-    let ended = drop_frozen(&node, parent, "parent", parent_writer, DropCoverage::TargetOnly).await.unwrap();
+    let ended = drop_frozen(&node, parent, "parent", parent_writer).await.unwrap();
     assert!(matches!(ended, LifecycleOutcome::Dropped { database, .. } if database == parent));
     node.dispose_due().await.unwrap();
     let objects = cell.objects();
@@ -3586,10 +3582,9 @@ async fn a_fork_of_a_dropped_parent_is_frozen_resumed_and_dropped_by_its_writer(
 
     let (writer, _) = freeze(&node, child, 4).await;
     assert!(writer > first_writer);
-    let retired = || DropCoverage::EndedBranch { parent };
-    assert_eq!(drop_frozen(&node, child, "child", first_writer, retired()).await.unwrap_err().code, rtdb_writer::errors::WRITER_EPOCH_STALE);
+    assert_eq!(drop_frozen(&node, child, "child", first_writer).await.unwrap_err().code, rtdb_writer::errors::WRITER_EPOCH_STALE);
     assert!(disposal.disposal_settled(parent.0).await.unwrap().is_none());
-    let ended = drop_frozen(&node, child, "child", writer, retired()).await.unwrap();
+    let ended = drop_frozen(&node, child, "child", writer).await.unwrap();
     assert!(matches!(ended, LifecycleOutcome::Dropped { database, .. } if database == child));
 
     wait_for_storage_disposal(&cell, &node, &[parent, child]).await;
@@ -3606,7 +3601,7 @@ async fn a_fork_of_a_dropped_parent_is_frozen_resumed_and_dropped_by_its_writer(
 #[tokio::test(flavor = "multi_thread")]
 async fn a_drop_decided_before_a_resume_ends_nothing_that_was_committed_after_it() {
     use rtdb_cell::agent::residency::WakeKind;
-    use rtdb_cell_registers::{records::DropCoverage, standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
+    use rtdb_cell_registers::{standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
     use rtdb_storage_encoding::coord::DatabaseId;
 
     let cell = Cell::new();
@@ -3624,7 +3619,7 @@ async fn a_drop_decided_before_a_resume_ends_nothing_that_was_committed_after_it
     let frozen_at = first.told();
     assert!(matches!(node.acts().resume(db, &target, frozen_at, order).await.unwrap(), LifecycleOutcome::Resumed { .. }));
     let (hold, _) = node.put_recorded(db, &[(2, "hold")]).await.unwrap();
-    let (writer, second) = freeze(&node, db, 2).await;
+    let (writer, _) = freeze(&node, db, 2).await;
 
     let reads = node.agent().residency().reads();
     let (_, parked) = reads.suspended_read(id).await.unwrap();
@@ -3634,14 +3629,9 @@ async fn a_drop_decided_before_a_resume_ends_nothing_that_was_committed_after_it
     assert!(beside.cut().basis.position() >= parked.cut().basis.position());
     drop(seat);
 
-    let family = |cut: rtdb_cell_registers::standing::SuspensionCut| DropCoverage::Family {
-        statement: [9; 32], fence_version: Some(cut.cut_version),
-    };
-    for epoch in [first_writer, writer] {
-        let refused = drop_frozen(&node, db, "held", epoch, family(first)).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
-    }
-    assert!(matches!(drop_frozen(&node, db, "held", writer, family(second)).await.unwrap(), LifecycleOutcome::Dropped { .. }));
+    let refused = drop_frozen(&node, db, "held", first_writer).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
+    assert!(matches!(drop_frozen(&node, db, "held", writer).await.unwrap(), LifecycleOutcome::Dropped { .. }));
     node.kill().await;
 }
 
@@ -3662,19 +3652,8 @@ async fn uncertify(cell: &Cell, db: Db, end: u64) {
     cell.plant(&ObjectKey::new(format!("{archive}/manifest")).unwrap(), bytes::Bytes::from(empty)).await;
 }
 
-// An owner that deletes a whole family: its original was restored in place while a branch stood, and part of the branch's history
-// can never be certified.
-// Actions and assertions:
-// 1. A branch and a copy are forked, and the parent is then restored to a position below both cuts and written again.
-// 2. The parent is frozen and dropped. Its order carries one statement of its owner.
-// 3. Each fork is frozen, loses what certifies its end and is dropped: the branch under the parent's statement, the copy under one
-//    of its own.
-// 4. The branch is disposed of. The copy waits, because its source says nothing about it.
-// Must NOT happen: a copy destroyed on the word of its source.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_drop_of_a_restored_original_frees_its_branch_and_never_a_copy() {
-    use rtdb_cell_registers::records::DropCoverage;
-
+async fn deleting_a_restored_original_leaves_each_fork_writable_until_its_own_delete() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let parent = cell.create("parent", &node).await.unwrap();
@@ -3685,25 +3664,15 @@ async fn the_drop_of_a_restored_original_frees_its_branch_and_never_a_copy() {
     node.restore(parent, first, None).await.unwrap();
     node.put(parent, &[(3, "after the restore")]).await.unwrap();
 
-    let family = |statement, cut: rtdb_cell_registers::standing::SuspensionCut| DropCoverage::Family {
-        statement, fence_version: Some(cut.cut_version),
-    };
-    let (writer, cut) = freeze(&node, parent, 1).await;
-    drop_frozen(&node, parent, "parent", writer, family([9; 32], cut)).await.unwrap();
-
-    for (fork, name, statement) in [(branch, "branch", [9; 32]), (copy, "copy", [8; 32])] {
+    let (writer, _) = freeze(&node, parent, 1).await;
+    drop_frozen(&node, parent, "parent", writer).await.unwrap();
+    for (fork, name) in [(branch, "branch"), (copy, "copy")] {
         node.put(fork, &[(4, name)]).await.unwrap();
         let (writer, cut) = freeze(&node, fork, 2).await;
         uncertify(&cell, fork, cut.head_position).await;
-        drop_frozen(&node, fork, name, writer, family(statement, cut)).await.unwrap();
+        drop_frozen(&node, fork, name, writer).await.unwrap();
     }
-
-    wait_for_storage_disposal(&cell, &node, &[branch]).await;
-    for _ in 0..4 { node.dispose_due().await.unwrap(); }
-    let objects = cell.objects();
-    let disposal = CollectionRecords::new(&objects);
-    assert!(!disposal.disposal_admitted(copy.0).await.unwrap(), "a later hold can stand in the copy");
-    assert!(disposal.disposal_settled(parent.0).await.unwrap().is_none(), "the parent's order stays for as long as a fork is judged by it");
+    wait_for_storage_disposal(&cell, &node, &[parent, branch, copy]).await;
     node.kill().await;
 }
 
@@ -4011,7 +3980,7 @@ async fn a_terminal_seal_is_refused_while_the_database_owes_an_owner_counter() {
 // 3. The suspension carries no mark of the refused drop, so its caller can resume the database.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_drop_is_refused_while_the_database_owes_an_owner_counter() {
-    use rtdb_cell_registers::{records::DropCoverage, standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
+    use rtdb_cell_registers::{standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -4019,7 +3988,7 @@ async fn a_drop_is_refused_while_the_database_owes_an_owner_counter() {
     node.put(db, &[(1, "kept")]).await.unwrap();
     node.add_owner_counter(db).await.unwrap();
     let (writer_epoch, frozen) = freeze(&node, db, 1).await;
-    let refused = drop_frozen(&node, db, "owing", writer_epoch, DropCoverage::TargetOnly).await.unwrap_err();
+    let refused = drop_frozen(&node, db, "owing", writer_epoch).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_registers::errors::TERMINAL_COUNTERS_PENDING);
     assert!(!matches!(head(&node, db).await, Register::Ended { .. }), "nothing ended");
     let records = node.registers().control_records();
@@ -4040,7 +4009,7 @@ async fn a_drop_is_refused_while_the_database_owes_an_owner_counter() {
 // Each answer says that one counter was lost, and a repeated order says the same.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_drop_reports_the_owed_counters_where_nobody_can_settle_them_or_its_order_gives_them_up() {
-    use rtdb_cell_registers::{records::DropCoverage, standing::SuspensionParty};
+    use rtdb_cell_registers::{standing::SuspensionParty};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -4054,7 +4023,7 @@ async fn a_drop_reports_the_owed_counters_where_nobody_can_settle_them_or_its_or
         };
         node.suspend(db, SuspensionId { database_id: db.0, writer_epoch, retry_key: vec![1; 16], began_by }).await.unwrap();
         for _ in 0..2 {
-            let ended = drop_frozen_saying(&node, db, name, writer_epoch, DropCoverage::TargetOnly, abandoned).await.unwrap();
+            let ended = drop_frozen_saying(&node, db, name, writer_epoch, abandoned).await.unwrap();
             let LifecycleOutcome::Dropped { database, record, .. } = ended else { panic!("dropped: {ended:?}") };
             assert_eq!((database, record.counters.lost), (db, Some(1)), "{name}");
         }
@@ -4270,7 +4239,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
     use rtdb_erase_ledger::erase_ledger;
     use rtdb_typed_model::{
         model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-        submit::{EraseUnits, Mutation, PutRow, Submit, Term},
+        submit::{EraseScope, Mutation, PutRow, Submit, Term},
     };
 
     let cell = Cell::new();
@@ -4320,10 +4289,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
     assert!(matches!(head(&node, suspended).await, Head::Sealed { .. }));
 
     support::pass_writes().await;
-    let erased = submit(writer.handle(), 2, vec![Mutation::Erase(EraseUnits {
-        units: [b"unit/private".to_vec()].into(), permit: [8; 32],
-        requested_at: None,
-    })]).await;
+    let erased = submit(writer.handle(), 2, vec![Mutation::Erase(EraseScope { scope_keys: [b"unit/private".to_vec()].into() })]).await;
     // The issuer's erase job claims the family window and rewrites every member's files from durable roots. It wakes no member
     // and no member resolves the erase. The receipt also waits for the log frames and the images of every member, which the
     // follow-up reviews judge later and for which a parked member is woken once.

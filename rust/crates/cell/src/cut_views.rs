@@ -365,7 +365,7 @@ mod tests {
         let erased = writer.transact(GuardedWrite {
             key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
             then: RowEffect::Erase {
-                table: TableRef::new("public", "analytics_t"), ids: vec![EntityId::Integer(1)], permit_digest: None,
+                table: TableRef::new("public", "analytics_t"), ids: vec![EntityId::Integer(1)],
             }.into(),
             ..write.clone()
         }).await.unwrap();

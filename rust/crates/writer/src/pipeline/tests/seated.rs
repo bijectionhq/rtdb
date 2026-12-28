@@ -5957,7 +5957,7 @@ async fn consecutive_withheld_roots_skip_every_unpublished_root_in_newest_retain
 
 /// Erases the row [`super::put_subject`] writes.
 fn erase_subject(key: u8) -> GuardedWrite {
-    super::request(key, RowEffect::Erase { table: super::table(), ids: vec![EntityId::String(super::SUBJECT.into())], permit_digest: None })
+    super::request(key, RowEffect::Erase { table: super::table(), ids: vec![EntityId::String(super::SUBJECT.into())] })
 }
 
 /// The units written since `before` that hold the erased row's id or value in the clear.

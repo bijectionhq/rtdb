@@ -29,7 +29,6 @@ fn target_of(request: &Request) -> OperatorTarget {
         Request::Members { pool } => OperatorTarget::Members { pool: pool.as_ref().map(|pool| pool.as_str().to_owned()) },
         Request::RotateFounderTrust { .. } | Request::SetAccount { .. } | Request::ListAccounts { .. }
         | Request::ReadStoreAdmission {} | Request::SetStoreAdmission { .. } => cell_target(request),
-        Request::Extension(payload) => OperatorTarget::Extension { family: payload.family().to_owned() },
     }
 }
 
@@ -84,23 +83,14 @@ mod tests {
     fn admitted(request: &Request) -> OperatorOperation { super::operation(request).unwrap() }
 
     #[test]
-    fn an_operators_drop_names_the_writer_it_suspended() {
-        let order = |writer: &str| format!(
-            r#"{{"operation":"drop","name":"orders",{writer}"statement":{{"dropped":"{0}","listed":"{0}","restore":null,"coverage":"target_only"}}}}"#,
-            uuid::Uuid::from_u128(1),
-        );
-        let named: Request = serde_json::from_str(&order(r#""writer_epoch":4,"#)).unwrap();
-        assert!(matches!(&named, Request::Drop { writer_epoch, .. } if writer_epoch.get() == 4));
-        let missing = serde_json::from_str::<Request>(&order("")).unwrap_err().to_string();
-        assert!(missing.contains("writer_epoch"), "{missing}");
-        assert!(serde_json::from_str::<Request>(&order(r#""writer_epoch":0,"#)).is_err());
-        assert!(matches!(&named, Request::Drop { holds_read_after_quarantine: None, .. }));
-        assert!(matches!(&named, Request::Drop { owed_counters_abandoned: false, .. }), "nobody gives up a counter silently");
-        let given_up: Request = serde_json::from_str(&order(r#""writer_epoch":4,"owed_counters_abandoned":true,"#)).unwrap();
-        assert!(matches!(&given_up, Request::Drop { owed_counters_abandoned: true, .. }));
-        let digest = serde_json::to_string(&[7_u8; 32]).unwrap();
-        let stated: Request = serde_json::from_str(&order(&format!(r#""writer_epoch":4,"holds_read_after_quarantine":{digest},"#))).unwrap();
-        assert!(matches!(&stated, Request::Drop { holds_read_after_quarantine: Some(told), .. } if *told == [7; 32]));
+    fn an_operators_drop_binds_the_database_and_revision() {
+        let order = |id, expected_version| Request::Drop {
+            name: "orders".into(), database_id: Db(uuid::Uuid::from_u128(id)), expected_version,
+            quarantine_digest: None, owed_counters_abandoned: false,
+        };
+        let request = admitted(&order(1, 4)).request;
+        assert_ne!(request, admitted(&order(2, 4)).request);
+        assert_ne!(request, admitted(&order(1, 5)).request);
     }
 
     #[test]

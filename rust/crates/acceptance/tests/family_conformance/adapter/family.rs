@@ -1,7 +1,7 @@
 //! Family erasure over a capability-authenticated cell ingress.
 use super::{Adapter, Channel, Decision, Metadata, Result, Target, now};
 use rtdb_conformance::{HostedCase, vectors::{Fixture, row}};
-use rtdb_client_api::submit::{EraseUnits, Mutation, Refusal};
+use rtdb_client_api::submit::{EraseScope, Mutation, Refusal};
 
 fn fixture() -> Fixture { Fixture { epoch: now() } }
 
@@ -38,7 +38,7 @@ impl Adapter {
         };
         let Some(local) = &mut self.local else { return Err("missing local child".into()) };
         applied(local.submit_batch(&put(1, key.clone())).await?)?;
-        let erase = Mutation::Erase(EraseUnits { units: [key.clone()].into(), permit: [7; 32], requested_at: None });
+        let erase = Mutation::Erase(EraseScope { scope_keys: [key.clone()].into() });
         applied(self.submit_batch(&fixture().batch(2, vec![erase])).await?)?;
         let Some(local) = &mut self.local else { return Err("missing local child".into()) };
         let refused = local.submit_batch(&put(3, key.clone())).await?;

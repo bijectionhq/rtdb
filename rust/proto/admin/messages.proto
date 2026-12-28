@@ -1,7 +1,6 @@
 syntax = "proto3";
 package rtdb.admin.v1;
 
-import "rtdb.disposal.v1.proto";
 import "v1/sql.proto";
 
 message CreateDatabaseRequest {
@@ -37,6 +36,8 @@ message DatabaseStatus {
     ENDED = 6;
   }
   State state = 2;
+  // Compare this revision in DeleteDatabase. It is independent of the last data position.
+  optional uint64 head_version = 3;
 }
 
 // A version of one database, with the time of its data. The position is required, also when it is zero.
@@ -62,7 +63,7 @@ message SuspendDatabaseRequest {
   // The pool selects the writer once under the retry key.
   bytes database_id = 2;
 }
-// Return the opaque token unchanged on resume or delete.
+// Return the opaque token unchanged on resume.
 message Suspension {
   bytes token = 1;
   // The retry key of the SuspendDatabase that began it.
@@ -112,22 +113,16 @@ message RestoredDatabase {
   Rewind rewind = 2;
 }
 message DeleteDatabaseRequest {
-  string name = 1;
-  // Required. A retry keeps the statement the first call recorded.
-  rtdb.disposal.v1.DropStatement statement = 2;
-  bytes suspension_token = 3;
-  // Gives up the owner counters that the database still owes. Without it the call is refused while one is owed. The
-  // Dropped in the proof tells how many were lost.
-  bool owed_counters_abandoned = 4;
+  bytes database_id = 1;
+  // Required head register revision before the terminal transition.
+  optional uint64 expected_version = 2;
 }
+
 message ErasureProof {
-  // The name that the deleted database had.
-  string name = 1;
-  // Opaque record of the database deletion and its deadline.
-  bytes proof = 2;
-  // The legal deadline by which the database's data is unreadable: the keepers' witnessed time the drop was admitted
-  // plus the legal erasure bound of 30 days, as Dropped.unreadable_by_micros.
-  optional sint64 unreadable_by_micros = 3;
+  // Opaque receipt of the single database's selected terminal record.
+  bytes proof = 1;
+  // Echo the selected database so callers can reject a misaddressed answer without opening the proof.
+  bytes database_id = 2;
 }
 
 message FailoverRegionRequest {

@@ -119,15 +119,6 @@ pub(crate) fn name_action<T>(ours: bool, retiring: Option<T>) -> NameAction<T> {
     }
 }
 
-/// A statement clears family holds only for the exact order selected by the end.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (selected && same_database && covers),
-))]
-// lean-link: fork_disposal = RTDB.Cell.ForkList.clearsFamily
-pub(crate) fn clears_family(selected: bool, same_database: bool, covers: bool) -> bool {
-    selected && same_database && covers
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if disposal && same_pool { db } else { None },
 ))]

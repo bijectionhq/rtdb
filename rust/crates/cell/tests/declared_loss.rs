@@ -175,7 +175,6 @@ impl HeadAuthority for QuietHeads {
     async fn fork_id_spent(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn is_fenced_unborn(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn signed_source(&self, _: Db) -> Result<Option<Option<Db>>> { Ok(None) }
-    async fn signed_predecessor(&self, _: Db) -> Result<Option<Db>> { Ok(None) }
     async fn database_end(&self, _: Db) -> Result<Option<rtdb_cell_registers::records::DatabaseEnd>> { Ok(None) }
     async fn surviving_cut(&self, _: Db) -> Result<Option<rtdb_cell_registers::records::SurvivingCut>> { Ok(None) }
     async fn forks_no_more(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }

@@ -13,7 +13,7 @@ use rtdb_typed_model::{
     instant,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, TableDef, TableName, TextAnalyzer, TotalBound, ValidMode, Value},
     owner_counter,
-    submit::{EraseUnits, AtomicAdd, Key, Mutation, PutRow, Term},
+    submit::{EraseScope, AtomicAdd, Key, Mutation, PutRow, Term},
 };
 use {rtdb_storage_encoding::{coord::HOME_OWNER, row_key::row_key}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::ScopeTagColumn};
 
@@ -232,7 +232,7 @@ impl Batches {
     }
 
     fn erase(unit: Vec<u8>) -> Mutation {
-        Mutation::Erase(EraseUnits { units: [unit].into(), permit: [7; 32], requested_at: None })
+        Mutation::Erase(EraseScope { scope_keys: [unit].into() })
     }
 
     /// Whether the table and what is in it take `batch`.

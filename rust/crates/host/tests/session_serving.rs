@@ -1208,7 +1208,7 @@ fn note(key: u8, id: i64, title: &str) -> GuardedWrite {
 }
 
 fn erase_note(key: u8, id: i64) -> GuardedWrite {
-    single(key, RowEffect::Erase { table: TableRef::new("public", "notes"), ids: vec![EntityId::Integer(id)], permit_digest: None })
+    single(key, RowEffect::Erase { table: TableRef::new("public", "notes"), ids: vec![EntityId::Integer(id)] })
 }
 
 async fn notes_tainted(seat: &Seat) -> bool {
@@ -3808,7 +3808,7 @@ async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
 #[tokio::test]
 async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_typed_model::submit::{EraseUnits, Evidence, Mutation};
+    use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation};
     use rtdb_typed_model::{model::{IndexDef, IndexKind}, query::{Answer, Shape}};
     use rtdb_domain::scope::ScopeFilter;
 
@@ -3835,10 +3835,7 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
     erased.units.clone_from(&units);
     let before = submit_typed!(&writer, epoch, 1, vec![definition, row]).basis;
     cell.pass_writes();
-    let erase = submit_typed!(&writer, epoch, 2, vec![Mutation::Erase(EraseUnits {
-        units, permit: [7; 32],
-        requested_at: None,
-    })]);
+    let erase = submit_typed!(&writer, epoch, 2, vec![Mutation::Erase(EraseScope { scope_keys: units })]);
     assert!(matches!(erase.adapter, Some(Evidence::Applied { .. })));
     clock.fetch_add(61_000_000, Ordering::SeqCst);
     assert!(writer.flush().await.unwrap().is_some());
@@ -3864,7 +3861,7 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
 #[tokio::test]
 async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_typed_model::submit::{EraseUnits, Evidence, Mutation};
+    use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation};
     use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -3888,7 +3885,7 @@ async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
     let (before, _) = driver.adapter_read(queries.clone(), Some(at), NoEvidence, &scope, &cancel, true).await.unwrap();
     assert_eq!((before.work[0].rows_examined, before.work[0].rows_returned), (2, 2));
     drop(before);
-    let request = typed_submit(driver.database_id(), 2, vec![Mutation::Erase(EraseUnits { units, permit: [7; 32], requested_at: None })]);
+    let request = typed_submit(driver.database_id(), 2, vec![Mutation::Erase(EraseScope { scope_keys: units })]);
     cell.pass_writes();
     let erased = driver.adapter_submit(epoch, [4; 32], request,
         None, DecisionScope::unrestricted(), &cancel).await.unwrap().0;
@@ -3906,7 +3903,7 @@ async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
 #[tokio::test]
 async fn a_held_answer_names_its_units_and_places_under_a_key_alone() {
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
-    use rtdb_typed_model::{query::{Answer, Shape}, submit::{EraseUnits, Evidence, Mutation}};
+    use rtdb_typed_model::{query::{Answer, Shape}, submit::{EraseScope, Evidence, Mutation}};
     use rtdb_storage_encoding::key_id::KeyId;
 
     const NAME: &[u8] = b"ann.example@mail.example";
@@ -3946,7 +3943,7 @@ async fn a_held_answer_names_its_units_and_places_under_a_key_alone() {
     assert!(in_the_clear(&address).await.is_empty() && in_the_clear(KEY_PREFIX).await.is_empty(), "and nobody reads it without the key");
     drop(page);
 
-    let erase = Mutation::Erase(EraseUnits { units: BTreeSet::from([NAME.to_vec()]), permit: [7; 32], requested_at: None });
+    let erase = Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([NAME.to_vec()]) });
     cell.pass_writes();
     let erased = driver.adapter_submit(epoch, [4; 32], typed_submit(driver.database_id(), 2, vec![erase]), None,
         DecisionScope::unrestricted(), &cancel).await.unwrap().0;
@@ -4252,7 +4249,7 @@ async fn a_follower_proves_the_exact_frame_applied_after_it_opened() {
 async fn a_bounded_follower_read_that_an_erase_and_its_merge_overtake_is_admitted_under_that_erase() {
     use rtdb_history::attachment::read_bound::ReadConsistency;
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_typed_model::{model::{IndexDef, IndexKind}, query::{Answer, Shape}, submit::{EraseUnits, Evidence, Mutation}};
+    use rtdb_typed_model::{model::{IndexDef, IndexKind}, query::{Answer, Shape}, submit::{EraseScope, Evidence, Mutation}};
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -4300,7 +4297,7 @@ async fn a_bounded_follower_read_that_an_erase_and_its_merge_overtake_is_admitte
     assert!(tokio::time::timeout(Duration::from_millis(500), &mut waiting).await.is_err(), "no write reached the cut yet");
 
     cell.pass_writes();
-    submit(4, vec![Mutation::Erase(EraseUnits { units: units.clone(), permit: [7; 32], requested_at: None })]).await;
+    submit(4, vec![Mutation::Erase(EraseScope { scope_keys: units.clone() })]).await;
     let table = notes().table_ref();
     let tainted = async || {
         let head = seat.maintenance().applied_head().await.unwrap();
@@ -4608,7 +4605,7 @@ async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
     use rtdb_typed_model::{
         filter::{Column, Compare, Filter, IndexedMembership, MembershipRegistry, MembershipSelector, ValidSelect},
         model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableName, Value},
-        query::{Answer, Projection, Query, Shape}, submit::{EraseUnits, Evidence, Instant, Mutation, Term},
+        query::{Answer, Projection, Query, Shape}, submit::{EraseScope, Evidence, Instant, Mutation, Term},
     };
     use {rtdb_domain::scope::ScopeFilter, rtdb_storage_encoding::key_id::KeyId};
 
@@ -4724,7 +4721,7 @@ async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
     for (erased, unit) in [(3, b"grant-unit".as_slice()), (4, b"note-unit".as_slice())] {
         cell.pass_writes();
         submit(typed_submit(driver.database_id(), erased, vec![
-            Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], requested_at: None }),
+            Mutation::Erase(EraseScope { scope_keys: [unit.to_vec()].into() }),
         ])).await.unwrap();
         for (answer, _) in held.iter().filter(|(_, depends)| *depends == unit) {
             let outcome = submit(guarded(answer)).await;
@@ -4993,7 +4990,7 @@ async fn a_grouped_live_erase_keeps_the_signed_amount_after_takeover() {
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
     use rtdb_typed_model::{
         model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Shape},
-        submit::{EraseUnits, Evidence, Mutation, Term},
+        submit::{EraseScope, Evidence, Mutation, Term},
     };
     use rtdb_domain::scope::ScopeFilter;
 
@@ -5022,7 +5019,7 @@ async fn a_grouped_live_erase_keeps_the_signed_amount_after_takeover() {
     clock.store(110, Ordering::SeqCst);
     assert!(matches!(submit_typed!(&writer, epoch, 2, vec![Mutation::Put { table, row }]).adapter, Some(Evidence::Applied { .. })));
     clock.store(120, Ordering::SeqCst);
-    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [9; 32], requested_at: None });
+    let erase = Mutation::Erase(EraseScope { scope_keys: [b"unit/subject".to_vec()].into() });
     cell.pass_writes();
     assert!(matches!(submit_typed!(&writer, epoch, 3, vec![erase]).adapter, Some(Evidence::Applied { .. })));
     writer.flush().await.unwrap();
@@ -5095,7 +5092,7 @@ async fn a_grouped_expiry_replacement_preserves_its_old_total_after_flush_and_ta
 async fn a_family_resolution_folds_only_the_expired_child_event() {
     use rtdb_typed_model::{
         model::{IndexDef, IndexKind, OnExpire}, query::{Answer, Shape},
-        submit::{EraseUnits, Evidence, Instant, Mutation},
+        submit::{EraseScope, Evidence, Instant, Mutation},
     };
     use rtdb_domain::scope::ScopeFilter;
 
@@ -5133,10 +5130,7 @@ async fn a_family_resolution_folds_only_the_expired_child_event() {
 
     clock.advance_to(130);
     cell.pass_writes();
-    let erased = submit_typed!(parent.handle(), parent_epoch, 2, vec![Mutation::Erase(EraseUnits {
-        units, permit: [9; 32],
-        requested_at: None,
-    })]);
+    let erased = submit_typed!(parent.handle(), parent_epoch, 2, vec![Mutation::Erase(EraseScope { scope_keys: units })]);
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
     cell.past_lease();
     clock.advance_to(140);
@@ -5160,7 +5154,7 @@ async fn a_family_resolution_folds_only_the_expired_child_event() {
 #[tokio::test]
 async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
     use rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
-    use rtdb_typed_model::submit::{EraseUnits, Evidence, Mutation};
+    use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation};
     use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -5188,10 +5182,7 @@ async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
 
     clock.fetch_add(10, Ordering::SeqCst);
     cell.pass_writes();
-    let erased = submit_typed!(parent.handle(), parent_epoch, 2, vec![Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32],
-        requested_at: None,
-    })]);
+    let erased = submit_typed!(parent.handle(), parent_epoch, 2, vec![Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([b"unit/subject".to_vec()]) })]);
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
     cell.past_lease();
     clock.fetch_add(10, Ordering::SeqCst);
@@ -5400,7 +5391,7 @@ async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
     held.units.clone_from(&units);
     let first = submit_typed!(&writer, epoch, 1, vec![row]);
     clock.advance_by(10);
-    let erase = Mutation::Erase(rtdb_typed_model::submit::EraseUnits { units, permit: [7; 32], requested_at: None });
+    let erase = Mutation::Erase(rtdb_typed_model::submit::EraseScope { scope_keys: units });
     cell.pass_writes();
     let erased = submit_typed!(&writer, epoch, 2, vec![erase]);
 
@@ -5472,7 +5463,7 @@ async fn a_series_feed_ends_at_an_erased_sample() {
     });
     let first = submit_typed!(&writer, epoch, 1, vec![put]);
     clock.advance_by(10);
-    let erase = Mutation::Erase(rtdb_typed_model::submit::EraseUnits { units, permit: [7; 32], requested_at: None });
+    let erase = Mutation::Erase(rtdb_typed_model::submit::EraseScope { scope_keys: units });
     cell.pass_writes();
     let erased = submit_typed!(&writer, epoch, 2, vec![erase]);
 
@@ -5548,9 +5539,7 @@ async fn a_series_reader_at_the_cap_passes_a_restore_before_an_erase() {
 
     clock.advance_by(10);
     let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
-    let erase = Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
-        units: [b"unit/gone".to_vec()].into(), permit: [7; 32], requested_at: None,
-    });
+    let erase = Mutation::Erase(rtdb_typed_model::submit::EraseScope { scope_keys: [b"unit/gone".to_vec()].into() });
     let erased = submit_typed!(seat.handle(), epoch, 3, vec![erase]).basis.position();
     let AdapterChanges::Restored { past: again, .. } = page(cap).await else { panic!("the erase came after the restore") };
     assert_eq!((again.cap(), again.at()), (cap, past.at()));
@@ -5582,9 +5571,7 @@ async fn a_series_page_below_the_newest_erase_ends_at_an_older_one() {
             expires_micros: None, accepted_micros: None, expires_after_micros: None,
         }),
     });
-    let erase = |unit: &[u8]| Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
-        units: [unit.to_vec()].into(), permit: [7; 32], requested_at: None,
-    });
+    let erase = |unit: &[u8]| Mutation::Erase(rtdb_typed_model::submit::EraseScope { scope_keys: [unit.to_vec()].into() });
     cell.pass_writes();
     let mut at = Vec::new();
     for (request, edits) in [
@@ -5631,9 +5618,7 @@ async fn a_series_feed_ends_at_an_erase_unless_it_follows_from_before_the_first_
             expires_micros: None, accepted_micros: None, expires_after_micros: None,
         }),
     });
-    let erase = |unit: &[u8]| Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
-        units: [unit.to_vec()].into(), permit: [7; 32], requested_at: None,
-    });
+    let erase = |unit: &[u8]| Mutation::Erase(rtdb_typed_model::submit::EraseScope { scope_keys: [unit.to_vec()].into() });
     clock.advance_by(10);
     let first = submit_typed!(&writer, epoch, 1, vec![put(b"a", 1, &[b"unit/held"])]);
     clock.advance_by(10);
@@ -5674,7 +5659,7 @@ async fn a_series_feed_ends_at_an_erase_unless_it_follows_from_before_the_first_
 #[tokio::test]
 async fn a_label_reader_learns_that_a_row_ended_where_an_erased_put_replaced_it() {
     use rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
-    use rtdb_typed_model::{model::{ColumnDef, ColumnType, Value as TypedValue}, submit::{EraseUnits, Mutation, Term}};
+    use rtdb_typed_model::{model::{ColumnDef, ColumnType, Value as TypedValue}, submit::{EraseScope, Mutation, Term}};
     use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
 
     let scoped = |label: u8| ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![label]]), write: BTreeSet::new() });
@@ -5709,9 +5694,7 @@ async fn a_label_reader_learns_that_a_row_ended_where_an_erased_put_replaced_it(
         writer.retained_root(None).await.unwrap();
         clock.advance_by(10);
         cell.pass_writes();
-        let erased = submit_typed!(&writer, epoch, 4, vec![Mutation::Erase(EraseUnits {
-            units: [b"unit/gone".to_vec()].into(), permit: [7; 32], requested_at: None,
-        })]).basis.position();
+        let erased = submit_typed!(&writer, epoch, 4, vec![Mutation::Erase(EraseScope { scope_keys: [b"unit/gone".to_vec()].into() })]).basis.position();
         assert!(first < replaced && replaced < between && between < erased);
 
         let seat = Seat::new(writer);
@@ -5781,9 +5764,7 @@ async fn a_series_feed_names_no_series_of_an_erased_sample() {
         at_micros: 10, value: vec![1], label: b"public".to_vec(), units: [unit.to_vec()].into(),
         expires_micros: None, accepted_micros: None, expires_after_micros: None,
     }));
-    let erase = |unit: &[u8]| Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
-        units: [unit.to_vec()].into(), permit: [7; 32], requested_at: None,
-    });
+    let erase = |unit: &[u8]| Mutation::Erase(rtdb_typed_model::submit::EraseScope { scope_keys: [unit.to_vec()].into() });
     clock.advance_by(10);
     submit_typed!(&writer, epoch, 1, vec![put(b"both", b"unit/first"), put(b"removed", b"unit/first")]);
     clock.advance_by(10);
@@ -6105,7 +6086,7 @@ async fn a_fork_and_a_restore_show_the_backfills_of_their_own_definitions() {
 #[tokio::test]
 async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_drop() {
     use rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
-    use rtdb_typed_model::{model::{ColumnDef, ColumnType, IndexDef, IndexKind}, submit::{EraseUnits, Mutation}};
+    use rtdb_typed_model::{model::{ColumnDef, ColumnType, IndexDef, IndexKind}, submit::{EraseScope, Mutation}};
     use rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn};
 
     let (cell, clock, _, seat) = clocked_writer().await;
@@ -6145,7 +6126,7 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
     let dropped = commit(6, vec![Mutation::DropTable { table: notes(), permit: [7; 32] }]).await;
     let redefined = commit(7, vec![Mutation::Define(again), other_put]).await;
     cell.pass_writes();
-    let erased = commit(8, vec![Mutation::Erase(EraseUnits { units: unit, permit: [5; 32], requested_at: None })]).await;
+    let erased = commit(8, vec![Mutation::Erase(EraseScope { scope_keys: unit })]).await;
 
     let cancellation = CancellationToken::new();
     let page = async |scope: ScopeFilter, after| {
@@ -6189,7 +6170,7 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
 #[tokio::test]
 async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_table_feed() {
     use rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, PlaceRows, read_adapter_changes};
-    use rtdb_typed_model::{filter::{Column, Filter}, submit::{EraseUnits, Mutation}};
+    use rtdb_typed_model::{filter::{Column, Filter}, submit::{EraseScope, Mutation}};
     use {rtdb_domain::scope::ScopeFilter, rtdb_storage_encoding::row_key::{row_prefix_range, row_key}, rtdb_value::value::Value};
 
     let at_place = |place: &[u8], id: &[u8], text: Option<&str>| match note_write(id, text) {
@@ -6284,10 +6265,7 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     let private = submit_typed!(seat.handle(), epoch, 12, vec![Mutation::Put { table, row }]).basis.position();
     clock.advance_by(10);
     cell.pass_writes();
-    let erased = submit_typed!(seat.handle(), epoch, 13, vec![Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"unit/site".to_vec()]), permit: [9; 32],
-        requested_at: None,
-    })]).basis.position();
+    let erased = submit_typed!(seat.handle(), epoch, 13, vec![Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([b"unit/site".to_vec()]) })]).basis.position();
     let pinned = page(&AdapterChangesRequest { after: private, ..pinning(b"a") }).await;
     let (erasure, through, through_event) = page(&AdapterChangesRequest { after: private, ..site.clone() }).await;
     assert_eq!(pinned, (erasure.clone(), through, through_event), "pinned rows never change an erase's receipts");
@@ -6301,7 +6279,7 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
 #[tokio::test]
 async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_erase() {
     use rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
-    use rtdb_typed_model::submit::{EraseUnits, Mutation};
+    use rtdb_typed_model::submit::{EraseScope, Mutation};
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(2);
@@ -6336,10 +6314,7 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
 
     clock.advance_to(130);
     cell.pass_writes();
-    let erased = submit_typed!(seat.handle(), epoch, 3, vec![Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32],
-        requested_at: None,
-    })]).basis.position();
+    let erased = submit_typed!(seat.handle(), epoch, 3, vec![Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([b"unit/erase".to_vec()]) })]).basis.position();
     clock.advance_to(140);
     submit_typed!(seat.handle(), epoch, 4, vec![note_write(b"one", Some("later"))]);
     let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(request.clone(), &cancel).await.unwrap()

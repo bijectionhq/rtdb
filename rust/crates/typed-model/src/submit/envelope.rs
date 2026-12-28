@@ -99,13 +99,11 @@ impl Submit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::submit::{SUBMIT_BATCH, EraseUnits};
+    use crate::submit::{SUBMIT_BATCH, EraseScope};
     use rtdb_domain::retry_identity::RetryIdentity;
 
     fn erase(n: u32) -> Mutation {
-        Mutation::Erase(EraseUnits {
-            units: [u64::from(n).to_be_bytes().to_vec()].into(), permit: [9; 32], requested_at: None,
-        })
+        Mutation::Erase(EraseScope { scope_keys: [u64::from(n).to_be_bytes().to_vec()].into() })
     }
 
     fn batch() -> Submit {

@@ -287,10 +287,7 @@ async fn an_erase_retried_past_its_acknowledgement_bound_stands_but_is_not_ackno
     let erase = GuardedWrite::adapter([1; 32], rtdb_typed_model::submit::Submit {
         blinding: None, database_id, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(),
         guards: vec![], within: None,
-        ops: vec![rtdb_typed_model::submit::Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
-            units: [b"unit/subject".to_vec()].into(), permit: [7; 32],
-            requested_at: None,
-        })],
+        ops: vec![rtdb_typed_model::submit::Mutation::Erase(rtdb_typed_model::submit::EraseScope { scope_keys: [b"unit/subject".to_vec()].into() })],
     });
     let erased = cell.erase(&mut writer, &erase).await.unwrap();
     let by = writer.options.erase_inflight.acknowledge_by(erased.system_time).unwrap();

@@ -85,13 +85,21 @@ pub struct Standing {
     pub time: Option<Timestamp>,
 }
 
-/// One suspension for good. A resume and a delete are ordered over it, so keep it as it was answered.
+/// Keep the suspension token unchanged for ResumeDatabase.
 #[derive(Clone, Eq, PartialEq)]
 pub struct Suspension {
     database: DatabaseId,
     key: OrderKey,
     fence: Standing,
     token: Vec<u8>,
+}
+
+/// The lifecycle state reported by the database's administrator.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DatabaseHead {
+    pub state: DatabaseStatus,
+    /// Compare this revision in DeleteDatabase.
+    pub head_version: u64,
 }
 
 impl Suspension {
@@ -171,45 +179,19 @@ pub struct Rewind {
     pub at: Version,
 }
 
-/// What the owner of one database states about its end, decided while the suspension stood. RTDB does not ask for the reason.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DropStatement {
-    pub dropped: DatabaseId,
-    /// The id in the owner's own records. It differs from `dropped` where that database continues a lost one.
-    pub listed: DatabaseId,
-    /// The restore that hides the head, where one does.
-    pub hidden_restore: Option<[u8; 32]>,
-    pub coverage: DropCoverage,
-}
-
-/// What the statement covers. The owner states it only if nothing obliges it to keep that data.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum DropCoverage {
-    /// The database, what was forked from it, and a range that nobody can certify. `statement` names the owner's statement by a
-    /// digest that RTDB compares and never opens. `fence` is the version that the suspension fixed.
-    Family { statement: [u8; 32], fence: Option<Version> },
-    /// This database alone.
-    TargetOnly,
-    /// The parent of the branch recorded the end of the branch.
-    EndedBranch { parent: DatabaseId },
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeleteDatabase {
-    pub name: String,
-    pub statement: DropStatement,
-    pub suspension: Suspension,
-    /// Gives up the owner counters that the database still owes. The order is refused without it while one is owed.
-    pub owed_counters_abandoned: bool,
+    pub database_id: DatabaseId,
+    /// The head register revision to compare before sealing the database.
+    pub expected_version: u64,
 }
 
-/// RTDB's record of the end of a database. It is not a signature.
+/// Opaque receipt of the terminal decision.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ErasureProof {
-    /// The opaque deletion record.
-    pub record: Vec<u8>,
-    /// When the data of the database is unreadable at the latest.
-    pub unreadable_by: Option<Timestamp>,
+pub struct ErasureProof(pub(crate) Vec<u8>);
+
+impl ErasureProof {
+    pub fn as_bytes(&self) -> &[u8] { &self.0 }
 }
 
 /// One replacement under a stable declaration of regional loss.
@@ -251,7 +233,7 @@ impl AdminClient {
         EffectiveCapabilities::told(told.caller)
     }
 
-    pub async fn database_status(&self, database: DatabaseId) -> Result<DatabaseStatus, Anomaly> {
+    pub async fn database_status(&self, database: DatabaseId) -> Result<DatabaseHead, Anomaly> {
         let session = DatabaseSession::new(database);
         let told = self.ordered(&session, || {
             let request = addressed(&session, proto::DatabaseStatusRequest { database_id: database.0.to_vec() });
@@ -318,10 +300,10 @@ impl AdminClient {
         messages::restored(order, told)
     }
 
-    /// Ends a suspended database for good, and its forks where the order says so. Its name serves nothing afterwards.
+    /// Ends exactly one database at the expected head revision.
     pub async fn delete_database(&self, order: &DeleteDatabase) -> Result<ErasureProof, Anomaly> {
-        let message = messages::delete(order)?;
-        let session = DatabaseSession::new(order.statement.dropped);
+        let message = messages::delete(order);
+        let session = DatabaseSession::new(order.database_id);
         let told = self.ordered(&session, || {
             let request = addressed(&session, message.clone());
             self.send(request, |mut client, request| async move { client.delete_database(request).await })

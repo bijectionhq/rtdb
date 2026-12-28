@@ -114,7 +114,7 @@ fn step(json: &Json) -> adapter::Mutation {
         return adapter::Mutation::Delete { table: table(), place: bytes(&delete["place"]), id: bytes(&delete["id"]), units: Default::default() };
     }
     if let Some(erase) = json.get("erase") {
-        return adapter::Mutation::Erase(adapter::EraseUnits { units: units(&erase["units"]), permit: [9; 32], requested_at: None });
+        return adapter::Mutation::Erase(adapter::EraseScope { scope_keys: units(&erase["units"]) });
     }
     if let Some(define) = json.get("define") {
         return adapter::Mutation::Define(definition(define["extra"].as_str()));

@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::head_annex::HeadAnnex;
-use choice::{Basis, Scope, Source};
+use choice::Basis;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod choice;
@@ -30,7 +30,6 @@ struct Evidence {
 #[derive(Deserialize)]
 struct Named {
     record: Record,
-    scope: Scope,
 }
 
 #[derive(Deserialize)]
@@ -42,12 +41,10 @@ struct Record {
 pub fn stated_order(record: &[u8]) -> Result<Option<EndOrder>, Cause> {
     let selected: Selected = serde_json::from_slice(record).map_err(|_| Cause::Corrupted)?;
     let Some(kept) = selected.evidence.and_then(|evidence| evidence.named) else { return Ok(None) };
-    let Named { record, scope } = serde_json::from_str(kept.get()).map_err(|_| Cause::Corrupted)?;
-    Ok(match choice::source(record.basis, scope) {
-        Source::Unordered => None,
-        Source::Recorded => Some(EndOrder::recorded(kept.get().as_bytes())),
-        Source::Statement { statement, restore, quarantine } =>
-            Some(EndOrder::on_statement(&statement, restore.as_ref(), quarantine.as_ref())),
+    let Named { record } = serde_json::from_str(kept.get()).map_err(|_| Cause::Corrupted)?;
+    Ok(match record.basis {
+        Basis::Unbound => None,
+        Basis::Ordered { .. } => Some(EndOrder::recorded(kept.get().as_bytes())),
     })
 }
 
@@ -63,59 +60,17 @@ pub fn shown_order(annex: &[u8], record: &[u8]) -> Result<Option<EndOrder>, Caus
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use crate::{head_annex::Control, scoped_head::EvidenceDigest};
 
     use super::*;
 
-    fn record(restore: Value, coverage: Value, scope: Value) -> Vec<u8> {
-        json!({ "predecessor": 3, "database": "x", "cut": 4, "over_restore": null, "evidence": { "Named": {
-            "name": "orders", "scope": scope,
-            "record": { "unreadable_by_micros": 9, "basis": { "ordered": { "restore": restore, "coverage": coverage } } },
-        } } }).to_string().into_bytes()
-    }
-
-    #[test]
-    fn a_record_names_its_statement_with_the_restore_and_the_quarantine_and_any_other_order_by_itself() {
-        let stated = json!({ "family": { "statement": vec![5u8; 32], "fence_version": null } });
-        let quarantined = json!({ "Quarantined": { "version": 3, "evidence_digest": vec![6u8; 32] } });
-        let named = |restore, coverage, scope| stated_order(&record(restore, coverage, scope)).unwrap().unwrap();
-        assert_eq!(named(json!(vec![4u8; 32]), stated.clone(), quarantined), EndOrder::on_statement(&[5; 32], Some(&[4; 32]), Some(&[6; 32])));
-        assert_eq!(named(Value::Null, stated, json!("Ordinary")), EndOrder::on_statement(&[5; 32], None, None));
-
-        let ended = |parent: &str| json!({ "ended_branch": { "parent": parent } });
-        let others = [ended("x"), ended("y"), json!("target_only")].map(|coverage| named(Value::Null, coverage, json!("Ordinary")));
-        for (at, order) in others.iter().enumerate() { assert!(!others[..at].contains(order), "{at}"); }
-
-        assert_eq!(stated_order(&record(Value::Null, json!({ "later": {} }), json!("Ordinary"))), Err(Cause::Corrupted));
-        for unordered in [
-            json!({ "predecessor": 3 }), json!({ "predecessor": 3, "evidence": { "database": "x", "sealed_batch": null } }),
-            json!({ "predecessor": 3, "evidence": { "Unbound": { "record": { "basis": "unbound" } } } }),
-        ] {
-            assert_eq!(stated_order(unordered.to_string().as_bytes()), Ok(None));
-        }
-    }
-
-    #[test]
-    fn a_statement_preserves_the_two_optional_fields_independently() {
-        let stated = json!({ "family": { "statement": vec![5u8; 32] } });
-        let quarantined = json!({ "Quarantined": { "evidence_digest": vec![6u8; 32] } });
-        let restore_only = record(json!(vec![4u8; 32]), stated.clone(), json!("Ordinary"));
-        let quarantine_only = record(Value::Null, stated, quarantined);
-        assert_eq!(stated_order(&restore_only), Ok(Some(EndOrder::on_statement(&[5; 32], Some(&[4; 32]), None))));
-        assert_eq!(stated_order(&quarantine_only), Ok(Some(EndOrder::on_statement(&[5; 32], None, Some(&[6; 32])))));
-        let unbound = json!({ "evidence": { "Named": { "record": { "basis": "unbound" }, "scope": "Ordinary" } } });
-        assert_eq!(stated_order(unbound.to_string().as_bytes()), Ok(None));
-        let family = json!({ "evidence": { "Named": { "record": { "basis": { "family": {
-            "root": "00000000-0000-0000-0000-000000000001", "statement": { "restore": null, "coverage": "target_only" },
-        } } }, "scope": "Ordinary" } } });
-        assert_eq!(stated_order(family.to_string().as_bytes()), Ok(None), "the order names the root of the family alone");
-    }
-
     #[test]
     fn a_head_that_shows_another_order_than_its_record_names_none() {
-        let stated = |by: u8| record(Value::Null, json!({ "family": { "statement": vec![by; 32], "fence_version": null } }), json!("Ordinary"));
+        let stated = |version: u64| json!({ "evidence": { "Named": {
+            "record": { "basis": { "ordered": { "expected_version": version } } }
+        } } }).to_string().into_bytes();
         let shows = |end_order| HeadAnnex {
             end_order, control: Some(Control::Terminal { digest: EvidenceDigest::stored([1; 32]) }), ..HeadAnnex::default()
         }.encode().unwrap();

@@ -13,17 +13,15 @@ use vstd::prelude::*;
 pub(crate) enum Effect {
     Observes,
     Decides,
-    /// Only the installed extension can say.
-    Unknown,
 }
 
-/// Whether an operator needs the right to write. A request whose effect is not known needs it.
+/// Whether an operator needs the right to write.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> effect is Observes,
 ))]
 pub(crate) fn mutates(effect: Effect) -> bool {
     match effect {
         Effect::Observes => false,
-        Effect::Decides | Effect::Unknown => true,
+        Effect::Decides => true,
     }
 }

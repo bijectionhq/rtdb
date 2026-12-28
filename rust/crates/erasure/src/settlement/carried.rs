@@ -19,7 +19,7 @@ impl ErasureRecords<'_> {
         let Some(marks) = self.marks else { return Ok(None) };
         let Some(erase) = marks.carried().read(self.issuer, position).await? else { return Ok(None) };
         let erased = TimedCut { basis: Cut::new(self.issuer.into_bytes(), position), system_time: erase.t_e };
-        let (requested_at, erase_by) = (erase.requested_at, erase.erase_by);
+        let erase_by = erase.erase_by;
         let target = rtdb_history::erasure_time::purge_target(erase.t_e).unwrap_or(erase_by);
         let lost = LostRegions::read(self.store, replacement).await?;
         let destroyed = !lost.destroyed.is_empty();
@@ -34,9 +34,9 @@ impl ErasureRecords<'_> {
         }.evidence();
         evidence.lost_regions = lost.destroyed;
         let state = match carried_observation(destroyed, pending, evidence.record_at().map(|at| at.0)) {
-            Some(at) => ErasureState::Purged { erased, requested_at, observed: Timestamp(at), target, erase_by, evidence },
+            Some(at) => ErasureState::Purged { erased, observed: Timestamp(at), target, erase_by, evidence },
             None => ErasureState::Pending {
-                erased, requested_at, target, erase_by, family_masked: true,
+                erased, target, erase_by, family_masked: true,
                 replica_unavailable_regions: outstanding_since(lost.outstanding),
             },
         };

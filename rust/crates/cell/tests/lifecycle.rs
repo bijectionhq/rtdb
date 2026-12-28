@@ -880,7 +880,7 @@ async fn the_lost_erases_of_a_database_are_read_from_the_records_its_disposed_re
     };
     let unread = DisposedUnread {
         database: second, end: 9, uncertified: vec![(4, 9)], not_asked: Vec::new(), unreadable: vec![lost],
-        holds: "none stands".into(), erased_through: None, last_masking: 7, relatives: BTreeSet::from([db.0]),
+        expected_version: 4, erased_through: None, last_masking: 7, relatives: BTreeSet::from([db.0]),
     };
     let store = storage.unit_store();
     owed.record(&store).await.unwrap();
@@ -900,7 +900,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
     use rtdb_log::KeeperTime;
     use rtdb_typed_model::{
         model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-        submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term},
+        submit::{EraseScope, Evidence, Mutation, PutRow, Submit, Term},
     };
 
     let registers = registers();
@@ -944,7 +944,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
     // An erase waits until the time of the writes before it has passed.
     now += 60_000_000;
     shared.set_time(now);
-    submit(2, vec![Mutation::Erase(EraseUnits { units: [b"unit/private".to_vec()].into(), permit: [8; 32], requested_at: None })]).await;
+    submit(2, vec![Mutation::Erase(EraseScope { scope_keys: [b"unit/private".to_vec()].into() })]).await;
     seat.maintenance().retained_root(None).await.expect("a root that reflects the erase");
 
     let erasure = storage.erasure();

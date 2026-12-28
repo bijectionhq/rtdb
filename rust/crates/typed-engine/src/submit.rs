@@ -101,10 +101,10 @@ pub trait Predecessor: crate::erase::ErasedUnits {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed_model::submit::{EraseUnits, Mutation};
+    use rtdb_typed_model::submit::{EraseScope, Mutation};
     use super::*;
 
-    fn erase() -> Mutation { Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], requested_at: None }) }
+    fn erase() -> Mutation { Mutation::Erase(EraseScope { scope_keys: [b"subject".to_vec()].into() }) }
 
     fn delete() -> Mutation {
         Mutation::Delete { table: TableName { schema: "public".into(), name: "notes".into() }, place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::new() }

@@ -78,7 +78,7 @@ If an effect may have crossed the framed connection, the desk can return the exa
 A redirect resolves its writer for that request and leaves the published rank intact.
 `rtdb-standing` owns `Standing`, its head-annex codec and the receipt key retained for Resume.
 The desk's admission module checks caller authority and request policy before reserving a receipt, rechecks the pool watermark before dispatch, and returns the recorded outcome when a retry races with a completed receipt.
-The [founder client](../../rust/crates/adapter-api/src/founder.rs) reads and raises the bound over `rtdb.operator.v1.Operator/Admin`.
+The [founder client](../../rust/crates/adapter-api/src/founder.rs) reads and raises the bound through `ReadStaleWorkBound` and `RaiseStaleWorkBound`.
 The authenticated operator's cell and name identify a retry through leaf renewal.
 The reply names the requested founder and a positive revision.
 A successful raise must return the requested bound at the expected revision or its immediate successor.
@@ -1094,7 +1094,7 @@ The two are never compared with each other, and a version is never searched for 
 
 | Field | Number |
 | --- | --- |
-| `SuspensionReceipt.fence_cut`, `ResumptionReceipt.resumed_cut`, `ResumeRequest.expected_head`, `RestoreRequest.fence_cut`, `Suspended.fence_cut`, `fence_version` in `DropStatement.Family` and in `FrozenFenceMember` | version |
+| `SuspensionReceipt.fence_cut`, `ResumptionReceipt.resumed_cut`, `ResumeRequest.expected_head`, `RestoreRequest.fence_cut`, `Suspended.fence_cut`, `fence_version` in `FrozenFenceMember` | version |
 | `RestoreRequest.to`, `RestoreDone`, `Undone`, every `cap`, `RestorableFloor`, `RaisedFloor`, `RetainedFloor`, the parent's cut of a fork, the source of a split, a subscription, row changes, reads, fences, erases, pins, `LogRegressed`, `CursorExpired`, `Rescope.surviving_prefix`, `RecoveryCertifiedHead.cut` | version |
 | `TableStorageTotals.cut`, `HeadChanged` | version, with `log_cut` beside it for a parked head |
 | `HeadMoved.head`, `SealTerminal.expected_head`, `TerminalSealed.final` | version |
@@ -1244,21 +1244,16 @@ A fork opens its edge in the register before it is judged by the parent's standi
 One birth follows a paused list all the same: the fork that a Restore keeps under that suspension.
 Once the parent is dropped, that fork is refused too (`Seats::fork_root`), and so is the successor of a loss that was not yet recorded (`Seats::loss_successor_root`).
 So the caller reads the list once more after the Drop, and that answer is final.
-SealTerminal with a single successor stays refused for everybody: it ends a database without a decision about its legal holds, and a Drop carries one.
+SealTerminal with a single successor stays refused because it cannot select a database for deletion.
 
-Drop receives the admitted scope and records its writer epoch with the original caller label.
-An operator's `Drop` and `DeleteDatabase` name the writer epoch too (`writer_epoch`), and an order without one is refused (`rtdb.cell/drop-writer`).
-The operator suspends the database with `rtdb.admin.v1` `Suspend`, looks at its legal holds, and then orders the drop with the epoch in the suspension receipt.
-A database that was resumed or replaced in between refuses the drop, and the operator starts again ([erasure](erasure.md)).
-That refusal is `WriterEpochStale` with the scope that is suspended, or the scope of the head if nothing suspends it, and the same order is refused again.
-A quarantined database cannot be suspended, and `read_quarantine` answers the epoch that its drop names.
-It also answers the digest of the incident, from the head itself, so an unreadable evidence record does not withhold it.
-Only an operator's `Drop` ends such a database, and it names that digest (`holds_read_after_quarantine`, `DropScope::ordered`).
-An order without the digest or with another one is refused (`rtdb.cell/drop-quarantine`), and so is one that names a digest where no quarantine stands.
-Over a head that ended, the order is a repetition and gets the answer of the first one.
-The digest shows that the order was written after the quarantine. That the holds were read after it is the operator's word, a premise.
-Two other heads take an order without a fence, because nothing can suspend them either, and there the whole order of events is a premise.
-One has no head version left for a park. The other lost an erase entry, and its drop is refused if anything was committed under the epoch that it names.
+`DeleteDatabase` and the operator's `Drop` select one database by ID and expected head version.
+The control plane checks the binding and the lifecycle desk checks that revision before the terminal compare-and-set.
+The recorded writer epoch binds the order to the writer that can end this head.
+A quarantined database cannot be suspended.
+`ReadQuarantine` returns the head version and incident digest even if the evidence record cannot be read.
+An operator names that digest in `quarantine_digest`.
+A missing or mismatched digest on a quarantined database, or a digest on an ordinary database, refuses the order (`rtdb.cell/drop-quarantine`).
+A retry of a completed order returns the recorded outcome.
 An ordered drop is refused while the database owes owner counters (`rtdb.multi/terminal-counters-pending`). Their receiver adds up a total over many databases, and nothing would tell it that a part is missing.
 The question comes before the suspension is marked, so the caller can order the drop again, and state that the counters are given up. No request of the wire settles one.
 A counter that the caller parks or retires is no longer owed.
@@ -1271,33 +1266,13 @@ The statement counts in the same way under a restore that hides the head. If the
 Any other failed read goes on with a warning. So does a database that no writer can open, parked or not, that is quarantined, or whose suspension carries the mark already.
 The answer tells how many were lost (`Dropped.owner_counters_lost`), and leaves the number out where nobody could count them.
 A retry of a counter waits at most one hour. After a change of the writer a counter that was tried can be retired or parked at once.
-Every order that drops a database carries a `rtdb.disposal.v1.DropStatement`, what the owner of the database states, and `DropRecord.basis` keeps it; an order without one is refused.
-The statement says what the end covers, and RTDB asks for no reason.
-`Family` covers the database and what was forked from it, and names the owner's own record by 32 opaque bytes. `EndedBranch` covers one branch whose end its parent recorded. `TargetOnly` covers the database alone.
-What the owner read before it decided, and whether legal holds were part of that, stays with the owner. So RTDB no longer checks how far such a read went: that it reached the fence of the suspension is the owner's duty.
-`DiscardFork` is the one order that ends a database without a statement, and it ends only a fork that was never attached. It says nothing about holds, so it excuses no wait of the disposal for them.
-The statement names the database it allows to drop (`dropped_database_id`), and an order that drops another one is refused (`rtdb.cell/drop-statement`).
-The issuer states that id where it decides, because an id copied from the order proves nothing.
-It also names the database that its own records list (`listed_database_id`), such as the original of the family, a branch or a custody ledger.
-The head is ended only if the dropped database is that one or continues it, and the order is refused with the same code otherwise (`LifecycleActs::require_listed`).
-A database continues another one only if the signed birth of each successor, from the last back to the listed one, says that it succeeds the declared loss of the one before it. A birth that cannot be read shows nothing, so the order is refused and the end stays owed.
-An issuer learns the successor of a lost database from an answer of RTDB, and without this comparison a wrong answer would end a living database of another owner under a statement that was never about it.
-A restore that nobody can finish hides the head, and a drop ends the database below it. The restore undoes the commits above its cut, and the lift of a hold is a commit. So a hold that was lifted there stands again, and the head below the restore does not show it.
-The statement therefore names that restore by the digest of its order (`hidden_restore_id`), which says that the owner looked at the holds as the restore leaves them. An owner that cannot tell where the cut lies counts every hold as standing that it ever placed, unless a release knew of this restore.
-Without that name the drop is refused with `rtdb.cell/drop-restore`, and the remedy `HOLDS_OVER_RESTORE` tells the id (`DropBasis::require_restore`). Nobody can suspend such a head or read its suspension, so a refusal under a restore also says which writer epoch and which fence the order names. An order that names a restore is refused in the same way, without an id, once no restore hides the head: it was finished or given up, and the holds are looked at again.
-The mark that hides the head keeps the id and the head below it in one object. If it cannot be read, RTDB knows no head that it could end, and the drop is refused whatever the order states.
-No signature covers a statement. It rests on the authenticated channel, on the capability of the caller, on the whole statement kept in the drop plan, which no retry replaces, and on the comparison with the signed births.
-So whoever holds the capability of the owner can still end a wrong database: an order that names it as listed and as dropped passes this comparison. Only the scope of the capability bounds which databases that can be.
-After two losses in a row the birth of the middle database is needed. Once disposal took its log, that birth cannot be read any more, the drop of the last database is refused for good, and its end stays owed.
-The owner avoids this: after each declared loss it checks the signed birth of the successor, writes the successor into its own record, and lists that one from then on. This has to be done before the lost database is disposed of.
-The digest is compared in one place: the drop of an original settles its branch only if both orders carry the same one.
-A drop carries one `rtdb_history::disposal::Statement` with the owner's listed id, the exact target and the hidden restore, if any.
-The issuer alone judges whether the database is exempt from holds.
-A `TargetOnly` statement requires standalone custody and cannot settle a relative or clear an unreadable range.
+A named deletion identifies one database and the expected register revision of its head.
+The desk binds that revision to the request fingerprint and the terminal seal compares the head under the lifecycle lock.
+A matching retry reads the selected record.
+A scoped order additionally checks its writer epoch.
+An operator ending a quarantined database supplies the observed quarantine digest.
 The same native deadline rule as an erase applies to each new drop, including an unbound end.
 It rounds the configured bound up to whole microseconds and refuses overflow before sealing.
-The order for a branch says that the branch's parent recorded its end (`EndedBranch`), and it is refused if it names another parent than the birth record.
-For the successor of a declared loss it names the successor and the parent of the branch that was lost.
 The Admin service creates, forks, suspends, restores, resumes and deletes databases, advances retention floors and reports lifecycle status.
 The package has a second service, `RegionAdmin`, with the one call `FailoverRegion`. It carries every order about a lost cell and can end the writers of a whole one, so Control alone serves it, to operators, on its operator listener ([storage.md](storage.md)).
 Administrators identify the database by id when suspending or restoring it.
@@ -1310,15 +1285,8 @@ A refused restore is followed by the resume before it is answered, so the databa
 A disconnected caller repeats the same order to settle the restore.
 An account that the birth of the database names restores it as its custodian, because no capability reaches what an account created. For any other account the call restores a standalone database alone, and a managed one is `Forbidden`.
 ForkDatabase binds the child name and keeps the parent’s audience.
-DeleteDatabase returns the database name, opaque deletion record and unreadability deadline.
-With `cascade_forks` it ends the database and every database that descends from it (`lifecycle/family.rs`). It is built and unverified.
-The decision is one write: the End of the root selects a drop record that says so (`DropOrigin::cascade_forks`), so the whole tree is decided or nothing is. What follows carries it out.
-Before that write the pool asks for every member of the tree. If it cannot answer for one, because another pool serves it, the order is refused with `rtdb.cell/family-elsewhere` and nothing has ended.
-After it the call drops each descendant, a parent before its forks. A dropped database admits no fork, so none escapes the walk. Each descendant's record names the root and its statement (`DropBasis::Family`), so nobody decides about it again.
-The call answers once every descendant has ended. A caller whose call stopped repeats it. If nobody does, the timer that disposes of the root goes on, because the root cannot be disposed of while a fork of it lives.
-So a caller lists no forks, follows no `DatabaseEnd` and waits out no fork that is hidden while its birth is under way.
-A repeat may not widen the order: over a root that was dropped alone it is refused with `rtdb.cell/dropped-alone`. The order says nothing about the unpaid counters of the forks, and they are given up with them.
-Two things keep the answer and the disposal of the root waiting: a member that moved to another pool after the decision, and a quarantined one, which only an operator's order ends.
+The DeleteDatabase reply contains an opaque erasure proof.
+Every descendant remains independently addressable and needs its own deletion order.
 
 Every repeat of a restore that was given up is refused `RestoreGivenUp` (`rtdb/restore-given-up`). The refusal is final for that retry key: the restore undid nothing, and only an order under a new key can restore the database.
 A restore under a suspension that is refused for good is given up in the same way: its target lies past the head or is the head that it would stamp, the history has no such cut, or its order is about another database (`restore_step::refused_for_good`).
@@ -1510,7 +1478,8 @@ Control binds separate `process.control.peer` and `process.control.operator` soc
 The AWS module exposes TCP 3006 to operator security groups and keeps peer TCP 3001 on trusted ranges.
 The local readiness receipt uses format 3 and publishes the operator endpoint separately from peer addresses.
 Each named operator authenticates on the operator listener and each RPC requires a live, unrevoked permit for its target, effect and request digest.
-The operator JSON command runs through `Operator.Admin` and retains its possession-backed creator and explicit tenant audience.
+Control exposes each operator command as a separate typed RPC.
+The CLI parses local input and calls that operation through the authenticated operator listener.
 Client lifecycle calls retain their own configured account or tenant capability checks.
 The client swap decoder rejects the retired `force` and `namespace` fields before decoding can reduce a forced request to an ordinary swap.
 

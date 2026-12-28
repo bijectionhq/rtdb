@@ -6,7 +6,6 @@ use crate::carried::{
 };
 use crate::cold_summary_fields;
 use crate::cut::{named_form, named_of, one_cut, said, Named, NamedForm};
-use crate::drop_statement::{one_statement, statement_form, statement_of, CoverageForm, Statement, StatementForm};
 
 use crate::contract::proto::{mutation::Retract as KeptRetract, typed_index_def::Total as KeptTotal, TableRef};
 use crate::edits_step;
@@ -51,39 +50,6 @@ fn total_frame_reencodes(time: Option<i64>, moving: Option<bool>) {
             assert(time is Some ==> error.field == "total.frame.moving_valid_time");
         },
     }
-}
-
-/// The statement over a drop that was written is the one that is read.
-fn a_drop_statement_crosses(statement: &Statement) {
-    let form = statement_form(statement);
-    let read = statement_of(form);
-    assert(form.says(*statement));
-    assert(read is Ok);
-    proof { one_statement(form, read->Ok_0, *statement); }
-    assert(read->Ok_0 == *statement);
-}
-
-/// A statement that names no restore is never read as one that names one, nor the other way round, and half an id is none.
-fn a_statement_keeps_the_restore_that_it_names(form: StatementForm<'_>) {
-    let read = statement_of(form);
-    assert(read matches Ok(statement) ==> (statement.restore is Some) == (form.restore is Some));
-    assert(form.restore matches Some(id) && id@.len() != 32 ==> read is Err);
-}
-
-/// A statement that covers a family and names no record of its owner is none.
-fn a_family_statement_without_its_digest_drops_nothing(form: StatementForm<'_>)
-    requires form.coverage matches Some(CoverageForm::Family { statement, .. }) && statement@.len() != 32,
-{
-    let read = statement_of(form);
-    assert(read is Err);
-}
-
-/// Silence is no statement.
-fn silence_drops_nothing(form: StatementForm<'_>)
-    requires form.coverage is None,
-{
-    let read = statement_of(form);
-    assert(read is Err);
 }
 
 /// The cut that was written is the cut that is read, also at zero, by a reader that asks for its database.

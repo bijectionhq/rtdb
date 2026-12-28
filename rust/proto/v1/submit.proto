@@ -144,7 +144,7 @@ message Mutation {
     DropTable drop_table = 2;
     Put put = 3;
     AtomicAdd atomic_add = 31;
-    EraseUnits erase = 6;
+    EraseScope erase = 6;
     Floor floor = 7;
     Retract retract = 9;
     UniqueCondition require_unique = 11;

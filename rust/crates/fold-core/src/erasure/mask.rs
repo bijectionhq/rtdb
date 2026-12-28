@@ -164,9 +164,9 @@ fn name_row(rows: &mut BTreeMap<Iid, RowBoundaries>, iid: Iid, boundary: LedgerB
 /// The units of one erase, ascending, in one allocation that every copy of the masks shares. Most erases close one unit, and a
 /// set of its own would spend a whole node on it in every copy.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct EraseUnits(Arc<[[u8; 32]]>);
+struct ClosedKeys(Arc<[[u8; 32]]>);
 
-impl EraseUnits {
+impl ClosedKeys {
     fn extend(&mut self, units: impl IntoIterator<Item = [u8; 32]>) {
         let mut joined: BTreeSet<[u8; 32]> = self.0.iter().copied().collect();
         joined.extend(units);
@@ -199,7 +199,7 @@ pub struct LineageErasures {
     issuers: BTreeSet<[u8; 16]>,
     /// The erases by unit another database of the chain issued, by issuer and position, each with its units: what the
     /// reading database owes a resolution of its own history.
-    family: BTreeMap<([u8; 16], u64), EraseUnits>,
+    family: BTreeMap<([u8; 16], u64), ClosedKeys>,
     /// The legal deadline of each of them, which every resolution of it takes.
     family_due: BTreeMap<([u8; 16], u64), Timestamp>,
     /// First local resolution version for each (issuer, issuer position) in the member’s own ledger.

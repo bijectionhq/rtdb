@@ -613,7 +613,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
                     valid: Some(ValidTime::Relative { from: ValidTimeBound::TransactionMicros(-5), to: ValidTimeBound::Instant(Timestamp::MAX) }),
                     cells,
                 }], if_absent: true },
-                RowEffect::ErasePlaced { table: table.clone(), rows: vec![PlacedEntity { id: EntityId::Uuid([2; 16]), locality: EntityId::Binary(vec![3]) }], permit_digest: Some([5; 32]) },
+                RowEffect::ErasePlaced { table: table.clone(), rows: vec![PlacedEntity { id: EntityId::Uuid([2; 16]), locality: EntityId::Binary(vec![3]) }] },
             ],
         },
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
@@ -1023,17 +1023,14 @@ async fn a_tracked_querys_claim_judges_a_lifetime_from_its_cut_and_valid_time_fr
 
 #[test]
 fn an_erase_only_submit_s_own_change_entries_leave_a_suspension_unbroken() {
-    use rtdb_typed_model::submit::{EraseUnits, Mutation as AdapterMutation, Submit};
+    use rtdb_typed_model::submit::{EraseScope, Mutation as AdapterMutation, Submit};
     use rtdb_typed_model::{seek::Index, model::TableName};
     let notes = TableName { schema: "public".into(), name: "notes".into() };
     let typed = |ops: Vec<AdapterMutation>| GuardedWrite::adapter([4; 32], Submit {
         blinding: None,
         database_id: [1; 32], retry_key: test_key(&[9; 16]), guards: Vec::new(), ops, within: None,
     });
-    let erase = || AdapterMutation::Erase(EraseUnits {
-        units: [b"unit/subject".to_vec()].into(), permit: [7; 32],
-        requested_at: None,
-    });
+    let erase = || AdapterMutation::Erase(EraseScope { scope_keys: [b"unit/subject".to_vec()].into() });
     let put = |table: TableRef| Effect::Put {
         table, valid: Interval::ALL, cells: StructFields::from([("_id".into(), Value::Utf8("a".into()))]),
     };
@@ -1258,7 +1255,7 @@ async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Resu
     let table = TableRef::new("public", "docs");
     let mut erase = native_request(b"boundary-erase");
     erase.then = Effects::rows(vec![RowEffect::Erase {
-        table: table.clone(), ids: vec![EntityId::Integer(1)], permit_digest: None,
+        table: table.clone(), ids: vec![EntityId::Integer(1)],
     }]);
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(
         Arc::clone(&catalogs.store), 4 << 20, Arc::clone(&catalogs.monotonic),
@@ -2234,7 +2231,7 @@ async fn a_family_erase_resolution_refunds_the_bound_of_each_row_it_ends_once() 
 async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Result<()> {
     use rtdb_fold_persisted::{persisted::{prefetch, read_admission}, sections::TxBatch};
     use rtdb_typed_model::filter::{Predicate, ValidSelect};
-    use rtdb_typed_model::submit::{EraseUnits, Evidence, Guard, HistoryWindow, Mutation, Refusal};
+    use rtdb_typed_model::submit::{EraseScope, Evidence, Guard, HistoryWindow, Mutation, Refusal};
 
     const UNIT: &[u8] = b"unit/subject-of-the-erase";
     fn holds(append: &PreparedAppend, content: &[u8]) -> bool {
@@ -2254,7 +2251,7 @@ async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Resul
     let first = prepare_typed(&seats.author, &seats.buffers, &BoundedSeats::request(2, vec![named(1), plain(2)], unrestricted()), 2, None).await?;
     assert!(holds(&first, UNIT));
     seats.adopt_and_replay_prepared(first, 2).await?;
-    let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], requested_at: None });
+    let erase = Mutation::Erase(EraseScope { scope_keys: [UNIT.to_vec()].into() });
     let erased = prepare_typed(&seats.author, &seats.buffers, &BoundedSeats::request(3, vec![erase], unrestricted()), 3, None).await?;
     // An erase by unit stages no event for the versions it ends: the ledger entry it owes hides them. Each head takes the
     // mask of that entry here, as the writer's head does before it decides again.
@@ -2314,7 +2311,7 @@ async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Resul
 /// unit erased before refuses the arm before any bound is asked, and records nothing.
 #[tokio::test]
 async fn a_capacity_refusal_keeps_only_an_arm_whose_units_were_open() -> Result<()> {
-    use rtdb_typed_model::submit::{EraseUnits, Evidence, Mutation, Refusal};
+    use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation, Refusal};
 
     let mut seats = BoundedSeats::new().await?;
     let over = |key| {
@@ -2331,7 +2328,7 @@ async fn a_capacity_refusal_keeps_only_an_arm_whose_units_were_open() -> Result<
     assert!(submission.applied_ops().is_none() && submission.sole().is_none());
     seats.adopt_and_replay_prepared(append, 2).await?;
 
-    let erase = Mutation::Erase(EraseUnits { units: [b"unit/over".to_vec()].into(), permit: [7; 32], requested_at: None });
+    let erase = Mutation::Erase(EraseScope { scope_keys: [b"unit/over".to_vec()].into() });
     seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], DecisionScope::unrestricted()), 3).await?;
     let claims = rtdb_token_issuer::VerifiedClaims::default();
     let mut budget = rtdb_fold_persisted::persisted::read_admission(4 << 20)?;
@@ -2353,7 +2350,7 @@ async fn a_capacity_refusal_keeps_only_an_arm_whose_units_were_open() -> Result<
 #[tokio::test]
 async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
     use rtdb_fold_persisted::persisted::{prefetch, read_admission};
-    use rtdb_typed_model::submit::{EraseUnits, Evidence, Mutation, Refusal};
+    use rtdb_typed_model::submit::{EraseScope, Evidence, Mutation, Refusal};
 
     const UNIT: &[u8] = b"unit/of-the-denied-arm";
     let Mutation::Put { table, mut row } = BoundedSeats::put(1, Some(6), 0) else { unreachable!("a put") };
@@ -2378,7 +2375,7 @@ async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
     };
     assert_eq!(retry(&seats, &seats.author, 3).await?, Receipt { replayed: true, ..first });
 
-    let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], requested_at: None });
+    let erase = Mutation::Erase(EraseScope { scope_keys: [UNIT.to_vec()].into() });
     let erased = prepare_typed(&seats.author, &seats.buffers,
         &BoundedSeats::request(3, vec![erase], DecisionScope::unrestricted()), 3, None).await?;
     // The ledger entry of the erase hides the body, so each head takes its mask, as a writer does before it answers again.
@@ -2558,7 +2555,7 @@ async fn lost_debit_and_refund_replies_cannot_move_the_replayed_balance_again() 
 /// The erase empties the account and deletes its rows. A replay follows it, and the next charge has the whole maximum.
 #[tokio::test]
 async fn an_account_that_an_erase_emptied_is_charged_afresh_by_author_and_replay() -> Result<()> {
-    use rtdb_typed_model::submit::{EraseUnits, Mutation};
+    use rtdb_typed_model::submit::{EraseScope, Mutation};
 
     let mut seats = BoundedSeats::new().await?;
     let unrestricted = DecisionScope::unrestricted;
@@ -2566,7 +2563,7 @@ async fn an_account_that_an_erase_emptied_is_charged_afresh_by_author_and_replay
     row.units = [b"unit/subject".to_vec()].into();
     let named = BoundedSeats::request(2, vec![Mutation::Put { table, row }], unrestricted());
     assert_eq!(seats.adopt_and_replay(&named, 2).await?.outcome, Outcome::Then);
-    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [7; 32], requested_at: None });
+    let erase = Mutation::Erase(EraseScope { scope_keys: [b"unit/subject".to_vec()].into() });
     assert_eq!(seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], unrestricted()), 3).await?.outcome, Outcome::Then);
     let full = BoundedSeats::request(4, vec![BoundedSeats::put(2, Some(5), 0)], unrestricted());
     assert_eq!(seats.adopt_and_replay(&full, 4).await?.outcome, Outcome::Then);
@@ -3329,10 +3326,7 @@ async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()>
     assert!(!append.write().tables().contains_key(&BoundedSeats::table().table_ref()));
     assert_eq!(append.meta().instant_series(), &manifest);
 
-    let erase = Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
-        units: [vec![5; 8]].into(), permit: [7; 32],
-        requested_at: None,
-    });
+    let erase = Mutation::Erase(rtdb_typed_model::submit::EraseScope { scope_keys: [vec![5; 8]].into() });
     let applied = seats.adopt_and_replay(&request(5, vec![erase]), 4).await?;
     assert_eq!(applied.outcome, Outcome::Then);
     let cleaned = seats.author.head().meta.instant_series();

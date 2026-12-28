@@ -134,7 +134,7 @@ mod pool_kek;
 pub use pool_kek::{OperatorRequest, PoolKekOrder};
 mod store_admission;
 pub use store_admission::{STORE_ADMISSION_TERM_MICROS, StoreAdmissionEdit, StoreAdmissionRecord};
-pub use drop::{DropCounters, DropBasis, DropOrigin, DropRecord, FenceTold, DropCoverage, DropStatement, MAX_DROP_CALLER_LABEL_BYTES};
+pub use drop::{DropCounters, DropBasis, DropOrigin, DropRecord, MAX_DROP_CALLER_LABEL_BYTES};
 pub use ended::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase, UnbornBirth};
 pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInterval};
 pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus};

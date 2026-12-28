@@ -11,7 +11,7 @@ pub enum DatabaseAdminAction<'a> {
         name: &'a str,
     },
     Delete {
-        name: &'a str,
+        database: Db,
     },
     /// A branch of `parent` under `name`.
     Fork {

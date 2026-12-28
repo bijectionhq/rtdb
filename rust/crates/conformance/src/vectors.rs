@@ -5,7 +5,7 @@ use rtdb_client_api::{
     instant, interest::Selection, scope::ScopeTagColumn,
     model::{ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PrimaryKey, Row, TableDef, TableName, TotalBound, ValidMode, ValidTime, Value},
     query::{Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
-    submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, EraseUnits, AtomicAdd, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, Term, UniqueCondition, WindowSide},
+    submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, EraseScope, AtomicAdd, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, Term, UniqueCondition, WindowSide},
 };
 use rtdb_value::timestamp::Timestamp;
 
@@ -1332,11 +1332,7 @@ impl Fixture {
             applied(
                 self.batch(
                     9,
-                    vec![Mutation::Erase(EraseUnits {
-                        units: [table_unit(&def.table.name)].into(),
-                        permit: [1; 32],
-                        requested_at: None,
-                    })],
+                    vec![Mutation::Erase(EraseScope { scope_keys: [table_unit(&def.table.name)].into() })],
                 ),
                 "erased",
             ),
@@ -1885,7 +1881,7 @@ impl Fixture {
                     }],
                     action: rtdb_client_api::changes::ChangeAction::Delete,
                 }])),
-                applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], requested_at: None })]), "erased"),
+                applied(self.batch(4, vec![Mutation::Erase(EraseScope { scope_keys: [subject].into() })]), "erased"),
                 changes(Expected::ChangeImages(vec![Change {
                     matched: None,
                     place: HERE.to_vec(), id: vec![1], before: vec![], action: rtdb_client_api::changes::ChangeAction::Erased,
@@ -1921,7 +1917,7 @@ impl Fixture {
                     }],
                     action: rtdb_client_api::changes::ChangeAction::Delete,
                 }])),
-                applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], requested_at: None })]), "erased"),
+                applied(self.batch(4, vec![Mutation::Erase(EraseScope { scope_keys: [subject].into() })]), "erased"),
                 changes(Expected::ChangeImages(vec![Change {
                     matched: None,
                     place: HERE.to_vec(), id: vec![1], before: vec![], action: rtdb_client_api::changes::ChangeAction::Erased,
@@ -1967,7 +1963,7 @@ impl Fixture {
                 changes("defined", "deleted", vec![
                     change(vec![], ChangeAction::Put(image())), change(vec![image()], ChangeAction::Delete),
                 ]),
-                applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: units.clone(), permit: [1; 32], requested_at: None })]), "closed"),
+                applied(self.batch(4, vec![Mutation::Erase(EraseScope { scope_keys: units.clone() })]), "closed"),
                 read(Some("put"), rows(&def), present()),
                 read(Some("deleted"), rows(&def), absent()),
                 read(Some("closed"), rows(&def), absent()),
@@ -2001,7 +1997,7 @@ impl Fixture {
                 }]), "deleted"),
                 Check { operation: Operation::Fork { at: "deleted" }, expected: Expected::Done },
                 child(),
-                applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], requested_at: None })]), "closed"),
+                applied(self.batch(4, vec![Mutation::Erase(EraseScope { scope_keys: [subject].into() })]), "closed"),
                 child(),
                 read(Some("closed"), rows(&def), Expected::Rows { cells: vec![] }),
             ],
@@ -2028,10 +2024,7 @@ impl Fixture {
                     (HERE.to_vec(), vec![1], BTreeMap::from([("body".into(), Value::Utf8("closed unit".into()))])),
                     (HERE.to_vec(), vec![2], BTreeMap::from([("body".into(), Value::Utf8("kept".into()))])),
                 ] }),
-                applied(self.batch(2, vec![Mutation::Erase(EraseUnits {
-                    units: [subject].into(), permit: [1; 32],
-                    requested_at: None,
-                })]), "purged"),
+                applied(self.batch(2, vec![Mutation::Erase(EraseScope { scope_keys: [subject].into() })]), "purged"),
                 read(Some("birth"), rows(&def), surviving()),
                 read(Some("purged"), rows(&def), surviving()),
                 child(surviving()),

@@ -4,7 +4,7 @@ use bytes::Bytes;
 use rtdb_typed_model::{
     submit::DatabaseIncarnation,
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
-    submit::{EraseUnits, HistoryWindow, Instant, Mutation, PutRow, Submit, Term, UniqueCondition},
+    submit::{EraseScope, HistoryWindow, Instant, Mutation, PutRow, Submit, Term, UniqueCondition},
 };
 use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::timestamp::Timestamp, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_wire::status::Status;
@@ -201,13 +201,8 @@ fn put_to_wire<'a>(
     Ok(proto::Mutation { op: Some(op) })
 }
 
-fn erase_to_wire(erase: &EraseUnits) -> Result<proto::EraseUnits, Status> {
-    Ok(proto::EraseUnits {
-        units: units_to_wire(&erase.units),
-        permit_digest: Bytes::copy_from_slice(&erase.permit),
-        requested_micros: erase.requested_at.map(|at| at.0),
-        listed: None,
-    }.counted())
+fn erase_to_wire(erase: &EraseScope) -> Result<proto::EraseScope, Status> {
+    Ok(proto::EraseScope { scope_keys: units_to_wire(&erase.scope_keys) })
 }
 
 fn unique_to_wire(condition: &UniqueCondition) -> proto::UniqueCondition {

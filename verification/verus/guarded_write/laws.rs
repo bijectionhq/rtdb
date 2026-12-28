@@ -44,8 +44,8 @@ fn an_erase_is_told_wherever_it_stands(rows: Vec<RowEffect>, at: usize)
 }
 
 /// The rights to an erase are judged at the table that it names.
-fn an_erase_tells_the_table_that_it_names(table: TableRef, ids: Vec<EntityId>, permit_digest: Option<[u8; 32]>) {
-    let erase = RowEffect::Erase { table, ids, permit_digest };
+fn an_erase_tells_the_table_that_it_names(table: TableRef, ids: Vec<EntityId>) {
+    let erase = RowEffect::Erase { table, ids };
     let told = erase.table();
     assert(*told == table);
 }

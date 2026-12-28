@@ -438,7 +438,7 @@ async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_
     assert_eq!(visible_docs(&child).await, 3, "the inherited row, the child's kept row and its unflushed subject");
 
     cell.at(prefix.cut().system_time.0 + 1);
-    parent.transact(request(3, RowEffect::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
+    parent.transact(request(3, RowEffect::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await.unwrap();
     cell.past_lease();
     child.refresh().await.unwrap();
     assert_eq!(visible_docs(&child).await, 2, "the parent's erase hides the child's unflushed version before any job runs");
@@ -623,7 +623,7 @@ async fn an_erase_hides_and_covers_a_descendants_history_of_a_table_it_has_since
     drop(child);
 
     cell.at(before_the_drop.system_time.0 + 1);
-    parent.transact(request(4, RowEffect::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
+    parent.transact(request(4, RowEffect::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await.unwrap();
     parent.retained_root(None).await.unwrap();
     let parked_reader = cell.reader(CHILD).await;
     assert_eq!(visible_docs_at(&parked_reader, before_the_drop).await, held - 1,
@@ -1176,7 +1176,7 @@ async fn the_patched_leafs_bloom_no_longer_matches_the_erased_key() {
     let [data]: [Stored; 1] = published_data(&writer).await.try_into().ok().expect("one compacted data file");
     let key = "key-7".to_owned();
     cell.at(2_000);
-    cell.erase(&writer, request(2, RowEffect::Erase { table: table(), ids: vec![EntityId::String(key.clone())], permit_digest: None })).await.unwrap();
+    cell.erase(&writer, request(2, RowEffect::Erase { table: table(), ids: vec![EntityId::String(key.clone())] })).await.unwrap();
     writer.retained_root(None).await.unwrap();
 
     let (original, patched, seed) = patched_metadata(&cell, &writer, &data).await;
@@ -1982,7 +1982,7 @@ async fn a_native_erase_of_every_id_type_leaves_its_rows_absent_and_the_audit_fi
         let mut writer = cell.writer(DATABASE, 1).await;
         writer.transact(put_ids(1, &[matching.clone(), vec![kept.clone()]].concat())).await.unwrap();
         writer.retained_root(None).await.unwrap();
-        writer.transact(request(2, RowEffect::Erase { table: table(), ids: matching.clone(), permit_digest: None })).await.unwrap();
+        writer.transact(request(2, RowEffect::Erase { table: table(), ids: matching.clone() })).await.unwrap();
         writer.retained_root(None).await.unwrap();
         assert_eq!(visible_docs(&writer).await, 1, "{kind}: only the row the erase left reads");
 
@@ -2153,11 +2153,7 @@ async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, database: Uuid, u
         database_id: rtdb_catalog::page_names::database_id(database).0,
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
         guards: vec![],
-        ops: vec![rtdb_typed_model::submit::Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
-            units: BTreeSet::from([unit.to_vec()]),
-            permit: [7; 32],
-            requested_at: None,
-        })],
+        ops: vec![rtdb_typed_model::submit::Mutation::Erase(rtdb_typed_model::submit::EraseScope { scope_keys: BTreeSet::from([unit.to_vec()]) })],
 
         within: None,
         blinding: None,
@@ -3781,7 +3777,7 @@ async fn an_acknowledged_erase_hides_its_rows_at_a_cut_older_than_itself() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let written = writer.transact(put_ids(1, &[EntityId::Integer(1), EntityId::Integer(2)])).await.unwrap();
     let written = rtdb_storage_encoding::coord::TimedCut { basis: written.basis, system_time: written.system_time };
-    cell.erase(&writer, request(2, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap();
+    cell.erase(&writer, request(2, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(1)] })).await.unwrap();
     assert_eq!(visible_docs_at(&writer, written).await, 1, "the erased row reads absent as of the write that put it");
 }
 
@@ -3859,7 +3855,7 @@ fn put_noise(key: u8, rows: impl IntoIterator<Item = (u64, usize)>) -> GuardedWr
 }
 
 fn erase_place(key: u8, row: u64) -> GuardedWrite {
-    request(key, RowEffect::Erase { table: table(), ids: vec![place(row)], permit_digest: None })
+    request(key, RowEffect::Erase { table: table(), ids: vec![place(row)] })
 }
 
 /// The ids that stand in the table, read in pages of `limit` keys that each have `bytes` of memory. At most `pages` are read.
@@ -4635,7 +4631,6 @@ async fn an_erase_pass_keeps_a_put_ordered_after_the_erase_at_its_time_and_patch
 #[tokio::test]
 async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_statement_and_leaves_its_incident() {
     use rtdb_erasure::DropOrder;
-    use rtdb_reclaim::OrderedHolds;
     use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
     use rtdb_unit_store::lineage::unread::DisposedUnread;
 
@@ -4666,24 +4661,14 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_statement_and_leaves_
     let log = cell.logs.observer(DATABASE);
     let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder::unknown()).await.unwrap_err();
     assert_eq!(kept.code.name, "rtdb.reclaim/uncertified-coverage");
-    assert!(kept.message.as_deref().is_some_and(|message| message.contains("retention holds")), "the wait names its cause: {kept:?}");
+    assert!(kept.message.as_deref().is_some_and(|message| message.contains("selected drop record")), "the wait names its cause: {kept:?}");
     assert_eq!(DisposedUnread::of(store, DATABASE).await.unwrap(), None);
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
 
-    // The owner reads "none stands", the live writer commits a hold, and an order that names no writer would still arrive. The desk
-    // refuses such an order, and the collector keeps waiting for one that is stored.
-    let order = |writer_epoch| DropOrder {
-        holds: OrderedHolds::Clear { decision: "none stands".into(), listed: Some(DATABASE.as_u128()), ended: None, writer_epoch, ruling: None }, ..DropOrder::unknown()
-    };
-    let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, order(None)).await.unwrap_err();
-    assert_eq!(kept.code.name, "rtdb.reclaim/uncertified-coverage");
-    assert!(kept.message.as_deref().is_some_and(|message| message.contains("writer epoch")), "the wait names its cause: {kept:?}");
-    assert_eq!(DisposedUnread::of(store, DATABASE).await.unwrap(), None);
-    assert!(!cell.storage.disposed(DATABASE).await.unwrap());
-
-    collector.dispose_ordered(&cell.key_retirement, &log, ended, order(Some(1))).await.unwrap();
+    let order = DropOrder { expected_version: Some(4), ..DropOrder::unknown() };
+    collector.dispose_ordered(&cell.key_retirement, &log, ended, order).await.unwrap();
     let incident = DisposedUnread::of(store, DATABASE).await.unwrap().expect("the lost range is on record");
-    assert_eq!((incident.end, incident.holds.as_str()), (end, "none stands"));
+    assert_eq!((incident.end, incident.expected_version), (end, 4));
     assert_eq!(incident.uncertified.last().map(|range| range.1), Some(end));
     assert!(incident.relatives.is_empty() && incident.unreadable.is_empty(), "nobody else can miss an erase");
     assert_eq!(incident.not_asked, incident.uncertified, "the incident does not claim a loss that nobody looked for");
@@ -4699,7 +4684,6 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_statement_and_leaves_
 #[tokio::test]
 async fn a_told_hold_of_a_dropped_database_with_a_lost_tail_stays_until_the_ruling() {
     use rtdb_erasure::DropOrder;
-    use rtdb_reclaim::OrderedHolds;
     use rtdb_format::log_record::scope::FreezeAttempt;
     use rtdb_unit_store::lineage::{
         fork_fence::{ForkFence, HoldOpen}, unconfirmed_holds::UnconfirmedHolds, owed_erase::OwedErase, unread::{UnreadableProof, UnreadableRange},
@@ -4747,7 +4731,7 @@ async fn a_told_hold_of_a_dropped_database_with_a_lost_tail_stays_until_the_ruli
     }
 
     let ruled = DropOrder {
-        holds: OrderedHolds::Clear { decision: "none stands".into(), listed: Some(DATABASE.as_u128()), ended: None, writer_epoch: Some(1), ruling: None },
+        expected_version: Some(4),
         ..DropOrder::unknown()
     };
     collector.dispose_ordered(&cell.key_retirement, &log, ended, ruled).await.unwrap();

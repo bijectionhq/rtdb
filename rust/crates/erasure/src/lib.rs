@@ -23,7 +23,7 @@ mod storage;
 
 pub use domain_collection::{CollectionParts, DomainCollection, TerminalRetentionReader};
 pub use passes::collection::{Audit, ByReachability, Collected, DisposalProgress, HistoryWriter, Reclamation};
-pub use passes::collector::{Collector, DropOrder, NoDrops, RuledDrop, RuledDrops};
+pub use passes::collector::{Collector, DropOrder};
 pub use passes::owed_erase::{NoPublisher, OwedErases};
 pub use passes::erasure::{ArchiveVisit, DestroyFrames, EraseFollowUpDues, EraseOutcome, RewriteCondemned, audit::EraseAudit, frames::{Drive, FrameStanding, FramesHeld, Standing}, frame_review_due, holders::RootHolder, images::{ImageStanding, ImagesHeld}, rewrite_due};
 pub use pending_retirements::{PendingRetirements, PendingRetirementsReading};

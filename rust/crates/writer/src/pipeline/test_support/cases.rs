@@ -22,7 +22,7 @@ macro_rules! writer_case_helpers {
         }
 
         pub(super) fn erase(key: u8, id: i64) -> GuardedWrite {
-            request(key, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(id)], permit_digest: None })
+            request(key, RowEffect::Erase { table: table(), ids: vec![EntityId::Integer(id)] })
         }
 
         /// How many `docs` rows `writer`'s head reads, resolved through the same reads a transaction makes.
@@ -303,7 +303,7 @@ macro_rules! typed_submission_fixture {
 
         /// Erases every version that carries `unit`.
         fn erase_unit(unit: &[u8]) -> adapter::Mutation {
-            adapter::Mutation::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [7; 32], requested_at: None })
+            adapter::Mutation::Erase(adapter::EraseScope { scope_keys: [unit.to_vec()].into() })
         }
 
         /// The adapter rows at [`ADAPTER_PLACE`] that `filter` selects.

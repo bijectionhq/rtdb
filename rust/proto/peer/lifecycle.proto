@@ -7,7 +7,6 @@ import "peer/heads.proto";
 import "v1/evidence.proto";
 import "v1/outcome.proto";
 import "v1/types.proto";
-import "rtdb.disposal.v1.proto";
 
 // Database identity used by authorization and birth evidence.
 message CapabilityKey {
@@ -54,8 +53,8 @@ message DropRequest {
   bytes retry_key = 2;
   // Opaque origin or tenant label, at most 256 bytes. Omission means empty.
   bytes caller_label = 3;
-  // Required. A retry keeps the statement the first call recorded.
-  rtdb.disposal.v1.DropStatement statement = 5;
+  // Required head register revision before the terminal transition.
+  optional uint64 expected_version = 5;
   // Gives up the owner counters that the database still owes, so that they do not refuse the drop. Dropped tells how many.
   bool owed_counters_abandoned = 6;
 }
@@ -212,8 +211,7 @@ message SuspensionReceipt {
   reserved 3;
   rtdb.v1.tables.ServingScope scope = 1;
   bytes retry_key = 2;
-  // The parked head the suspension fixed: its version, with its recorded time. A Resume, a Restore and the statement of a
-  // Drop name it by this version.
+  // The parked head the suspension fixed: its version, with its recorded time. A Resume and a Restore name it by this version.
   rtdb.v1.tables.Cut fence_cut = 7;
   // The frame at fence_cut with its digest, or the genesis anchor at position zero, with the exact seal in sealed. The seal
   // names log positions, and the frame states the version that its record has. On a database that was imported from another

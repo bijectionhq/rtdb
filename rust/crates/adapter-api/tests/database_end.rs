@@ -25,14 +25,11 @@ fn time(value: &Value) -> Option<Timestamp> { value.as_i64().map(Timestamp) }
 
 fn ordered(value: &Value) -> Option<DropOrdered> {
     let digest = |name: &str| <[u8; 32]>::try_from(decode(&value[name])).unwrap();
-    let optional = |name: &str| (!value[name].is_null()).then(|| digest(name));
     match value {
         Value::Null => None,
         Value::Bool(false) => Some(DropOrdered::ByNobody),
         _ => {
-            let (restore, quarantine) = (optional("restore_base64url"), optional("quarantine_base64url"));
-            let order = EndOrder::on_statement(&digest("release_base64url"), restore.as_ref(), quarantine.as_ref());
-            assert_eq!(*order.bytes(), digest("order_base64url"));
+            let order = EndOrder::named(digest("order_base64url"));
             Some(DropOrdered::By(order))
         }
     }

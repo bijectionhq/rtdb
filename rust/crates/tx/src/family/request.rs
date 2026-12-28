@@ -270,10 +270,6 @@ fn placed_of(entity: proto::PlacedEntity) -> Result<PlacedEntity> {
     Ok(PlacedEntity { id: entity_id_of(entity.id)?, locality: entity_id_of(entity.locality)? })
 }
 
-fn permit_of(permit: Option<Vec<u8>>) -> Result<Option<[u8; 32]>> {
-    permit.map(|permit| array(permit, "erase permit digest")).transpose()
-}
-
 fn row_effect(effect: &RowEffect) -> proto::RowEffect {
     use proto::row_effect::{Delete, DeletePlaced, Erase, ErasePlaced, Kind, Put};
     let kind = match effect {
@@ -286,11 +282,11 @@ fn row_effect(effect: &RowEffect) -> proto::RowEffect {
         RowEffect::DeletePlaced { table, rows, valid } => Kind::DeletePlaced(DeletePlaced {
             table: Some(table_ref(table)), rows: rows.iter().map(placed).collect(), valid: Some(valid_time(*valid)),
         }),
-        RowEffect::Erase { table, ids, permit_digest } => Kind::Erase(Erase {
-            table: Some(table_ref(table)), ids: ids.iter().map(entity_id).collect(), permit_digest: permit_digest.map(|digest| digest.to_vec()),
+        RowEffect::Erase { table, ids } => Kind::Erase(Erase {
+            table: Some(table_ref(table)), ids: ids.iter().map(entity_id).collect(),
         }),
-        RowEffect::ErasePlaced { table, rows, permit_digest } => Kind::ErasePlaced(ErasePlaced {
-            table: Some(table_ref(table)), rows: rows.iter().map(placed).collect(), permit_digest: permit_digest.map(|digest| digest.to_vec()),
+        RowEffect::ErasePlaced { table, rows } => Kind::ErasePlaced(ErasePlaced {
+            table: Some(table_ref(table)), rows: rows.iter().map(placed).collect(),
         }),
     };
     proto::RowEffect { kind: Some(kind) }
@@ -313,10 +309,10 @@ fn row_effect_of(effect: proto::RowEffect) -> Result<RowEffect> {
             table: table_of(delete.table)?, rows: placed_rows(delete.rows)?, valid: valid_time_of(delete.valid)?,
         },
         Kind::Erase(erase) => RowEffect::Erase {
-            table: table_of(erase.table)?, ids: ids(erase.ids)?, permit_digest: permit_of(erase.permit_digest)?,
+            table: table_of(erase.table)?, ids: ids(erase.ids)?,
         },
         Kind::ErasePlaced(erase) => RowEffect::ErasePlaced {
-            table: table_of(erase.table)?, rows: placed_rows(erase.rows)?, permit_digest: permit_of(erase.permit_digest)?,
+            table: table_of(erase.table)?, rows: placed_rows(erase.rows)?,
         },
     })
 }

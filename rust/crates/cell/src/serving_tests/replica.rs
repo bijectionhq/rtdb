@@ -127,7 +127,7 @@ async fn follow_marks(cell: &HostedCell, marks: &rtdb_store::register::RegisterS
 }
 
 fn erase(key: u8, id: i64) -> GuardedWrite {
-    request(key, RowEffect::Erase { table: notes(), ids: vec![EntityId::Integer(id)], permit_digest: None })
+    request(key, RowEffect::Erase { table: notes(), ids: vec![EntityId::Integer(id)] })
 }
 
 #[tokio::test]

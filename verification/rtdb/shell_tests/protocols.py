@@ -228,22 +228,19 @@ class ProtocolsShellTests(ShellCase):
 
     def test_commit_hold_and_clock_wire_projections(self):
         write = "Only an empty commit proof is omitted and all other proofs carry their four fields"
+        identity = "A delete carries the exact database and compared revision"
+        ruling = "The proof belongs to the requested database"
         read = "Absence supplies the default and present evidence goes through the full decoder"
-        identity = "A drop statement carries distinct dropped and listed databases and the optional restore identity"
-        ruling = "All three coverages keep their own evidence"
         for law, original, mutant in (
             (write, "if *proof == CommitProof::default()", "if proof.links.is_empty()"),
             (write, "held.as_slice()", "&[]"),
             (write, "links.iter().map(Vec::as_slice)", "links.iter().rev().map(Vec::as_slice)"),
             (read, "path.successor, path.seal", "path.seal, path.successor"),
             (read, "path.votes)", "&[])"),
+            (identity, "order.database_id.0.to_vec()", "Vec::new()"),
+            (identity, "Some(order.expected_version)", "None"),
+            (ruling, "&told.database_id, &order.database_id.0", "&told.database_id, &told.database_id"),
             (read, "proof::path(wire.kind,", "proof::path(proof::COMMIT_PATH_V1,"),
-            (identity, "statement.dropped.as_bytes()", "statement.listed.as_bytes()"),
-            (identity, "statement.restore.map(|id| id.to_vec())", "None"),
-            (ruling, "fence_version: fence_version.map(|at| at.0),", "fence_version: None,"),
-            (ruling, "statement_digest: statement.to_vec()", "statement_digest: Vec::new()"),
-            (ruling, "Coverage::TargetOnly => drop_statement::Coverage::TargetOnly(TargetOnly {}),", "Coverage::TargetOnly => drop_statement::Coverage::Family(Family::default()),"),
-            (ruling, "parent_database_id: parent.as_bytes().to_vec(),", "parent_database_id: statement.listed.as_bytes().to_vec(),"),
             ("The serving log admits valid bounds and requires them on capability routes",
              "Some(bounds) if bounds.is_valid() =>", "Some(_) =>"),
         ):
@@ -604,6 +601,9 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("invisible-name", law, original, (mutant,))
 
     def test_a_delete_answers_gone_only_without_a_birth_record(self):
+        self.check_rejected_replacements("disposal-tombstone",
+            "an admin delete binds the installed database and the expected revision",
+            "if self.installed(&name, db).await.map_err(before)? != db {", ("if false {",))
         law = "a delete answers gone only without a birth record, and follows the route of the name"
         for original, mutants in (
             ("NamePlace::Unserved { db, head, .. } => Err(self.reads.unserved(db, head, |_| true).await),",
@@ -2920,9 +2920,9 @@ class ProtocolsShellTests(ShellCase):
     def test_an_operators_drop_names_the_quarantine_that_stands(self):
         for law, original, replacements in (
             ("an operator's drop is judged against the quarantine that stands",
-             "DropScope::ordered(db, &view, holds_read_after_quarantine)?,", ("DropScope::Ordinary,",)),
+             "DropScope::ordered(db, &view, quarantine_digest)?,", ("DropScope::Ordinary,",)),
             ("only the digest of the quarantine that stands opens a quarantined head to a drop",
-             "(true, holds_read_after == Some(evidence_digest))", ("(true, holds_read_after.is_some())",)),
+             "(true, quarantine_digest == Some(evidence_digest))", ("(true, quarantine_digest.is_some())",)),
         ):
             self.check_rejected_replacements("drop-deadline", law, original, replacements)
 

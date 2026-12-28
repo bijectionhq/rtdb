@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, sync::LazyLock, time::Duration};
 
 use bytes::Bytes;
 use prost::Message as _;
-use rtdb_cell_registers::{name::DatabaseName, records::{DropCoverage, DropStatement, RestoreBasis, RestoreStatement}};
+use rtdb_cell_registers::{name::DatabaseName, records::{RestoreBasis, RestoreStatement}};
 use rtdb_adapter_api::carried::{self, RestoreForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_cell_registers::records::{
@@ -405,25 +405,8 @@ pub struct DecodedDrop {
     pub scope: ScopeRef,
     pub retry_key: Bytes,
     pub caller_label: Bytes,
-    pub statement: DropStatement,
+    pub expected_version: u64,
     pub owed_counters_abandoned: bool,
-}
-
-/// The statement of a Drop order. An order that has none, or an incomplete one, is refused: silence is not a statement.
-/// Whether it names the database that the order drops is decided where the order is accepted (`DropBasis::ordered`).
-pub fn drop_statement(wire: Option<rtdb_wire::disposal::v1::DropStatement>) -> Result<DropStatement, Status> {
-    use rtdb_wire::told::disposal::{Coverage, Statement, statement_of};
-
-    let wire = wire.ok_or_else(|| invalid_request_status("A Drop carries the statement of the owner of the database"))?;
-    let form = carried::statement(&wire);
-    let Statement { dropped, listed, restore, coverage } = statement_of(form).map_err(field_refused)?;
-    let id = |bytes| Db(uuid::Uuid::from_bytes(bytes));
-    let coverage = match coverage {
-        Coverage::Family { statement, fence_version } => DropCoverage::Family { statement, fence_version: fence_version.map(Version) },
-        Coverage::TargetOnly => DropCoverage::TargetOnly,
-        Coverage::EndedBranch { parent } => DropCoverage::EndedBranch { parent: id(parent) },
-    };
-    Ok(DropStatement { dropped: id(dropped), listed: id(listed), restore, coverage })
 }
 
 fn lifecycle_mode(told: i32) -> Option<proto::LifecycleMode> {
@@ -449,9 +432,9 @@ impl TryFrom<proto::DropRequest> for DecodedDrop {
         let bound = rtdb_cell_registers::records::MAX_DROP_CALLER_LABEL_BYTES;
         require_at_most(request.caller_label.len(), bound, proto::refusal::LimitKind::CallerLabelBytes, "drop caller label exceeds 256 bytes")?;
         retry_key(&request.retry_key)?;
-        let statement = drop_statement(request.statement)?;
+        let expected_version = present("drop.expected_version", request.expected_version).map_err(field_refused)?;
         Ok(Self {
-            scope, retry_key: request.retry_key, caller_label: request.caller_label, statement,
+            scope, retry_key: request.retry_key, caller_label: request.caller_label, expected_version,
             owed_counters_abandoned: request.owed_counters_abandoned,
         })
     }
@@ -580,65 +563,17 @@ mod tests {
     }
 
     #[test]
-    fn drop_carries_the_admitted_writer_epoch_caller_label_and_statement() {
-        use rtdb_wire::disposal::v1::drop_statement::{Coverage, EndedBranch, Family};
-
-        let label = Bytes::from_static(&[0, 255]);
+    fn drop_requires_the_head_revision_and_scope() {
         let mut request = proto::DropRequest {
             scope: Some(proto::ScopeRef { database_id: Bytes::from_static(&[3; 16]), writer_epoch: 7 }),
-            retry_key: Bytes::from_static(&[9; 16]),
-            caller_label: label.clone(),
-            statement: None,
-            owed_counters_abandoned: true,
+            retry_key: Bytes::from_static(&[9; 16]), caller_label: Bytes::new(),
+            expected_version: None, owed_counters_abandoned: false,
         };
-        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
-            "an order without a statement drops nothing");
-        let family = Coverage::Family(Family { statement_digest: vec![4; 32], fence_version: Some(40) });
-        let stated = |dropped, coverage| Some(rtdb_wire::disposal::v1::DropStatement {
-            dropped_database_id: dropped, listed_database_id: vec![2; 16], hidden_restore_id: None, coverage,
-        });
-        request.statement = stated(Vec::new(), Some(family.clone()));
-        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
-            "a statement that names no dropped database drops nothing");
-        request.statement = stated(vec![3; 16], Some(family.clone()));
-        request.statement.as_mut().unwrap().listed_database_id.clear();
-        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
-            "a statement that names no database of the owner's records drops nothing");
-        request.statement = stated(vec![3; 16], None);
-        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().message(), "statement.coverage is missing",
-            "a statement that does not say what it covers drops nothing");
-        for digest in [vec![], vec![4; 31]] {
-            request.statement = stated(vec![3; 16], Some(Coverage::Family(Family { statement_digest: digest, fence_version: Some(40) })));
-            assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
-                "a statement that is named by half is none");
-        }
-        request.statement = stated(vec![3; 16], Some(family));
-        let decoded = DecodedDrop::try_from(request.clone()).unwrap();
-        assert_eq!(decoded.statement, DropStatement {
-            dropped: Db(uuid::Uuid::from_bytes([3; 16])), listed: Db(uuid::Uuid::from_bytes([2; 16])), restore: None,
-            coverage: DropCoverage::Family { statement: [4; 32], fence_version: Some(Version(40)) },
-        });
-        assert_eq!(decoded.scope, ScopeRef { database_id: Db(uuid::Uuid::from_bytes([3; 16])), writer_epoch: 7 });
-        request.statement.as_mut().unwrap().hidden_restore_id = Some(vec![9; 32]);
-        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap().statement.restore, Some([9; 32]));
-        for cut in [vec![], vec![9; 31]] {
-            request.statement.as_mut().unwrap().hidden_restore_id = Some(cut);
-            assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
-                "a restore that is named by half is not one that nobody named");
-        }
-        assert!(decoded.owed_counters_abandoned);
-        assert_eq!(decoded.retry_key, request.retry_key);
-        assert_eq!(decoded.caller_label, label);
-        let ended = |parent_database_id| Some(Coverage::EndedBranch(EndedBranch { parent_database_id }));
-        request.statement = stated(vec![3; 16], ended(vec![4; 16]));
-        let id = |byte| Db(uuid::Uuid::from_bytes([byte; 16]));
-        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap().statement,
-            DropStatement { dropped: id(3), listed: id(2), restore: None, coverage: DropCoverage::EndedBranch { parent: id(4) } });
-        request.statement = stated(vec![3; 16], ended(vec![]));
-        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument);
-        request.statement = stated(vec![3; 16], ended(vec![4; 16]));
+        assert!(DecodedDrop::try_from(request.clone()).is_err());
+        request.expected_version = Some(4);
+        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap().expected_version, 4);
         request.scope.as_mut().unwrap().writer_epoch = 0;
-        assert_eq!(DecodedDrop::try_from(request).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert!(DecodedDrop::try_from(request).is_err());
     }
 
     #[test]

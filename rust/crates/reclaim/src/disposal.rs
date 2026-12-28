@@ -18,7 +18,7 @@ use crate::{
     admission::UnreadAdmission,
     condemned::CondemnedSeries,
     evidence::{BIRTH_POSITION, CheckedEnding, Coverage, EndingKind, LineageEvidence, Witness},
-    kernel_step::{self, EndedBranch, StatementDigest, LaterHolds},
+    kernel_step,
 };
 
 /// Why an ended database's disposal cannot advance yet.
@@ -37,25 +37,12 @@ pub enum AwaitReason {
     HoldInstanceStands,
 }
 
-/// What the order of a drop states for its family. A missing or unreadable statement, and one about the target alone, count as a
-/// hold.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub enum OrderedHolds {
-    #[default]
-    Unknown,
-    /// The order carried this statement, stored with the drop. `listed` is the database that the owner's records name, and
-    /// `None` counts as another one than the dropped. `ended` is the branch whose recorded end it names, and
-    /// `writer_epoch` the writer it was ordered against. `ruling` names the owner's statement, and is `None` for the end of a branch.
-    Clear { decision: String, listed: Option<u128>, ended: Option<EndedBranch>, writer_epoch: Option<u64>, ruling: Option<StatementDigest> },
-}
-
 /// What was observed of a drop whose generation range is not certified whole.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UnreadEvidence {
     /// The stored incident names at least the uncovered range and every living reader observed now.
     pub recorded: bool,
-    pub holds: OrderedHolds,
-    pub later_holds: LaterHolds,
+    pub selected: bool,
     /// No erase of this database can complete any more.
     pub mark_closed: bool,
     pub readers: kernel_step::FamilyReaders,
@@ -65,15 +52,14 @@ pub struct UnreadEvidence {
 impl UnreadEvidence {
     /// Nothing is known, so an uncovered range keeps the database.
     pub fn unknown() -> Self {
-        let ((mark_closed, later_holds), (recorded, readers, accounted)) = step::unknown_evidence();
-        Self { recorded, holds: OrderedHolds::Unknown, later_holds, mark_closed, readers, accounted }
+        let (recorded, readers, accounted) = step::initial_range();
+        Self { recorded, selected: false, mark_closed: false, readers, accounted }
     }
 
     fn facts(&self) -> kernel_step::UnreadFacts {
         kernel_step::UnreadFacts {
             recorded: self.recorded,
-            no_hold: self.mark_closed && matches!(self.holds, OrderedHolds::Clear { .. }),
-            hold_current: !matches!(self.later_holds, LaterHolds::Possible),
+            selected: self.selected, mark_closed: self.mark_closed,
             readers: self.readers,
             accounted: self.accounted,
         }
@@ -343,23 +329,19 @@ mod tests {
     }
 
     #[test]
-    fn an_order_without_a_statement_keeps_an_uncovered_drop() {
+    fn an_uncovered_drop_requires_the_selected_order_and_a_closed_mark() {
         let mut store = store(CheckedEnding::dropped(DB, 7, None));
         store.0.unread = UnreadEvidence {
-            recorded: false, holds: OrderedHolds::Clear { decision: "none stands".into(), listed: Some(1), ended: None, writer_epoch: Some(1), ruling: None },
-            later_holds: LaterHolds::ClosedBeforeOrder, mark_closed: true,
+            recorded: false, selected: true, mark_closed: true,
             readers: kernel_step::FamilyReaders::Living, accounted: true,
         };
         let DisposalVerdict::RecordUnread(admission) = verdict(&store) else { panic!("the incident must be asked for first") };
         assert_eq!(admission.database(), DB);
         store.0.unread.recorded = true;
         assert!(matches!(verdict(&store), DisposalVerdict::Retire(_)));
-        store.0.unread.holds = OrderedHolds::Unknown;
+        store.0.unread.selected = false;
         assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
-        store.0.unread.holds = OrderedHolds::Clear { decision: "none stands".into(), listed: Some(1), ended: None, writer_epoch: Some(1), ruling: None };
-        store.0.unread.later_holds = LaterHolds::Possible;
-        assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage), "a branch can be held after its order");
-        store.0.unread.later_holds = LaterHolds::ClosedBeforeOrder;
+        store.0.unread.selected = true;
         store.0.unread.mark_closed = false;
         assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
     }

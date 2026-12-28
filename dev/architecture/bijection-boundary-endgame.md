@@ -228,7 +228,7 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    The conflict `HoldGated` and the due job `HoldFenceClose` still have their names, because they are on the wire or in another crate's records.
    A declared loss asks nobody (built, unverified): `ReadLossHolds`, `DecideLossHolds` and the answer about holds in `DeclareLoss` are gone, and `DatabaseEnd` tells the pins that were lost with a database as `PinsLost`.
    A restore and an erase carry no statement about holds either: `RestoreHolds`, `EraseHolds` and `HeldLosses` are gone.
-   A drop names no holds either (built, unverified): its order carries a `rtdb.disposal.v1.DropStatement`, which says what the end covers and names the owner's reason by an opaque digest.
+   A delete compares one database ID and its head revision and returns an opaque erasure proof.
    A regional recovery carries no decision about holds either (built, unverified): the statement that a lost region is destroyed says that alone.
    Bijection owns legal-hold copies and custody sequencing.
    RTDB attests the erase commit time and destruction status.

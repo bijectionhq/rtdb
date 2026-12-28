@@ -965,7 +965,6 @@ async fn a_drop_ends_the_database_over_a_committed_restore_without_its_keepers()
 async fn a_second_drop_order_never_changes_the_end_that_the_first_one_made() {
     use crate::end_order::shown_order;
     use logkeeper_contract::Lsn;
-    use rtdb_domain::end_order::EndOrder;
 
     let cell = cell_named("cell");
     let pool = pool_named("pool");
@@ -978,13 +977,13 @@ async fn a_second_drop_order_never_changes_the_end_that_the_first_one_made() {
     let order = |predecessor: logkeeper_contract::HeadVersion, released: u8| Bytes::from(serde_json::json!({
         "predecessor": predecessor.0,
         "evidence": { "Named": { "scope": "Ordinary", "record": { "basis": { "ordered": {
-            "restore": null, "coverage": { "family": { "statement": vec![released; 32], "fence_version": null } },
+            "expected_version": released,
         } } } } },
     }).to_string());
 
     let first = order(cold.version, 1);
     let ended = log.seal_terminal_at(cold.version, end(), Lsn(0), first.clone()).await.unwrap().into_head();
-    assert_eq!(shown_order(&ended.annex, &first), Ok(Some(EndOrder::on_statement(&[1; 32], None, None))));
+    assert_eq!(shown_order(&ended.annex, &first), crate::end_order::stated_order(&first));
 
     for version in [cold.version, ended.version] {
         assert!(log.seal_terminal_at(version, end(), Lsn(0), order(version, 2)).await.is_err());

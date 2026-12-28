@@ -45,57 +45,12 @@ impl DropCounters {
     pub fn ordered(abandoned: bool) -> Self { Self { abandoned, lost: None } }
 }
 
-/// Stored control records keep the same statement as native and wire clients, with the register's database id.
-pub type DropCoverage = rtdb_history::disposal::Coverage<Db>;
-pub type DropStatement = rtdb_history::disposal::Statement<Db>;
-pub use rtdb_history::disposal::FenceTold;
-
-/// What a drop rests on.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// The head revision that an order compares, or an unpublished birth retired by RTDB.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum DropBasis {
-    /// What the drop's order carried ([`DropBasis::ordered`]).
-    Ordered(DropStatement),
-    /// RTDB itself ends a database that no name serves. Nobody ordered
-    /// this drop, so nobody stated anything. No order can claim this.
+    Ordered { expected_version: u64 },
     Unbound,
-}
-
-impl DropBasis {
-    pub fn fence_told(&self) -> Option<FenceTold> {
-        match self {
-            Self::Ordered(statement) => statement.fence_told(),
-            Self::Unbound => None,
-        }
-    }
-
-    /// Refuses a drop of `database` unless its statement was made over `hidden`, the restore that hides the head, or over
-    /// none if none does. A restore that was shown or given up since the statement left another state than the one its owner saw.
-    /// A drop that nobody ordered names none.
-    pub fn require_restore(&self, database: Db, hidden: Option<[u8; 32]>) -> Result<()> {
-        let named = match self {
-            Self::Ordered(statement) => statement.restore,
-            Self::Unbound => None,
-        };
-        let Err(current) = drop_step::check_restore(named, hidden) else { return Ok(()) };
-        Err(Anomaly::from_code(crate::errors::DROP_RESTORE, match current {
-            Some(restore) => format!(
-                "A restore that nobody can finish hides the head of {database}, and the drop's statement does not name it. The restore \
-                 undoes commits, so what allowed the drop can be undone. Decide again over the state that the restore leaves, and \
-                 name the restore {} in the statement", rtdb_value::ordered_hex::hex_bytes(&restore),
-            ),
-            None => format!(
-                "The statement for the drop of {database} was made over a restore that no longer hides its head: the restore was \
-                 finished or given up. Decide again, and name no restore"
-            ),
-        }).with_remedy(rtdb_value::error::Remedy::HoldsOverRestore { restore: current }))
-    }
-
-    /// The basis of an order that drops `database`: `statement`, unless it names another database.
-    pub fn ordered(statement: DropStatement, database: Db) -> Result<Self> {
-        statement.require_dropped(database)?;
-        Ok(Self::Ordered(statement))
-    }
 }
 
 impl DropRecord {
@@ -114,12 +69,6 @@ impl DropRecord {
         })
     }
 
-    /// Refuses an order that names no writer epoch. Without one nothing ties its statement to a writer that stopped,
-    /// so a commit could follow the statement, and an original with a range that nobody can certify would wait for ever.
-    pub fn require_writer(&self) -> Result<()> {
-        let ordered = matches!(self.basis, DropBasis::Ordered(_));
-        if super::life_step::names_its_writer(ordered, self.origin.scope_epoch) { Ok(()) } else { Err(DropOrigin::without_writer()) }
-    }
 }
 
 /// The admitted caller metadata of a drop, empty for a timer drop.
@@ -129,17 +78,9 @@ pub struct DropOrigin {
     #[serde(deserialize_with = "drop_caller_label")]
     pub caller_label: Vec<u8>,
     pub retry: Option<RetryId>,
-    /// The writer epoch that whoever ordered the drop froze before it looked at the holds. Only a drop nobody ordered has none.
+    /// The additional writer binding of a scoped call.
     #[serde(deserialize_with = "Deserialize::deserialize")]
     pub scope_epoch: Option<u64>,
-}
-
-impl DropOrigin {
-    /// The refusal of an order that names no writer epoch.
-    pub fn without_writer() -> Anomaly {
-        Anomaly::from_code(crate::errors::DROP_WRITER,
-            "A drop names the writer epoch that was suspended before its owner decided (`writer_epoch`)")
-    }
 }
 
 fn drop_caller_label<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Vec<u8>, D::Error> {

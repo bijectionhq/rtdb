@@ -43,14 +43,6 @@ pub open spec fn addresses_match_spec(position: u64, version: u64, database: u12
     database == owner && position == version
 }
 
-/// The time that the deadline of an erase runs from: its commit, or the earlier time that it was `asked` for at.
-pub(super) open spec fn runs_from(committed: i64, asked: Option<i64>) -> i64 {
-    match asked {
-        Some(at) => if at < committed { at } else { committed },
-        None => committed,
-    }
-}
-
 } // verus!
 
 /// A decided or already minted attempt cannot acquire a fresh expiry.
@@ -84,16 +76,12 @@ pub(super) fn mint_member(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out ==> (stated is Some <==> erases),
-        out ==> (stated matches Some(deadline) ==> runs_from(committed, asked) <= deadline),
-        !out ==> (stated is Some) != erases || (stated matches Some(deadline) && deadline < runs_from(committed, asked)),
+        out ==> (stated matches Some(deadline) ==> committed <= deadline),
+        !out ==> (stated is Some) != erases || (stated matches Some(deadline) && deadline < committed),
 ))]
-pub(super) fn is_erasure_stated(stated: Option<i64>, erases: bool, committed: i64, asked: Option<i64>) -> bool {
-    let from = match asked {
-        Some(at) if at < committed => at,
-        _ => committed,
-    };
+pub(super) fn is_erasure_stated(stated: Option<i64>, erases: bool, committed: i64) -> bool {
     match stated {
-        Some(deadline) => erases && deadline >= from,
+        Some(deadline) => erases && deadline >= committed,
         None => !erases,
     }
 }
@@ -176,10 +164,9 @@ mod tests {
 
     #[test]
     fn a_deadline_runs_from_the_earlier_of_the_commit_and_the_request() {
-        assert!(is_erasure_stated(Some(5), true, 9, Some(5)) && !is_erasure_stated(Some(4), true, 9, Some(5)));
-        assert!(is_erasure_stated(Some(9), true, 9, Some(12)) && !is_erasure_stated(Some(8), true, 9, None));
-        assert!(is_erasure_stated(None, false, 9, None));
-        assert!(!is_erasure_stated(None, true, 9, None) && !is_erasure_stated(Some(9), false, 9, None));
+        assert!(is_erasure_stated(Some(9), true, 9) && !is_erasure_stated(Some(8), true, 9));
+        assert!(is_erasure_stated(None, false, 9));
+        assert!(!is_erasure_stated(None, true, 9) && !is_erasure_stated(Some(9), false, 9));
     }
 
     #[test]

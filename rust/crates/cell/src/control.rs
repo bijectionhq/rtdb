@@ -887,7 +887,7 @@ impl ControlPlane {
         }).await
     }
 
-    pub async fn handle_admin(&self, actor: rtdb_trust::operator::OperatorActor, request: Request) -> Result<Reply> {
+    pub async fn execute_operator(&self, actor: rtdb_trust::operator::OperatorActor, request: Request) -> Result<Reply> {
         let permit = self.authorize_operator(actor, administration::operation(&request)?).await?;
         let operator = AdminCall::admit(permit);
         tracing::info!(target: "rtdb_multi::control", operator = %operator.caller.principal(), "Admin request");
@@ -975,8 +975,8 @@ impl ControlPlane {
                 }, budget).await?;
                 self.created_reply(name, outcome)
             }
-            Request::Drop { name, writer_epoch, statement, holds_read_after_quarantine, owed_counters_abandoned } => {
-                self.admin_drop(operator, caller, name, writer_epoch, statement, holds_read_after_quarantine, owed_counters_abandoned, budget).await
+            Request::Drop { name, database_id, expected_version, quarantine_digest, owed_counters_abandoned } => {
+                self.admin_drop(operator, caller, name, database_id, expected_version, quarantine_digest, owed_counters_abandoned, budget).await
             }
             Request::Fork { parent, child, as_of_micros, valid_time_micros, window_secs } => {
                 self.admin_fork(operator, caller, parent, child, as_of_micros, valid_time_micros, window_secs, budget).await
@@ -1004,19 +1004,19 @@ impl ControlPlane {
 
     async fn admin_drop_scope(
         &self, caller: &CallerScope, pool: &Pool, db: Db,
-        holds_read_after_quarantine: Option<[u8; 32]>, budget: &DispatchBudget,
+        quarantine_digest: Option<[u8; 32]>, budget: &DispatchBudget,
     ) -> Result<DropScope> {
         let scope = match self.desk.read_until(caller, LifecycleReadRequest {
             pool: pool.clone(), read: LifecycleRead::Head { db },
         }, budget).await {
-            Ok(LifecycleReadAnswer::Head(Some(view))) => DropScope::ordered(db, &view, holds_read_after_quarantine)?,
+            Ok(LifecycleReadAnswer::Head(Some(view))) => DropScope::ordered(db, &view, quarantine_digest)?,
             // An unborn database has nothing to end. The timer of its birth spends the id.
             Ok(LifecycleReadAnswer::Head(None)) => return Err(rtdb_cell_registers::records::under_way(db)),
             Ok(other) => return Err(unexpected_read(&other)),
             // A pending restore hides the head from a read, and only an act ends it. No quarantined head carries one,
             // and the act compares this scope with the head it finds under its turn.
             Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => {
-                if holds_read_after_quarantine.is_some() { return Err(DropScope::no_quarantine(db)); }
+                if quarantine_digest.is_some() { return Err(DropScope::no_quarantine(db)); }
                 DropScope::Ordinary
             }
             Err(error) => return Err(error),
@@ -1035,18 +1035,19 @@ impl ControlPlane {
 
     #[allow(clippy::too_many_arguments)]
     async fn admin_drop(
-        &self, operator: &AdminCall, caller: &CallerScope, name: String, writer_epoch: NonZeroU64,
-        statement: rtdb_cell_registers::records::DropStatement, holds_read_after_quarantine: Option<[u8; 32]>,
+        &self, operator: &AdminCall, caller: &CallerScope, name: String, database_id: Db,
+        expected_version: u64, quarantine_digest: Option<[u8; 32]>,
         owed_counters_abandoned: bool, budget: &DispatchBudget,
     ) -> Result<Reply> {
         let db_name = DatabaseName::parse(&name)?;
         let records = self.registers().control_records();
         let Some((pool, db)) = records.drop_target(&self.control.cell, &name).await? else { return Ok(Reply::Done) };
-        let basis = rtdb_cell_registers::records::DropBasis::ordered(statement, db)?;
-        let scope = self.admin_drop_scope(caller, &pool, db, holds_read_after_quarantine, budget).await?;
+        if db != database_id { return Err(Anomaly::from_code(rtdb_cell_registers::errors::UNKNOWN_DATABASE, "The name binds another database")); }
+        let basis = rtdb_cell_registers::records::DropBasis::Ordered { expected_version };
+        let scope = self.admin_drop_scope(caller, &pool, db, quarantine_digest, budget).await?;
         let lo_micros = self.admin_drop_fork_time(caller, &pool, budget).await?;
         let origin = DropOrigin {
-            caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(writer_epoch.get()),
+            caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: None,
         };
         let record = self.desk.drop_record(lo_micros, origin, basis, rtdb_cell_registers::records::DropCounters::ordered(owed_counters_abandoned))?;
         let (now, key) = self.receipt_key(operator).await?;
@@ -1217,7 +1218,7 @@ impl ControlPlane {
             }
             _ => (None, records.quarantine(&self.control.cell, db).await?),
         };
-        Ok(Reply::Quarantine { db, writer_epoch: view.writer_epoch, digest, incident })
+        Ok(Reply::Quarantine { db, head_version: view.version, writer_epoch: view.writer_epoch, digest, incident })
     }
 
     async fn admin_read_lost_erases(&self, caller: &CallerScope, name: String, budget: &DispatchBudget) -> Result<Reply> {
@@ -1285,7 +1286,6 @@ impl ControlPlane {
             Request::ReadQuarantine { name } => self.admin_read_quarantine(caller, name, budget).await,
             Request::ReadLostErases { name } => self.admin_read_lost_erases(caller, name, budget).await,
             Request::AcceptQuarantine { name, db, seal } => self.admin_accept_quarantine(operator, caller, name, db, seal, budget).await,
-            Request::Extension(_) => Err(unsupported()),
             Request::RestorePoints { name } => self.admin_restore_points(caller, name, budget).await,
             other => self.execute_admin_pool_query(operator, caller, other, budget).await,
         }

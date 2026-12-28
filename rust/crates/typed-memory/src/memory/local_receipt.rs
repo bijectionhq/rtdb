@@ -65,11 +65,11 @@ impl Writer {
     }
 
     fn purge_message(self, id: &[u8; 16], status: &ErasureState) -> Option<Vec<u8>> {
-        let ErasureState::Purged { erased, requested_at, observed, target, erase_by, evidence } = status else { return None };
+        let ErasureState::Purged { erased, observed, target, erase_by, evidence } = status else { return None };
         let own = erased.basis.database_id() == self.database;
-        let volatile = matches!(evidence.report_at(*erased, *requested_at, *observed), Some(PurgeReport::Volatile(_)));
+        let volatile = matches!(evidence.report_at(*erased, *observed), Some(PurgeReport::Volatile(_)));
         if !step::attests_purge(own, volatile) { return None; }
-        let body = bincode::serialize(&(erased, requested_at, observed, target, erase_by, evidence)).ok()?;
+        let body = bincode::serialize(&(erased, observed, target, erase_by, evidence)).ok()?;
         Some([SigningDomain::LocalPurge.as_bytes(), &self.database, id, &body].concat())
     }
 

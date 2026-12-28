@@ -1,11 +1,11 @@
-use rtdb_typed_model::{model::TableName, submit::{self as adapter, AtomicAdd, EraseUnits}};
+use rtdb_typed_model::{model::TableName, submit::{self as adapter, AtomicAdd, EraseScope}};
 
 use super::*;
 
 pub(super) fn table() -> TableName { TableName::new("app", "notes").unwrap() }
 
 pub(super) fn erase() -> adapter::Mutation {
-    adapter::Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [7; 32], requested_at: None })
+    adapter::Mutation::Erase(EraseScope { scope_keys: [b"unit/subject".to_vec()].into() })
 }
 
 fn delete() -> adapter::Mutation {
@@ -74,7 +74,7 @@ fn a_transaction_that_is_not_one_typed_submit_is_a_write() {
     use super::super::tests::{put, request, table as native_table};
     assert_eq!(transact_kind(&put(1, 1, "native")), RequestKind::Write);
     let native_erase = request(2, rtdb_tx::transact::RowEffect::Erase {
-        table: native_table(), ids: vec![EntityId::Integer(1)], permit_digest: None,
+        table: native_table(), ids: vec![EntityId::Integer(1)],
     });
     assert_eq!(transact_kind(&native_erase), RequestKind::Write, "a native erase goes through the erasure request");
     assert_eq!(Throttle::unless_erasing(&native_erase), Throttle::Never, "and no throttle refuses it");
@@ -90,7 +90,7 @@ fn an_erase_in_a_write_blocks_burst_entry_even_for_write_admission() {
         prefetched: None, timing: None, preparation: Preparation::Initial,
     }.batchable();
     let native = request(2, rtdb_tx::transact::RowEffect::Erase {
-        table: native_table(), ids: vec![EntityId::Integer(1)], permit_digest: None,
+        table: native_table(), ids: vec![EntityId::Integer(1)],
     });
     let mut fallback = put(3, 1, "primary");
     fallback.otherwise = native.then.clone();

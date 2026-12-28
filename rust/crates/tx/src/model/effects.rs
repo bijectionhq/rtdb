@@ -18,9 +18,9 @@ pub enum RowEffect {
     Put { table: TableRef, rows: Vec<Row>, if_absent: bool },
     Delete { table: TableRef, ids: Vec<EntityId>, valid: Option<ValidTime> },
     DeletePlaced { table: TableRef, rows: Vec<PlacedEntity>, valid: Option<ValidTime> },
-    /// `permit_digest` is the adapter erase's permit, kept in the erase record for audit and never judged.
-    Erase { table: TableRef, ids: Vec<EntityId>, permit_digest: Option<[u8; 32]> },
-    ErasePlaced { table: TableRef, rows: Vec<PlacedEntity>, permit_digest: Option<[u8; 32]> },
+
+    Erase { table: TableRef, ids: Vec<EntityId> },
+    ErasePlaced { table: TableRef, rows: Vec<PlacedEntity> },
 }
 
 /// A typed catalog effect of a guarded write (Pass E §2, §3.6).

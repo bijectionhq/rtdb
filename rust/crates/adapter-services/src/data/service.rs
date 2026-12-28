@@ -2489,11 +2489,7 @@ mod tests {
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(bytes::Bytes::from_static(&[5; 16]))) }),
             mutations: vec![proto::Mutation {
 
-                op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-                    units: vec![bytes::Bytes::from_static(b"subject-unit")],
-                    permit_digest: bytes::Bytes::from_static(&[7; 32]),
-                    requested_micros: None, listed: Some(1),
-                })),
+                op: Some(proto::mutation::Op::Erase(proto::EraseScope { scope_keys: vec![bytes::Bytes::from_static(b"subject-unit")] })),
             }],
             within: Some(proto::HistoryWindow::open()), bound: Some(rtdb_adapter_api::v1::transact_request::Bound::of(None)), incarnation: Some(rtdb_adapter_api::v1::transact_request::Incarnation::of(None)), ..Default::default()
         }

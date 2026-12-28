@@ -148,7 +148,7 @@ impl ResolvedEffects {
     /// The effects of one erase of the rows `ids` of `table`.
     #[cfg(any(test, feature = "test-support"))]
     pub fn erasing(table: rtdb_value::id::TableRef, ids: Vec<rtdb_value::id::EntityId>) -> Self {
-        Self::from((Vec::new(), vec![RowEffect::Erase { table, ids, permit_digest: None }]))
+        Self::from((Vec::new(), vec![RowEffect::Erase { table, ids }]))
     }
 
     /// These effects anchored at `anchor`, a place of the shard they resolved on (SHARD-v1 §3).
