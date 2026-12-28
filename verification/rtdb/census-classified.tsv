@@ -37927,10 +37927,12 @@ rust/crates/lang/src/functions/volatile_effects/execution.rs	eval_random	shell	R
 rust/crates/lang/src/kernel/execution.rs	eval_column	shell	Invokes or lifts the selected callback and constructs a NULL array only for the length returned by null_array_len on a declared NULL output.
 rust/crates/lang/src/kernel/execution.rs	eval_row	shell	Invokes the callback chosen by Source::call for one row or wraps the selected batch callback in a one-row lift.
 rust/crates/lang/src/kernel/execution.rs	read_row	shell	Projects NULL and constant cells directly and delegates column reads to the reader for the supplied logical type or field.
+rust/crates/query/src/scan_admission/identity.rs	array	shell	Reads the Arrow validity bit for array_source and lends the selected list iterator without decoding its cells.
 rust/crates/query/src/scan_admission/identity.rs	array_cell_id	shell	Reads the physical validity bit before delegating Arrow decoding to array_cell_step
 rust/crates/query/src/scan_admission/identity.rs	arrow_identity_read	shell	Projects Arrow extension and physical metadata into access_step::identity_read
 rust/crates/query/src/scan_admission/identity.rs	arrow_parameter_id	shell	Reads the selected Arrow representation after the null check
 rust/crates/query/src/scan_admission/identity.rs	arrow_uuid	shell	Reads the Arrow representation selected by uuid_cell
+rust/crates/query/src/scan_admission/identity.rs	id	shell	Passes the bound cell and cast request to id_source and invokes the chosen decoder.
 rust/crates/query/src/scan_admission/identity.rs	identity_parameter_cell	shell	Requests a physical cell when access_step::plain_run accepts the metadata
 rust/crates/unit-store/src/allocation.rs	allocate	shell	names the number that reserve gives; open callees: reserve (this file)
 rust/crates/unit-store/src/allocation.rs	fresh	shell	draws one id

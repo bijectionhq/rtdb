@@ -28,6 +28,22 @@ theorem a_scan_omits_versions_covered_by_an_admitted_erase [DecidableEq Key]
   have unmasked := ((captured_non_erase_iff events scan.basis version ordinary).mp kept.1).2 marker recorded
   simp [admittedMask, seen, covered] at unmasked
 
+/-- A requested UUID cast uses Arrow only for a bound cell. -/
+def castArrow (present requested : Bool) : Prop :=
+  present = true ∧ requested = true
+
+/-- An unreadable validity bit supplies no list, just as a null list supplies no cells. -/
+def readListCells (nullBit : Option Bool) : Prop :=
+  nullBit = some false
+
+theorem absent_binding_never_casts (requested : Bool) : ¬ castArrow false requested := by
+  simp [castArrow]
+
+theorem list_requires_validity {nullBit : Option Bool} (read : readListCells nullBit) :
+    nullBit ≠ none ∧ nullBit ≠ some true := by
+  unfold readListCells at read
+  simp [read]
+
 def readsEnded (defaultTime includesExpired : Bool) : Bool :=
   !(defaultTime && !includesExpired)
 

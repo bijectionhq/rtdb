@@ -1,5 +1,19 @@
 [
   {
+    "name": "cast_an_absent_binding",
+    "file": "rust/crates/query/src/scan_admission_step.rs",
+    "find": "    present && requested",
+    "replace": "    requested",
+    "theorem": "link_cast_arrow"
+  },
+  {
+    "name": "read_the_cells_of_a_null_list",
+    "file": "rust/crates/query/src/scan_admission_step.rs",
+    "find": "    null == Some(false)",
+    "replace": "    null == Some(true)",
+    "theorem": "link_read_list_cells"
+  },
+  {
     "name": "a_negated_list_seeks_its_excluded_keys",
     "file": "rust/crates/plan/src/access_step.rs",
     "find": "out == (!negated && requested && (prior as nat) + (incoming as nat) <= 4096)",

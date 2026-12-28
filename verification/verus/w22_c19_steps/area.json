@@ -5,6 +5,7 @@
     "rust/crates/value/src/time.rs",
     "rust/crates/plan/src/patch.rs",
     "rust/crates/query/src/scan_admission.rs",
+    "rust/crates/query/src/scan_admission/identity.rs",
     "rust/crates/cell/src/lifecycle/seats/terminal.rs",
     "rust/crates/columnar/src/client_input.rs"
   ],
@@ -53,7 +54,9 @@
     "proof::client_input_step::read_cell": "rust/crates/columnar/src/client_input_step.rs",
     "proof::client_input_step::judged_cell": "rust/crates/columnar/src/client_input_step.rs",
     "proof::client_input_step::unsigned_cell": "rust/crates/columnar/src/client_input_step.rs",
-    "proof::parameter_step::with_cause": "rust/crates/storage-encoding/src/client_input/parameter_step.rs"
+    "proof::parameter_step::with_cause": "rust/crates/storage-encoding/src/client_input/parameter_step.rs",
+    "proof::scan_admission_step::array_source": "rust/crates/query/src/scan_admission_step.rs",
+    "proof::scan_admission_step::id_source": "rust/crates/query/src/scan_admission_step.rs"
   },
   "controls": {
     "w22_c19_patch_excludes_last_day": {
@@ -682,6 +685,40 @@
         {
           "file": "rust/crates/storage-encoding/src/client_input/parameter_step.rs",
           "function": "with_cause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scan_admission_step_array_source": {
+      "defect": "Falls back to a known parameter after an unreadable Arrow validity bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "find": "Some((_, None)) => None,",
+          "replace": "Some((_, None)) => Some(ArraySource::Value),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "function": "array_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scan_admission_step_id_source": {
+      "defect": "Decodes a requested UUID cast as a native identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "find": "Some(c) if cast => IdSource::Uuid(c)",
+          "replace": "Some(c) if cast => IdSource::Typed(c)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "function": "id_source",
           "category": "postcondition not satisfied"
         }
       ]

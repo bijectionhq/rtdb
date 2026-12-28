@@ -79472,6 +79472,8 @@
         "rtdb_query::scan::open::open_w51_step::can_split": "rust/crates/query/src/scan/open/open_w51_step.rs",
         "rtdb_query::scan::open::open_w51_step::residual": "rust/crates/query/src/scan/open/open_w51_step.rs",
         "rtdb_query::scan::open::open_w51_step::scan_bytes": "rust/crates/query/src/scan/open/open_w51_step.rs",
+        "rtdb_query::scan_admission::scan_admission_step::array_source": "rust/crates/query/src/scan_admission_step.rs",
+        "rtdb_query::scan_admission::scan_admission_step::id_source": "rust/crates/query/src/scan_admission_step.rs",
         "rtdb_query::scan_admission::scan_admission_step::deadline_live": "rust/crates/query/src/scan_admission_step.rs",
         "rtdb_query::scan_admission::scan_admission_step::deadline_result": "rust/crates/query/src/scan_admission_step.rs",
         "rtdb_query::scan_admission::scan_admission_step::has_points": "rust/crates/query/src/scan_admission_step.rs",
@@ -81065,6 +81067,20 @@
           "file": "rust/crates/query/src/scan/open/open_step.rs",
           "find": "    distinct < limit\n",
           "replace": "    distinct <= limit\n"
+        },
+        "scan_admission_step_array_source": {
+          "function": "rtdb_query::scan_admission::scan_admission_step::array_source",
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "find": "Some((_, None)) => None,",
+          "replace": "Some((_, None)) => Some(ArraySource::Value),",
+          "defect": "Falls back to a known parameter after an unreadable Arrow validity bit."
+        },
+        "scan_admission_step_id_source": {
+          "function": "rtdb_query::scan_admission::scan_admission_step::id_source",
+          "file": "rust/crates/query/src/scan_admission_step.rs",
+          "find": "Some(c) if cast => IdSource::Uuid(c)",
+          "replace": "Some(c) if cast => IdSource::Typed(c)",
+          "defect": "Decodes a requested UUID cast as a native identity."
         },
         "w22_c19_scan_admission_deadline_live": {
           "function": "rtdb_query::scan_admission::scan_admission_step::deadline_live",

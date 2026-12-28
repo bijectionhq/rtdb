@@ -3,6 +3,19 @@ import RTDB.Query.ReadAdmission
 
 namespace RTDB.Link.plan_access
 
+theorem link_cast_arrow (present requested : Bool) :
+    cast_arrow present requested ↔ RTDB.Query.ReadAdmission.castArrow present requested := by
+  rfl
+
+theorem link_read_list_cells (nullBit : Option Bool) :
+    read_list_cells nullBit ↔ RTDB.Query.ReadAdmission.readListCells nullBit := by
+  rfl
+
+#print axioms link_cast_arrow
+#print axioms link_read_list_cells
+#print axioms RTDB.Query.ReadAdmission.absent_binding_never_casts
+#print axioms RTDB.Query.ReadAdmission.list_requires_validity
+
 theorem link_reads_ended (d e : Bool) :
     reads_ended d e ↔ RTDB.Query.ReadAdmission.readsEnded d e = true := by
   cases d <;> cases e <;> simp [reads_ended, RTDB.Query.ReadAdmission.readsEnded]

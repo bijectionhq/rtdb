@@ -5,21 +5,27 @@ use rtdb_plan::access::{self, IdentityArray, IdentityParameters, IdentityRead, I
 use rtdb_storage_encoding::id::EntityId;
 
 use super::ScanParameters;
+use super::scan_admission_step::{ArraySource, IdSource, array_source, id_source};
 
 impl IdentityParameters for ScanParameters<'_> {
     fn id(&self, index: usize, cast: bool) -> Option<EntityId> {
-        match self.0.arrow_cell(index) {
-            Some(cell) if cast => arrow_uuid(cell, true).map(EntityId::Uuid),
-            Some(cell) => arrow_parameter_id(cell),
-            None => access::value_id(self.0.known(index)?, cast),
+        match id_source(self.0.arrow_cell(index), cast) {
+            IdSource::Uuid(cell) => arrow_uuid(cell).map(EntityId::Uuid),
+            IdSource::Typed(cell) => arrow_parameter_id(cell),
+            IdSource::Value { cast_uuid } => access::value_id(self.0.known(index)?, cast_uuid),
         }
     }
 
     fn array(&self, index: usize) -> Option<IdentityArray<'_, impl Iterator<Item = Option<Option<EntityId>>> + '_>> {
-        let Some(array) = self.0.arrow_cell(index) else { return access::value_array(self.0.known(index)?); };
-        if array.is_null().ok()? { return Some(ParameterArray::Null); }
-        let cells = array.list()?;
-        Some(ParameterArray::Cells(cells.len(), cells.map(array_cell_id)))
+        let binding = self.0.arrow_cell(index).map(|cell| (cell, cell.is_null().ok()));
+        match array_source(binding)? {
+            ArraySource::Value => access::value_array(self.0.known(index)?),
+            ArraySource::Null => Some(ParameterArray::Null),
+            ArraySource::Cells(array) => {
+                let cells = array.list()?;
+                Some(ParameterArray::Cells(cells.len(), cells.map(array_cell_id)))
+            }
+        }
     }
 }
 
@@ -28,9 +34,9 @@ fn array_cell_id(cell: ArrowCell<'_>) -> Option<Option<EntityId>> {
     access::array_cell_step(cell.is_null().ok()?, || arrow_parameter_id(cell))
 }
 
-fn arrow_uuid(cell: ArrowCell<'_>, cast: bool) -> Option<[u8; 16]> {
+fn arrow_uuid(cell: ArrowCell<'_>) -> Option<[u8; 16]> {
     let cell = identity_parameter_cell(cell)?;
-    match access::uuid_cell(arrow_identity_read(&cell), cast, cell.array.is_null(cell.row)) {
+    match access::uuid_cell(arrow_identity_read(&cell), true, cell.array.is_null(cell.row)) {
         UuidCell::Bytes => cell
             .array
             .as_fixed_size_binary()
@@ -95,6 +101,17 @@ fn arrow_parameter_id(cell: ArrowCell<'_>) -> Option<EntityId> {
         )),
         IdentityRead::TryInteger => cell.signed_integer().map(EntityId::Integer),
     }
+}
+
+#[test]
+fn identity_binding_preserves_cast_and_never_falls_back_after_a_validity_error() {
+    assert!(matches!(id_source(None::<u8>, true), IdSource::Value { cast_uuid: true }));
+    assert!(matches!(id_source(Some(7), false), IdSource::Typed(7)));
+    assert!(matches!(id_source(Some(7), true), IdSource::Uuid(7)));
+    assert!(matches!(array_source::<u8>(None), Some(ArraySource::Value)));
+    assert!(array_source(Some((7, None))).is_none());
+    assert!(matches!(array_source(Some((7, Some(true)))), Some(ArraySource::Null)));
+    assert!(matches!(array_source(Some((7, Some(false)))), Some(ArraySource::Cells(7))));
 }
 
 #[test]
