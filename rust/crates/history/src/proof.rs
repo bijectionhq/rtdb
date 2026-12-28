@@ -2,6 +2,7 @@
 //! Each field is a big-endian byte count followed by exactly that many bytes.
 //! Readers borrow the input and bound the field count before allocating.
 
+use rtdb_storage_encoding::byte_reader::Reader;
 use rtdb_storage_encoding::proto_field::{has, put_bytes, put_number, take_bytes, take_number};
 
 #[path = "proof_w45_step.rs"]
@@ -58,18 +59,17 @@ pub fn encode<'a>(fields: impl IntoIterator<Item = &'a [u8]>) -> Vec<u8> {
     out
 }
 
-fn next<'a>(bytes: &mut &'a [u8]) -> Option<&'a [u8]> {
-    let (size, data) = bytes.split_first_chunk::<8>()?;
-    let (field, rest) = data.split_at_checked(usize::try_from(u64::from_be_bytes(*size)).ok()?)?;
-    *bytes = rest;
-    Some(field)
+fn next<'a>(reader: &mut Reader<'a>) -> Option<&'a [u8]> {
+    reader.prefixed64_be(usize::MAX).ok()
 }
 
-pub fn fields<const N: usize>(kind: u32, expected: u32, mut bytes: &[u8]) -> Option<[&[u8]; N]> {
-    if kind != expected { return None; }
+pub fn fields<const N: usize>(kind: u32, expected: u32, bytes: &[u8]) -> Option<[&[u8]; N]> {
+    if !proof_w45_step::field_headers_fit(kind, expected, N, bytes.len()) { return None; }
+    let mut reader = Reader::new(bytes);
     let mut fields = [&[][..]; N];
-    for field in &mut fields { *field = next(&mut bytes)?; }
-    bytes.is_empty().then_some(fields)
+    for field in &mut fields { *field = next(&mut reader)?; }
+    reader.finish().ok()?;
+    Some(fields)
 }
 
 pub struct Path<'a> {
@@ -79,15 +79,16 @@ pub struct Path<'a> {
     pub links: Vec<&'a [u8]>,
 }
 
-pub fn path(kind: u32, mut bytes: &[u8], max_links: usize) -> Option<Path<'_>> {
+pub fn path(kind: u32, bytes: &[u8], max_links: usize) -> Option<Path<'_>> {
     if !payload_matches(kind, COMMIT_PATH_V1, bytes.len()) { return None; }
-    let successor = next(&mut bytes)?;
-    let seal = next(&mut bytes)?;
-    let votes = next(&mut bytes)?;
+    let mut reader = Reader::new(bytes);
+    let successor = next(&mut reader)?;
+    let seal = next(&mut reader)?;
+    let votes = next(&mut reader)?;
     let mut links = Vec::new();
     loop {
-        match link_step(bytes.len(), links.len(), max_links) {
-            LinkStep::Read => links.push(next(&mut bytes)?),
+        match link_step(reader.left().len(), links.len(), max_links) {
+            LinkStep::Read => links.push(next(&mut reader)?),
             LinkStep::Full => return None,
             LinkStep::Done => break,
         }
@@ -144,6 +145,10 @@ mod tests {
 
     #[test]
     fn proofs_are_closed_and_bound_to_their_purpose() {
+        assert_eq!(fields::<0>(BATCH_V1, BATCH_V1, &[]), Some([]));
+        assert!(fields::<0>(BATCH_V1, BATCH_V1, &[0]).is_none());
+        assert_eq!(fields::<1>(BATCH_V1, BATCH_V1, &[0; 8]), Some([b"".as_slice()]));
+        assert!(fields::<1>(BATCH_V1, BATCH_V1, &[0; 7]).is_none());
         let parts = [b"a".as_slice(), b"bc", b""];
         let mut bytes = encode(parts);
         assert_eq!(fields(BATCH_V1, BATCH_V1, &bytes), Some(parts));

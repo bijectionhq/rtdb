@@ -41,6 +41,14 @@ pub(super) fn payload_matches(actual: u32, expected: u32, size: usize) -> bool {
     actual == expected && size != 0
 }
 
+/// Even an empty field needs its eight-byte length before the reader can take it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (actual == expected && 8 * count <= size),
+))]
+pub(super) fn field_headers_fit(actual: u32, expected: u32, count: usize, size: usize) -> bool {
+    actual == expected && count <= size / 8
+}
+
 /// Proto3 omits defaults independently. Keep the whole payload and widen the kind without truncation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.0 == (if kind == 0 { None } else { Some(kind as u64) }),

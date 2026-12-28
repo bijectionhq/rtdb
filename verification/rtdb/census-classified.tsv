@@ -19877,11 +19877,11 @@ rust/crates/history/src/merkle.rs	root	shell	SHA-256 RFC 6962 hashing and RangeP
 rust/crates/history/src/merkle.rs	take	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
 rust/crates/history/src/merkle.rs	verifies	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
 rust/crates/history/src/proof.rs	encode	shell	appends each borrowed field after its big-endian byte count
-rust/crates/history/src/proof.rs	fields	shell	checks the purpose, fills the fixed array through next and requires an empty remainder
+rust/crates/history/src/proof.rs	fields	shell	Checks field_headers_fit, reads each length-prefixed field with Reader::prefixed64_be and requires Reader::finish.
 rust/crates/history/src/proof.rs	into_wire	shell	Writes the kind and payload selected by envelope_fields under their protobuf keys in declaration order.
-rust/crates/history/src/proof.rs	next	shell	reads one big-endian length and advances the borrowed slice only after a checked split
+rust/crates/history/src/proof.rs	next	shell	Maps a prefixed64_be read failure to an absent proof field.
 rust/crates/history/src/proof.rs	open	shell	Reads the two wire fields and copies the payload only when envelope_step accepts the complete canonical envelope.
-rust/crates/history/src/proof.rs	path	shell	reads the three leading fields and follows payload_matches, link_step and has_evidence for admission
+rust/crates/history/src/proof.rs	path	shell	Borrows the three headers and each link through Reader::prefixed64_be, following payload_matches, link_step and has_evidence.
 rust/crates/history/src/proof.rs	wrap	shell	Passes the supplied purpose and payload to Envelope::into_wire.
 rust/crates/history/src/proto.rs	append	shell	Emits the present proof arm with its evidence_key and the corresponding nested bytes.
 rust/crates/history/src/proto.rs	decode	shell	Fills a fresh restore record or scope by passing successive fields to read_field or merge.

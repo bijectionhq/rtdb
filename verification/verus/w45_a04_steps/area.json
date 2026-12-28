@@ -36,9 +36,44 @@
     "proof::restore_scope_change::evidence_field": "rust/crates/history/src/proto/restore_scope_change.rs",
     "proof::restore_scope_change::seal_key": "rust/crates/history/src/proto/restore_scope_change.rs",
     "proof::restore_scope_change::seal_field": "rust/crates/history/src/proto/restore_scope_change.rs",
+    "proof::proof_w45_step::field_headers_fit": "rust/crates/history/src/proof_w45_step.rs",
     "proof::proof_w45_step::envelope_fields": "rust/crates/history/src/proof_w45_step.rs"
   },
   "controls": {
+    "history_field_headers_exclude_empty_fields": {
+      "defect": "Refuses a sequence consisting entirely of empty fields, including the empty sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "find": "actual == expected && count <= size / 8",
+          "replace": "actual == expected && count < size / 8"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "function": "field_headers_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_field_headers_ignore_purpose": {
+      "defect": "Accepts a proof for a different purpose when all length headers fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "find": "actual == expected && count <= size / 8",
+          "replace": "count <= size / 8"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "function": "field_headers_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "envelope_explicit_zero": {
       "defect": "Accepts an explicitly encoded zero kind.",
       "mutate": [

@@ -57137,6 +57137,7 @@
     },
     "rust/crates/history": {
       "required": {
+        "rtdb_history::proof::proof_w45_step::field_headers_fit": "rust/crates/history/src/proof_w45_step.rs",
         "rtdb_history::proof::proof_w45_step::envelope_fields": "rust/crates/history/src/proof_w45_step.rs",
         "rtdb_history::proto::restore_scope_change::prior_seal": "rust/crates/history/src/proto/restore_scope_change.rs",
         "rtdb_history::proto::restore_scope_change::record_key": "rust/crates/history/src/proto/restore_scope_change.rs",
@@ -57524,6 +57525,20 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "history_field_headers_exclude_empty_fields": {
+          "function": "rtdb_history::proof::proof_w45_step::field_headers_fit",
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "find": "actual == expected && count <= size / 8",
+          "replace": "actual == expected && count < size / 8",
+          "defect": "Refuses a sequence consisting entirely of empty fields, including the empty sequence."
+        },
+        "history_field_headers_ignore_purpose": {
+          "function": "rtdb_history::proof::proof_w45_step::field_headers_fit",
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "find": "actual == expected && count <= size / 8",
+          "replace": "count <= size / 8",
+          "defect": "Accepts a proof for a different purpose when all length headers fit."
+        },
         "history_import_opens_an_ordinary_line": {
           "function": "rtdb_history::lineage::birth::ForkedBirth::opens_line",
           "file": "rust/crates/history/src/identity/birth.rs",
