@@ -140,7 +140,9 @@
     "proof::laws::parse_param_alloc_and_row_use_hold": "verification/verus/w8_qlss_steps/laws.rs",
     "proof::laws::control_admission_and_list_bounds_hold": "verification/verus/w8_qlss_steps/laws.rs",
     "proof::laws::statement_prepare_and_rebind_guards_hold": "verification/verus/w8_qlss_steps/laws.rs",
-    "proof::control_step::execute_values_reserve_bytes": "rust/crates/session/src/connection/control/control_step.rs"
+    "proof::control_step::execute_values_reserve_bytes": "rust/crates/session/src/connection/control/control_step.rs",
+    "proof::explain_step::access_step": "rust/crates/plan/src/explain_step.rs",
+    "proof::explain_step::access_index_step": "rust/crates/plan/src/explain_step.rs"
   },
   "controls": {
     "cursor_pull_begin_at_finished": {
@@ -2209,6 +2211,40 @@
         {
           "file": "rust/crates/session/src/connection/control/control_step.rs",
           "function": "execute_values_reserve_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_reversed_join_projection": {
+      "defect": "Uses the outer access instead of restoring the projected join order.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/explain_step.rs",
+          "find": "(true, Some((inner, true))) => (inner, true),",
+          "replace": "(true, Some((inner, true))) => (access, false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/explain_step.rs",
+          "function": "access_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_only_the_first_scan": {
+      "defect": "Leaves the second scan in its original slot when reversing a pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/explain_step.rs",
+          "find": "(true, 2, 1) => 0,",
+          "replace": "(true, 2, 1) => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/explain_step.rs",
+          "function": "access_index_step",
           "category": "postcondition not satisfied"
         }
       ]

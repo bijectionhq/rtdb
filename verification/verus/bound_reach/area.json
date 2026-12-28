@@ -18,7 +18,12 @@
     "proof::bound_reach::scan_rows": "rust/crates/plan/src/bound_reach.rs",
     "proof::bound_reach::bounded_sort_step": "rust/crates/plan/src/bound_reach.rs",
     "proof::bound_reach::substitution_step": "rust/crates/plan/src/bound_reach.rs",
-    "proof::bound_reach::projected_order_step": "rust/crates/plan/src/bound_reach.rs"
+    "proof::bound_reach::projected_order_step": "rust/crates/plan/src/bound_reach.rs",
+    "proof::bound_reach::positive_fetch_step": "rust/crates/plan/src/bound_reach.rs",
+    "proof::bound_reach::sort_limit_step": "rust/crates/plan/src/bound_reach.rs",
+    "proof::bound_reach::filter_step": "rust/crates/plan/src/bound_reach.rs",
+    "proof::bound_reach::reuse_let_step": "rust/crates/plan/src/bound_reach.rs",
+    "proof::bound_reach::rebind_step": "rust/crates/plan/src/bound_reach.rs"
   },
   "controls": {
     "index_projection_revives_a_limit": {
@@ -231,6 +236,91 @@
         {
           "file": "rust/crates/plan/src/bound_reach.rs",
           "function": "projected_order_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negative_fetch_is_positive": {
+      "defect": "Uses a negative FETCH value as an ordering bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "Some(n) if n > 0 => Some(n),",
+          "replace": "Some(n) if n != 0 => Some(n),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "function": "positive_fetch_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unbounded_sort_requires_a_limit": {
+      "defect": "Requests bounded ordering with no parameter and no positive fetch.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "if (parameter || positive) && count.is_none() {",
+          "replace": "if count.is_none() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "function": "sort_limit_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "push_only_volatile_filters": {
+      "defect": "Pushes a volatile predicate across the boundary that must keep it local.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "    if volatile { None } else { Some(predicate) }\n}",
+          "replace": "    if !volatile { None } else { Some(predicate) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "function": "filter_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reuse_a_changed_definition": {
+      "defect": "Reuses a let binding when only the body is unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "definition_reused && body_reused\n}",
+          "replace": "body_reused\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "function": "reuse_let_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "identical_overrides_unchanged": {
+      "defect": "Rebinds an unchanged reference when the definitions are identical.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "!unchanged && (identical || equal())",
+          "replace": "identical || (!unchanged && equal())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "function": "rebind_step",
           "category": "postcondition not satisfied"
         }
       ]

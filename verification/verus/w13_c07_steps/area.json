@@ -119,7 +119,8 @@
     "proof::laws::null_cannot_be_a_run_or_a_union_value": "verification/verus/w13_c07_steps/laws.rs",
     "proof::laws::seconds_end_the_clock": "verification/verus/w13_c07_steps/laws.rs",
     "proof::laws::noncanonical_candidates_cannot_trigger_header_observation": "verification/verus/w13_c07_steps/laws.rs",
-    "proof::join_filters_step::probe_seed_step": "rust/crates/query-operators/src/join_filters/join_filters_step.rs"
+    "proof::join_filters_step::probe_seed_step": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+    "proof::aggregate_step::collection_step": "rust/crates/query-operators/src/aggregate/aggregate_step.rs"
   },
   "controls": {
     "duration_wraps_positive_overflow": {
@@ -1700,6 +1701,23 @@
         {
           "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
           "function": "probe_seed_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_order_for_line_construction": {
+      "defect": "Omits the ordering columns when constructing a line from ordered points.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "find": "rtdb_lang::AggregateId::StCollect | rtdb_lang::AggregateId::StMakeLine)",
+          "replace": "rtdb_lang::AggregateId::StCollect)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/aggregate/aggregate_step.rs",
+          "function": "collection_step",
           "category": "postcondition not satisfied"
         }
       ]
