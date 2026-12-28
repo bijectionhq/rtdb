@@ -1,30 +1,9 @@
 //! Composition laws for the decisions used by the production callers.
 
-use crate::{charges, join_step, review_step};
+use crate::{charges, review_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// A version that has ended by one left row has ended by each later one, so the cursor of a join never has to go back.
-proof fn an_ended_version_stays_behind(end: Option<i64>, at: i64, later: i64)
-    requires at <= later, join_step::over(end, at),
-    ensures join_step::over(end, later),
-{
-}
-
-/// A slice that goes on in another one never starts where that one is over: joined windows are windows.
-proof fn joined_windows_hold_an_instant(from: i64, middle: i64, end: Option<i64>)
-    requires !join_step::over(Some(middle), from), !join_step::over(end, middle),
-    ensures !join_step::over(end, from),
-{
-}
-
-/// What a refusal gives back depends only on how much was charged, not on the slices that it was charged for.
-proof fn charges_add_up(charged: int, one: int, other: int)
-    requires 0 <= charged, 0 <= one, 0 <= other,
-    ensures join_step::capped(join_step::capped(charged + one) + other) == join_step::capped(charged + one + other),
-{
-}
 
 fn a_reserved_part_is_never_free(held: usize, key: usize, child: usize) {
     let total = match charges::with_key(held, key) {

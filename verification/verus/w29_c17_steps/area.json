@@ -1,10 +1,9 @@
 {
-  "summary": "Pure decisions for family publications, fork cuts, typed page bounds and seeks, and ranked seed pages.",
+  "summary": "Pure decisions for family publications, fork cuts and typed page bounds and seeks.",
   "caller_sources": [
     "rust/crates/typed-memory/src/durable/local/family.rs",
     "rust/crates/cell/src/lifecycle/seats/fork.rs",
-    "rust/crates/query/src/sections/read.rs",
-    "rust/crates/typed-engine/src/operators/maintained/ranked_state.rs"
+    "rust/crates/query/src/sections/read.rs"
   ],
   "flags": [
     "--edition",
@@ -41,22 +40,12 @@
     "proof::read_w29_step::window_is_contradictory": "rust/crates/query/src/sections/read/read_w29_step.rs",
     "proof::read_w29_step::seek_total": "rust/crates/query/src/sections/read/read_w29_step.rs",
     "proof::read_w29_step::stops_measuring": "rust/crates/query/src/sections/read/read_w29_step.rs",
-    "proof::ranked_state_w29_step::page_is_foreign": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-    "proof::ranked_state_w29_step::served_binding": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-    "proof::ranked_state_w29_step::contradicts_absence": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-    "proof::ranked_state_w29_step::output_changed": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-    "proof::ranked_state_w29_step::reads_visible_keys": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-    "proof::ranked_state_w29_step::any_change": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-    "proof::ranked_state_w29_step::partner_row_is_selected": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-    "proof::ranked_state_w29_step::without_reused_bucket": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-    "proof::ranked_state_w29_step::row_is_shared": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
     "proof::laws::waiting_erases_only_go_forward": "verification/verus/w29_c17_steps/laws.rs",
     "proof::laws::first_erase_replaces_at_admission": "verification/verus/w29_c17_steps/laws.rs",
     "proof::laws::a_cut_has_one_time": "verification/verus/w29_c17_steps/laws.rs",
     "proof::laws::a_later_attempt_expires_no_earlier": "verification/verus/w29_c17_steps/laws.rs",
     "proof::laws::a_window_counts_in_any_order": "verification/verus/w29_c17_steps/laws.rs",
-    "proof::laws::a_page_sees_past_its_limit": "verification/verus/w29_c17_steps/laws.rs",
-    "proof::laws::a_reused_bucket_is_counted_once": "verification/verus/w29_c17_steps/laws.rs"
+    "proof::laws::a_page_sees_past_its_limit": "verification/verus/w29_c17_steps/laws.rs"
   },
   "controls": {
     "w29_c17_first_erase_at_admission": {
@@ -519,159 +508,6 @@
         {
           "file": "rust/crates/query/src/sections/read/read_w29_step.rs",
           "function": "stops_measuring",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_ranked_page_is_foreign": {
-      "defect": "Takes a routed page for an exact spatial one.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "find": "if routed { true } else { text }",
-          "replace": "if routed { false } else { text }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "function": "page_is_foreign",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_ranked_served_binding": {
-      "defect": "Binds the evidence of another index over the first.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "find": "Some(false) => Binding::Changed,",
-          "replace": "Some(false) => Binding::Bind,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "function": "served_binding",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_ranked_contradicts_absence": {
-      "defect": "Refuses each new row as a contradiction.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "find": "    held && absent",
-          "replace": "    absent"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "function": "contradicts_absence",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_ranked_output_changed": {
-      "defect": "Hides a change of the left side.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "find": "if left { true } else { pairs }",
-          "replace": "if left { pairs } else { pairs }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "function": "output_changed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_ranked_reads_visible_keys": {
-      "defect": "Reads the visible keys before the partner side is whole.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "find": "    complete && left_changed",
-          "replace": "    left_changed"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "function": "reads_visible_keys",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_ranked_any_change": {
-      "defect": "Forgets the change of an earlier leg.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "find": "    before || changes != 0",
-          "replace": "    changes != 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "function": "any_change",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_ranked_partner_row_is_selected": {
-      "defect": "Selects a row outside the places of the partner side.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "find": "    matched && admitted",
-          "replace": "    matched"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "function": "partner_row_is_selected",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_ranked_without_reused_bucket": {
-      "defect": "Counts the key of a held bucket twice.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "find": "Some(total - bucket)",
-          "replace": "Some(total)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "function": "without_reused_bucket",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c17_ranked_row_is_shared": {
-      "defect": "Counts one leg alone as shared.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "find": "{ legs > 1 }",
-          "replace": "{ legs > 0 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/ranked_state/ranked_state_w29_step.rs",
-          "function": "row_is_shared",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,7 +1,6 @@
-//! Composition laws for writer registers, departing pools and ranked seed pages.
+//! Composition laws for writer registers.
 
-use crate::{ranked_state_w31_step, register_w31_step};
-use ranked_state_w31_step::PageEvidence;
+use crate::register_w31_step;
 use vstd::prelude::*;
 
 verus! {
@@ -36,22 +35,6 @@ proof fn the_next_epoch_is_unique(held: u64, one: u64, other: u64)
         register_w31_step::succeeds(true, held, one),
         register_w31_step::succeeds(true, held, other),
     ensures one == other,
-{
-}
-
-/// No page of a routed index fits an exact leg of either kind.
-proof fn no_routed_page_fits(text: bool)
-    ensures
-        !(ranked_state_w31_step::vector_evidence_of(Some(false), text) is Fits),
-        !(ranked_state_w31_step::text_evidence_of(text, true) is Fits),
-{
-}
-
-/// One page never fits a vector leg and a text leg.
-proof fn a_page_fits_one_kind_of_leg(exact: Option<bool>, text: bool, routed: bool)
-    ensures
-        !(ranked_state_w31_step::vector_evidence_of(exact, text) is Fits
-            && ranked_state_w31_step::text_evidence_of(text, routed) is Fits),
 {
 }
 

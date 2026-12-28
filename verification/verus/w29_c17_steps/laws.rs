@@ -1,6 +1,6 @@
-//! Composition laws for the decisions of family publications, fork cuts, typed reads and ranked states.
+//! Composition laws for the decisions of family publications, fork cuts and typed reads.
 
-use crate::{family_w29_step as family, fork_w29_step as fork, ranked_state_w29_step as ranked, read_w29_step as read};
+use crate::{family_w29_step as family, fork_w29_step as fork, read_w29_step as read};
 use vstd::prelude::*;
 
 verus! {
@@ -53,15 +53,6 @@ proof fn a_window_counts_in_any_order(total: Option<u64>, one: Option<u64>, othe
 proof fn a_page_sees_past_its_limit(limit: usize, larger: usize)
     requires limit < larger,
     ensures limit < read::one_more(limit) <= read::one_more(larger),
-{
-}
-
-/// The bytes of a reused bucket come back exactly: what a row adds and the bucket's own bytes make the whole.
-proof fn a_reused_bucket_is_counted_once(total: u64, bucket: u64, fanout: usize)
-    requires fanout > 0, bucket <= total,
-    ensures
-        read::summed(ranked::unshared(total, bucket, fanout), Some(bucket)) == Some(total),
-        ranked::unshared(total, bucket, 0) == Some(total),
 {
 }
 

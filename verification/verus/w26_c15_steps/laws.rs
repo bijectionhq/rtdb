@@ -1,6 +1,6 @@
 //! Composition of the production steps at their admission and truncation boundaries.
 
-use crate::{joined_buckets_step, life_step, origin_step, peer_step, rotation_step};
+use crate::{life_step, origin_step, peer_step, rotation_step};
 use vstd::prelude::*;
 
 verus! {
@@ -42,21 +42,6 @@ fn accepted_payload_is_recorded(admitted: bool, recorded: bool, equal: bool) {
     let backed = peer_step::evidence_present(true, admitted);
     let matches_record = peer_step::recorded_matches(recorded, true, equal);
     assert(backed && (!admitted || matches_record) ==> admitted && recorded && equal);
-}
-
-proof fn a_positive_limit_observes_every_nonempty_bucket(available: usize, most: usize)
-    requires most > 0,
-    ensures
-        joined_buckets_step::has_rows(joined_buckets_step::take_count(available, most))
-            == joined_buckets_step::has_rows(available),
-{
-}
-
-proof fn a_full_prefix_leaves_only_the_excess(available: usize, most: usize)
-    ensures
-        joined_buckets_step::left_to_take(joined_buckets_step::take_count(available, most), available)
-            == if available > most { available - most } else { 0 },
-{
 }
 
 }

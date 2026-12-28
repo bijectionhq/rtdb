@@ -1,6 +1,6 @@
 //! Consequences of composing the decisions made by the production callers.
 
-use crate::{arrow_kernel_step, compiled_step, group_counts_step, key_watch_step, list_step, number_sum_step};
+use crate::{arrow_kernel_step, compiled_step, group_counts_step, key_watch_step, list_step};
 use vstd::prelude::*;
 
 verus! {
@@ -8,19 +8,6 @@ verus! {
 proof fn comparable_inputs_agree_on_emptiness(schema: bool, left: usize, right: usize)
     requires compiled_step::comparable(schema, left, right),
     ensures compiled_step::nonempty(left) == compiled_step::nonempty(right),
-{
-}
-
-proof fn the_first_double_obeys_the_first_decimal_rule(delta: i64, scale: u8, limit: u8)
-    requires number_sum_step::permitted(scale, limit),
-    ensures number_sum_step::double_admitted(0, delta)
-        == (number_sum_step::permitted(scale, limit) && number_sum_step::starts(delta)),
-{
-}
-
-proof fn a_withdrawal_needs_split_storage(held: u64, delta: i64)
-    requires delta < 0, number_sum_step::double_admitted(held, delta),
-    ensures held > 0,
 {
 }
 

@@ -2,8 +2,6 @@
 
 #[path = "../../../rust/crates/query-operators/src/compiled_step.rs"]
 mod compiled_step;
-#[path = "../../../rust/crates/typed-engine/src/operators/maintained/number_sum_step.rs"]
-mod number_sum_step;
 #[path = "../../../rust/crates/cell/src/agent/key_watch_step.rs"]
 mod key_watch_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/group_counts_step.rs"]

@@ -1,11 +1,10 @@
 {
-  "summary": "Copy publication, credential lifetimes, routed origins, successor replacement, peer framing and ranked join prefixes.",
+  "summary": "Copy publication, credential lifetimes, routed origins, successor replacement and peer framing.",
   "caller_sources": [
     "rust/crates/s3/src/aws_credentials/mod.rs",
     "rust/crates/grpc/src/origin.rs",
     "rust/crates/keys/src/keyrings/keyring/rotation.rs",
-    "rust/crates/tx/src/transact/peer.rs",
-    "rust/crates/typed-engine/src/operators/maintained/joined_buckets.rs"
+    "rust/crates/tx/src/transact/peer.rs"
   ],
   "flags": [
     "--edition",
@@ -38,22 +37,12 @@
     "proof::peer_step::digest_frame": "rust/crates/tx/src/transact/peer_step.rs",
     "proof::peer_step::reserve": "rust/crates/tx/src/transact/peer_step.rs",
     "proof::peer_step::put_digest": "rust/crates/tx/src/transact/peer_step.rs",
-    "proof::joined_buckets_step::has_partner_count": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-    "proof::joined_buckets_step::prefix_length": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-    "proof::joined_buckets_step::remaining": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-    "proof::joined_buckets_step::needs_partner": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-    "proof::joined_buckets_step::exhausted": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-    "proof::joined_buckets_step::append": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-    "proof::joined_buckets_step::bucket_at": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-    "proof::joined_buckets_step::can_page": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
     "proof::laws::a_routed_value_needs_the_ingress": "verification/verus/w26_c15_steps/laws.rs",
     "proof::laws::rejection_leaves_exactly_the_earlier_successors": "verification/verus/w26_c15_steps/laws.rs",
     "proof::laws::an_empty_replacement_removes_the_leaf": "verification/verus/w26_c15_steps/laws.rs",
     "proof::laws::a_digest_marker_round_trips": "verification/verus/w26_c15_steps/laws.rs",
     "proof::laws::accepted_payload_is_recorded": "verification/verus/w26_c15_steps/laws.rs",
-    "proof::laws::a_supplied_tag_needs_evidence": "verification/verus/w26_c15_steps/laws.rs",
-    "proof::laws::a_positive_limit_observes_every_nonempty_bucket": "verification/verus/w26_c15_steps/laws.rs",
-    "proof::laws::a_full_prefix_leaves_only_the_excess": "verification/verus/w26_c15_steps/laws.rs"
+    "proof::laws::a_supplied_tag_needs_evidence": "verification/verus/w26_c15_steps/laws.rs"
   },
   "controls": {
     "grpc_origin_checks_home_instead_of_target": {
@@ -443,142 +432,6 @@
         {
           "file": "rust/crates/tx/src/transact/peer_step.rs",
           "function": "put_digest",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_joined_buckets_has_partner_count": {
-      "defect": "Treats a singleton bucket as empty.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "find": "    available != 0\n",
-          "replace": "    available > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "function": "has_partner_count",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_joined_buckets_prefix_length": {
-      "defect": "Chooses the larger bound.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "find": "    if available < most { available } else { most }\n",
-          "replace": "    if available < most { most } else { available }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "function": "prefix_length",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_joined_buckets_remaining": {
-      "defect": "Leaves room in a full prefix.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "find": "    if count >= limit { 0 } else { limit - count }\n",
-          "replace": "    if count >= limit { 1 } else { limit - count }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "function": "remaining",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_joined_buckets_needs_partner": {
-      "defect": "Skips the final partner.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "find": "    remaining(count, limit) > 0\n",
-          "replace": "    remaining(count, limit) > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "function": "needs_partner",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_joined_buckets_exhausted": {
-      "defect": "Reports more partners after exhaustion.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "find": "    (found, false)\n",
-          "replace": "    (found, true)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "function": "exhausted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_joined_buckets_append": {
-      "defect": "Discards the partner just visited.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "find": "    extended.push(partner);\n",
-          "replace": "    let _missing = partner;\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "function": "append",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_joined_buckets_bucket_at": {
-      "defect": "Loses a present bucket.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "find": "    lefts[left]\n",
-          "replace": "    None\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "function": "bucket_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_joined_buckets_can_page": {
-      "defect": "Rejects a single-pair page.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "find": "    limit != 0\n",
-          "replace": "    limit > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/joined_buckets_step.rs",
-          "function": "can_page",
           "category": "postcondition not satisfied"
         }
       ]

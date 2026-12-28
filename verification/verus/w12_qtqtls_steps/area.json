@@ -1,5 +1,5 @@
 {
-  "summary": "Pure Verus state-machine decision steps carved from query (context), typed-memory (memory/deadlines), lang (functions/collection, value_ops, catalog), sql (bind), query-operators (expression_execution), and typed (maintained/fused_top_k, query/window).",
+  "summary": "Pure Verus state-machine decision steps carved from query (context), typed-memory (memory/deadlines), lang (functions/collection, value_ops, catalog), sql (bind), query-operators (expression_execution), and typed model window steps.",
   "caller_sources": [
     "rust/crates/query/src/context.rs",
     "rust/crates/lang/src/functions/collection.rs",
@@ -10,7 +10,6 @@
     "rust/crates/sql/src/bind.rs",
     "rust/crates/query-operators/src/effect.rs",
     "rust/crates/query-operators/src/expression_execution.rs",
-    "rust/crates/typed-engine/src/operators/maintained/fused_top_k.rs",
     "rust/crates/typed-model/src/operators/query/group_page.rs",
     "rust/crates/typed-model/src/operators/query/window.rs"
   ],
@@ -95,21 +94,6 @@
     "proof::expression_execution_step::outer_rows_next_len": "rust/crates/query-operators/src/expression_execution_step.rs",
     "proof::expression_execution_step::correlated_depth_in_bounds": "rust/crates/query-operators/src/expression_execution_step.rs",
     "proof::expression_execution_step::correlated_lookup_step": "rust/crates/query-operators/src/expression_execution_step.rs",
-    "proof::fused_top_k_step::fused_seed_bounds_valid": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_leg_seed_valid": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_all_legs_complete_flag": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_truncated_flag": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_leg_count_matches": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_batch_needs_recompute": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::ceiling_batch": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_leg_position_rank": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_window_truncated": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_leg_own_bytes": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::partner_seed_bounds_valid": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::partner_bucket_seed_valid": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::partner_bucket_total_next": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::partner_can_insert_row": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::partner_guard_can_update": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
     "proof::window_step::window_spec_verdict": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
     "proof::window_step::window_page_size_valid": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
     "proof::window_step::window_cursor_widths_match": "rust/crates/typed-model/src/operators/query/window/window_step.rs",
@@ -129,7 +113,6 @@
     "proof::laws::catalog_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::bind_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::expression_execution_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
-    "proof::laws::fused_top_k_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::window_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::expression_execution_step::sleep_step": "rust/crates/query-operators/src/expression_execution_step.rs"
   },
@@ -1388,261 +1371,6 @@
         {
           "file": "rust/crates/query-operators/src/expression_execution_step.rs",
           "function": "correlated_lookup_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_ftk_seed_bounds_allows_one_leg": {
-      "defect": "Allows 1 leg instead of requiring >= 2 legs.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "find": "    legs_len >= 2 && legs_len <= max_components && limit >= 1 && limit <= max_window\n}",
-          "replace": "    legs_len >= 1 && legs_len <= max_components && limit >= 1 && limit <= max_window\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "function": "fused_seed_bounds_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_ftk_leg_seed_ignores_poisoned": {
-      "defect": "Admits poisoned legs during seed validation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "find": "    leg_limit == max_window && !leg_poisoned\n}",
-          "replace": "    let _ = leg_poisoned; leg_limit == max_window\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "function": "fused_leg_seed_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_ftk_all_complete_ignores_poison": {
-      "defect": "Reports complete even when fused operator is poisoned.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "find": "pub(crate) fn fused_all_legs_complete_flag(is_poisoned: bool, all_legs_complete: bool) -> bool {\n    !is_poisoned && all_legs_complete\n}",
-          "replace": "pub(crate) fn fused_all_legs_complete_flag(is_poisoned: bool, all_legs_complete: bool) -> bool {\n    let _ = is_poisoned; all_legs_complete\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "function": "fused_all_legs_complete_flag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_ftk_truncated_ignores_poison": {
-      "defect": "Reports truncated even when fused operator is poisoned.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "find": "pub(crate) fn fused_truncated_flag(is_poisoned: bool, current_truncated: bool) -> bool {\n    !is_poisoned && current_truncated\n}",
-          "replace": "pub(crate) fn fused_truncated_flag(is_poisoned: bool, current_truncated: bool) -> bool {\n    let _ = is_poisoned; current_truncated\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "function": "fused_truncated_flag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_ftk_leg_count_le": {
-      "defect": "Uses <= instead of == for leg count check.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "find": "pub(crate) fn fused_leg_count_matches(given: usize, expected: usize) -> bool {\n    given == expected\n}",
-          "replace": "pub(crate) fn fused_leg_count_matches(given: usize, expected: usize) -> bool {\n    given <= expected\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "function": "fused_leg_count_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_qtqtls_ceiling_batch": {
-      "defect": "A single vector update fails to trigger a ceiling check when ranks stay quiet.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "find": "has_ceiling && changes != 0",
-          "replace": "has_ceiling && changes > 1"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "function": "ceiling_batch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_ftk_batch_recompute_ignores_ceiling": {
-      "defect": "Ignores any_ceiling_batch in fused recompute gate.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "find": "    any_leg_changed || any_ceiling_batch\n}",
-          "replace": "    let _ = any_ceiling_batch; any_leg_changed\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "function": "fused_batch_needs_recompute",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_ftk_pos_rank_zero_based": {
-      "defect": "Returns 0-based position instead of 1-based rank.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "find": "        Some((position as u32) + 1)",
-          "replace": "        Some(position as u32)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "function": "fused_leg_position_rank",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_ftk_window_truncated_ge": {
-      "defect": "Uses >= instead of > for window truncation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "find": "pub(crate) fn fused_window_truncated(ranked_len: usize, limit: usize) -> bool {\n    ranked_len > limit\n}",
-          "replace": "pub(crate) fn fused_window_truncated(ranked_len: usize, limit: usize) -> bool {\n    ranked_len >= limit\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "function": "fused_window_truncated",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_ftk_leg_own_bytes_ignores_repeated": {
-      "defect": "Returns full retained bytes without subtracting repeated bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "find": "pub(crate) fn fused_leg_own_bytes(retained: u64, repeated: u64) -> u64 {\n    if retained >= repeated {\n        retained - repeated\n    } else {\n        0\n    }\n}",
-          "replace": "pub(crate) fn fused_leg_own_bytes(retained: u64, repeated: u64) -> u64 {\n    let _ = repeated; retained\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "function": "fused_leg_own_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_ftk_partner_seed_allows_zero_pair": {
-      "defect": "Allows pair_limit == 0 in partner seed validation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "find": "    pair_limit > 0 && max_fanout > 0 && max_total > 0 && by_row_len <= max_total\n}",
-          "replace": "    let _ = pair_limit; max_fanout > 0 && max_total > 0 && by_row_len <= max_total\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "function": "partner_seed_bounds_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_ftk_partner_bucket_ignores_left": {
-      "defect": "Ignores in_left_keys during partner bucket seed check.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "find": "    in_left_keys && bucket_len <= max_fanout\n}",
-          "replace": "    let _ = in_left_keys; bucket_len <= max_fanout\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "function": "partner_bucket_seed_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_ftk_partner_bucket_total_no_add": {
-      "defect": "Returns current without adding bucket_len.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "find": "pub(crate) fn partner_bucket_total_next(current: usize, bucket_len: usize) -> Option<usize> {\n    current.checked_add(bucket_len)\n}",
-          "replace": "pub(crate) fn partner_bucket_total_next(current: usize, bucket_len: usize) -> Option<usize> {\n    let _ = bucket_len; Some(current)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "function": "partner_bucket_total_next",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_ftk_partner_insert_allows_at_cap": {
-      "defect": "Uses <= instead of < for total partner cap.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "find": "    total_rows < max_total && current_fanout < max_fanout\n}",
-          "replace": "    total_rows <= max_total && current_fanout < max_fanout\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "function": "partner_can_insert_row",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_ftk_partner_guard_ignores_complete": {
-      "defect": "Allows guard key update even when partner_complete is true.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "find": "pub(crate) fn partner_guard_can_update(is_poisoned: bool, partner_complete: bool) -> bool {\n    !is_poisoned && !partner_complete\n}",
-          "replace": "pub(crate) fn partner_guard_can_update(is_poisoned: bool, partner_complete: bool) -> bool {\n    let _ = partner_complete; !is_poisoned\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/fused_top_k_step.rs",
-          "function": "partner_guard_can_update",
           "category": "postcondition not satisfied"
         }
       ]

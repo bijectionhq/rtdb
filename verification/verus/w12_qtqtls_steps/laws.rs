@@ -3,7 +3,7 @@
 //! `rtdb-lang` (`functions/collection`, `value_ops`, `catalog`),
 //! `rtdb-sql` (`bind`),
 //! `rtdb-query-operators` (`expression_execution`), and
-//! `rtdb-typed-model` and `rtdb-typed-engine` (`maintained/fused_top_k`, `query/window`).
+//! `rtdb-typed-model` (`query/window`).
 
 use crate::bind_step;
 use crate::cancellation;
@@ -11,7 +11,6 @@ use crate::catalog_step;
 use crate::collection_step;
 use crate::context_step;
 use crate::expression_execution_step;
-use crate::fused_top_k_step;
 use crate::value_ops_step;
 use crate::window_step;
 use vstd::prelude::*;
@@ -217,34 +216,6 @@ fn expression_execution_step_invariants_hold(current_len: usize, depth: usize, o
     let miss = expression_execution_step::correlated_lookup_step(false, Some(0usize));
     let read = expression_execution_step::correlated_lookup_step(true, Some(2usize));
     assert((miss is Missing) && read == expression_execution_step::CorrelatedLookupStep::ReadColumn(2usize));
-}
-
-/// Fused top-K and partner-join steps enforce leg/limit bounds, suppress completion and
-/// truncation when poisoned, keep 1-based RRF ranks >= 1, keep leg own bytes <= retained,
-/// and enforce strict `< cap` partner insertion bounds.
-fn fused_top_k_step_invariants_hold(position: usize, retained: u64, repeated: u64, bucket_total: usize, bucket_len: usize) {
-    let seed_ok = fused_top_k_step::fused_seed_bounds_valid(2usize, 10usize, 32usize, 128usize);
-    let seed_one = fused_top_k_step::fused_seed_bounds_valid(1usize, 10usize, 32usize, 128usize);
-    let leg_bad = fused_top_k_step::fused_leg_seed_valid(128usize, 128usize, true);
-    let comp_p = fused_top_k_step::fused_all_legs_complete_flag(true, true);
-    let trunc_p = fused_top_k_step::fused_truncated_flag(true, true);
-    let cnt_eq = fused_top_k_step::fused_leg_count_matches(2usize, 2usize);
-    let recomp = fused_top_k_step::fused_batch_needs_recompute(false, true);
-    assert(seed_ok && !seed_one && !leg_bad && !comp_p && !trunc_p && cnt_eq && recomp);
-    if let Some(rank) = fused_top_k_step::fused_leg_position_rank(position) {
-        assert(rank >= 1u32 && rank as int == position as int + 1);
-    }
-    let wt = fused_top_k_step::fused_window_truncated(11usize, 10usize);
-    let own = fused_top_k_step::fused_leg_own_bytes(retained, repeated);
-    assert(wt && own <= retained);
-    let p_seed = fused_top_k_step::partner_seed_bounds_valid(1usize, 64usize, 512usize, 512usize);
-    let p_bkt = fused_top_k_step::partner_bucket_seed_valid(true, 64usize, 64usize);
-    let p_ins_full = fused_top_k_step::partner_can_insert_row(512usize, 512usize, 0usize, 64usize);
-    let p_guard = fused_top_k_step::partner_guard_can_update(false, false);
-    assert(p_seed && p_bkt && !p_ins_full && p_guard);
-    if let Some(tot) = fused_top_k_step::partner_bucket_total_next(bucket_total, bucket_len) {
-        assert(tot >= bucket_total && tot as int == bucket_total as int + bucket_len as int);
-    }
 }
 
 /// Partitioned window steps reject zero limits/names, clamp admission releases to `held`,

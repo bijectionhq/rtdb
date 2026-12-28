@@ -11,8 +11,6 @@ pub mod filter { pub use crate::instants; }
 pub mod valid_time;
 pub mod model { pub use crate::valid_time::{self, ValidTime}; }
 
-#[path = "../../../rust/crates/typed-engine/src/temporal_join/join_step.rs"]
-mod join_step;
 #[path = "../../../rust/crates/tx-contract/src/diagnostic/charges.rs"]
 mod charges;
 #[path = "../../../rust/crates/gc/src/retirement_review_step.rs"]
