@@ -10,7 +10,7 @@ use vstd::prelude::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: write_told
-pub(crate) enum Cause {
+pub enum Cause {
     AppendEnvelopeExceeded, AssertFailed, BackupErased, BasisAfterPredecessor, BasisRetired, BirthEndedUnborn,
     BirthPoolUncovered, Busy, Cancelled, CapacityExceeded, CertificateRequired, ClockExhausted,
     ConfigurationDrift, Conflict, ConstraintAboveWriter, CounterBound, CounterType, CursorExpired, CutRetired,

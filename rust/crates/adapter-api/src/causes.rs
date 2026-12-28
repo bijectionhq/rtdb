@@ -1,6 +1,7 @@
 // Service-side explanations are local values. Only caller actions and decision evidence cross the RPC boundary.
 use rtdb_wire::{error::v1::{ErrorKind, KeyState}, error_codec::encode_anomaly};
 use refusal::Evidence;
+pub use causes_w50_step::Cause;
 
 // These are service-local facts. They have no protobuf field numbers or codecs.
 macro_rules! facts {
@@ -94,8 +95,8 @@ macro_rules! causes {
         }
 
         impl Reason {
-            pub(crate) fn cause_tag(&self) -> causes_w50_step::Cause {
-                use causes_w50_step::Cause;
+            /// The exact reason before projection to the coarser public error class.
+            pub fn cause_tag(&self) -> Cause {
                 match self {
                     $(Self::$fact(_) => Cause::$fact,)*
                     $(Self::$local(_) => Cause::$local,)*

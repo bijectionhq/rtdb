@@ -1,6 +1,7 @@
 //! Which refusals belong to a PrimaryRows request and which permit a smaller page.
 #![allow(unexpected_cfgs)]
 
+use rtdb_adapter_api::v1::tables::Cause as Tag;
 use rtdb_value::error::public;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
@@ -58,6 +59,60 @@ pub(super) enum Cause {
     Erased,
     Busy(String),
     Other,
+}
+
+/// Interpret the exact adapter tag when no payload is needed.
+/// Route changes leave the selection retryable, while retired cuts lose it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match tag {
+        Tag::BasisRetired => out is BasisRetired,
+        Tag::HistoryTruncated => out is HistoryTruncated,
+        Tag::IncompleteHistory => out is IncompleteHistory,
+        Tag::UnknownTable => out is UnknownTable,
+        Tag::CutRetired => out is CutRetired,
+        Tag::CutUnsealable => out is CutUnsealable,
+        Tag::Undone => out is Undone,
+        Tag::Unauthorized => out is Unauthorized,
+        Tag::Forbidden => out is Forbidden,
+        Tag::RowPageUnbounded => out is RowPageUnbounded,
+        Tag::SpanBusy => out is SpanBusy,
+        Tag::Overloaded => out is Overloaded,
+        Tag::ReadOvertaken => out is ReadOvertaken,
+        Tag::Erased => out is Erased,
+        Tag::Unavailable => out is Unavailable,
+        Tag::Fenced => out is Unavailable,
+        Tag::WriterEpochStale => out is Unavailable,
+        Tag::NotSeat => out is Unavailable,
+        Tag::NotWriter => out is Unavailable,
+        Tag::Redirect => out is Unavailable,
+        Tag::Moved => out is Unavailable,
+        Tag::NotResident => out is Unavailable,
+        Tag::SealUnavailable => out is Unavailable,
+        Tag::Suspended => out is Unavailable,
+        _ => out is Other,
+    },
+))]
+pub(super) fn read_cause_step(tag: Tag) -> Cause {
+    match tag {
+        Tag::BasisRetired => Cause::BasisRetired,
+        Tag::HistoryTruncated => Cause::HistoryTruncated,
+        Tag::IncompleteHistory => Cause::IncompleteHistory,
+        Tag::UnknownTable => Cause::UnknownTable,
+        Tag::CutRetired => Cause::CutRetired,
+        Tag::CutUnsealable => Cause::CutUnsealable,
+        Tag::Undone => Cause::Undone,
+        Tag::Unauthorized => Cause::Unauthorized,
+        Tag::Forbidden => Cause::Forbidden,
+        Tag::RowPageUnbounded => Cause::RowPageUnbounded,
+        Tag::SpanBusy => Cause::SpanBusy,
+        Tag::Overloaded => Cause::Overloaded,
+        Tag::ReadOvertaken => Cause::ReadOvertaken,
+        Tag::Erased => Cause::Erased,
+        Tag::Unavailable | Tag::Fenced | Tag::WriterEpochStale | Tag::NotSeat
+        | Tag::NotWriter | Tag::Redirect | Tag::Moved | Tag::NotResident
+        | Tag::SealUnavailable | Tag::Suspended => Cause::Unavailable,
+        _ => Cause::Other,
+    }
 }
 
 /// A current serving scope makes Gone retryable at that scope.

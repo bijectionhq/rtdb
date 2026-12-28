@@ -12,6 +12,7 @@
     "proof::fields_rule::charge_each": "rust/crates/wire/src/fields_rule.rs",
     "proof::fields_rule::merge_walks": "rust/crates/wire/src/fields_rule.rs",
     "proof::laws::admitted_children": "verification/verus/analytical_admission/laws.rs",
+    "proof::refusal_step::read_cause_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::refusal_step::diagnose": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::laws::retry_keeps_the_ordinary_bound": "verification/verus/analytical_admission/laws.rs",
     "proof::request_step::required_features": "rust/crates/client/src/arrow/request_step.rs",
@@ -63,6 +64,74 @@
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "read_status_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "primary_rows_loses_suspended_route": {
+      "defect": "Treat a suspended route as an unrelated refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "| Tag::SealUnavailable | Tag::Suspended => Cause::Unavailable,",
+          "replace": "| Tag::SealUnavailable => Cause::Unavailable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "read_cause_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "primary_rows_ignores_row_work": {
+      "defect": "Lose the typed storage work refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Tag::RowPageUnbounded => Cause::RowPageUnbounded,",
+          "replace": "Tag::RowPageUnbounded => Cause::Other,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "read_cause_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "primary_rows_overloads_erasure": {
+      "defect": "Treat an erased selection as transient overload.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Tag::Erased => Cause::Erased,",
+          "replace": "Tag::Erased => Cause::Overloaded,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "read_cause_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "primary_rows_span_busy_tag": {
+      "defect": "Mistake span contention for an overtaken read.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Tag::SpanBusy => Cause::SpanBusy,",
+          "replace": "Tag::SpanBusy => Cause::ReadOvertaken,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "read_cause_step",
           "category": "postcondition not satisfied"
         }
       ]

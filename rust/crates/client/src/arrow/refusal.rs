@@ -32,41 +32,12 @@ fn limit_cause(error: wire::refusal::LimitExceeded) -> Cause {
 
 fn selection_cause(reason: Reason) -> Cause {
     match reason {
-        Reason::BasisRetired(_) => Cause::BasisRetired,
-        Reason::HistoryTruncated(_) => Cause::HistoryTruncated,
-        Reason::IncompleteHistory(_) => Cause::IncompleteHistory,
         Reason::Gone(gone) => refusal_step::gone(gone.current_scope.is_some()),
-        Reason::CutRetired(_) => Cause::CutRetired,
-        Reason::CutUnsealable(_) => Cause::CutUnsealable,
-        Reason::Undone(_) => Cause::Undone,
-        other => request_cause(other),
-    }
-}
-
-fn request_cause(reason: Reason) -> Cause {
-    match reason {
-        Reason::UnknownTable(_) => Cause::UnknownTable,
-        Reason::Unauthorized(_) => Cause::Unauthorized,
-        Reason::Forbidden(_) => Cause::Forbidden,
         Reason::InvalidPredicate(error) => Cause::InvalidPredicate(error.code, error.detail),
-        Reason::RowPageUnbounded(_) => Cause::RowPageUnbounded,
         Reason::Unsupported(error) => Cause::Unsupported(error.feature),
         Reason::LimitExceeded(error) => limit_cause(error),
-        other => route_cause(other),
-    }
-}
-
-fn route_cause(reason: Reason) -> Cause {
-    match reason {
-        Reason::Unavailable(_) | Reason::Fenced(_) | Reason::WriterEpochStale(_) | Reason::NotSeat(_)
-        | Reason::NotWriter(_) | Reason::Redirect(_) | Reason::Moved(_) | Reason::NotResident(_)
-        | Reason::SealUnavailable(_) | Reason::Suspended(_) => Cause::Unavailable,
-        Reason::SpanBusy(_) => Cause::SpanBusy,
-        Reason::Overloaded(_) => Cause::Overloaded,
-        Reason::ReadOvertaken(_) => Cause::ReadOvertaken,
-        Reason::Erased(_) => Cause::Erased,
         Reason::Busy(error) => Cause::Busy(error.code),
-        _ => Cause::Other,
+        other => refusal_step::read_cause_step(other.cause_tag()),
     }
 }
 
@@ -105,5 +76,20 @@ impl ReadStatus {
         Ok(refusal_step::read_status_step(
             &error.kind, error.code.detail, error.busy_code(), ERASED_SINCE_BASIS.as_bytes(), message,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn primary_rows_classifies_the_local_reason_before_wire_projection() {
+        use super::*;
+        let read = |reason: Reason| refusal_step::diagnose(Some(selection_cause(reason)), ERASED_SINCE_BASIS.as_bytes());
+        assert_eq!(read(Reason::NotSeat(Default::default())), ReadError::Transient("unavailable"));
+        assert_eq!(read(Reason::Suspended(Default::default())), ReadError::Transient("unavailable"));
+        assert_eq!(read(Reason::SpanBusy(Default::default())), ReadError::Transient("overloaded"));
+        assert_eq!(read(Reason::ReadOvertaken(Default::default())), ReadError::ErasedSinceBasis);
+        assert_eq!(read(Reason::CutRetired(Default::default())), ReadError::SelectionUnavailable);
+        assert_eq!(read(Reason::Internal(Default::default())), ReadError::Other);
     }
 }

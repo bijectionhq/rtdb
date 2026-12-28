@@ -7850,9 +7850,7 @@ rust/crates/client/src/arrow/refusal.rs	encode_busy	shell	passes the diagnostic 
 rust/crates/client/src/arrow/refusal.rs	encode_row_page_unbounded	shell	Encodes the fixed ROW_PAGE_UNBOUNDED anomaly through the shared binary codec. The typed status and diagnose steps keep storage work separate from message size.
 rust/crates/client/src/arrow/refusal.rs	from	shell	Decodes only the refusal returned by admit_refusal_step and passes the optional cause to diagnose, preserving the raw Busy name.
 rust/crates/client/src/arrow/refusal.rs	limit_cause	shell	Projects ordinary and delivery bounds into read_limit, preserving malformed bounds as errors.
-rust/crates/client/src/arrow/refusal.rs	request_cause	shell	Copies request diagnostics and delegates limits and routing.
-rust/crates/client/src/arrow/refusal.rs	route_cause	shell	Projects unavailable routes and preserves distinct span, overload, erasure and overtaken causes and the raw Busy name for diagnose.
-rust/crates/client/src/arrow/refusal.rs	selection_cause	shell	Passes current scope presence to refusal_step::gone and forwards other selection tags to diagnose.
+rust/crates/client/src/arrow/refusal.rs	selection_cause	shell	Projects the five payload-bearing cases and delegates every remaining adapter tag to read_cause_step.
 rust/crates/client/src/capabilities.rs	has	shell	looks a name up in the set
 rust/crates/client/src/capabilities.rs	is_name	shell	refuses an empty name; capabilities_step::is_name_byte decides each byte
 rust/crates/client/src/capabilities.rs	missing	shell	keeps the required names that has does not find

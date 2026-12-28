@@ -20020,6 +20020,7 @@
         "rtdb_client::arrow::admission::reply_step::select_cut": "rust/crates/client/src/arrow/admission/reply_step.rs",
         "rtdb_client::arrow::admission::reply_step::within_budget": "rust/crates/client/src/arrow/admission/reply_step.rs",
         "rtdb_client::arrow::arrow_w39_step::told": "rust/crates/client/src/arrow/arrow_w39_step.rs",
+        "rtdb_client::arrow::refusal::refusal_step::read_cause_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::ReadError::page_size_exceeded": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::diagnose": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::erased_since_basis": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
@@ -20531,6 +20532,34 @@
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "find": "Ok(None) => Cause::DeliveryLimit,",
           "replace": "Ok(None) => Cause::OrdinaryLimit(PAGE_BYTES, None),"
+        },
+        "primary_rows_loses_suspended_route": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::read_cause_step",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "| Tag::SealUnavailable | Tag::Suspended => Cause::Unavailable,",
+          "replace": "| Tag::SealUnavailable => Cause::Unavailable,",
+          "defect": "Treat a suspended route as an unrelated refusal."
+        },
+        "primary_rows_ignores_row_work": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::read_cause_step",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Tag::RowPageUnbounded => Cause::RowPageUnbounded,",
+          "replace": "Tag::RowPageUnbounded => Cause::Other,",
+          "defect": "Lose the typed storage work refusal."
+        },
+        "primary_rows_overloads_erasure": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::read_cause_step",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Tag::Erased => Cause::Erased,",
+          "replace": "Tag::Erased => Cause::Overloaded,",
+          "defect": "Treat an erased selection as transient overload."
+        },
+        "primary_rows_span_busy_tag": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::read_cause_step",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Tag::SpanBusy => Cause::SpanBusy,",
+          "replace": "Tag::SpanBusy => Cause::ReadOvertaken,",
+          "defect": "Mistake span contention for an overtaken read."
         },
         "primary_rows_erasure_as_pressure": {
           "function": "rtdb_client::arrow::refusal::refusal_step::diagnose",

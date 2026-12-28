@@ -207,6 +207,7 @@ fn primary_rows_separates_lost_selections_from_retryable_routes() {
         (Reason::WriterEpochStale(Default::default()), "unavailable"),
         (Reason::Fenced(Default::default()), "unavailable"),
         (Reason::NotWriter(Default::default()), "unavailable"),
+        (Reason::NotSeat(Default::default()), "unavailable"),
         (Reason::Redirect(Default::default()), "unavailable"),
         (Reason::SealUnavailable(Default::default()), "unavailable"),
         (Reason::Suspended(Default::default()), "unavailable"),

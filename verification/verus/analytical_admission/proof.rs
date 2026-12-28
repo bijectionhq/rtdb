@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_adapter_api;
 extern crate self as rtdb_domain;
 extern crate self as rtdb_value;
 
@@ -24,6 +25,14 @@ mod laws;
 
 #[path = "../../../rust/crates/client/src/arrow/admission/reply_step.rs"]
 mod reply_step;
+
+#[path = "../../../rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"]
+mod causes_w50_step;
+pub mod v1 {
+    pub mod tables {
+        pub use crate::causes_w50_step::Cause;
+    }
+}
 
 #[path = "../../../rust/crates/client/src/arrow/refusal/refusal_step.rs"]
 mod refusal_step;
