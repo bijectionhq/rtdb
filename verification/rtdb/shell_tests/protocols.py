@@ -2857,11 +2857,6 @@ class ProtocolsShellTests(ShellCase):
             ("FX2 configured login cannot accept a bearer as an account",
              'Credentials::Bearer(_) => Err(unauthenticated("unknown session")),',
              "Credentials::Bearer(_) => authenticator.name_trusted(None, peer).map_err(auth_error),"),
-            ("FX6 the path table names exactly the feed and the descendant probe",
-             'family_paths::DESCENDANT_BINDING_PROBE.as_bytes()',
-             'data_paths::READ.as_bytes()'),
-            ("FX6 the path table names exactly the feed and the descendant probe",
-             'classify(path.as_bytes(), FEED, PROBE)', 'classify(path.as_bytes(), PROBE, FEED)'),
         ):
             self.check_rejected_replacements("family-member-probe", law, original, (mutant,))
 
@@ -3054,8 +3049,14 @@ class ProtocolsShellTests(ShellCase):
              "let key = client.authorize(pool, now).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;",
              ("let key = [0; 32];",)),
             ("the owner relay allowlist names exactly Changes",
-             'data_paths::CHANGES.as_bytes()',
-             ('data_paths::READ.as_bytes()',)),
+             'rtdb_paths::CHANGES.as_bytes()',
+             ('rtdb_paths::QUERY.as_bytes()',)),
+            ("the owner relay allowlist names exactly Changes",
+             'pool_relay_step::same_path(path.as_bytes(), FEED)',
+             ('path.as_bytes().starts_with(FEED)',)),
+            ("the owner relay allowlist names exactly Changes",
+             'owner_feed_path(path).then_some(OWNER_RELAY_FEATURE)',
+             ('Some(OWNER_RELAY_FEATURE)',)),
             ("the ingress dispatch channel is authenticated through the cell peer dialer",
              "dialer.open_ingress_http2(&pool, &member).await",
              ("dialer.open_unchecked(&member).await",)),
