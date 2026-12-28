@@ -109,10 +109,10 @@ async fn probe_and_exercise_registers(reply: Lifecycle) {
         let mut config = S3Config::new("test-bucket");
         config.endpoint = Some(origin);
         config.requester_pays = true;
-        let missing_region = config.open(http.clone(), Arc::new(TestCredentials), IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await;
+        let missing_region = config.open(http.clone(), Arc::new(TestCredentials), IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &StorageRoot::root()).await;
         assert!(matches!(missing_region, Err(Error::ProbeRefused { .. })));
         config.region = Some("us-east-1".into());
-        let opened = config.open(http, Arc::new(TestCredentials), IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await;
+        let opened = config.open(http, Arc::new(TestCredentials), IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), &StorageRoot::root()).await;
         if !matches!(reply, Lifecycle::Complete) {
             assert!(matches!(opened, Err(Error::ProbeRefused { .. })));
             return;

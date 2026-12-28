@@ -12415,3 +12415,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - refactor(session): draw submission, lifecycle and erasure identities from injected entropy (unverified)
   - [ ] Run `cargo test --locked -p rtdb-session a_client_key_is_kept`, `cargo test --locked -p rtdb-erasure patch` and `cargo check --locked -p rtdb-adapter-services --tests`.
     Qualify entropy refusal before ordering and during erasure recovery.
+
+- refactor(storage): inject provider and register entropy and gate ambient draws (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-store register_encoding`, `cargo test --locked -p rtdb-cell-registers member_lookup`, `cargo test --locked -p rtdb-reclaim-ledger collection`, `cargo check --locked --tests -p rtdb-blob -p rtdb-deploy -p rtdb-cell -p rtdb-host -p rtdb-s3 -p rtdb-gcs -p rtdb-azure -p rtdb-store-fs`.
+    Qualify provider refusal before sends, deterministic registration and same-version membership gossip with value envelopes.

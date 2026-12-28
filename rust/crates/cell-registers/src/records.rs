@@ -639,10 +639,10 @@ fn held_by_import(db: Db) -> Anomaly {
     Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, format!("{db} is held for an import from a lost region; create under another id"))
 }
 
-fn drawn_seed() -> AudienceSeed {
+fn drawn_seed(entropy: &dyn bijection_effects::Entropy) -> Result<AudienceSeed> {
     let mut seed = [0; 32];
-    rtdb_effects::entropy::fill_random_bytes(&mut seed);
-    AudienceSeed::new(seed)
+    entropy.fill_bytes(&mut seed).map_err(|_| rtdb_value::errors::entropy_failed())?;
+    Ok(AudienceSeed::new(seed))
 }
 
 fn unrecorded_statement(db: Db) -> Anomaly {
@@ -1002,7 +1002,7 @@ impl ControlRecords {
     /// database another audience and hide its recorded end.
     async fn write_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<CasOutcome> {
         let key = self.named_key(cell, db)?;
-        let record = prepare_named_record(db, record)?;
+        let record = prepare_named_record(self.store.entropy(), db, record)?;
         // Disposal records the end before it deletes the birth record, so reading them in this order misses neither.
         let binding_absent = self.name_bindings().read(&key).await?.is_none();
         let has_ended = binding_absent && self.ended(cell, db).await?.is_some();
@@ -1129,22 +1129,23 @@ impl ControlRecords {
         ControlFamily::MembershipSummary.key(pool.as_str(), &["summary"])
     }
 
+    /// Gossip forwards values. Only storage mutations carry a write identity.
     pub fn encode_summary(summary: &MembershipSummaryRecord) -> Result<bytes::Bytes> {
-        rtdb_store::register::encode_envelope(ControlFamily::MembershipSummary.declaration().format(), summary)
+        rtdb_store::value_envelope::encode_value(ControlFamily::MembershipSummary.declaration().format(), summary)
             .map(bytes::Bytes::from)
     }
 
     pub fn decode_summary(bytes: &[u8]) -> Result<MembershipSummaryRecord> {
-        rtdb_store::register::decode_envelope(ControlFamily::MembershipSummary.declaration().format(), bytes)
+        rtdb_store::value_envelope::decode_value(ControlFamily::MembershipSummary.declaration().format(), bytes)
     }
 
     pub fn encode_deltas(deltas: &[MembershipDelta]) -> Result<bytes::Bytes> {
-        rtdb_store::register::encode_envelope(ControlFamily::MembershipHistory(MembershipHistory::Delta).declaration().format(), &deltas)
+        rtdb_store::value_envelope::encode_value(ControlFamily::MembershipHistory(MembershipHistory::Delta).declaration().format(), &deltas)
             .map(bytes::Bytes::from)
     }
 
     pub fn decode_deltas(bytes: &[u8]) -> Result<Vec<MembershipDelta>> {
-        rtdb_store::register::decode_envelope(ControlFamily::MembershipHistory(MembershipHistory::Delta).declaration().format(), bytes)
+        rtdb_store::value_envelope::decode_value(ControlFamily::MembershipHistory(MembershipHistory::Delta).declaration().format(), bytes)
     }
 
     /// Reads the pool's membership summary, or reports it unchanged under `known`.
@@ -1747,7 +1748,7 @@ impl ControlRecords {
     }
 }
 
-fn prepare_named_record(db: Db, record: &NamedRecord) -> Result<NamedRecord> {
+fn prepare_named_record(entropy: &dyn bijection_effects::Entropy, db: Db, record: &NamedRecord) -> Result<NamedRecord> {
     if let Some(name) = &record.name {
         rtdb_register_schema::register::check_component(name)?;
     }
@@ -1757,7 +1758,7 @@ fn prepare_named_record(db: Db, record: &NamedRecord) -> Result<NamedRecord> {
     }
     // A record that reserves an id comes before every other thing of the birth, and draws the seed.
     if records_step::needs_drawn_seed(record.statement.is_some(), record.audience_seed.is_some()) {
-        record.audience_seed = Some(drawn_seed());
+        record.audience_seed = Some(drawn_seed(entropy)?);
     }
     if !records_step::feed_key_within_limit(record.feed_key.len(), rtdb_log::feed_key::MAX_FEED_KEY) {
         return Err(Anomaly::from_code(crate::errors::FEED_KEY, "The feed key is too long"));

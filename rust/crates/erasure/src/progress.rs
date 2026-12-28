@@ -897,7 +897,7 @@ mod tests {
 
     async fn sealed_store() -> (Raw, Arc<UnitStore>) {
         let blob = rtdb_blob::memory::MemoryBlobStore::new("ns-erase-progress");
-        let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root()).unwrap();
+        let (opened, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root()).unwrap();
         let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).unwrap();
         let (units, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off).unwrap();
         (Raw(blob), Arc::new(units))

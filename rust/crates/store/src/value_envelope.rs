@@ -62,7 +62,7 @@ mod tests {
             "rtdb.directory/format-unsupported",
         );
 
-        let register_bytes = crate::register::encode_envelope(3, &Entry { n: 9 }).unwrap();
+        let register_bytes = crate::register::encode_envelope(rtdb_effects::system::entropy().as_ref(), 3, &Entry { n: 9 }).unwrap();
         assert_eq!(
             decode_value::<Entry>(3, &register_bytes).unwrap_err().code.name,
             "rtdb.directory/codec",

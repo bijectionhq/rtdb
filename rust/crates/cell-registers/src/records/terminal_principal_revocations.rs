@@ -9,6 +9,7 @@ use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes};
 use rtdb_domain::{
     principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation},
 };
+#[cfg(test)]
 use uuid::Uuid;
 
 use rtdb_store::register::Ruling;
@@ -80,7 +81,7 @@ impl ControlRecords {
     pub async fn revoke_principal(&self, cell: &Cell, principal: Digest) -> Result<TerminalPrincipalRevocation> {
         let register = self.revocations();
         let key = revocation_key(cell, principal)?;
-        let proposed = TerminalPrincipalRevocation::new(cell.as_str().to_owned(), principal, Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()))?;
+        let proposed = TerminalPrincipalRevocation::new(cell.as_str().to_owned(), principal, self.store.fresh_uuid()?)?;
         let mut prepared = register.prepare_create(&key, &proposed)?;
         match register.send(&mut prepared).await? {
             SendOutcome::Applied(_) => Ok(proposed),
@@ -272,7 +273,7 @@ mod tests {
         });
         let effects = DeterministicEffects::new(Seed(1), plan).unwrap();
         let (opened, _) = MemoryBlobStore::new("terminal-trust")
-            .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
+            .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| {
                 Arc::new(Consulted::new(inner, effects.consultation(), ProcessIdentity::new("control")))
             }).unwrap();
         (ControlRecords::on(RegisterStore::new(opened.registers)), effects)

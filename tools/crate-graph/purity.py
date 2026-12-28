@@ -110,7 +110,7 @@ EFFECTS = {
     ),
     'process': re.compile(r'\bstd\s*::\s*process\s*::\s*(?:Command|exit)\b'),
     'random': re.compile(
-        r'\b(?:thread_rng|OsRng|getrandom)\b|\brand\s*::\s*(?:random|rng)\b'
+        r'\b(?:thread_rng|OsRng|getrandom|random_uuid_bytes|fill_random_bytes)\b|\brand\s*::\s*(?:random|rng)\b'
     ),
     'clock': re.compile(
         r'\b\w*(?:Instant|SystemTime)\s*::\s*now\b|\b(?:Utc|Local)\s*::\s*now\b|'
@@ -122,7 +122,7 @@ EFFECTS = {
 ALL = re.compile('|'.join(f'(?P<{k}>{rx.pattern})' for k, rx in EFFECTS.items()))
 HINT = re.compile(
     r'rtdb_effects|logkeeper_effects|bijection_effects|system|Host|tokio|async_std|smol|std\s*::\s*(?:fs|net|env|process)|\{[^}]*\b(?:fs|net)\b|'
-    r'File\s*::|Tcp|Udp|sleep|timeout|spawn|Handle|thread|rng|OsRng|getrandom|rand\s*::|env\s*::|'
+    r'File\s*::|Tcp|Udp|sleep|timeout|interval|random_uuid_bytes|fill_random_bytes|spawn|Handle|thread|rng|OsRng|getrandom|rand\s*::|env\s*::|'
     r'::\s*now\b|UNIX_EPOCH|clock_gettime|(?:Hash(?:Map|Set)|RandomState)|n[eo]w_v[1467]|SystemRandom'
 )
 
@@ -361,7 +361,8 @@ def selftest():
         mutants.append(('timer import', crate, 'src/lib.rs', 'use tokio::time::{Duration, timeout as wait};', 'timer'))
         mutants.append(('nested timer import', crate, 'src/lib.rs', 'use tokio::{sync::Notify, time::sleep};', 'timer'))
     for crate in ('rtdb-value', 'rtdb-trust'):
-        for source in ('rand_core::OsRng', 'getrandom::fill(buf)'):
+        for source in ('rand_core::OsRng', 'getrandom::fill(buf)', 'rtdb_effects::entropy::random_uuid_bytes()',
+                       'use rtdb_effects::entropy::{fill_random_bytes as fill, uuid_from};'):
             mutants.append((source, crate, 'src/lib.rs', source, 'random'))
     mutants.append(('executor method', 'rtdb-query', 'src/lib.rs', 'executor.spawn(work)', 'spawn_method'))
     mutants.append(('mixed address and listener import', 'rtdb-domain', 'src/lib.rs',

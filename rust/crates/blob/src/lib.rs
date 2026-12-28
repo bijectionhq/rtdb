@@ -113,7 +113,7 @@ mod tests {
     #[tokio::test]
     async fn register_reads_absent_and_preserves_values_on_create_and_tag_conflicts() {
         let store = MemoryBlobStore::new("ns-reg");
-        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::parse("cell-1").unwrap()).unwrap();
+        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::parse("cell-1").unwrap()).unwrap();
         let reg = opened.registers;
         let key = ObjectKey::new("head").unwrap();
         let ctx = ReadContext::foreground();
@@ -140,7 +140,7 @@ mod tests {
     #[tokio::test]
     async fn spaces_are_disjoint_and_retirement_observes_holds() {
         let store = MemoryBlobStore::new("ns-space");
-        let (opened, retirement) = store.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let (opened, retirement) = store.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let (units, spaces) = opened.open_units(|units, _, _, _| Ok::<_, Error>(units)).unwrap();
         let key = ObjectKey::new("same-name").unwrap();
 
@@ -507,7 +507,7 @@ mod tests {
 
         // 1. On a fenced store, Occupied after a concurrent identical write fences and settles.
         let fenced = MemoryBlobStore::new("fork-fenced");
-        let (opened, _) = fenced.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let (opened, _) = fenced.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let (units, _) = opened.open_units(|units, _, _, _| Ok::<_, Error>(units)).unwrap();
         units.publish(&key, bytes.clone()).await.unwrap();
         let units = units.fork_uploads();
@@ -518,8 +518,8 @@ mod tests {
         // 2. On an unconfirmed-cancel provider (S3/Azure), Occupied refuses with Error::Closed so
         //    fork staging retains the unfenced upload, and a lost reply stays Error::Remote.
         let inner = Arc::new(LostReplies::new(&[]));
-        let (opened, _) = inner.inner.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
-        let opened = OpenedProvider::from_probed(rtdb_effects::system::monotonic(), opened.profile, inner.clone() as Arc<dyn BlobStore>, inner.clone() as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
+        let (opened, _) = inner.inner.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
+        let opened = OpenedProvider::from_probed(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), opened.profile, inner.clone() as Arc<dyn BlobStore>, inner.clone() as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
         let (units, _) = opened.open_units(|units, _, _, _| Ok::<_, Error>(units)).unwrap();
         units.publish(&key, bytes.clone()).await.unwrap();
         let units = units.fork_uploads();
@@ -530,8 +530,8 @@ mod tests {
         ));
 
         let inner = Arc::new(LostReplies::new(&[Fate::Lands]));
-        let (opened, _) = inner.inner.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
-        let opened = OpenedProvider::from_probed(rtdb_effects::system::monotonic(), opened.profile, inner.clone() as Arc<dyn BlobStore>, inner as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
+        let (opened, _) = inner.inner.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
+        let opened = OpenedProvider::from_probed(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), opened.profile, inner.clone() as Arc<dyn BlobStore>, inner as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
         let (units, _) = opened.open_units(|units, _, _, _| Ok::<_, Error>(units)).unwrap();
         let units = units.fork_uploads();
         let token = units.allocate_fork(&key, id, 5).await.unwrap();
@@ -709,7 +709,7 @@ mod tests {
         }
 
         let blob = MemoryBlobStore::new("decorated");
-        let (opened, _) = blob.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| Arc::new(Refusing(inner))).unwrap();
+        let (opened, _) = blob.open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| Arc::new(Refusing(inner))).unwrap();
         let key = ObjectKey::new("x").unwrap();
         assert!(matches!(opened.registers.create(&key, Bytes::from_static(b"r")).await, Err(Error::Remote { .. })));
         assert!(matches!(opened.immutable.create(&key, Bytes::from_static(b"i")).await, Err(Error::Remote { .. })));

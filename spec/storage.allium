@@ -1101,6 +1101,8 @@ rule CreateOnlyRegister {
     -- Create-only register put claims an absent key and refuses if already present.
     -- A second writer loses even with identical bytes.
     -- Registers live in the provider's register space, never in its unit space.
+    -- A new mutation draws its write identity from the mounted provider entropy port before the first send.
+    -- Refusal to draw leaves the register unchanged.
     -- Every typed register envelope carries a mandatory non-nil per-mutation WriteId alongside its format version and value.
     -- Distinct ordinary mutations draw fresh WriteIds so content-tagged stores such as S3 never repeat a tag across A->B->A, deletion and recreation, or value restoration.
     -- Retrying a single ambiguous mutation reuses its PreparedWrite (fixed WriteId and bytes) and keeps its doubt latched so a later Conflict or refusal never proves non-application without read-back settlement.

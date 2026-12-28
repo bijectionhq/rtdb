@@ -43,7 +43,7 @@ pub fn units() -> UnitStore {
 pub fn units_and_retirement() -> (UnitStore, ObjectRetirement) {
     let keyrings = rtdb_keys::memory::boot_clock_keyrings();
     let (opened, retirement) = MemoryBlobStore::new(memory_step::leaf_namespace(false))
-        .open_with_retirement(Arc::clone(keyrings.monotonic()), &StorageRoot::root())
+        .open_with_retirement(Arc::clone(keyrings.monotonic()), Arc::clone(keyrings.entropy()), &StorageRoot::root())
         .expect("a memory leaf opens at its root");
     let (units, _) = UnitStore::open_provider(&std::env::temp_dir(), opened, keyrings, PlaintextTier::Off)
         .expect("a unit store opens over a memory leaf");
@@ -54,7 +54,7 @@ pub fn units_and_retirement() -> (UnitStore, ObjectRetirement) {
 /// The units `leaf` holds, opened under `keyrings` with no plaintext tier, as another node opens them.
 #[allow(clippy::expect_used, reason = "A memory leaf has fixed facts, and its provider probe accepts them at the root.")]
 pub fn units_of(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>) -> UnitStore {
-    let (opened, _) = leaf.open_with_retirement(Arc::clone(keyrings.monotonic()), &StorageRoot::root()).expect("a memory leaf opens at its root");
+    let (opened, _) = leaf.open_with_retirement(Arc::clone(keyrings.monotonic()), Arc::clone(keyrings.entropy()), &StorageRoot::root()).expect("a memory leaf opens at its root");
     UnitStore::open_provider(&std::env::temp_dir(), opened, keyrings, PlaintextTier::Off).expect("a unit store opens over a memory leaf").0
 }
 
@@ -65,7 +65,7 @@ pub async fn stage_recovery_image(destination: &UnitStore, image: &CertifiedImag
     let runtime = destination.keys().runtime();
     let keyrings = rtdb_keys::memory::memory_keyrings_on(rtdb_keys::keyrings::key_lease_time(&runtime), runtime)?;
     let leaf = MemoryBlobStore::new(memory_step::leaf_namespace(true));
-    let (opened, _) = leaf.open_with_retirement(Arc::clone(keyrings.monotonic()), &StorageRoot::root())?;
+    let (opened, _) = leaf.open_with_retirement(Arc::clone(keyrings.monotonic()), Arc::clone(keyrings.entropy()), &StorageRoot::root())?;
     let (units, _) = UnitStore::open_provider(destination.scratch_parent(), opened, keyrings, PlaintextTier::Off)?;
     let staged = units.confined_to(lineage);
     let (keys, writer) = staged.publication(UploadTag::writer(staged.store(), source, WriterEpoch::GENESIS));
@@ -123,7 +123,7 @@ impl MemoryUnits {
     pub fn new() -> Self {
         let leaf = MemoryBlobStore::new(memory_step::leaf_namespace(false));
         let keyrings = rtdb_keys::memory::boot_clock_keyrings();
-        let (opened, retirement) = leaf.open_with_retirement(Arc::clone(keyrings.monotonic()), &StorageRoot::root()).expect("a memory leaf opens at its root");
+        let (opened, retirement) = leaf.open_with_retirement(Arc::clone(keyrings.monotonic()), Arc::clone(keyrings.entropy()), &StorageRoot::root()).expect("a memory leaf opens at its root");
         let units = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(&keyrings), PlaintextTier::Off)
             .expect("a unit store opens over a memory leaf").0;
         let writer = publisher(&units, WRITER_LINEAGE);
@@ -142,7 +142,7 @@ impl MemoryUnits {
     /// `decorate`: a test's observing or delaying [`BlobStore`] decorator.
     #[allow(clippy::expect_used, reason = "A memory leaf has fixed facts, and its provider probe accepts them at the root.")]
     pub fn reader(&self, decorate: impl FnOnce(Arc<dyn BlobStore>) -> Arc<dyn BlobStore>) -> UnitStore {
-        let (opened, _) = self.leaf.open_decorated(Arc::clone(self.keyrings.monotonic()), &StorageRoot::root(), decorate).expect("a memory leaf opens at its root");
+        let (opened, _) = self.leaf.open_decorated(Arc::clone(self.keyrings.monotonic()), Arc::clone(self.keyrings.entropy()), &StorageRoot::root(), decorate).expect("a memory leaf opens at its root");
         UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(&self.keyrings), PlaintextTier::Off)
             .expect("a unit store opens over a memory leaf").0
     }

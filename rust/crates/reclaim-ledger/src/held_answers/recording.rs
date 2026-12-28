@@ -270,7 +270,7 @@ mod tests {
     async fn revoked_sends_cannot_fill_a_recreated_content_tagged_key() {
         let leaf = MemoryBlobStore::content_tagged("witness-race");
         let store = mount(&leaf);
-        let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let retirement = ObjectRetirement::new(Arc::new(deletion));
         let db = Uuid::nil();
         let held = answers(store.ephemeral_custody(), db);
@@ -322,7 +322,7 @@ mod tests {
     async fn floor_collection_revokes_an_authorized_but_unobserved_send() {
         let leaf = MemoryBlobStore::new("witness-floor");
         let store = mount(&leaf);
-        let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let retirement = ObjectRetirement::new(Arc::new(deletion));
         let db = Uuid::nil();
         let held = answers(store.ephemeral_custody(), db);

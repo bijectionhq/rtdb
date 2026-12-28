@@ -348,7 +348,7 @@ mod tests {
     async fn a_probe_fails_the_armed_write_once_and_counts_reads_and_listings_in_every_space() {
         let blob = MemoryBlobStore::new("probed");
         let probe = Probe::new();
-        let (opened, _) = blob.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| probe.decorate(inner)).unwrap();
+        let (opened, _) = blob.open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| probe.decorate(inner)).unwrap();
         let key = ObjectKey::new("db/x/roots/1").unwrap();
         let ctx = ReadContext::foreground();
 

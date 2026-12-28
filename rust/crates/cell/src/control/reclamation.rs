@@ -570,7 +570,7 @@ mod tests {
             let writes = Arc::new(AtomicUsize::new(0));
             let block_watermark = Arc::new(AtomicBool::new(false));
             let (decorated, _) = blob
-                .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
+                .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| {
                     Arc::new(CountingStore {
                         inner, writes: Arc::clone(&writes), block_watermark: block_watermark.clone(),
                     })

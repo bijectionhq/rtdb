@@ -60,7 +60,7 @@ async fn a_full_register_inventory_starts_one_listing_and_carries_read_authority
 
     let probe = Probe::new();
     let (opened, _) = MemoryBlobStore::new("register-pages")
-        .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| probe.decorate(inner)).unwrap();
+        .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| probe.decorate(inner)).unwrap();
     let store = RegisterStore::new(opened.registers);
     for n in 0..2_001 {
         assert!(store.create(&format!("rows/{n:04}"), "value").await.unwrap().applied().is_some());
@@ -99,7 +99,7 @@ impl ContentTaggedStore {
     fn open() -> (Arc<Self>, RegisterStore) {
         let holder: parking_lot::Mutex<Option<Arc<Self>>> = parking_lot::Mutex::new(None);
         let (opened, _) = rtdb_blob::memory::MemoryBlobStore::new("content-tagged")
-            .open_decorated(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root(), |inner| {
+            .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root(), |inner| {
                 let store = Arc::new(Self {
                     inner,
                     objects: parking_lot::Mutex::default(),
@@ -692,7 +692,7 @@ async fn an_exchange_judges_each_reading_once_and_tells_a_lost_answer_as_unsettl
     let place = RecordPlace { key: "exchanged", format: 1, discipline: WriteDiscipline::CasThenDelete };
     let raise = |held: Option<&u64>| Ruling::<u64, ()>::Write(held.map_or(1, |held| held + 1));
     let overwrite = |value: u64| {
-        *faulty.objects.lock().values_mut().next().unwrap() = Bytes::from(encode_envelope(1, &value).unwrap());
+        *faulty.objects.lock().values_mut().next().unwrap() = Bytes::from(encode_envelope(rtdb_effects::system::entropy().as_ref(), 1, &value).unwrap());
     };
 
     // The answer is lost and the write landed: the read-back finds its identity.

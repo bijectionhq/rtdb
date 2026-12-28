@@ -1337,7 +1337,7 @@ fn a_slow_map_read_does_not_hold_a_completed_worker_or_its_successor() {
     use rtdb_cell_records::records::ControlFamily;
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
-    let (opened, _) = MemoryBlobStore::new("due-slow-map").open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+    let (opened, _) = MemoryBlobStore::new("due-slow-map").open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
     let map = ControlFamily::DueBuckets.key("p", &["map"]).unwrap();
     let qualified = opened.registers.qualify(&ObjectKey::new(map.as_str()).unwrap()).unwrap();
     let delay = BUCKET_REVIEW_EVERY * 4;
@@ -1514,7 +1514,7 @@ fn sixty_four_pending_first_summaries_yield_to_later_maintenance_before_any_read
     use rtdb_cell_records::records::ControlFamily;
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
-    let (opened, _) = MemoryBlobStore::new("due-slow-first").open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+    let (opened, _) = MemoryBlobStore::new("due-slow-first").open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
     let key = ControlFamily::DueBuckets.key("p", &["summaries"]).unwrap();
     let qualified = opened.registers.qualify(&ObjectKey::new(key.as_str()).unwrap()).unwrap();
     let delay = BUCKET_REVIEW_EVERY * 8;
@@ -1693,7 +1693,7 @@ fn interrupted_acquisition_gets_a_longer_turn_but_revocation_does_not_wait_for_t
     use rtdb_cell_records::records::ControlFamily;
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
-    let (opened, _) = MemoryBlobStore::new("due-slow-return").open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+    let (opened, _) = MemoryBlobStore::new("due-slow-return").open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
     let key = ControlFamily::DueBuckets.key("p", &["summaries"]).unwrap();
     let qualified = opened.registers.qualify(&ObjectKey::new(key.as_str()).unwrap()).unwrap();
     let effects = DeterministicEffects::new(Seed(15), FaultPlan::empty().with_call_rule(CallRule {
@@ -1872,7 +1872,7 @@ async fn a_due_that_its_databases_pool_refuses_fails_and_is_told_whatever_its_ki
         (DueKind::Erasure, true, true), (DueKind::AfterErase, true, true), (DueKind::Collect, true, true), (DueKind::Erasure, false, false),
     ] {
         let (opened, _) = rtdb_blob::memory::MemoryBlobStore::new("refused-queue")
-            .open_decorated(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root(), |inner| Arc::new(RefusedQueue { inner, queue: "due/there/" })).unwrap();
+            .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root(), |inner| Arc::new(RefusedQueue { inner, queue: "due/there/" })).unwrap();
         let registers = DueStore::new(opened.registers);
         let (cell, here, there, db) = (Cell::new("cell"), Pool::new("p"), Pool::new("there"), Db(Uuid::from_u128(1)));
         registers.control_records().publish_unnamed_route(&cell, &there, db).await.unwrap();

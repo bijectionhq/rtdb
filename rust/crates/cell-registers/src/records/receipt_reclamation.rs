@@ -1287,9 +1287,9 @@ mod tests {
         }
 
         let blob = MemoryBlobStore::new("receipt-reclamation");
-        let (plain, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let (plain, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let target: Arc<Mutex<Option<ObjectKey>>> = Arc::new(Mutex::new(None));
-        let (decorated, _) = blob.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
+        let (decorated, _) = blob.open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| {
             Arc::new(ConflictOnce { inner, target: Arc::clone(&target) })
         }).unwrap();
         let records = ControlRecords::new(decorated.registers);

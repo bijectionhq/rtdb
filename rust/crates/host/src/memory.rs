@@ -249,7 +249,7 @@ impl MemoryMedia {
         let key_buckets = [Arc::new(keyhome::MemoryKeyBucket::new("primary")), Arc::new(keyhome::MemoryKeyBucket::new("secondary"))];
         let (key_home, log_keys) = key_homes(&key_buckets, [primary.clone(), recovery.clone()], kms_key, &effects)?;
         let registers_store = MemoryBlobStore::new(format!("{MEMORY_CELL}-registers"));
-        let (registers, _) = registers_store.open_with_retirement(Arc::clone(effects.monotonic()), &StorageRoot::root())?;
+        let (registers, _) = registers_store.open_with_retirement(Arc::clone(effects.monotonic()), Arc::clone(effects.entropy()), &StorageRoot::root())?;
         Ok(Self {
             keys: LocalKeyService::new(effects.entropy().clone()),
             effects,
@@ -310,7 +310,7 @@ impl MemoryMedia {
 
         let (keepers, ports) = self.ports.fork_snapshot(&effects)?;
         let registers_store = self.registers_store.fork_snapshot();
-        let (registers_opened, _) = registers_store.open_with_retirement(Arc::clone(effects.monotonic()), &StorageRoot::root())?;
+        let (registers_opened, _) = registers_store.open_with_retirement(Arc::clone(effects.monotonic()), Arc::clone(effects.entropy()), &StorageRoot::root())?;
         let objects = self.objects.fork_snapshot();
         let heads = Arc::new(clone_key_bucket(&self.heads));
         let primary = Arc::new(clone_key_bucket(&self.primary));
@@ -506,7 +506,7 @@ impl MemoryMedia {
             keeper_pool);
         let scope = identity.scope();
         let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
-        let (opened, retirement) = self.objects.open_with_retirement(Arc::clone(self.effects.monotonic()), &root)?;
+        let (opened, retirement) = self.objects.open_with_retirement(Arc::clone(self.effects.monotonic()), Arc::clone(self.effects.entropy()), &root)?;
         let due_keys = self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?;
         let grants = rtdb_cell_registers::grant_roots::GrantRoots::new(
             self.registers.clone(),
@@ -555,7 +555,7 @@ impl MemoryMedia {
         self.registered_log_pool(pool).await?;
         let scope = identity.scope();
         let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
-        let (opened, _retirement) = self.objects.open_with_retirement(Arc::clone(self.effects.monotonic()), &root)?;
+        let (opened, _retirement) = self.objects.open_with_retirement(Arc::clone(self.effects.monotonic()), Arc::clone(self.effects.entropy()), &root)?;
         let storage = StorageMedia {
             domain: self.key_home.domain().clone(),
             opened: self.binding(),
@@ -585,7 +585,7 @@ impl MemoryMedia {
             keeper_pool);
         let scope = identity.scope();
         let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
-        let (opened, _retirement) = self.objects.open_with_retirement(Arc::clone(self.effects.monotonic()), &root)?;
+        let (opened, _retirement) = self.objects.open_with_retirement(Arc::clone(self.effects.monotonic()), Arc::clone(self.effects.entropy()), &root)?;
         let storage = StorageMedia {
             domain: self.key_home.domain().clone(),
             opened: self.binding(),

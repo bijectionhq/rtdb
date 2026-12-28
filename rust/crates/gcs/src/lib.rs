@@ -42,9 +42,10 @@ impl GcsConfig {
         http: HttpClient<Infrastructure>,
         credentials: Arc<dyn credential_port::GcsCredentialPort>,
         io: Arc<IoRegion>,
+        entropy: Arc<dyn bijection_effects::Entropy>,
         storage_root: &StorageRoot,
     ) -> Result<OpenedProvider> {
-        open::probe(self, http, credentials, io).await?.open(storage_root)
+        open::probe(self, http, credentials, io, entropy).await?.open(storage_root)
     }
 
     /// Opens the retirement handle moved only to pass D's collector.
@@ -53,8 +54,9 @@ impl GcsConfig {
         http: HttpClient<Infrastructure>,
         credentials: Arc<dyn credential_port::GcsCredentialPort>,
         io: Arc<IoRegion>,
+        entropy: Arc<dyn bijection_effects::Entropy>,
         storage_root: &StorageRoot,
     ) -> Result<RetirementHandle> {
-        open::probe(self, http, credentials, io).await?.retirement(storage_root)
+        open::probe(self, http, credentials, io, entropy).await?.retirement(storage_root)
     }
 }

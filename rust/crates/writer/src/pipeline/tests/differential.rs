@@ -385,7 +385,7 @@ impl DifferentialCell {
         let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
         let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");
         let (opened, retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
-            .open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root())
+            .open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root())
             .expect("a memory leaf opens at its root");
         let (units, _spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(&std::env::temp_dir(),
             opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off,

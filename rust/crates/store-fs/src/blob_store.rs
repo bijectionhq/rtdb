@@ -72,9 +72,9 @@ impl FsConfig {
         storage_root: &StorageRoot,
     ) -> Result<OpenedProvider> {
         let clock = Arc::clone(io.monotonic());
-        let (store, profile) = open_probed(self, io, entropy).await?;
+        let (store, profile) = open_probed(self, io, Arc::clone(&entropy)).await?;
         let leases = store.ephemeral();
-        OpenedProvider::from_probed(clock, profile, store, leases, storage_root)
+        OpenedProvider::from_probed(clock, entropy, profile, store, leases, storage_root)
     }
 
     /// Opens the retirement handle for pass D's collector over the same probed filesystem namespace.

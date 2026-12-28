@@ -246,7 +246,7 @@ impl rtdb_recovery_proof::replaced::ControlStatements for SignsAsOne {
 
 fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (Fixture, Arc<UnitStore>) {
     let blob = MemoryBlobStore::new("ns-collection");
-    let (opened, retirement) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+    let (opened, retirement) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
     let (keys, key_retirement) = rtdb_keys::memory::LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();
     let lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets> = Arc::new(rtdb_keys::memory::FixedLineageSecret);
     let (units, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(&keyrings), PlaintextTier::Off).unwrap();
@@ -2505,7 +2505,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
     let claims_prefix = rtdb_unit_store::collection_kind::CollectionKind::Claim.of(CHILD).unwrap().to_string();
 
     let blob = MemoryBlobStore::new("ns-collection-race");
-    let (opened, retirement) = blob.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), {
+    let (opened, retirement) = blob.open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), {
         let armed = Arc::clone(&armed);
         let fired = Arc::clone(&fired);
         let store_slot = Arc::clone(&store_slot);

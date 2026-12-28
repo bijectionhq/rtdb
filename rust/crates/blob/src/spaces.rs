@@ -624,9 +624,11 @@ impl LeaseSpace {
 /// Passive handle covering ONLY the `registers/` prefix under [`StorageRoot`].
 /// Always permits tag-CAS replace and tagged delete, including for cells (Pass L §3.1).
 #[derive(Clone)]
-pub struct RegisterSpace(MountedSpace);
+pub struct RegisterSpace(MountedSpace, Arc<dyn bijection_effects::Entropy>);
 
 impl RegisterSpace {
+    pub fn entropy(&self) -> &dyn bijection_effects::Entropy { self.1.as_ref() }
+
     pub fn monotonic(&self) -> &dyn bijection_effects::Monotonic { self.0.clock.as_ref() }
 
     /// Keep a ready answer when both it and the register deadline are ready.
@@ -638,8 +640,10 @@ impl RegisterSpace {
         }
     }
 
-    pub(crate) fn new(clock: Arc<dyn bijection_effects::Monotonic>, store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self(MountedSpace { clock, store, prefix: Self::physical_prefix(root)? }))
+    pub(crate) fn new(clock: Arc<dyn bijection_effects::Monotonic>, entropy: Arc<dyn bijection_effects::Entropy>,
+        store: Arc<dyn BlobStore>, root: &StorageRoot,
+    ) -> Result<Self> {
+        Ok(Self(MountedSpace { clock, store, prefix: Self::physical_prefix(root)? }, entropy))
     }
 
     /// The provider prefix of the register mount under this storage root.
@@ -670,7 +674,7 @@ impl RegisterSpace {
         consultation: rtdb_effects::deterministic::Consultation,
         process: rtdb_effects::deterministic::ProcessIdentity,
     ) -> Self {
-        Self(self.0.faulty(consultation, process))
+        Self(self.0.faulty(consultation, process), self.1)
     }
 
     pub async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
@@ -825,6 +829,7 @@ impl OpenedProvider {
     /// writes (the filesystem), and the leaf itself where its one write carries no client barrier (object stores, memory).
     pub fn from_probed(
         clock: Arc<dyn bijection_effects::Monotonic>,
+        entropy: Arc<dyn bijection_effects::Entropy>,
         profile: ProviderProfile,
         store: Arc<dyn BlobStore>,
         leases: Arc<dyn BlobStore>,
@@ -836,7 +841,7 @@ impl OpenedProvider {
         let units = UnitSpace::new(Arc::clone(&clock), Arc::clone(&store), root)?;
         let leases = LeaseSpace::new(Arc::clone(&clock), leases, root)?;
         let immutable = ImmutableSpace::new(Arc::clone(&clock), Arc::clone(&store), root)?;
-        let registers = RegisterSpace::new(clock, store, root)?;
+        let registers = RegisterSpace::new(clock, entropy, store, root)?;
         Ok(Self { profile, units, leases, immutable, registers })
     }
 
@@ -894,7 +899,7 @@ mod tests {
     #[tokio::test]
     async fn only_the_same_generation_reuses_the_observed_marker_tag() {
         let store = MemoryBlobStore::content_tagged("lease-resume");
-        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let leases = opened.leases;
         let key = ObjectKey::new("witness").unwrap();
         let ctx = ReadContext::foreground();
@@ -945,7 +950,7 @@ mod tests {
         use crate::upload::CancelSettlement;
 
         let store = MemoryBlobStore::without_native_sha256("fork-settlement");
-        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let forks = opened.units.fork_uploads();
         let key = ObjectKey::new("object").unwrap();
         let id = ForkUploadId(uuid::Uuid::from_u128(1));
@@ -967,7 +972,7 @@ mod tests {
         use std::{future, time::Duration};
 
         let store = MemoryBlobStore::new("shared");
-        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         assert_eq!(opened.registers.within(Duration::ZERO, future::ready(7)).await, Some(7));
         assert_eq!(opened.registers.within(Duration::ZERO, future::pending::<u8>()).await, None);
     }
@@ -979,7 +984,7 @@ mod tests {
             (StorageRoot::root(), ""),
             (StorageRoot::parse("realm/é").unwrap(), "realm/é/"),
         ] {
-            let (opened, retirement) = store.open_with_retirement(rtdb_effects::system::monotonic(), &root).unwrap();
+            let (opened, retirement) = store.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &root).unwrap();
             let key = ObjectKey::new("catalog/space/page").unwrap();
             assert!(retirement.covers_registers(&opened.registers));
             assert!(retirement.covers_leases(&opened.leases));
@@ -993,7 +998,7 @@ mod tests {
                 assert_eq!(read.join(&key).unwrap(), retirement.root.space_key(space, Some(&key)).unwrap());
             }
             let sibling = StorageRoot::parse(&format!("{parent}other")).unwrap();
-            let (_, unrelated) = store.open_with_retirement(rtdb_effects::system::monotonic(), &sibling).unwrap();
+            let (_, unrelated) = store.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &sibling).unwrap();
             assert!(!unrelated.covers_registers(&opened.registers));
             assert!(!unrelated.covers_leases(&opened.leases));
         }
@@ -1002,7 +1007,7 @@ mod tests {
     #[tokio::test]
     async fn a_completion_that_names_another_object_is_corrupt_and_never_absent() {
         let store = MemoryBlobStore::new("shared");
-        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let (key, bytes) = (ObjectKey::new("object").unwrap(), Bytes::from_static(b"content"));
         let token = opened.units.stage(&key, StagePayload(bytes.clone())).await.unwrap();
         opened.units.complete_staged(&token, sha256(&bytes), bytes.len() as u64).await.unwrap();
@@ -1023,9 +1028,9 @@ mod tests {
     #[tokio::test]
     async fn staged_operations_refuse_tokens_outside_the_mount() {
         let store = MemoryBlobStore::new("shared");
-        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let (opened, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let other_root = StorageRoot::parse("other").unwrap();
-        let (other, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), &other_root).unwrap();
+        let (other, _) = store.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &other_root).unwrap();
         let key = ObjectKey::new("object").unwrap();
         let bytes = Bytes::from_static(b"content");
         let unit = opened.units;

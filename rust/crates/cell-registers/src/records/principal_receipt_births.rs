@@ -1026,7 +1026,7 @@ mod tests {
             "owner": { "actor": &holder.actor, "issued_key": &holder.issued_key },
             "birth": { "database": original.database(), "feed_key": original.feed_key() }
         });
-        let legacy = encode_envelope(1, &row).unwrap();
+        let legacy = encode_envelope(rtdb_effects::system::entropy().as_ref(), 1, &row).unwrap();
         let key = holder.key(&cell).unwrap();
         records.store().create(key.as_str(), legacy).await.unwrap().applied().unwrap();
 
@@ -1583,7 +1583,7 @@ mod tests {
         let blob = MemoryBlobStore::new("receipt-births");
         let writes = Arc::new(AtomicUsize::new(0));
         let lists = Arc::new(AtomicUsize::new(0));
-        let (decorated, _) = blob.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
+        let (decorated, _) = blob.open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| {
             Arc::new(CountingStore { inner, writes: Arc::clone(&writes), lists: Arc::clone(&lists) })
         }).unwrap();
         let records = ControlRecords::new(decorated.registers);
@@ -1673,9 +1673,9 @@ mod tests {
         }
 
         let blob = MemoryBlobStore::new("receipt-births");
-        let (plain, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let (plain, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let fault: Arc<Mutex<Option<(ObjectKey, Fault)>>> = Arc::new(Mutex::new(None));
-        let (decorated, _) = blob.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
+        let (decorated, _) = blob.open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| {
             Arc::new(DeleteFaultStore { inner, fault: Arc::clone(&fault) })
         }).unwrap();
         let records = ControlRecords::new(decorated.registers);
@@ -1754,7 +1754,7 @@ mod tests {
             issued_key: BoundedIdentity::new(Timestamp(50), [0xbb; 32]).unwrap(),
             ..owner("ada", 2)
         };
-        let legacy_bytes = encode_envelope(1, &serde_json::json!({ "legacy": true })).unwrap();
+        let legacy_bytes = encode_envelope(rtdb_effects::system::entropy().as_ref(), 1, &serde_json::json!({ "legacy": true })).unwrap();
         records.store().create(malformed_owner.key(&cell).unwrap().as_str(), legacy_bytes).await.unwrap().applied().unwrap();
 
         let mut expired = Vec::new();

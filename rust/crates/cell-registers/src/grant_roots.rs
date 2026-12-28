@@ -70,26 +70,26 @@ impl<'a> GrantRootRegisters<'a> {
         Ok(Sha256::new_with_prefix(b"rtdb.authz/grant-root-source/v1\0").chain_update(Self::key(cell)?.as_bytes()).finalize().into())
     }
 
-    pub fn encode(incarnation: Uuid, roots: &CellPolicySnapshot) -> Result<Vec<u8>> {
+    pub fn encode(&self, incarnation: Uuid, roots: &CellPolicySnapshot) -> Result<Vec<u8>> {
         if !valid_snapshot(incarnation, roots) {
             return Err(invalid_roots());
         }
-        encode_envelope(GRANT_ROOTS_FORMAT, &Snapshot { incarnation, roots: roots.clone() })
+        encode_envelope(self.store.entropy(), GRANT_ROOTS_FORMAT, &Snapshot { incarnation, roots: roots.clone() })
     }
 
     /// Installs the empty predecessor of the grant-root stream for the activated `incarnation`, once.
     /// A register already holding another incarnation keeps the epoch closed.
     pub(crate) async fn install_epoch(&self, cell: &Cell, incarnation: Uuid) -> Result<()> {
         let key = Self::key(cell)?;
-        if let CasOutcome::Applied(_) = self.store.create(&key, Self::encode(incarnation, &CellPolicySnapshot::genesis())?).await? {
+        if let CasOutcome::Applied(_) = self.store.create(&key, self.encode(incarnation, &CellPolicySnapshot::genesis())?).await? {
             return Ok(());
         }
         let held = self.current(cell).await?.map(|record| record.value.incarnation.as_u128());
         if roots_step::installed_epoch(held, incarnation.as_u128()) { Ok(()) } else { Err(invalid_roots()) }
     }
 
-    fn encode_signer(signer: &PoolSignerSlot) -> Result<Vec<u8>> {
-        encode_envelope(POOL_SIGNER_FORMAT, &SignerSnapshot { signer: signer.clone() })
+    fn encode_signer(&self, signer: &PoolSignerSlot) -> Result<Vec<u8>> {
+        encode_envelope(self.store.entropy(), POOL_SIGNER_FORMAT, &SignerSnapshot { signer: signer.clone() })
     }
 
     pub async fn current(&self, cell: &Cell) -> Result<Option<Tagged<HeldRoots>>> {
@@ -221,7 +221,7 @@ impl PolicyWrite for CellRegister<'_> {
         let (value, observed) = successor.into_parts();
         match self.grants.registers.cas(
             Expected::held(&observed.tag),
-            GrantRootRegisters::encode(observed.incarnation, &value)?,
+            GrantRootRegisters::new(&self.grants.registers).encode(observed.incarnation, &value)?,
         ).await? {
             CasOutcome::Applied(_) => Ok(()),
             CasOutcome::Conflict => Err(write_conflict()),
@@ -247,7 +247,7 @@ impl SignerRegisterWrite for SignerRegister<'_> {
         let slot = value.ok_or_else(invalid_roots)?;
         match self.grants.registers.cas(
             Expected::at(&GrantRootRegisters::signer_key(self.pool)?, observed.as_ref())?,
-            GrantRootRegisters::encode_signer(&slot)?,
+            GrantRootRegisters::new(&self.grants.registers).encode_signer(&slot)?,
         ).await? {
             CasOutcome::Applied(_) => Ok(()),
             CasOutcome::Conflict => Err(write_conflict()),
@@ -368,7 +368,7 @@ mod tests {
             write_id: Uuid::new_v4(), incarnation: Uuid::from_u128(7), roots: PreviousRoots { version: 0, roots: Default::default() },
         };
         store
-            .create(&GrantRootRegisters::key(&cell).unwrap(), encode_envelope(7, &legacy).unwrap())
+            .create(&GrantRootRegisters::key(&cell).unwrap(), encode_envelope(rtdb_effects::system::entropy().as_ref(), 7, &legacy).unwrap())
             .await
             .unwrap();
         let error = GrantRootRegisters { store: &store }.current(&cell).await.err().unwrap();
@@ -461,7 +461,7 @@ mod tests {
         assert_eq!(grants.genesis(&root).await.unwrap(), Genesis::Registered);
         let held = registers.current(&grants.cell).await.unwrap().unwrap().value;
         assert_eq!((held.incarnation, held.roots.version()), (Uuid::from_u128(7), 1));
-        assert!(GrantRootRegisters::encode(Uuid::nil(), &held.roots).is_err());
-        assert!(GrantRootRegisters::encode(Uuid::from_u128(7), &CellPolicySnapshot::genesis()).is_ok());
+        assert!(registers.encode(Uuid::nil(), &held.roots).is_err());
+        assert!(registers.encode(Uuid::from_u128(7), &CellPolicySnapshot::genesis()).is_ok());
     }
 }

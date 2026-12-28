@@ -172,7 +172,7 @@ impl Marks {
         let marks = Arc::new(Self {
             inner: leaf.clone(), failing: Default::default(), reads: Default::default(), suspension_reads: Default::default(),
         });
-        let (opened, _) = leaf.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |_| Arc::clone(&marks) as Arc<dyn rtdb_blob::BlobStore>)
+        let (opened, _) = leaf.open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |_| Arc::clone(&marks) as Arc<dyn rtdb_blob::BlobStore>)
             .expect("a memory leaf opens at its root");
         (marks, opened.registers)
     }
@@ -471,7 +471,7 @@ impl Cell {
     ) -> Self {
         let leaf = MemoryBlobStore::new("test");
         let reads = Probe::new();
-        let (opened, retirement) = leaf.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |blob| reads.decorate(blob))
+        let (opened, retirement) = leaf.open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |blob| reads.decorate(blob))
             .expect("a memory leaf opens at its root");
         let objects = ObjectRetirement::new(Arc::new(retirement));
         let (units, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, Arc::clone(&keyrings), PlaintextTier::Off)
@@ -625,7 +625,7 @@ impl Cell {
 
 /// The units a provider `leaf` holds, opened under `keyrings` as another node would open them.
 pub fn open_leaf(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>) -> UnitStore {
-    let (opened, _) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).expect("a memory leaf opens at its root");
+    let (opened, _) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).expect("a memory leaf opens at its root");
     UnitStore::open_provider(&std::env::temp_dir(), opened, keyrings, PlaintextTier::Off).expect("a unit store opens over the leaf").0
 }
 

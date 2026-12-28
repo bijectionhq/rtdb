@@ -22,7 +22,7 @@ const EMPTY: &str = r#"{"kind":"storage#objects"}"#;
 async fn a_soft_delete_policy_refuses_the_mount() {
     let replies = [("GET", "b/bucket?", r#"{"name":"bucket","location":"EU","softDeletePolicy":{"retentionDurationSeconds":"604800"}}"#)];
     exchange(&replies, |config, http| async move {
-        let opened = config.open(http, Arc::new(Credentials), io(), &root()).await;
+        let opened = config.open(http, Arc::new(Credentials), io(), rtdb_effects::system::entropy(), &root()).await;
         assert!(matches!(opened, Err(Error::ProbeRefused { .. })));
     }).await;
 }
@@ -35,7 +35,7 @@ async fn billed_inventory_preserves_the_mount_and_the_opaque_cursor() {
         ("GET", "pageToken=a%2Bb&versions=true", SECOND),
     ];
     exchange(&replies, |config, http| async move {
-        let opened = config.open(http, Arc::new(Credentials), io(), &root()).await.unwrap();
+        let opened = config.open(http, Arc::new(Credentials), io(), rtdb_effects::system::entropy(), &root()).await.unwrap();
         let Versioning::Versioned(inventory) = opened.profile.versioning else { panic!() };
         let prefix = ObjectKey::new("registers").unwrap();
         let page = inventory.list_versions(Some(&prefix), None, 2).await.unwrap();
@@ -64,7 +64,7 @@ async fn retirement_deletes_only_exact_generations_and_checks_again() {
         ];
         if final_page == FIRST { replies.push(("GET", "pageToken=a%2Bb", EMPTY)); }
         exchange(&replies, |config, http| async move {
-            let retirement = config.open_retirement(http, Arc::new(Credentials), io(), &root()).await.unwrap();
+            let retirement = config.open_retirement(http, Arc::new(Credentials), io(), rtdb_effects::system::entropy(), &root()).await.unwrap();
             let result = retirement.erase(FamilySpace::Register, &ObjectKey::new("a").unwrap()).await;
             if final_page == EMPTY {
                 assert_eq!(result.unwrap(), EraseOutcome::Settled);
@@ -83,7 +83,7 @@ async fn a_repeated_generation_refuses_the_scan_before_any_delete() {
         ("GET", "pageToken=a%2Bb", r#"{"kind":"storage#objects","items":[{"name":"app/db/registers/a","generation":"8","size":"2"}]}"#),
     ];
     exchange(&replies, |config, http| async move {
-        let retirement = config.open_retirement(http, Arc::new(Credentials), io(), &root()).await.unwrap();
+        let retirement = config.open_retirement(http, Arc::new(Credentials), io(), rtdb_effects::system::entropy(), &root()).await.unwrap();
         let result = retirement.erase(FamilySpace::Register, &ObjectKey::new("a").unwrap()).await;
         assert!(matches!(result, Err(Error::InvalidInventory { .. })));
     }).await;

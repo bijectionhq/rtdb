@@ -153,7 +153,7 @@ async fn controls(
     let creds = Arc::new(rtdb_s3::aws_credentials::AwsBoundCredentials::from_provider(
         scope.credentials().clone(), Arc::clone(effects.wall()),
     ));
-    let opened = cfg.open(scope.http().clone(), creds, rtdb_blob::IoRegion::new(Arc::clone(effects.monotonic())), &StorageRoot::root()).await?;
+    let opened = cfg.open(scope.http().clone(), creds, rtdb_blob::IoRegion::new(Arc::clone(effects.monotonic())), Arc::clone(effects.entropy()), &StorageRoot::root()).await?;
     Ok(opened.registers)
 }
 

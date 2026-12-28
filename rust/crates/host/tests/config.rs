@@ -480,7 +480,7 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
 
     let configuration = decode("{}").unwrap();
     let (opened, retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
-        .open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root())
+        .open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root())
         .unwrap();
     let media = StorageMedia {
         domain: rtdb_domain::storage_domain::StorageDomain::new("pool-a").unwrap(),

@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn the_terminal_register_refuses_a_decision_without_its_original_scope() {
-        let old = encode_envelope(2, &TerminalRecord::Sealed(decision(1))).unwrap();
+        let old = encode_envelope(rtdb_effects::system::entropy().as_ref(), 2, &TerminalRecord::Sealed(decision(1))).unwrap();
         assert_eq!(decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, &old).unwrap_err().code.name,
             "rtdb.directory/format-unsupported");
     }
@@ -258,7 +258,7 @@ mod tests {
             TerminalRecord::Dropped(decision(1)),
         ] {
             let scoped = ScopedTerminalRecord { pool: Pool::new("p"), name: "orders".into(), record, retain_until: None };
-            let bytes = encode_envelope(TERMINAL_REGISTER_FORMAT, &scoped).unwrap();
+            let bytes = encode_envelope(rtdb_effects::system::entropy().as_ref(), TERMINAL_REGISTER_FORMAT, &scoped).unwrap();
             assert_eq!(decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, &bytes).unwrap(), scoped);
         }
     }

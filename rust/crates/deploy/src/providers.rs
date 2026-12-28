@@ -544,8 +544,8 @@ async fn cloud_objects(
             let creds: Arc<dyn rtdb_s3::credential_port::S3CredentialPort> =
                 Arc::new(rtdb_s3::aws_credentials::AwsBoundCredentials::from_provider(scope.credentials().clone(), wall));
             let http = scope.http().clone();
-            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
-            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
+            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), Arc::clone(effects.entropy()), root).await?;
+            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, Arc::clone(effects.entropy()), root).await?)) } else { None };
             Ok(OpenedObjects { opened, retirement })
         }
         CloudObjects::Azure { storage_account, container, prefix, token_file, ca_certificate } => {
@@ -563,8 +563,8 @@ async fn cloud_objects(
             config.prefix = prefix.clone();
             let http = object_http(config.endpoint()?.as_str(), ca_certificate, effects)?;
             let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> = Arc::new(object_token::ObjectToken::new(token_file.clone(), Arc::clone(&wall)));
-            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
-            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
+            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), Arc::clone(effects.entropy()), root).await?;
+            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, Arc::clone(effects.entropy()), root).await?)) } else { None };
             Ok(OpenedObjects { opened, retirement })
         }
     }

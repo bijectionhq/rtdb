@@ -2132,7 +2132,7 @@ mod tests {
         use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
         use rtdb_identity::{Certified, PoolAddress, PoolRole};
 
-        let (opened, _) = MemoryBlobStore::new("membership-peer-read").open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let (opened, _) = MemoryBlobStore::new("membership-peer-read").open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let registers = Registers::new(opened.registers.clone());
         let pool = Pool::new("pool");
         let cell = Cell::new("cell");
@@ -2249,7 +2249,7 @@ mod tests {
         use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
         let (opened, _) = MemoryBlobStore::new("first-membership-probe")
-            .open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+            .open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let pool = Pool::new("first");
         let records = Registers::new(opened.registers.clone()).control_records();
         let key = ControlRecords::membership_summary_key(&pool).unwrap();
@@ -2291,7 +2291,7 @@ mod tests {
         use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
         let (opened, _) = MemoryBlobStore::new("late-dispatch-waiter")
-            .open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+            .open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let pool = Pool::new("first");
         let records = Registers::new(opened.registers.clone()).control_records();
         let key = ControlRecords::membership_summary_key(&pool).unwrap();

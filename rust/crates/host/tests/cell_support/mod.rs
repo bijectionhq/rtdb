@@ -464,7 +464,7 @@ impl Cell {
     /// The domain's units at the provider leaf, opened under `keyrings` as a node opens them, with the leaf's
     /// retirement.
     fn open_objects(&self, keyrings: Arc<UnitKeyrings>) -> (rtdb_unit_store::unit_store::UnitStore, rtdb_blob::ProviderSpaces, rtdb_blob::RetirementHandle) {
-        let (opened, retirement) = self.objects.open_with_retirement(rtdb_effects::system::monotonic(), &rtdb_blob::StorageRoot::root())
+        let (opened, retirement) = self.objects.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &rtdb_blob::StorageRoot::root())
             .expect("a memory leaf opens at its root");
         let (units, spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(&std::env::temp_dir(),
             opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off,

@@ -128,12 +128,9 @@ pub struct WriteId(uuid::Uuid);
 
 impl WriteId {
     /// Mints a fresh non-nil 128-bit random write identity.
-    pub fn fresh() -> Self {
-        let mut id = uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes());
-        while id.is_nil() {
-            id = uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes());
-        }
-        Self(id)
+    pub fn fresh(entropy: &dyn bijection_effects::Entropy) -> Result<Self> {
+        rtdb_effects::entropy::uuid_from(entropy).map(uuid::Uuid::from_bytes).map(Self)
+            .map_err(|_| rtdb_value::errors::entropy_failed())
     }
 
     /// Wraps `id`, refusing the nil UUID.
@@ -146,12 +143,12 @@ impl WriteId {
     }
 
     /// A fresh identity that differs from the one it takes the place of.
-    fn after(replaced: Self) -> Self {
-        let mut write = Self::fresh();
+    fn after(entropy: &dyn bijection_effects::Entropy, replaced: Self) -> Result<Self> {
+        let mut write = Self::fresh(entropy)?;
         while write == replaced {
-            write = Self::fresh();
+            write = Self::fresh(entropy)?;
         }
-        write
+        Ok(write)
     }
 }
 
@@ -651,12 +648,12 @@ struct Offer {
 }
 
 impl Offer {
-    fn of<T: Serialize>(place: RecordPlace<'_>, proposal: &Proposal<T, Identified<T>>) -> Result<Self> {
+    fn of<T: Serialize>(entropy: &dyn bijection_effects::Entropy, place: RecordPlace<'_>, proposal: &Proposal<T, Identified<T>>) -> Result<Self> {
         let (precondition, write) = match proposal.over() {
-            None => (WritePrecondition::Absent, WriteId::fresh()),
+            None => (WritePrecondition::Absent, WriteId::fresh(entropy)?),
             Some(held) => {
                 check_replace(place.discipline)?;
-                (held.as_precondition(), WriteId::after(held.write))
+                (held.as_precondition(), WriteId::after(entropy, held.write)?)
             }
         };
         let bytes = Bytes::from(encode_envelope_with_id(place.format, write, proposal.next())?);
@@ -681,8 +678,8 @@ struct Envelope<T> {
 }
 
 /// Encodes `value` inside the versioned register envelope with a fresh [`WriteId`].
-pub fn encode_envelope<T: Serialize>(format: u32, value: &T) -> Result<Vec<u8>> {
-    encode_envelope_with_id(format, WriteId::fresh(), value)
+pub fn encode_envelope<T: Serialize>(entropy: &dyn bijection_effects::Entropy, format: u32, value: &T) -> Result<Vec<u8>> {
+    encode_envelope_with_id(format, WriteId::fresh(entropy)?, value)
 }
 
 /// Encodes `value` inside the versioned register envelope under the caller-supplied [`WriteId`].
@@ -761,6 +758,13 @@ pub struct RegisterStore {
 }
 
 impl RegisterStore {
+    pub fn entropy(&self) -> &dyn bijection_effects::Entropy { self.space.entropy() }
+
+    pub fn fresh_uuid(&self) -> Result<uuid::Uuid> {
+        rtdb_effects::entropy::uuid_from(self.entropy()).map(uuid::Uuid::from_bytes)
+            .map_err(|_| rtdb_value::errors::entropy_failed())
+    }
+
     pub fn new(space: RegisterSpace) -> Self {
         Self { space, context: ReadContextSource::fixed(ReadContext::foreground()) }
     }
@@ -776,7 +780,7 @@ impl RegisterStore {
     #[allow(clippy::expect_used, reason = "A memory leaf has fixed facts, and its provider probe accepts them at the root.")]
     pub fn in_memory() -> Self {
         let (opened, _) = MemoryBlobStore::new("registers")
-            .open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root())
+            .open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root())
             .expect("an in-memory provider leaf opens at the storage root");
         Self::new(opened.registers)
     }
@@ -872,7 +876,7 @@ impl RegisterStore {
             Judged::Refused(refusal) => return Ok(std::ops::ControlFlow::Break(Exchanged::Refused(refusal))),
             Judged::Write(proposal) => proposal,
         };
-        let offer = Offer::of(place, &proposal)?;
+        let offer = Offer::of(self.entropy(), place, &proposal)?;
         if rtdb_buggify::buggify!("store::race_prepared_cas") {
             rtdb_effects::yield_now().await;
         }
@@ -1371,7 +1375,7 @@ impl<T: Serialize> Register<T> {
     /// Prepares one create-on-absence mutation with a fresh [`WriteId`].
     pub fn prepare_create(&self, key: &RegisterKey, value: &T) -> Result<PreparedWrite<T>> {
         self.check_family(key.family())?;
-        let write = WriteId::fresh();
+        let write = WriteId::fresh(self.store.entropy())?;
         let bytes = Bytes::from(encode_envelope_with_id(self.family.format(), write, value)?);
         Ok(PreparedWrite {
             key: key.clone(),
@@ -1388,7 +1392,7 @@ impl<T: Serialize> Register<T> {
     pub fn prepare_replace(&self, observed: &Identified<T>, value: &T) -> Result<PreparedWrite<T>> {
         let key = self.key_of(&observed.tag)?;
         self.require_replace()?;
-        let write = WriteId::after(observed.write);
+        let write = WriteId::after(self.store.entropy(), observed.write)?;
         let bytes = Bytes::from(encode_envelope_with_id(self.family.format(), write, value)?);
         Ok(PreparedWrite {
             key,
@@ -1438,7 +1442,7 @@ impl<T: Serialize> Register<T> {
     /// Creates the register conditionally on absence with a fresh [`WriteId`].
     pub async fn create(&self, key: &RegisterKey, value: &T) -> Result<CasOutcome> {
         self.check_family(key.family())?;
-        self.store.create(key.as_str(), encode_envelope(self.family.format(), value)?).await
+        self.store.create(key.as_str(), encode_envelope(self.store.entropy(), self.family.format(), value)?).await
     }
 
     /// Writes `value` with a fresh [`WriteId`] where the register still stands as `expected`.
@@ -1447,7 +1451,7 @@ impl<T: Serialize> Register<T> {
         if matches!(expected.standing(), tag::Standing::Held(_)) {
             self.require_replace()?;
         }
-        self.store.cas(expected, encode_envelope(self.family.format(), value)?).await
+        self.store.cas(expected, encode_envelope(self.store.entropy(), self.family.format(), value)?).await
     }
 
     /// Writes `value` over exactly what `observed` read: a create where it read nothing, a replace under its tag otherwise.
@@ -1575,15 +1579,26 @@ mod tests {
 
     #[test]
     fn envelope_refuses_unknown_format() {
-        let bytes = encode_envelope(1, &Counter { n: 7 }).unwrap();
+        let bytes = encode_envelope(rtdb_effects::system::entropy().as_ref(), 1, &Counter { n: 7 }).unwrap();
         let err = decode_envelope::<Counter>(2, &bytes).unwrap_err();
         assert_eq!(err.code.name, "rtdb.directory/format-unsupported");
     }
 
     #[test]
+    fn register_encoding_refuses_a_failed_write_identity_draw() {
+        struct Refuse;
+        impl bijection_effects::Entropy for Refuse {
+            fn fill_bytes(&self, _: &mut [u8]) -> std::result::Result<(), bijection_effects::EntropyFailed> {
+                Err(bijection_effects::EntropyFailed)
+            }
+        }
+        assert!(encode_envelope(&Refuse, 2, &Counter { n: 7 }).is_err());
+    }
+
+    #[test]
     fn envelope_requires_non_nil_write_identity_and_mints_fresh_bytes_per_write() {
-        let first = encode_envelope(2, &Counter { n: 7 }).unwrap();
-        let second = encode_envelope(2, &Counter { n: 7 }).unwrap();
+        let first = encode_envelope(rtdb_effects::system::entropy().as_ref(), 2, &Counter { n: 7 }).unwrap();
+        let second = encode_envelope(rtdb_effects::system::entropy().as_ref(), 2, &Counter { n: 7 }).unwrap();
         assert_ne!(first, second, "distinct ordinary mutations carry distinct write identities");
         let (v1, id1) = decode_envelope_with_id::<Counter>(2, &first).unwrap();
         let (v2, id2) = decode_envelope_with_id::<Counter>(2, &second).unwrap();
@@ -1793,7 +1808,7 @@ mod tests {
         }
 
         let (opened, _) = MemoryBlobStore::new("short-pages")
-            .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| Arc::new(ShortPages(inner))).unwrap();
+            .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| Arc::new(ShortPages(inner))).unwrap();
         let store = RegisterStore::new(opened.registers);
         for name in ["a", "b", "c", "d"] {
             store.create(&format!("rtdb/pool/p/{name}"), &b"x"[..]).await.unwrap();

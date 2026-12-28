@@ -51,9 +51,10 @@ impl S3Config {
         http: AwsHttpClient,
         credentials: Arc<dyn credential_port::S3CredentialPort>,
         io: Arc<IoRegion>,
+        entropy: Arc<dyn bijection_effects::Entropy>,
         storage_root: &StorageRoot,
     ) -> Result<OpenedProvider> {
-        open::probe(self, http, credentials, io).await?.open(storage_root)
+        open::probe(self, http, credentials, io, entropy).await?.open(storage_root)
     }
 
     /// Opens the retirement handle moved only to pass D's collector, using the retirement authority's
@@ -63,8 +64,9 @@ impl S3Config {
         http: AwsHttpClient,
         credentials: Arc<dyn credential_port::S3CredentialPort>,
         io: Arc<IoRegion>,
+        entropy: Arc<dyn bijection_effects::Entropy>,
         storage_root: &StorageRoot,
     ) -> Result<RetirementHandle> {
-        open::probe(self, http, credentials, io).await?.retirement(storage_root)
+        open::probe(self, http, credentials, io, entropy).await?.retirement(storage_root)
     }
 }

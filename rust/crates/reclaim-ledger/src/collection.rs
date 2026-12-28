@@ -360,10 +360,10 @@ struct RootWrite {
 }
 
 impl RootWrite {
-    fn schedule(edited: &Edited, observed: Option<&ObservedRoot>) -> Result<Self> {
-        let mut write = WriteId::fresh();
+    fn schedule(entropy: &dyn bijection_effects::Entropy, edited: &Edited, observed: Option<&ObservedRoot>) -> Result<Self> {
+        let mut write = WriteId::fresh(entropy)?;
         while observed.is_some_and(|held| key_step::write_id_collides(held.write == write)) {
-            write = WriteId::fresh();
+            write = WriteId::fresh(entropy)?;
         }
         let predecessor = observed.map(|held| (held.tag.clone(), held.bytes.clone()));
         Ok(Self { predecessor, bytes: edited.register().encode(write)? })
@@ -1046,7 +1046,7 @@ impl<'a> CollectionRecords<'a> {
         let staged = edit.staging().and_then(|root| edited.staged(database.as_u128(), epoch, root));
         let answer = (edited.answer(), staged);
         if edited.register() == current { return Ok(ControlFlow::Break(answer)); }
-        let write = RootWrite::schedule(&edited, observed.as_ref())?;
+        let write = RootWrite::schedule(self.store.keys().entropy().as_ref(), &edited, observed.as_ref())?;
         let reply = write.send(self.store, key).await;
         match key_step::root_reply_step(reply, write, answer, open) {
             RootOutcome::Applied(answer) => Ok(ControlFlow::Break(answer)),
@@ -1344,7 +1344,7 @@ impl<'a> CollectionRecords<'a> {
     }
 
     async fn publish_lease_row(&self, key: &ObjectKey, tag: Option<&Tag>, row: LeaseRow) -> Result<bool> {
-        let encoded = Bytes::from(encode_envelope(LEASE_FORMAT, &row)?);
+        let encoded = Bytes::from(encode_envelope(self.store.keys().entropy().as_ref(), LEASE_FORMAT, &row)?);
         Ok(match tag {
             None => matches!(self.store.create(key, encoded).await?, CreateOutcome::Created(_)),
             Some(tag) => matches!(self.store.replace(key, tag, encoded).await?, ReplaceOutcome::Replaced(_)),
@@ -1573,7 +1573,7 @@ impl<'a> CollectionRecords<'a> {
             .map_err(|_| malformed_disposal())?;
         let key = CollectionKey::Tombstone {
             database,
-            version: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()),
+            version: WriteId::fresh(self.store.keys().entropy().as_ref())?.as_uuid(),
         }.encode()?;
         match self.store.create(&key, bytes).await? {
             CreateOutcome::Created(_) => Ok(()),
@@ -1928,7 +1928,7 @@ mod tests {
             ..RootRegister::default()
         };
         assert_eq!(register.protect((6, [4; 32])), Some(sealed));
-        let write = WriteId::fresh();
+        let write = WriteId::fresh(rtdb_effects::system::entropy().as_ref()).unwrap();
         let (read, stored) = RootRegister::decode(&register.encode(write).unwrap()).unwrap();
         assert_eq!(stored, write);
         let entries = read.published_objects().map(|entry| (entry.root(), entry.object())).collect::<Vec<_>>();
@@ -2334,7 +2334,7 @@ mod tests {
         let (before, winner) = RootRegister::default().for_writer(2, &history, Some(pending), None, &required);
         assert_eq!(winner, None);
         assert_eq!(before.pending(), &[pending]);
-        let (restored, _) = RootRegister::decode(&before.encode(WriteId::fresh()).unwrap()).unwrap();
+        let (restored, _) = RootRegister::decode(&before.encode(WriteId::fresh(rtdb_effects::system::entropy().as_ref()).unwrap()).unwrap()).unwrap();
         let mut resumed = checkpoint.resume(8).unwrap();
         restored.resume_seals(&mut resumed);
         assert_eq!(restored.covered, resumed.projection(8, &required).into_iter().map(CoveredRoot::recorded).collect::<Vec<_>>());
@@ -2400,7 +2400,7 @@ mod tests {
             assert!(records.observe_boundary(db, AppendAuthority::fixture(2), test_seal(root), true).await.unwrap().is_some());
         }
         assert!(records.stage_boundary(db, AppendAuthority::fixture(2), staged).await.unwrap().is_some());
-        assert_eq!(store.replace(&key, &tag, stale.encode(WriteId::fresh()).unwrap()).await.unwrap(), ReplaceOutcome::Conflict);
+        assert_eq!(store.replace(&key, &tag, stale.encode(WriteId::fresh(rtdb_effects::system::entropy().as_ref()).unwrap()).unwrap()).await.unwrap(), ReplaceOutcome::Conflict);
 
         let selected = records.register_writer_roots(db, AppendAuthority::fixture(2), &WriterRoots::fixture(&logged(proposed), newest, None, &required)).await.unwrap().0;
         assert_eq!(selected, Some(rival));
@@ -2475,7 +2475,7 @@ mod tests {
         assert_ne!(birth.checkpoint(0, &required), early.checkpoint(0, &required));
         assert_ne!(early.checkpoint(2, &required), late.checkpoint(2, &required));
 
-        let write = WriteId::fresh();
+        let write = WriteId::fresh(rtdb_effects::system::entropy().as_ref()).unwrap();
         let project = |history: &RootHistory| {
             let (book, reply) = RootRegister::default().for_writer(2, history, Some(root), None, &required);
             assert_eq!(reply, Some(root));
@@ -2504,7 +2504,7 @@ mod tests {
             covered: vec![RegisteredEntry { root: (at, [1; 32]), evidence }],
             ..RootRegister::default()
         };
-        let write = WriteId::fresh();
+        let write = WriteId::fresh(rtdb_effects::system::entropy().as_ref()).unwrap();
         let catalog = ImageConstraint::Catalog;
         let seal = ImageConstraint::Seal { object: [9; 32] };
         let last = entry(u64::MAX - 2, catalog).encode(write).unwrap();
@@ -2561,7 +2561,7 @@ mod tests {
                 assert_eq!(published, [installed.root, staged, floor, highest.root]);
                 assert_eq!(book.pending(), &[newest]);
             }
-            let bytes = book.encode(WriteId::fresh()).unwrap();
+            let bytes = book.encode(WriteId::fresh(rtdb_effects::system::entropy().as_ref()).unwrap()).unwrap();
             let (installed_book, _) = RootRegister::decode(&bytes).unwrap();
             let mut restored = checkpoint.resume(18).unwrap();
             installed_book.resume_seals(&mut restored);
@@ -2818,7 +2818,7 @@ mod tests {
             let register = RootRegister {
                 epoch: 3, covered: live.into_iter().map(|root| test_seal(root).recorded()).collect(), pending,
             };
-            let bytes = Bytes::from(register.to_bytes(WriteId::fresh().as_uuid().as_bytes()));
+            let bytes = Bytes::from(register.to_bytes(WriteId::fresh(rtdb_effects::system::entropy().as_ref()).unwrap().as_uuid().as_bytes()));
             let CreateOutcome::Created(tag) = store.create(&key, bytes.clone()).await.unwrap() else { panic!("fresh store") };
             assert_eq!(records.read_root_register(db).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
             assert_eq!(records.observe_boundary(db, AppendAuthority::fixture(3), test_seal(b), true).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
@@ -2839,7 +2839,7 @@ mod tests {
             other.1[i] = 1;
             register.pending.push(other);
         }
-        let write = WriteId::fresh();
+        let write = WriteId::fresh(rtdb_effects::system::entropy().as_ref()).unwrap();
         let encoded = register.encode(write).unwrap();
         assert_eq!(encoded.len(), 1 + 16 + 8 + (8 + 73) + (8 + 33 * 40));
         assert_eq!(RootRegister::decode(&encoded).unwrap(), (register.clone(), write));
@@ -2863,7 +2863,7 @@ mod tests {
         let (settled, settled_tag) = store.get_tagged(&key).await.unwrap().unwrap();
         records.write_root_register(db, 2, [root], Some(upload)).await.unwrap();
         let (held, held_tag) = store.get_tagged(&key).await.unwrap().unwrap();
-        let delayed = RootRegister::decode(&settled).unwrap().0.encode(WriteId::fresh()).unwrap();
+        let delayed = RootRegister::decode(&settled).unwrap().0.encode(WriteId::fresh(rtdb_effects::system::entropy().as_ref()).unwrap()).unwrap();
 
         records.write_root_register(db, 2, [root], None).await.unwrap();
         let (again_settled, again_settled_tag) = store.get_tagged(&key).await.unwrap().unwrap();
@@ -2885,9 +2885,9 @@ mod tests {
         let observe = |write| ObservedRoot {
             bytes: register.encode(write).unwrap(), register: register.clone(), tag: Tag(format!("{write}")), write,
         };
-        let predecessor = observe(WriteId::fresh());
+        let predecessor = observe(WriteId::fresh(rtdb_effects::system::entropy().as_ref()).unwrap());
         let Ok(edited) = register.clone().edited(2, RootEdit::Install(&register)) else { panic!("the register is of this epoch") };
-        let write = RootWrite::schedule(&edited, Some(&predecessor)).unwrap();
+        let write = RootWrite::schedule(rtdb_effects::system::entropy().as_ref(), &edited, Some(&predecessor)).unwrap();
         let (stored, identity) = RootRegister::decode(&write.bytes).unwrap();
         assert_ne!(identity, predecessor.write);
         assert_eq!(stored, register);
@@ -2897,9 +2897,9 @@ mod tests {
         rival.bytes = rival.register.encode(identity).unwrap();
         assert_eq!(write.settle(Some(&rival)), TaggedSettlement::Superseded, "another register is not this proposal");
         assert_eq!(write.settle(Some(&predecessor)), TaggedSettlement::Resend);
-        assert_eq!(write.settle(Some(&observe(WriteId::fresh()))), TaggedSettlement::Superseded, "an equal register from another write");
+        assert_eq!(write.settle(Some(&observe(WriteId::fresh(rtdb_effects::system::entropy().as_ref()).unwrap()))), TaggedSettlement::Superseded, "an equal register from another write");
         assert_eq!(write.settle(None), TaggedSettlement::Superseded);
-        let create = RootWrite::schedule(&edited, None).unwrap();
+        let create = RootWrite::schedule(rtdb_effects::system::entropy().as_ref(), &edited, None).unwrap();
         assert!(create.predecessor.is_none());
         assert_eq!(create.settle(None), TaggedSettlement::Superseded, "a deletable register's absence proves nothing");
     }
@@ -3554,7 +3554,7 @@ mod tests {
         };
         let leases_key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
         let (_, tag) = store.get_tagged(&leases_key).await.unwrap().unwrap();
-        let bytes = Bytes::from(encode_envelope(LEASE_FORMAT, &LeaseRow::Open(pruned)).unwrap());
+        let bytes = Bytes::from(encode_envelope(rtdb_effects::system::entropy().as_ref(), LEASE_FORMAT, &LeaseRow::Open(pruned)).unwrap());
         assert!(matches!(store.replace(&leases_key, &tag, bytes).await.unwrap(), ReplaceOutcome::Replaced(_)));
         assert!(records.prepare_disposal_completion(&tombstone).await.unwrap());
 

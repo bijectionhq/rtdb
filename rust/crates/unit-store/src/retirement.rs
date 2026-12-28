@@ -729,7 +729,7 @@ mod tests {
         let store = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
         let directory = ObjectKey::new("catalog").unwrap();
         let name = |at: u32| ObjectKey::new(format!("catalog/{at}")).unwrap();
-        let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let retirement = ObjectRetirement::new(Arc::new(deletion));
         for at in 1..=40 {
             store.admit_object(&name(at)).await.unwrap();
@@ -758,7 +758,7 @@ mod tests {
         let store = open();
         let db = uuid::Uuid::nil();
         let object = ObjectKey::new("catalog/retired").unwrap();
-        let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        let (_, deletion) = leaf.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
         let retirement = ObjectRetirement::new(Arc::new(deletion));
         store.change_witness_fence(db, WitnessChange::Purge).await.unwrap();
         leaf.create(&crate::unit_name::stored_key(&object).unwrap(), Bytes::from_static(b"sealed")).await.unwrap();

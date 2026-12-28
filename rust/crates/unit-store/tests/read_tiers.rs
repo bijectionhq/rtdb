@@ -47,8 +47,8 @@ impl Provider {
     /// This leaf opened at the storage root, its spaces reading through the count.
     fn open(self: &Arc<Self>) -> OpenedProvider {
         let root = StorageRoot::root();
-        let (probed, _) = self.inner.open_with_retirement(rtdb_effects::system::monotonic(), &root).unwrap();
-        OpenedProvider::from_probed(rtdb_effects::system::monotonic(), probed.profile, Arc::clone(self) as Arc<dyn BlobStore>, Arc::clone(self) as Arc<dyn BlobStore>, &root).unwrap()
+        let (probed, _) = self.inner.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &root).unwrap();
+        OpenedProvider::from_probed(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), probed.profile, Arc::clone(self) as Arc<dyn BlobStore>, Arc::clone(self) as Arc<dyn BlobStore>, &root).unwrap()
     }
 
     /// The collector's retirement of this leaf's objects.

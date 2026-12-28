@@ -48,7 +48,7 @@ async fn read_env<T: DeserializeOwned>(store: &RegisterStore, key: &str, format:
 async fn cas_env<T: Serialize>(
     store: &RegisterStore, expected: Expected<'_>, value: &T, format: u32,
 ) -> Result<CasOutcome> {
-    store.cas(expected, encode_envelope(format, value)?).await
+    store.cas(expected, encode_envelope(store.entropy(), format, value)?).await
 }
 
 const DUE_FORMAT: u32 = 10;
@@ -922,7 +922,7 @@ impl DueRegisters<'_> {
     }
 
     async fn publish(&self, pool: &Pool, shard: &DueBucket, key: &str, at: Millis) -> Result<()> {
-        self.store.create(key, encode_envelope(DUE_FORMAT, &())?).await?;
+        self.store.create(key, encode_envelope(self.store.entropy(), DUE_FORMAT, &())?).await?;
         self.change_summary(pool, shard, |value| {
             if value.publishing.remove(key).is_none() { return false; }
             value.next_due = Some(value.next_due.map_or(at, |prior| prior.min(at)));
@@ -1714,7 +1714,7 @@ mod tests {
         let bucket = marker.prefix();
         timers.arm_in_pool(&marker, "n", None).await.unwrap();
         let key = format!("{}00000000000000000000/scope_job/{}/malformed", queue_prefix(&pool, &bucket), marker.id);
-        let value = encode_envelope(DUE_FORMAT, &()).unwrap();
+        let value = encode_envelope(rtdb_effects::system::entropy().as_ref(), DUE_FORMAT, &()).unwrap();
         timers.store.create(&key, value.clone()).await.unwrap();
         let newer = format!("{}00000000000000000010/a_newer_kind/{}/{}", queue_prefix(&pool, &bucket), marker.id, uuid::Uuid::from_u128(7).simple());
         timers.store.create(&newer, value.clone()).await.unwrap();
@@ -1791,7 +1791,7 @@ mod tests {
                 marker: DueMarker { at: 21, ..first.clone() }, shard: bucket.clone(),
                 generation: uuid::Uuid::from_u128(nonce as u128 + 1), waits: None,
             };
-            timers.store.create(&work.key(), encode_envelope(DUE_FORMAT, &()).unwrap()).await.unwrap();
+            timers.store.create(&work.key(), encode_envelope(rtdb_effects::system::entropy().as_ref(), DUE_FORMAT, &()).unwrap()).await.unwrap();
         }
         let page = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap();
         assert_eq!(page.work.len(), REPAIR_PAGE);
@@ -1866,7 +1866,7 @@ mod tests {
     #[tokio::test]
     async fn markers_of_reads_exact_subject_keys_without_listing() {
         let (opened, _) = MemoryBlobStore::new("ns-due-queue")
-            .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| Arc::new(NoList(inner))).unwrap();
+            .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| Arc::new(NoList(inner))).unwrap();
         let registers = DueStore::new(opened.registers);
         let pool = Pool::new("p");
         let timers = registers.timers();
@@ -1944,7 +1944,7 @@ mod tests {
         let pool = Pool::new("p");
         let subject = db(1).to_string();
         let key = subject_key(&pool, &subject).unwrap();
-        registers.directory().shared().create(&key, encode_envelope(DUE_FORMAT - 1, &MarkerIndex::new()).unwrap()).await.unwrap();
+        registers.directory().shared().create(&key, encode_envelope(rtdb_effects::system::entropy().as_ref(), DUE_FORMAT - 1, &MarkerIndex::new()).unwrap()).await.unwrap();
         let error = registers.timers().markers_of(&pool, &subject).await.unwrap_err();
         assert_eq!(error.code.name, "rtdb.directory/format-unsupported");
     }
@@ -1978,7 +1978,7 @@ mod tests {
         let entropy = rtdb_effects::system::entropy();
         let timers = DueRegisters { entropy: entropy.as_ref(), store: &store, maps: &maps, notices: &notices };
         let pool = Pool::new("p");
-        store.create(&bucket_map_key(&pool).unwrap(), encode_envelope(1, &serde_json::json!({"splits": []})).unwrap()).await.unwrap();
+        store.create(&bucket_map_key(&pool).unwrap(), encode_envelope(rtdb_effects::system::entropy().as_ref(), 1, &serde_json::json!({"splits": []})).unwrap()).await.unwrap();
         assert_eq!(timers.buckets(&pool).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
     }
 
@@ -2024,14 +2024,14 @@ mod tests {
         let timers = registers.timers();
         let shard = DueBucket::roots().remove(0);
         let previous = serde_json::json!({"next_due": null, "publishing": {}});
-        timers.store.create(&summary_key(&pool).unwrap(), encode_envelope(3, &previous).unwrap()).await.unwrap();
+        timers.store.create(&summary_key(&pool).unwrap(), encode_envelope(rtdb_effects::system::entropy().as_ref(), 3, &previous).unwrap()).await.unwrap();
         assert_eq!(timers.due(&pool, &shard, 20, 1).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]
     async fn a_later_invitation_changes_the_durable_range_revision_without_listing() {
         let (opened, _) = MemoryBlobStore::new("ns-due-queue")
-            .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| Arc::new(NoList(inner))).unwrap();
+            .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| Arc::new(NoList(inner))).unwrap();
         let registers = DueStore::new(opened.registers);
         let timers = registers.timers();
         let pool = Pool::new("p");
@@ -2052,7 +2052,7 @@ mod tests {
     #[tokio::test]
     async fn a_future_summary_skips_listing_the_queue() {
         let (opened, _) = MemoryBlobStore::new("ns-due-queue")
-            .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| Arc::new(NoList(inner))).unwrap();
+            .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| Arc::new(NoList(inner))).unwrap();
         let registers = DueStore::new(opened.registers);
         let pool = Pool::new("p");
         let timers = registers.timers();
@@ -2370,8 +2370,8 @@ mod tests {
             ).as_bytes(),
         );
         assert_ne!(
-            encode_envelope(DUE_FORMAT, &claim).unwrap(),
-            encode_envelope(DUE_FORMAT, &claim).unwrap(),
+            encode_envelope(rtdb_effects::system::entropy().as_ref(), DUE_FORMAT, &claim).unwrap(),
+            encode_envelope(rtdb_effects::system::entropy().as_ref(), DUE_FORMAT, &claim).unwrap(),
             "ordinary due claim writes draw fresh write identities",
         );
         assert_eq!(bucket.rank_key(&Pool::new("p")), "due/p/queue/0011");

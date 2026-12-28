@@ -397,8 +397,9 @@ pub const UPLOAD_OPERATION_METADATA_KEY: &str = "rtdb_upload_op";
 pub struct UploadOperationId(pub uuid::Uuid);
 
 impl UploadOperationId {
-    pub fn mint() -> Self {
-        Self(uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()))
+    pub fn mint(entropy: &dyn bijection_effects::Entropy) -> Result<Self> {
+        rtdb_effects::entropy::uuid_from(entropy).map(uuid::Uuid::from_bytes).map(Self)
+            .map_err(|_| Error::Unsent(rtdb_value::errors::entropy_failed().to_string()))
     }
 
     pub fn from_uuid(id: uuid::Uuid) -> Self {

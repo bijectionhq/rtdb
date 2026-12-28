@@ -145,6 +145,7 @@ pub struct Provider {
     storage: Storage,
     prefix: Option<ObjectKey>,
     io: Arc<IoRegion>,
+    entropy: Arc<dyn bijection_effects::Entropy>,
     namespace: NamespaceId,
     provider: &'static str,
     holds: String,
@@ -152,11 +153,13 @@ pub struct Provider {
 }
 
 impl Provider {
+    #[allow(clippy::too_many_arguments)]
     pub fn remote(
-        storage: Storage, prefix: Option<ObjectKey>, io: Arc<IoRegion>, namespace: NamespaceId,
+        storage: Storage, prefix: Option<ObjectKey>, io: Arc<IoRegion>,
+        entropy: Arc<dyn bijection_effects::Entropy>, namespace: NamespaceId,
         provider: &'static str, holds: String, stage_expiry: crate::StageExpiry,
     ) -> Arc<Self> {
-        Arc::new(Self { storage, prefix, io, namespace, provider, holds, stage_expiry })
+        Arc::new(Self { storage, prefix, io, entropy, namespace, provider, holds, stage_expiry })
     }
 
     fn fork_upload(&self, token: &ForkUploadToken) -> Result<UploadToken> {
@@ -196,7 +199,7 @@ impl Provider {
             durability: crate::Durability::ProviderDurable { observed: self.provider.into() },
             stage_expiry: self.stage_expiry.clone(),
         };
-        OpenedProvider::from_probed(Arc::clone(self.io.monotonic()), profile, self.clone(), self, root)
+        OpenedProvider::from_probed(Arc::clone(self.io.monotonic()), Arc::clone(&self.entropy), profile, self.clone(), self, root)
     }
 
     pub fn retirement(self: Arc<Self>, root: &StorageRoot) -> Result<RetirementHandle> {
@@ -385,7 +388,7 @@ impl BlobStore for Provider {
         if !provider_w47_step::fork_fits(size, WHOLE_OBJECT_BYTES as u64) {
             return Err(Error::MessageTooLarge { size: usize::try_from(size).unwrap_or(usize::MAX), maximum: WHOLE_OBJECT_BYTES - 1 });
         }
-        let nonce = UploadOperationId::mint();
+        let nonce = UploadOperationId::mint(self.entropy.as_ref())?;
         let token = ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), FORK, nonce.0.as_bytes());
         let stage = self.stage_key(&self.fork_upload(&token)?)?;
         self.run(&ReadContext::foreground(), 1, move |store| async move {
@@ -425,7 +428,7 @@ impl BlobStore for Provider {
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
-        let id = UploadOperationId::mint();
+        let id = UploadOperationId::mint(self.entropy.as_ref())?;
         let token = UploadToken::mint(self.namespace.clone(), key.clone(), UPLOAD, id.0.as_bytes());
         let stage = self.stage_key(&token)?;
         let ready = ready_body(payload.0)?;
@@ -610,7 +613,7 @@ mod tests {
     async fn unversioned_retirement_is_scoped_and_repeatable() {
         let backend = Arc::new(TestDriver(Arc::default()));
         let provider = Provider::remote(Storage::Unversioned(backend.clone()), Some(ObjectKey::new("deployment").unwrap()),
-            IoRegion::new(rtdb_effects::system::monotonic()), NamespaceId::from_probe("test"), "memory",
+            IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), NamespaceId::from_probe("test"), "memory",
             "none".into(), crate::StageExpiry { observed: "test".into(), max_age: std::time::Duration::from_secs(60) });
         let key = ObjectKey::new("immutable/one").unwrap();
         let other = ObjectKey::new("immutable/one-more").unwrap();
@@ -628,7 +631,7 @@ mod tests {
     async fn upload_fence_and_receipt_survive_reopening_the_driver() {
         let backend = Arc::new(TestDriver(Arc::default()));
         let open = || Provider::remote(Storage::Unversioned(backend.clone()), Some(ObjectKey::new("deployment").unwrap()),
-            IoRegion::new(rtdb_effects::system::monotonic()), NamespaceId::from_probe("test"), "memory",
+            IoRegion::new(rtdb_effects::system::monotonic()), rtdb_effects::system::entropy(), NamespaceId::from_probe("test"), "memory",
             "none".into(), crate::StageExpiry { observed: "test".into(), max_age: std::time::Duration::from_secs(60) });
         let key = ObjectKey::new("immutable/one").unwrap();
         let bytes = Bytes::from_static(b"one");

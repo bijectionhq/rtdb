@@ -116,7 +116,7 @@ impl ControlRecords {
         Ok(match (step, state) {
             (RouteStep::Claim { pool }, RouteState::Vacant) => {
                 self.require_open_route_pool(cell, &pool).await?;
-                (pool, RouteWrite::Claim { incarnation: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()) })
+                (pool, RouteWrite::Claim { incarnation: self.store.fresh_uuid()? })
             }
             (RouteStep::ReserveBirth { pool }, RouteState::Vacant) => {
                 self.require_open_route_pool(cell, &pool).await?;
@@ -204,7 +204,7 @@ impl ControlRecords {
     ) -> Result<()> {
         let key = self.route_key(cell, database)?;
         let state = slot.map_or(&RouteState::Vacant, |slot| &slot.value.state);
-        let intent = RouteIntent { nonce: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), pool, write };
+        let intent = RouteIntent { nonce: self.store.fresh_uuid()?, pool, write };
         let departed = slot.as_ref().map_or_else(Default::default, |slot| slot.value.departed.clone());
         let pending = RouteSlot { state: state.clone(), intent: Some(intent.clone()), departed };
         let tag = slot.as_ref().map(|slot| &slot.tag);

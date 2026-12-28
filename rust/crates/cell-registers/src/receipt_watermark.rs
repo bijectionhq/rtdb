@@ -15,9 +15,9 @@ pub fn advance_after_write(
     blob: &Arc<MemoryBlobStore>, register: &RegisterKey, pool: Pool, through_millis: i64,
 ) -> ControlRecords {
     let root = StorageRoot::root();
-    let (plain, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &root).unwrap();
+    let (plain, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &root).unwrap();
     let trigger = plain.registers.qualify(&ObjectKey::new(register.as_str()).unwrap()).unwrap();
-    let (decorated, _) = blob.open_decorated(rtdb_effects::system::monotonic(), &root, |inner| Arc::new(AdvanceWatermark {
+    let (decorated, _) = blob.open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &root, |inner| Arc::new(AdvanceWatermark {
         inner, trigger, records: ControlRecords::new(plain.registers), pool, through_millis,
     })).unwrap();
     ControlRecords::new(decorated.registers)

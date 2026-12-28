@@ -77,6 +77,7 @@ pub(super) async fn probe(
     let namespace = NamespaceId::from_probe(format!("azure:{}:{}:{}", resolved.endpoint, resolved.account, config.container));
     let mut url = resolved.endpoint.clone();
     url.path_segments_mut().map_err(|_| refused("Invalid endpoint"))?.pop_if_empty().push(&config.container);
+    let entropy = Arc::clone(&ports.entropy);
     let driver = Arc::new(Container { client, credentials, url, account: resolved.account, ports });
     let container = driver.clone();
     let meta = io.run_async(&ReadContext::foreground(), async move {
@@ -93,7 +94,7 @@ pub(super) async fn probe(
         Some(false) => Storage::Unversioned(driver),
         None => return Err(refused("Unknown container versioning state")),
     };
-    Ok(Provider::remote(storage, prefix, io, namespace, "azure", "azure:no-immutability".into(), StageExpiry {
+    Ok(Provider::remote(storage, prefix, io, entropy, namespace, "azure", "azure:no-immutability".into(), StageExpiry {
         observed: "azure:uncommitted-blocks:7d".into(), max_age: Duration::from_secs(7 * 86400),
     }))
 }

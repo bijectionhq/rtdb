@@ -175,6 +175,7 @@ async fn probe_bucket(client: Client, objects: Arc<S3Objects>) -> Result<(Versio
 
 pub(super) async fn probe(
     config: &S3Config, http: AwsHttpClient, credentials: Arc<dyn S3CredentialPort>, io: Arc<IoRegion>,
+    entropy: Arc<dyn bijection_effects::Entropy>,
 ) -> Result<Arc<Provider>> {
     if config.bucket.is_empty() { return Err(Error::probe_refused("s3", "Empty bucket")); }
     let region = config.region.as_deref().filter(|r| !r.is_empty())
@@ -197,7 +198,7 @@ pub(super) async fn probe(
         },
         Versioning::Unknown => return Err(Error::probe_refused("s3", "Unknown bucket versioning state")),
     };
-    Ok(Provider::remote(storage, prefix, io, namespace, "s3", holds, expiry))
+    Ok(Provider::remote(storage, prefix, io, entropy, namespace, "s3", holds, expiry))
 }
 
 fn conditional_etag(tag: &Tag) -> Result<()> {

@@ -263,7 +263,7 @@ impl MemberStanding<'_> {
         &self, expected: Option<&MemberTag>, member: &MemberRecord, addr: &str, now: Millis,
     ) -> Result<CasOutcome<MemberTag>> {
         rtdb_domain::member_endpoint::check_member_endpoint(addr)?;
-        let registration = SeatRegistration(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).simple().to_string());
+        let registration = SeatRegistration(self.records.store().fresh_uuid()?.simple().to_string());
         let lease = ControlLease {
             registration: registration.clone(),
             instance: member.instance,

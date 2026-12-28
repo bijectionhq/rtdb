@@ -86,6 +86,7 @@ fn refused(e: impl std::fmt::Display) -> Error { Error::probe_refused("gcs", e.t
 
 pub(super) async fn probe(
     config: &GcsConfig, http: HttpClient<Infrastructure>, credentials: Arc<dyn GcsCredentialPort>, io: Arc<IoRegion>,
+    entropy: Arc<dyn bijection_effects::Entropy>,
 ) -> Result<Arc<Provider>> {
     if config.project_id.is_empty() || config.bucket.is_empty() { return Err(refused("Empty project or bucket")); }
     let endpoint = config.endpoint()?;
@@ -112,7 +113,7 @@ pub(super) async fn probe(
     } else {
         Storage::Generations(driver)
     };
-    Ok(Provider::remote(storage, prefix, io, namespace, "gcs", "gcs:no-object-retention".into(), StageExpiry {
+    Ok(Provider::remote(storage, prefix, io, entropy, namespace, "gcs", "gcs:no-object-retention".into(), StageExpiry {
         observed: "gcs:resumable:7d".into(), max_age: Duration::from_secs(7 * 86400),
     }))
 }

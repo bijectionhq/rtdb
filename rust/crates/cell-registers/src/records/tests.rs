@@ -385,7 +385,7 @@ fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
 
 #[test]
 fn a_membership_summary_without_writer_capacity_decodes_the_lease_without_an_estimate() {
-    let encoded = br#"{"format":2,"write":"00000000-0000-4000-8000-000000000001","value":{"version":1,"coverage":{"Enumerated":0},"through":0,"checkpoint":0,"log_floor":0,
+    let encoded = br#"{"format":2,"value":{"version":1,"coverage":{"Enumerated":0},"through":0,"checkpoint":0,"log_floor":0,
         "updated_at_millis":100,"refresh_by_millis":150,
         "leases":[{"node":"n1","expires_at_millis":200,"utilization":0.2}]}}"#;
     let summary = ControlRecords::decode_summary(encoded).unwrap();
@@ -395,7 +395,7 @@ fn a_membership_summary_without_writer_capacity_decodes_the_lease_without_an_est
 
 #[test]
 fn a_membership_summary_with_only_append_capacity_decodes_without_grouping() {
-    let encoded = br#"{"format":2,"write":"00000000-0000-4000-8000-000000000002","value":{"version":1,"coverage":{"Enumerated":0},"through":0,"checkpoint":0,"log_floor":0,
+    let encoded = br#"{"format":2,"value":{"version":1,"coverage":{"Enumerated":0},"through":0,"checkpoint":0,"log_floor":0,
         "updated_at_millis":100,"refresh_by_millis":150,
         "leases":[{"node":"n1","expires_at_millis":200,"utilization":0.2,
             "writer_append_capacity":{"appends_per_second":500,"valid_until_millis":135}}]}}"#;
@@ -446,7 +446,10 @@ async fn member_lookup_and_summary_discovery_use_control_families_without_aliase
     };
     records.put_membership_summary(&pool, None, &summary).await.unwrap().applied().unwrap();
     assert_eq!(records.membership_pools().await.unwrap(), vec![pool]);
-    let other_format = rtdb_store::register::encode_envelope(1, &summary).unwrap();
+    let gossip = ControlRecords::encode_summary(&summary).unwrap();
+    assert_eq!(gossip, ControlRecords::encode_summary(&summary).unwrap());
+    assert_eq!(ControlRecords::decode_summary(&gossip).unwrap().version, summary.version);
+    let other_format = rtdb_store::value_envelope::encode_value(1, &summary).unwrap();
     assert!(ControlRecords::decode_summary(&other_format).is_err());
 }
 
@@ -527,7 +530,7 @@ fn a_later_name_page_progresses_while_earlier_point_reads_stall() {
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
     let (opened, _) = MemoryBlobStore::new("membership-page-progress")
-        .open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        .open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
     let records = ControlRecords::new(opened.registers.clone());
     let pool = Pool::new("membership");
     let last = 5 * MEMBER_PAGE_LIMIT.get();
@@ -579,7 +582,7 @@ fn a_complete_listing_does_not_withdraw_an_unresolved_previously_known_member() 
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
     let (opened, _) = MemoryBlobStore::new("membership-known-point-read")
-        .open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+        .open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
     let pool = Pool::new("membership");
     let known = NodeId::new("retained");
     let records = ControlRecords::new(opened.registers.clone());
@@ -608,7 +611,7 @@ fn a_listing_timeout_preserves_exact_withdrawal_evidence() {
     use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
-    let (opened, _) = MemoryBlobStore::new("membership-withdrawal").open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+    let (opened, _) = MemoryBlobStore::new("membership-withdrawal").open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
     let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty().with_call_rule(CallRule {
         process: None, domain: "blob".into(), operation: Some("list_children".into()), detail: None,
         occurrence: Occurrence::Every, fault: CallFault::Delay(crate::timing::ACT_TIMEOUT + Duration::from_secs(1)),
@@ -684,7 +687,7 @@ async fn control_names_enforce_transitions_and_envelope_format() {
     let db3 = Db(Uuid::from_u128(3));
 
     let old_key = records.name_key(&pool, "old").unwrap();
-    let bad_bytes = rtdb_store::register::encode_envelope(99, &NameRecord::bound(db2)).unwrap();
+    let bad_bytes = rtdb_store::register::encode_envelope(rtdb_effects::system::entropy().as_ref(), 99, &NameRecord::bound(db2)).unwrap();
     records.store().create(old_key.as_str(), bad_bytes).await.unwrap();
     assert_eq!(records.name(&pool, "old").await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
 
@@ -947,7 +950,7 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
     }
 
     let blob = MemoryBlobStore::new("ns-receipts");
-    let (plain, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), &StorageRoot::root()).unwrap();
+    let (plain, _) = blob.open_with_retirement(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root()).unwrap();
     let seed = ControlRecords::new(plain.registers.clone());
     let pool = Pool::new("p1");
     let receipt_key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "k1".into() };
@@ -963,12 +966,12 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
     let finished = ReceiptRecord { outcome: Some(winner.clone()), ..initial.clone() };
     let reg_key = seed.receipt_key(&pool, &receipt_key).unwrap();
     let finished_bytes = Bytes::from(
-        rtdb_store::register::encode_envelope(ControlFamily::Receipt.declaration().format(), &finished).unwrap(),
+        rtdb_store::register::encode_envelope(rtdb_effects::system::entropy().as_ref(), ControlFamily::Receipt.declaration().format(), &finished).unwrap(),
     );
     assert!(seed.begin_receipt(&pool, &receipt_key, &initial).await.unwrap().is_ok());
 
     let receipt_at = plain.registers.qualify(&ObjectKey::new(reg_key.as_str()).unwrap()).unwrap();
-    let (racing, _) = blob.open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| Arc::new(FinishBetweenReadAndDeleteStore {
+    let (racing, _) = blob.open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| Arc::new(FinishBetweenReadAndDeleteStore {
         inner,
         receipt_key: receipt_at,
         finished_bytes,
@@ -1021,7 +1024,7 @@ fn control_records_settle_lost_ack_creates_and_deletes_via_logkeeper_law() {
         });
     let effects = DeterministicEffects::new(Seed(7), faults).unwrap();
     let (opened, _) = MemoryBlobStore::new("control-settle")
-        .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
+        .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| {
             Arc::new(Consulted::new(inner, effects.consultation(), ProcessIdentity::new("control")))
         })
         .unwrap();
@@ -1082,7 +1085,7 @@ fn pool_class_drop_and_principal_revocation_settle_lost_acks_via_prepared_write(
         });
     let effects = DeterministicEffects::new(Seed(11), faults).unwrap();
     let (opened, _) = MemoryBlobStore::new("control-settle-create-only")
-        .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| {
+        .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| {
             Arc::new(Consulted::new(inner, effects.consultation(), ProcessIdentity::new("control")))
         })
         .unwrap();

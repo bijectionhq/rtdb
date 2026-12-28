@@ -959,7 +959,7 @@ mod tests {
 
         let drop_next_put_reply = Arc::new(AtomicBool::new(false));
         let (opened, _) = MemoryBlobStore::new("ns-membership")
-            .open_decorated(rtdb_effects::system::monotonic(), &StorageRoot::root(), |inner| Arc::new(LostReplyStore { inner, drop_next_put_reply: Arc::clone(&drop_next_put_reply) }))
+            .open_decorated(rtdb_effects::system::monotonic(), rtdb_effects::system::entropy(), &StorageRoot::root(), |inner| Arc::new(LostReplyStore { inner, drop_next_put_reply: Arc::clone(&drop_next_put_reply) }))
             .unwrap();
         let records = ControlRecords::new(opened.registers);
         let pool = Pool::new("p1");
