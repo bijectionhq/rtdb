@@ -20392,6 +20392,7 @@
         "rtdb_client::credentials::token_step::token_shape": "rust/crates/client/src/credentials/token_step.rs",
         "rtdb_client::interests::interests_step::refresh_floor": "rust/crates/client/src/interests/interests_step.rs",
         "rtdb_client::interests::interests_step::live_interval": "rust/crates/client/src/interests/interests_step.rs",
+        "rtdb_client::interests::interests_step::next_view_check": "rust/crates/client/src/interests/interests_step.rs",
         "rtdb_client::interests::interests_step::admits_view": "rust/crates/client/src/interests/interests_step.rs",
         "rtdb_client::interests::interests_step::reuse_sample": "rust/crates/client/src/interests/interests_step.rs",
         "rtdb_client::interests::interests_step::head_reply": "rust/crates/client/src/interests/interests_step.rs",
@@ -20586,6 +20587,13 @@
           "find": "    nanos != 0\n",
           "replace": "    nanos > 1\n",
           "defect": "Expire a cached view a nanosecond early."
+        },
+        "client_next_view_check": {
+          "function": "rtdb_client::interests::interests_step::next_view_check",
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "Ordering::Greater => watch,",
+          "replace": "Ordering::Greater => end,",
+          "defect": "Sleep until expiry even when the suspension check is due sooner."
         },
         "client_admits_view": {
           "function": "rtdb_client::interests::interests_step::admits_view",

@@ -20,6 +20,7 @@
   "required_functions": {
     "proof::interests_step::refresh_floor": "rust/crates/client/src/interests/interests_step.rs",
     "proof::interests_step::live_interval": "rust/crates/client/src/interests/interests_step.rs",
+    "proof::interests_step::next_view_check": "rust/crates/client/src/interests/interests_step.rs",
     "proof::interests_step::admits_view": "rust/crates/client/src/interests/interests_step.rs",
     "proof::interests_step::reuse_sample": "rust/crates/client/src/interests/interests_step.rs",
     "proof::interests_step::head_reply": "rust/crates/client/src/interests/interests_step.rs",
@@ -88,6 +89,23 @@
         {
           "file": "rust/crates/client/src/interests/interests_step.rs",
           "function": "live_interval",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_next_view_check": {
+      "defect": "Sleep until expiry even when the suspension check is due sooner.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "Ordering::Greater => watch,",
+          "replace": "Ordering::Greater => end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "next_view_check",
           "category": "postcondition not satisfied"
         }
       ]

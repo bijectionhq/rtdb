@@ -8130,8 +8130,9 @@ rust/crates/client/src/interests/subscription.rs	rearm	shell	drops the held wake
 rust/crates/client/src/interests/subscription.rs	through	shell	asks each follower in order and hands on the first that tells something
 rust/crates/client/src/interests/subscription.rs	wake	shell	Returns the held wake left by a cancelled coalescing wait or awaits the next selection through wait.
 rust/crates/client/src/interests/subscription.rs	woken	shell	takes the first page or end that was told and adds the pages that are ready
-rust/crates/client/src/interests/views.rs	current	shell	Reads the live view or its locked cache, clearing a copy with no remaining live_interval.
+rust/crates/client/src/interests/views.rs	current	shell	Reads the live view or its locked cache, clearing the copy when HeldSince::until reports expiry.
 rust/crates/client/src/interests/views.rs	deadline	shell	Checks live_interval and converts the clock’s checked addition failure into an invalid deadline.
+rust/crates/client/src/interests/views.rs	expired	shell	Rechecks HeldSince::until after each sleep and passes the expiry and watch ticks with their order to next_view_check.
 rust/crates/client/src/interests/views.rs	new	shell	Captures the timer, checks the deadline and arms eviction through a weak reference to the cached copy.
 rust/crates/client/src/interests/views.rs	next	shell	Reads and rearms a view after admits_view or waits for a changed head through sample at the requested cadence.
 rust/crates/client/src/interests/views.rs	perishable	shell	Passes the shared clock, value and lifetime to Perishable::new.

@@ -15,7 +15,8 @@ const VIEW_WATCH: Duration = Duration::from_secs(5);
 
 async fn expired(clock: &dyn Monotonic, started: HeldSince, lifetime: Duration) {
     while let Some(end) = started.until(lifetime, clock) {
-        clock.sleep_until(end.min(clock.now().saturating_add(VIEW_WATCH))).await;
+        let watch = clock.now().saturating_add(VIEW_WATCH);
+        clock.sleep_until(step::next_view_check(end, watch, end.cmp(&watch))).await;
     }
 }
 

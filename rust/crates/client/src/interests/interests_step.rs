@@ -5,6 +5,8 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use std::cmp::Ordering;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -116,6 +118,17 @@ pub(super) fn snapshot_resume<T>(next: T, repeated: bool) -> Option<T> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> nanos > 0))]
 pub(super) fn live_interval(nanos: u128) -> bool {
     nanos != 0
+}
+
+/// Wake at expiry unless the next check for suspension comes first.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if end_vs_watch == Ordering::Greater { watch } else { end },
+))]
+pub(super) fn next_view_check<T>(end: T, watch: T, end_vs_watch: Ordering) -> T {
+    match end_vs_watch {
+        Ordering::Less | Ordering::Equal => end,
+        Ordering::Greater => watch,
+    }
 }
 
 pub(super) enum ViewCut {

@@ -609,6 +609,16 @@ fn row_snapshots_require_full_selections_and_matching_progress() {
 }
 
 #[test]
+fn view_timer_wakes_at_the_earlier_tick_and_keeps_expiry_on_a_tie() {
+    use super::interests_step::next_view_check;
+    let end = (5_u64, "expiry");
+    let wake = |at| next_view_check(end, (at, "watch"), end.0.cmp(&at));
+    assert_eq!(wake(4), (4, "watch"));
+    assert_eq!(wake(5), end);
+    assert_eq!(wake(6), end);
+}
+
+#[test]
 fn view_and_head_samples_observe_exclusive_lifetimes_and_inclusive_floors() {
     use super::interests_step::{self as step, SampleAge, ViewCut};
     assert!(!step::live_interval(0));
