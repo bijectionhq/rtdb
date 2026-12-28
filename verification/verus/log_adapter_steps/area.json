@@ -197,6 +197,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "log_batch_law_hands_on_the_index": {
+      "defect": "A frame of a batch gets its index as its position.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_adapter_steps/laws.rs",
+          "find": "    }\n    at\n}",
+          "replace": "    }\n    Some(index)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_adapter_steps/laws.rs",
+          "function": "a_batch_writes_only_readable_positions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_foreign_batch_law_takes_it_as_its_own": {
+      "defect": "A batch of another log is admitted as one of this log.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_adapter_steps/laws.rs",
+          "find": "admission(false, same_epoch, same_generation)",
+          "replace": "admission(true, same_epoch, same_generation)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_adapter_steps/laws.rs",
+          "function": "a_foreign_batch_never_rolls",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

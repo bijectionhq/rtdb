@@ -74,6 +74,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "embedded_record_law_loses_an_empty_frame": {
+      "defect": "A frame with nothing behind its counters is read back as one that no writer makes.",
+      "mutate": [
+        {
+          "file": "verification/verus/embedded_record/laws.rs",
+          "find": "    }\n    read\n}",
+          "replace": "    }\n    if empty { None } else { read }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/embedded_record/laws.rs",
+          "function": "a_written_kind_reads_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

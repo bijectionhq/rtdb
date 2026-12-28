@@ -105,6 +105,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "log_refusal_law_tells_doubt_as_the_refusal": {
+      "defect": "A mutation without a confirmed outcome is told with the code of a refusal.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_refusal/laws.rs",
+          "find": "let unknown = MutationError::Unknown.anomaly();",
+          "replace": "let unknown = MutationError::Refused(reason).anomaly();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_refusal/laws.rs",
+          "function": "doubt_is_no_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_refusal_law_loses_the_fence": {
+      "defect": "A fenced writer hears that the outcome of its write is unknown.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_refusal/laws.rs",
+          "find": "    reason.anomaly()\n",
+          "replace": "    MutationError::Unknown.anomaly()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_refusal/laws.rs",
+          "function": "only_a_fence_reads_as_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

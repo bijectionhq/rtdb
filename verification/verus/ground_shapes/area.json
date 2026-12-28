@@ -378,6 +378,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_reversed_edge_keeps_its_direction": {
+      "defect": "An edge and its reverse cross a level in the same direction.",
+      "mutate": [
+        {
+          "file": "verification/verus/ground_shapes/laws.rs",
+          "find": "crossing(end, start, level)",
+          "replace": "crossing(start, end, level)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ground_shapes/laws.rs",
+          "function": "a_reversed_edge_crosses_the_same_level",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
