@@ -2062,7 +2062,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn unsharded_held_membership_interest_wakes_and_checks_scoped_erasure() {
+        async fn unsharded_indexed_membership_interest_wakes_and_checks_scoped_erasure() {
             use crate::protocol::{ChangeFeedPort, interests::Target};
             use rtdb_database::DatabaseHandle;
             use rtdb_typed_model::{
@@ -2190,7 +2190,6 @@ mod tests {
             };
             let home_seal = seal(0);
             let sealed = seal(1);
-            let held_answer = page.answers[1].recorded_answer.clone();
             let before = page.cut.unwrap().position.unwrap();
             let port = feed(&writer).await;
             let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
@@ -2201,26 +2200,20 @@ mod tests {
             interests.register_target(10, Target::Witnessed(witness), 1, None).unwrap();
             let witness = port.admit_witness(interests.admission(1).unwrap(), &home_seal, true, &Default::default()).await.unwrap();
             interests.register_target(9, Target::Witnessed(witness), 1, None).unwrap();
-            let mut charge = cell.memory.try_reserve(0).unwrap();
-            let witness = port.admit_held_witness(
-                interests.admission(1).unwrap(), &held_answer, true, Arc::get_mut(&mut charge).unwrap(), &Default::default(),
-            ).await.unwrap();
-            assert!(charge.bytes() > held_answer.len());
-            interests.register_target(11, Target::Witnessed(witness), 1, Some(charge)).unwrap();
             let selection = IndexedSelection::new(rtdb_typed_model::interest::Selection {
                 table: table.clone(), partition_in: Default::default(), partition_prefixes: Default::default(),
                 filter: union.predicate.filter, projection: rtdb_typed_model::interest::ChangeProjection::Ids,
             }).unwrap();
             let mut capture_charge = cell.memory.try_reserve(0).unwrap();
             let witness = port.admit_indexed_selection(
-                interests.admission(1).unwrap(), selection, before, true, Arc::get_mut(&mut capture_charge).unwrap(), &Default::default(),
+                interests.admission(1).unwrap(), selection.clone(), before, true, Arc::get_mut(&mut capture_charge).unwrap(), &Default::default(),
             ).await.unwrap();
             assert!(capture_charge.bytes() > 0);
             assert!(witness.interest.rows().unwrap().projection == rtdb_typed_model::interest::ChangeProjection::Ids);
             interests.register_target(12, Target::Witnessed(witness), 1, Some(capture_charge)).unwrap();
             let mut exhausted = rtdb_budget::memory::MemoryBudget::new(0).try_reserve(0).unwrap();
-            assert_eq!(port.admit_held_witness(
-                interests.admission(1).unwrap(), &held_answer, true, Arc::get_mut(&mut exhausted).unwrap(), &Default::default(),
+            assert_eq!(port.admit_indexed_selection(
+                interests.admission(1).unwrap(), selection, before, true, Arc::get_mut(&mut exhausted).unwrap(), &Default::default(),
             ).await.err().unwrap(), crate::protocol::change_feed::change_feed_bytes_refusal());
             let grant = typed::Mutation::Put {
                 table: registry,
@@ -2255,7 +2248,7 @@ mod tests {
             assert!(progress.groups.is_empty());
             assert_eq!(progress.after_event, open.starting.event);
             assert!(progress.through_event.is_none());
-            assert_eq!(advances.invalidated.iter().map(|event| event.id).collect::<Vec<_>>(), vec![10, 11, 12]);
+            assert_eq!(advances.invalidated.iter().map(|event| event.id).collect::<Vec<_>>(), vec![10, 12]);
             assert!(advances.invalidated.iter().all(|event| event.observed.as_ref().unwrap().position.unwrap() >= grant.basis.position()));
             let (guarded, _) = send(3, Vec::new(), vec![typed::Guard::Witnessed { sealed: sealed.to_vec() }]).await.unwrap();
             assert!(matches!(guarded.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
@@ -2286,7 +2279,7 @@ mod tests {
             ).await.unwrap() else { panic!("expected the resumed witnessed event"); };
             let RowChangeResponse::Page(second) = answer.split().0 else { panic!("expected a page of rows") };
             assert_eq!(second.groups[0].events.len(), 1);
-            assert_eq!(second.groups[0].events[0].interest, Some(11));
+            assert_eq!(second.groups[0].events[0].interest, Some(12));
             assert_eq!(second.groups[0].events[0].id.as_ref(), &[1]);
             // SHARD-v2 R52: placed answers redeem under the same dependency-scoped premise as answers one log served.
             send(5, vec![put(3, b"outside")], Vec::new()).await.unwrap();
@@ -2304,26 +2297,11 @@ mod tests {
             assert!(matches!(outside.adapter, Some(typed::Evidence::Applied { .. })));
             let (admitted, _) = send(7, Vec::new(), vec![guard()]).await.unwrap();
             assert!(matches!(admitted.adapter, Some(typed::Evidence::Validated { .. })));
-            let mut memory = cell.memory.try_reserve(0).unwrap();
-            port.admit_held_witness(
-                interests.admission(1).unwrap(), current_handle, true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
-            ).await.unwrap();
-
             cell.pass_writes();
             let (inside, _) = send(8, vec![erase(1)], Vec::new()).await.unwrap();
             assert!(matches!(inside.adapter, Some(typed::Evidence::Applied { .. })));
             let (lapsed, _) = send(9, Vec::new(), vec![guard()]).await.unwrap();
             assert!(matches!(lapsed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness { guard: 0, .. }))));
-            assert!(matches!(port.admit_held_witness(
-                interests.admission(1).unwrap(), current_handle, true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
-            ).await, Err(Reason::InvalidReadWitness(_))));
-            rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
-                cell.store().ephemeral_custody(), DATABASE, cell.logs().storage().object_names(DATABASE).await.unwrap(),
-            )
-                .purge_matching(cell.store(), &cell.object_retirement(), |_, _| Ok(true)).await.unwrap();
-            assert!(matches!(port.admit_held_witness(
-                interests.admission(1).unwrap(), &held_answer, true, Arc::get_mut(&mut exhausted).unwrap(), &Default::default(),
-            ).await, Err(Reason::InvalidReadWitness(_))));
         }
 
         #[tokio::test]

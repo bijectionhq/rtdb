@@ -20,7 +20,7 @@ pub(crate) enum InterestKind {
     LatestRows,
     KeyedRows,
     /// An answer that the reader holds and that a witness judges.
-    Answer,
+    Witness,
 }
 
 /// The feed that a registration arrives on.
@@ -46,7 +46,7 @@ pub(crate) fn registers(form: FeedForm, kind: InterestKind, live: bool) -> bool 
         InterestKind::Rows => true,
         InterestKind::LatestRows => form.positioned,
         InterestKind::KeyedRows => form.positioned && !form.of_owner,
-        InterestKind::Answer => !form.of_owner,
+        InterestKind::Witness => !form.of_owner,
     }
 }
 
@@ -99,7 +99,7 @@ mod tests {
     fn a_feed_of_an_owner_serves_no_lane_and_no_answer() {
         let form = FeedForm { of_owner: true, positioned: true };
         assert!(registers(form, InterestKind::Rows, false));
-        for kind in [InterestKind::Unnamed, InterestKind::KeyedRows, InterestKind::Answer] {
+        for kind in [InterestKind::Unnamed, InterestKind::KeyedRows, InterestKind::Witness] {
             assert!(!registers(form, kind, false), "{kind:?}");
         }
     }

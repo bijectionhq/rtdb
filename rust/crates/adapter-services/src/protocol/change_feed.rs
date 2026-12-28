@@ -179,11 +179,6 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
         basis: u64, positioned: bool, charge: &mut rtdb_budget::memory::MemoryReservation, report: &ReadReport,
     ) -> Outcome<WatchedWitness>;
 
-    async fn admit_held_witness(
-        &self, admission: &Admission<Self::Authority>, sealed: &[u8], positioned: bool,
-        charge: &mut rtdb_budget::memory::MemoryReservation, report: &ReadReport,
-    ) -> Outcome<WatchedWitness>;
-
     /// One page of `read`, from one snapshot of the head, each interest's events read as its own scope reads them:
     /// each active authority is checked before the read and again after the snapshot it answers from. Failure is
     /// answered [`FeedPage::AuthorityLapsed`] in place of the page.

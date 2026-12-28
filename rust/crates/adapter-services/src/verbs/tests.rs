@@ -954,12 +954,6 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         self.admit(admission, keyed.rows()).await
     }
 
-    async fn admit_held_witness(
-        &self, _: &Admission<u64>, _: &[u8], _: bool, _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
-    ) -> Outcome<WatchedWitness> {
-        Err(proto::Reason::InvalidReadWitness(Default::default()))
-    }
-
     async fn admit_indexed_selection(
         &self, _: &Admission<u64>, _: rtdb_typed_model::interest::IndexedSelection, _: u64, _: bool,
         _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
@@ -1335,19 +1329,19 @@ async fn a_keyed_registration_starts_at_the_feed_cursor() {
 }
 
 #[tokio::test]
-async fn a_held_answer_interest_gets_a_typed_refusal_for_an_unredeemable_handle() {
+async fn a_witness_interest_gets_a_typed_refusal_for_an_unredeemable_token() {
     use rtdb_adapter_api::v1::{changes_request::Command, changes_frame::Outcome};
     use proto::{interest::Target, Reason};
 
     let backend = FeedBackend::at(0);
     let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
-    let interest = proto::Interest { id: Some(21), target: Some(Target::HeldAnswer(Bytes::from_static(b"lapsed"))) };
+    let interest = proto::Interest { id: Some(21), target: Some(Target::Witnessed(Bytes::from_static(b"lapsed"))) };
     assert!(SealedInterests::decode(std::slice::from_ref(&interest)).is_err());
     commands.unbounded_send(Ok(rtdb_adapter_api::v1::ChangesRequest {
         command: Some(Command::RegisterInterest(proto::RegisterInterest { interest: Some(interest), authority_handle: Some(0) })),
     })).unwrap();
     let Outcome::InterestRefused(proto::InterestRefused { id: 21, refusal }) = next_outcome(&mut replies).await else {
-        panic!("expected a refusal for the held answer");
+        panic!("expected a refusal for the invalid witness");
     };
     assert!(matches!(refusal_of(refusal), Reason::InvalidReadWitness(_)));
     assert!(backend.reads().is_empty());
@@ -1361,7 +1355,7 @@ async fn an_ended_handle_refuses_its_interest_and_the_feed_admits_the_others() {
     let backend = FeedBackend::at(0);
     let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
     for (id, target) in [
-        (1, Target::Selection(at_home())), (2, Target::HeldAnswer(Bytes::from_static(b"ended"))), (3, Target::Selection(at_home())),
+        (1, Target::Selection(at_home())), (2, Target::Witnessed(Bytes::from_static(b"ended"))), (3, Target::Selection(at_home())),
     ] {
         commands.unbounded_send(Ok(rtdb_adapter_api::v1::ChangesRequest {
             command: Some(Command::RegisterInterest(proto::RegisterInterest {

@@ -383,13 +383,6 @@ impl ChangeFeedPort for OwnerFeedPort {
         Err(invalid_owner_feed())
     }
 
-    async fn admit_held_witness(
-        &self, _: &Admission<Self::Authority>, _: &[u8], _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
-        _: &rtdb_typed_engine::read::ReadReport,
-    ) -> Reply<WatchedWitness> {
-        Err(invalid_owner_feed())
-    }
-
     async fn page(&self, read: FeedRead<'_, Self::Authority>) -> Reply<FeedPage> {
         let lapsed = read.interests.authorities_lapsed(self.wall.now(), |principal| async move { self.check_interest(principal).await.map(|_| ()) }).await;
         if owner_page_has_lapsed(lapsed.len()) { return Ok(FeedPage::AuthorityLapsed(lapsed)); }

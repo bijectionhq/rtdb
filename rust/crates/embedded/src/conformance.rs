@@ -10,7 +10,7 @@ use rtdb_client_api::{
 };
 use rtdb_value::timestamp::Timestamp;
 
-use rtdb_conformance::{Batch, Change, Database, Decision, Interest, InterestEvents, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
+use rtdb_conformance::{Batch, Change, Database, Decision, InterestEvents, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
 
 /// The one principal that submits, holds and enrolls in the embedded runner.
 const PRINCIPAL: [u8; 32] = [9; 32];
@@ -275,15 +275,12 @@ impl Runner for Memory {
             .collect()
     }
 
-    async fn interest_events(&mut self, after: u64, through: u64, interest: &Interest) -> Result<InterestEvents> {
+    async fn interest_events(&mut self, after: u64, through: u64, selection: &Selection) -> Result<InterestEvents> {
         let scope = ScopeFilter::Unrestricted;
-        let registration = match interest {
-            Interest::Selection(selection) => {
-                let indexed = IndexedSelection::new(selection.clone()).ok_or("a live selection interest must be indexed")?;
-                self.parent.register_indexed_interest(indexed, ChangeCursor::Commit(Version(after)), &scope, 1 << 20, self.now, true).await?
-            }
-            Interest::HeldAnswer { sealed } => self.parent.register_held_witness(sealed, None, &scope, true)?,
-        };
+        let indexed = IndexedSelection::new(selection.clone()).ok_or("a live selection interest must be indexed")?;
+        let registration = self.parent.register_indexed_interest(
+            indexed, ChangeCursor::Commit(Version(after)), &scope, 1 << 20, self.now, true,
+        ).await?;
         let mut observed = InterestEvents::default();
         let mut cursor = ChangeCursor::Commit(Version(after));
         let mut drained = false;

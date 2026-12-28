@@ -1074,17 +1074,13 @@ entity TypedRead {
     -- When a row-backed shape uses no signed data section, its data dependency is the exact set of destinations admitted at the cut.
     -- The row-backed evaluator and its dependency exclude a row from an unadmitted destination even when another query in the batch read that row.
     -- A positioned Changes interest judges the same membership dependency at the witnessed owner cut independently of its row event position.
-    -- A Changes interest may present the held answer of a committed indexed KeyIn read.
-    -- A Changes interest may also present a committed answer's handle with its authenticated recipe.
-    -- Hosted and embedded redemption match the exact stored body and its recorded cut against the authenticated handle before using its dependencies.
-    -- The recipe must match the held answer and the registration must charge the opened dependency without encoding an inline witness.
-    -- Registration authenticates the handle and current erasure evidence, charges the retained ranges to the feed, and admits the dependency under the interest's own scope.
-    -- Hosted and embedded registration open the same authenticated retained dependency and project the same positioned row selection.
-    -- This interest invalidates on the same membership version line as an inline witness and can conservatively invalidate on a candidate range change.
+    -- A live indexed selection resolves its KeyIn sources at the resume cut under the interest authority.
+    -- A partial cursor selects the predecessor cut so that replay includes the remaining events of that commit.
+    -- Registration charges the captured ranges to the feed and refuses an over-budget selection without installing it.
+    -- The interest invalidates on the same membership version line as an inline witness.
     -- A positioned witness also delivers row events from its data table and captured destinations under the interest's own visibility and the current erasure mask.
-    -- Row images match the witnessed valid-time selection and, for recipe-backed answers, the authenticated residual.
+    -- Row images match the witnessed valid-time selection and the selection residual.
     -- The positioned row cursor drains the invalidating observation before the interest ends.
-    -- A lapsed or erased held answer refuses registration as InvalidReadWitness.
     -- Each registration has its own answer, so a refused handle ends neither the feed nor another interest.
     -- In the embedded engine an answer holds only digests of the units in its admitted dependency and purges the hold when one of those units is erased.
     -- The data places and each registry place are read under the definition of their own table at the judging cut.
@@ -3069,7 +3065,7 @@ entity ReadWithVersions {
 -- Read and feed replies expose neither a keeper clock certificate nor a separate expiry clock.
 -- EvidenceVerifier authenticates the recorded time for a verified cut and rejects a frame that does not bind it.
 -- A cut or opening supplies neither a fresh nonce-bound keeper round nor post-sync evidence for an append deadline.
--- `record_answers` on `QueryRequest` marks a transactional read: one whose answers a later request presents (an OCC `Guard::Answer`, a Changes held-answer interest) or that redeems one (`CountContributors`).
+-- `record_answers` on `QueryRequest` marks a transactional read: one whose answers a later request presents (an OCC `Guard::Answer`) or that redeems one (`CountContributors`).
 -- It defaults to false, and a read without it records no answer, holds no witness and returns empty `recorded_answer` and `answer_recipe` bytes.
 -- `CountContributors` without `record_answers` is refused `InvalidRequest`.
 -- Any query whose witness can only be its recorded answer fails closed with `InvalidReadWitness` without `record_answers`, unless the read is `unwitnessed`.

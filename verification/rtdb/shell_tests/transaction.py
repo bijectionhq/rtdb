@@ -4830,10 +4830,10 @@ class TransactionShellTests(ShellCase):
              "interest.evidence.check_context(self.id, self.state.incarnation, scope)?;", ""),
             ("embedded registration authenticates both tokens and admits the scoped held cut through the shared live opener",
              "erasure.check(|unit| erased.contains(unit), |_, _| false);", "Ok(());"),
-            ("the recipe-backed wire arm carries both tokens to the same charged interest admission",
-             "admission, &answer.handle, Some(&answer.answer_recipe), positioned, reservation, report,", "admission, &answer.handle, None, positioned, reservation, report,"),
-            ("a held answer enters the same positioned Changes witness index under its own authority",
-             "port.admit_held_witness(admission, sealed, None, positioned, reservation, report).await?", "port.admit_witness(admission, sealed, positioned, report).await?"),
+            ("indexed registration charges membership at the resume cut",
+             "let basis = after.position.saturating_sub(u64::from(after.event.is_some()));", "let basis = after.position;"),
+            ("derived registration checks the interest authority",
+             "port.admit_witness(admission, sealed, positioned, report).await?", "port.admit_witness(admission, sealed, false, report).await?"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 

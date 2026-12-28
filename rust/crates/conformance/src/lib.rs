@@ -118,7 +118,7 @@ pub enum Evidence {
 /// Operations on a live history, including advancing its floor.
 #[derive(Clone, Debug)]
 pub enum Timeline {
-    InterestEvents { after: Mark, through: Mark, target: InterestTarget },
+    InterestEvents { after: Mark, through: Mark, target: Selection },
     Changes {
         after: Mark,
         through: Mark,
@@ -231,20 +231,6 @@ pub struct SealedWindow {
     pub registry_changed_at: Option<u64>,
 }
 
-/// What a live interest follows: a selection, or a committed read's held answer.
-#[derive(Clone, Debug)]
-pub enum InterestTarget {
-    Selection(Selection),
-    HeldAnswer(Mark),
-}
-
-/// A live interest redeemed against the runner's database.
-#[derive(Clone, Debug)]
-pub enum Interest {
-    Selection(Selection),
-    HeldAnswer { sealed: Vec<u8> },
-}
-
 /// Positioned events of one interest after a cursor, with its range completeness and any invalidation.
 #[derive(Clone, Debug, Default)]
 pub struct InterestEvents {
@@ -331,7 +317,7 @@ pub trait Runner {
         &mut self,
         after: u64,
         through: u64,
-        interest: &Interest,
+        selection: &Selection,
     ) -> impl Future<Output = Result<InterestEvents>>;
     fn seal(&mut self) -> impl Future<Output = Result<()>>;
     fn sealed_indexed_changes(&mut self, after: u64, selection: &Selection) -> impl Future<Output = Result<SealedWindow>>;
@@ -610,15 +596,11 @@ impl Observations {
     }
 
     async fn events(&self, runner: &mut impl Runner, vector: &Vector, after: Mark, through: Mark,
-        target: &InterestTarget, expected: &Expected) -> Result<()> {
+        target: &Selection, expected: &Expected) -> Result<()> {
         let Expected::InterestEvents { events, ranges, invalidated } = expected else {
             panic!("expected interest events")
         };
-        let interest = match target {
-            InterestTarget::Selection(selection) => Interest::Selection(selection.clone()),
-            InterestTarget::HeldAnswer(mark) => Interest::HeldAnswer { sealed: self.answers[mark].sealed.clone() },
-        };
-        let actual = runner.interest_events(self.receipt_position(after), self.receipt_position(through), &interest).await?;
+        let actual = runner.interest_events(self.receipt_position(after), self.receipt_position(through), target).await?;
         let actual_events = actual.events.iter()
             .map(|(at, change)| (*at, change.place.clone(), change.id.clone(), EventKind::of(&change.action)))
             .collect::<Vec<_>>();

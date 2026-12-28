@@ -9,14 +9,6 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum HeldFailure {
-    Bytes,
-    Forward,
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum SealPlan<T> {
     Skip,
     Incomplete,
@@ -104,13 +96,6 @@ pub(crate) fn fallback_wake(wall: i64, premise: i64, previous: Option<(i64, i64)
 ))]
 pub(crate) fn witness_stamp(cut: i64, lower: i64) -> i64 {
     if lower > cut { lower } else { cut }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures (out is Bytes) <==> over_memory,
-))]
-pub(crate) fn held_failure(over_memory: bool) -> HeldFailure {
-    if over_memory { HeldFailure::Bytes } else { HeldFailure::Forward }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
