@@ -30,6 +30,7 @@
     "proof::refusal_step::evidence_feature": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::laws::adapter_overload_crosses": "verification/verus/error_table/laws.rs",
     "proof::laws::ordinary_limit_crosses": "verification/verus/error_table/laws.rs",
+    "proof::table::decode_step": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::effect_number": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::effect_told": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::limit_number": "rust/crates/wire/src/error_codec/table.rs",
@@ -78,6 +79,57 @@
     "proof::refusal_step::missing_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs"
   },
   "controls": {
+    "wire_unknown_receipt": {
+      "defect": "Turn a missing receipt position into a definitive conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "            None => Decoded::Detail(public::OUTCOME_UNKNOWN),",
+          "replace": "            None => Decoded::Detail(public::KEY_CONFLICT),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "decode_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wire_occupied_precedence": {
+      "defect": "Let a spent fork override an occupied key.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "(1, 4) => Decoded::Detail(public::KEY_CONFLICT),",
+          "replace": "(1, 4) => Decoded::Detail(public::FORK_ID_SPENT),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "decode_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wire_erased_detail": {
+      "defect": "Read the erased-unit payload as a request limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "(11, _) => Decoded::Erased,",
+          "replace": "(11, _) => Decoded::Native(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RequestSize))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "decode_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "adapter_missing_key_as_replication": {
       "defect": "Report a missing key as a replication policy mismatch.",
       "mutate": [

@@ -42063,17 +42063,18 @@ rust/crates/wire/src/basis.rs	read_time	shell	reads an instant; basis_step::read
 rust/crates/wire/src/basis.rs	supported	shell	refuses a second for which basis_step::is_supported does not stand
 rust/crates/wire/src/basis.rs	write_time	shell	puts an instant on the wire; basis_step::written_nanos gives its nanoseconds
 rust/crates/wire/src/error_codec.rs	attach_diagnostics	shell	attaches optional prost diagnostic fields after rejected_root, admits_calibration_bound and native_duration check their inputs
-rust/crates/wire/src/error_codec.rs	decode_anomaly	shell	unpacks prost Error using verified table::decoded_kind, table::marks_prior_use_unknown, and native_remedy
+rust/crates/wire/src/error_codec.rs	decode_anomaly	shell	attaches the decoded prior-use effect, remedy and diagnostics to the selected code
 rust/crates/wire/src/error_codec.rs	decode_error_bytes	shell	one prost decoding into decode_anomaly
+rust/crates/wire/src/error_codec.rs	decoded_code	shell	materializes the code and payload selected by table::decode_step
 rust/crates/wire/src/error_codec.rs	encode_anomaly	shell	packs verified table::kind_form, table::effect_number, and wire_remedy into prost Error
 rust/crates/wire/src/error_codec.rs	encode_error_bytes	shell	one prost encoding of what encode_anomaly gives
+rust/crates/wire/src/error_codec.rs	foreign_end	shell	constructs the termination kind from foreign_step::classify
 rust/crates/wire/src/error_codec.rs	foreign_kind	shell	names the kind of each case of verified foreign_step::classify
+rust/crates/wire/src/error_codec.rs	foreign_request	shell	constructs the request kind from foreign_step::classify
 rust/crates/wire/src/error_codec.rs	key_state	shell	Maps native retry refusals and the key conflict detail to their wire KeyState.
-rust/crates/wire/src/error_codec.rs	kind_form	shell	copies prost Error fields into table::KindForm
 rust/crates/wire/src/error_codec.rs	native_duration	shell	passes prost Duration fields to verified table::duration_from_wire
 rust/crates/wire/src/error_codec.rs	native_remedy	shell	passes prost Remedy fields to verified table::optional_exact32 and table::remedy_told
 rust/crates/wire/src/error_codec.rs	proto_duration	shell	passes Duration parts to verified table::duration_to_wire
-rust/crates/wire/src/error_codec.rs	route_form	shell	maps prost RouteRefusal oneof into table::RouteForm
 rust/crates/wire/src/error_codec.rs	wire_remedy	shell	packs table::remedy_form and the optional bytes from table::restore_field into prost WireRemedy
 rust/crates/wire/src/error_codec.rs	wire_route	shell	maps table::RouteForm into prost RouteRefusal oneof
 rust/crates/wire/src/fields.rs	admit_message	shell	invokes the selected admission_input callback on exactly the returned frame and maps its typed refusal

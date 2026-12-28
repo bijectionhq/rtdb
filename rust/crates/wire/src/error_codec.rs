@@ -98,41 +98,25 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
     }
 }
 
-/// Canonical single decoder from `rtdb.error.v1.Error` to Foundation `Anomaly`.
-pub fn decode_anomaly(wire: &Error) -> Anomaly {
-    use rtdb_value::error::LimitKind;
-    let code = match (wire.kind(), wire.key_state()) {
-        (ErrorKind::UnknownOutcome, KeyState::Unverifiable) => match wire.receipt_position {
-            Some(position) => Kind::Conflict(ConflictKind::RetryUnverifiable { position }).code(),
-            None => public::OUTCOME_UNKNOWN.code(),
-        },
-        (ErrorKind::UnknownOutcome, KeyState::Expired) => Kind::NotFound(NotFoundKind::KeyExpired).code(),
-        (ErrorKind::UnknownOutcome, KeyState::OtherAnchor) => Kind::Conflict(ConflictKind::RetryAnotherPlace).code(),
-        (ErrorKind::Conflict, KeyState::Occupied) => public::KEY_CONFLICT.code(),
-        (ErrorKind::Conflict, _) if wire.fork_id_spent => public::FORK_ID_SPENT.code(),
-        (ErrorKind::Conflict, _) => Kind::Conflict(ConflictKind::Conflict).code(),
-        (ErrorKind::GuardFailed, _) => public::ASSERT_FAILED.code(),
-        (ErrorKind::UniqueViolation, _) => public::DUPLICATE.code(),
-        (ErrorKind::CounterBound, _) => public::CAPACITY_EXCEEDED.code(),
-        (ErrorKind::Unauthorized, _) => Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
-        (ErrorKind::NotFound, _) => Kind::NotFound(NotFoundKind::NotFound).code(),
-        (ErrorKind::AlreadyExists, _) => public::NAME_TAKEN.code(),
-        (ErrorKind::InvalidRequest, _) if wire.feature.is_some() => Kind::Unsupported(UnsupportedKind::Unsupported).code(),
-        (ErrorKind::InvalidRequest, _) => Kind::Incorrect(IncorrectKind::Invalid).code(),
-        (ErrorKind::CursorExpired, _) => Kind::Conflict(ConflictKind::RankedContinuationStale).code(),
-        (ErrorKind::RetainedFloorViolated, _) => Kind::NotFound(NotFoundKind::NotRetained).code(),
-        (ErrorKind::Erased, _) => match &wire.erased_unit {
+fn decoded_code(wire: &Error) -> rtdb_value::error::Code {
+    use table::Decoded;
+    let limit = wire.diagnostics.as_ref().and_then(|d| d.limit).and_then(table::limit_of);
+    let overload = wire.overload.and_then(table::overload_of);
+    match table::decode_step(
+        wire.kind, wire.key_state, wire.receipt_position, wire.fork_id_spent, wire.feature.is_some(), limit, overload,
+    ) {
+        Decoded::Detail(detail) => detail.code(),
+        Decoded::Native(kind) => kind.code(),
+        Decoded::Erased => match &wire.erased_unit {
             Some(unit) => Kind::Conflict(ConflictKind::Erased { unit: unit.clone() }).code(),
             None => public::UNIT_ERASED_SINCE_DECISION.code(),
         },
-        (ErrorKind::LimitExceeded, _) => Kind::Incorrect(IncorrectKind::LimitExceeded(
-            wire.diagnostics.as_ref().and_then(|d| d.limit).and_then(table::limit_of).unwrap_or(LimitKind::RequestSize),
-        )).code(),
-        (ErrorKind::Overloaded, _) => Kind::Busy(wire.overload.and_then(table::overload_of)
-            .map_or(BusyKind::Busy, BusyKind::Overloaded)).code(),
-        (ErrorKind::Unavailable, _) => Kind::Unavailable(UnavailableKind::Unavailable).code(),
-        (ErrorKind::UnknownOutcome | ErrorKind::Unspecified, _) => public::OUTCOME_UNKNOWN.code(),
-    };
+    }
+}
+
+/// Canonical single decoder from `rtdb.error.v1.Error` to Foundation `Anomaly`.
+pub fn decode_anomaly(wire: &Error) -> Anomaly {
+    let code = decoded_code(wire);
     let kind = code.kind.clone();
     let mut anomaly = Anomaly::from_code(code, wire.message.clone());
     if matches!(wire.kind(), ErrorKind::UnknownOutcome | ErrorKind::Unspecified) || table::marks_prior_use_unknown(anomaly.effect(), wire.diagnostics.as_ref().map(|diagnostics| diagnostics.effect)) {
@@ -186,20 +170,34 @@ pub fn decode_error_bytes(bytes: &[u8]) -> Result<Anomaly, prost::DecodeError> {
 /// It is the only reading of a bare number. [`table::grpc_code_number`] is the way out, which is not its inverse, because many
 /// kinds leave under one number.
 pub fn foreign_kind(number: i32) -> Kind {
-    use foreign_step::{Access, End, Failure, Request, Service};
+    use foreign_step::{Access, Failure, Service};
     match foreign_step::classify(number) {
-        Failure::Request(Request::Incorrect) => Kind::Incorrect(IncorrectKind::Invalid),
-        Failure::Request(Request::Unsupported) => Kind::Unsupported(UnsupportedKind::Unsupported),
-        Failure::Request(Request::NotFound) => Kind::NotFound(NotFoundKind::NotFound),
+        Failure::Request(request) => foreign_request(request),
         Failure::Access(Access::Unauthenticated) => Kind::Forbidden(ForbiddenKind::AuthenticationFailed),
         Failure::Access(Access::Forbidden) => Kind::Forbidden(ForbiddenKind::PermissionDenied),
         Failure::Service(Service::Conflict) => Kind::Conflict(ConflictKind::Conflict),
         Failure::Service(Service::Busy) => Kind::Busy(BusyKind::ResourceExhausted),
         Failure::Service(Service::Unavailable) => Kind::Unavailable(UnavailableKind::Unavailable),
-        Failure::End(End::Deadline) => Kind::Interrupted(InterruptedKind::DeadlineExceeded),
-        Failure::End(End::Cancelled) => Kind::Interrupted(InterruptedKind::Cancelled),
-        Failure::End(End::Unknown) => Kind::Interrupted(InterruptedKind::CompletionUnknown),
-        Failure::End(End::Fault) => Kind::Fault(FaultKind::Internal),
+        Failure::End(end) => foreign_end(end),
+    }
+}
+
+fn foreign_request(request: foreign_step::Request) -> Kind {
+    use foreign_step::Request;
+    match request {
+        Request::Incorrect => Kind::Incorrect(IncorrectKind::Invalid),
+        Request::Unsupported => Kind::Unsupported(UnsupportedKind::Unsupported),
+        Request::NotFound => Kind::NotFound(NotFoundKind::NotFound),
+    }
+}
+
+fn foreign_end(end: foreign_step::End) -> Kind {
+    use foreign_step::End;
+    match end {
+        End::Deadline => Kind::Interrupted(InterruptedKind::DeadlineExceeded),
+        End::Cancelled => Kind::Interrupted(InterruptedKind::Cancelled),
+        End::Unknown => Kind::Interrupted(InterruptedKind::CompletionUnknown),
+        End::Fault => Kind::Fault(FaultKind::Internal),
     }
 }
 

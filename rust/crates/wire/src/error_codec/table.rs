@@ -16,6 +16,94 @@ use rtdb_value::error::{
 };
 use rtdb_value::timestamp::Timestamp;
 
+/// Decoding separates a public detail from an ordinary kind and from fields carried by the envelope.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Decoded {
+    Detail(public::Detail),
+    Native(Kind),
+    Erased,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+/// ErrorKind and KeyState numbers in rtdb.error.v1. Only a reported unknown outcome can carry a retry anchor.
+pub(super) open spec fn decoded(
+    kind: i32, key: i32, receipt: Option<u64>, spent: bool, feature: bool, limit: Option<LimitKind>, overload: Option<Overload>,
+) -> Decoded {
+    match kind {
+        1 => if key == 4 { Decoded::Detail(public::KEY_CONFLICT) }
+            else if spent { Decoded::Detail(public::FORK_ID_SPENT) }
+            else { Decoded::Native(Kind::Conflict(ConflictKind::Conflict)) },
+        2 => Decoded::Detail(public::ASSERT_FAILED),
+        3 => Decoded::Detail(public::DUPLICATE),
+        4 => Decoded::Detail(public::CAPACITY_EXCEEDED),
+        5 => Decoded::Native(Kind::Forbidden(ForbiddenKind::PermissionDenied)),
+        6 => Decoded::Native(Kind::NotFound(NotFoundKind::NotFound)),
+        7 => Decoded::Detail(public::NAME_TAKEN),
+        8 => if feature { Decoded::Native(Kind::Unsupported(UnsupportedKind::Unsupported)) }
+            else { Decoded::Native(Kind::Incorrect(IncorrectKind::Invalid)) },
+        9 => Decoded::Native(Kind::Conflict(ConflictKind::RankedContinuationStale)),
+        10 => Decoded::Native(Kind::NotFound(NotFoundKind::NotRetained)),
+        11 => Decoded::Erased,
+        12 => Decoded::Native(Kind::Incorrect(IncorrectKind::LimitExceeded(
+            match limit { Some(which) => which, None => LimitKind::RequestSize },
+        ))),
+        13 => Decoded::Native(Kind::Busy(match overload {
+            Some(dimension) => BusyKind::Overloaded(dimension),
+            None => BusyKind::Busy,
+        })),
+        14 => Decoded::Native(Kind::Unavailable(UnavailableKind::Unavailable)),
+        15 => match (key, receipt) {
+            (1, _) => Decoded::Native(Kind::NotFound(NotFoundKind::KeyExpired)),
+            (2, Some(position)) => Decoded::Native(Kind::Conflict(ConflictKind::RetryUnverifiable { position })),
+            (3, _) => Decoded::Native(Kind::Conflict(ConflictKind::RetryAnotherPlace)),
+            _ => Decoded::Detail(public::OUTCOME_UNKNOWN),
+        },
+        _ => Decoded::Detail(public::OUTCOME_UNKNOWN),
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == decoded(kind, key, receipt, spent, feature, limit, overload),
+))]
+pub(super) fn decode_step(
+    kind: i32, key: i32, receipt: Option<u64>, spent: bool, feature: bool, limit: Option<LimitKind>, overload: Option<Overload>,
+) -> Decoded {
+    match (kind, key) {
+        (15, 2) => match receipt {
+            Some(position) => Decoded::Native(Kind::Conflict(ConflictKind::RetryUnverifiable { position })),
+            None => Decoded::Detail(public::OUTCOME_UNKNOWN),
+        },
+        (15, 1) => Decoded::Native(Kind::NotFound(NotFoundKind::KeyExpired)),
+        (15, 3) => Decoded::Native(Kind::Conflict(ConflictKind::RetryAnotherPlace)),
+        (1, 4) => Decoded::Detail(public::KEY_CONFLICT),
+        (1, _) if spent => Decoded::Detail(public::FORK_ID_SPENT),
+        (1, _) => Decoded::Native(Kind::Conflict(ConflictKind::Conflict)),
+        (2, _) => Decoded::Detail(public::ASSERT_FAILED),
+        (3, _) => Decoded::Detail(public::DUPLICATE),
+        (4, _) => Decoded::Detail(public::CAPACITY_EXCEEDED),
+        (5, _) => Decoded::Native(Kind::Forbidden(ForbiddenKind::PermissionDenied)),
+        (6, _) => Decoded::Native(Kind::NotFound(NotFoundKind::NotFound)),
+        (7, _) => Decoded::Detail(public::NAME_TAKEN),
+        (8, _) if feature => Decoded::Native(Kind::Unsupported(UnsupportedKind::Unsupported)),
+        (8, _) => Decoded::Native(Kind::Incorrect(IncorrectKind::Invalid)),
+        (9, _) => Decoded::Native(Kind::Conflict(ConflictKind::RankedContinuationStale)),
+        (10, _) => Decoded::Native(Kind::NotFound(NotFoundKind::NotRetained)),
+        (11, _) => Decoded::Erased,
+        (12, _) => {
+            let which = match limit { Some(which) => which, None => LimitKind::RequestSize };
+            Decoded::Native(Kind::Incorrect(IncorrectKind::LimitExceeded(which)))
+        }
+        (13, _) => match overload {
+            Some(dimension) => Decoded::Native(Kind::Busy(BusyKind::Overloaded(dimension))),
+            None => Decoded::Native(Kind::Busy(BusyKind::Busy)),
+        },
+        (14, _) => Decoded::Native(Kind::Unavailable(UnavailableKind::Unavailable)),
+        _ => Decoded::Detail(public::OUTCOME_UNKNOWN),
+    }
+}
+
 /// The number that names `effect` in an error and in a refusal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     effect is NotApplied ==> out == 1,

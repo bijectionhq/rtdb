@@ -117934,17 +117934,15 @@
         "rtdb_wire::error_codec::foreign_step::incorrect": "rust/crates/wire/src/error_codec/foreign_step.rs",
         "rtdb_wire::error_codec::foreign_step::request": "rust/crates/wire/src/error_codec/foreign_step.rs",
         "rtdb_wire::error_codec::foreign_step::service": "rust/crates/wire/src/error_codec/foreign_step.rs",
+        "rtdb_wire::error_codec::table::decode_step": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::admits_rejected_grant_root": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::copied": "rust/crates/wire/src/error_codec/table.rs",
-        "rtdb_wire::error_codec::table::decoded_kind": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::duration_from_wire": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::duration_to_wire": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::effect_number": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::effect_told": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::grpc_code_number": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::kind_form": "rust/crates/wire/src/error_codec/table.rs",
-        "rtdb_wire::error_codec::table::kind_number": "rust/crates/wire/src/error_codec/table.rs",
-        "rtdb_wire::error_codec::table::kind_of": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::limit_number": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::limit_of": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::marks_prior_use_unknown": "rust/crates/wire/src/error_codec/table.rs",
@@ -117959,8 +117957,6 @@
         "rtdb_wire::error_codec::table::remedy_form": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::remedy_told": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::restore_field": "rust/crates/wire/src/error_codec/table.rs",
-        "rtdb_wire::error_codec::table::route_form": "rust/crates/wire/src/error_codec/table.rs",
-        "rtdb_wire::error_codec::table::row_of": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::fields_rule::admission_input": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::charge_bytes": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::charge_each": "rust/crates/wire/src/fields_rule.rs",
@@ -117997,6 +117993,27 @@
         "rtdb_wire::whole_stream::step::request_step": "rust/crates/wire/src/whole_stream/step.rs"
       },
       "controls": {
+        "wire_unknown_receipt": {
+          "function": "rtdb_wire::error_codec::table::decode_step",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "            None => Decoded::Detail(public::OUTCOME_UNKNOWN),",
+          "replace": "            None => Decoded::Detail(public::KEY_CONFLICT),",
+          "defect": "Turn a missing receipt position into a definitive conflict."
+        },
+        "wire_occupied_precedence": {
+          "function": "rtdb_wire::error_codec::table::decode_step",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "(1, 4) => Decoded::Detail(public::KEY_CONFLICT),",
+          "replace": "(1, 4) => Decoded::Detail(public::FORK_ID_SPENT),",
+          "defect": "Let a spent fork override an occupied key."
+        },
+        "wire_erased_detail": {
+          "function": "rtdb_wire::error_codec::table::decode_step",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "(11, _) => Decoded::Erased,",
+          "replace": "(11, _) => Decoded::Native(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RequestSize))),",
+          "defect": "Read the erased-unit payload as a request limit."
+        },
         "a_cancelled_request_is_whole": {
           "function": "rtdb_wire::whole_stream::step::request_step",
           "file": "rust/crates/wire/src/whole_stream/step.rs",
