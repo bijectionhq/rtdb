@@ -2804,8 +2804,8 @@ mod tests {
     async fn a_late_attempt_changes_neither_the_root_of_a_birth_nor_what_its_reference_keeps() {
         let store = crate::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
-        birth_records::write_birth(&store, parent, parent).await.unwrap();
-        birth_records::write_birth(&store, child, parent).await.unwrap();
+        crate::birth_records::write_birth(&store, parent, parent).await.unwrap();
+        crate::birth_records::write_birth(&store, child, parent).await.unwrap();
         let on = |at, digest| {
             let root = NamedRoot { owner: parent, at, digest };
             BornOn { source: Inherits::Root(root), borrowed: Some(root) }
@@ -2836,8 +2836,8 @@ mod tests {
         let root = NamedRoot { owner: parent, at: 7, digest: [9; 32] };
         for lost in [None, Some(LostRecord::Reference), Some(LostRecord::ListEntry), Some(LostRecord::BirthRecord), Some(LostRecord::Register)] {
             let store = crate::memory::units();
-            birth_records::write_birth(&store, parent, parent).await.unwrap();
-            birth_records::write_birth(&store, child, parent).await.unwrap();
+            crate::birth_records::write_birth(&store, parent, parent).await.unwrap();
+            crate::birth_records::write_birth(&store, child, parent).await.unwrap();
             reference_birth_root(&store, parent, child, 7, [9; 32]).await.unwrap();
             let born_on = BornOn { source: Inherits::Root(root), borrowed: Some(root) };
             record_child(&store, parent, child, FORK, None, born_on).await.unwrap();
@@ -2848,7 +2848,7 @@ mod tests {
                 Some(LostRecord::Register) => lose_register(&store, child).await,
                 Some(LostRecord::Reference) => withdraw_birth_root(&store, parent, child).await.unwrap(),
                 Some(LostRecord::ListEntry) => delete_child_entries(&store, parent, child).await.unwrap(),
-                Some(LostRecord::BirthRecord) => birth_records::forget_birth(&store, child).await.unwrap(),
+                Some(LostRecord::BirthRecord) => crate::birth_records::forget_birth(&store, child).await.unwrap(),
             }
             let births = live_birth_catalogs(&store, parent).await.unwrap().into_value();
             assert_eq!(births, [LiveBirth { child, catalog: Some(root), lost }]);

@@ -894,11 +894,11 @@ mod tests {
         // Non-nullable left & right fields with distinct qualifiers keep exact nullability and qualifiers on RIGHT JOIN reversal.
         let strict_left = Field {
             id: ColumnId(10), name: "shape".into(), data_type: LogicalType::Scalar(ScalarType::Binary),
-            qualifier: Some("b".into()), qualified_only: false, unnamed: false,
+            qualifier: Some(crate::ColumnQualifier::Alias("b".into())), qualified_only: false, unnamed: false,
         };
         let strict_right = Field {
             id: ColumnId(11), name: "shape".into(), data_type: LogicalType::Scalar(ScalarType::Binary),
-            qualifier: Some("a".into()), qualified_only: false, unnamed: false,
+            qualifier: Some(crate::ColumnQualifier::Alias("a".into())), qualified_only: false, unnamed: false,
         };
         let strict_scan = Arc::new(Relation::scan(Scan {
             table: TableBinding::new(
@@ -921,9 +921,9 @@ mod tests {
         ).unwrap());
         let strict_plan = attach_claims(Arc::clone(&strict_right_join), &[&provider], &declarations).unwrap();
         assert_eq!(strict_plan.schema(), strict_right_join.schema());
-        assert_eq!(strict_plan.schema().fields()[0].qualifier.as_deref(), Some("b"));
+        assert_eq!(strict_plan.schema().fields()[0].qualifier.as_ref().map(crate::ColumnQualifier::alias), Some("b"));
         assert_eq!(strict_plan.schema().fields()[0].data_type, strict_left.data_type.clone().maybe());
-        assert_eq!(strict_plan.schema().fields()[1].qualifier.as_deref(), Some("a"));
+        assert_eq!(strict_plan.schema().fields()[1].qualifier.as_ref().map(crate::ColumnQualifier::alias), Some("a"));
         assert_eq!(strict_plan.schema().fields()[1].data_type, strict_right.data_type);
         let RelationNode::Project { input: strict_apply, .. } = strict_plan.node() else { panic!() };
         assert!(matches!(strict_apply.node(), RelationNode::Apply { kind: ApplyKind::Left, .. }));
