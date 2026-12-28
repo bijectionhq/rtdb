@@ -23,6 +23,19 @@
     "proof::laws::no_test_waits_past_the_most": "verification/verus/key_waits/laws.rs"
   },
   "controls": {
+    "zero_initial_multiplier": {
+      "defect": "The wait multiplier starts at zero, so doubling can never yield a positive wait.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/agent/wait_step.rs",
+        "find": "if times == 0 { 1 } else { 2 * twice((times - 1) as nat) }",
+        "replace": "if times == 0 { 0 } else { 2 * twice((times - 1) as nat) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/cell/src/agent/wait_step.rs",
+        "function": "twice_is_positive",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "key_wait_wraps_micros": {
       "defect": "An excessive duration becomes zero.",
       "mutate": [{

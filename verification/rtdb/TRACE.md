@@ -1052,7 +1052,7 @@ The table says what is registered. A run record says what passed.
 | [`due_kind`](../verus/due_kind/area.json) | 14 | 8 | `rust/crates/cell/src/maintenance/due_kind.rs` |
 | [`due_lease`](../verus/due_lease/area.json) | 4 | 3 | `rust/crates/cell/src/maintenance/due_runner/lease_step.rs` |
 | [`due_leave`](../verus/due_leave/area.json) | 4 | 2 | `rust/crates/cell/src/maintenance/due_runner/leave_step.rs` |
-| [`due_marker`](../verus/due_marker/area.json) | 10 | 9 | `rust/crates/cell/src/maintenance/marker_token.rs` |
+| [`due_marker`](../verus/due_marker/area.json) | 10 | 11 | `rust/crates/cell/src/maintenance/marker_token.rs` |
 | [`due_meeting`](../verus/due_meeting/area.json) | 6 | 6 | `rust/crates/cell/src/maintenance/meet_step.rs` |
 | [`due_pacing`](../verus/due_pacing/area.json) | 6 | 4 | `rust/crates/cell/src/maintenance/pacing.rs` |
 | [`due_report`](../verus/due_report/area.json) | 22 | 17 | `rust/crates/history/src/attachment/due/first_step.rs`, `rust/crates/history/src/attachment/due/purpose.rs`, `rust/crates/history/src/attachment/due/report_step.rs` |
@@ -1278,7 +1278,7 @@ The table says what is registered. A run record says what passed.
 | [`key_sides`](../verus/key_sides/area.json) | 3 | 3 | `rust/crates/plan/src/key_sides.rs` |
 | [`key_span`](../verus/key_span/area.json) | 16 | 14 | `rust/crates/fold-persisted/src/meta/key_bounds.rs`, `rust/crates/scalar/src/lex_native.rs`, `rust/crates/value/src/index_key/span.rs` |
 | [`key_state`](../verus/key_state/area.json) | 21 | 12 | `rust/crates/dr-recovery/src/family_head/recovery/settlement.rs`, `rust/crates/keys/src/key_state.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/seal/src/chunk_nonce.rs` |
-| [`key_waits`](../verus/key_waits/area.json) | 10 | 8 | `rust/crates/cell/src/agent/wait_step.rs` |
+| [`key_waits`](../verus/key_waits/area.json) | 10 | 9 | `rust/crates/cell/src/agent/wait_step.rs` |
 | [`keyed_bags`](../verus/keyed_bags/area.json) | 6 | 9 | `rust/crates/typed-model/src/operators/maintained/keyed_bags.rs` |
 | [`keyed_index`](../verus/keyed_index/area.json) | 35 | 44 | `rust/crates/value/src/iid_order.rs`, `rust/crates/value/src/keyed.rs`, `rust/crates/value/src/keyed_index.rs` |
 | [`keyed_message`](../verus/keyed_message/area.json) | 17 | 11 | `rust/crates/crypto/src/keyed_message.rs` |

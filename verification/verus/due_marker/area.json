@@ -20,6 +20,40 @@
     "proof::marker_token::token_dot": "rust/crates/cell/src/maintenance/marker_token.rs"
   },
   "controls": {
+    "destroy_encoded_as_condemn": {
+      "defect": "The destroy marker uses the condemnation tag and loses its distinct wire identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "find": "EraseToken::Destroy => seq![45u8, 108u8, 45u8],",
+          "replace": "EraseToken::Destroy => seq![45u8, 99u8, 45u8],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "function": "erase_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scope_issuer_separated_by_dot": {
+      "defect": "A hold-close id inserts a second dot before its repeated issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "find": "seq![45u8, 115u8] + zeros(8) + seq![45u8]",
+          "replace": "seq![45u8, 115u8] + zeros(8) + seq![46u8]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "function": "scope_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "condemn_read_as_destroy": {
       "defect": "A rewrite-condemned token is read as a frame destruction.",
       "mutate": [
