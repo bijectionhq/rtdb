@@ -55022,6 +55022,7 @@
         "rtdb_grpc::admission::admission_step::seat": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::stray_member": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::watch_refused": "rust/crates/grpc/src/admission_step.rs",
+        "rtdb_grpc::caller::caller_w42_step::reported_rights": "rust/crates/grpc/src/caller/caller_w42_step.rs",
         "rtdb_grpc::caller::caller_w42_step::told": "rust/crates/grpc/src/caller/caller_w42_step.rs",
         "rtdb_grpc::deadline::deadline_step::a_prefix_is_no_larger": "rust/crates/grpc/src/deadline_step.rs",
         "rtdb_grpc::deadline::deadline_step::amount": "rust/crates/grpc/src/deadline_step.rs",
@@ -55180,6 +55181,12 @@
           "file": "rust/crates/grpc/src/origin_step.rs",
           "find": "if target == connected {",
           "replace": "if home == connected {"
+        },
+        "grpc_reported_rights": {
+          "function": "rtdb_grpc::caller::caller_w42_step::reported_rights",
+          "file": "rust/crates/grpc/src/caller/caller_w42_step.rs",
+          "find": "(everywhere, held.without(everywhere))",
+          "replace": "(everywhere, held)"
         },
         "grpc_unread_keeps_the_reply_at_the_limit": {
           "function": "rtdb_grpc::egress::egress_step::unread",

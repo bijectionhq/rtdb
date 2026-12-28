@@ -8,7 +8,7 @@ use rtdb_wire::session::v1::{self as wire, effective_capabilities::Reach};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod caller_w42_step;
-use caller_w42_step::told;
+use caller_w42_step::{reported_rights, told};
 
 pub fn effective_capabilities(principal: &Principal) -> Result<wire::EffectiveCapabilities> {
     Ok(match principal.holdings()? {
@@ -40,10 +40,10 @@ fn of_account(grant: &PolicyGrant) -> wire::DatabaseGrant {
 }
 
 fn of_capability(capability: &DatabaseSession) -> wire::DatabaseGrant {
-    let everywhere = capability.rights();
+    let (everywhere, at_birth) = reported_rights(capability.rights(), capability.held_rights());
     wire::DatabaseGrant {
         rights: rights(everywhere),
-        rights_at_birth: capability.held_rights().iter().filter(|right| !everywhere.contains(*right)).map(told).collect(),
+        rights_at_birth: rights(at_birth),
         all_places: capability.reader_scope() == ScopeFilter::Unrestricted,
         control: false,
     }
@@ -70,6 +70,17 @@ mod tests {
     use rtdb_domain::scope::ScopeGrant;
 
     use super::*;
+
+    #[test]
+    fn a_birth_grant_lists_only_the_additional_rights_in_wire_order() {
+        let reads = RightSet::only(Right::Read);
+        let held = reads.with(Right::Export).with(Right::Erase);
+        let (everywhere, at_birth) = reported_rights(reads, held);
+        assert_eq!(rights(everywhere), vec![wire::Right::Read as i32]);
+        assert_eq!(rights(at_birth), vec![wire::Right::Erase as i32, wire::Right::Export as i32]);
+        assert_eq!(reported_rights(held, held), (held, RightSet::NONE));
+        assert_eq!(reported_rights(RightSet::NONE, held), (RightSet::NONE, held));
+    }
 
     #[test]
     fn grant_bits_report_their_session_rights() {

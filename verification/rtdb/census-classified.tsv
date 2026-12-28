@@ -19883,7 +19883,7 @@ rust/crates/grpc/src/attempt.rs	from	shell	one arm for each variant; encodes the
 rust/crates/grpc/src/attempt.rs	judged	shell	one arm for each variant; the types leave each end one place in the answer
 rust/crates/grpc/src/caller.rs	effective_capabilities	shell	copies the holdings of a principal to the wire
 rust/crates/grpc/src/caller.rs	of_account	shell	copies the rights of a grant to the wire
-rust/crates/grpc/src/caller.rs	of_capability	shell	copies the rights of a capability to the wire
+rust/crates/grpc/src/caller.rs	of_capability	shell	Encodes both sets from reported_rights and projects the session's read scope into the wire grant.
 rust/crates/grpc/src/caller.rs	rights	shell	numbers each right
 rust/crates/grpc/src/client.rs	channel	shell	Gives the one authenticated stream to the first connect and answers every later one with NotConnected, so the channel never redials.
 rust/crates/grpc/src/deadline.rs	arrived	shell	marks the request with the present time

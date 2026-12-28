@@ -12,6 +12,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::caller_w42_step::reported_rights": "rust/crates/grpc/src/caller/caller_w42_step.rs",
     "proof::publish_w42_step::version_or_zero": "rust/crates/catalog/src/publish/publish_w42_step.rs",
     "proof::publish_w42_step::report": "rust/crates/catalog/src/publish/publish_w42_step.rs",
     "proof::caller_w42_step::told": "rust/crates/grpc/src/caller/caller_w42_step.rs",
@@ -20,6 +21,23 @@
     "proof::laws::wire_numbers_preserve_grant_order": "verification/verus/w42_a13_steps/laws.rs"
   },
   "controls": {
+    "grpc_reported_rights": {
+      "defect": "Reports every held right as birth-gated, including rights already available everywhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/caller/caller_w42_step.rs",
+          "find": "(everywhere, held.without(everywhere))",
+          "replace": "(everywhere, held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/caller/caller_w42_step.rs",
+          "function": "reported_rights",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w42-a13-publish-version-or-zero": {
       "defect": "Invents version one when no version was recorded.",
       "mutate": [
