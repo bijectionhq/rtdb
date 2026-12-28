@@ -2670,6 +2670,8 @@ class ProtocolsShellTests(ShellCase):
         count = "query work counts distinct admitted place set roots before matching data"
         wire = "the per-query wire report carries the admitted member root count"
         for law, original, replacements in (
+            (count, "resolve_key_in(captured_ref, definitions, &query.predicate, evaluation, scope, admission, None)",
+             ("resolve_key_in(captured_ref, definitions, &query.predicate, cut, scope, admission, None)",)),
             (count, "report.member_roots = members.len() as u64;", ("report.member_roots = report.rows_examined;",)),
             (count, "let visible = read.with_admitted_versions(admitted.as_ref());", ("let visible = read.with_admitted_versions(None);",)),
             (count, "members.extend(places);", ("members.clear();",)),

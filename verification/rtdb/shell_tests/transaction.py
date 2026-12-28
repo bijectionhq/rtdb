@@ -1005,6 +1005,7 @@ class TransactionShellTests(ShellCase):
 
     def test_an_indexed_family_depends_on_its_admitted_membership_group(self):
         read = "an indexed family reads its membership section under the same read scope and binds it to the data footprint"
+        admission = "an indexed family reads its membership section under the same read scope and binds it to the data footprint (its part 2)"
         commits = "indexed membership changes join the complete data commit and supersede synthetic new family members"
         routing = "a witness groups the registry rows of its memberships by table and reads them under the reader's scope"
         interval = "membership observes only its ordered interval and nets signed coverage inside its fixed valid window"
@@ -1012,15 +1013,17 @@ class TransactionShellTests(ShellCase):
             (read, "footprint.derived = Some(memberships.into_iter().fold(data, DerivedFootprint::with_membership));",
              ("footprint.derived = Some(data);",
               "footprint.derived = Some(memberships.into_iter().take(1).fold(data, DerivedFootprint::with_membership));")),
-            (read, "keys.insert(key);\n        }\n        Some(admitted_versions(captured, defined, keys, None, budget).await?)", ("keys.insert(key);\n        }\n        Some(BTreeSet::new())",)),
-            (read, "let visible = read.with_admitted_versions(admitted.as_ref());", ("let visible = read.with_admitted_versions(None);",)),
-            (read, "dependency.members_at(&visible, cut.system_time)", ("dependency.members_at(&visible, Timestamp::MAX)",)),
+            (admission, "keys.insert(key);\n        }\n        Some(admitted_versions(captured, defined, keys, RowTime::Cut, budget).await?)", ("keys.insert(key);\n        }\n        Some(BTreeSet::new())",)),
+            (admission, "admitted_versions(captured, defined, keys, RowTime::Cut, budget)",
+             ("admitted_versions(captured, defined, keys, RowTime::Stored, budget)",)),
+            (admission, "let visible = read.with_admitted_versions(admitted.as_ref());", ("let visible = read.with_admitted_versions(None);",)),
+            (admission, "dependency.members_at(&visible, cut.system_time)", ("dependency.members_at(&visible, Timestamp::MAX)",)),
             (interval, "ordered_keys(read, &self.range, ScanDirection::Forward, temporal)", ("ordered_keys(read, &self.range, ScanDirection::Forward, None)",)),
             (interval, "key >= self.range.1.as_slice()", ("false",)),
             (interval, "0..column", ("0..0",)),
             (interval, "ordered_member(key, self.member_column, &self.family)", ("ordered_member(key, 0, &self.family)",)),
             (interval, "rtdb_index::derive::entry_row(key, self.arity)", ("self.member(key)",)),
-            (read, "dependency.registry_keys_at(&read, cut.system_time)", ("dependency.members_at(&read, cut.system_time)",)),
+            (admission, "dependency.registry_keys_at(&read, cut.system_time)", ("dependency.members_at(&read, cut.system_time)",)),
             (interval, "Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.within(window)),",
              ("Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.width()),",)),
             (interval, "width * entry.signed_summary().rows", ("width * entry.summary.rows",)),
@@ -4668,13 +4671,22 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_ordered_membership_replay_uses_the_admitted_registry_selection(self):
-        law = "membership replay uses its ordered interval, fixed valid window and registry scope"
-        for original, replacement in (
-            (".filter_map(|key| membership.member(&key))", ""),
-            ("columns.len() == membership.arity", "columns.len() == 1"),
-            ("&& membership.valid.is_none_or(|window| row.valid.from < window.to && row.valid.to.is_none_or(|end| end > window.from))", ""),
-            ("&& access.admits(visibility.and_then(|column| row.scope_label(column))))",
-             "&& true)"),
+        replay = "membership replay uses its ordered interval, fixed valid window and registry scope"
+        columns = "registry replay checks ordered section identity and arity before projecting"
+        rows = "registry rows must match the place, valid window and visibility"
+        drain = "registry projections drain only the requested half-open interval and binary prefix"
+        for law, original, replacement in (
+            (replay, ".filter_map(|key| membership.member(&key))", ""),
+            (replay, "index_projection(projected, keys, membership.member_column);", "index_projection(projected, keys, 0);"),
+            (replay, "member_column: membership.member_column, valid: membership.valid,", "member_column: membership.member_column, valid: None,"),
+            (columns, "answer_step::registry_matches(membership.arity, columns.len(), same)", "same"),
+            (columns, "section_key(def, &index.name, generation).as_ref() == Some(&membership.section)", "true"),
+            (rows, "row.valid.from, row.valid.to, window.from, Some(window.to),", "row.valid.from, row.valid.to, window.from, None,"),
+            (rows, "&& access.admits(visibility.and_then(|column| row.scope_label(column)))", ""),
+            (drain, "ordered_member_value(&key, column)", "ordered_member_value(&key, 0)"),
+            (drain, "if bounds.is_proper() {", "if true {"),
+            (drain, "projected.extract_if((Included(lo), Excluded(hi))", "projected.extract_if((Included(lo), Included(hi))"),
+            (drain, "bytes_begin(member, &membership.family)", "bytes_begin(member, &[])"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
