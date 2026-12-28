@@ -274,3 +274,31 @@ fn retry_key_resumes_a_cancelled_submission_by_settlement_only() {
     assert_eq!(*store.0.lock().unwrap(), [3]);
     assert_eq!(database.asked(), [request(), closing_request(&request())]);
 }
+
+#[test]
+fn a_change_page_advances_only_its_cursor_with_ordered_nonempty_groups() {
+    let table = model::TableName::new("app", "notes").unwrap();
+    let selection = interest::Selection {
+        table: table.clone(), partition_in: Default::default(), partition_prefixes: Default::default(),
+        filter: None, projection: interest::ChangeProjection::Ids,
+    };
+    let follow = Follow { selection, after: Version(2), limit_commits: 0 };
+    let through = Cut { basis: rtdb_value::coord::Cut::new(ID.0, 7), timestamp: Timestamp(9) };
+    let mut page = ChangePage { after: follow.after, through, commits: vec![] };
+    assert!(page.follows(ID, &follow));
+    assert!(!page.follows(DatabaseId([8; 16]), &follow));
+    assert!(!page.follows(ID, &Follow { after: Version(1), ..follow.clone() }));
+    page.through.basis.version = follow.after;
+    assert!(!page.follows(ID, &follow));
+    page.through = through;
+
+    let group = |at| changes::ChangeGroup { at: Version(at), events: vec![ChangeEvent::Unnamed { table: table.clone() }] };
+    page.commits = vec![group(4), group(7)];
+    assert!(page.follows(ID, &follow));
+    for (first, last) in [(2, 7), (4, 4), (5, 4), (4, 8)] {
+        page.commits = vec![group(first), group(last)];
+        assert!(!page.follows(ID, &follow));
+    }
+    page.commits = vec![group(4), changes::ChangeGroup { at: Version(7), events: vec![] }];
+    assert!(!page.follows(ID, &follow));
+}

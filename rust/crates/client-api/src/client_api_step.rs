@@ -1,4 +1,4 @@
-//! Whether a submission is for the log of the database that it was handed to.
+//! Submission identity and change page continuity for one database.
 //!
 //! `verification/verus/w37_c09_steps` mounts this file.
 
@@ -40,4 +40,22 @@ pub(super) fn same_log(named: &[u8], own: &[u8]) -> bool {
     #[cfg(verus_keep_ghost)]
     proof! { assert(named@ =~= own@); }
     true
+}
+
+/// An empty selection may span a nonempty interval of history.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if same_database && after == requested && after < end { Some(after) } else { None },
+))]
+pub(super) fn page_start(same_database: bool, requested: u64, after: u64, end: u64) -> Option<u64> {
+    if !same_database || requested != after || end <= after { return None; }
+    Some(after)
+}
+
+/// Selected commits may skip versions, but must advance within the page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if previous < at && at <= end && events > 0 { Some(at) } else { None },
+))]
+pub(super) fn commit_cursor(previous: u64, at: u64, end: u64, events: usize) -> Option<u64> {
+    if at <= previous || at > end || events == 0 { return None; }
+    Some(at)
 }

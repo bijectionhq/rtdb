@@ -4,6 +4,8 @@ use rtdb_typed_model::{
 };
 use rtdb_value::coord::Version;
 
+use crate::client_api_step::{commit_cursor, page_start};
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Follow {
     pub selection: Selection,
@@ -35,14 +37,12 @@ pub struct ChangePage {
 impl ChangePage {
     /// A replay can advance only the requested cursor, over an ordered prefix of whole commits.
     pub fn follows(&self, database: crate::DatabaseId, follow: &Follow) -> bool {
-        let end = self.through.basis.version();
-        if self.through.basis.database != database || self.after != follow.after || end <= self.after { return false; }
-        let mut previous = self.after;
-        for group in &self.commits {
-            if group.at <= previous || group.at > end || group.events.is_empty() { return false; }
-            previous = group.at;
-        }
-        true
+        let basis = self.through.basis;
+        let end = basis.version().0;
+        let Some(start) = page_start(basis.database.same(database), follow.after.0, self.after.0, end) else { return false };
+        self.commits.iter().try_fold(start, |previous, group| {
+            commit_cursor(previous, group.at.0, end, group.events.len())
+        }).is_some()
     }
 }
 

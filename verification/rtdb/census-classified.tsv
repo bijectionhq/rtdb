@@ -8000,7 +8000,9 @@ rust/crates/client-api/src/evidence.rs	into_bytes	shell	gives the bytes of an en
 rust/crates/client-api/src/evidence.rs	into_facts	shell	gives the facts of a conclusion back
 rust/crates/client-api/src/evidence.rs	new	shell	wraps the facts that a verifier has checked
 rust/crates/client-api/src/evidence.rs	of_own_log	shell	a database of this process answers only at a cut that its own log committed
+rust/crates/client-api/src/feed.rs	follows	shell	Projects database identity and versions into page_start and folds commit_cursor over the selected groups.
 rust/crates/client-api/src/feed.rs	of_row	shell	tells an erased address as an unnamed change of its table
+rust/crates/client-api/src/fingerprint.rs	storage_fingerprint	shell	Caches a diagnostic label by folding ValueHash over the storage version, build revisions, lockfile and protocol sources.
 rust/crates/client-api/src/lease.rs	acquire	shell	Arms the lease before awaiting placement so a cancelled placement still drops the lease.
 rust/crates/client-api/src/lease.rs	database	shell	Reads the database identity from the captured pin store.
 rust/crates/client-api/src/lease.rs	drop	shell	Schedules release through the captured store when Cleanup::release_due authorizes it.
@@ -8039,6 +8041,7 @@ rust/crates/client-api/src/schema.rs	take	shell	notes what one step of a table c
 rust/crates/client-api/src/schema.rs	with_views	shell	adds the index of each view and refuses a name that is taken
 rust/crates/client-api/src/view.rs	broken	shell	names one fault
 rust/crates/client-api/src/view.rs	read	shell	asks for the first page, refuses a table that does not keep the view, and packs its content
+rust/crates/client-api/src/view.rs	selection	shell	Passes the scoped view query predicate to Selection::of with the IDs projection.
 rust/crates/client-api/src/view.rs	top	shell	goes on reading at the first cut until the pages end or is_filled says that the view has its rows
 rust/crates/client/src/admin.rs	addressed	shell	addresses a message to the target of its session
 rust/crates/client/src/admin.rs	admit	shell	Copies the sensitive login value into the request authorization header.
