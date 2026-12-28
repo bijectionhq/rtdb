@@ -7994,11 +7994,8 @@ rust/crates/client-api/src/decision.rs	unanswered	shell	maps an error to a forgo
 rust/crates/client-api/src/decision.rs	undecided	shell	names the anomaly of a refusal that judges nothing; the rest goes to passing
 rust/crates/client-api/src/decision.rs	verified_by	shell	decision_step::settles and decision_w41_step::receipt_after decide
 rust/crates/client-api/src/evidence.rs	as_bytes	shell	lends the bytes of an envelope
-rust/crates/client-api/src/evidence.rs	facts	shell	lends the facts of a conclusion
 rust/crates/client-api/src/evidence.rs	from_bytes	shell	wraps the bytes of an envelope unread
 rust/crates/client-api/src/evidence.rs	into_bytes	shell	gives the bytes of an envelope back
-rust/crates/client-api/src/evidence.rs	into_facts	shell	gives the facts of a conclusion back
-rust/crates/client-api/src/evidence.rs	new	shell	wraps the facts that a verifier has checked
 rust/crates/client-api/src/evidence.rs	of_own_log	shell	a database of this process answers only at a cut that its own log committed
 rust/crates/client-api/src/feed.rs	follows	shell	Projects database identity and versions into page_start and folds commit_cursor over the selected groups.
 rust/crates/client-api/src/feed.rs	of_row	shell	tells an erased address as an unnamed change of its table
@@ -8027,19 +8024,14 @@ rust/crates/client-api/src/retry_key.rs	submit	shell	Calls Database::submit unde
 rust/crates/client-api/src/retry_key.rs	terminal	shell	Projects the decision, settlement or definite refusal to the corresponding Terminal variant for pin_effect.
 rust/crates/client-api/src/schema.rs	apply	shell	runs rounds until no table waits; goes_on decides whether another one follows
 rust/crates/client-api/src/schema.rs	build_progress	shell	Reports the first build returned by stage_blocker_step and otherwise keeps waiting.
-rust/crates/client-api/src/schema.rs	define	shell	submits the definition; keeps decides whether a refused one can wait for its build
 rust/crates/client-api/src/schema.rs	definition	shell	names the change with or without a label column
 rust/crates/client-api/src/schema.rs	describe	shell	reads one table and tells one that is absent
 rust/crates/client-api/src/schema.rs	fmt	shell	writes each kind of schema error
 rust/crates/client-api/src/schema.rs	goes_on	shell	counts with missed, asks rest what follows and pauses as long as longer says
-rust/crates/client-api/src/schema.rs	held	shell	measures the shortest own lease with left_until and asks whether every build is whole
 rust/crates/client-api/src/schema.rs	new	shell	counts the names of the tables; is_each_once decides
-rust/crates/client-api/src/schema.rs	of	shell	divides the preparations of a table by their owner
 rust/crates/client-api/src/schema.rs	passes	shell	asks the retry class of an anomaly
-rust/crates/client-api/src/schema.rs	prepare	shell	submits a preparation under a lease that ends_at bounds
 rust/crates/client-api/src/schema.rs	put	shell	Uses PutRow::from_columns to route the mutation by the declared primary key.
 rust/crates/client-api/src/schema.rs	round	shell	takes one step for each waiting table
-rust/crates/client-api/src/schema.rs	settle	shell	asks for the fate of a step until goes_on ends it
 rust/crates/client-api/src/schema.rs	stands	shell	asks whether every table stands
 rust/crates/client-api/src/schema.rs	state	shell	compares the wanted definition with the one that stands
 rust/crates/client-api/src/schema.rs	status	shell	describes each table and names its state
