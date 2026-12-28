@@ -8,6 +8,7 @@
     "silent"
   ],
   "caller_sources": [
+    "rust/crates/served/src/served.rs",
     "rust/crates/log/src/served.rs",
     "rust/crates/log/src/ended_node.rs"
   ],
@@ -19,6 +20,7 @@
     "proof::breaks::Breaks::now": "rust/crates/served/src/served/breaks.rs",
     "proof::breaks::Breaks::works": "rust/crates/served/src/served/breaks.rs",
     "proof::settle_step::walks_on": "rust/crates/served/src/served/settle_step.rs",
+    "proof::settle_step::pass_after": "rust/crates/served/src/served/settle_step.rs",
     "proof::settle_step::open": "rust/crates/served/src/served/settle_step.rs",
     "proof::laws::only_a_success_ends_a_break": "verification/verus/served_break/laws.rs"
   },
@@ -138,6 +140,23 @@
         {
           "file": "rust/crates/served/src/served/settle_step.rs",
           "function": "walks_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pass_hides_the_append_refusal": {
+      "defect": "The pass returns the walk result even when the final append failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/settle_step.rs",
+          "find": "Err(refusal) => Err(refusal),",
+          "replace": "Err(_) => prior,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/settle_step.rs",
+          "function": "pass_after",
           "category": "postcondition not satisfied"
         }
       ]

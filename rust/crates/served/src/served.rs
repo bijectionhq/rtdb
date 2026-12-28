@@ -448,14 +448,14 @@ impl<D: ClaimDomain> Revocations<D> {
     ) -> Result<()> {
         let mut wake = WakeOnCancel(Some(&self.wake));
         let walks = self.owed.lock().walks.clone();
-        let mut failed = None;
+        let mut pass = Ok(());
         for (served, walk) in walks {
-            if let Err(refused) = self.walk_back(&mut genesis, served, walk).await { failed = Some(refused); }
+            let walked = self.walk_back(&mut genesis, served, walk).await;
+            pass = settle_step::pass_after(pass, walked);
         }
-        let result = self.append_owed().await;
+        let appended = self.append_owed().await;
         wake.0 = None;
-        result?;
-        failed.map_or(Ok(()), Err)
+        settle_step::pass_after(pass, appended)
     }
 
     /// Walks one lineage back for the end of the segment that `served` names, as far as one pass goes. This walk and every

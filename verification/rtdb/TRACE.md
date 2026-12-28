@@ -1713,7 +1713,7 @@ The table says what is registered. A run record says what passed.
 | [`series_runs`](../verus/series_runs/area.json) | 8 | 12 | `rust/crates/keys/src/database_keys/series_runs.rs` |
 | [`series_walk`](../verus/series_walk/area.json) | 5 | 2 | `rust/crates/typed-model/src/read/series/step.rs` |
 | [`series_window`](../verus/series_window/area.json) | 7 | 6 | `rust/crates/typed-model/src/read/series/window.rs` |
-| [`served_break`](../verus/served_break/area.json) | 9 | 9 | `rust/crates/served/src/served/breaks.rs`, `rust/crates/served/src/served/settle_step.rs` |
+| [`served_break`](../verus/served_break/area.json) | 10 | 10 | `rust/crates/served/src/served/breaks.rs`, `rust/crates/served/src/served/settle_step.rs` |
 | [`served_claim`](../verus/served_claim/area.json) | 5 | 3 | `rust/crates/log/src/segment_log/served_step.rs` |
 | [`served_exit`](../verus/served_exit/area.json) | 11 | 12 | `rust/crates/cell-custody/src/logkeeper_logs/give_up.rs`, `rust/crates/cell-registers/src/probe/pace.rs`, `rust/crates/cell-registers/src/records/exit_limit.rs` |
 | [`served_settling`](../verus/served_settling/area.json) | 2 | 3 | `rust/crates/cell-custody/src/logkeeper_logs/settling.rs` |

@@ -30202,7 +30202,7 @@ rust/crates/served/src/served.rs	segment	shell	reads the segment that the head o
 rust/crates/served/src/served.rs	serve	shell	Holds the log turn, appends the record selected by ServedLedger::claim and translates any frontier returned by above_loss into a revoked-position refusal.
 rust/crates/served/src/served.rs	settle	shell	owes each tail the walk or record that its end decides, and wakes the settler where owes says so
 rust/crates/served/src/served.rs	settle_owed	shell	Forwards the segment reader to settle_with for one settlement pass.
-rust/crates/served/src/served.rs	settle_with	shell	walks each owed lineage and then appends what is owed
+rust/crates/served/src/served.rs	settle_with	shell	Walks each owed lineage and then appends the records, folding each result through settle_step::pass_after and disarming the cancellation wake after the append.
 rust/crates/served/src/served.rs	succeeded	shell	marks the attempt judged and stores what Breaks::succeeded answers
 rust/crates/served/src/served.rs	untold	shell	Projects all four incident fields and keeps replay order while served_w45_step::differs compares each previous report.
 rust/crates/served/src/served.rs	walk_back	shell	reads one genesis after another as far as walks_on lets it, and keeps the place it reached

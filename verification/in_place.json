@@ -141276,6 +141276,7 @@
         "rtdb_served::served::served_step::waits_again": "rust/crates/served/src/served/served_step.rs",
         "rtdb_served::served::served_w45_step::differs": "rust/crates/served/src/served/served_w45_step.rs",
         "rtdb_served::served::settle_step::open": "rust/crates/served/src/served/settle_step.rs",
+        "rtdb_served::served::settle_step::pass_after": "rust/crates/served/src/served/settle_step.rs",
         "rtdb_served::served::settle_step::walks_on": "rust/crates/served/src/served/settle_step.rs"
       },
       "controls": {
@@ -141320,6 +141321,13 @@
           "find": "Self { begun: 0, now: None, worked: false }",
           "replace": "Self { begun: 1, now: None, worked: false }",
           "defect": "Counts a break before the first attempt."
+        },
+        "settlement_forgets_walk_failure": {
+          "function": "rtdb_served::served::settle_step::pass_after",
+          "file": "rust/crates/served/src/served/settle_step.rs",
+          "find": "Ok(()) => prior,",
+          "replace": "Ok(()) => Ok(()),",
+          "defect": "A successful append hides an earlier failed walk."
         },
         "settlement_ignores_only_claim": {
           "function": "rtdb_served::served::settle_step::open",
