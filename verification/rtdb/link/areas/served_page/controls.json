@@ -1,21 +1,21 @@
 [
   {
     "name": "a_dependent_join_is_expanded_with_fusion",
-    "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "file": "rust/crates/query/src/sections/read/page_policy.rs",
     "find": "    !joins && fusion",
     "replace": "    fusion",
     "theorem": "link_expand_batch"
   },
   {
     "name": "a_single_nomination_is_not_drained",
-    "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "file": "rust/crates/query/src/sections/read/page_policy.rs",
     "find": "    behind && queued > 0",
     "replace": "    behind && queued > 1",
     "theorem": "link_drain_region"
   },
   {
     "name": "a_different_cell_is_scored",
-    "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+    "file": "rust/crates/query/src/sections/read/page_policy.rs",
     "find": "out == (sought == Some(posted))",
     "replace": "out == (sought != Some(posted))",
     "theorem": "link_region_cell"
@@ -169,21 +169,21 @@
   },
   {
     "name": "a_spatial_candidate_ignores_valid_time",
-    "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "file": "rust/crates/query/src/sections/read/answer_step.rs",
     "find": "out == (allowed && valid)",
     "replace": "out == allowed",
     "theorem": "link_admits_spatial_row"
   },
   {
     "name": "expiry_posting_ignores_place",
-    "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "file": "rust/crates/query/src/sections/read/answer_step.rs",
     "find": "out == (same_place && inside)",
     "replace": "out == inside",
     "theorem": "link_posting_belongs"
   },
   {
     "name": "expiry_hit_ignores_renewal",
-    "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "file": "rust/crates/query/src/sections/read/answer_step.rs",
     "find": "out == (current && selected && beyond)",
     "replace": "out == (selected && beyond)",
     "theorem": "link_visible"

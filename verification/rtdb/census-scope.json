@@ -1657,17 +1657,17 @@
     "rust/crates/typed-memory/src/memory.rs::yield_read": {
       "test": "rust/crates/typed-memory/src/memory/tests.rs::inline_reads_resume_cooperative_yields_and_refuse_external_waits"
     },
-    "rust/crates/typed-engine/src/read.rs::answer_at": {
+    "rust/crates/query/src/sections/read.rs::answer_at": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/typed-engine/src/read.rs::primary_replay_masks_the_committed_key_before_visibility_and_projects_after_filtering"
+      "test": "rust/crates/query/src/sections/read.rs::primary_replay_masks_the_committed_key_before_visibility_and_projects_after_filtering"
     },
-    "rust/crates/typed-engine/src/read.rs::indexed_members": {
+    "rust/crates/query/src/sections/read.rs::indexed_members": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/typed-engine/src/read.rs::typed_page_plan_captures_each_fusion_component_and_its_registry"
+      "test": "rust/crates/query/src/sections/read.rs::typed_page_plan_captures_each_fusion_component_and_its_registry"
     },
-    "rust/crates/typed-engine/src/read/operator_cases.rs::cases": {
+    "rust/crates/query/src/sections/read/operator_cases.rs::cases": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/typed-engine/src/read/held.rs::a_read_answers_only_for_ranges_its_window_contains"
+      "test": "rust/crates/query/src/sections/read/held.rs::a_read_answers_only_for_ranges_its_window_contains"
     },
     "rust/crates/typed-model/src/read/series.rs::resident": {
       "test": "rust/crates/typed-model/src/read/series.rs::a_resident_scan_refuses_a_page_that_is_not_ready"
@@ -1675,9 +1675,9 @@
     "rust/crates/typed-engine/src/storage/feed.rs::resident": {
       "test": "rust/crates/typed-engine/src/storage/feed.rs::a_resident_feed_takes_a_ready_page_and_refuses_a_wait"
     },
-    "rust/crates/typed-engine/src/query_witness.rs::capture_erasure": {
+    "rust/crates/query/src/sections/query_witness.rs::capture_erasure": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/typed-engine/src/query_witness.rs::a_fused_guard_rechecks_only_staged_inputs_live_at_capture"
+      "test": "rust/crates/query/src/sections/query_witness.rs::a_fused_guard_rechecks_only_staged_inputs_live_at_capture"
     },
     "rust/crates/writer/src/pipeline/erasure/hold.rs::settle_stream": {
       "model": "WriterConcurrency",
