@@ -6,8 +6,8 @@ use rtdb_columnar::ChargedColumn;
 use {rtdb_value::error::Result, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 
 use crate::context::EvalContext;
-use crate::kernel_step::{Call, Request, Source};
-use crate::text_kernel::TextFn;
+use crate::kernel_step::{Call, Request};
+use super::Kernel;
 
 /// The single batch operand shape shared across lifts, casts, and `rtdb-eval` (Pass I §3.2, I06-35).
 #[derive(Clone, Copy)]
@@ -44,9 +44,6 @@ pub type TypedFn = fn(&[Value], &LogicalType, &EvalContext<'_>) -> Result<Value>
 /// Batch column-level function pointer taking [`Operand`]s, row count, output logical type, and
 /// [`EvalContext`], returning a [`ChargedColumn`] so built columns cannot escape uncharged.
 pub type ColumnFn = fn(&[Operand<'_>], usize, &LogicalType, &EvalContext<'_>) -> Result<ChargedColumn>;
-
-/// Each overload carries the implementation selected by the kernel dispatch rules.
-pub type Kernel = Source<RowFn, TypedFn, ColumnFn, TextFn>;
 
 impl Kernel {
     /// Evaluates this kernel on a single row of [`Value`]s (used for bind-time folding and single-row execution).

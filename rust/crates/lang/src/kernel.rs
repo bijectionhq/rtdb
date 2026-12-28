@@ -3,22 +3,25 @@
 #[cfg(feature = "eval")]
 mod execution;
 #[cfg(feature = "eval")]
-pub use execution::{ColumnFn, Kernel, Operand, RowFn, TypedFn};
+pub use execution::{ColumnFn, Operand, RowFn, TypedFn};
 
 #[cfg(not(feature = "eval"))]
 #[derive(Clone, Copy)]
 pub struct Signature;
 
 #[cfg(not(feature = "eval"))]
-pub type Kernel = crate::kernel_step::Source<Signature, Signature, Signature, Signature>;
-#[cfg(not(feature = "eval"))]
 pub(crate) type RowFn = Signature;
+#[cfg(not(feature = "eval"))]
+pub(crate) type TypedFn = Signature;
 #[cfg(not(feature = "eval"))]
 pub(crate) type ColumnFn = Signature;
 #[cfg(not(feature = "eval"))]
 pub(crate) type TextTransform = Signature;
 #[cfg(feature = "eval")]
 pub(crate) type TextTransform = crate::text_kernel::TextFn;
+
+/// Each overload carries the implementation selected by the kernel dispatch rules.
+pub type Kernel = crate::kernel_step::Source<RowFn, TypedFn, ColumnFn, TextTransform>;
 
 /// How an overload demands its arguments before invoking its kernel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
