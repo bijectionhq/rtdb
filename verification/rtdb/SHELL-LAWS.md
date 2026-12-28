@@ -167,7 +167,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`geometry-spatial`](shells/geometry-spatial.json) | 73 | 0 | - | `geometry` |
 | [`global-expectation`](shells/global-expectation.json) | 12 | 0 | - | `fold-persisted`, `tx`, `typed-engine`, `typed-model` |
 | [`group-commit`](shells/group-commit.json) | 83 | 1 | - | `fold-persisted`, `log`, `tx`, `writer` |
-| [`head-annex-budget`](shells/head-annex-budget.json) | 5 | 0 | - | `log` |
+| [`head-annex-budget`](shells/head-annex-budget.json) | 7 | 0 | - | `log` |
 | [`head-decisions`](shells/head-decisions.json) | 2 | 0 | - | `fold-persisted`, `value` |
 | [`held-copy-subject-erase`](shells/held-copy-subject-erase.json) | 53 | 7 | - | `adapter-feeds`, `database`, `erase-ledger`, `fold-persisted`, `tx`, `typed-engine`, `typed-model`, `writer` |
 | [`held-data-frame-reader`](shells/held-data-frame-reader.json) | 2 | 0 | - | `tx`, `writer` |
