@@ -5,6 +5,9 @@ use async_trait::async_trait;
 
 use crate::{Anomaly, Cut, DatabaseId, Timestamp, Version, invalid};
 
+mod pin_step;
+use pin_step::Cleanup;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PinClass { Read, Durable }
 
@@ -25,13 +28,6 @@ pub trait PinStore: Send + Sync {
     async fn place(&self, pin: Pin) -> Result<Cut, Anomaly>;
     async fn release(&self, id: u64) -> Result<(), Anomaly>;
     fn release_on_drop(self: Arc<Self>, id: u64);
-}
-
-enum Cleanup {
-    Placement,
-    Recorded,
-    InFlight,
-    Released,
 }
 
 /// An exclusive hold on a historical cut. Use explicit release to observe its result.
@@ -58,7 +54,7 @@ impl PinLease {
     pub fn pin(&self) -> Pin { self.pin }
 
     pub async fn renew(&mut self, until: Timestamp) -> Result<Cut, Anomaly> {
-        if until <= self.pin.until { return Err(invalid("Renewal must extend the pin")); }
+        if !pin_step::extends(self.pin.until.0, until.0) { return Err(invalid("Renewal must extend the pin")); }
         let next = Pin { until, ..self.pin };
         let recorded = self.store.place(next).await?;
         self.pin = next;
@@ -76,18 +72,16 @@ impl PinLease {
 
     /// Cancellation after handoff leaves both kinds of pin in storage.
     pub(crate) fn hand_off(&mut self) {
-        if matches!(self.cleanup, Cleanup::Placement) { self.cleanup = Cleanup::InFlight; }
+        self.cleanup = self.cleanup.handed_off();
     }
 
     pub(crate) fn settle(&mut self, applied: bool) {
-        if matches!((&self.cleanup, applied), (Cleanup::Recorded, true) | (Cleanup::InFlight, false)) {
-            self.cleanup = Cleanup::Placement;
-        }
+        self.cleanup = self.cleanup.settled(applied);
     }
 }
 
 impl Drop for PinLease {
     fn drop(&mut self) {
-        if matches!(self.cleanup, Cleanup::Placement) { Arc::clone(&self.store).release_on_drop(self.pin.id); }
+        if self.cleanup.release_due() { Arc::clone(&self.store).release_on_drop(self.pin.id); }
     }
 }

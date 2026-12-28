@@ -228,6 +228,20 @@ fn pin_cleanup_is_armed_before_the_placement_wait_and_releases_once() {
 }
 
 #[test]
+fn renewal_only_changes_the_pin_for_a_strict_extension() {
+    let store = std::sync::Arc::new(Pins::default());
+    let mut lease = wait(PinLease::acquire(store.clone(), hold(3))).unwrap();
+    for until in [Timestamp(39), Timestamp(40)] {
+        assert!(wait(lease.renew(until)).is_err());
+        assert_eq!(lease.pin(), hold(3));
+    }
+    wait(lease.renew(Timestamp(41))).unwrap();
+    assert_eq!(lease.pin(), Pin { until: Timestamp(41), ..hold(3) });
+    drop(lease);
+    assert_eq!(*store.0.lock().unwrap(), [3]);
+}
+
+#[test]
 fn the_append_outcome_selects_which_pin_to_release() {
     for (answer, released) in [
         (Decision::of(Ok(applied())), vec![4]),

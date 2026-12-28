@@ -4,6 +4,7 @@
     "rust/crates/client/src/connections.rs",
     "rust/crates/client/src/feed.rs",
     "rust/crates/client-api/src/lib.rs",
+    "rust/crates/client-api/src/lease.rs",
     "rust/crates/log/src/database_scope/pool_clocks.rs",
     "rust/crates/typed-model/src/replication/observation.rs"
   ],
@@ -35,7 +36,11 @@
     "proof::laws::a_shown_page_is_whole": "verification/verus/w37_c09_steps/laws.rs",
     "proof::laws::a_submission_has_one_log": "verification/verus/w37_c09_steps/laws.rs",
     "proof::laws::a_rate_forgets_the_order_of_pools": "verification/verus/w37_c09_steps/laws.rs",
-    "proof::laws::a_rate_never_narrows": "verification/verus/w37_c09_steps/laws.rs"
+    "proof::laws::a_rate_never_narrows": "verification/verus/w37_c09_steps/laws.rs",
+    "proof::pin_step::extends": "rust/crates/client-api/src/lease/pin_step.rs",
+    "proof::pin_step::Cleanup::handed_off": "rust/crates/client-api/src/lease/pin_step.rs",
+    "proof::pin_step::Cleanup::settled": "rust/crates/client-api/src/lease/pin_step.rs",
+    "proof::pin_step::Cleanup::release_due": "rust/crates/client-api/src/lease/pin_step.rs"
   },
   "controls": {
     "w37_c09_connections_is_https": {
@@ -238,6 +243,74 @@
         {
           "file": "rust/crates/log/src/database_scope/pool_clocks/pool_clocks_step.rs",
           "function": "wider",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_client_api_extends": {
+      "defect": "Accepts a renewal at the original expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/lease/pin_step.rs",
+          "find": "    current < requested",
+          "replace": "    current <= requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/lease/pin_step.rs",
+          "function": "extends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_client_api_handed_off": {
+      "defect": "Keeps cleanup armed after handing a placement to a submission.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/lease/pin_step.rs",
+          "find": "Self::Placement => Self::InFlight,",
+          "replace": "Self::Placement => Self::Placement,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/lease/pin_step.rs",
+          "function": "handed_off",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_client_api_settled": {
+      "defect": "Leaves a recorded pin held after its removal commits.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/lease/pin_step.rs",
+          "find": "(Self::Recorded, true) | (Self::InFlight, false) => Self::Placement,",
+          "replace": "(Self::Recorded, true) | (Self::InFlight, false) => self,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/lease/pin_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w37_c09_client_api_release_due": {
+      "defect": "Drops an in-flight placement before its outcome is known.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/lease/pin_step.rs",
+          "find": "matches!(self, Self::Placement)",
+          "replace": "matches!(self, Self::Placement | Self::InFlight)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/lease/pin_step.rs",
+          "function": "release_due",
           "category": "postcondition not satisfied"
         }
       ]
