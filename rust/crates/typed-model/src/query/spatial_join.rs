@@ -240,18 +240,23 @@ impl Query {
         Some(left_ranking(left)?.index)
     }
 
-    /// A correlated nearest read's left page: its ranked shape with every column, so each fact's origin is at
-    /// hand, resumed at the left position of `after`.
-    pub fn nearest_left(&self) -> Result<Query, String> {
+    /// The caller's left selection, resumed at the join's position, for reply admission.
+    pub fn nearest_selection(&self) -> Result<Query, String> {
         let Shape::NearestJoin { left, after: cursor, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
         let mut shape = left.as_ref().clone();
-        if let Shape::Text { after, project, .. } | Shape::Vector { after, project, .. }
-            | Shape::Spatial { after, project, .. } = &mut shape
-        {
-            *after = cursor.as_ref().and_then(|cursor| cursor.left.clone());
-            *project = Projection::All;
-        }
+        let (Shape::Text { after, .. } | Shape::Vector { after, .. } | Shape::Spatial { after, .. }) = &mut shape
+            else { return Err(super::OTHER_SHAPE.into()) };
+        *after = cursor.as_ref().and_then(|cursor| cursor.left.clone());
         Ok(Query { predicate: self.predicate.clone(), shape, staged: self.staged.clone(), section_after: None })
+    }
+
+    /// Execution needs the origin even when the caller's projection hides it.
+    pub fn nearest_left(&self) -> Result<Query, String> {
+        let mut query = self.nearest_selection()?;
+        let (Shape::Text { project, .. } | Shape::Vector { project, .. } | Shape::Spatial { project, .. }) = &mut query.shape
+            else { return Err(super::OTHER_SHAPE.into()) };
+        *project = Projection::All;
+        Ok(query)
     }
 
     /// The right read of the `per` facts nearest one left fact's origin within the radius. Its window looks one

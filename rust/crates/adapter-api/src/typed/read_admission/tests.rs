@@ -178,3 +178,80 @@ fn spatial_count_requires_a_spatial_field_in_the_answer_definition() {
     page.definitions = vec![crate::typed::definition_to_wire(&def, None)];
     admit(&query, &page, false, None).unwrap();
 }
+
+#[test]
+fn joins_reject_extra_left_columns_bad_right_order_scores_and_continuations() {
+    use rtdb_storage_encoding::coord::Version;
+    use rtdb_typed_model::{
+        model::{F64, IndexDef, PrimaryKey, Row, ValidTime, Value},
+        query::{Answer, JoinCursor, JoinRight, Projection, RankedCursor, RankedPage, RankedPosition, ReadFootprint, SpatialArea, SpatialRelation},
+        read::AdapterOrigin,
+    };
+
+    let (mut query, page) = count();
+    let mut def = crate::typed::definition(&page.definitions[0]).unwrap().def;
+    def.columns.push(ColumnDef { name: "location".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+    def.indexes.push(IndexDef { name: "geo".into(), kind: IndexKind::Spatial { column: "location".into(), filter_fields: vec![] } });
+    let def = Arc::new(def);
+    let cut = Cut::new(DB.0, 4);
+    let right = JoinRight { predicate: query.predicate.clone(), index: "geo".into(), project: Projection::All, staged: Default::default() };
+    let area = SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) };
+    let project = Projection::Columns(["text".into()].into());
+    let hit = |id, score| {
+        let row = Row {
+            id: vec![id], place: b"market".to_vec(), valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
+            columns: [("location".into(), Value::Point { lon: F64(0.0), lat: F64(0.0) })].into(),
+        };
+        ((row, AdapterOrigin::Committed { database: None, position: 2 }), F64(score))
+    };
+    let cursor = |id, cell, score| RankedCursor {
+        cut, generation: [3; 32], ranking: [4; 32],
+        position: RankedPosition {
+            table: None, score: F64(score), cell, key: PrimaryKey { prefix: b"market".to_vec(), suffix: vec![id] }, version: Version(2),
+            ordinal: 0, valid_from: ValidTime::ALWAYS.from(),
+        },
+    };
+    let continuation = |right| JoinCursor { cut, generation: [9; 32], left: None, skip: 0, right: Some(right) };
+    let admits = |query: &Query, extra: bool, rows, next: Option<RankedCursor>| {
+        let slot = Slot { request: query, def: &def, wire: &page.answers[0], cut };
+        let side = |rows, resume| RankedPage {
+            rows, resume, meta: None, footprint: ReadFootprint::from(&query.predicate).carry_derived(|_| Bytes::new()),
+        };
+        let mut left = hit(9, 0.0);
+        if !extra { left.0.0.columns.clear(); }
+        let resume = if matches!(query.shape, Shape::SpatialJoin { .. }) { next.clone().map(continuation) } else { None };
+        let decoded = crate::typed::DecodedAnswer {
+            answer: Answer::Joined {
+                left: side(vec![left], None), right: vec![side(rows, next)], right_def: Box::new((*def).clone()), resume,
+            },
+            section_footprint: None, recorded_answer: None, answer_recipe: Bytes::new(), count_contributors: None,
+            row_system_from: None, unwitnessed: true,
+        };
+        slot.materialized(&decoded).is_ok()
+    };
+    let cell = rtdb_typed_model::query::spatial::point_leaf([0.0, 0.0]).unwrap();
+    query.shape = Shape::SpatialJoin {
+        index: "geo".into(), area: area.clone(), right: right.clone(), relation: SpatialRelation::Intersects,
+        distance_m: None, project: project.clone(), limit: 2, after: Some(continuation(cursor(1, cell, 0.0))),
+    };
+    let region = vec![hit(2, 0.0), hit(3, 0.0)];
+    assert!(admits(&query, false, region.clone(), Some(cursor(3, cell, 0.0))));
+    assert!(!admits(&query, true, region.clone(), None));
+    assert!(!admits(&query, false, vec![hit(3, 0.0), hit(2, 0.0)], None));
+    assert!(!admits(&query, false, vec![hit(2, 1.0)], None));
+    assert!(!admits(&query, false, vec![hit(1, 0.0)], None));
+    assert!(!admits(&query, false, vec![], Some(cursor(1, cell, 0.0))));
+    assert!(!admits(&query, false, region, Some(cursor(2, cell, 0.0))));
+    query.shape = Shape::NearestJoin {
+        left: Box::new(Shape::Spatial { index: "geo".into(), area, project, limit: 1, after: None }),
+        origin: "location".into(), right, per: 2, radius_m: F64(10.0), after: None,
+    };
+    let nearest = vec![hit(2, 1.0), hit(3, 2.0)];
+    assert!(admits(&query, false, nearest.clone(), Some(cursor(3, 0, 2.0))));
+    assert!(!admits(&query, true, nearest.clone(), None));
+    assert!(!admits(&query, false, vec![hit(3, 2.0), hit(2, 1.0)], None));
+    assert!(!admits(&query, false, vec![hit(2, 11.0)], None));
+    assert!(!admits(&query, false, vec![hit(2, 1.0)], Some(cursor(2, 0, 1.0))));
+    assert!(!admits(&query, false, nearest.clone(), Some(cursor(2, 0, 1.0))));
+    assert!(!admits(&query, false, nearest, Some(cursor(3, cell, 2.0))));
+}

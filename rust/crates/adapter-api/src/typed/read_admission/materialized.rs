@@ -3,8 +3,8 @@
 use bytes::Bytes;
 use rtdb_typed_model::{
     count_contributors, filter::{Column, Keyset, OrderKey, Predicate}, instant,
-    model::{F64, Row, TableDef, TableName},
-    query::{AggregateFragment, Answer, FuseComponent, FuseRank, JoinRight, Projection, Query, RankedHitKey, RankedPage, Shape, Staged, effective_limit, page_admission::{self, Component, Fusion, Hit, JoinPage, RankedSelection, Ranking}, row_admission::{OrderedPage, StoragePage}, row_admission_step, series_admission::{Sample, SeriesPage}},
+    model::{F64, IndexKind, Row, TableDef, TableName, Value},
+    query::{AggregateFragment, Answer, FuseComponent, FuseRank, JoinRight, Projection, Query, RankedCursor, RankedHitKey, RankedPage, RankedPageOrder, Shape, SpatialArea, SpatialRowScorer, Staged, effective_limit, page_admission::{self, Component, Fusion, Hit, JoinPage, RankedSelection, Ranking}, row_admission::{OrderedPage, StoragePage}, row_admission_step, series_admission::{Sample, SeriesPage}},
     read::{AdapterOrigin, AdapterRow, primary_order},
 };
 use rtdb_storage_encoding::coord::Cut;
@@ -103,13 +103,22 @@ impl Slot<'_> {
 
     fn spatial_join(&self, decoded: &DecodedAnswer) -> bool {
         let (query, cut) = (self.request, self.cut);
-        let (Shape::SpatialJoin { area, limit, after, right: side, .. }, Answer::Joined { left, right, right_def, resume }) =
+        let (Shape::SpatialJoin { area, limit, after, right: side, project, index, .. }, Answer::Joined { left, right, right_def, resume }) =
             (&query.shape, &decoded.answer) else { return false };
         let join = JoinPage { left_len: left.rows.len(), left_resume: left.resume.as_ref(), right, resume: resume.as_ref() };
+        let Some(IndexKind::Spatial { column, .. }) = self.def.index(index).map(|i| &i.kind) else { return false };
+        let Some(IndexKind::Spatial { column: other, .. }) = right_def.index(&side.index).map(|i| &i.kind) else { return false };
+        let mut facts = left.rows.iter();
         query.check_join(self.def.as_ref(), right_def).is_ok()
+            && left.rows.iter().all(|(row, _)| projected(project, row))
             && query.join_left().is_ok_and(|q| ranked_page(&q, left, cut))
             && join.spatial(area, after.as_ref(), *limit, |p| (p.rows.len(), p.resume.as_ref()),
-                |p, _| p.rows.iter().all(|(r, _)| joined_row(cut, side, r)))
+                |page, prior| facts.next().is_some_and(|((row, _), _)| {
+                    RankedPageOrder::SpatialRegion.admits_page(prior,
+                        page.rows.iter().map(|(r, score)| key(r, *score, None)), page.resume.as_ref())
+                        && page.rows.iter().all(|(r, _)| joined_row(cut, side, r))
+                        && region_order(query, (row, column), other, page, prior)
+                }))
     }
 
     fn nearest_join(&self, decoded: &DecodedAnswer) -> bool {
@@ -118,7 +127,7 @@ impl Slot<'_> {
             (&query.shape, &decoded.answer) else { return false };
         let join = JoinPage { left_len: left.rows.len(), left_resume: left.resume.as_ref(), right, resume: resume.as_ref() };
         query.check_nearest(self.def.as_ref(), right_def).is_ok()
-            && query.nearest_left().is_ok_and(|q| ranked_limit(&q.shape).is_some_and(|limit|
+            && query.nearest_selection().is_ok_and(|q| ranked_limit(&q.shape).is_some_and(|limit|
                 ranked_page(&q, left, cut) && join.nearest(after.as_ref(), true, limit, *per, *radius_m)))
             && right.iter().all(|page| nearest_page(cut, side, page, *per, *radius_m))
     }
@@ -146,9 +155,52 @@ fn joined_row(cut: Cut, side: &JoinRight, row: &AdapterRow) -> bool {
     origin(cut, &side.predicate, &side.staged, row) && projected(&side.project, row)
 }
 
+/// Region hits omit their physical cells. Compare the observable position prefix
+/// when points or both operands of a shape probe survive projection.
+fn region_order(
+    query: &Query, (left, column): (&Row, &str), other: &str,
+    page: &RankedPage<AdapterRow, Bytes>, prior: Option<&RankedCursor>,
+) -> bool {
+    let Shape::SpatialJoin { project, right, .. } = &query.shape else { return false };
+    if !right.project.keeps(other) || page.rows.is_empty() { return true; }
+    fn position(cursor: &RankedCursor) -> (u64, &[u8], &[u8]) {
+        (cursor.position.cell, &cursor.position.key.suffix, &cursor.position.key.prefix)
+    }
+    let mut previous = prior.map(position);
+    let end = page.resume.as_ref().map(position);
+    let mut scorer = None;
+    for ((row, _), _) in &page.rows {
+        let cell = match row.columns.get(other) {
+            Some(Value::Point { lon, lat }) => rtdb_typed_model::query::spatial::point_leaf([lon.0, lat.0]),
+            Some(Value::Geometry(_)) if !project.keeps(column) => continue,
+            Some(Value::Geometry(_)) => {
+                if scorer.is_none() {
+                    let Ok(Some(probe)) = query.join_right(left, column, None, 1) else { return false };
+                    let Shape::Spatial { area, .. } = probe.shape else { return false };
+                    let Ok(prepared) = SpatialRowScorer::new(&area, other) else { return false };
+                    scorer = Some(prepared);
+                }
+                let Some(prepared) = &scorer else { return false };
+                let Ok(Some(rank)) = prepared.score_row(row) else { return false };
+                Some(rank.cell)
+            }
+            _ => return false,
+        };
+        let Some(cell) = cell else { return false };
+        let current = (cell, row.id.as_slice(), row.place.as_slice());
+        if previous.is_some_and(|p| p > current) || end.is_some_and(|p| p < current) { return false; }
+        previous = Some(current);
+    }
+    true
+}
+
 fn nearest_page(cut: Cut, side: &JoinRight, page: &RankedPage<AdapterRow, Bytes>, per: u32, radius_m: F64) -> bool {
-    page.rows.len() <= per as usize
-        && page.rows.iter().all(|(row, score)| joined_row(cut, side, row) && score.0 >= 0.0 && score.0 <= radius_m.0)
+    // Only the radius and rank kind affect admission, even for an unprojected origin.
+    let area = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m };
+    rtdb_typed_model::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), per as usize)
+        && RankedSelection::Spatial(&area).admits(per, None,
+            page.rows.iter().map(|(row, score)| key(row, *score, None)), page.resume.as_ref())
+        && page.rows.iter().all(|(row, _)| joined_row(cut, side, row))
 }
 
 fn committed(cut: Cut, database: Option<[u8; 16]>, position: u64) -> bool {

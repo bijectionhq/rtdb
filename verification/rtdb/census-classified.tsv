@@ -799,7 +799,7 @@ rust/crates/adapter-api/src/typed/read_admission/materialized.rs	joined_row	shel
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	keyed_rows	shell	pushes each row in the ordered page that decides on their order
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	materialized	shell	picks the check for the shape of a request and words its refusal
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	nearest_join	shell	hands both sides of a nearest join to JoinPage::nearest
-rust/crates/adapter-api/src/typed/read_admission/materialized.rs	nearest_page	shell	checks the length of a page and the distance of each row
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	nearest_page	shell	Checks the whole list, projected origins and RankedSelection distance order, radius and continuation.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ordered_rows	shell	picks the page check that materialized_w40_step::row_order names
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	origin	shell	reads the staged edits of a row for materialized_w40_step::is_untouched and as_sent
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	payload	shell	checks the limit and the projection of a page
@@ -808,6 +808,7 @@ rust/crates/adapter-api/src/typed/read_admission/materialized.rs	projected	shell
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ranked_answer	shell	pairs a ranked shape with its answer for ranked_page
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ranked_limit	shell	reads the limit of a ranked shape
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ranked_page	shell	hands the hits of a page to RankedSelection::admits and checks the origin of each
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	region_order	shell	Checks visible canonical leaf and row prefixes against the pending probe, adjacent hits and the resume position.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	row_page	shell	joins the origin of each row with the rules of the page
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	rows_answer	shell	pairs a row shape with its answer for row_page
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	series_rows	shell	hands the samples of a page to SeriesPage::admits
@@ -39458,6 +39459,7 @@ rust/crates/typed-model/src/query/spatial_join.rs	nearest_left	shell	Copies the 
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_left_index	shell	Borrows the index from left_ranking on the nearest join shape.
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_refusal	shell	words each fault of a correlated nearest read
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_right	shell	Builds the nearest probe from geometry_origin or scalar_origin and checks any point against the stored row.
+rust/crates/typed-model/src/query/spatial_join.rs	nearest_selection	shell	Restores the outer continuation while retaining the caller’s projection for admission.
 rust/crates/typed-model/src/query/spatial_join.rs	scalar_origin	shell	Projects a non-geometry value into origin_point and maps its coordinates or schema refusal to the nearest probe.
 rust/crates/typed-model/src/query/spatial_join.rs	stored_region	shell	validates a stored spatial-join left geometry and maps corruption or work limits to STORED_GEOMETRY or LimitExceeded
 rust/crates/typed-model/src/query/staged.rs	additions	shell	Iterates replacement rows and delegates visibility to Row::live_at.

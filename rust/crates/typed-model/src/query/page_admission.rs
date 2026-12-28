@@ -128,7 +128,7 @@ impl<'a, R> JoinPage<'a, R> {
     pub fn spatial(
         &self, area: &SpatialArea, after: Option<&JoinCursor>, limit: u32,
         side: impl Fn(&'a R) -> (usize, Option<&'a RankedCursor>),
-        admits: impl Fn(&R, Option<&RankedCursor>) -> bool,
+        mut admits: impl FnMut(&R, Option<&RankedCursor>) -> bool,
     ) -> bool {
         if !step::probes_fit(self.right.len(), JOIN_LEFT_ROWS) { return false; }
         let mut pairs = 0usize;
