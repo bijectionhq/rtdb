@@ -159,6 +159,131 @@ pub(super) fn after_fragment(partial: usize, taken: usize, prefix: usize, remain
     if message_complete(size, prefix, remaining) { (0, true) } else { (size, completed) }
 }
 
+/// One compression byte followed by the big-endian payload length.
+pub(super) const PREFIX: usize = 5;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Framing {
+    pub(super) prefix: [u8; PREFIX],
+    /// Bytes of the current message received so far, including its prefix.
+    pub(super) partial: usize,
+    /// Payload bytes still missing once the prefix has been read.
+    pub(super) remaining: usize,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn payload(prefix: Seq<u8>) -> int {
+    prefix[1] * 16777216 + prefix[2] * 65536 + prefix[3] * 256 + prefix[4]
+}
+
+pub(super) open spec fn filled(prefix: Seq<u8>, partial: int, data: Seq<u8>, at: int, count: int) -> Seq<u8> {
+    Seq::new(5, |i: int| if partial <= i < partial + count { data[at + i - partial] } else { prefix[i] })
+}
+
+/// Consume up to the next prefix or payload boundary.
+/// Crossing a message boundary is remembered even if a later message is incomplete.
+pub(super) open spec fn scan(
+    data: Seq<u8>, at: int, prefix: Seq<u8>, partial: int, remaining: int, completed: bool,
+) -> (Seq<u8>, int, int, bool)
+    decreases data.len() - at,
+{
+    let needed = if partial < 5 { 5 - partial } else { remaining };
+    if at >= data.len() || needed <= 0 {
+        (prefix, partial, remaining, completed)
+    } else {
+        let count = if needed < data.len() - at { needed } else { data.len() - at };
+        let next = if partial < 5 { filled(prefix, partial, data, at, count) } else { prefix };
+        let size = partial + count;
+        let left = if partial >= 5 { remaining - count } else if size == 5 { payload(next) } else { 0 };
+        let done = size >= 5 && left == 0;
+        let held = if done { 0int } else if size > usize::MAX { usize::MAX as int } else { size };
+        scan(data, at + count, next, held, left, completed || done)
+    }
+}
+}
+
+#[allow(clippy::indexing_slicing, reason = "The four length bytes have fixed offsets in the prefix.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == payload(prefix@)))]
+fn payload_length(prefix: [u8; PREFIX]) -> usize {
+    let high = prefix[1] as usize * 256 + prefix[2] as usize;
+    let low = prefix[3] as usize * 256 + prefix[4] as usize;
+    high * 65536 + low
+}
+
+#[allow(clippy::indexing_slicing, reason = "The fragment fits the unfilled prefix and the unread frame.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires partial + count <= PREFIX, at + count <= data@.len(),
+    ensures out@ == filled(prefix@, partial as int, data@, at as int, count as int),
+))]
+fn fill_prefix(prefix: [u8; PREFIX], partial: usize, data: &[u8], at: usize, count: usize) -> [u8; PREFIX] {
+    let mut next = prefix;
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= count, partial + count <= PREFIX, at + count <= data@.len(),
+            forall|j: int| 0 <= j < PREFIX ==> #[trigger] next@[j] ==
+                if partial <= j < partial + i { data@[at + j - partial] } else { prefix@[j] },
+        decreases count - i,
+    ))]
+    while i < count {
+        next[partial + i] = data[at + i];
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(next@ =~= filled(prefix@, partial as int, data@, at as int, count as int)); }
+    next
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Framing {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.partial == 0, out.remaining == 0,
+        forall|i: int| 0 <= i < PREFIX ==> #[trigger] out.prefix@[i] == 0,
+    ))]
+    pub(super) fn empty() -> Self {
+        Self { prefix: [0; PREFIX], partial: 0, remaining: 0 }
+    }
+
+    /// Whether at least one message finished in this frame.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires (old(self).partial < PREFIX <==> old(self).remaining == 0),
+        ensures
+            (final(self).partial < PREFIX <==> final(self).remaining == 0),
+            (final(self).prefix@, final(self).partial as int, final(self).remaining as int, out)
+                == scan(data@, 0, old(self).prefix@, old(self).partial as int, old(self).remaining as int, false),
+    ))]
+    pub(super) fn advance(&mut self, data: &[u8]) -> bool {
+        let mut completed = false;
+        let mut at = 0usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at <= data@.len(),
+                (self.partial < PREFIX <==> self.remaining == 0),
+                scan(data@, at as int, self.prefix@, self.partial as int, self.remaining as int, completed)
+                    == scan(data@, 0, old(self).prefix@, old(self).partial as int, old(self).remaining as int, false),
+            decreases data@.len() - at,
+        ))]
+        while at < data.len() {
+            let (count, part) = fragment(self.partial, PREFIX, self.remaining, data.len() - at);
+            match part {
+                Fragment::Prefix { ready } => {
+                    self.prefix = fill_prefix(self.prefix, self.partial, data, at, count);
+                    if ready {
+                        self.remaining = payload_length(self.prefix);
+                    }
+                }
+                Fragment::Body { left } => self.remaining = left,
+            }
+            let (partial, finished) = after_fragment(self.partial, count, PREFIX, self.remaining, completed);
+            self.partial = partial;
+            completed = finished;
+            at += count;
+        }
+        completed
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> waiting(size, begun),
 ))]

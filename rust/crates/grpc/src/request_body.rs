@@ -13,15 +13,13 @@ mod request_body_step;
 use std::{pin::Pin, sync::{Arc, Mutex, PoisonError}, task::{Context, Poll}, time::Duration};
 
 use http_body::{Body as _, Frame, SizeHint};
-use request_body_step::{Charge, Fragment};
+use request_body_step::{Charge, Framing};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Anomaly;
 use rtdb_wire::grpc::anomaly;
 use bijection_effects::{Monotonic, Pause};
 use tonic::{Status, body::Body, codegen::Bytes};
 
-/// The length prefix of a gRPC message: a compression flag and a four-byte length.
-const PREFIX: usize = 5;
 /// A message up to this size is charged apart from larger ones, so a few large messages cannot refuse every small one.
 const SMALL: usize = 64 * 1024;
 /// How long a message in progress may take for each [`SMALL`] bytes of it, or for its rest, and how long a call may take to
@@ -61,7 +59,7 @@ impl RequestMemory {
     /// calls: it may wait as long as it likes before its first message.
     pub fn meter(&self, request: http::Request<Body>, may_open_silent: bool, clock: Arc<dyn Monotonic>) -> http::Request<Body> {
         let memory = self.clone();
-        request.map(|inner| Body::new(MeteredBody { inner, memory, clock, framing: Framing::default(), charge: None, stall: None, begun: may_open_silent }))
+        request.map(|inner| Body::new(MeteredBody { inner, memory, clock, framing: Framing::empty(), charge: None, stall: None, begun: may_open_silent }))
     }
 }
 
@@ -101,42 +99,6 @@ impl DecodeMemory {
     /// Gives back the charge that the call holds, whose message another budget pays for from here.
     pub fn release(&self) {
         if let Some(held) = &self.held { *held.lock().unwrap_or_else(PoisonError::into_inner) = None; }
-    }
-}
-
-/// Follows gRPC's message framing through data frames, which split messages anywhere.
-#[derive(Default)]
-struct Framing {
-    prefix: [u8; PREFIX],
-    /// The bytes of the message in progress that have arrived, its prefix included.
-    partial: usize,
-    /// The bytes of its body still to come, once its prefix is complete.
-    remaining: usize,
-}
-
-impl Framing {
-    /// Whether a message completed in `data`.
-    fn advance(&mut self, mut data: &[u8]) -> bool {
-        let mut completed = false;
-        while !data.is_empty() {
-            let (count, part) = request_body_step::fragment(self.partial, PREFIX, self.remaining, data.len());
-            let (taken, rest) = data.split_at(count);
-            match part {
-                Fragment::Prefix { ready } => {
-                    for (to, from) in self.prefix.iter_mut().skip(self.partial).zip(taken) {
-                        *to = *from;
-                    }
-                    if ready {
-                        let [_, length @ ..] = self.prefix;
-                        self.remaining = u32::from_be_bytes(length) as usize;
-                    }
-                }
-                Fragment::Body { left } => self.remaining = left,
-            }
-            (self.partial, completed) = request_body_step::after_fragment(self.partial, count, PREFIX, self.remaining, completed);
-            data = rest;
-        }
-        completed
     }
 }
 
@@ -220,6 +182,7 @@ mod tests {
     use std::collections::VecDeque;
 
     use super::*;
+    use request_body_step::PREFIX;
 
     #[test]
     fn a_decoded_message_is_charged_until_the_next_one_or_the_end_of_the_call() {
@@ -274,7 +237,7 @@ mod tests {
 
     #[test]
     fn a_completed_empty_message_counts_even_before_a_split_length() {
-        let mut framing = Framing::default();
+        let mut framing = Framing::empty();
         let mut frame = message(0, 0);
         frame.extend_from_slice(&[0, 0, 0]);
         assert!(framing.advance(&frame));
@@ -286,15 +249,28 @@ mod tests {
     }
 
     #[test]
+    fn split_prefix_counts_only_the_four_network_order_length_bytes() {
+        let header = [1, 2, 3, 4, 5];
+        for split in 0..=PREFIX {
+            let mut framing = Framing::empty();
+            assert!(!framing.advance(&header[..split]));
+            assert!(!framing.advance(&header[split..]));
+            assert_eq!((framing.partial, framing.remaining), (PREFIX, 0x0203_0405));
+            assert!(!framing.advance(&[7, 8]));
+            assert_eq!((framing.partial, framing.remaining), (PREFIX + 2, 0x0203_0403));
+        }
+    }
+
+    #[test]
     fn framing_follows_messages_split_and_joined_anywhere() {
         let stream = [message(3, 3), message(0, 0), message(10, 10)].concat();
         for width in 1..=stream.len() {
-            let mut framing = Framing::default();
+            let mut framing = Framing::empty();
             let completing = stream.chunks(width).filter(|chunk| framing.advance(chunk)).count();
             assert!((1..=3).contains(&completing), "{width}");
             assert_eq!((framing.partial, framing.remaining), (0, 0), "{width}");
         }
-        let mut framing = Framing::default();
+        let mut framing = Framing::empty();
         assert!(framing.advance(&[message(3, 3), message(u32::MAX, 2)].concat()));
         assert_eq!((framing.partial, framing.remaining), (PREFIX + 2, u32::MAX as usize - 2));
     }

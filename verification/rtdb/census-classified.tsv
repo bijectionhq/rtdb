@@ -19828,7 +19828,6 @@ rust/crates/grpc/src/origin.rs	certified_origin	shell	Applies pool_route to the 
 rust/crates/grpc/src/origin.rs	routed_origin_refused	shell	Converts the forbidden origin anomaly to a gRPC status
 rust/crates/grpc/src/origin.rs	set_routed_client	shell	Encodes the certified key and address into binary ingress metadata
 rust/crates/grpc/src/origin.rs	take_routed_client	shell	Consumes the unique routed header and restores the remaining metadata on success
-rust/crates/grpc/src/request_body.rs	advance	shell	Copies prefix bytes and decodes the length when fragment requests it, then applies after_fragment to track completions.
 rust/crates/grpc/src/request_body.rs	alone	shell	builds the standalone decoder budget
 rust/crates/grpc/src/request_body.rs	arrived	shell	charges the frame and applies the request_body_step progress decision
 rust/crates/grpc/src/request_body.rs	charge	shell	swaps the held reservation under the decoder lock

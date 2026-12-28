@@ -55622,6 +55622,10 @@
     },
     "rust/crates/grpc": {
       "required": {
+        "rtdb_grpc::request_body::request_body_step::Framing::empty": "rust/crates/grpc/src/request_body_step.rs",
+        "rtdb_grpc::request_body::request_body_step::payload_length": "rust/crates/grpc/src/request_body_step.rs",
+        "rtdb_grpc::request_body::request_body_step::fill_prefix": "rust/crates/grpc/src/request_body_step.rs",
+        "rtdb_grpc::request_body::request_body_step::Framing::advance": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::admission::admission_step::accepted_origin": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::cross_pool_refused": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::decoder_for": "rust/crates/grpc/src/admission_step.rs",
@@ -55708,6 +55712,34 @@
         "rtdb_grpc::traffic_lane_step::lane_named": "rust/crates/grpc/src/traffic_lane_step.rs"
       },
       "controls": {
+        "grpc_framing_starts_mid_prefix": {
+          "function": "rtdb_grpc::request_body::request_body_step::Framing::empty",
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "Self { prefix: [0; PREFIX], partial: 0, remaining: 0 }",
+          "replace": "Self { prefix: [0; PREFIX], partial: 1, remaining: 0 }",
+          "defect": "A fresh call skips its compression byte."
+        },
+        "grpc_payload_includes_compression": {
+          "function": "rtdb_grpc::request_body::request_body_step::payload_length",
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "prefix[1] as usize * 256 + prefix[2] as usize",
+          "replace": "prefix[0] as usize * 256 + prefix[2] as usize",
+          "defect": "The compression byte replaces the highest payload length byte."
+        },
+        "grpc_prefix_loses_new_bytes": {
+          "function": "rtdb_grpc::request_body::request_body_step::fill_prefix",
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "    next\n}",
+          "replace": "    prefix\n}",
+          "defect": "A split prefix discards the bytes supplied by the current frame."
+        },
+        "grpc_frame_forgets_completion": {
+          "function": "rtdb_grpc::request_body::request_body_step::Framing::advance",
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "        completed\n    }",
+          "replace": "        completed && self.partial == 0\n    }",
+          "defect": "A frame finishing one message and starting another loses the completion."
+        },
         "a_session_carries_any_number_of_calls": {
           "function": "rtdb_grpc::relayed_call::Opening::takes",
           "file": "rust/crates/grpc/src/relayed_call.rs",

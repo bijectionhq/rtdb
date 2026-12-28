@@ -13,6 +13,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::request_body_step::Framing::empty": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::payload_length": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::fill_prefix": "rust/crates/grpc/src/request_body_step.rs",
+    "proof::request_body_step::Framing::advance": "rust/crates/grpc/src/request_body_step.rs",
     "proof::request_body_step::charge_for": "rust/crates/grpc/src/request_body_step.rs",
     "proof::request_body_step::fragment": "rust/crates/grpc/src/request_body_step.rs",
     "proof::request_body_step::after_fragment": "rust/crates/grpc/src/request_body_step.rs",
@@ -56,6 +60,74 @@
     "proof::laws::an_index_overrides_archive_sizing": "verification/verus/w20_c13_steps/laws.rs"
   },
   "controls": {
+    "grpc_framing_starts_mid_prefix": {
+      "defect": "A fresh call skips its compression byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "Self { prefix: [0; PREFIX], partial: 0, remaining: 0 }",
+          "replace": "Self { prefix: [0; PREFIX], partial: 1, remaining: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_payload_includes_compression": {
+      "defect": "The compression byte replaces the highest payload length byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "prefix[1] as usize * 256 + prefix[2] as usize",
+          "replace": "prefix[0] as usize * 256 + prefix[2] as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "payload_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_prefix_loses_new_bytes": {
+      "defect": "A split prefix discards the bytes supplied by the current frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "    next\n}",
+          "replace": "    prefix\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "fill_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_frame_forgets_completion": {
+      "defect": "A frame finishing one message and starting another loses the completion.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "find": "        completed\n    }",
+          "replace": "        completed && self.partial == 0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/request_body_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "grpc_charge_for": {
       "defect": "Settles a reservation against the other size class.",
       "mutate": [
