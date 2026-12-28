@@ -12881,3 +12881,13 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The d622055 cluster module still requires issuer and CA inputs.
   Verify the coordinated Logkeeper pin, client and server trust, independent renewal and endpoint discovery before running the cell Terraform tests.
   Reconcile spec/trust.allium, the keeper-zone-issuance and keeper-certified-zones shells, census, persisted names and mutations, then recheck certificate_names, pool_role, w12_aigabw_steps and infra_small_crates.
+
+- [ ] Wave 40 Lane 2 — external Logkeeper requirement in RTDB release manifest v6 (source review only)
+  Align Cargo, the linked contract statement, the benchmark lock and the other pin sites with a Logkeeper revision that exports `contracts/foreign_contracts.json` and documents `logkeeper::LogBackend`.
+  At review, Cargo selected `1e02ba4444fdb8ab8c6f71ca7d86179deb7518f5` and the statement selected `f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401`.
+  Both lack the export, so assembly must refuse those inputs.
+  Update the `release-manifest` job in `.github/workflows/rtdb.yml` to supply `--logkeeper-objects` and remove keeper image dispatch, inspection and arguments.
+  Reconcile the cell module documentation and downstream consumers with separate Logkeeper artifact selection.
+  Run `python3 -B -m unittest discover -s rust/release` and `python3 dev/test_check_static.py`, then exercise tagged assembly, digest verification and rejection of missing or mismatched public contracts.
+  Check the Rust callers of generic time and rate arithmetic against Layer 0 and verify the actual LogBackend integration.
+  Recheck the selected public IDs and their semantics, RTDB's budget_level and traffic_lanes proofs and the affected receipt_lifetime and segment_collection evidence.

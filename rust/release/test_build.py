@@ -141,6 +141,27 @@ class ReleaseSelectionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "keyhome"):
                 release.selected_logkeeper_revision(root)
 
+    def test_layer_zero_pins_are_independent_and_must_match_their_own_lock_entries(self):
+        revision = "a" * 40
+        pins = {"logkeeper": revision, "logkeeper-contract": revision,
+                "bijection-effects": "b" * 40, "bijection-sim-wire": "c" * 40}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Cargo.toml").write_text("[workspace.dependencies]\n" + "".join(
+                f'{name} = {{ git = "{release.LOGKEEPER_GIT}", rev = "{pin}" }}\n' for name, pin in pins.items()
+            ))
+            lock = root / "Cargo.lock"
+            entries = {name: f'[[package]]\nname = "{name}"\nsource = "git+{release.LOGKEEPER_GIT}?rev={pin}#{pin}"\n'
+                       for name, pin in pins.items()}
+            locked = "".join(entries.values())
+            lock.write_text(locked)
+            self.assertEqual(release.selected_logkeeper_revision(root), revision)
+            for name in ("bijection-effects", "bijection-sim-wire"):
+                for invalid in (locked.replace(pins[name], revision), locked.replace(entries[name], ""), locked + entries[name]):
+                    lock.write_text(invalid)
+                    with self.assertRaisesRegex(ValueError, name):
+                        release.selected_logkeeper_revision(root)
+
     def test_native_git_fetch_reuses_exact_commits_without_history(self):
         with tempfile.TemporaryDirectory() as directory:
             source, cache = (Path(directory) / name for name in ("source", "cache"))

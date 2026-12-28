@@ -100,94 +100,58 @@ A descendant probe carries no client metadata, and the requirement does not reac
 
 Each RTDB source revision has one release manifest addressed by the SHA-256 of the exact published file, written `sha256:<hex>`.
 The publisher encodes the file as UTF-8 JSON with sorted keys and no insignificant whitespace.
-Its schema is link:release-manifest.schema.json[`release-manifest.schema.json`] (`schema_version` 5).
-It names:
+The publisher uses link:release-manifest.schema.json[schema version 6].
+A consumer verifies the exact received file bytes against the accepted manifest digest before decoding the JSON.
 
-* `rtdb`: the source revision and the release version;
-* `node_image`: the `rtdb` node image for `linux/arm64`, by `repository@sha256` reference and digest, with its capabilities label;
-* `issuer`: the `rtdb-identity-issuer-<version>-linux-arm64.zip` artifact and its SHA-256;
-* `modules`: the module source, the revision, and the git tree of `aws/terraform/rtdb-cell`, which a deployer applies, and of its internal `aws/terraform/rtdb-pool` at it;
-* `pool_classes`: the `default` pool class's limits (`quota_bytes`, `max_record_bytes`, `max_open_per_node`), node and worker sizing, a node's disk cache (`node.disk_cache_max_size_bytes`), and read follower floor, ceiling and target (`followers`: `min`, `max`, `target` bounded reads per second per follower, task `cpu` and `memory`), the `classes` of link:../../aws/terraform/rtdb-pool/pool-classes.json[`rtdb-pool/pool-classes.json`], which a pool runs for any limit or size that neither its entry nor its class states and whose `sources` cite each number;
-* `logkeeper`: the Logkeeper contract version that the node links, the keeper contracts that it accepts, the revision that `Cargo.lock` resolves, and the keeper module and keeper image beside it, each with its own revision and contract version;
-* `proof`: the Logkeeper source of the Lean package, what RTDB assumes of the contract, and what is attested about each Logkeeper revision that the manifest names.
+* `rtdb` identifies the source revision and release version.
+* `node_image` pins the Linux ARM64 node by repository and digest and records the capabilities label.
+* `issuer` identifies the identity issuer zip and its SHA-256.
+* `modules` records the source, revision and Git trees of `aws/terraform/rtdb-cell` and `aws/terraform/rtdb-pool`.
+* `pool_classes` publishes the default pool limits, node, worker and follower sizing, disk cache size and scaling targets from link:../../aws/terraform/rtdb-pool/pool-classes.json[pool-classes.json].
+* `logkeeper` states the external contract the node requires.
 
 === The Logkeeper contract
 
-RTDB and Logkeeper release on their own.
-What joins them is the contract version, which is Logkeeper's `LOG_FORMAT`: the one number of its records, wire and stores, which moves with every break.
-Two revisions with one contract version work together, and no rule compares their commits.
+The required public client contract for hosted and local logs is `logkeeper::LogBackend`.
+The manifest names exactly the upstream Git URL (`repository`), the positive integer `contract_version` and the full linked commit (`revision`).
+Logkeeper publishes its deployment artifacts separately.
+Select them from a Logkeeper release that satisfies the stated contract.
 
-link:logkeeper-contract.json[`logkeeper-contract.json`] is the one place that states contract versions:
+The workspace declaration, product lock, link:logkeeper-contract.json[linked contract statement] and node's `io.rtdb.logkeeper-revision` label must agree on the commit.
+The statement supplies the version.
+Foundation packages such as `bijection-effects` have their own pins even when hosted in that repository.
+Each declared Foundation pin must match its lock entry.
 
-* `linked`: the revision that `Cargo.toml` pins, and its contract version. Change both with the pin.
-`dev/check-logkeeper-pin.py` and the assembly refuse a statement about another revision, and a test of `rtdb-deploy` compares the version with the `LOG_FORMAT` of the linked crate.
-`tools/crate-graph/persisted.py` records the version as a persisted name, so a pin that moves it needs a stated reason.
-* `keepers_behind`: how many versions a keeper may be behind the linked contract, 0 or 1.
-It is 0, so a keeper has to be at N. Logkeeper replaces its formats and negotiates none.
-Set it to 1 in the commit that links the first Logkeeper that works with keepers at N-1. From then on the pools and the keepers of a cell can be released apart from each other.
-* `revisions`: the contract version of each Logkeeper commit other than the linked one that this source names, such as a keeper image of a later patch.
-A commit that is not listed has no known version and is refused.
-* `attesters`: the SSH public key of each party whose attestations count. It is empty today.
+The release gate reads two public documents directly from that Git commit.
+It checks that `docs/endgame/CONTRACT.md` names `logkeeper::LogBackend` and that the v1 Logkeeper export `contracts/foreign_contracts.json` supplies the IDs selected by RTDB's dependency areas and foreign leaves.
+The check establishes availability of those declarations.
+It gives no assurance of proof execution or API behavior.
+The manifest contains no function inventory or proof report.
+The separate command `python3 rust/release/upstream_evidence.py --attestation FILE` checks a signed statement about the linked revision.
 
-The assembly refuses:
-
-* a keeper module or a keeper image whose contract is outside `logkeeper.accepted`;
-* a Lean package that declares or resolves another contract version than the linked Rust. RTDB's proofs and its code target one contract, so no manifest exists where they differ;
-* a node image, `Cargo.lock` or `linked` statement of another revision than `Cargo.toml` pins, because these describe the linked code itself;
-* an attestation that says that a revision fails its contract, whose signature is wrong, or that is about a revision which the manifest does not name.
-
-An attestation is one JSON document about one Logkeeper commit, with its `ssh-keygen -Y sign` signature under the namespace `logkeeper-contract` in `<file>.sig`:
-
-[source,json]
-----
-{"schema": 1, "contract": 36, "revision": "<commit>", "outcome": "passed", "attester": "<name>"}
-----
-
-`manifest.py --logkeeper-attestation FILE` takes it, once for each revision.
-RTDB checks the signer, the commit, the contract version and the outcome.
-It reads no proof record, proof unit, source path or evidence ref of Logkeeper: how Logkeeper comes to its answer is its own matter.
-`proof.conformance` has one entry for each Logkeeper revision of the manifest, `attested` with its attester and the SHA-256 of the document, or `unattested`.
-Logkeeper publishes no such document yet, so each entry says `unattested` today. A consumer must not read that as a pass.
-
-=== What RTDB assumes of the contract
-
-`proof.logkeeper` is the commit that the Lean package declares in `verification/rtdb/lakefile.lean` (`declared`), the one that its `lake-manifest.json` resolved (`resolved`), and their contract version.
-`proof.assumptions` has one entry per claim that RTDB makes on the contract, sorted by `contract`: each foreign contract in link:../../verification/verus/foreign_contracts/leaves.json[`foreign_contracts/leaves.json`] and each entry of link:logkeeper-reliance.json[`logkeeper-reliance.json`].
-An entry names the RTDB Verus units that select it (`relied_by`), its RTDB `model`, the public `functions` of the contract, and `reliance`, the RTDB sources whose code names those functions.
-`reliance.complete` is always `false`: the scan follows no alias, wrapper, re-export or method, so RTDB has not observed its full reliance.
-`logkeeper-reliance.json` declares the functions that shipped code calls and no RTDB proof models, so `relied_by` is empty and `model` is the shipped caller.
-It is apart from the leaves because their bytes are an input of every RTDB proof that selects one.
-Its `reliance` lists only sources that name the function in a path through a Logkeeper crate (`path-scan`), since `stamp` or `record_at` alone names many other items.
-Shipped code also reaches rules only through a method, such as `Lease::grant`. No entry can name those.
-RTDB's own Verus evidence never discharges an assumption on Logkeeper.
-
-`python3 rust/release/upstream_evidence.py --attestation FILE` checks an attestation of the linked revision against the current checkout.
+link:logkeeper-reliance.json[logkeeper-reliance.json] is empty.
+RTDB's link:../../verification/verus/traffic_lanes/area.json[traffic_lanes] and link:../../verification/verus/budget_level/area.json[budget_level] proofs cover the admission, spending and eviction decisions in link:../crates/storage-encoding/src/budget/limits.rs[budget/limits.rs].
+Generic clock and rate calculations belong to Layer 0 (`bijection-effects`).
+The release gate consumes public contract IDs directly from the verification declarations and never scans Rust source for calls.
 
 === Assembling the manifest
 
-`manifest.py` assembles the manifest from a clean checkout and checks the node image's revision and capabilities labels, the issuer's version and digest, and the contract versions of the keeper module and the keeper image.
-The effective issuer-backed keeper fleet is part of the recorded cell module tree.
-The node image label requires one workspace Logkeeper revision and a matching product lock entry for each declared package.
-The observer lock covers its own dependency subset at the same revision.
-The persisted-name declaration must select that same revision.
-The Lake declaration and manifest must each name one exact direct Logkeeper commit of the linked contract version.
-Assembly rejects duplicate JSON fields in either input.
-Agreement identifies source only and says nothing about proof execution or the completeness of the recorded format names.
-It writes `rtdb-release-manifest-<hex>.json` and prints the digest; assembling it publishes nothing.
+Run `manifest.py` from a clean checkout with the node config from `docker buildx imagetools inspect "$NODE_IMAGE" --format '{{json .Image}}'`.
+Point `--logkeeper-objects` at a local Git repository containing the linked commit and its contract blobs.
+The gate ignores the upstream working tree and refuses a missing export.
+It also checks the node revision and capabilities, the issuer filename and any accompanying digest, and the RTDB module trees and pool defaults.
 
 [source,shell]
 ----
 python3 rust/release/manifest.py --version 0.1.0 \
   --node-image "$NODE_IMAGE" --node-image-config node-image.json \
   --issuer dist/rtdb-identity-issuer-0.1.0-linux-arm64.zip \
-  --keeper-image-digest "$KEEPER_DIGEST" --keeper-image-config keeper-image.json \
+  --logkeeper-objects "$LOGKEEPER_OBJECTS" \
   --output build/release/manifest
 ----
 
-Each `--…-config` is `docker buildx imagetools inspect REF --format '{{json .Image}}'` of that image.
-The `release-manifest` job of `.github/workflows/rtdb.yml`, dispatched on a `v<version>` tag with `node_image` and `keeper_image`, runs the same after the tag's `release` job has attached the issuer, and attaches the manifest to that release.
-A consumer verifies the exact received file bytes against the accepted manifest digest before decoding the JSON.
-It checks each deployed component against the manifest and checks the node capabilities against its required features.
+Assembly writes `rtdb-release-manifest-<hex>.json` and prints the digest.
+Publication is a separate step.
 
 == Multi configuration
 
@@ -225,19 +189,11 @@ Each variable is optional, and a flag given on the command line overrides the on
 `ingress` takes `--cell`, `--registers` and the public trust anchor in `--trust FILE` to authenticate membership peers.
 The image entry point supplies `--trust` from `RTDB_TRUST` for ingress, which holds no private key and splices client TLS unchanged.
 A node presents its own identity to clients, following its renewals: a data pool's certificate also names `<pool>.<client domain>` when the issuance function runs with `RTDB_ISSUER_CLIENT_DOMAIN`, and a fixed certificate must name it itself; there is no separate client certificate or key.
-Use the Logkeeper keeper and reconcile images that the release manifest names, or others of a contract version that it accepts, for the log: Logkeeper places segments and extends logs by itself, so RTDB never chooses keepers.
-link:logkeeper-contract.json[`logkeeper-contract.json`] states the linked Logkeeper revision and its log format.
-The pinned Logkeeper has log format 37, wire format 0xC9 and store version 22, and decodes no earlier one.
 
-A Logkeeper repin that changes the log format or the keeper store version is a reset of the cell, not a rolling release.
-Heads, geneses, checkpoints and segment ids of an earlier log format are refused, not decoded (Logkeeper `docs/endgame/CONTRACT.md`).
-Format 36 names a log alone, without a feed key, and format 35 binds a checkpoint to an opaque root digest and has no masking key.
-Deploy such a release in one change: stop the cell's pools, replace every keeper with fresh media at the new image, delete every log head and segment the cell's registers and keepers hold, delete the cell's keeper hints and its `hint/<cell>/_admission` record, delete the databases' stored data in the storage domain, recreate the cell's databases (genesis databases are recommissioned from the unchanged Terraform state), and start the pools on the release whose manifest accepts that contract version.
-Nothing of the earlier format is migrated or carried over.
-A keeper answers a drop after it reads both retired copies of the segment's key, and signs the answer for its own store once none of that store's files holds a record of the segment.
-Pools and keepers must run contract versions that fit each other (<<_the_logkeeper_contract>>).
-Every envelope that `keyhome` seals has a new form (segment keys, pool lineage keys and lineage custody keys), and none of an earlier form opens, so the reset takes the domain's key home with it.
-The first new keeper writes `_admission` again at generation 0, which admits every keeper build, so state the keeper build policy again with `logkeeper admission` after the reset.
+=== A Logkeeper repin
+
+Use the Logkeeper release instructions for the log service and check the <<_the_logkeeper_contract,external requirement>> before starting the pools.
+When a contract change requires a reset, stop the affected pools, reset the log service and the cell's storage domain, recommission its databases and then start the pools with the matching RTDB release.
 Key generations live in the storage domain's primary and replica key buckets under its multi-Region KMS key (`domainStorage.keyService`); there is no key vault to mount.
 
 == Release evidence

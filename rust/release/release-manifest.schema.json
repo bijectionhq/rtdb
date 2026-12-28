@@ -2,14 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/bijectionhq/rtdb/rust/release/release-manifest.schema.json",
   "title": "RTDB release manifest",
-  "description": "One RTDB source revision's release (round 28 G5). Its address is the SHA-256 of the exact published file, written `sha256:<hex>`. The publisher encodes the file as canonical JSON (sorted keys, no insignificant whitespace, UTF-8). Consumers verify the file bytes against the accepted address before decoding. It names the node image with its capabilities label, the identity issuer artifact, the module revision, every pool class's default limits and sizing, the Logkeeper module and keeper image the cell module composes, the Logkeeper contract version that joins them, and what RTDB assumes of that contract. rust/release/manifest.py assembles and checks it.",
+  "description": "RTDB artifacts and the external Logkeeper contract required by one release. Verify the SHA-256 of the exact published UTF-8 JSON bytes before decoding.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "rtdb", "node_image", "issuer", "modules", "pool_classes", "logkeeper", "proof"],
+  "required": ["schema_version", "rtdb", "node_image", "issuer", "modules", "pool_classes", "logkeeper"],
   "properties": {
-    "schema_version": {"const": 5},
+    "schema_version": {"const": 6},
     "rtdb": {
-      "description": "The one source revision every other entry was built from.",
+      "description": "The source revision of the RTDB artifacts.",
       "type": "object",
       "additionalProperties": false,
       "required": ["revision", "version"],
@@ -62,137 +62,18 @@
       }
     },
     "logkeeper": {
-      "description": "The Logkeeper contract that the node links, and the keepers beside it. RTDB and Logkeeper release on their own. A contract version is Logkeeper's `LOG_FORMAT`. `accepted` is the range of keeper contracts that the linked client works with: its own, and the one before it where Logkeeper negotiates the two. The revisions name what was built and are not compared with each other.",
+      "description": "The external LogBackend requirement at the revision linked by the RTDB node.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["contract", "accepted", "revision", "module", "keeper_image"],
+      "required": ["repository", "contract_version", "revision"],
       "properties": {
-        "contract": {"$ref": "#/$defs/count"},
-        "accepted": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["minimum", "maximum"],
-          "properties": {"minimum": {"$ref": "#/$defs/count"}, "maximum": {"$ref": "#/$defs/count"}}
-        },
-        "revision": {"description": "The commit that Cargo.lock resolves for the node.", "$ref": "#/$defs/revision"},
-        "module": {
-          "description": "The upstream source of the keeper fleet in the RTDB cell module tree.",
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["source", "ref", "contract"],
-          "properties": {
-            "source": {"const": "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster"},
-            "ref": {"$ref": "#/$defs/revision"},
-            "contract": {"$ref": "#/$defs/count"}
-          }
-        },
-        "keeper_image": {
-          "description": "The keeper image, with the revision that its own label states.",
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["digest", "revision", "contract"],
-          "properties": {
-            "digest": {"$ref": "#/$defs/digest"},
-            "revision": {"$ref": "#/$defs/revision"},
-            "contract": {"$ref": "#/$defs/count"}
-          }
-        }
-      }
-    },
-    "proof": {
-      "description": "What RTDB's proofs and shipped code rest on in Logkeeper. A record of claims, not proof execution.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["logkeeper", "assumptions", "conformance"],
-      "properties": {
-        "logkeeper": {
-          "description": "The Logkeeper commit that the RTDB Lean package declares in lakefile.lean, the one that its lake-manifest.json resolved, and their contract version, which equals `logkeeper.contract`.",
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["declared", "resolved", "contract"],
-          "properties": {
-            "declared": {"$ref": "#/$defs/revision"},
-            "resolved": {"$ref": "#/$defs/revision"},
-            "contract": {"$ref": "#/$defs/count"}
-          }
-        },
-        "assumptions": {
-          "description": "One entry per claim that RTDB makes on the Logkeeper contract, sorted by `contract`.",
-          "type": "array",
-          "uniqueItems": true,
-          "items": {"$ref": "#/$defs/assumption"}
-        },
-        "conformance": {
-          "description": "One entry per Logkeeper revision that this manifest names, sorted by `revision`: whether a trusted attester signed that it meets its contract version. `unattested` says that no attestation was given, and is never read as a pass. An attested failure, a foreign signer or a bad signature stops the assembly, so no manifest states one.",
-          "type": "array",
-          "uniqueItems": true,
-          "items": {"$ref": "#/$defs/conformance"}
-        }
+        "repository": {"const": "https://github.com/bijectionhq/logkeeper.git"},
+        "contract_version": {"$ref": "#/$defs/count"},
+        "revision": {"$ref": "#/$defs/revision"}
       }
     }
   },
   "$defs": {
-    "assumption": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["contract", "relied_by", "model", "owner", "functions", "reliance"],
-      "properties": {
-        "contract": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
-        "relied_by": {
-          "description": "The RTDB Verus units that select the foreign contract. Empty for a claim of rust/release/logkeeper-reliance.json, which only shipped code rests on.",
-          "type": "array",
-          "uniqueItems": true,
-          "items": {"type": "string", "pattern": "^verus/[a-z0-9_]+$"}
-        },
-        "model": {
-          "description": "The RTDB source that restates the contract, or the shipped source that calls the functions when no RTDB unit selects it.",
-          "type": "string",
-          "pattern": "^rust/crates/[^ ]+\\.rs$"
-        },
-        "owner": {"const": "https://github.com/bijectionhq/logkeeper.git"},
-        "functions": {
-          "description": "The public functions of the Logkeeper contract that the claim is about.",
-          "type": "array",
-          "uniqueItems": true,
-          "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"}
-        },
-        "reliance": {
-          "description": "The RTDB sources (`rust/crates/*/src`, without `tests` modules) whose code names each function: anywhere (`name-scan`, for a foreign contract), or in a path through a Logkeeper crate (`path-scan`, for a claim only shipped code rests on). `complete` is always false: neither scan follows aliases, wrappers, re-exports or methods, and a name scan lists a same-named item, so RTDB has not observed its full reliance.",
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["basis", "complete", "files"],
-          "properties": {
-            "basis": {"enum": ["name-scan", "path-scan"]},
-            "complete": {"const": false},
-            "files": {
-              "type": "array",
-              "uniqueItems": true,
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["file", "functions"],
-                "properties": {
-                  "file": {"type": "string", "pattern": "^rust/crates/[^ ]+\\.rs$"},
-                  "functions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"}}
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "conformance": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["revision", "contract", "state"],
-      "properties": {
-        "revision": {"$ref": "#/$defs/revision"},
-        "contract": {"$ref": "#/$defs/count"},
-        "state": {"enum": ["attested", "unattested"]},
-        "attester": {"type": "string", "pattern": "\\S"},
-        "sha256": {"description": "The SHA-256 of the attestation document.", "$ref": "#/$defs/sha256"}
-      }
-    },
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
     "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},

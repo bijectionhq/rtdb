@@ -6,13 +6,14 @@ import unittest
 from pathlib import Path
 
 import manifest as release
-from build import locked_logkeeper_revision, selected_logkeeper_revision
-from upstream_evidence import CONTRACT, Contract, linked_contract_ref
+from build import LOGKEEPER_GIT, locked_logkeeper_revision, selected_logkeeper_revision
+from evidence import CLIENT_CONTRACT, FOREIGN_CONTRACTS, check_logkeeper_exports
+from upstream_evidence import CONTRACT, LEAVES, RELIANCE, Contract, linked_contract_ref
+from release_support import git
 from manifest import CAPABILITIES_LABEL, LOGKEEPER_LABEL, REVISION_LABEL, canonical, check, manifest_digest
 
 REVISION = "a" * 40
 LOGKEEPER = "b" * 40
-KEEPER = "7" * 40
 CONTRACT_VERSION = 34
 CAPABILITIES = {"api": "rtdb.adapter.v1", "features": ["cell.composed-pools", "route.moved"]}
 
@@ -24,7 +25,7 @@ def node_config(**labels):
 
 def sample():
     return {
-        "schema_version": 5,
+        "schema_version": 6,
         "rtdb": {"revision": REVISION, "version": "0.1.0"},
         "node_image": {"reference": "registry.example/rtdb@sha256:" + "c" * 64, "digest": "sha256:" + "c" * 64,
                        "platform": "linux/arm64", "capabilities": copy.deepcopy(CAPABILITIES)},
@@ -33,50 +34,44 @@ def sample():
                     "cell": {"path": "aws/terraform/rtdb-cell", "tree": "e" * 40},
                     "pool": {"path": "aws/terraform/rtdb-pool", "tree": "f" * 40}},
         "pool_classes": copy.deepcopy(release.pool_classes(release.REPOSITORY)),
-        "logkeeper": {"contract": CONTRACT_VERSION, "accepted": {"minimum": CONTRACT_VERSION, "maximum": CONTRACT_VERSION},
-                      "revision": LOGKEEPER,
-                      "module": {"source": "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster",
-                                 "ref": LOGKEEPER, "contract": CONTRACT_VERSION},
-                      "keeper_image": {"digest": "sha256:" + "9" * 64, "revision": KEEPER, "contract": CONTRACT_VERSION}},
-        "proof": {"logkeeper": {"declared": LOGKEEPER, "resolved": LOGKEEPER, "contract": CONTRACT_VERSION},
-                  "assumptions": [assumption("logkeeper-count-admits-one", "count_admits_one"),
-                                  assumption("logkeeper-witness-passed", "witness_passed")],
-                  "conformance": [{"revision": KEEPER, "contract": CONTRACT_VERSION, "state": "unattested"},
-                                  {"revision": LOGKEEPER, "contract": CONTRACT_VERSION, "state": "attested",
-                                   "attester": "logkeeper-ci", "sha256": "2" * 64}]},
+        "logkeeper": {"repository": LOGKEEPER_GIT, "contract_version": CONTRACT_VERSION, "revision": LOGKEEPER},
     }
 
 
-def assumption(contract, function):
-    return {
-        "contract": contract, "relied_by": ["verus/reclaim_kernel_step"], "model": "rust/crates/reclaim/src/kernel_step.rs",
-        "owner": "https://github.com/bijectionhq/logkeeper.git", "functions": [function],
-        "reliance": {"basis": "name-scan", "complete": False,
-                     "files": [{"file": "rust/crates/reclaim/src/kernel_step.rs", "functions": [function]}]},
-    }
+def commit(root, files):
+    root.mkdir(exist_ok=True)
+    if not (root / ".git").exists():
+        git(root, "init", "-q")
+    for name, content in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+    git(root, "add", ".")
+    git(root, "-c", "commit.gpgSign=false", "-c", "user.name=Release", "-c", "user.email=release@example.org", "commit", "-qm", "contracts")
+    return git(root, "rev-parse", "HEAD")
 
 
-def source(directory, linked=LOGKEEPER, version=CONTRACT_VERSION, declared=LOGKEEPER, resolved=LOGKEEPER, fleet=LOGKEEPER, **decided):
+def export():
+    return {"schema": "logkeeper/foreign-contracts/v1", "owner": "logkeeper", "language": "Verus",
+            "contracts": {name: {"crate": "example", "signature": "fn observed() -> bool", "ensures": "out"}
+                          for name in ("selected", "leaf")}}
+
+
+def source(directory, declared=LOGKEEPER, resolved=LOGKEEPER, **decided):
     """The files of a checkout that select a Logkeeper revision or a contract version."""
     repository = Path(directory)
     upstream = "https://github.com/bijectionhq/logkeeper"
     for path, text in {
-        CONTRACT: json.dumps({"linked": {"revision": linked, "version": version}, "keepers_behind": 0, "revisions": {},
+        CONTRACT: json.dumps({"linked": {"revision": LOGKEEPER, "version": CONTRACT_VERSION}, "keepers_behind": 0, "revisions": {},
                               "attesters": {}, **decided}),
         "verification/rtdb/lakefile.lean": f'require logkeeper from git "{upstream}" @\n  "{declared}" / "verification/lean"\n',
         "verification/rtdb/lake-manifest.json": json.dumps({"packages": [{
             "url": upstream, "type": "git", "subDir": "verification/lean", "rev": resolved, "inputRev": resolved,
             "name": "logkeeper", "inherited": False}]}),
-        "aws/terraform/rtdb-cell/keepers.tf": 'module "keepers" {\n  source = "./keeper-fleet"\n}\n',
-        "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM": f"{release.LOGKEEPER_MODULE}?ref={fleet}\n",
     }.items():
         (repository / path).parent.mkdir(parents=True, exist_ok=True)
         (repository / path).write_text(text, encoding="utf-8")
     return repository
-
-
-def keeper_config(revision):
-    return {"linux/arm64": {"os": "linux", "architecture": "arm64", "config": {"Labels": {REVISION_LABEL: revision}}}}
 
 
 class ManifestTest(unittest.TestCase):
@@ -109,7 +104,20 @@ class ManifestTest(unittest.TestCase):
             lambda m: m["node_image"].update(platform="linux/amd64"),
             lambda m: m["node_image"]["capabilities"].update(api="rtdb.data.v1"),
             lambda m: m["node_image"]["capabilities"]["features"].append("Not A Feature"),
-            lambda m: m["logkeeper"]["keeper_image"].update(digest="latest"),
+            lambda m: m.pop("logkeeper"),
+            lambda m: m["logkeeper"].pop("repository"),
+            lambda m: m["logkeeper"].pop("revision"),
+            lambda m: m["logkeeper"].pop("contract_version"),
+            lambda m: m["logkeeper"].update(repository="https://example.org/repo.git"),
+            lambda m: m["logkeeper"].update(revision="HEAD"),
+            lambda m: m["logkeeper"].update(contract_version=True),
+            lambda m: m["logkeeper"].update(contract_version=0),
+            lambda m: m["logkeeper"].update(module={}),
+            lambda m: m["logkeeper"].update(keeper_image={"digest": "sha256:" + "9" * 64}),
+            lambda m: m["logkeeper"].update(accepted={}),
+            lambda m: m["logkeeper"].update(functions=[]),
+            lambda m: m.update(proof={}),
+            lambda m: m.update(schema_version=5),
             lambda m: m["modules"]["cell"].update(path="aws/terraform/rtdb-cluster"),
             lambda m: m.update(schema_version=2),
             lambda m: m.pop("pool_classes"),
@@ -125,43 +133,6 @@ class ManifestTest(unittest.TestCase):
             lambda m: m["pool_classes"]["default"]["followers"].update(min=-1),
             lambda m: m["pool_classes"]["default"]["followers"].update(max=0),
             lambda m: m["pool_classes"]["default"]["followers"].update(count=2),
-            lambda m: m.pop("proof"),
-            lambda m: m["proof"].pop("logkeeper"),
-            lambda m: m["proof"]["logkeeper"].update(resolved="HEAD"),
-            lambda m: m["proof"].pop("conformance"),
-            lambda m: m["proof"].update(evidence={}),
-            lambda m: m["proof"]["conformance"][0].update(state="failed"),
-            lambda m: m["proof"]["assumptions"][0].update(unit="verus/budget"),
-            lambda m: m["proof"]["assumptions"][0].update(file="law/src/lease.rs"),
-            lambda m: m["proof"]["assumptions"][0].update(owner="https://github.com/bijectionhq/rtdb.git"),
-            lambda m: m["proof"]["assumptions"][0].pop("functions"),
-        ]:
-            manifest = sample()
-            mutate(manifest)
-            with self.assertRaises(ValueError):
-                check(manifest)
-
-    def test_the_keepers_and_the_proofs_fit_the_linked_contract(self):
-        behind = sample()
-        behind["logkeeper"]["accepted"]["minimum"] = CONTRACT_VERSION - 1
-        behind["logkeeper"]["keeper_image"]["contract"] = CONTRACT_VERSION - 1
-        behind["proof"]["conformance"][0]["contract"] = CONTRACT_VERSION - 1
-        for manifest in (sample(), behind):
-            check(manifest)
-        for mutate in [
-            lambda m: m["logkeeper"].update(accepted={"minimum": CONTRACT_VERSION - 2, "maximum": CONTRACT_VERSION}),
-            lambda m: m["logkeeper"].update(accepted={"minimum": CONTRACT_VERSION, "maximum": CONTRACT_VERSION + 1}),
-            lambda m: m["logkeeper"]["keeper_image"].update(contract=CONTRACT_VERSION - 1),
-            lambda m: m["logkeeper"]["module"].update(contract=CONTRACT_VERSION + 1),
-            lambda m: m["logkeeper"].update(contract=CONTRACT_VERSION + 1),
-            lambda m: m["proof"]["logkeeper"].update(contract=CONTRACT_VERSION - 1),
-            lambda m: m["proof"]["logkeeper"].update(resolved="8" * 40),
-            lambda m: m["proof"]["conformance"].reverse(),
-            lambda m: m["proof"]["conformance"].pop(),
-            lambda m: m["proof"]["conformance"][0].update(contract=CONTRACT_VERSION - 1),
-            lambda m: m["proof"]["conformance"][0].update(state="attested"),
-            lambda m: m["proof"]["conformance"][1].update(state="unattested"),
-            lambda m: m["proof"]["conformance"][1].pop("sha256"),
         ]:
             manifest = sample()
             mutate(manifest)
@@ -174,8 +145,6 @@ class ManifestTest(unittest.TestCase):
             lambda m: m["node_image"].update(digest="sha256:" + "3" * 64),
             lambda m: m["issuer"].update(file="rtdb-identity-issuer-0.2.0-linux-arm64.zip"),
             lambda m: m["node_image"]["capabilities"].update(features=["route.moved", "cell.composed-pools"]),
-            lambda m: m["proof"]["assumptions"].reverse(),
-            lambda m: m["proof"]["assumptions"].append(dict(m["proof"]["assumptions"][0], functions=["other"])),
         ]:
             manifest = sample()
             mutate(manifest)
@@ -198,24 +167,71 @@ class ManifestTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.node_image("registry.example/rtdb:latest", node_config(), REVISION, LOGKEEPER, CAPABILITIES)
 
-    def test_the_keeper_image_may_have_another_commit_and_must_have_an_accepted_contract(self):
-        image = "sha256:" + "9" * 64
+    def test_assembly_uses_only_the_pinned_public_contracts(self):
         with tempfile.TemporaryDirectory() as directory:
-            for behind, version, accepted in ((0, 34, True), (0, 33, False), (1, 33, True), (1, 32, False), (1, 35, False)):
-                with self.subTest(behind=behind, version=version):
-                    contract = Contract(source(directory, keepers_behind=behind, revisions={KEEPER: version}), LOGKEEPER)
-                    if accepted:
-                        self.assertEqual(release.keeper_image(image, keeper_config(KEEPER), contract),
-                                         {"digest": image, "revision": KEEPER, "contract": version})
-                    else:
-                        with self.assertRaisesRegex(ValueError, f"has Logkeeper contract {version}"):
-                            release.keeper_image(image, keeper_config(KEEPER), contract)
-            contract = Contract(source(directory), LOGKEEPER)
-            self.assertEqual(release.keeper_image(image, keeper_config(LOGKEEPER), contract)["contract"], CONTRACT_VERSION)
-            with self.assertRaisesRegex(ValueError, "states no contract version"):
-                release.keeper_image(image, keeper_config(KEEPER), contract)
-            with self.assertRaisesRegex(ValueError, "no full Logkeeper revision"):
-                release.keeper_image(image, keeper_config("main"), contract)
+            objects = Path(directory) / "logkeeper"
+            pin = commit(objects, {FOREIGN_CONTRACTS: json.dumps(export()), CLIENT_CONTRACT: "logkeeper::LogBackend"})
+            (objects / FOREIGN_CONTRACTS).write_text("{}")
+            (objects / CLIENT_CONTRACT).write_text("")
+            root = Path(directory) / "rtdb"
+            packages = ("logkeeper", "logkeeper-contract")
+            revision = commit(root, {
+                "Cargo.toml": "[workspace.dependencies]\n" + "".join(
+                    f'{name} = {{ git = "{LOGKEEPER_GIT}", rev = "{pin}" }}\n' for name in packages),
+                "Cargo.lock": "".join(
+                    f'[[package]]\nname = "{name}"\nsource = "git+{LOGKEEPER_GIT}?rev={pin}#{pin}"\n' for name in packages),
+                CONTRACT: json.dumps({"linked": {"revision": pin, "version": CONTRACT_VERSION},
+                                      "keepers_behind": 0, "revisions": {}, "attesters": {}}),
+                "rust/release/capabilities.json": json.dumps(CAPABILITIES),
+                "aws/terraform/rtdb-cell/main.tf": "",
+                "aws/terraform/rtdb-pool/pool-classes.json": json.dumps({
+                    "schema_version": 3, "classes": sample()["pool_classes"]}),
+                LEAVES: json.dumps({"leaf": {}}),
+                "verification/rtdb/dependencies/demo/area.json": json.dumps({
+                    "contract_dependencies": {FOREIGN_CONTRACTS: ["selected"]}}),
+            })
+            issuer = Path(directory) / sample()["issuer"]["file"]
+            issuer.write_bytes(b"issuer")
+            config = node_config(**{REVISION_LABEL: revision, LOGKEEPER_LABEL: pin})
+            result = release.assemble(root, "0.1.0", sample()["node_image"]["reference"], config, issuer, objects)
+            check(result)
+            self.assertEqual(result["logkeeper"], {
+                "repository": LOGKEEPER_GIT, "contract_version": CONTRACT_VERSION, "revision": pin})
+            self.assertNotIn("proof", result)
+            commit(root, {CONTRACT: (root / CONTRACT).read_text().replace(pin, LOGKEEPER)})
+            with self.assertRaisesRegex(ValueError, "linked revision"):
+                release.assemble(root, "0.1.0", sample()["node_image"]["reference"], config, issuer, objects)
+
+    def test_public_contracts_reject_wrong_exports_and_missing_selections(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            objects = root / "logkeeper"
+            commit(root, {LEAVES: json.dumps({"leaf": {}}),
+                          "verification/rtdb/dependencies/demo/area.json": json.dumps({
+                              "contract_dependencies": {FOREIGN_CONTRACTS: ["selected"]}})})
+            missing = commit(objects, {CLIENT_CONTRACT: "logkeeper::LogBackend"})
+            with self.assertRaisesRegex(ValueError, "missing Logkeeper contract input"):
+                check_logkeeper_exports(root, objects, missing)
+            for mutate in (
+                lambda e: e.update(schema="unknown"),
+                lambda e: e.update(owner="other"),
+                lambda e: e.update(language="other"),
+                lambda e: e["contracts"].pop("selected"),
+                lambda e: e["contracts"].pop("leaf"),
+                lambda e: e["contracts"]["selected"].pop("signature"),
+                lambda e: e["contracts"]["selected"].update(ensures=""),
+            ):
+                document = export()
+                mutate(document)
+                pin = commit(objects, {FOREIGN_CONTRACTS: json.dumps(document), CLIENT_CONTRACT: "logkeeper::LogBackend"})
+                with self.assertRaises(ValueError):
+                    check_logkeeper_exports(root, objects, pin)
+            pin = commit(objects, {FOREIGN_CONTRACTS: json.dumps(export()), CLIENT_CONTRACT: "logkeeper::LogBackendImpl"})
+            with self.assertRaisesRegex(ValueError, "LogBackend"):
+                check_logkeeper_exports(root, objects, pin)
+
+    def test_no_shipped_function_claims(self):
+        self.assertEqual(json.loads((release.REPOSITORY / RELIANCE).read_bytes()), {})
 
     def test_the_checked_in_capabilities_are_well_formed(self):
         capabilities = release.declared_capabilities(release.CAPABILITIES)

@@ -1,14 +1,8 @@
 #!/usr/bin/env python3
-"""Assemble and check the release manifest of one RTDB source revision, addressed by its digest (round 28 G5).
+"""Assemble the digest-addressed RTDB release manifest from a clean source revision.
 
-The manifest names, for one clean source revision: the node image with its `io.rtdb.capabilities` label, the identity
-issuer artifact, the Terraform module revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), the
-default pool class's limits and sizing (`rtdb-pool`'s `pool-classes.json`), the Logkeeper contract version that the node
-links, and the keeper module and keeper image beside it. RTDB and Logkeeper release on their own: the keepers have to
-speak a contract version that this release accepts, and no commit of theirs has to be the one that the node links. The
-Lean package and the linked Rust target one contract version, or no manifest is written. `proof` names what RTDB
-assumes of that contract and what Logkeeper attests about each revision named here. Its schema is
-`release-manifest.schema.json`. The address is the SHA-256 of the exact JSON file. Assembling it publishes nothing.
+Check the node image, identity issuer, RTDB modules, pool defaults and external LogBackend requirement.
+Assembly writes canonical JSON and publishes nothing.
 """
 
 import argparse
@@ -21,9 +15,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from build import declared_capabilities, selected_logkeeper_revision
+from build import LOGKEEPER_GIT, declared_capabilities, selected_logkeeper_revision
 from release_support import REPOSITORY, digest, git
-from upstream_evidence import Contract, assumptions, conformance, unique_fields
+from upstream_evidence import stated, unique_fields
 
 SCHEMA = HERE / "release-manifest.schema.json"
 CAPABILITIES = HERE / "capabilities.json"
@@ -98,49 +92,15 @@ def check(manifest, schema=None):
         raise ValueError("the modules come from another source revision than the manifest")
     if (manifest["modules"]["cell"]["path"], manifest["modules"]["pool"]["path"]) != (MODULES["cell"], MODULES["pool"]):
         raise ValueError("the manifest names the wrong module directories")
-    check_logkeeper(manifest["logkeeper"], manifest["proof"])
     if manifest["node_image"]["reference"].rsplit("@", 1)[1] != manifest["node_image"]["digest"]:
         raise ValueError("the node image reference and digest differ")
     if manifest["node_image"]["capabilities"]["features"] != sorted(manifest["node_image"]["capabilities"]["features"]):
         raise ValueError("capability features must be sorted")
     if not manifest["issuer"]["file"].startswith(f"rtdb-identity-issuer-{manifest['rtdb']['version']}-"):
         raise ValueError("the issuer artifact is another version's")
-    assumed = manifest["proof"]["assumptions"]
-    if [entry["contract"] for entry in assumed] != sorted({entry["contract"] for entry in assumed}):
-        raise ValueError("proof assumptions must be sorted and name each contract once")
     for name, entry in manifest["pool_classes"].items():
         if any(entry[service]["min"] > entry[service]["max"] for service in ("node", "worker", "followers")):
             raise ValueError(f"pool class {name} scales below where it starts")
-
-
-def check_logkeeper(logkeeper, proof):
-    """The rules between the linked contract, the keepers beside it, the Lean package and the attestations."""
-    linked, accepted = logkeeper["contract"], logkeeper["accepted"]
-    if accepted["maximum"] != linked or not max(1, linked - 1) <= accepted["minimum"] <= linked:
-        raise ValueError("a release accepts keepers of its own Logkeeper contract and at most of the one before it")
-    for what, entry in (("module", logkeeper["module"]), ("image", logkeeper["keeper_image"])):
-        if not accepted["minimum"] <= entry["contract"] <= accepted["maximum"]:
-            raise ValueError(f"the keeper {what} has a Logkeeper contract that this release does not accept")
-    if proof["logkeeper"]["contract"] != linked:
-        raise ValueError("the proofs and the linked code target different Logkeeper contracts")
-    stated = {
-        (logkeeper["revision"], linked),
-        (logkeeper["module"]["ref"], logkeeper["module"]["contract"]),
-        (logkeeper["keeper_image"]["revision"], logkeeper["keeper_image"]["contract"]),
-        (proof["logkeeper"]["declared"], linked),
-        (proof["logkeeper"]["resolved"], linked),
-    }
-    versions = dict(stated)
-    if len(versions) != len(stated):
-        raise ValueError("one Logkeeper revision has two contract versions")
-    attested = proof["conformance"]
-    if [entry["revision"] for entry in attested] != sorted(versions):
-        raise ValueError("the conformance entries must be sorted and name each Logkeeper revision of the release once")
-    for entry in attested:
-        if entry["contract"] != versions[entry["revision"]]:
-            raise ValueError(f"Logkeeper {entry['revision']} has two contract versions")
-        if (entry["state"] == "attested") != ("attester" in entry) or ("attester" in entry) != ("sha256" in entry):
-            raise ValueError(f"Logkeeper {entry['revision']}: an attested revision names its attester and document")
 
 
 def pool_classes(repository):
@@ -225,16 +185,6 @@ def node_image(reference, inspection, revision, logkeeper, capabilities):
     return {"reference": reference, "digest": match[1], "platform": PLATFORM, "capabilities": capabilities}
 
 
-def keeper_image(image_digest, inspection, contract):
-    """The keeper image, at the revision its own label states and with a contract that this release accepts."""
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_digest):
-        raise ValueError("give the keeper image as sha256:<digest>")
-    revision = image_labels(inspection).get(REVISION_LABEL)
-    if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
-        raise ValueError("the keeper image states no full Logkeeper revision")
-    return {"digest": image_digest, "revision": revision, "contract": contract.keeper(revision, "the keeper image")}
-
-
 def issuer(path, version):
     path = Path(path)
     if path.name != f"rtdb-identity-issuer-{version}-linux-arm64.zip":
@@ -253,19 +203,20 @@ def proof_target(repository, contract):
     return {**selection, "contract": contract.same(selection["resolved"], "the resolved Lean package")}
 
 
-def assemble(repository, version, node_reference, node_inspection, issuer_path, keeper_digest, keeper_inspection,
-             attestations=()):
+def assemble(repository, version, node_reference, node_inspection, issuer_path, logkeeper_objects):
+    from evidence import check_logkeeper_exports
+
     if git(repository, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("a release manifest requires a clean source checkout")
     revision = git(repository, "rev-parse", "HEAD")
     logkeeper = selected_logkeeper_revision(repository)
-    contract = Contract(repository, logkeeper)
-    module = composed_logkeeper_ref(repository)
-    keepers = keeper_image(keeper_digest, keeper_inspection, contract)
-    proofs = proof_target(repository, contract)
+    linked = stated(repository)["linked"]
+    if linked["revision"] != logkeeper:
+        raise ValueError("the Logkeeper contract statement differs from the linked revision")
+    check_logkeeper_exports(repository, logkeeper_objects, logkeeper)
     capabilities = declared_capabilities(repository / "rust/release/capabilities.json")
     manifest = {
-        "schema_version": 5,
+        "schema_version": 6,
         "rtdb": {"revision": revision, "version": version},
         "node_image": node_image(node_reference, node_inspection, revision, logkeeper, capabilities),
         "issuer": issuer(issuer_path, version),
@@ -274,17 +225,9 @@ def assemble(repository, version, node_reference, node_inspection, issuer_path, 
         }},
         "pool_classes": pool_classes(repository),
         "logkeeper": {
-            "contract": contract.version,
-            "accepted": {"minimum": contract.oldest_keeper, "maximum": contract.version},
+            "repository": LOGKEEPER_GIT,
+            "contract_version": linked["version"],
             "revision": logkeeper,
-            "module": {"source": LOGKEEPER_MODULE, "ref": module, "contract": contract.keeper(module, "the keeper module")},
-            "keeper_image": keepers,
-        },
-        "proof": {
-            "logkeeper": proofs,
-            "assumptions": assumptions(repository),
-            "conformance": conformance(
-                contract, {logkeeper, module, keepers["revision"], proofs["declared"], proofs["resolved"]}, attestations),
         },
     }
     return manifest
@@ -306,16 +249,13 @@ def main():
     parser.add_argument("--node-image-config", type=Path, required=True,
                         help="`docker buildx imagetools inspect --format '{{json .Image}}'` of --node-image")
     parser.add_argument("--issuer", type=Path, required=True, help="The rtdb-identity-issuer zip, beside its .sha256")
-    parser.add_argument("--keeper-image-digest", required=True, help="The Logkeeper keeper image index digest, sha256:<digest>")
-    parser.add_argument("--keeper-image-config", type=Path, required=True,
-                        help="`docker buildx imagetools inspect --format '{{json .Image}}'` of the keeper image")
-    parser.add_argument("--logkeeper-attestation", type=Path, action="append", default=[],
-                        help="A Logkeeper contract attestation, beside its .sig; repeat it for each revision. A revision without one is recorded as unattested")
+    parser.add_argument("--logkeeper-objects", type=Path, required=True,
+                        help="Local Git repository containing the linked Logkeeper commit and public contracts")
     parser.add_argument("--output", type=Path, required=True, help="A directory that does not exist yet")
     args = parser.parse_args()
     manifest = assemble(
         REPOSITORY, args.version, args.node_image, json.loads(args.node_image_config.read_text()), args.issuer,
-        args.keeper_image_digest, json.loads(args.keeper_image_config.read_text()), args.logkeeper_attestation,
+        args.logkeeper_objects,
     )
     print(write_manifest(args.output, manifest))
 

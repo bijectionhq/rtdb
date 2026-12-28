@@ -95,7 +95,7 @@ def retain_tzdb(context, override=None):
 
 LOGKEEPER_GIT = "https://github.com/bijectionhq/logkeeper.git"
 LOGKEEPER_CORE = frozenset({"logkeeper", "logkeeper-contract"})
-
+FOUNDATION_PACKAGES = {"bijection-effects", "bijection-outbound", "bijection-object-store", "bijection-sim-wire"}
 
 # The simulation engine and its fault sites come from the same repository at one revision of their own.
 SIMULATION_PACKAGES = {"dst-engine", "fault-sites"}
@@ -105,11 +105,9 @@ def keeper_package(name):
     return name in {"keyhome", "logkeeper"} or name.startswith("logkeeper-")
 
 
-def declared_logkeeper_source(repository):
+def workspace_pins(repository):
     dependencies = tomllib.loads((repository / "Cargo.toml").read_text())["workspace"]["dependencies"]
-    names = set()
-    revisions = set()
-    simulation = set()
+    pins = {}
     for alias, dependency in dependencies.items():
         spec = dependency if isinstance(dependency, dict) else {}
         name = spec.get("package", alias)
@@ -120,56 +118,63 @@ def declared_logkeeper_source(repository):
         revision = spec.get("rev")
         if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision) or revision == "0" * 40:
             raise ValueError(f"Cargo.toml: {alias} must pin an exact Logkeeper commit")
-        if name in SIMULATION_PACKAGES:
-            simulation.add(revision)
-            continue
-        names.add(name)
-        revisions.add(revision)
-    if not LOGKEEPER_CORE <= names or len(revisions) != 1:
-        raise ValueError("Cargo.toml: every Logkeeper workspace dependency must name one rev including logkeeper and logkeeper-contract")
-    if len(simulation) > 1:
-        raise ValueError("Cargo.toml: dst-engine and fault-sites must name one rev")
-    return revisions.pop(), names
+        if pins.setdefault(name, revision) != revision:
+            raise ValueError(f"Cargo.toml: conflicting pins for {name}")
+    return pins
 
 
-def selected_logkeeper_revision(repository):
-    """Bind the product lock to the workspace declarations in the same source snapshot."""
-    revision, names = declared_logkeeper_source(repository)
-    if locked_logkeeper_revision(repository / "Cargo.lock", names) != revision:
-        raise ValueError("Cargo.lock: product Logkeeper resolution differs from Cargo.toml")
-    return revision
-
-
-def locked_logkeeper_revision(lockfile, required=LOGKEEPER_CORE):
+def locked_pins(lockfile):
     packages = tomllib.loads(lockfile.read_text())["package"]
     repository = "git+" + LOGKEEPER_GIT
-    names = set()
-    seen = set()
-    revisions = set()
-    simulation = set()
+    pins = {}
     for package in packages:
         name = package["name"]
         source = package.get("source", "")
         if not keeper_package(name) and not source.startswith(repository):
             continue
-        if name in seen:
+        if name in pins:
             raise ValueError(f"release Cargo.lock must select exactly one {name} package")
-        seen.add(name)
         match = re.fullmatch(re.escape(repository) + r"\?rev=([0-9a-f]{40})#\1", source)
         if match is None or match[1] == "0" * 40:
             raise ValueError(f"release Cargo.lock must pin {name} to its exact Logkeeper commit")
-        if name in SIMULATION_PACKAGES:
-            simulation.add(match[1])
-            continue
-        names.add(name)
-        revisions.add(match[1])
+        pins[name] = match[1]
+    return pins
+
+
+def logkeeper_source(pins, source, required):
+    """Layer-0 crates such as bijection-effects share the repository but have independent pins."""
+    if len({pins[name] for name in SIMULATION_PACKAGES & pins.keys()}) > 1:
+        raise ValueError(f"{source}: dst-engine and fault-sites must name one rev")
+    names = pins.keys() - SIMULATION_PACKAGES - FOUNDATION_PACKAGES
     if not required <= names:
-        raise ValueError(f"release Cargo.lock lacks Logkeeper packages {sorted(required - names)}")
+        raise ValueError(f"{source} lacks Logkeeper packages {sorted(required - names)}")
+    revisions = {pins[name] for name in names}
     if len(revisions) != 1:
-        raise ValueError("release Cargo.lock must use one revision for all Logkeeper packages")
-    if len(simulation) > 1:
-        raise ValueError("release Cargo.lock must use one revision for dst-engine and fault-sites")
-    return revisions.pop()
+        raise ValueError(f"{source}: every Logkeeper workspace dependency must name one rev")
+    return revisions.pop(), names
+
+
+def declared_logkeeper_source(repository):
+    return logkeeper_source(workspace_pins(repository), "Cargo.toml", LOGKEEPER_CORE)
+
+
+def locked_logkeeper_revision(lockfile, required=LOGKEEPER_CORE):
+    revision, _ = logkeeper_source(locked_pins(lockfile), "Cargo.lock", required)
+    return revision
+
+
+def selected_logkeeper_revision(repository):
+    """Bind the product lock to the workspace declarations in the same source snapshot."""
+    declared = workspace_pins(repository)
+    revision, names = logkeeper_source(declared, "Cargo.toml", LOGKEEPER_CORE)
+    locked = locked_pins(repository / "Cargo.lock")
+    resolved, _ = logkeeper_source(locked, "Cargo.lock", names)
+    if resolved != revision:
+        raise ValueError("Cargo.lock: product Logkeeper resolution differs from Cargo.toml")
+    for name in sorted(FOUNDATION_PACKAGES & declared.keys()):
+        if locked.get(name) != declared[name]:
+            raise ValueError(f"Cargo.lock: {name} resolution differs from Cargo.toml")
+    return revision
 
 
 def verify_source_labels(image, capabilities, hosted_fields):

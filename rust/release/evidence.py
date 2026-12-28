@@ -1,6 +1,9 @@
 import hashlib
 import json
 import math
+import os
+import re
+import subprocess
 from pathlib import Path
 
 
@@ -84,3 +87,60 @@ def artifact(root, reference):
 def retained(root, path):
     path = Path(path)
     return {"path": str(path.relative_to(root)), "sha256": sha256(path), "bytes": path.stat().st_size}
+
+
+FOREIGN_CONTRACTS = "contracts/foreign_contracts.json"
+CLIENT_CONTRACT = "docs/endgame/CONTRACT.md"
+
+
+def required_contracts(repository):
+    """Read the public IDs selected by RTDB without interpreting any proof bodies."""
+    from upstream_evidence import LEAVES, decoded
+
+    leaves = decoded((repository / LEAVES).read_bytes())
+    if not isinstance(leaves, dict):
+        raise ValueError(f"{LEAVES} must map contract IDs to leaves")
+    required = set(leaves)
+    for path in sorted((repository / "verification/rtdb/dependencies").glob("*/area.json")):
+        area = decoded(path.read_bytes())
+        dependencies = area.get("contract_dependencies") if isinstance(area, dict) else None
+        if not isinstance(dependencies, dict):
+            raise ValueError(f"{path} must map contract dependencies to IDs")
+        if FOREIGN_CONTRACTS in dependencies:
+            names = dependencies[FOREIGN_CONTRACTS]
+            if not isinstance(names, list) or not names or not all(isinstance(name, str) and name for name in names):
+                raise ValueError(f"{path} must select public contract IDs")
+            required.update(names)
+    return required
+
+
+def check_logkeeper_exports(repository, objects, revision):
+    """Read only the linked commit's public contract documents, even in a dirty checkout."""
+    from upstream_evidence import decoded
+
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env["GIT_NO_LAZY_FETCH"] = "1"
+
+    def read(kind, name):
+        try:
+            return subprocess.check_output(
+                ["git", "--no-replace-objects", "cat-file", kind, name], cwd=objects, env=env,
+            )
+        except subprocess.CalledProcessError as error:
+            raise ValueError(f"missing Logkeeper contract input {name}") from error
+
+    if read("-t", revision) != b"commit\n":
+        raise ValueError(f"expected Logkeeper commit {revision}")
+    export = decoded(read("blob", f"{revision}:{FOREIGN_CONTRACTS}"))
+    if (not isinstance(export, dict) or export.get("schema") != "logkeeper/foreign-contracts/v1"
+            or export.get("owner") != "logkeeper" or export.get("language") != "Verus"
+            or not isinstance(export.get("contracts"), dict) or not export["contracts"]):
+        raise ValueError(f"{FOREIGN_CONTRACTS} must be a Logkeeper v1 Verus contract export")
+    for name in sorted(required_contracts(repository)):
+        entry = export["contracts"].get(name)
+        if not isinstance(entry, dict):
+            raise ValueError(f"{FOREIGN_CONTRACTS} lacks contract {name}")
+        for field in ("crate", "signature", "ensures"):
+            text(entry.get(field), f"{name}.{field}")
+    if not re.search(rb"\blogkeeper::LogBackend\b", read("blob", f"{revision}:{CLIENT_CONTRACT}")):
+        raise ValueError(f"{CLIENT_CONTRACT} must specify logkeeper::LogBackend")
