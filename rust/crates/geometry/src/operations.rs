@@ -122,6 +122,11 @@ pub fn boundary(
     })
 }
 
+pub use crate::hull::convex_hull;
+pub use crate::linear::{line_interpolate_point, line_locate_point};
+pub use crate::predicates::{relate, relate_pattern};
+pub use crate::surface::point_on_surface;
+
 /// Finite binary64 constants normalize signed zero at semantic admission.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(transparent)]

@@ -34,14 +34,17 @@ pub mod cells;
 /// Shared physical bounds generated from the geometry package's bounds schema.
 pub mod bounds_generated;
 pub mod centroid;
-mod construction;
+pub mod construction;
 pub mod encounters;
 mod exact;
+pub mod extent;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod float;
 pub mod generator;
 #[allow(clippy::indexing_slicing, reason = "Each series reads its constant table at offsets that its order fixes.")]
 pub mod geodesy;
+mod hull;
+mod linear;
 #[allow(clippy::indexing_slicing, reason = "`windows(2)` gives slices of two, and a vertex index is taken modulo the length of its ring.")]
 pub mod measure;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -74,6 +77,7 @@ pub(crate) mod spatial_tree;
 #[allow(clippy::indexing_slicing, reason = "An axis is below the three coordinates of a vector.")]
 mod sphere;
 mod standardize;
+mod surface;
 #[allow(clippy::indexing_slicing, reason = "Edges, rings and polygons are named by positions in the lists that they index, and matrix cells by a location below three.")]
 mod topology;
 pub use space::{

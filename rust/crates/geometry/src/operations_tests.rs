@@ -401,3 +401,23 @@ fn geographic_edge_buffers_past_quarter_meridian_avoid_caustic_bow_ties() -> Res
     assert_eq!(sub_caustic.kind, Kind::Polygon);
     Ok(())
 }
+
+#[test]
+fn exported_relate_bearing_destination_and_r17_kernels_work_publicly() -> Result<(), GeometryRefusal> {
+    let mut work = GeometryWork::default();
+    let square = planar("POLYGON ((0 0, 2 0, 2 2, 0 2, 0 0))")?;
+    let inside = planar("POINT (1 1)")?;
+    assert_eq!(relate(&square, &inside, &mut work)?, "0F2FF1FF2");
+    assert!(relate_pattern(&square, &inside, "0*****FF*", &mut work)?);
+    assert!(relate_pattern(&square, &inside, "T*****ff*", &mut work)?);
+    assert!(!relate_pattern(&square, &inside, "F********", &mut work)?);
+    assert!(relate_pattern(&square, &inside, "bad", &mut work).is_err());
+
+    let wgs84 = GeometrySpace::wgs84_xy();
+    let origin = Geometry::new(Kind::Point, crate::Coords::Point([0.0, 0.0]), wgs84);
+    let moved = crate::construction::destination(origin, 90.0, 10_000.0, &mut work)?;
+    let crate::Coords::Point(target) = moved.coords else { panic!("expected point") };
+    assert!((crate::construction::initial_bearing([0.0, 0.0], target) - 90.0).abs() < 1e-9);
+    assert!(crate::construction::destination(square.clone(), 0.0, 10.0, &mut work).is_err());
+    Ok(())
+}

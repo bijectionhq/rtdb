@@ -457,3 +457,17 @@ fn measurement_boundaries_preserve_endpoint_priority_and_work_charges() {
     assert_eq!(measurement_step::metric_error(Some(1), false), Some(1));
     assert!(!super::finite([1.0, f64::NAN]));
 }
+
+#[test]
+fn along_follows_arcs_interpolate_on_nearly_antipodal_geographic_arc() {
+    let space = GeometrySpace::wgs84_xy();
+    let piece = ([0.0, 10.0], [179.999_999_999_999_9, -9.999_999_999_999_9]);
+    let (a, b) = (crate::arcs::direction(piece.0), crate::arcs::direction(piece.1));
+    for t in [0.125, 0.25, 0.5, 0.75, 0.875] {
+        let got = super::along(&space, piece, t);
+        let expected = crate::arcs::position(crate::arcs::interpolate(a, b, t));
+        assert_eq!(got, expected, "t={t}");
+        let (angle, frac) = crate::arcs::nearest_on_arc(crate::arcs::direction(got), a, b);
+        assert!(angle < 1e-13 && (frac - t).abs() < 1e-12, "t={t} angle={angle} frac={frac}");
+    }
+}

@@ -2,6 +2,8 @@
 //! form a set: duplicate points, overlapping lines and overlapping polygons
 //! contribute once. Cartesian support uses Euclidean mass; WGS84 support uses
 //! the unit-sphere integral along declared coordinate-linear boundaries.
+use std::collections::BTreeMap;
+
 use crate::{
     topology::{
         visit_boundary,
@@ -83,6 +85,15 @@ fn point_mass(value: &Geometry, spherical: bool, work: &mut GeometryWork) -> Res
     points.sort_by(|a, b| a[0].total_cmp(&b[0]).then_with(|| a[1].total_cmp(&b[1])));
     points.dedup();
     let mut mass = Mass::default();
+    if !spherical && let Some(&anchor) = points.first() {
+        mass.origin = anchor;
+        for point in points {
+            work.charge(1)?;
+            let delta = from(anchor, point);
+            mass.add([delta[0], delta[1], 0.0], 1.0);
+        }
+        return Ok(mass);
+    }
     for point in points {
         work.charge(1)?;
         mass.add(direction(point, spherical), 1.0);
@@ -110,6 +121,8 @@ fn boundary_mass(value: &Geometry, weighing: Weighing, work: &mut GeometryWork) 
     let mut origin: Option<Pos> = None;
     let mut mass = Mass::default();
     let mut sectors = SectorMass::new();
+    let mut segments = SegmentMass::new();
+    let mut planar = PlanarMass::new();
     let domain = if centroid_step::is_linear(weighing) {
         BoundaryDomain::Lines
     } else {
@@ -118,25 +131,32 @@ fn boundary_mass(value: &Geometry, weighing: Weighing, work: &mut GeometryWork) 
     visit_boundary(value, &[value], domain, work, &mut |piece, work| {
         match weighing {
             Weighing::Arc => mass.add_arc(piece.start, piece.end, work)?,
-            Weighing::Sector => sectors.add_edge(piece.start, piece.end, side(piece.interior_left), work)?,
-            Weighing::Segment => {
-                let anchor = *origin.get_or_insert(piece.start);
-                mass.add_segment(anchor, piece.start, piece.end);
-            },
-            Weighing::Triangle => {
-                let anchor = *origin.get_or_insert(piece.start);
-                mass.add_triangle(from(anchor, piece.start), from(anchor, piece.end), side(piece.interior_left));
-            },
+            Weighing::Sector => sectors.add_edge(piece.start, piece.end, piece.interior_left, work)?,
+            Weighing::Segment => segments.add_edge(piece.start, piece.end, work)?,
+            Weighing::Triangle => planar.add_edge(piece.start, piece.end, piece.interior_left, work)?,
         }
         Ok(false)
     })?;
-    if matches!(weighing, Weighing::Sector) {
-        sectors.finish(&mut mass);
+    match weighing {
+        Weighing::Arc => {},
+        Weighing::Sector => sectors.finish(&mut mass, work)?,
+        Weighing::Segment => {
+            if let Some((anchor, offset, total)) = segments.finish() {
+                origin = Some(anchor);
+                mass.add([offset[0], offset[1], 0.0], total);
+            }
+        },
+        Weighing::Triangle => {
+            if let Some((anchor, offset, total)) = planar.finish(work)? {
+                origin = Some(anchor);
+                mass.add([offset[0], offset[1], 0.0], total);
+            }
+        },
     }
-    if centroid_step::returns_to_origin(weighing, mass.total == 0.0) {
-        if let Some(anchor) = origin {
-            mass.add([anchor[0] * mass.total, anchor[1] * mass.total, 0.0], 0.0);
-        }
+    if centroid_step::returns_to_origin(weighing, mass.total == 0.0)
+        && let Some(anchor) = origin
+    {
+        mass.origin = anchor;
     }
     Ok(mass)
 }
@@ -145,9 +165,8 @@ fn from(origin: Pos, point: Pos) -> Pos {
     [point[0] - origin[0], point[1] - origin[1]]
 }
 
-/// The sign of what an edge adds to an area.
-fn side(interior_left: bool) -> f64 {
-    if interior_left { 1.0 } else { -1.0 }
+fn planar_key(point: Pos) -> [u64; 2] {
+    [(point[0] + 0.0).to_bits(), (point[1] + 0.0).to_bits()]
 }
 
 fn vec_add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
@@ -186,7 +205,7 @@ fn unit_delta(a: [f64; 3], anchor: [f64; 3]) -> [f64; 3] {
 /// keeping `½ ∑ ω n = ½ ∑ [(a - anchor) × (b - anchor) + (ω / sin ω - 1)(a × b)]`
 /// exact at every scale.
 fn sector_term(
-    anchor: [f64; 3], a: [f64; 3], b: [f64; 3], side: f64,
+    anchor: [f64; 3], a: [f64; 3], b: [f64; 3],
 ) -> Result<[f64; 3], GeometryRefusal> {
     let ab = unit_delta(b, a);
     let chord = vec_norm(ab);
@@ -212,112 +231,293 @@ fn sector_term(
     } else {
         vec_scale(crate::arcs::unit(a_x_b), omega - libm::sin(omega))
     };
-    Ok(vec_scale(vec_add(du_x_dv, curved), 0.5 * side))
+    Ok(vec_scale(vec_add(du_x_dv, curved), 0.5))
 }
 
-struct SectorChain {
+struct SectorEdge {
     start_key: [u64; 3],
-    start_vec: [f64; 3],
     end_key: [u64; 3],
+    start_vec: [f64; 3],
     end_vec: [f64; 3],
-    side: f64,
-    moment: [f64; 3],
-    total: f64,
 }
 
-/// Accumulates spherical area moments with a local anchor per closed boundary
-/// loop, falling back via an exact shift to a lazy area anchor if exposed edges
-/// from overlapping polygons arrive out of loop order.
+/// Accumulates spherical area moments by stitching exposed boundary pieces into
+/// Eulerian loops so every connected boundary component is anchored locally at
+/// one of its own vertices, independent of member order.
 struct SectorMass {
-    global_anchor: Option<[f64; 3]>,
-    moment: [f64; 3],
-    total: f64,
-    chain: Option<SectorChain>,
+    outgoing: BTreeMap<[u64; 3], Vec<SectorEdge>>,
 }
 
 impl SectorMass {
     fn new() -> Self {
-        Self {
-            global_anchor: None,
-            moment: [0.0; 3],
-            total: 0.0,
-            chain: None,
-        }
-    }
-
-    fn flush_to_global(&mut self, chain: SectorChain) {
-        let anchor = *self.global_anchor.get_or_insert(chain.start_vec);
-        let shift = vec_scale(
-            crate::vector::cross(
-                unit_delta(chain.start_vec, anchor),
-                unit_delta(chain.end_vec, chain.start_vec),
-            ),
-            0.5 * chain.side,
-        );
-        let shifted = vec_add(chain.moment, shift);
-        self.moment = vec_add(self.moment, shifted);
-        self.total += chain.total.max(vec_norm(shifted));
+        Self { outgoing: BTreeMap::new() }
     }
 
     fn add_edge(
-        &mut self, start: Pos, end: Pos, side: f64, work: &mut GeometryWork,
+        &mut self, start: Pos, end: Pos, interior_left: bool, work: &mut GeometryWork,
     ) -> Result<(), GeometryRefusal> {
         work.charge(1)?;
-        let start_dir = crate::arcs::direction(start);
-        let end_dir = crate::arcs::direction(end);
+        let (from_pos, to_pos) = if interior_left { (start, end) } else { (end, start) };
+        let start_dir = crate::arcs::direction(from_pos);
+        let end_dir = crate::arcs::direction(to_pos);
         let start_key = crate::arcs::vertex_key(start_dir);
         let end_key = crate::arcs::vertex_key(end_dir);
-        let a = crate::arcs::unit(start_dir);
-        let b = crate::arcs::unit(end_dir);
-        match self.chain.take() {
-            Some(mut chain) if start_key == chain.end_key && side == chain.side => {
-                let term = sector_term(chain.start_vec, a, b, side)?;
-                chain.moment = vec_add(chain.moment, term);
-                chain.total += vec_norm(term);
-                if end_key == chain.start_key {
-                    self.moment = vec_add(self.moment, chain.moment);
-                    self.total += chain.total;
-                } else {
-                    chain.end_key = end_key;
-                    chain.end_vec = b;
-                    self.chain = Some(chain);
-                }
-            },
-            previous => {
-                if let Some(chain) = previous {
-                    self.flush_to_global(chain);
-                }
-                let term = sector_term(a, a, b, side)?;
-                if end_key == start_key {
-                    self.moment = vec_add(self.moment, term);
-                    self.total += vec_norm(term);
-                } else {
-                    self.chain = Some(SectorChain {
-                        start_key,
-                        start_vec: a,
-                        end_key,
-                        end_vec: b,
-                        side,
-                        moment: term,
-                        total: vec_norm(term),
-                    });
-                }
-            },
+        if start_key == end_key {
+            return Ok(());
         }
+        work.allocate(std::mem::size_of::<SectorEdge>() + 32)?;
+        self.outgoing.entry(start_key).or_default().push(SectorEdge {
+            start_key,
+            end_key,
+            start_vec: crate::arcs::unit(start_dir),
+            end_vec: crate::arcs::unit(end_dir),
+        });
         Ok(())
     }
 
-    fn finish(mut self, mass: &mut Mass) {
-        if let Some(chain) = self.chain.take() {
-            self.flush_to_global(chain);
+    fn pop_edge(&mut self, key: &[u64; 3]) -> Option<SectorEdge> {
+        let edges = self.outgoing.get_mut(key)?;
+        let edge = edges.pop();
+        let empty = edges.is_empty();
+        if empty {
+            self.outgoing.remove(key);
         }
-        mass.add(self.moment, self.total);
+        edge
+    }
+
+    fn finish(mut self, mass: &mut Mass, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
+        let mut stack: Vec<SectorEdge> = Vec::new();
+        let mut circuit: Vec<SectorEdge> = Vec::new();
+        while let Some(start_key) = self.outgoing.keys().next().copied() {
+            stack.clear();
+            circuit.clear();
+            let mut cur = start_key;
+            loop {
+                work.charge(1)?;
+                if let Some(edge) = self.pop_edge(&cur) {
+                    cur = edge.end_key;
+                    stack.push(edge);
+                } else if let Some(edge) = stack.pop() {
+                    cur = edge.start_key;
+                    circuit.push(edge);
+                } else {
+                    break;
+                }
+            }
+            circuit.reverse();
+            let (Some(first), Some(last)) = (circuit.first(), circuit.last()) else {
+                continue;
+            };
+            let closed = first.start_key == last.end_key
+                && circuit.windows(2).all(|pair| match pair {
+                    [a, b] => a.end_key == b.start_key,
+                    _ => false,
+                });
+            if closed {
+                let anchor = first.start_vec;
+                let mut loop_moment = [0.0; 3];
+                let mut loop_total = 0.0;
+                for edge in &circuit {
+                    let term = sector_term(anchor, edge.start_vec, edge.end_vec)?;
+                    loop_moment = vec_add(loop_moment, term);
+                    loop_total += vec_norm(term);
+                }
+                mass.add(loop_moment, loop_total);
+            } else {
+                let mut trail_moment = [0.0; 3];
+                for edge in &circuit {
+                    let term = sector_term([0.0; 3], edge.start_vec, edge.end_vec)?;
+                    trail_moment = vec_add(trail_moment, term);
+                }
+                mass.add(trail_moment, vec_norm(trail_moment));
+            }
+        }
+        Ok(())
+    }
+}
+
+struct PlanarEdge {
+    start_key: [u64; 2],
+    end_key: [u64; 2],
+    start: Pos,
+    end: Pos,
+}
+
+/// Accumulates Cartesian area moments by stitching exposed boundary pieces into
+/// Eulerian loops, computing each loop's area and centroid locally with scale
+/// normalization to prevent UTM-scale cancellation and extreme-scale overflow.
+struct PlanarMass {
+    outgoing: BTreeMap<[u64; 2], Vec<PlanarEdge>>,
+}
+
+impl PlanarMass {
+    fn new() -> Self {
+        Self { outgoing: BTreeMap::new() }
+    }
+
+    fn add_edge(
+        &mut self, start: Pos, end: Pos, interior_left: bool, work: &mut GeometryWork,
+    ) -> Result<(), GeometryRefusal> {
+        work.charge(1)?;
+        let (from_pos, to_pos) = if interior_left { (start, end) } else { (end, start) };
+        let (start_key, end_key) = (planar_key(from_pos), planar_key(to_pos));
+        if start_key == end_key {
+            return Ok(());
+        }
+        work.allocate(std::mem::size_of::<PlanarEdge>() + 32)?;
+        self.outgoing.entry(start_key).or_default().push(PlanarEdge {
+            start_key,
+            end_key,
+            start: from_pos,
+            end: to_pos,
+        });
+        Ok(())
+    }
+
+    fn pop_edge(&mut self, key: &[u64; 2]) -> Option<PlanarEdge> {
+        let edges = self.outgoing.get_mut(key)?;
+        let edge = edges.pop();
+        let empty = edges.is_empty();
+        if empty {
+            self.outgoing.remove(key);
+        }
+        edge
+    }
+
+    fn finish(mut self, work: &mut GeometryWork) -> Result<Option<(Pos, [f64; 2], f64)>, GeometryRefusal> {
+        let mut stack: Vec<PlanarEdge> = Vec::new();
+        let mut circuit: Vec<PlanarEdge> = Vec::new();
+        let mut loops: Vec<(f64, f64, Pos)> = Vec::new();
+        while let Some(start_key) = self.outgoing.keys().next().copied() {
+            stack.clear();
+            circuit.clear();
+            let mut cur = start_key;
+            loop {
+                work.charge(1)?;
+                if let Some(edge) = self.pop_edge(&cur) {
+                    cur = edge.end_key;
+                    stack.push(edge);
+                } else if let Some(edge) = stack.pop() {
+                    cur = edge.start_key;
+                    circuit.push(edge);
+                } else {
+                    break;
+                }
+            }
+            circuit.reverse();
+            let (Some(first), Some(last)) = (circuit.first(), circuit.last()) else {
+                continue;
+            };
+            let closed = first.start_key == last.end_key
+                && circuit.windows(2).all(|pair| match pair {
+                    [a, b] => a.end_key == b.start_key,
+                    _ => false,
+                });
+            let origin = if closed { first.start } else { [0.0, 0.0] };
+            let scale = circuit.iter().fold(0.0_f64, |m, e| {
+                let a = from(origin, e.start);
+                let b = from(origin, e.end);
+                m.max(a[0].abs()).max(a[1].abs()).max(b[0].abs()).max(b[1].abs())
+            });
+            if scale == 0.0 || !scale.is_finite() {
+                continue;
+            }
+            let mut norm_twice_area = 0.0;
+            let mut norm_mx = 0.0;
+            let mut norm_my = 0.0;
+            for edge in &circuit {
+                let a = [(edge.start[0] - origin[0]) / scale, (edge.start[1] - origin[1]) / scale];
+                let b = [(edge.end[0] - origin[0]) / scale, (edge.end[1] - origin[1]) / scale];
+                let cross = a[0] * b[1] - b[0] * a[1];
+                norm_twice_area += cross;
+                norm_mx += (a[0] + b[0]) * cross;
+                norm_my += (a[1] + b[1]) * cross;
+            }
+            if norm_twice_area != 0.0 {
+                let denom = 3.0 * norm_twice_area;
+                let centroid = [
+                    origin[0] + scale * (norm_mx / denom),
+                    origin[1] + scale * (norm_my / denom),
+                ];
+                work.allocate(std::mem::size_of::<(f64, f64, Pos)>())?;
+                loops.push((norm_twice_area, scale, centroid));
+            }
+        }
+        let Some(&(_, _, base)) = loops.first() else {
+            return Ok(None);
+        };
+        let max_scale = loops.iter().map(|(_, s, _)| *s).fold(0.0_f64, f64::max);
+        let mut total_r = 0.0;
+        for &(norm_twice_area, scale, _) in &loops {
+            let ratio = scale / max_scale;
+            total_r += norm_twice_area * ratio * ratio;
+        }
+        if total_r == 0.0 || !total_r.is_finite() {
+            return Ok(None);
+        }
+        let mut offset = [0.0, 0.0];
+        for &(norm_twice_area, scale, center) in &loops {
+            let ratio = scale / max_scale;
+            let weight = (norm_twice_area * ratio * ratio) / total_r;
+            offset[0] += weight * (center[0] - base[0]);
+            offset[1] += weight * (center[1] - base[1]);
+        }
+        Ok(Some((base, offset, 1.0)))
+    }
+}
+
+/// Accumulates Cartesian linear centroids with normalized segment weights so
+/// neither extreme large (`1e200`) nor tiny (`1e-200`) coordinates overflow or
+/// underflow.
+struct SegmentMass {
+    segments: Vec<(Pos, Pos)>,
+}
+
+impl SegmentMass {
+    fn new() -> Self {
+        Self { segments: Vec::new() }
+    }
+
+    fn add_edge(&mut self, start: Pos, end: Pos, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
+        work.charge(1)?;
+        work.allocate(std::mem::size_of::<(Pos, Pos)>())?;
+        self.segments.push((start, end));
+        Ok(())
+    }
+
+    fn finish(self) -> Option<(Pos, [f64; 2], f64)> {
+        let &(anchor, _) = self.segments.first()?;
+        let max_weight = self
+            .segments
+            .iter()
+            .map(|&(s, e)| libm::hypot(e[0] - s[0], e[1] - s[1]))
+            .fold(0.0_f64, f64::max);
+        if max_weight == 0.0 || !max_weight.is_finite() {
+            return None;
+        }
+        let mut total_w = 0.0;
+        for &(s, e) in &self.segments {
+            total_w += libm::hypot(e[0] - s[0], e[1] - s[1]) / max_weight;
+        }
+        if total_w == 0.0 || !total_w.is_finite() {
+            return None;
+        }
+        let mut offset = [0.0, 0.0];
+        for &(s, e) in &self.segments {
+            let weight = (libm::hypot(e[0] - s[0], e[1] - s[1]) / max_weight) / total_w;
+            let a = from(anchor, s);
+            let b = from(anchor, e);
+            offset[0] += (a[0] * 0.5 + b[0] * 0.5) * weight;
+            offset[1] += (a[1] * 0.5 + b[1] * 0.5) * weight;
+        }
+        Some((anchor, offset, 1.0))
     }
 }
 
 /// The mass of the pieces that were seen, and its moment.
 #[derive(Default)]
 struct Mass {
+    origin: Pos,
     moment: [f64; 3],
     total: f64,
 }
@@ -343,20 +543,6 @@ impl Mass {
         Ok(())
     }
 
-    fn add_segment(&mut self, origin: Pos, start: Pos, end: Pos) {
-        let weight = libm::hypot(end[0] - start[0], end[1] - start[1]);
-        let (a, b) = (from(origin, start), from(origin, end));
-        self.add([(a[0] / 2.0 + b[0] / 2.0) * weight, (a[1] / 2.0 + b[1] / 2.0) * weight, 0.0], weight);
-    }
-
-    fn add_triangle(&mut self, a: Pos, b: Pos, side: f64) {
-        let twice_area = side * (a[0] * b[1] - b[0] * a[1]);
-        self.add(
-            [(a[0] + b[0]) * twice_area / 6.0, (a[1] + b[1]) * twice_area / 6.0, 0.0],
-            twice_area / 2.0,
-        );
-    }
-
     fn on_sphere(&self) -> Result<Pos, GeometryRefusal> {
         let norm = libm::hypot(libm::hypot(self.moment[0], self.moment[1]), self.moment[2]);
         if centroid_step::cancels(norm.is_finite(), norm <= self.total.abs() * 1e-9) {
@@ -371,7 +557,10 @@ impl Mass {
         if self.total == 0.0 {
             return Err(crate::invalid("The centroid has no positive support mass"));
         }
-        Ok([self.moment[0] / self.total, self.moment[1] / self.total])
+        Ok([
+            self.origin[0] + self.moment[0] / self.total,
+            self.origin[1] + self.moment[1] / self.total,
+        ])
     }
 }
 
@@ -587,6 +776,99 @@ mod tests {
             anyhow::bail!("expected point")
         };
         assert!((cl[0] - 5e-5).abs() < 1e-12 && cl[1].abs() < 1e-12, "{cl:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn eulerian_loop_stitching_handles_disjoint_overlapping_spherical_clusters() -> anyhow::Result<()> {
+        let space = crate::GeometrySpace::wgs84_xy();
+        let admit = |raw| crate::admit_geometry(&crate::Gv::from(&raw), &space, &crate::STANDARD);
+        let square = |lon: f64, lat: f64, size: f64| {
+            json!({
+                "type": "Polygon",
+                "coordinates": [[[lon, lat], [lon + size, lat], [lon + size, lat + size], [lon, lat + size], [lon, lat]]]
+            })
+        };
+        let point_of = |geometry: &Geometry| -> anyhow::Result<Pos> {
+            let result = centroid(geometry, &mut GeometryWork::default())?;
+            let Coords::Point(p) = result.coords else { anyhow::bail!("expected point") };
+            Ok(p)
+        };
+
+        // Two disjoint overlapping cm-scale clusters at (0, 0) and (90, 0) with equal areas.
+        let c1_a = square(0.0, 0.0, 1e-7);
+        let c1_b = square(5e-8, 5e-8, 1e-7);
+        let c2_a = square(90.0, 0.0, 1e-7);
+        let c2_b = square(90.0 + 5e-8, 5e-8, 1e-7);
+        let forward = point_of(&admit(json!({
+            "type": "GeometryCollection",
+            "geometries": [c1_a.clone(), c1_b.clone(), c2_a.clone(), c2_b.clone()]
+        }))?)?;
+        let reversed = point_of(&admit(json!({
+            "type": "GeometryCollection",
+            "geometries": [c2_a, c2_b, c1_a, c1_b]
+        }))?)?;
+        assert!(
+            (forward[0] - 45.0).abs() < 1e-6 && forward[1].abs() < 1e-6,
+            "expected centroid near (45, 0), got {forward:?}",
+        );
+        assert!(
+            (forward[0] - reversed[0]).abs() < 1e-9 && (forward[1] - reversed[1]).abs() < 1e-9,
+            "member order changed spherical cluster centroid: forward={forward:?} reversed={reversed:?}",
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn cartesian_utm_multipolygon_and_extreme_scale_lines_avoid_cancellation_and_overflow() -> anyhow::Result<()> {
+        let space = crate::GeometrySpace {
+            segments: crate::SegmentModel::CoordinateLinear,
+            frame: CoordinateFrame::Cartesian {
+                name: "utm".into(),
+                unit: crate::LinearUnit::metre(),
+            },
+            ..crate::GeometrySpace::wgs84_xy()
+        };
+        let admit = |raw| crate::admit_geometry(&crate::Gv::from(&raw), &space, &crate::STANDARD);
+        let point_of = |geometry: &Geometry| -> anyhow::Result<Pos> {
+            let result = centroid(geometry, &mut GeometryWork::default())?;
+            let Coords::Point(p) = result.coords else { anyhow::bail!("expected point") };
+            Ok(p)
+        };
+
+        for size in [0.0078125_f64, 0.01_f64] {
+            let far = 5_000_000.0_f64;
+            let mp = admit(json!({
+                "type": "MultiPolygon",
+                "coordinates": [
+                    [[[0.0, 0.0], [size, 0.0], [size, size], [0.0, size], [0.0, 0.0]]],
+                    [[[far, far], [far + size, far], [far + size, far + size], [far, far + size], [far, far]]]
+                ]
+            }))?;
+            let c = point_of(&mp)?;
+            let expected = far / 2.0 + size / 2.0;
+            assert!(
+                (c[0] - expected).abs() < 1e-6 && (c[1] - expected).abs() < 1e-6,
+                "size={size}: expected ({expected}, {expected}), got {c:?}",
+            );
+        }
+
+        // Extreme-scale Cartesian LineStrings must not overflow anchor * total or underflow moment.
+        let huge = Geometry::new(
+            Kind::LineString,
+            Coords::Points(vec![[1e200, 0.0], [1e200, 1e150]]),
+            space.clone(),
+        );
+        let ch = point_of(&huge)?;
+        assert_eq!(ch, [1e200, 5e149]);
+
+        let tiny = Geometry::new(
+            Kind::LineString,
+            Coords::Points(vec![[1e-200, 0.0], [1e-200, 1e-200]]),
+            space,
+        );
+        let ct = point_of(&tiny)?;
+        assert_eq!(ct, [1e-200, 5e-201]);
         Ok(())
     }
 }

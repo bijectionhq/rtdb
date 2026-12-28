@@ -345,12 +345,16 @@ fn add_boundary_piece(
         }
     };
     match piece_area(cartesian, degrees == 0.0) {
-        PieceArea::Exact => crate::topology::add_area(
-            exact_area,
-            &piece.twice_area,
-            piece.interior_left,
-            work,
-        )?,
+        PieceArea::Exact => {
+            let mut held = 0usize;
+            crate::topology::add_area(
+                exact_area,
+                &piece.twice_area,
+                piece.interior_left,
+                &mut held,
+                work,
+            )?;
+        },
         // Meridian arcs contribute only through the separate polar sectors.
         PieceArea::Nothing => {},
         PieceArea::Arc => {

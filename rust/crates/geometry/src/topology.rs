@@ -815,11 +815,14 @@ fn interior_pieces(shape: &Shape, work: &mut GeometryWork) -> Result<bool, Geome
     Ok(false)
 }
 
-/// Exact Cartesian area accumulation shares the operation's work account.
+/// Exact Cartesian area accumulation shares the operation's work account,
+/// releasing the previous accumulator's byte reservation so peak bytes stay
+/// bounded per ring.
 pub(crate) fn add_area(
     sum: &mut Rational,
     term: &Rational,
     positive: bool,
+    held: &mut usize,
     work: &mut GeometryWork,
 ) -> Result<(), GeometryRefusal> {
     let next = crate::exact::arithmetic(work, &[sum, term], || {
@@ -829,7 +832,10 @@ pub(crate) fn add_area(
             &*sum - term
         }
     })?;
-    work.allocate(crate::exact::bytes(&next))?;
+    let next_bytes = crate::exact::bytes(&next);
+    work.allocate(next_bytes)?;
+    work.release(*held);
+    *held = next_bytes;
     *sum = next;
     Ok(())
 }
@@ -855,6 +861,7 @@ pub(crate) fn twice_ring_area(
     };
     work.scoped(|work| {
         let mut previous = crate::exact::binary64(first, work)?;
+        let mut held = 0usize;
         for &raw in &ring[1..] {
             let (next, term) = work.scoped(|work| {
                 let next = crate::exact::binary64(raw, work)?;
@@ -865,7 +872,7 @@ pub(crate) fn twice_ring_area(
                 )?;
                 Ok((next, term))
             })?;
-            add_area(&mut signed, &term, true, work)?;
+            add_area(&mut signed, &term, true, &mut held, work)?;
             previous = next;
         }
         Ok(())
@@ -881,10 +888,11 @@ pub(crate) fn polygon_area(
 ) -> Result<Rational, GeometryRefusal> {
     use num_traits::Signed;
     let mut sum = Rational::from_integer(0.into());
+    let mut held = 0usize;
     for polygon in geometry.polygons() {
         for (index, ring) in polygon.iter().enumerate() {
             let signed = twice_ring_area(ring, work)?;
-            add_area(&mut sum, &signed.abs(), index == 0, work)?;
+            add_area(&mut sum, &signed.abs(), index == 0, &mut held, work)?;
         }
     }
     Ok(sum)

@@ -1555,8 +1555,33 @@ fn arc_pole_extrema(a: Vector, b: Vector, mut south: f64, mut north: f64) -> (f6
     (south, north)
 }
 
+/// `a + b` rounded outward toward +∞ via Knuth's error-free TwoSum.
+pub(crate) fn add_up(a: f64, b: f64) -> f64 {
+    let s = a + b;
+    if !s.is_finite() {
+        return s;
+    }
+    let v = s - a;
+    let err = (a - (s - v)) + (b - v);
+    if err > 0.0 { s.next_up() } else { s }
+}
+
+/// `a + b` rounded outward toward -∞ via Knuth's error-free TwoSum.
+pub(crate) fn add_down(a: f64, b: f64) -> f64 {
+    let s = a + b;
+    if !s.is_finite() {
+        return s;
+    }
+    let v = s - a;
+    let err = (a - (s - v)) + (b - v);
+    if err < 0.0 { s.next_down() } else { s }
+}
+
 fn arc_lon_bounds(p: Pos, q: Pos, a: Vector, b: Vector) -> (f64, f64) {
     let delta = q[0] - p[0];
+    if delta.abs() == 360.0 {
+        return (-180.0, -180.0);
+    }
     let turn = if (delta.abs() - 180.0).abs() <= TOLERANCE {
         // The subtraction may have lost which way the arc turns.
         arc_normal(a, b)[2]
@@ -1568,7 +1593,7 @@ fn arc_lon_bounds(p: Pos, q: Pos, a: Vector, b: Vector) -> (f64, f64) {
         delta
     };
     let (west, far) = if turn >= 0.0 { (p[0], q[0]) } else { (q[0], p[0]) };
-    let east = if far >= west { far } else { far + 360.0 };
+    let east = if far >= west { far } else { add_up(far, 360.0) };
     (west, east)
 }
 
@@ -1709,9 +1734,9 @@ fn split_seam_spans(intervals: impl Iterator<Item = (f64, f64)>) -> Option<Vec<(
             return None;
         }
         let shift = (west + 180.0).div_euclid(360.0) * 360.0;
-        let (start, end) = (west - shift, east - shift);
+        let (start, end) = (add_down(west, -shift), add_up(east, -shift));
         if end > 180.0 {
-            spans.extend([(start, 180.0), (-180.0, end - 360.0)]);
+            spans.extend([(start, 180.0), (-180.0, add_up(end, -360.0))]);
         } else {
             spans.push((start, end));
         }
@@ -1737,7 +1762,7 @@ fn widest_gap(runs: &[(f64, f64)]) -> Option<(f64, f64)> {
     for k in 0..n {
         let next = arc_step::covering_gap_next(k, n);
         let (gap, west, east) = if next > k {
-            (runs[next].0 - runs[k].1, runs[next].0, runs[k].1 + 360.0)
+            (runs[next].0 - runs[k].1, runs[next].0, add_up(runs[k].1, 360.0))
         } else {
             (runs[next].0 + 360.0 - runs[k].1, runs[next].0, runs[k].1)
         };
@@ -1763,7 +1788,7 @@ pub fn covering(intervals: impl Iterator<Item = (f64, f64)>) -> (f64, f64) {
         return (-180.0, 180.0);
     };
     let shift = (west + 180.0).div_euclid(360.0) * 360.0;
-    let (west, east) = (west - shift, east - shift);
+    let (west, east) = (add_down(west, -shift), add_up(east, -shift));
     if east - west >= 360.0 || (east > 180.0 && east - 360.0 >= west) {
         return (-180.0, 180.0);
     }

@@ -41,6 +41,46 @@ pub fn topology(
 ) -> Result<bool, GeometryRefusal> {
     crate::topology::relation::evaluate(a, b, operation, work)
 }
+
+/// Exact DE-9IM relation matrix of two ground geometries (`F`, `0`, `1`, `2`).
+pub fn relate(
+    a: &Geometry,
+    b: &Geometry,
+    work: &mut GeometryWork,
+) -> Result<String, GeometryRefusal> {
+    crate::topology::relation::matrix(a, b, work)
+}
+
+/// Tests whether two ground geometries satisfy a 9-character DE-9IM pattern
+/// (`T`, `F`, `*`, `0`, `1`, `2`, case-insensitive on `T`/`F`).
+pub fn relate_pattern(
+    a: &Geometry,
+    b: &Geometry,
+    pattern: &str,
+    work: &mut GeometryWork,
+) -> Result<bool, GeometryRefusal> {
+    let expected = pattern.as_bytes();
+    if expected.len() != 9
+        || !expected
+            .iter()
+            .all(|byte| matches!(byte.to_ascii_uppercase(), b'T' | b'F' | b'*' | b'0' | b'1' | b'2'))
+    {
+        return Err(crate::invalid(
+            "DE-9IM pattern must be 9 characters from T, F, *, 0, 1, 2",
+        ));
+    }
+    let matrix = relate(a, b, work)?;
+    Ok(matrix
+        .as_bytes()
+        .iter()
+        .zip(expected)
+        .all(|(&actual, &pat)| match pat.to_ascii_uppercase() {
+            b'*' => true,
+            b'T' => actual != b'F',
+            b'F' => actual == b'F',
+            digit => actual == digit,
+        }))
+}
 use segment_distance::{
     LOWER_SCALE,
     R,
@@ -104,7 +144,7 @@ impl BoxRegion {
             },
             BoxShape::Meridian => (Kind::LineString, Coords::Points(meridian(self.west, self.south, self.north))),
             BoxShape::Area if predicates_step::goes_round(self.west == -180.0, self.east == 180.0) => {
-                (Kind::MultiPolygon, Coords::Polygons(self.band()))
+                self.band()
             },
             BoxShape::Area => {
                 (Kind::MultiPolygon, Coords::Polygons(parts.into_iter().map(|(west, east)| vec![self.ring(west, east)]).collect()))
@@ -118,15 +158,38 @@ impl BoxRegion {
     }
 
     /// The box around every longitude.
-    fn band(self) -> Vec<Vec<Vec<Pos>>> {
+    fn band(self) -> (Kind, Coords) {
         let shell = |latitude: f64| closed(parallel(latitude, -180.0, 179.5));
         let hole = |latitude: f64| closed(parallel(latitude, 180.0, -179.5));
         match predicates_step::band(self.south > -90.0, self.north < 90.0) {
-            Band::Between => vec![vec![shell(self.south), hole(self.north)]],
-            Band::ToTheNorthPole => vec![vec![shell(self.south)]],
-            Band::ToTheSouthPole => vec![vec![hole(self.north)]],
-            // Every direction: the two hemispheres, sharing the equator.
-            Band::Everything => vec![vec![shell(0.0)], vec![hole(0.0)]],
+            Band::Between => (
+                Kind::MultiPolygon,
+                Coords::Polygons(vec![vec![shell(self.south), hole(self.north)]]),
+            ),
+            Band::ToTheNorthPole => (
+                Kind::MultiPolygon,
+                Coords::Polygons(vec![vec![shell(self.south)]]),
+            ),
+            Band::ToTheSouthPole => (
+                Kind::MultiPolygon,
+                Coords::Polygons(vec![vec![hole(self.north)]]),
+            ),
+            // Every direction: the two complementary hemispheres meeting along
+            // the equator, which is itself a great circle. A GeometryCollection
+            // admits touching polygons without weakening MultiPolygon
+            // disjointness, and their dissolved union boundary is empty.
+            Band::Everything => {
+                let space = crate::GeometrySpace::wgs84_xy();
+                let north = vec![[-180.0, 0.0], [-90.0, 0.0], [0.0, 0.0], [90.0, 0.0], [-180.0, 0.0]];
+                let south = vec![[-180.0, 0.0], [90.0, 0.0], [0.0, 0.0], [-90.0, 0.0], [-180.0, 0.0]];
+                (
+                    Kind::GeometryCollection,
+                    Coords::Collection(vec![
+                        Geometry::new(Kind::Polygon, Coords::Lines(vec![north]), space.clone()),
+                        Geometry::new(Kind::Polygon, Coords::Lines(vec![south]), space),
+                    ]),
+                )
+            },
         }
     }
 

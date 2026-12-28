@@ -670,5 +670,106 @@ fn covering_clamps_near_full_turn_ulp_wraparound() {
     // return the full circle rather than an over-360° interval whose wrapped end
     // collapses to a sliver.
     assert_eq!(covering([(-180.0, 3.0e-14), (3.1e-14, 180.0)].into_iter()), (-180.0, 180.0));
+    // 2.0e-14 + 360.0 would round down to 360.0 without outward ULP rounding,
+    // dropping 2.0e-14 from the cover; outward rounding clamps to the full turn.
+    assert_eq!(covering([(-180.0, 2.0e-14), (3.0e-14, 180.0)].into_iter()), (-180.0, 180.0));
     assert_eq!(covering([(170.0, 190.0)].into_iter()), (170.0, 190.0));
+}
+
+#[test]
+fn outward_ulp_rounding_preserves_cover_and_antimeridian_symmetry() -> anyhow::Result<()> {
+    let space = crate::GeometrySpace::wgs84_xy();
+    let check_mp = |pts: [[f64; 2]; 3]| -> anyhow::Result<()> {
+        let geom = crate::Geometry::new(
+            crate::Kind::MultiPoint,
+            crate::Coords::MultiPoint(pts.iter().copied().map(Some).collect()),
+            space.clone(),
+        );
+        let [west, south, east, north] =
+            geometries_bounds(&[geom], &mut work())?.expect("multipoint bounds");
+        let box_east = if east > 180.0 { east - 360.0 } else { east };
+        let region = crate::predicates::BoxRegion { west, south, east: box_east, north };
+        for p in pts {
+            assert!(
+                region.has(p),
+                "bounds [{west}, {south}, {east}, {north}] missed vertex {p:?}",
+            );
+        }
+        Ok(())
+    };
+    check_mp([[-110.0, 0.0], [2.8e-14, 0.0], [130.0, 0.0]])?;
+    check_mp([
+        [-100.0, 0.0],
+        [10.0 + 11.0 * f64::from_bits(0x3ce0_0000_0000_0000), 0.0],
+        [170.0, 0.0],
+    ])?;
+
+    let far = -2.0 + 23.0 * f64::from_bits(0x3cc0_0000_0000_0000);
+    let [west, south, east, north] = arc_bounds([179.0, 0.0], [far, 0.0]);
+    assert!(east > 180.0 && east - 360.0 >= far, "arc_bounds [{west}, {south}, {east}, {north}] missed {far}");
+    let region = crate::predicates::BoxRegion { west, south, east: east - 360.0, north };
+    assert!(region.has([179.0, 0.0]) && region.has([far, 0.0]));
+
+    let fwd = crate::Geometry::new(
+        crate::Kind::LineString,
+        crate::Coords::Points(vec![[-180.0, 10.0], [180.0, 20.0]]),
+        space.clone(),
+    );
+    let rev = crate::Geometry::new(
+        crate::Kind::LineString,
+        crate::Coords::Points(vec![[180.0, 20.0], [-180.0, 10.0]]),
+        space,
+    );
+    let fwd_bounds = geometries_bounds(&[fwd], &mut work())?;
+    let rev_bounds = geometries_bounds(&[rev], &mut work())?;
+    assert_eq!(fwd_bounds, Some([-180.0, 10.0, -180.0, 20.0]));
+    assert_eq!(rev_bounds, fwd_bounds);
+    Ok(())
+}
+
+#[test]
+fn full_globe_box_region_geometry_admits_and_preserves_semantics() -> anyhow::Result<()> {
+    let space = crate::GeometrySpace::wgs84_xy();
+    let everything = crate::predicates::BoxRegion {
+        west: -180.0,
+        south: -90.0,
+        east: 180.0,
+        north: 90.0,
+    }
+    .geometry();
+    let json_val: serde_json::Value = serde_json::from_str(&everything.js_json())?;
+    let admitted = crate::admit_geometry(&crate::Gv::from(&json_val), &space, &crate::LARGE)?;
+    assert_eq!(
+        geometries_bounds(&[admitted.clone()], &mut work())?,
+        Some([-180.0, -90.0, 180.0, 90.0])
+    );
+    let total_area = crate::measure::measure(
+        &admitted,
+        crate::measure::Measurement::Area,
+        &mut work(),
+    )?;
+    let expected_area = crate::measure::surface_area(&CoordinateFrame::Wgs84);
+    assert!((total_area - expected_area).abs() < 1e-9 * expected_area, "{total_area} vs {expected_area}");
+    let perimeter = crate::measure::measure(
+        &admitted,
+        crate::measure::Measurement::Perimeter,
+        &mut work(),
+    )?;
+    assert_eq!(perimeter, 0.0);
+    for sample in [[0.0, 0.0], [180.0, 0.0], [12.3, 45.6], [-77.0, -89.0], [0.0, 90.0], [0.0, -90.0]] {
+        let pt = crate::Geometry::new(crate::Kind::Point, crate::Coords::Point(sample), space.clone());
+        assert!(crate::predicates::intersects(&admitted, &pt, &mut work())?);
+        assert!(crate::predicates::covered_by(&pt, &admitted, &mut work())?);
+        assert_eq!(
+            crate::predicates::classify(sample, Some(1000.0), &admitted, &mut work())?,
+            crate::predicates::Classification::Inside
+        );
+    }
+    assert!(crate::centroid::centroid(&admitted, &mut work()).is_err());
+    let reduced = crate::union::reduce(vec![admitted.clone()], &space, &mut work())?;
+    assert_eq!(
+        geometries_bounds(&[reduced], &mut work())?,
+        Some([-180.0, -90.0, 180.0, 90.0])
+    );
+    Ok(())
 }

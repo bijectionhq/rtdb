@@ -563,8 +563,12 @@ fn mapped_points(kind: &str, value: &Value, coordinates: &Value, map: &mut Map<'
         return Ok(json!({ "type": kind, "coordinates": map(position(coordinates)?, work)? }));
     }
     let mut out = Vec::new();
-    for p in positions(coordinates)? {
-        out.push(map(p, work)?);
+    for item in parts(coordinates) {
+        if item.as_array().is_some_and(Vec::is_empty) {
+            out.push(json!([]));
+        } else {
+            out.push(json!(map(position(item)?, work)?));
+        }
     }
     Ok(json!({ "type": kind, "coordinates": out }))
 }
@@ -644,4 +648,40 @@ fn mapped_edge(
     }
     work.allocate(emitted.len().saturating_mul(16))?;
     Ok(emitted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Coords, Kind, LinearUnit, SegmentModel};
+
+    #[test]
+    fn reexpress_preserves_empty_members_in_multipoint() -> Result<(), GeometryRefusal> {
+        let space = GeometrySpace {
+            frame: CoordinateFrame::Cartesian { name: "local".into(), unit: LinearUnit::metre() },
+            segments: SegmentModel::CoordinateLinear,
+            ..GeometrySpace::wgs84_xy()
+        };
+        let multipoint = Geometry::new(
+            Kind::MultiPoint,
+            Coords::MultiPoint(vec![None, Some([1.0, 2.0]), None]),
+            space.clone(),
+        );
+        let mut work = GeometryWork::default();
+        let (mapped, deviation) = reexpress(
+            &space,
+            &space,
+            &multipoint,
+            &mut |p, _| Ok([p[0] + 10.0, p[1] - 5.0]),
+            1.0,
+            0.0,
+            &mut work,
+        )?;
+        assert_eq!(deviation, 0.0);
+        assert_eq!(
+            mapped.coords,
+            Coords::MultiPoint(vec![None, Some([11.0, -3.0]), None])
+        );
+        Ok(())
+    }
 }

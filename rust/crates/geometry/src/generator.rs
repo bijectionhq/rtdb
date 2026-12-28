@@ -431,7 +431,6 @@ fn boundary_pieces(geometry: &crate::Geometry) -> Vec<(Pos, Pos)> {
 /// elliptic arc (the auxiliary sphere's great circle) in WGS84 and the great
 /// circle of a sphere frame, which is the same curve, the straight line in a
 /// Cartesian frame.
-#[allow(clippy::indexing_slicing, reason = "An axis is below the three coordinates of a vector.")]
 pub(crate) fn along(space: &GeometrySpace, piece: (Pos, Pos), t: f64) -> Pos {
     match measurement_step::piece_end(t <= 0.0, piece.0 == piece.1, t >= 1.0) {
         PieceEnd::Start => return piece.0,
@@ -440,13 +439,13 @@ pub(crate) fn along(space: &GeometrySpace, piece: (Pos, Pos), t: f64) -> Pos {
     }
     match space.frame {
         // One longitude/latitude curve in both geographic frames.
-        CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. } => {
-            let (a, b) = (crate::arcs::direction(piece.0), crate::arcs::direction(piece.1));
-            let norm = |v: [f64; 3]| libm::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-            let (a, b) = (a.map(|x| x / norm(a)), b.map(|x| x / norm(b)));
-            let mix = [0, 1, 2].map(|i| (1.0 - t) * a[i] + t * b[i]);
-            crate::arcs::position(mix)
-        },
+        CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. } => crate::arcs::position(
+            crate::arcs::interpolate(
+                crate::arcs::direction(piece.0),
+                crate::arcs::direction(piece.1),
+                t,
+            ),
+        ),
         CoordinateFrame::Cartesian { .. } => crate::point_along(piece.0, piece.1, t),
     }
 }

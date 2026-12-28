@@ -18406,6 +18406,8 @@ rust/crates/geometry/src/affine.rs	each_position	shell	visits the positions of e
 rust/crates/geometry/src/affine.rs	map	shell	walks collections and pairs each position with its height; joined and parted of the verified affine_step order the ordinates
 rust/crates/geometry/src/affine.rs	ordinate	shell	sums one row in exact arithmetic; stored of the verified affine_step decides what is kept
 rust/crates/geometry/src/affine.rs	transformed	shell	reads one position exactly and hands each row to ordinate
+rust/crates/geometry/src/arcs.rs	add_down	shell	adds two f64 coordinates with outward downward rounding via Knuth TwoSum
+rust/crates/geometry/src/arcs.rs	add_up	shell	adds two f64 coordinates with outward upward rounding via Knuth TwoSum
 rust/crates/geometry/src/arcs.rs	admit	shell	admits a `Ring` checking vertex count via verified `arc_step::ring_has_area` and simplicity
 rust/crates/geometry/src/arcs.rs	angle	shell	computes spherical angle between unit vectors via `libm::atan2`
 rust/crates/geometry/src/arcs.rs	antipodal	shell	thin wrapper calling `opposite`
@@ -18537,23 +18539,21 @@ rust/crates/geometry/src/cells.rs	uv_to_st	shell	one float formula with a branch
 rust/crates/geometry/src/centroid.rs	add	shell	sums a moment and a mass; binary64 arithmetic
 rust/crates/geometry/src/centroid.rs	add_arc	shell	charges one step and integrates over an arc; binary64 arithmetic
 rust/crates/geometry/src/centroid.rs	add_edge	shell	charges one step and accumulates one oriented spherical area boundary edge with a per-loop local anchor; binary64 arithmetic
-rust/crates/geometry/src/centroid.rs	add_segment	shell	weighs the middle of a segment by its length; binary64 arithmetic
-rust/crates/geometry/src/centroid.rs	add_triangle	shell	adds the signed triangle of an edge; binary64 arithmetic
 rust/crates/geometry/src/centroid.rs	boundary_mass	shell	adds each piece by its weighing; is_linear picks the boundary and returns_to_origin the last step
 rust/crates/geometry/src/centroid.rs	centre	shell	weighing decides how the support is weighed; refuses a point that is not finite and clears the sign of a zero
 rust/crates/geometry/src/centroid.rs	centroid	shell	refuses a space without a ground projection, charges visits, and gives a point or an empty geometry back
 rust/crates/geometry/src/centroid.rs	direction	shell	a unit vector on the sphere, and the coordinates themselves on the plane
 rust/crates/geometry/src/centroid.rs	finish	shell	flushes any remaining open spherical sector chain to the global anchor and adds its moment and mass
-rust/crates/geometry/src/centroid.rs	flush_to_global	shell	shifts an open spherical sector chain from its local anchor to the global anchor; binary64 arithmetic
 rust/crates/geometry/src/centroid.rs	from	shell	subtracts the origin
 rust/crates/geometry/src/centroid.rs	new	shell	initializes the spherical sector accumulator with a lazy global anchor
 rust/crates/geometry/src/centroid.rs	normalized	shell	compares with the pole and the antimeridian; meridian decides the longitude
 rust/crates/geometry/src/centroid.rs	on_plane	shell	divides the moment by the mass, which must not be zero
 rust/crates/geometry/src/centroid.rs	on_sphere	shell	measures the moment; cancels decides whether it names a direction
 rust/crates/geometry/src/centroid.rs	placed	shell	charges for the answer and builds the point
+rust/crates/geometry/src/centroid.rs	planar_key	shell	maps a Cartesian position to a canonical bit key independent of signed zero
 rust/crates/geometry/src/centroid.rs	point_mass	shell	charges held_bytes and sort_work, then adds each distinct point once
+rust/crates/geometry/src/centroid.rs	pop_edge	shell	pops one outgoing directed edge during Eulerian loop extraction
 rust/crates/geometry/src/centroid.rs	sector_term	shell	computes one edge's anchor-shifted unit-sphere area moment contribution without O(ε) cancellation; binary64 arithmetic
-rust/crates/geometry/src/centroid.rs	side	shell	gives an edge with its area on the left a positive sign
 rust/crates/geometry/src/centroid.rs	support	shell	maps each kind to its support; higher decides between the members of a collection
 rust/crates/geometry/src/centroid.rs	unit_delta	shell	computes a - anchor on the unit sphere without cos(ε) - 1 radial cancellation; binary64 arithmetic
 rust/crates/geometry/src/centroid.rs	vec_add	shell	adds two 3D binary64 vectors
@@ -18616,6 +18616,29 @@ rust/crates/geometry/src/encounters/geodesic.rs	zero_contacts	shell	Filters the 
 rust/crates/geometry/src/exact.rs	arithmetic	shell	geometry-spatial checks that the precision fold supplies both scoped reservations before invoking the calculation.
 rust/crates/geometry/src/exact.rs	binary64	shell	geometry-spatial checks that vector_bytes sees all original words before rational conversion and that any failure refuses the vector.
 rust/crates/geometry/src/exact.rs	bytes	shell	geometry-spatial checks that both arbitrary-precision bit lengths reach the combined storage bound.
+rust/crates/geometry/src/extent.rs	add	shell	validates the geometry space and extends Cartesian or geographic extent state
+rust/crates/geometry/src/extent.rs	add_cartesian	shell	updates Cartesian min/max bounds over all positions of a geometry
+rust/crates/geometry/src/extent.rs	add_geographic	shell	updates geographic extent state preserving band fixed points
+rust/crates/geometry/src/extent.rs	band_latitudes	shell	extracts exact latitude bounds from a full-turn parallel band geometry
+rust/crates/geometry/src/extent.rs	bounds	shell	returns the current bounding box without finalizing state
+rust/crates/geometry/src/extent.rs	cartesian_box_geometry	shell	constructs an admissible Point, LineString, or Polygon from Cartesian bounds
+rust/crates/geometry/src/extent.rs	compact_spans	shell	sorts and merges overlapping normalized longitude intervals in place
+rust/crates/geometry/src/extent.rs	extend_geographic	shell	collects held poles, vertex latitudes, and arc longitude intervals for a geographic geometry
+rust/crates/geometry/src/extent.rs	finish	shell	finalizes extent state into an admissible bounding geometry in the declared space
+rust/crates/geometry/src/extent.rs	fold_held_band	shell	folds a held band's exact latitudes into general geographic state
+rust/crates/geometry/src/extent.rs	is_empty	shell	reports whether no non-empty geometry has been added to extent state
+rust/crates/geometry/src/extent.rs	maybe_compact	shell	compacts accumulated longitude spans periodically under the work budget
+rust/crates/geometry/src/extent.rs	merge	shell	merges another extent state in the same coordinate space
+rust/crates/geometry/src/extent.rs	new	shell	validates ground coordinate space and initializes empty extent state
+rust/crates/geometry/src/extent.rs	parallel_ring	shell	recognizes a closed full-turn constant-latitude parallel ring and its winding direction
+rust/crates/geometry/src/extent.rs	push_interval	shell	normalizes and splits a longitude interval across the antimeridian with outward ULP rounding
+rust/crates/geometry/src/extent.rs	record_ring_poles	shell	checks north and south pole inclusion across each polygon shell and its holes
+rust/crates/geometry/src/extent.rs	reduce	shell	reduces an iterator of geometries into an admissible extent geometry
+rust/crates/geometry/src/extent.rs	rings_band_latitudes	shell	extracts exact south/north latitudes from a 1- or 2-ring parallel band
+rust/crates/geometry/src/extent.rs	set_full_turn	shell	marks full-longitude coverage and clears accumulated longitude spans
+rust/crates/geometry/src/extent.rs	single_polygon_parallel	shell	checks whether a polygon consists of a single full-turn parallel ring
+rust/crates/geometry/src/extent.rs	space	shell	returns the declared coordinate space of the extent state
+rust/crates/geometry/src/extent.rs	with_space	shell	applies a declared geographic space recursively across collection members
 rust/crates/geometry/src/generator.rs	add	shell	writes the boundary that boundary_kind chose
 rust/crates/geometry/src/generator.rs	affine_position	shell	invertible of the verified measurement_step decides; binary64 arithmetic of the affine map
 rust/crates/geometry/src/generator.rs	along	shell	piece_end of the verified measurement_step decides; binary64 interpolation on the curve of the frame
@@ -18725,6 +18748,12 @@ rust/crates/geometry/src/geodesy.rs	step	shell	binary64 formula of GeographicLib
 rust/crates/geometry/src/geodesy.rs	sum_exact	shell	binary64 formula of GeographicLib over libm, held by the reference cases of its tests
 rust/crates/geometry/src/geodesy.rs	usable_azimuth	shell	binary64 formula of GeographicLib over libm, held by the reference cases of its tests
 rust/crates/geometry/src/geodesy.rs	zone_area_per_radian	shell	binary64 formula of GeographicLib over libm, held by the reference cases of its tests
+rust/crates/geometry/src/hull.rs	cartesian_hull	shell	computes the exact Cartesian convex hull via Andrew's monotone chain with arcs::exact_sign
+rust/crates/geometry/src/hull.rs	convex_hull	shell	validates ground space and dispatches Cartesian or hemispherical spherical convex hull
+rust/crates/geometry/src/hull.rs	hull_geometry	shell	materializes convex hull vertices as GeometryCollection EMPTY, Point, LineString, or CCW Polygon
+rust/crates/geometry/src/hull.rs	non_hemispherical	shell	returns the refusal for spherical geometries not contained in an open hemisphere
+rust/crates/geometry/src/hull.rs	normalize_pos	shell	normalizes signed zero ordinates of a position
+rust/crates/geometry/src/hull.rs	spherical_hull	shell	computes the hemispherical spherical convex hull via gnomonic sorting and exact 3D orientation
 rust/crates/geometry/src/lib.rs	admission_number	shell	extracts finite `f64` from `AdmissionView`
 rust/crates/geometry/src/lib.rs	admit	shell	entry wrapper forwarding to `admit_declared_with_work`
 rust/crates/geometry/src/lib.rs	admit_collection	shell	admits `GeometryCollection` stepping depth/count via verified `admission_step::collection_step`
@@ -18833,6 +18862,12 @@ rust/crates/geometry/src/lib.rs	write_array	shell	writes a JSON array via `write
 rust/crates/geometry/src/lib.rs	write_number	shell	writes a JSON number token
 rust/crates/geometry/src/lib.rs	write_object	shell	writes a JSON object via `write_value`
 rust/crates/geometry/src/lib.rs	write_value	shell	writes one `serde_json::Value` in canonical JS JSON format
+rust/crates/geometry/src/linear.rs	closest_on_segment	shell	finds the closest point and local parameter on a Cartesian, WGS84, or sphere segment
+rust/crates/geometry/src/linear.rs	interpolate_segment	shell	interpolates a point at parameter t along a Cartesian or geographic segment
+rust/crates/geometry/src/linear.rs	line_interpolate_point	shell	computes the Point at fraction 0..=1 along a ground LineString
+rust/crates/geometry/src/linear.rs	line_locate_point	shell	computes the fraction 0..=1 along a ground LineString closest to a Point
+rust/crates/geometry/src/linear.rs	normalize_pos	shell	normalizes signed zero ordinates of a position
+rust/crates/geometry/src/linear.rs	normalize_zero	shell	normalizes -0.0 to 0.0
 rust/crates/geometry/src/measure.rs	add_boundary_piece	shell	adds the exact planar term or integrates the cut longitudes in the original edge plane with the direction from arc_turn
 rust/crates/geometry/src/measure.rs	arc_frame	shell	takes the frame of an arc and refuses antipodal ends
 rust/crates/geometry/src/measure.rs	arc_length	shell	integrates the line element of the ellipsoid along an arc
@@ -19037,6 +19072,8 @@ rust/crates/geometry/src/predicates.rs	point_arc_distance_bounds	shell	validates
 rust/crates/geometry/src/predicates.rs	point_distance	shell	validates and passes the pair to the metric of its frame
 rust/crates/geometry/src/predicates.rs	point_relation	shell	passes the call to the exact topology
 rust/crates/geometry/src/predicates.rs	reference_segment_distance	shell	validates and passes the pair to the metric of its frame
+rust/crates/geometry/src/predicates.rs	relate	shell	passes the DE-9IM matrix query to exact topology
+rust/crates/geometry/src/predicates.rs	relate_pattern	shell	validates a 9-character DE-9IM pattern and matches it against relate
 rust/crates/geometry/src/predicates.rs	representable	shell	validates and passes the pair to the metric of its frame
 rust/crates/geometry/src/predicates.rs	ring	shell	writes the box that predicates_step chose
 rust/crates/geometry/src/predicates.rs	segments	shell	collects the pieces of each kind of coordinates
@@ -19231,6 +19268,21 @@ rust/crates/geometry/src/standardize.rs	standardize	shell	geometry-spatial check
 rust/crates/geometry/src/standardize.rs	start_at_least	shell	own_positions drops the closing position; first_least gives the start
 rust/crates/geometry/src/standardize.rs	take	shell	passes each input point to vertex in order with the same height iterator, leaving the choice of missing height to vertex
 rust/crates/geometry/src/standardize.rs	vertex	shell	puts the next admitted height, or zero where the space has none, after the two axes
+rust/crates/geometry/src/surface.rs	arc_parallel_crossing_lon	shell	binary-searches where a geographic arc crosses a target parallel
+rust/crates/geometry/src/surface.rs	cartesian_scanline_point	shell	finds a strictly interior point of Cartesian areas via median-outward scanlines
+rust/crates/geometry/src/surface.rs	corner_bisector_point	shell	probes inward vertex bisectors as a fallback for slender polygons
+rust/crates/geometry/src/surface.rs	first_point	shell	returns the first position of a geometry
+rust/crates/geometry/src/surface.rs	geographic_scanline_point	shell	finds a strictly interior point of geographic areas via parallel crossing gaps
+rust/crates/geometry/src/surface.rs	highest_dimension	shell	determines the highest non-empty topological dimension of a geometry
+rust/crates/geometry/src/surface.rs	is_strictly_inside	shell	verifies finiteness, Earth bounds, and exact Rel::Inside topology
+rust/crates/geometry/src/surface.rs	median_outward_order	shell	orders scanline interval indices from the median outward
+rust/crates/geometry/src/surface.rs	normalize_pos	shell	normalizes signed zero ordinates of a position
+rust/crates/geometry/src/surface.rs	placed	shell	allocates and constructs a normalized Point in the operand's space
+rust/crates/geometry/src/surface.rs	point_in_areas	shell	selects a verified interior point across centroid, scanline, and corner probes
+rust/crates/geometry/src/surface.rs	point_on_lines	shell	selects a verified interior point or vertex on linear support
+rust/crates/geometry/src/surface.rs	point_on_surface	shell	validates ground space and returns a guaranteed point on the operand's surface
+rust/crates/geometry/src/surface.rs	sorted_unique_ys	shell	collects sorted unique y/latitude ordinates across all polygon rings
+rust/crates/geometry/src/surface.rs	wrap_lon	shell	wraps a longitude into [-180, 180]
 rust/crates/geometry/src/topology.rs	add_area	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	add_pole_sides	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	aligned	shell	coordinates exact arc predicates and charges the geometry work account
