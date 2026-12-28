@@ -36,7 +36,6 @@ mod fork_w34_step;
 use crate::lifecycle::OwnWrite;
 use crate::decide::{self, Place};
 use crate::maintenance::due_queue::{DueKind, DueMarker};
-use rtdb_cell_registers::standing::Standing;
 use rtdb_cell_registers::records::{ParkedSeal, TerminalSealEvidenceRecord};
 
 /// How long a birth's edge on the parent may stay open before its due item or collection closes it, when the node
@@ -89,7 +88,7 @@ impl Seats {
         if let Some((fence, _)) = crate::lifecycle::move_fence::MoveFence::open(log, observed).await? {
             return self.check_moving_fork_parent(log, observed, version, fence).await;
         }
-        let standing = Standing::read_live(log, &observed.head).await?;
+        let standing = crate::head_evidence::live_standing(log, &observed.head).await?;
         standing.require_unquarantined(Db(log.database()))?;
         standing.writer_admission().require_unsuspended(&log.db)?;
         Ok(false)

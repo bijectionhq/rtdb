@@ -374,7 +374,7 @@ impl NodeServing {
         };
         let Some(observed) = self.seats.observe(db).await? else { return self.unplaced(db).await };
         self.log().database(db.0).require_not_moving(&observed.head).await.map_err(log_error)?;
-        Ok(match records.departure(cell, source, db, &observed.head).await? {
+        Ok(match records.departure(cell, source, db, || crate::head_evidence::route_holder(&observed.head)).await? {
             Departure::Moved(route) => match residency_step::departed_move_verdict(route.pool == binding.pool, route.generation == binding.route_generation) {
                 residency_step::DepartedMoveVerdict::Moved => Verdict::Moved { pool: route.pool, route_generation: route.generation },
                 residency_step::DepartedMoveVerdict::InFlight => return Err(Anomaly::from_code(rtdb_cell_registers::errors::MOVE_IN_FLIGHT, "The wake observed a change to the database's route")),
@@ -518,7 +518,7 @@ impl NodeServing {
             Ok(Outcome::Elsewhere { .. }) => {
                 let records = self.seats.registers().control_records();
                 let observed = self.seats.observe(db).await?.ok_or_else(not_held)?;
-                Ok(match records.departure(self.seats.cell(), self.seats.pool(), db, &observed.head).await? {
+                Ok(match records.departure(self.seats.cell(), self.seats.pool(), db, || crate::head_evidence::route_holder(&observed.head)).await? {
                     rtdb_cell_registers::records::Departure::Moved(route) => {
                         Verdict::Moved { pool: route.pool, route_generation: route.generation }
                     }

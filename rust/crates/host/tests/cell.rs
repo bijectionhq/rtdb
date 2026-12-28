@@ -1849,10 +1849,8 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
     let budget = &rtdb_cell_membership::dispatch::DispatchBudget::within(&rtdb_effects::system::monotonic(), Duration::from_secs(30));
     let handed = first.acts().move_writer(db, budget).await.unwrap().unwrap();
     let log = second.log().database(db.0);
-    let before = log.observe_head().await.unwrap();
+    let (before, standing) = rtdb_cell::head_evidence::observe_standing(&log).await.unwrap();
     assert_eq!(before.head.version.0, handed.version);
-
-    let standing = rtdb_cell_registers::standing::Standing::read_live(&log, &before.head).await.unwrap();
     let writer_epoch = before.writer_epoch;
     let revised = log.compare_control_annex(before.into_head(), standing.encode().unwrap()).await.unwrap();
     assert!(revised.version.0 > handed.version);
@@ -1874,11 +1872,12 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
 
 /// Quarantines the head of `db` as `node` reads it, and answers the head before and after the mark.
 async fn quarantined(node: &Node, db: Db) -> (logkeeper_proto::Versioned<Head>, logkeeper_proto::Versioned<Head>) {
-    use rtdb_cell_registers::standing::{Quarantine, Standing, StandingEvent};
+    use rtdb_cell_registers::standing::{Quarantine, StandingEvent};
 
     let log = node.log().database(db.0);
-    let judged = log.observe_head().await.unwrap().into_head();
-    let marked = Standing::read_live(&log, &judged).await.unwrap()
+    let (observed, standing) = rtdb_cell::head_evidence::observe_standing(&log).await.unwrap();
+    let judged = observed.into_head();
+    let marked = standing
         .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [7; 32], verified_through: None })).unwrap();
     let after = log.compare_control_annex(judged.clone(), marked.encode().unwrap()).await.unwrap();
     (judged, after)
@@ -1937,8 +1936,8 @@ async fn a_wake_never_accepts_over_a_held_seat_whose_head_is_quarantined() {
 
 async fn standing(node: &Node, db: Db) -> rtdb_cell_registers::standing::Standing {
     let log = node.log().database(db.0);
-    let head = log.head().await.unwrap();
-    rtdb_cell_registers::standing::Standing::read_live(&log, &head).await.unwrap()
+    let (_, standing) = rtdb_cell::head_evidence::observe_standing(&log).await.unwrap();
+    standing
 }
 
 /// Waits, without waking `db`, until `node` holds no writer of it.
@@ -2151,10 +2150,10 @@ async fn a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_i
         // The annex write another node's report makes. A checkpoint of the live writer can move the head under it.
         let log = second.log().database(db.0);
         loop {
-            let judged = log.head().await.unwrap();
-            let marked = Standing::read_live(&log, &judged).await.unwrap()
+            let (judged, standing) = rtdb_cell::head_evidence::observe_standing(&log).await.unwrap();
+            let marked = standing
                 .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest, verified_through: None })).unwrap();
-            if log.compare_control_annex(judged, marked.encode().unwrap()).await.is_ok() { return evidence_digest; }
+            if log.compare_control_annex(judged.into_head(), marked.encode().unwrap()).await.is_ok() { return evidence_digest; }
         }
     };
 

@@ -84,7 +84,7 @@ impl Simulated {
     async fn stopped_open(&self) -> Result<u64> {
         self.settled(async || {
             let hot = self.log.observe_head().await.unwrap().into_head();
-            let standing = Standing::read_live(&self.log, &hot).await?;
+            let standing = crate::head_evidence::live_standing(&self.log, &hot).await?;
             self.seats.seal_unopened(DB, hot.version.0, absent(&hot), &standing).await
         }).await
     }
@@ -92,7 +92,7 @@ impl Simulated {
     async fn open(&self) -> Result<SealOutcome> {
         self.settled(async || {
             let hot = self.log.observe_head().await.unwrap().into_head();
-            let standing = Standing::read_live(&self.log, &hot).await?;
+            let standing = crate::head_evidence::live_standing(&self.log, &hot).await?;
             self.seats.seat(DB, hot.version.0, absent(&hot), 0, &standing, &mut KeptLook::default()).await
         }).await
     }
@@ -178,7 +178,7 @@ fn a_seat_that_waits_for_silence_looks_once_at_the_same_head() {
         let taken = Arc::new(AtomicI64::new(0));
         database.seats = seats(&database.cell, Counted { databases: TestDatabases::of(&database.cell), taken: Arc::clone(&taken) });
         let hot = database.log.observe_head().await.unwrap().into_head();
-        let standing = Standing::read_live(&database.log, &hot).await.unwrap();
+        let standing = crate::head_evidence::live_standing(&database.log, &hot).await.unwrap();
         let mut kept = KeptLook::default();
         let mut waits = 0;
         let opened = loop {
@@ -237,7 +237,7 @@ async fn a_build_that_cannot_read_the_schemas_leaves_the_head_to_another_node() 
     let seats = seats(&cell, TestDatabases::of(&cell).with_interpreters(older));
     let log = cell.logs().observer(DB.0);
     let before = log.observe_head().await.unwrap().into_head();
-    let standing = Standing::read_live(&log, &before).await.unwrap();
+    let standing = crate::head_evidence::live_standing(&log, &before).await.unwrap();
     let refused = seats.seat(DB, before.version.0, absent(&before), 0, &standing, &mut KeptLook::default()).await.err().expect("the build reads no schema");
     assert_eq!(refused.code, rtdb_value::errors::BEHIND_SCHEMA, "{refused}");
     assert_eq!(log.observe_head().await.unwrap().head, before, "the head is untouched");

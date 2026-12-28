@@ -831,6 +831,13 @@ impl Live<'_> {
     }
 }
 
+/// Terminal status of the revision a caller observed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeadLife {
+    Live,
+    Ended,
+}
+
 impl Standing {
     fn check_live_standing_place(&self) -> Result<()> {
         let check = standing_step::live_standing_place_valid(
@@ -873,16 +880,19 @@ impl Standing {
         }
     }
 
-    pub async fn read_live(log: &rtdb_log::DatabaseLog, head: &logkeeper_proto::Versioned<logkeeper_proto::Head>) -> Result<Self> {
-        if standing_step::live_head_is_ended(matches!(&head.value, rtdb_log::physical::Head::Ended { .. })) {
+    /// Never ask for a terminal revision's control bytes.
+    /// The reader returns the exact place it checked for movement and the bytes at that place.
+    pub async fn read_live(
+        database: Uuid, life: HeadLife, read: impl std::future::Future<Output = Result<(ExpectedHead, Bytes)>>,
+    ) -> Result<Self> {
+        if standing_step::live_head_is_ended(life == HeadLife::Ended) {
             return Err(Anomaly::ended());
         }
-        log.require_not_moving(head).await.map_err(rtdb_log::log_error)?;
-        let control = log.control_annex(head).await.map_err(rtdb_log::log_error)?;
+        let (place, control) = read.await?;
         let standing = Self::decode(&control)?;
-        let here = HeadPlace { version: head.version.0, position: head.value.recorded().0 };
+        let here = HeadPlace { version: place.version, position: place.position };
         standing.check_live_standing_place()?;
-        standing.check_live_standing_covers(log.database(), here)?;
+        standing.check_live_standing_covers(database, here)?;
         Ok(standing)
     }
 
@@ -1155,6 +1165,21 @@ pub fn quarantined(db: Db) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_terminal_observation_never_reads_control_bytes() {
+        let database = Uuid::from_u128(1);
+        let refused = Standing::read_live(database, HeadLife::Ended, async {
+            panic!("terminal observation requested a live annex")
+        }).await.unwrap_err();
+        assert_eq!(refused.code, Anomaly::ended().code);
+
+        let standing = Standing::default();
+        let recovered = Standing::read_live(database, HeadLife::Live, async {
+            Ok((ExpectedHead { version: 3, position: 7 }, standing.encode()?))
+        }).await.unwrap();
+        assert_eq!(recovered, standing);
+    }
 
     fn id() -> SuspensionId {
         SuspensionId { database_id: Uuid::from_u128(1), writer_epoch: 5, retry_key: b"suspend-1".to_vec(), began_by: SuspensionParty::caller("owner") }

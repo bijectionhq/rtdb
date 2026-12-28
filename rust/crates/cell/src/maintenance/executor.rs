@@ -1456,7 +1456,7 @@ impl DueExecutor for NodeDueExecutor {
             Err(Cause::NotFound) => return Ok(DuePlace::Here),
             Err(error) => return Err(log_error(error)),
         };
-        let holder = rtdb_cell_registers::pool_name::holder(&head)?;
+        let holder = crate::head_evidence::holder(&head)?;
         if holder == self.pool {
             let moving = log.move_control(&head).await.map_err(log_error)?.is_some();
             return Ok(if moving { DuePlace::Held } else { DuePlace::Here });

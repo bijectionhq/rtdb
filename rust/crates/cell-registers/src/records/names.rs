@@ -4,7 +4,6 @@
 
 use std::{convert::Infallible, num::NonZeroU64};
 
-use logkeeper_proto::{Head, Versioned};
 use rtdb_effects::plan::drive;
 use rtdb_identity_records::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, Pool};
@@ -19,7 +18,7 @@ use rtdb_value::error::{Anomaly, Result};
 use super::routes::{Admission, MoveAdmission, MoveReservation, NamedMove, Relocation, RouteState, RouteStep, conflict};
 use crate::departure::{DepartureStep, Routed, departure_step};
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
-use crate::standing::ReceiptKey;
+use crate::standing::{HeadLife, ReceiptKey};
 use super::{ControlFamily, ControlRecords, NameRecord, RouteGeneration, RouteRecord, move_claim::{Claim, claim}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -989,6 +988,12 @@ impl ControlRecords {
 
 }
 
+/// The holder and terminal state come from the same observation.
+pub struct RouteHolder {
+    pub pool: Pool,
+    pub life: HeadLife,
+}
+
 /// Where a database that left a pool lives now (round 28 G3): its head says whether it ended, and the cell's route says
 /// where it lives. The head or name of the pool it left names only the next pool of a chain of moves.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1022,12 +1027,13 @@ impl ControlRecords {
     /// Where `db` lives now, when its confirmed `head` is not in `here` (`crate::departure`). A move that has not settled
     /// is refused `MOVE_IN_FLIGHT`, and a pool that never held the database is refused `DATABASE_NOT_HELD`, without the
     /// pool that does. The route and its departed pools come from one read.
-    pub async fn departure(&self, cell: &Cell, here: &Pool, db: Db, head: &Versioned<Head>) -> Result<Departure> {
+    pub async fn departure(&self, cell: &Cell, here: &Pool, db: Db, holder: impl FnOnce() -> Result<RouteHolder>) -> Result<Departure> {
         let slot = self.routes().read(&self.route_key(cell, db)?).await?.map(|slot| slot.value);
         let route = slot.as_ref().and_then(|slot| slot.routed());
-        let routed = Self::classify_departure_route(route, here, crate::pool_name::holder(head)?.as_str());
+        let RouteHolder { pool, life } = holder()?;
+        let routed = Self::classify_departure_route(route, here, pool.as_str());
         let left = slot.as_ref().is_some_and(|slot| slot.left(here));
-        match (departure_step(matches!(&head.value, Head::Ended { .. }), routed, left), route) {
+        match (departure_step(life == HeadLife::Ended, routed, left), route) {
             (DepartureStep::Gone, _) => Ok(Departure::Gone),
             (DepartureStep::Moved, Some(route)) => Ok(Departure::Moved(route.clone())),
             (DepartureStep::NotHeld, _) => Err(Anomaly::from_code(

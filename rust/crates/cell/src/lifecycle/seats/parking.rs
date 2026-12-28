@@ -82,7 +82,7 @@ impl Seats {
         log.require_not_moving(&observed.head).await.map_err(log_error)?;
         let here = matches!(decide::place(&observed.head, self.me, &self.pool)?, Place::Here);
         if !is_selected(log.holds_pool(&observed.head), here, observed.last_seal.0, expected.0, observed.head.version.0)
-            || Standing::read_live(&log, &observed.head).await? != *standing
+            || crate::head_evidence::live_standing(&log, &observed.head).await? != *standing
         {
             return Err(head_moved(db, "the writer or Standing selected for Park changed"));
         }
@@ -112,7 +112,7 @@ impl Seats {
         }
         if log.scoped_heads().is_none() { return Err(log_error(Cause::InvalidBasis)); }
         log.require_not_moving(&before.head).await.map_err(log_error)?;
-        let standing = Standing::read_live(log, &before.head).await?;
+        let standing = crate::head_evidence::live_standing(log, &before.head).await?;
         self.require_suspendable_writer(db, before, identity, standing)
     }
 
@@ -297,7 +297,7 @@ impl Seats {
             return Ok(Told::Left(head_moved(db, "the held writer's tenure ended before Park")));
         }
         let purpose = if ends_erase(matches!(asked, ParkPurpose::Idle), transient_erase) {
-            let standing = Standing::read_live(&self.log(db), &observed.head).await?;
+            let standing = crate::head_evidence::live_standing(&self.log(db), &observed.head).await?;
             ParkPurpose::Erase { writer_epoch: observed.writer_epoch.0, standing }
         } else {
             asked.clone()

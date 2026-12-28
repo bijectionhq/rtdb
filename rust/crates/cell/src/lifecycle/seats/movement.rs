@@ -370,7 +370,7 @@ impl Seats {
             }
             Act::Weigh(observed) => {
                 self.require_hold_drained(db).await?;
-                let standing = Standing::read_live(log, &observed.head).await?;
+                let standing = crate::head_evidence::live_standing(log, &observed.head).await?;
                 let stance = Stance {
                     quarantined: standing.is_quarantined(),
                     // The route can be released already.

@@ -13,7 +13,7 @@ verify = true
 [features]
 founder = ["dep:prost", "dep:prost-build", "dep:protoc-bin-vendored", "dep:rtdb-identity", "dep:rustls-pki-types"]
 test-fixtures = ["founder", "rtdb-store/test-support"]
-verus = ["rtdb-identity-records/verus", "logkeeper-proto/verus",
+verus = ["rtdb-identity-records/verus",
     "rtdb-cell-records/verus",
     "logkeeper-contract/verus",
     "bijection-effects/verus",
@@ -35,7 +35,6 @@ verus = ["rtdb-identity-records/verus", "logkeeper-proto/verus",
 [dependencies]
 rtdb-scalar.workspace = true
 rtdb-identity-records.workspace = true
-logkeeper-proto.workspace = true
 rtdb-register-schema.workspace = true
 rtdb-cell-records.workspace = true
 bijection-effects.workspace = true

@@ -211,7 +211,7 @@ impl StandingScope {
         }
         require_live(&observed.head)?;
         // read_live checks the move fence on this exact head before decoding the annex.
-        let standing = Standing::read_live(&self.log, &observed.head).await?;
+        let standing = crate::head_evidence::live_standing(&self.log, &observed.head).await?;
         Ok((observed, standing))
     }
 }
@@ -274,7 +274,7 @@ async fn checked_at(
     let read = log.database(db.0);
     if !read.holds_pool(&head) { return Err(log_error(logkeeper_proto::Cause::NotInScope)); }
     rtdb_log::checked_head(&read, &head.value)?;
-    Standing::read_live(&read, &head).await?.require_unquarantined(db)?;
+    crate::head_evidence::live_standing(&read, &head).await?.require_unquarantined(db)?;
     let buffers = opener.buffers();
     let seat = opener.reader_at_head(read, head.clone(), buffers.object_store().as_ref()).await?;
     let scope = Arc::new(StandingScope { pool: pool.clone(), log: log.database(db.0) });
@@ -403,7 +403,7 @@ pub async fn open_push_replica(
         return Err(log_error(logkeeper_proto::Cause::NotInScope));
     }
     rtdb_log::checked_head(&read, &head.value)?;
-    Standing::read_live(&read, &head).await?.require_unquarantined(db)?;
+    crate::head_evidence::live_standing(&read, &head).await?.require_unquarantined(db)?;
     let head_version = head.version;
     let buffers = opener.buffers();
     let writes = Arc::new(opener.reader_at_head(read, head, buffers.object_store().as_ref()).await?);

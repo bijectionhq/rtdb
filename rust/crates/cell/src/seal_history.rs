@@ -79,7 +79,7 @@ impl StoredSealHistory {
         }
         let (cell, pool) = here;
         let db = rtdb_store::register::Db(log.database());
-        Err(match registers.control_records().departure(cell, pool, db, &observed.head).await.map_err(HistoryError::Read)? {
+        Err(match registers.control_records().departure(cell, pool, db, || crate::head_evidence::route_holder(&observed.head)).await.map_err(HistoryError::Read)? {
             rtdb_cell_registers::records::Departure::Moved(route) => {
                 HistoryError::Moved { pool: route.pool, route_generation: route.generation }
             }

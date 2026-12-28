@@ -38,7 +38,7 @@ pub fn receipt_key_clamped_millis(issued_at_millis: i64) -> i64 {
     }
 }
 
-/// Whether a head is `Head::Ended`, which `Standing::read_live` refuses immediately.
+/// Whether the observation is terminal, which `Standing::read_live` refuses immediately.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> is_end_head,
 ))]

@@ -63,7 +63,7 @@ async fn served_head(log: &DatabaseLog) -> Result<Option<Versioned<Head>>> {
     };
     rtdb_log::checked_head(log, &head.value)?;
     if !terminal_w34_step::may_serve(matches!(&head.value, Head::Ended { .. }), log.holds_pool(&head)) { return Ok(None); }
-    let unbound = rtdb_cell_registers::standing::Standing::read_live(log, &head).await?.is_unbound();
+    let unbound = crate::head_evidence::live_standing(log, &head).await?.is_unbound();
     Ok((!unbound).then_some(head))
 }
 

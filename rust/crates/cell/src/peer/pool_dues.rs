@@ -97,7 +97,7 @@ impl PoolDues for PeerPoolDues {
         match log.head().await {
             Ok(head) => {
                 rtdb_log::checked_head(&log, &head.value)?;
-                rtdb_cell_registers::pool_name::holder(&head).map(Some)
+                crate::head_evidence::holder(&head).map(Some)
             }
             Err(Cause::NotFound) => Ok(None),
             Err(error) => Err(rtdb_log::log_error(error)),

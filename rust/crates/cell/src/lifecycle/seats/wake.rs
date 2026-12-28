@@ -178,7 +178,7 @@ impl Seats {
                 };
                 let found = Found {
                     version: current.head.version.0,
-                    standing: Standing::read_live(&log, &current.head).await? == *standing,
+                    standing: crate::head_evidence::live_standing(&log, &current.head).await? == *standing,
                     ended: matches!(decide::place(&current.head, self.me, &self.pool)?, Place::Ended { .. }),
                     // An entry that cannot be read stops the seat too, for now or for good: the open would refuse over a head
                     // that is `Open` then. Nothing else is decided by this read. The open judges every other state, and puts a
@@ -405,7 +405,7 @@ impl Seats {
     async fn owed_here(&self, db: Db) -> Result<bool> {
         let Some((_, place)) = self.locate(db).await? else { return Ok(false) };
         let Some(observed) = self.observe(db).await? else { return Ok(false) };
-        Ok(owes_writer(&place, &Standing::read_live(&self.log(db), &observed.head).await?))
+        Ok(owes_writer(&place, &crate::head_evidence::live_standing(&self.log(db), &observed.head).await?))
     }
 
     async fn roll_held(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
@@ -543,7 +543,7 @@ impl Seats {
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
         let found = Serving::read(occupancy(serving).epoch(), self.names_active(&observed, serving, epoch));
         if found.is_some() {
-            Standing::read_live(&self.log(db), &observed.head).await?.require_unquarantined(db)?;
+            crate::head_evidence::live_standing(&self.log(db), &observed.head).await?.require_unquarantined(db)?;
         }
         Ok((observed.head.version, found))
     }
@@ -700,7 +700,7 @@ mod tests {
             cell.lose_erase_entry(db.0, 5).await;
             let log = cell.logs().observer(db.0);
             let before = log.observe_head().await.unwrap();
-            let standing = Standing::read_live(&log, &before.head).await.unwrap();
+            let standing = crate::head_evidence::live_standing(&log, &before.head).await.unwrap();
             let seats = Seats::new(SeatsParts {
                 cell: Cell::new("cell"),
                 pool: Pool::new("pool"),
@@ -732,7 +732,7 @@ mod tests {
             let after = log.observe_head().await.unwrap();
             assert_eq!((after.writer_epoch.0, after.last_seal.0, after.head.version.0), (epoch, epoch, epoch));
             assert!(epoch > before.writer_epoch.0);
-            assert_eq!(Standing::read_live(&log, &after.head).await.unwrap(), standing);
+            assert_eq!(crate::head_evidence::live_standing(&log, &after.head).await.unwrap(), standing);
             assert!(seats.held(db).is_none(), "nothing can append to the empty segment");
         }
     }

@@ -305,7 +305,7 @@ impl HeadAccess {
                     log.check_head(&head.value).map_err(keeper_refusal)?;
                     return Ok(OwnHead::Settled(Box::new(SettledHead { pool, log, head })));
                 }
-                Look::Again(rest) => (pool, left) = (rtdb_cell_registers::pool_name::holder(&head)?, rest),
+                Look::Again(rest) => (pool, left) = (crate::head_evidence::holder(&head)?, rest),
                 Look::Moved => return Err(keeper_refusal(Cause::Busy)),
             }
         }

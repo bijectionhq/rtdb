@@ -464,7 +464,7 @@ pub(super) mod tests {
                 let hot = log.observe_head().await.unwrap();
                 let Head::Open { writer, .. } = &hot.head.value else { panic!("the head is Hot") };
                 let permit = Permit::Absent { version: hot.head.version.0, writer: *writer };
-                let standing = Standing::read_live(log, &hot.head).await.unwrap();
+                let standing = crate::head_evidence::live_standing(log, &hot.head).await.unwrap();
                 if seats.seal_unopened(db, hot.head.version.0, permit, &standing).await.is_ok() {
                     return log.observe_head().await.unwrap();
                 }

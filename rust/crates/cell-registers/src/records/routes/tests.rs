@@ -909,23 +909,14 @@ async fn regional_publication_cannot_reclaim_a_vacancy_or_adopt_a_second_enrollm
 
 #[tokio::test]
 async fn a_departed_database_is_gone_only_at_its_end_and_a_stale_pool_learns_the_current_one() {
-    use logkeeper_contract::{GroupId, OwnerGroup, ScopeId};
-    use rtdb_log::physical::{DurablePoint, EMPTY_CHAIN, EndCause, Head, HeadVersion, Lsn, SealedCut, Versioned};
+    use crate::{records::RouteHolder, standing::HeadLife};
+
+    let live = |pool: &str| Ok(RouteHolder { pool: Pool::new(pool), life: HeadLife::Live });
+    let ended = || Ok(RouteHolder { pool: Pool::new("p3"), life: HeadLife::Ended });
 
     let (records, cell) = records();
     let (from, middle, to) = (Pool::new("p1"), Pool::new("p2"), Pool::new("p3"));
     let database = db(9);
-    let cut = SealedCut { through: Lsn(0), chain: EMPTY_CHAIN, opaque_root_digest: [0; 32] };
-    let head_in = |pool: &str, ended: bool| Versioned {
-        owner: GroupId::new(ScopeId::new("domain").unwrap(), OwnerGroup::new(pool).unwrap()),
-        version: HeadVersion(9),
-        annex: Default::default(),
-        value: if ended {
-            Head::Ended { cut, cause: EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo: Default::default() } }
-        } else {
-            Head::Sealed { cut, proof: DurablePoint::Empty }
-        },
-    };
     let code = |answer: Result<Departure>| answer.unwrap_err().code;
     let (records, cell) = (&records, &cell);
     let relocate = |source: Pool, target: Pool, generation: RouteGeneration| async move {
@@ -936,20 +927,20 @@ async fn a_departed_database_is_gone_only_at_its_end_and_a_stale_pool_learns_the
     };
 
     records.publish_unnamed_route(cell, &from, database).await.unwrap();
-    assert_eq!(code(records.departure(cell, &from, database, &head_in("p2", false)).await), crate::errors::MOVE_IN_FLIGHT,
+    assert_eq!(code(records.departure(cell, &from, database, || live("p2")).await), crate::errors::MOVE_IN_FLIGHT,
         "the route still names the pool the database left");
     relocate(from.clone(), middle.clone(), RouteGeneration::FIRST).await;
-    assert_eq!(code(records.departure(cell, &from, database, &head_in("p3", false)).await), crate::errors::MOVE_IN_FLIGHT,
+    assert_eq!(code(records.departure(cell, &from, database, || live("p3")).await), crate::errors::MOVE_IN_FLIGHT,
         "the head is one move ahead of the route, and the database is alive");
     relocate(middle, to.clone(), RouteGeneration(2)).await;
 
     let route = records.read_route(cell, database).await.unwrap().unwrap().value;
-    let departure = records.departure(cell, &from, database, &head_in("p3", false)).await.unwrap();
+    let departure = records.departure(cell, &from, database, || live("p3")).await.unwrap();
     assert_eq!(departure, Departure::Moved(route), "a pool two moves behind learns the current pool");
     assert_eq!(departure.refusal().moved_to(), Some(("p3", 3)));
-    assert_eq!(records.departure(cell, &from, database, &head_in("p3", true)).await.unwrap(), Departure::Gone);
+    assert_eq!(records.departure(cell, &from, database, ended).await.unwrap(), Departure::Gone);
 
-    let stranger = records.departure(cell, &Pool::new("p4"), database, &head_in("p3", false)).await.unwrap_err();
+    let stranger = records.departure(cell, &Pool::new("p4"), database, || live("p3")).await.unwrap_err();
     assert_eq!(stranger.code, rtdb_history::attachment::errors::DATABASE_NOT_HELD);
     assert!(!stranger.to_string().contains("p3"), "a pool that never held the database does not name the one that does");
 }

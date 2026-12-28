@@ -5,9 +5,9 @@
 //! `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no format-version segment and
 //! no duplicated key table or Terraform family list (Pass C §3.6, T45–T47).
 //!
-//! Who writes a database is decided by `head/<domain>/<hh>/<db:032x>` alone, through Logkeeper's seal
-//! (`logkeeper_proto::Heads::seal`); nothing here does. Every record carries a format number
-//! inside its envelope; a reader refuses a format it does not know.
+//! Only a log seal decides who writes a database.
+//! Each record carries a format number inside its envelope.
+//! A reader refuses a format it does not know.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod registers_w42_step;

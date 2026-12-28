@@ -374,7 +374,7 @@ impl Seats {
         let place = if seats_step::locate_head_in_pool(log.holds_pool(&observed.head)) {
             decide::place(&observed.head, self.me, &self.pool)?
         } else {
-            let departure = self.records.departure(&self.cell, &self.pool, db, &observed.head).await?;
+            let departure = self.records.departure(&self.cell, &self.pool, db, || crate::head_evidence::route_holder(&observed.head)).await?;
             Place::Ended { moved: match departure {
                 rtdb_cell_registers::records::Departure::Moved(route) => Some(route.pool),
                 rtdb_cell_registers::records::Departure::Gone => None,
@@ -545,7 +545,7 @@ impl Seats {
     ) -> Result<Option<Serving>> {
         let found = Serving::read(occupancy(serving).epoch(), self.names_tenure(observed, serving, writer_epoch));
         let quarantined = if found.is_some() {
-            Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined()
+            crate::head_evidence::live_standing(&self.log(db), &observed.head).await?.is_quarantined()
         } else {
             false
         };
@@ -557,7 +557,7 @@ impl Seats {
 
     /// What `observed` records now, as a controlled act on `db` compares it with what it was decided on.
     async fn standing_now(&self, db: Db, observed: &HeadObservation) -> Result<Decision> {
-        standing_decision(observed.writer_epoch.0, &Standing::read_live(&self.log(db), &observed.head).await?)
+        standing_decision(observed.writer_epoch.0, &crate::head_evidence::live_standing(&self.log(db), &observed.head).await?)
     }
 
     /// Whether `db`'s head is `Open` and quarantined. A head that already left its segment is the roll's to find lost.
@@ -565,7 +565,7 @@ impl Seats {
         let Some(observed) = self.observe(db).await? else { return Ok(false) };
         let is_hot = matches!(&observed.head.value, Head::Open { .. });
         let is_quarantined = if is_hot {
-            Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined()
+            crate::head_evidence::live_standing(&self.log(db), &observed.head).await?.is_quarantined()
         } else {
             false
         };
@@ -610,7 +610,7 @@ impl Seats {
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
         let log = self.log(db);
         log.require_not_moving(&observed.head).await.map_err(log_error)?;
-        let found = Standing::read_live(&log, &observed.head).await?;
+        let found = crate::head_evidence::live_standing(&log, &observed.head).await?;
         found.require_unquarantined(db)?;
         found.require_not_resuming()?;
         if observed.head.version.0 != version || found != *standing {
@@ -636,7 +636,7 @@ impl Seats {
             Some(observed) => {
                 let named = self.names_tenure(&observed, &held.seat, held.writer_epoch()).is_some();
                 let quarantined = if named {
-                    Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined()
+                    crate::head_evidence::live_standing(&self.log(db), &observed.head).await?.is_quarantined()
                 } else {
                     false
                 };

@@ -27,7 +27,7 @@ use {logkeeper_contract::{BatchSeal, Checkpoint, HeadVersion, Lsn}, logkeeper_pr
     EndCause, Head, HeadRecord, Next, Cause, SealSends, Sealed, SegmentGenesis, SegmentRef, UnknownCause, Versioned, WriteFailure,
 }, logkeeper_law::Settlement as SealSettlement};
 use rtdb_cell_bridge::standing_admission::StandingAdmission;
-use rtdb_cell_registers::pool_name::holder;
+use crate::head_evidence::holder;
 use rtdb_cell_registers::standing::errors::STANDING_STATE;
 use rtdb_domain::placement::DbRef;
 use rtdb_effects::plan::{drive, lent};
@@ -799,12 +799,12 @@ impl PoolHeads {
         rtdb_log::checked_head(&log, &observed.head.value)?;
         log.require_not_moving(&observed.head).await.map_err(log_error)?;
         if !log.holds_pool(&observed.head) {
-            return Err(self.records.departure(&self.cell, &self.pool, db, &observed.head).await?.refusal());
+            return Err(self.records.departure(&self.cell, &self.pool, db, || crate::head_evidence::route_holder(&observed.head)).await?.refusal());
         }
         let standing = if matches!(&observed.head.value, Head::Ended { .. }) {
             self.read_end_standing(db, &observed).await?
         } else {
-            Standing::read_live(&log, &observed.head).await?
+            crate::head_evidence::live_standing(&log, &observed.head).await?
         };
         Ok(Some(Committed {
             writer_epoch: observed.writer_epoch.0, time_micros: observed.cut.time_micros, standing,
@@ -933,7 +933,7 @@ impl PoolHeads {
     ) -> Result<Option<(rtdb_log::HiddenBase, Committed, Unfinishable)>> {
         let Some(hidden) = self.log(db).hidden_base().await? else { return Ok(None) };
         let base = &hidden.base;
-        let standing = Standing::read_live(&hidden.log, &base.head).await?;
+        let standing = crate::head_evidence::live_standing(&hidden.log, &base.head).await?;
         standing.require_unquarantined(db)?;
         standing.require_not_resuming()?;
         let why = if ledgers.lost_entry(db, &base.head.value).await?.is_some() {
@@ -1342,7 +1342,7 @@ impl PoolHeads {
         log.require_not_moving(&observed.head).await.map_err(log_error)?;
         rtdb_log::checked_head(log, &observed.head.value)?;
         if observed.head.version.0 != expected_version { return Err(head_moved(db, "the Resume predecessor changed")); }
-        let current = Standing::read_live(log, &observed.head).await?;
+        let current = crate::head_evidence::live_standing(log, &observed.head).await?;
         current.require_unquarantined(db)?;
         Self::check_resume_write_predecessor(db, &observed, &current, write)?;
         Ok(observed)
@@ -1389,7 +1389,7 @@ impl PoolHeads {
         mark: rtdb_cell_registers::standing::Quarantine,
     ) -> Result<SealOutcome> {
         use rtdb_cell_registers::standing::StandingEvent;
-        let current = Standing::read_live(local, &observed.head).await?;
+        let current = crate::head_evidence::live_standing(local, &observed.head).await?;
         let resuming = matches!(&current, Standing::Live { service: rtdb_cell_registers::standing::Service::Resuming { .. }, .. });
         let event = if pool_heads_step::incident_quarantine_unseated_resume(resuming, matches!(&observed.head.value, Head::Sealed { .. })) {
             let next_head_version = next_u64(observed.head.version.0, || log_error(Cause::Exhausted))?;

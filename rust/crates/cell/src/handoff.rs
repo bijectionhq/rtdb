@@ -14,7 +14,6 @@ use std::{collections::BTreeMap, future::Future, sync::Arc, time::Duration};
 
 use {logkeeper_proto::{Head, Predecessor}, logkeeper_contract::{HeadVersion, Lsn, SegmentId}};
 use parking_lot::Mutex;
-use rtdb_cell_registers::standing::Standing;
 use rtdb_log::{FreshProbe, PoolLog, log_error};
 use rtdb_store::register::Db;
 use rtdb_storage_encoding::coord::{DatabaseId, WriterEpoch};
@@ -311,7 +310,7 @@ impl LocalPreWarmTarget {
             return Err(PreWarmAbort::Failed(log_error(logkeeper_proto::Cause::NotInScope)));
         }
         rtdb_log::checked_head(&read_log, &head.value).map_err(PreWarmAbort::Failed)?;
-        Standing::read_live(&read_log, &head)
+        crate::head_evidence::live_standing(&read_log, &head)
             .await
             .map_err(PreWarmAbort::Failed)?
             .require_unquarantined(db)

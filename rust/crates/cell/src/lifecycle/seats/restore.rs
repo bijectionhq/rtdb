@@ -335,7 +335,7 @@ impl Seats {
             position: rtdb_storage_encoding::coord::Lsn(observed.head.value.recorded().0),
             time_micros: observed.cut.time_micros,
             writer_epoch: observed.writer_epoch.0,
-            standing: Standing::read_live(&log, &observed.head).await?,
+            standing: crate::head_evidence::live_standing(&log, &observed.head).await?,
         })
     }
 
@@ -518,7 +518,7 @@ fn rewound_receipt(recorded: rtdb_writer::RecordedRestore) -> Result<RestoreRece
 /// The standing of the parked `base` of `writer_epoch`, and the one of a restored head that replaces it. Every caller that
 /// shows this restore computes the same answer, since nothing else goes in.
 async fn restored_standing(log: &DatabaseLog, base: &Versioned<Head>, writer_epoch: WriterEpoch) -> Result<JudgedStanding> {
-    let next = Standing::read_live(log, base).await?.after_restore(writer_epoch.0)?.map(|next| next.encode()).transpose()?;
+    let next = crate::head_evidence::live_standing(log, base).await?.after_restore(writer_epoch.0)?.map(|next| next.encode()).transpose()?;
     Ok(JudgedStanding { found: log.control_annex(base).await.map_err(log_error)?, next })
 }
 

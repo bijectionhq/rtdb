@@ -253,13 +253,13 @@ impl HeadAccess {
 
         let log = self.logs.of(here).await?.database(db.0);
         log.require_not_moving(head).await.map_err(rtdb_log::log_error)?;
-        let held = rtdb_cell_registers::pool_name::holder(head)? == *here;
+        let held = crate::head_evidence::holder(head)? == *here;
         let ended = match &head.value {
             Head::Ended { .. } => true,
             Head::Sealed { .. } | Head::Open { .. } => false,
         };
         match head_access_step::floor_action(held, ended) {
-            FloorAction::Departure => Err(self.registers.control_records().departure(&self.cell, here, db, head).await?.refusal()),
+            FloorAction::Departure => Err(self.registers.control_records().departure(&self.cell, here, db, || crate::head_evidence::route_holder(head)).await?.refusal()),
             FloorAction::Ended => Err(Anomaly::ended()),
             FloorAction::Read => Ok(()),
         }
@@ -557,7 +557,7 @@ impl HeadAccess {
         log.check_head(&head.value).map_err(keeper_refusal)?;
         if !log.holds_pool(&head) {
                 return Err(SealedChangesError::Gone(
-                    match self.registers.control_records().departure(&self.cell, pool, db, &head).await? {
+                    match self.registers.control_records().departure(&self.cell, pool, db, || crate::head_evidence::route_holder(&head)).await? {
                         rtdb_cell_registers::records::Departure::Moved(route) => {
                             NameGone::Moved { pool: route.pool, route_generation: route.generation }
                         }
@@ -815,7 +815,7 @@ impl HeadAccess {
         log.require_not_moving(head).await.map_err(keeper_refusal)?;
         if !log.holds_pool(head) {
             return Ok(
-                match self.registers.control_records().departure(&self.cell, &Pool::new(pool), Db(database), head).await? {
+                match self.registers.control_records().departure(&self.cell, &Pool::new(pool), Db(database), || crate::head_evidence::route_holder(head)).await? {
                     rtdb_cell_registers::records::Departure::Moved(route) => {
                         Served::Moved { pool: route.pool, route_generation: route.generation }
                     }
@@ -830,7 +830,7 @@ impl HeadAccess {
                 head_evidence::ended(&self.registers.control_records(), &self.cell, Db(database), head).await?,
             ),
             Head::Open { .. } | Head::Sealed { .. } => {
-                let standing = Standing::read_live(&log, head).await?;
+                let standing = crate::head_evidence::live_standing(&log, head).await?;
                 standing.require_reader_scope(&log.db, epoch, epoch.0)?;
                 Served::Current(read(&log, &observed, &standing)?)
             }
@@ -947,7 +947,7 @@ impl HeadAccess {
             Err(error) => return Err(keeper_refusal(error)),
         };
         log.check_head(&head.value).map_err(keeper_refusal)?;
-        Ok(match records.departure(&self.cell, source, db, &head).await? {
+        Ok(match records.departure(&self.cell, source, db, || crate::head_evidence::route_holder(&head)).await? {
             rtdb_cell_registers::records::Departure::Moved(route) => Some(route),
             rtdb_cell_registers::records::Departure::Gone => None,
         })
@@ -990,7 +990,7 @@ impl HeadAccess {
             let observed = head_evidence::observe(&pool_log, db).await?;
             if !pool_log.database(database).holds_pool(&observed.head) {
                 let end = observed.head.value.recorded();
-                    return Err(match self.registers.control_records().departure(&self.cell, &Pool::new(pool), db, &observed.head).await? {
+                    return Err(match self.registers.control_records().departure(&self.cell, &Pool::new(pool), db, || crate::head_evidence::route_holder(&observed.head)).await? {
                         rtdb_cell_registers::records::Departure::Moved(route) => {
                             HistoryError::Moved { pool: route.pool, route_generation: route.generation }
                         }

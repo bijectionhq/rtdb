@@ -32,6 +32,42 @@ use head_evidence_step::{
 };
 use head_evidence_w33_step::{Bound, bound_to};
 
+/// The data pool named by this revision.
+pub(crate) fn holder(head: &Versioned<Head>) -> Result<Pool> {
+    Ok(Pool::new(rtdb_log::log_address::pool_id(&head.owner)?.name.as_str()))
+}
+
+fn life(head: &Versioned<Head>) -> rtdb_cell_registers::standing::HeadLife {
+    use rtdb_cell_registers::standing::HeadLife;
+    match &head.value {
+        Head::Ended { .. } => HeadLife::Ended,
+        Head::Open { .. } | Head::Sealed { .. } => HeadLife::Live,
+    }
+}
+
+pub(crate) fn route_holder(head: &Versioned<Head>) -> Result<rtdb_cell_registers::records::RouteHolder> {
+    Ok(rtdb_cell_registers::records::RouteHolder { pool: holder(head)?, life: life(head) })
+}
+
+/// Return the observation that the caller must use for a conditional update of this standing.
+pub async fn observe_standing(log: &DatabaseLog) -> Result<(HeadObservation, rtdb_cell_registers::standing::Standing)> {
+    let observed = log.observe_head().await.map_err(log_error)?;
+    let standing = live_standing(log, &observed.head).await?;
+    Ok((observed, standing))
+}
+
+/// Check the move fence and read the annex at the very revision that supplies the standing's place.
+pub(crate) async fn live_standing(log: &DatabaseLog, head: &Versioned<Head>) -> Result<rtdb_cell_registers::standing::Standing> {
+    use rtdb_cell_registers::standing::{ExpectedHead, Standing};
+
+    Standing::read_live(log.database(), life(head), async {
+        log.require_not_moving(head).await.map_err(log_error)?;
+        let control = log.control_annex(head).await.map_err(log_error)?;
+        let place = ExpectedHead { version: head.version.0, position: head.value.recorded().0 };
+        Ok((place, control))
+    }).await
+}
+
 /// Evidence attached to an observed parked head.
 pub enum ParkedEvidence {
     Exact(WriterSeal),
@@ -49,7 +85,7 @@ pub async fn require_scope(pool: &PoolLog, db: Db, observed: &HeadObservation, a
     let log = pool.database(db.0);
     log.require_not_moving(&observed.head).await.map_err(log_error)?;
     if !log.holds_pool(&observed.head) { return Err(log_error(logkeeper_proto::Cause::NotInScope)); }
-    rtdb_cell_registers::standing::Standing::read_live(&log, &observed.head).await?
+    live_standing(&log, &observed.head).await?
         .require_reader_scope(&log.db, observed.writer_epoch, asked_epoch)
 }
 
@@ -370,7 +406,7 @@ async fn birth_evidence(
 async fn departed(
     registers: &Registers, cell: &Cell, pool: &rtdb_store::register::Pool, db: Db, observed: &HeadObservation,
 ) -> Result<ConfirmedKind> {
-    Ok(match registers.control_records().departure(cell, pool, db, &observed.head).await? {
+    Ok(match registers.control_records().departure(cell, pool, db, || route_holder(&observed.head)).await? {
         rtdb_cell_registers::records::Departure::Moved(route) => ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation },
         rtdb_cell_registers::records::Departure::Gone => ConfirmedKind::Retired,
     })

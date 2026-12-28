@@ -9,7 +9,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use rtdb_store::register::{Db, Pool};
 use {logkeeper_proto::{DurablePoint, EndCause, Head, Predecessor, SegmentGenesis, SegmentRef, Versioned}, logkeeper_contract::{HeadVersion, EvidenceVerifier, KeyDigest, Lsn, Replication, SegmentId}};
-use rtdb_cell_registers::pool_name::holder;
+use crate::head_evidence::holder;
 use rtdb_log::{ended::{HeadEnd, head_end}, log_error, terminal::LogEnding};
 use rtdb_value::error::{Anomaly, Result};
 
