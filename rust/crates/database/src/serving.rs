@@ -1187,7 +1187,7 @@ impl HostedDatabase {
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed_model::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, None, Default::default(), Default::default(), None, cancellation).await
+        self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, None, Default::default(), Default::default(), cancellation).await
     }
 
     /// Runs a write of the adapter. The writer may have applied it when the call is cancelled, and nothing compared the

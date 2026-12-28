@@ -2861,8 +2861,11 @@ class WriterShellTests(ShellCase):
         shell = "reservation-order"
         for law, original, mutants in (
             ("the database adapter passes the turn to the writer",
-             "self.writes.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, turn, work, options, fences, write_admission, descendant_reader).await?",
-             ("self.writes.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, Default::default(), work, options, fences, write_admission, descendant_reader).await?",
+             "AdapterSubmitOptions::default(), Default::default()).await",
+             ("AdapterSubmitOptions::default(), Default::default(), None).await",)),
+            ("the database adapter passes the turn to the writer",
+             "self.writes.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, turn, work, options, fences).await?",
+             ("self.writes.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, Default::default(), work, options, fences).await?",
               "self.writes.adapter_submit(epoch, principal, submit, grant, visibility).await?")),
             ("a decision defers to the first rival whose footprint it would change, at the earlier of the two lapses (SHARD-v2 R40)",
              ".map(|rival| self.lapse.map_or(rival.lapse, |lapse| lapse.min(rival.lapse)))",
@@ -3417,6 +3420,9 @@ class WriterShellTests(ShellCase):
 
     def test_adapter_erase_stays_under_the_selected_writer_through_the_pass_port(self):
         for law, original, replacement in (
+            ("the adapter routes erasure under the selected writer lock",
+             "visibility, None, Default::default(), Default::default(), cancellation).await",
+             "visibility, None, Default::default(), Default::default(), None, cancellation).await"),
             ("the adapter routes erasure under the selected writer lock",
              "self.serve_keyed(cancellation, self.handle.adapter_submit_ordered(",
              "(self.handle.adapter_submit_ordered("),

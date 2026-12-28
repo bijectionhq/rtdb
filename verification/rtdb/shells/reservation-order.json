@@ -159,7 +159,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the database adapter passes the turn to the writer": "self\\.writes\\.adapter_submit_with_fences\\(epoch, principal, submit, grant, visibility, turn, work, options, fences, write_admission, descendant_reader\\)\\.await\\?"
+        "the database adapter passes the turn to the writer": "self\\.adapter_submit_ordered\\(epoch, principal, submit, grant, visibility, Default::default\\(\\), None, AdapterSubmitOptions::default\\(\\), Default::default\\(\\)\\)\\.await\\s*\\}[\\s\\S]*?self\\.writes\\.adapter_submit_with_fences\\(epoch, principal, submit, grant, visibility, turn, work, options, fences\\)\\.await\\?"
       }
     },
     {
