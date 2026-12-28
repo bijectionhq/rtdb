@@ -28,6 +28,24 @@ pub(super) fn next_left(dense: bool, at: usize) -> usize {
     }
 }
 
+/// The next page keeps the exact pending probe and revisits that left fact.
+/// Only a completed probe advances to the following fact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.1 == pending,
+    out.0 as int == resumed_at(pending is Some, at),
+))]
+pub(super) fn stopped_probe_step<T>(at: usize, pending: Option<T>) -> (usize, Option<T>) {
+    (next_left(pending.is_some(), at), pending)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn the_pending_cursor_stays_on_its_fact() {
+    assert_eq!(stopped_probe_step(4, Some(7)), (4, Some(7)));
+    assert_eq!(stopped_probe_step::<u32>(4, None), (5, None));
+    assert_eq!(stopped_probe_step::<u32>(usize::MAX, None), (usize::MAX, None));
+}
+
 /// The boundary at which a total has to be read again. A total at a fixed valid time has none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     moving ==> out == next,

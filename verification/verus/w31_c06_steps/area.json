@@ -17,6 +17,7 @@
     "proof::read_w31_step::total_span": "rust/crates/query/src/sections/read/read_w31_step.rs",
     "proof::reads_w31_step::admits_cut": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
     "proof::reads_w31_step::redeems_unwitnessed": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+    "proof::read_w31_step::stopped_probe_step": "rust/crates/query/src/sections/read/read_w31_step.rs",
     "proof::read_w31_step::next_left": "rust/crates/query/src/sections/read/read_w31_step.rs",
     "proof::read_w31_step::moving_boundary": "rust/crates/query/src/sections/read/read_w31_step.rs",
     "proof::read_w31_step::reads_group": "rust/crates/query/src/sections/read/read_w31_step.rs",
@@ -76,6 +77,40 @@
         {
           "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
           "function": "redeems_unwitnessed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "probe_resume_skips_fact": {
+      "defect": "Skips the fact with a pending right read.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/read_w31_step.rs",
+          "find": "next_left(pending.is_some(), at)",
+          "replace": "next_left(false, at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/read_w31_step.rs",
+          "function": "stopped_probe_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "probe_resume_loses_cursor": {
+      "defect": "Loses the unfinished right cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/read_w31_step.rs",
+          "find": "(next_left(pending.is_some(), at), pending)",
+          "replace": "(next_left(pending.is_some(), at), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/read_w31_step.rs",
+          "function": "stopped_probe_step",
           "category": "postcondition not satisfied"
         }
       ]

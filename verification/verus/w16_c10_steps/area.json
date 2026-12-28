@@ -75,6 +75,7 @@
     "proof::apply_step::is_settled": "rust/crates/query-operators/src/apply/apply_step.rs",
     "proof::apply_step::counted": "rust/crates/query-operators/src/apply/apply_step.rs",
     "proof::operators_step::reports_itself": "rust/crates/query/src/operators/operators_step.rs",
+    "proof::operators_step::reference_step": "rust/crates/query/src/operators/operators_step.rs",
     "proof::operators_step::reserves_state": "rust/crates/query/src/operators/operators_step.rs",
     "proof::operators_step::computes_keys": "rust/crates/query/src/operators/operators_step.rs",
     "proof::operators_step::planned_swap": "rust/crates/query/src/operators/operators_step.rs",
@@ -989,6 +990,40 @@
         {
           "file": "rust/crates/query/src/operators/operators_step.rs",
           "function": "reports_itself",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "binding_name_alone": {
+      "defect": "Defers a different relation under the same name.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "else if named { Reference::CompareRelation }",
+          "replace": "else if named { Reference::Shared }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "function": "reference_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "binding_foreign_name": {
+      "defect": "Treats the same relation under another name as a reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "else { Reference::OtherName }",
+          "replace": "else { Reference::CompareRelation }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "function": "reference_step",
           "category": "postcondition not satisfied"
         }
       ]

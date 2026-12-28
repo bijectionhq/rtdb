@@ -27888,9 +27888,10 @@ rust/crates/query/src/operators.rs	build_child	shell	opens one input with its sh
 rust/crates/query/src/operators.rs	build_columns	shell	passes the root to open_batch_cursor_with_state and asks it to reserve the state
 rust/crates/query/src/operators.rs	build_complex_batches	shell	boxes the future of build_complex_batches_inner
 rust/crates/query/src/operators.rs	build_complex_batches_inner	shell	picks the opening of an operator without an input and passes any other on
-rust/crates/query/src/operators.rs	build_materialized_columns	shell	Defers a scan-backed definition only for a matching reference under the same name and relation equality as BindingScope.
+rust/crates/query/src/operators.rs	build_materialized_columns	shell	Opens or defers the materialized input according to defer_materialized and installs it in the body scope.
 rust/crates/query/src/operators.rs	child_filters	shell	passes the filters of a join above to a child; filter_carry decides
 rust/crates/query/src/operators.rs	computes_order	shell	asks BatchSort whether it supports the order; operators_step::computes_keys decides
+rust/crates/query/src/operators.rs	defer_materialized	shell	Finds scan-backed inputs and passes reference identity and name to reference_step before comparing relations.
 rust/crates/query/src/operators.rs	distance_key	shell	checks whether a sort key calls ST_Distance or spatial_distance
 rust/crates/query/src/operators.rs	distinct_rows	shell	builds the distinct cursor with its access to spill
 rust/crates/query/src/operators.rs	first	shell	starts at the input of the topmost filter
@@ -36098,7 +36099,7 @@ rust/crates/query/src/sections/read.rs	indexed_members	shell	uses table access f
 rust/crates/query/src/sections/read.rs	indexed_places	shell	Projects the entries of the place index to their places.
 rust/crates/query/src/sections/read.rs	invalid_count	shell	Constructs the typed ordered-summary anomaly for invalid section mass.
 rust/crates/query/src/sections/read.rs	is_dearer	shell	compares the costs of two counted windows
-rust/crates/query/src/sections/read.rs	join_answer	shell	reads each side in turn; where the page stops is a proved rule
+rust/crates/query/src/sections/read.rs	join_answer	shell	Reads the left page and its right probes, charges each result and resumes from the first stop reported by spatial_stop.
 rust/crates/query/src/sections/read.rs	join_left_page	shell	Preserves ranked pages or pairs ordered rows with zero scores, moving the position to the join.
 rust/crates/query/src/sections/read.rs	join_side	shell	runs one side read and records its work
 rust/crates/query/src/sections/read.rs	join_work	shell	joins the work of the side reads
@@ -36227,6 +36228,7 @@ rust/crates/query/src/sections/read.rs	spatial_ranges	shell	Charges the supplied
 rust/crates/query/src/sections/read.rs	spatial_right_page	shell	takes the ranked page of a right side
 rust/crates/query/src/sections/read.rs	spatial_right_read	shell	reads the right side of one probe, or answers the empty page of a fact that has none
 rust/crates/query/src/sections/read.rs	spatial_rows	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/query/src/sections/read.rs	spatial_stop	shell	Combines the stop decision of join_probe_step with the position and right cursor from stopped_probe_step.
 rust/crates/query/src/sections/read.rs	spatial_window_at	shell	Opens the query window with its captured generation or replays it at the recorded basis.
 rust/crates/query/src/sections/read.rs	table	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/query/src/sections/read.rs	table_admission	shell	Builds the table predicate from access_flags and the declared lifetime.

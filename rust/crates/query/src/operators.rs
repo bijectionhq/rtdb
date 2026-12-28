@@ -789,6 +789,22 @@ pub(crate) async fn build_columns(runtime: Arc<EmittedRelation>, execution: Exec
     open_batch_cursor_with_state(runtime, execution, None, true, false, None).await
 }
 
+/// Only a scan or lexical reference needs the demand of a matching reader.
+fn defer_materialized(bound: &EmittedRelation, body: &EmittedRelation, binding: &Arc<rtdb_plan::MaterializedBinding>) -> bool {
+    use step::Reference;
+    let needs_demand = bound.relation().nodes().iter().any(|node| matches!(node.node(),
+        RelationNode::Scan(_) | RelationNode::Reference { .. }));
+    if !needs_demand { return false; }
+    body.relation().nodes().iter().any(|node| {
+        let RelationNode::Reference { binding: used } = node.node() else { return false };
+        match step::reference_step(Arc::ptr_eq(used, binding), used.name == binding.name) {
+            Reference::Shared => true,
+            Reference::OtherName => false,
+            Reference::CompareRelation => used.relation == binding.relation,
+        }
+    })
+}
+
 async fn build_materialized_columns(runtime: &Arc<EmittedRelation>, binding: &Arc<rtdb_plan::MaterializedBinding>,
     execution: Execution) -> Opened {
     let body = runtime.child(1)?;
@@ -800,11 +816,7 @@ async fn build_materialized_columns(runtime: &Arc<EmittedRelation>, binding: &Ar
     let schema = bound.schema().clone();
     use rtdb_query_operators::materialized::{BindingInput, BindingScope, ScanDemand};
     let source = execution.child(0);
-    let needs_demand = bound.relation().nodes().iter().any(|node| matches!(node.node(),
-        RelationNode::Scan(_) | RelationNode::Reference { .. }));
-    let input = if needs_demand && body.relation().nodes().iter().any(|node| {
-        matches!(node.node(), RelationNode::Reference { binding: used } if Arc::ptr_eq(used, binding) || used == binding)
-    }) {
+    let input = if defer_materialized(&bound, &body, binding) {
         BindingInput::Deferred(Box::new(move |demand| {
             let bound = Arc::clone(&bound);
             let mut source = source.clone();

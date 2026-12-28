@@ -78253,6 +78253,7 @@
         "rtdb_query::operators::operators_step::needs_count_alone": "rust/crates/query/src/operators/operators_step.rs",
         "rtdb_query::operators::operators_step::planned_swap": "rust/crates/query/src/operators/operators_step.rs",
         "rtdb_query::operators::operators_step::reports_itself": "rust/crates/query/src/operators/operators_step.rs",
+        "rtdb_query::operators::operators_step::reference_step": "rust/crates/query/src/operators/operators_step.rs",
         "rtdb_query::operators::operators_step::reserves_state": "rust/crates/query/src/operators/operators_step.rs",
         "rtdb_query::operators::operators_step::rows_after": "rust/crates/query/src/operators/operators_step.rs",
         "rtdb_query::operators::operators_step::sides": "rust/crates/query/src/operators/operators_step.rs",
@@ -78558,6 +78559,7 @@
         "rtdb_query::sections::read::read_w30_step::charged_since": "rust/crates/query/src/sections/read/read_w30_step.rs",
         "rtdb_query::sections::read::read_w30_step::turn": "rust/crates/query/src/sections/read/read_w30_step.rs",
         "rtdb_query::sections::read::read_w31_step::moving_boundary": "rust/crates/query/src/sections/read/read_w31_step.rs",
+        "rtdb_query::sections::read::read_w31_step::stopped_probe_step": "rust/crates/query/src/sections/read/read_w31_step.rs",
         "rtdb_query::sections::read::read_w31_step::next_left": "rust/crates/query/src/sections/read/read_w31_step.rs",
         "rtdb_query::sections::read::read_w31_step::reads_group": "rust/crates/query/src/sections/read/read_w31_step.rs",
         "rtdb_query::sections::read::read_w31_step::total_span": "rust/crates/query/src/sections/read/read_w31_step.rs",
@@ -79186,6 +79188,20 @@
           "file": "rust/crates/query/src/operators/operators_step.rs",
           "find": "!inside && !system",
           "replace": "!inside"
+        },
+        "binding_name_alone": {
+          "function": "rtdb_query::operators::operators_step::reference_step",
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "else if named { Reference::CompareRelation }",
+          "replace": "else if named { Reference::Shared }",
+          "defect": "Defers a different relation under the same name."
+        },
+        "binding_foreign_name": {
+          "function": "rtdb_query::operators::operators_step::reference_step",
+          "file": "rust/crates/query/src/operators/operators_step.rs",
+          "find": "else { Reference::OtherName }",
+          "replace": "else { Reference::CompareRelation }",
+          "defect": "Treats the same relation under another name as a reader."
         },
         "w16_c10_operators_reserves_state": {
           "function": "rtdb_query::operators::operators_step::reserves_state",
@@ -81509,6 +81525,20 @@
           "file": "rust/crates/query/src/sections/read/read_w31_step.rs",
           "find": "{ next } else { None }",
           "replace": "{ next } else { next }"
+        },
+        "probe_resume_skips_fact": {
+          "function": "rtdb_query::sections::read::read_w31_step::stopped_probe_step",
+          "file": "rust/crates/query/src/sections/read/read_w31_step.rs",
+          "find": "next_left(pending.is_some(), at)",
+          "replace": "next_left(false, at)",
+          "defect": "Skips the fact with a pending right read."
+        },
+        "probe_resume_loses_cursor": {
+          "function": "rtdb_query::sections::read::read_w31_step::stopped_probe_step",
+          "file": "rust/crates/query/src/sections/read/read_w31_step.rs",
+          "find": "(next_left(pending.is_some(), at), pending)",
+          "replace": "(next_left(pending.is_some(), at), None)",
+          "defect": "Loses the unfinished right cursor."
         },
         "w31_c06_read_w31_next_left": {
           "function": "rtdb_query::sections::read::read_w31_step::next_left",

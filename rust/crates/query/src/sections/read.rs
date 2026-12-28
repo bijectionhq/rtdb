@@ -1265,6 +1265,14 @@ fn charge_spatial_pairs(
         .ok_or_else(|| invalid_predicate("A spatial join exceeded its pair budget"))
 }
 
+fn spatial_stop<T>(at: usize, dense: Option<T>, remaining: usize) -> Option<(usize, Option<T>)> {
+    match read_step::join_probe_step(dense.is_some(), remaining) {
+        read_step::JoinProbeStep::StopDense | read_step::JoinProbeStep::StopExhausted =>
+            Some(read_w31_step::stopped_probe_step(at, dense)),
+        read_step::JoinProbeStep::Continue => None,
+    }
+}
+
 /// One spatial join page at one cut. Each selected left fact supplies
 /// a region for an ordinary right read with the remaining pair budget.
 #[allow(clippy::too_many_arguments)]
@@ -1310,14 +1318,8 @@ async fn join_answer<S: SectionSource>(
         let dense = right_page.resume.clone();
         kept.push(((projected, row.1), score));
         pages.push(right_page);
-        match read_step::join_probe_step(dense.is_some(), remaining) {
-            // Dense matches: the next page resumes this left fact's right read.
-            read_step::JoinProbeStep::StopDense | read_step::JoinProbeStep::StopExhausted => {
-                stopped = Some((read_w31_step::next_left(dense.is_some(), skip + number), dense));
-                break;
-            }
-            read_step::JoinProbeStep::Continue => {}
-        }
+        stopped = spatial_stop(skip + number, dense, remaining);
+        if stopped.is_some() { break; }
     }
     let resume = cursors.resume(stopped, after.as_ref(), position)?;
     bytes.join(resume.as_ref());

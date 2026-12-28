@@ -22,6 +22,31 @@ pub(super) fn reserves_state(asked: bool, binds: bool) -> bool {
     asked && !binds
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Reference {
+    Shared,
+    OtherName,
+    CompareRelation,
+}
+
+/// Reference identity is sufficient. Distinct bindings need both name and relation equality.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Shared <==> shared,
+    out is OtherName <==> (!shared && !named),
+    out is CompareRelation <==> (!shared && named),
+))]
+pub(super) fn reference_step(shared: bool, named: bool) -> Reference {
+    if shared { Reference::Shared } else if named { Reference::CompareRelation } else { Reference::OtherName }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn separate_bindings_with_the_same_name_need_a_relation_check() {
+    assert!(matches!(reference_step(true, true), Reference::Shared));
+    assert!(matches!(reference_step(false, false), Reference::OtherName));
+    assert!(matches!(reference_step(false, true), Reference::CompareRelation));
+}
+
 /// Whether the keys of an order are computed into columns of their own first.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> (keys == 0 || supported),
