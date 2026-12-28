@@ -65,7 +65,9 @@
     "proof::rules::fork_retry_millis": "rust/crates/conformance/src/adapter/rules.rs",
     "proof::rules::fork_retry_key": "rust/crates/conformance/src/adapter/rules.rs",
     "proof::rules::original_seal": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::catalogue_edit": "rust/crates/conformance/src/adapter/rules.rs"
+    "proof::rules::catalogue_edit": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::target_for": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::checks::after_image": "rust/crates/conformance/src/checks.rs"
   },
   "controls": {
     "conformance_checks_writes_fence": {
@@ -982,6 +984,40 @@
         {
           "file": "rust/crates/conformance/src/adapter/rules.rs",
           "function": "catalogue_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_target_for": {
+      "defect": "Redirects a fork request to the parent even when no child is attached.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "Database::Fork => fork,",
+          "replace": "Database::Fork => Some(parent),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "target_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_after_image": {
+      "defect": "Skips selection and address checks for the new image of a put.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "ChangeAction::Put(row) => Some(row),",
+          "replace": "ChangeAction::Put(row) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "after_image",
           "category": "postcondition not satisfied"
         }
       ]

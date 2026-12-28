@@ -379,17 +379,14 @@ impl Runner for Adapter {
     }
 
     async fn submit_on(&mut self, database: Database, batch: &Batch) -> Result<Decision> {
-        match database {
-            Database::Parent => self.submit_batch(batch).await,
-            Database::Fork => Err("fork submit requires a disposable database outside the shared fixture".into()),
-        }
+        let batch = rules::target_for(database, batch, None)
+            .ok_or("fork submit requires a disposable database outside the shared fixture")?;
+        self.submit_batch(batch).await
     }
 
     fn database_id(&self, database: Database) -> Result<DatabaseId> {
-        let target = match database {
-            Database::Parent => &self.target,
-            Database::Fork => self.child.as_ref().ok_or("adapter fork was not attached")?,
-        };
+        let target = rules::target_for(database, &self.target, self.child.as_ref())
+            .ok_or("adapter fork was not attached")?;
         Ok(DatabaseId(target.id))
     }
 
@@ -427,10 +424,8 @@ impl Runner for Adapter {
     }
 
     async fn read(&mut self, database: Database, at: Option<u64>, query: &Query) -> Result<Read> {
-        let target = match database {
-            Database::Parent => &self.target,
-            Database::Fork => self.child.as_ref().ok_or("adapter fork was not attached")?,
-        };
+        let target = rules::target_for(database, &self.target, self.child.as_ref())
+            .ok_or("adapter fork was not attached")?;
         let request = self.request(wire::ReadRequest {
             database: target.name.clone(),
             identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&target.id))),

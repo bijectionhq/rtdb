@@ -152,6 +152,21 @@ pub(crate) fn cell(equal: Option<bool>, expected_null: bool) -> bool {
     equal.unwrap_or(expected_null)
 }
 
+/// Only a put supplies a new image alongside the prior images.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match *action {
+        ChangeAction::Put(image) => out matches Some(row) && *row == image,
+        _ => out.is_none(),
+    },
+))]
+pub(crate) fn after_image<Image>(action: &ChangeAction<Image>) -> Option<&Image> {
+    match action {
+        ChangeAction::Put(row) => Some(row),
+        ChangeAction::InstantSeries(_) | ChangeAction::Touched | ChangeAction::Delete
+        | ChangeAction::Erased | ChangeAction::ErasedAddress | ChangeAction::Schema => None,
+    }
+}
+
 /// An image-only fixture tolerates absent evidence, never contradictory evidence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (!required || provided == expected) && match provided {

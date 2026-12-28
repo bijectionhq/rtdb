@@ -4,7 +4,18 @@
 use vstd::prelude::*;
 use rtdb_adapter_api::v1::tables::Reason;
 use rtdb_typed_model::{interest::ChangeProjection, model::{TableDef, TableName}, submit::Mutation};
-use crate::ReadAnswer;
+use crate::{Database, ReadAnswer};
+
+/// A missing fork must never route its request to the parent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if database is Parent { Some(parent) } else { fork },
+))]
+pub(super) fn target_for<T>(database: Database, parent: T, fork: Option<T>) -> Option<T> {
+    match database {
+        Database::Parent => Some(parent),
+        Database::Fork => fork,
+    }
+}
 
 /// Each retry ordinal names one operation within a fixture's UUID.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -612,7 +612,7 @@ impl Observations {
         let admitted = literal.as_ref().unwrap_or(selection);
         for change in rows {
             assert!(admitted.admits_place(&change.place));
-            let after = match &change.action { ChangeAction::Put(row) => Some(row), _ => None };
+            let after = checks::after_image(&change.action);
             for row in change.before.iter().chain(after) {
                 assert!(admitted.matches(row));
                 assert_eq!((&row.place, &row.id), (&change.place, &change.id));

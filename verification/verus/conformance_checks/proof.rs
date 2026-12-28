@@ -75,7 +75,7 @@ pub mod submit {
     }
 }
 pub mod changes {
-    pub enum ChangeAction { InstantSeries(u64), Put(u64), Touched, Delete, Erased, ErasedAddress, Schema }
+    pub enum ChangeAction<Image = u64> { InstantSeries(u64), Put(Image), Touched, Delete, Erased, ErasedAddress, Schema }
 }
 pub mod query {
     pub enum Shape {
@@ -86,6 +86,7 @@ pub mod query {
 pub mod interest {
     pub enum ChangeProjection { Full, Ids, Columns(u64) }
 }
+pub enum Database { Parent, Fork }
 pub enum ReadAnswer { Rows(u64), Ranked(u64), Nearest(u64), Fused(u64), InvalidQuery, UnknownTable, Other(u64) }
 
 #[path = "../../../rust/crates/conformance/src/checks.rs"]
