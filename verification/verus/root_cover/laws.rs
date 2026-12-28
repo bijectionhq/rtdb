@@ -22,7 +22,7 @@
 // - `put`: a name enters an `InStore` after its put was confirmed, or after the provider answered for the object.
 // - `applied`: a `CatalogPublish` leaves the catalog the names it had, less those it takes out, and the record's own.
 // - `lapsed`: a collector ends a claim only as `rtdb_domain::lapse::lapsed` says, on a keeper's floor.
-use crate::coverage::{Cover, Coverage, Covered, Extent, Leaving, Span, above, aside, clear, decide, is_lost, met, natural, oldest_lost, rebuilt, selects, table_leaving, timed_spec, told_lost, unfiled};
+use crate::coverage::{Cover, Coverage, Covered, Extent, Leaving, Span, above, aside, clear, decide, decided_span, is_lost, met, natural, oldest_lost, rebuilt, selects, table_leaving, timed_spec, told_lost, unfiled};
 use crate::page_statement::stores_every;
 use crate::coord::{DatabaseId, WriterEpoch};
 use crate::stored::{Name, PublishableNow, Stored, all_stored, names_agree, outlasts};
@@ -664,22 +664,21 @@ pub fn a_published_table_moves(
             moved(t, Table { live: rows_kept(pieces@, stays@), held: filed_as.held, flushed: filed_as.flushed }, cut),
         out is None ==> exists|i: int| 0 <= i < pieces@.len() && !aside((#[trigger] pieces@[i]).span, cut),
 {
-    let ghost span_of = |piece: Piece| piece.span;
+    let project = |piece: &Piece| -> (found: Span) ensures found == piece.span { piece.span };
     match table_leaving(database, flushed, cut) {
         Some(leaving) => {
-            let out = #[verus_spec(with Ghost(span_of))]
-                leaving.stays(pieces, |piece: &Piece| -> (found: Option<(u64, u64)>) ensures found == piece.span { piece.span });
+            let out = leaving.stays(pieces, project);
             proof {
                 if let Some(stays) = &out {
                     assert forall|i: int| 0 <= i < pieces@.len() implies within(#[trigger] pieces@[i])
                         && aside(pieces@[i].span, cut) && stays@[i] == above(pieces@[i].span, cut) by {
-                        assert(aside(span_of(pieces@[i]), leaving.cut()));
+                        assert(decided_span(project, &pieces@[i], leaving.cut(), Some(stays@[i])));
                     }
                     split_at(pieces@, stays@, cut);
                     let next = Table { live: rows_kept(pieces@, stays@), held: filed_as.held, flushed: filed_as.flushed };
                     assert(filed(t, next, cut));
                 } else {
-                    let i = choose|i: int| 0 <= i < pieces@.len() && !aside(span_of(#[trigger] pieces@[i]), leaving.cut());
+                    let i = choose|i: int| 0 <= i < pieces@.len() && decided_span(project, &(#[trigger] pieces@[i]), leaving.cut(), None);
                     assert(!aside(pieces@[i].span, cut));
                 }
             }
@@ -696,14 +695,13 @@ pub fn segments_leave(leaving: &Leaving, pieces: &[Piece]) -> (out: Option<Vec<b
         out matches Some(stays) ==> forall|p: nat| #[trigger] rows_kept(pieces@, stays@).contains(p)
             == (rows_of(pieces@).contains(p) && leaving.cut() < p),
 {
-    let ghost span_of = |piece: Piece| piece.span;
-    let out = #[verus_spec(with Ghost(span_of))]
-        leaving.stays(pieces, |piece: &Piece| -> (found: Option<(u64, u64)>) ensures found == piece.span { piece.span });
+    let project = |piece: &Piece| -> (found: Span) ensures found == piece.span { piece.span };
+    let out = leaving.stays(pieces, project);
     proof {
         if let Some(stays) = &out {
             assert forall|i: int| 0 <= i < pieces@.len() implies within(#[trigger] pieces@[i])
                 && aside(pieces@[i].span, leaving.cut()) && stays@[i] == above(pieces@[i].span, leaving.cut()) by {
-                assert(aside(span_of(pieces@[i]), leaving.cut()));
+                assert(decided_span(project, &pieces@[i], leaving.cut(), Some(stays@[i])));
             }
             split_at(pieces@, stays@, leaving.cut());
         }

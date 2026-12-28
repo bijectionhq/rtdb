@@ -176,8 +176,6 @@ impl Leaving {
 /// A segment holds rows from its first position to its last. One without a row has no positions.
 pub type Span = Option<(u64, u64)>;
 
-pub type SpanOf<S> = spec_fn(S) -> Option<(u64, u64)>;
-
 /// The segment lies on one side of the cut.
 pub open spec fn aside(span: Span, cut: u64) -> bool {
     match span { Some((first, last)) => !(first <= cut < last), None => true }
@@ -186,6 +184,22 @@ pub open spec fn aside(span: Span, cut: u64) -> bool {
 /// The segment lies above the cut, or has no row.
 pub open spec fn above(span: Span, cut: u64) -> bool {
     match span { Some((first, _)) => cut < first, None => true }
+}
+
+/// A kept bit must agree with the reported span, and a refusal needs a reported split.
+pub open spec fn decided_span<S, F: Fn(&S) -> Span>(span: F, segment: &S, cut: u64, keep: Option<bool>) -> bool {
+    exists|reported: Span| #[trigger] span.ensures((segment,), reported) && match keep {
+        Some(bit) => aside(reported, cut) && bit == above(reported, cut),
+        None => !aside(reported, cut),
+    }
+}
+
+pub open spec fn retention<S, F: Fn(&S) -> Span>(span: F, segments: Seq<S>, cut: u64, out: Option<Vec<bool>>) -> bool {
+    match out {
+        Some(stays) => stays@.len() == segments.len()
+            && forall|i: int| 0 <= i < segments.len() ==> decided_span(span, &(#[trigger] segments[i]), cut, Some(stays@[i])),
+        None => exists|i: int| 0 <= i < segments.len() && decided_span(span, &(#[trigger] segments[i]), cut, None),
+    }
 }
 
 proof fn selected(before: Seq<usize>, tables: Seq<Extent>, i: usize, cut: u64)
@@ -236,20 +250,10 @@ impl Leaving {
     /// Which segments stay: those above the cut. A segment that the cut would split refuses the step, since the rows above
     /// the cut are in no file.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(span_of): Ghost<SpanOf<S>>
-        requires
-            forall|segment: &S| #[trigger] span.requires((segment,)),
-            forall|segment: &S, found: Option<(u64, u64)>| #[trigger] span.ensures((segment,), found)
-                ==> found == span_of(*segment),
-        ensures match out {
-            Some(stays) => stays@.len() == segments@.len()
-                && forall|i: int| 0 <= i < segments@.len() ==> aside(span_of(#[trigger] segments@[i]), self.cut())
-                    && stays@[i] == above(span_of(segments@[i]), self.cut()),
-            None => exists|i: int| 0 <= i < segments@.len() && !aside(span_of(#[trigger] segments@[i]), self.cut()),
-        },
+        requires forall|segment: &S| #[trigger] span.requires((segment,)),
+        ensures retention(span, segments@, self.cut(), out),
     ))]
     pub fn stays<S, F: Fn(&S) -> Option<(u64, u64)>>(&self, segments: &[S], span: F) -> Option<Vec<bool>> {
-        #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(span_of)))]
         let stays = beyond(self.through, segments, span);
         stays
     }
@@ -299,20 +303,10 @@ impl TableLeaving {
 
     /// Which segments keep the table's rows: those above the cut. `span` answers None for a segment that holds none.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(span_of): Ghost<SpanOf<S>>
-        requires
-            forall|segment: &S| #[trigger] span.requires((segment,)),
-            forall|segment: &S, found: Option<(u64, u64)>| #[trigger] span.ensures((segment,), found)
-                ==> found == span_of(*segment),
-        ensures match out {
-            Some(stays) => stays@.len() == segments@.len()
-                && forall|i: int| 0 <= i < segments@.len() ==> aside(span_of(#[trigger] segments@[i]), self.cut())
-                    && stays@[i] == above(span_of(segments@[i]), self.cut()),
-            None => exists|i: int| 0 <= i < segments@.len() && !aside(span_of(#[trigger] segments@[i]), self.cut()),
-        },
+        requires forall|segment: &S| #[trigger] span.requires((segment,)),
+        ensures retention(span, segments@, self.cut(), out),
     ))]
     pub fn stays<S, F: Fn(&S) -> Option<(u64, u64)>>(&self, segments: &[S], span: F) -> Option<Vec<bool>> {
-        #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(span_of)))]
         let stays = beyond(self.through, segments, span);
         stays
     }
@@ -320,17 +314,8 @@ impl TableLeaving {
 
 /// Which segments lie above `cut`, or nothing where the cut splits one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(span_of): Ghost<SpanOf<S>>
-    requires
-        forall|segment: &S| #[trigger] span.requires((segment,)),
-        forall|segment: &S, found: Option<(u64, u64)>| #[trigger] span.ensures((segment,), found)
-            ==> found == span_of(*segment),
-    ensures match out {
-        Some(stays) => stays@.len() == segments@.len()
-            && forall|i: int| 0 <= i < segments@.len() ==> aside(span_of(#[trigger] segments@[i]), cut)
-                && stays@[i] == above(span_of(segments@[i]), cut),
-        None => exists|i: int| 0 <= i < segments@.len() && !aside(span_of(#[trigger] segments@[i]), cut),
-    },
+    requires forall|segment: &S| #[trigger] span.requires((segment,)),
+    ensures retention(span, segments@, cut, out),
 ))]
 fn beyond<S, F: Fn(&S) -> Option<(u64, u64)>>(cut: u64, segments: &[S], span: F) -> Option<Vec<bool>> {
     let mut stays: Vec<bool> = Vec::new();
@@ -339,27 +324,27 @@ fn beyond<S, F: Fn(&S) -> Option<(u64, u64)>>(cut: u64, segments: &[S], span: F)
         invariant
             i <= segments@.len(), stays@.len() == i,
             forall|segment: &S| #[trigger] span.requires((segment,)),
-            forall|segment: &S, found: Option<(u64, u64)>| #[trigger] span.ensures((segment,), found)
-                ==> found == span_of(*segment),
-            forall|k: int| 0 <= k < i ==> aside(span_of(#[trigger] segments@[k]), cut)
-                && stays@[k] == above(span_of(segments@[k]), cut),
+            forall|k: int| 0 <= k < i ==> decided_span(span, &(#[trigger] segments@[k]), cut, Some(stays@[k])),
         decreases segments@.len() - i,
     ))]
     while i < segments.len() {
         let found = span(&segments[i]);
-        #[cfg(verus_keep_ghost)]
-        proof! { assert(found == span_of(segments@[i as int])); }
         let stay = match found {
             Some((first, last)) => {
                 if first <= cut && cut < last {
                     #[cfg(verus_keep_ghost)]
-                    proof! { assert(!aside(span_of(segments@[i as int]), cut)); }
+                    proof! {
+                        assert(span.ensures((&segments@[i as int],), found));
+                        assert(decided_span(span, &segments@[i as int], cut, None));
+                    }
                     return None;
                 }
                 cut < first
             }
             None => true,
         };
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(span.ensures((&segments@[i as int],), found)); }
         stays.push(stay);
         i += 1;
     }
@@ -651,6 +636,9 @@ mod tests {
         for flushed in [5, 6] {
             let leaving = table_leaving(OWN, Some(flushed), 5).unwrap();
             assert_eq!(leaving.database(), OWN);
+            let segments = [(Some((3, 6)), None), (None, Some((3, 5)))];
+            assert_eq!(leaving.stays(&segments, |segment| segment.0), None);
+            assert_eq!(leaving.stays(&segments, |segment| segment.1), Some(vec![true, false]));
             assert_eq!(leaving.stays(&[Some((3, 5)), Some((6, 9)), None], |span| *span), Some(vec![false, true, true]));
             assert_eq!(leaving.stays(&[Some((3, 6))], |span| *span), None, "a segment on both sides of the cut");
         }
