@@ -174,7 +174,7 @@
         "rust/crates/cell/src/maintenance/executor/segment_fence.rs"
       ],
       "require": {
-        "the evidence for an awake recovery is the certified fence of the segment that the head names (PC-D37 quorum fence)": "fn certified_predecessor\\(db: Db, subject: &HotWriter, fenced: QuorumFenced\\) -> Result<Option<ConfirmedSegmentFence>> \\{\\s*match fenced \\{\\s*QuorumFenced::Certified \\{ segment, end, chain \\} if segment == subject\\.segment\\(\\) => \\{[\\s\\S]*?predecessor: Handed \\{ version: subject\\.version\\(\\), last_writer: subject\\.writer\\(\\) \\},[\\s\\S]*?QuorumFenced::Certified \\{ \\.\\. \\} => Err\\(log_error\\(Cause::Corrupted\\)\\),\\s*QuorumFenced::Unknown => Ok\\(None\\),"
+        "the evidence for an awake recovery is the certified fence of the segment that the head names (PC-D37 quorum fence)": "fn certified_predecessor\\(db: Db, subject: &HotWriter, fenced: QuorumFenced\\) -> Result<Option<ConfirmedSegmentFence>> \\{\\s*match fenced \\{\\s*QuorumFenced::Certified \\{ segment, end, chain \\} if subject\\.covers_installation\\(segment\\.0\\) => \\{[\\s\\S]*?predecessor: Handed \\{ version: subject\\.version\\(\\), last_writer: subject\\.writer\\(\\) \\},[\\s\\S]*?QuorumFenced::Certified \\{ \\.\\. \\} => Err\\(log_error\\(Cause::Corrupted\\)\\),\\s*QuorumFenced::Unknown => Ok\\(None\\),"
       }
     },
     {
