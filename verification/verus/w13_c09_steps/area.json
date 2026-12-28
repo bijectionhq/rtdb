@@ -75,6 +75,7 @@
     "proof::laws::settled_rows_cannot_survive_both_filters": "verification/verus/w13_c09_steps/laws.rs",
     "proof::disposal_step::keep_binding": "rust/crates/cell/src/disposal/disposal_step.rs",
     "proof::disposal_step::clear_before_disposal": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::disposal_step::foreign_reservation": "rust/crates/cell/src/disposal/disposal_step.rs",
     "proof::disposal_step::open_held_tail": "rust/crates/cell/src/disposal/disposal_step.rs",
     "proof::disposal_step::check_inheritance": "rust/crates/cell/src/disposal/disposal_step.rs",
     "proof::disposal_step::arm_registers": "rust/crates/cell/src/disposal/disposal_step.rs",
@@ -1084,6 +1085,23 @@
         {
           "file": "rust/crates/cell/src/disposal/disposal_step.rs",
           "function": "clear_before_disposal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "disposal_foreign_reservation": {
+      "defect": "A reservation by another pool blocks register disposal even after the database has ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    !ended && reserved_elsewhere\n}",
+          "replace": "    reserved_elsewhere\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "function": "foreign_reservation",
           "category": "postcondition not satisfied"
         }
       ]
