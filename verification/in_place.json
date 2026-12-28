@@ -11806,6 +11806,216 @@
           "find": "(None, None) => true,",
           "replace": "(None, None) => false,",
           "defect": "Takes two absent nodes for different ones."
+        },
+        "a_credit_skips_a_living_lease": {
+          "function": "rtdb_bounds::bound::account::BlockRow::credits_the_parent",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "self.spent != 0 && self.lease_until == i64::MIN",
+          "replace": "self.spent != 0 || self.lease_until == i64::MIN",
+          "defect": "Sends a credit to the parent while the block still has a lease."
+        },
+        "a_lapse_extends_the_lease": {
+          "function": "rtdb_bounds::bound::account::BlockRow::lapse",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "if now < self.lease_until { self.lease_until = now; }",
+          "replace": "if now > self.lease_until { self.lease_until = now; }",
+          "defect": "Moves the end of a lease forward instead of back."
+        },
+        "headroom_under_the_same_maximum_is_dead": {
+          "function": "rtdb_bounds::bound::account::BlockRow::live_headroom",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "pub const fn live_headroom(&self, max: u64, now: i64) -> u64 {\n        if now < self.lease_until && self.lent_under <= max {",
+          "replace": "pub const fn live_headroom(&self, max: u64, now: i64) -> u64 {\n        if now < self.lease_until && self.lent_under < max {",
+          "defect": "Refuses headroom that was lent under the maximum in force."
+        },
+        "a_bound_reopens_too_late": {
+          "function": "rtdb_bounds::bound::account::BoundRow::reopen_after_credit",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "self.free > self.max / 8 {\n            self.mode",
+          "replace": "self.free > self.max / 4 {\n            self.mode",
+          "defect": "Reopens a bound at one quarter free instead of one eighth."
+        },
+        "an_overspent_bound_has_room": {
+          "function": "rtdb_bounds::bound::account::Refused::full",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "{ self.spent >= self.max }",
+          "replace": "{ self.spent == self.max }",
+          "defect": "Tells a bound that is spent past its maximum as one with room."
+        },
+        "a_late_lease_ends_one_instant_early": {
+          "function": "rtdb_bounds::bound::account::lease_from",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "{ now + LEASE_MICROS } else { i64::MAX }",
+          "replace": "{ now + LEASE_MICROS } else { i64::MAX - 1 }",
+          "defect": "Ends a lease near the end of time before its last instant."
+        },
+        "a_refusal_names_the_whole_spend": {
+          "function": "rtdb_bounds::bound::pool::charged",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
+          "find": "return Err(add - live);",
+          "replace": "return Err(add);",
+          "defect": "Names the whole spend as what is missing."
+        },
+        "a_pool_with_free_amount_is_broken": {
+          "function": "rtdb_bounds::bound::pool::conserved",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
+          "find": "if free != 0 && debt != 0 { return false; }",
+          "replace": "if free != 0 || debt != 0 { return false; }",
+          "defect": "Refuses every pool that has something free or owed."
+        },
+        "one_reason_to_keep_an_account_is_ignored": {
+          "function": "rtdb_bounds::bound::pool::emptied",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
+          "find": "!leased && !credited && blocks == headroom && conserved(",
+          "replace": "(!leased || !credited) && blocks == headroom && conserved(",
+          "defect": "Deletes an account that has a lease or a credit."
+        },
+        "the_last_free_amount_is_not_lent": {
+          "function": "rtdb_bounds::bound::pool::lent",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
+          "find": "if free < need { return None; }",
+          "replace": "if free <= need { return None; }",
+          "defect": "Refuses a need that takes all that is free."
+        },
+        "a_refund_leaves_the_headroom": {
+          "function": "rtdb_bounds::bound::pool::refunded",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
+          "find": "if headroom <= u64::MAX - back { headroom + back }",
+          "replace": "if headroom <= u64::MAX - back { headroom }",
+          "defect": "Loses what a refund returns."
+        },
+        "a_cut_swaps_free_and_debt": {
+          "function": "rtdb_bounds::bound::pool::resized",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
+          "find": "taken(free, debt, max - next)",
+          "replace": "taken(debt, free, max - next)",
+          "defect": "Takes a cut from the debt instead of the free amount."
+        },
+        "a_debt_is_not_paid_back": {
+          "function": "rtdb_bounds::bound::pool::returned",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
+          "find": "return (free, debt - amount);",
+          "replace": "return (free, debt);",
+          "defect": "Keeps the whole debt after an amount came back."
+        },
+        "a_rise_has_no_size": {
+          "function": "rtdb_bounds::bound::pool::size",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
+          "find": "if delta >= 0 { delta as u64 }",
+          "replace": "if delta >= 0 { 0 }",
+          "defect": "Counts a positive change as nothing."
+        },
+        "an_empty_block_alone_has_a_row": {
+          "function": "rtdb_bounds::bound::pool::stored",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
+          "find": "=> Some(held != 0),",
+          "replace": "=> Some(held == 0),",
+          "defect": "Gives a row to the empty block and to no other."
+        },
+        "what_is_free_pays_and_stays": {
+          "function": "rtdb_bounds::bound::pool::taken",
+          "file": "rust/crates/bounds/src/bound/pool.rs",
+          "find": "Some((0, debt))",
+          "replace": "Some((free, debt))",
+          "defect": "Leaves the free amount in place after it paid."
+        },
+        "a_key_names_the_root_depth": {
+          "function": "rtdb_bounds::bound::timeline::place::Place::from_key",
+          "file": "rust/crates/bounds/src/bound/timeline/place.rs",
+          "find": "depth: (key / 0x1_0000_0000_0000_0000) as u8,",
+          "replace": "depth: 0,",
+          "defect": "Reads every key as a place at the root depth."
+        },
+        "one_half_of_the_root_is_enough": {
+          "function": "rtdb_bounds::bound::timeline::place::Place::is_root",
+          "file": "rust/crates/bounds/src/bound/timeline/place.rs",
+          "find": "-> bool { self.depth == 0 && self.first.0 == 0 }",
+          "replace": "-> bool { self.depth == 0 || self.first.0 == 0 }",
+          "defect": "Takes the first range of any depth for the root."
+        },
+        "the_deepest_child_is_refused": {
+          "function": "rtdb_bounds::bound::timeline::place::Place::stored",
+          "file": "rust/crates/bounds/src/bound/timeline/place.rs",
+          "find": "if depth <= DEPTHS && Self::of(",
+          "replace": "if depth < DEPTHS && Self::of(",
+          "defect": "Refuses a stored child at the deepest level."
+        },
+        "a_range_without_points_after_it_has_no_level": {
+          "function": "rtdb_bounds::bound::timeline::scan::Scan::answer",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "            Some(high) => high,\n            None => self.level,",
+          "replace": "            Some(high) => high,\n            None => 0,",
+          "defect": "Answers zero where no point lies past the start of the range."
+        },
+        "a_range_without_an_end_is_over": {
+          "function": "rtdb_bounds::bound::timeline::scan::Scan::ends_before",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "            Some(to) => to.0 <= at.0,\n            None => false,",
+          "replace": "            Some(to) => to.0 <= at.0,\n            None => true,",
+          "defect": "Ends a range that has no end."
+        },
+        "a_full_instant_has_headroom": {
+          "function": "rtdb_bounds::bound::timeline::span::passes",
+          "file": "rust/crates/bounds/src/bound/timeline/span.rs",
+          "find": "return Some(Some(0));",
+          "replace": "return Some(Some(1));",
+          "defect": "Tells one unit of headroom at an instant that is full."
+        },
+        "a_span_with_more_points_is_the_same": {
+          "function": "rtdb_bounds::bound::timeline::tree::same_span",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "{ one.points == other.points && one.net",
+          "replace": "{ one.points <= other.points && one.net",
+          "defect": "Takes a span with more points for the same span."
+        },
+        "the_writer_maintains_with_any_page": {
+          "function": "rtdb_bounds::client_write::gate::may_maintain",
+          "file": "rust/crates/bounds/src/client_write/gate.rs",
+          "find": "-> bool { writer && page }",
+          "replace": "-> bool { writer || page }",
+          "defect": "Admits maintenance from a client, or in a malformed page."
+        },
+        "a_free_unit_cannot_be_named": {
+          "function": "rtdb_bounds::client_write::gate::may_name",
+          "file": "rust/crates/bounds/src/client_write/gate.rs",
+          "find": "UnitName::Free => true,",
+          "replace": "UnitName::Free => false,",
+          "defect": "Refuses a unit that a client may name."
+        },
+        "an_untyped_caller_counts_as_typed": {
+          "function": "rtdb_bounds::client_write::gate::may_touch",
+          "file": "rust/crates/bounds/src/client_write/gate.rs",
+          "find": "Caller::Untyped => false,",
+          "replace": "Caller::Untyped => true,",
+          "defect": "Lets an untyped caller write typed tables."
+        },
+        "an_undeclared_registry_is_an_index": {
+          "function": "rtdb_bounds::client_write::gate::owner_of",
+          "file": "rust/crates/bounds/src/client_write/gate.rs",
+          "find": "} else if named.registry {",
+          "replace": "} else if named.registry && named.declared {",
+          "defect": "Tells an undeclared registry table as an index."
+        },
+        "a_bound_posts_no_units": {
+          "function": "rtdb_bounds::client_write::gate::posts_units",
+          "file": "rust/crates/bounds/src/client_write/gate.rs",
+          "find": "Owner::Bounds | Owner::Typed => true,\n        Owner::Engine |",
+          "replace": "Owner::Typed => true,\n        Owner::Bounds | Owner::Engine |",
+          "defect": "Writes no unit entries beside the rows of a bound."
+        },
+        "a_known_name_in_any_schema_is_own": {
+          "function": "rtdb_bounds::bound::bound_step::own_table_of_name",
+          "file": "rust/crates/bounds/src/bound/bound_step.rs",
+          "find": "    is_own_schema && known_name\n",
+          "replace": "    is_own_schema || known_name\n",
+          "defect": "Takes a table of another schema for one of the engine."
+        },
+        "a_table_of_a_bound_is_typed": {
+          "function": "rtdb_bounds::bound::own_write::OwnTable::owner",
+          "file": "rust/crates/bounds/src/bound/own_write.rs",
+          "find": "Self::Seeds => Owner::Bounds,",
+          "replace": "Self::Seeds => Owner::Typed,",
+          "defect": "Gives the tables of a bound to the typed writer."
         }
       }
     },
@@ -33162,6 +33372,90 @@
           "find": "Some(after) => found.applied < after || found.placed,",
           "replace": "Some(after) => found.applied < after,",
           "defect": "Trusts the witnesses of a feed whose history is on several logs."
+        },
+        "memory_for_many_opens_one": {
+          "function": "rtdb_database::attached::open_limit::placed_opens_for",
+          "file": "rust/crates/database/src/attached/open_limit.rs",
+          "find": "        opens as usize\n",
+          "replace": "        1\n",
+          "defect": "Allows one open database whatever the memory."
+        },
+        "an_exact_read_asks_the_writer": {
+          "function": "rtdb_database::head_choice::retained_cut",
+          "file": "rust/crates/database/src/head_choice.rs",
+          "find": "        ReadPoint::Head | ReadPoint::Exact(_) => at.required_basis(),\n        ReadPoint::Linearizable | ReadPoint::AsOf(_) => None,",
+          "replace": "        ReadPoint::Head => at.required_basis(),\n        ReadPoint::Exact(_) | ReadPoint::Linearizable | ReadPoint::AsOf(_) => None,",
+          "defect": "Names no cut for a read at an exact one."
+        },
+        "a_viewed_cut_follows": {
+          "function": "rtdb_database::head_source::Source::follows",
+          "file": "rust/crates/database/src/head_source.rs",
+          "find": "matches!(self, Self::Followed(_))",
+          "replace": "matches!(self, Self::Viewed(_))",
+          "defect": "Takes a cut view for a followed replica."
+        },
+        "a_viewed_cut_is_the_seat": {
+          "function": "rtdb_database::head_source::Source::is_seat",
+          "file": "rust/crates/database/src/head_source.rs",
+          "find": "matches!(self, Self::Seat)",
+          "replace": "matches!(self, Self::Viewed(_))",
+          "defect": "Swaps a cut view and the seat of the handle."
+        },
+        "a_sound_replica_is_faulted": {
+          "function": "rtdb_database::replica::follow_step::turn_end",
+          "file": "rust/crates/database/src/replica/follow_step.rs",
+          "find": "if regressed { TurnEnd::Faulted } else { TurnEnd::ReadsAgain }",
+          "replace": "if regressed { TurnEnd::ReadsAgain } else { TurnEnd::Faulted }",
+          "defect": "Swaps a replica that latched a fault and one that did not."
+        },
+        "a_lower_bound_is_read_as_exact": {
+          "function": "rtdb_database::serving::cut_step::TypedCut::of_replica",
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "ReplicaCut::AtLeast(position) => Self::AtLeast(position, until),",
+          "replace": "ReplicaCut::AtLeast(position) => Self::ExactApplied(position, until),",
+          "defect": "Answers at the lower bound of a read instead of the head."
+        },
+        "a_record_past_the_head_is_possible": {
+          "function": "rtdb_database::serving::cut_step::can_be_recorded",
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "{ position != 0 && position <= head }",
+          "replace": "{ position != 0 || position <= head }",
+          "defect": "Allows a record at position zero or past the head."
+        },
+        "a_tip_does_not_answer_for_its_own_version": {
+          "function": "rtdb_database::serving::cut_step::tip_answers",
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "Some(through) => covers <= through,",
+          "replace": "Some(through) => covers < through,",
+          "defect": "Signs a new tip for the version that the held one covers."
+        },
+        "a_wait_starts_at_the_later_cursor": {
+          "function": "rtdb_database::serving::feed_wait::FeedWait::begin",
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "find": "Some(at) if at < observed => at,",
+          "replace": "Some(at) if at > observed => at,",
+          "defect": "Starts at the later of the two cursors of a feed."
+        },
+        "the_last_version_of_a_wait_does_not_end_it": {
+          "function": "rtdb_database::serving::feed_wait::FeedWait::has_crossed",
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "find": "Some(end) => end <= found.applied,",
+          "replace": "Some(end) => end < found.applied,",
+          "defect": "Waits on after the version that ends the wait."
+        },
+        "a_look_goes_back": {
+          "function": "rtdb_database::serving::feed_wait::FeedWait::look",
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "find": "if after < applied { self.looked = applied; }",
+          "replace": "if after > applied { self.looked = applied; }",
+          "defect": "Moves the cursor of a wait back and never forward."
+        },
+        "a_stranger_takes_the_waiting_round": {
+          "function": "rtdb_database::view_cache::turns::Turns::promote",
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "if self.running || !joined { return None; }",
+          "replace": "if self.running && !joined { return None; }",
+          "defect": "Hands out a round while a refresh runs, or to one that did not join."
         }
       }
     },
@@ -102015,6 +102309,132 @@
           "file": "rust/crates/restore-plan/src/port_step.rs",
           "find": "        None => i64::MIN,\n    }\n",
           "replace": "        None => 0,\n    }\n"
+        },
+        "one_agreement_gives_the_birth_floor": {
+          "function": "rtdb_restore_plan::floor_step::birth_floor",
+          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "find": "if own && at == cut {",
+          "replace": "if own || at == cut {",
+          "defect": "Takes a floor from a birth record that agrees in one of two ways."
+        },
+        "a_head_that_never_parked_has_a_time": {
+          "function": "rtdb_restore_plan::floor_step::reads_recorded",
+          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "find": "{ parked && recorded && !unwoken }",
+          "replace": "{ (parked || recorded) && !unwoken }",
+          "defect": "Reads a recorded time that is absent, or from a head that is not parked."
+        },
+        "a_woken_fork_counts_as_unwoken": {
+          "function": "rtdb_restore_plan::floor_step::source",
+          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "find": "} else if unwoken {",
+          "replace": "} else if !unwoken {",
+          "defect": "Swaps a fork that woke and one that never did."
+        },
+        "a_successor_stands_on_any_image": {
+          "function": "rtdb_restore_plan::floor_step::stands_on_birth",
+          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "find": "{ same_image && !after_loss }",
+          "replace": "{ same_image || !after_loss }",
+          "defect": "Stands on a birth root of another image."
+        },
+        "history_before_the_floor_is_kept": {
+          "function": "rtdb_restore_plan::judge_step::kept",
+          "file": "rust/crates/restore-plan/src/judge_step.rs",
+          "find": "-> bool { floor <= position }",
+          "replace": "-> bool { position <= floor }",
+          "defect": "Keeps the history before the floor and drops the rest."
+        },
+        "a_restore_to_the_head_moves_it": {
+          "function": "rtdb_restore_plan::order_step::at_head",
+          "file": "rust/crates/restore-plan/src/order_step.rs",
+          "find": "-> bool { cut >= head }",
+          "replace": "-> bool { cut > head }",
+          "defect": "Moves the head for a restore to the head itself."
+        },
+        "an_unrooted_cut_is_rewound_to": {
+          "function": "rtdb_restore_plan::order_step::ordered",
+          "file": "rust/crates/restore-plan/src/order_step.rs",
+          "find": "(false, false) => RestoreOrder::Unrooted,",
+          "replace": "(false, false) => RestoreOrder::Rewind(cut),",
+          "defect": "Orders a rewind to a cut that has no root."
+        },
+        "a_rewind_word_decides_nothing": {
+          "function": "rtdb_restore_plan::path_step::decided",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
+          "find": "matches!(word, KeyWord::Rewind | KeyWord::GivenUp)",
+          "replace": "matches!(word, KeyWord::GivenUp)",
+          "defect": "Asks for the keepers of a restore that is committed."
+        },
+        "an_unrecorded_order_counts_as_recorded": {
+          "function": "rtdb_restore_plan::path_step::enter",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
+          "find": "} else if recorded {",
+          "replace": "} else if !recorded {",
+          "defect": "Swaps a fresh order and a recorded one."
+        },
+        "a_rewind_left_behind_is_recorded_again": {
+          "function": "rtdb_restore_plan::path_step::left",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
+          "find": "(KeyWord::Rewind, _) => LeftOrder::Rewind,",
+          "replace": "(KeyWord::Rewind, _) => LeftOrder::Record,",
+          "defect": "Records again an order that was rewound."
+        },
+        "either_half_of_a_commit_shows_the_head": {
+          "function": "rtdb_restore_plan::path_step::resume",
+          "file": "rust/crates/restore-plan/src/path_step.rs",
+          "find": "if hidden.working > hidden.base && hidden.parked {",
+          "replace": "if hidden.working > hidden.base || hidden.parked {",
+          "defect": "Shows a head that is parked on its base, or is not parked."
+        },
+        "a_warm_base_is_settled": {
+          "function": "rtdb_restore_plan::plan_step::base_needs_settle",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
+          "find": "    is_cold && has_checkpoint\n",
+          "replace": "    is_cold || has_checkpoint\n",
+          "defect": "Settles a base that is not cold, or has no checkpoint."
+        },
+        "an_earlier_cut_time_agrees": {
+          "function": "rtdb_restore_plan::plan_step::cut_time_agrees",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
+          "find": "Some(r) => r == t,",
+          "replace": "Some(r) => r <= t,",
+          "defect": "Accepts a cut that was recorded before the time asked for."
+        },
+        "answers_are_ended_without_a_floor": {
+          "function": "rtdb_restore_plan::plan_step::passed_answers_due",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
+          "find": "    in_force != 0 && !readable_is_min\n",
+          "replace": "    in_force != 0 || !readable_is_min\n",
+          "defect": "Searches for a cut where no floor is in force."
+        },
+        "a_scope_of_another_cell_is_valid": {
+          "function": "rtdb_restore_plan::plan_step::private_scope_valid",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
+          "find": "    same_database && same_pool && same_cell\n",
+          "replace": "    same_database && (same_pool || same_cell)\n",
+          "defect": "Accepts the scope of another pool or another cell."
+        },
+        "a_receipt_of_another_retry_matches": {
+          "function": "rtdb_restore_plan::plan_step::receipt_identity_matches",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
+          "find": "    same_database && same_retry\n",
+          "replace": "    same_database || same_retry\n",
+          "defect": "Accepts a receipt of another database or another retry."
+        },
+        "folded_deadlines_count_as_none": {
+          "function": "rtdb_restore_plan::plan_step::restore_deadlines_empty",
+          "file": "rust/crates/restore-plan/src/plan_step.rs",
+          "find": "    pre_roots_default && folded_empty && !has_expiry_indexes\n",
+          "replace": "    pre_roots_default && (folded_empty || !has_expiry_indexes)\n",
+          "defect": "Skips deadlines that were folded, or an expiry index."
+        },
+        "half_a_foreign_receipt_shows_the_head": {
+          "function": "rtdb_restore_plan::expose_run::begin",
+          "file": "rust/crates/restore-plan/src/expose_run.rs",
+          "find": "if named.receipt_epoch != named.epoch || named.receipt_at != named.at {",
+          "replace": "if named.receipt_epoch != named.epoch && named.receipt_at != named.at {",
+          "defect": "Shows a head whose receipt differs in its epoch or its place."
         }
       }
     },
