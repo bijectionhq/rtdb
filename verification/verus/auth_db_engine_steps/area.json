@@ -128,6 +128,210 @@
     "proof::principal_step::has_subject": "rust/crates/trust/src/principal/principal_step.rs"
   },
   "controls": {
+    "bearer_skips_subject_binding": {
+      "defect": "Admit a bearer bound to a different subject key.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "!zero_subject && subject_matches && pool_allowed && !retire_pool && current\n}",
+          "replace": "!zero_subject && pool_allowed && !retire_pool && current\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bearer_extra_claim": {
+      "defect": "Permit trailing claim fields beyond the signed schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "    fields == 8\n}",
+          "replace": "    fields >= 8\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "function": "claims_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bearer_trailing_bytes": {
+      "defect": "Accept a second value after a complete claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "    finished && !empty_rights && valid_coverage && expires > 0\n}",
+          "replace": "    !empty_rights && valid_coverage && expires > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bearer_unknown_form_cell_wide": {
+      "defect": "Widen unrecognized coverage to the entire cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "_ => CoverageForm::Invalid,",
+          "replace": "_ => CoverageForm::Cell,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "function": "coverage_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bearer_oversize_envelope": {
+      "defect": "Pass an oversized envelope to the signed decoder.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "len != 0 && len <= limit",
+          "replace": "len != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "function": "envelope_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bearer_shared_signer": {
+      "defect": "Allow the pool signer to serve as the issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "Some(same) => !same",
+          "replace": "Some(_) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "function": "issuer_separate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bearer_unknown_pool_ceiling": {
+      "defect": "Treat an unknown ceiling tag as cell-wide.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "(2, 1) => Some(true), _ => None",
+          "replace": "(2, 1) => Some(true), _ => Some(false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "function": "lists_pools",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bearer_before_issuance": {
+      "defect": "Start accepting a bearer before its issuance time.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "issued <= now && now < expires",
+          "replace": "now < expires"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "function": "live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bearer_duplicate_pools": {
+      "defect": "Accept repeated or decreasing pool names.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "Some(after) => after",
+          "replace": "Some(_) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "function": "pool_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bearer_empty_ranges": {
+      "defect": "Accept an empty range list.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "count > 0 && count <= limit as u64",
+          "replace": "count <= limit as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "function": "range_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bearer_unbounded_unknown_range": {
+      "defect": "Give a malformed range no upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "2 => Some(true), _ => None",
+          "replace": "2 => Some(true), _ => Some(false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "function": "range_has_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bearer_unbounded_text": {
+      "defect": "Drop the length ceiling on encoded bearer text.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "    len <= limit\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "function": "within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "auth_disabled_supplies_owner": {
       "defect": "Supply a passwordless owner when authentication is disabled.",
       "mutate": [
