@@ -40,3 +40,20 @@ fn yields_are_local_and_an_external_wait_cannot_hold_the_turn() {
     runtime.block_on(async { assert_eq!(run_inline(read()), Ok(7)); });
     assert_eq!(run_inline(std::future::pending::<()>()), Err(Suspended));
 }
+
+#[cfg(test)]
+#[test]
+fn inline_accepts_the_last_poll_and_drops_an_unfinished_operation() {
+    use std::{cell::Cell, future::poll_fn, rc::Rc, task::Poll};
+
+    for (ready, expected) in [(1, Ok(1)), (4096, Ok(4096)), (4097, Err(Suspended))] {
+        let polls = Rc::new(Cell::new(0));
+        let count = polls.clone();
+        let operation = poll_fn(move |_| {
+            count.set(count.get() + 1);
+            if count.get() == ready { Poll::Ready(count.get()) } else { Poll::Pending }
+        });
+        assert_eq!(run_inline(operation), expected);
+        assert_eq!(Rc::try_unwrap(polls).unwrap().get(), ready.min(4096));
+    }
+}
