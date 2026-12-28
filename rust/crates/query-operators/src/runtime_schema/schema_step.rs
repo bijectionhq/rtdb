@@ -170,8 +170,14 @@ pub(super) fn keeps_declared(is_null: bool, nullable: bool) -> bool {
 /// Infer the value type only when the declaration is missing or cannot represent the value.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        declared matches Some((ty, _)) ==> call_requires(keep, (ty,)),
-        call_requires(infer, ()),
+        match declared {
+            Some((ty, nullable)) => if !is_null || nullable {
+                call_requires(keep, (ty,))
+            } else {
+                call_requires(infer, ())
+            },
+            None => call_requires(infer, ()),
+        },
     ensures
         match declared {
             Some((ty, nullable)) => if is_null && !nullable {

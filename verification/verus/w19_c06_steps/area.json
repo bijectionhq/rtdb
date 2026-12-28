@@ -70,7 +70,8 @@
     "proof::schema_step::child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::equality_pair_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::call_result_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
+    "proof::schema_step::call_result_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::value_type_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
   },
   "controls": {
     "dependent_scope_omits_input": {
@@ -767,6 +768,23 @@
         {
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
           "function": "call_result_step",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "infer_despite_compatible_declaration": {
+      "defect": "Inference runs even when a compatible declaration supplies the value type.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "    match declared {\n        Some((ty, nullable)) if keeps_declared(is_null, nullable) => keep(ty),\n        _ => infer(),\n    }",
+          "replace": "    let inferred = infer();\n    match declared {\n        Some((ty, nullable)) if keeps_declared(is_null, nullable) => keep(ty),\n        _ => inferred,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "value_type_step",
           "category": "precondition not satisfied"
         }
       ]

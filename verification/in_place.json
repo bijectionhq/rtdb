@@ -84284,8 +84284,8 @@
         "runtime_discards_nullable_declaration": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::value_type_step",
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-          "find": "if keeps_declared(is_null, nullable) => keep(ty)",
-          "replace": "if keeps_declared(is_null, !nullable) => keep(ty)"
+          "find": "Some((ty, nullable)) => if is_null && !nullable {",
+          "replace": "Some((ty, nullable)) => if is_null && nullable {"
         },
         "w19_c06_schema_with_parameter": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::with_parameter",
