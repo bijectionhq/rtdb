@@ -1451,7 +1451,7 @@ impl ScopedHeadRegisters {
             Err(RegisterError::Ambiguous) => {}
             Err(error) => return Err(refused(error)),
         }
-        let unknown = || crate::refusal::head_failure(WriteFailure::unknown(UnknownCause::Register));
+        let unknown = || HeadWriteFailure::unknown(UnknownCause::Register);
         let read = head_step::retirement_read_step(self.load_head(&key).await).ok_or_else(unknown)?;
         match UnbornFenceReceipt::decode(&read.head) {
             Some(held) if held == receipt => Ok(RetireUnbornOutcome::RetiredUnborn(receipt)),

@@ -23681,12 +23681,13 @@ rust/crates/log/src/refusal.rs	error_row	shell	Formats the definite report selec
 rust/crates/log/src/refusal.rs	evidence_code	shell	Names each verified evidence classification with its RTDB code.
 rust/crates/log/src/refusal.rs	evidence_read_error	shell	names the refusal of each category, and asks the step about a record that did not open
 rust/crates/log/src/refusal.rs	fence_refused	shell	names the refusal of a fence
-rust/crates/log/src/refusal.rs	from	shell	structural conversion into the head refusal
+rust/crates/log/src/refusal.rs	from	shell	Wraps rulings and causes in head refusals, translates rulings for Logkeeper, and forwards write failures to head_failure or log_failure.
 rust/crates/log/src/refusal.rs	gone_anomaly	shell	Words the two kinds of permanent database absence.
 rust/crates/log/src/refusal.rs	head_anomaly	shell	Pairs each writer head report with its public code and message.
 rust/crates/log/src/refusal.rs	head_failure	shell	maps a Logkeeper failure to the head failure, case by case
 rust/crates/log/src/refusal.rs	head_observation	shell	Reads the head or fence variant for the two refusal reports.
 rust/crates/log/src/refusal.rs	history_observation	shell	Identifies a missing, retained or lost segment from the keeper reply.
+rust/crates/log/src/refusal.rs	into_head_write_failure	shell	Forwards Logkeeper writes to head_failure and passes through an existing head write failure unchanged.
 rust/crates/log/src/refusal.rs	is_retired_head	shell	Projects the closed head’s last segment, held batch and memo into retired_before_birth with the register marker.
 rust/crates/log/src/refusal.rs	is_retired_unborn	shell	Projects the current head of an Ended refusal into is_retired_head.
 rust/crates/log/src/refusal.rs	log_anomaly	shell	weighs the row of a refusal by its word
@@ -23711,6 +23712,7 @@ rust/crates/log/src/refusal.rs	same_policy	shell	asks the verifier whether the m
 rust/crates/log/src/refusal.rs	segment_anomaly	shell	Pairs each segment report with its public code and message.
 rust/crates/log/src/refusal.rs	storage_denied	shell	names the refusal of a denied storage request
 rust/crates/log/src/refusal.rs	told	shell	maps each head refusal to what the caller can do
+rust/crates/log/src/refusal.rs	unknown	shell	Passes the supplied cause through Logkeeper's unknown write constructor and head_failure.
 rust/crates/log/src/refusal.rs	unopened	shell	passes the kind of an error and what is beside the record to the verified word
 rust/crates/log/src/refusal.rs	unread_evidence	shell	puts evidence that did not verify into words
 rust/crates/log/src/refusal.rs	weighed	shell	gives the code of an anomaly and its gone database to the step

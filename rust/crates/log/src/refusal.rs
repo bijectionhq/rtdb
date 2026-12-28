@@ -123,26 +123,11 @@ impl HeadRefusal {
 }
 
 /// A write of a head that did not take effect, or that may have.
-#[derive(Clone, Debug, PartialEq)]
-pub enum HeadWriteFailure {
-    Definite(HeadRefusal),
-    Unknown(Unknown),
-}
+pub type HeadWriteFailure = step::FailedWrite<HeadRefusal, Unknown>;
 
 impl HeadWriteFailure {
-    pub fn definite(&self) -> Option<&HeadRefusal> {
-        match self {
-            Self::Definite(refusal) => Some(refusal),
-            Self::Unknown(_) => None,
-        }
-    }
-
-    pub fn is_unknown(&self) -> bool {
-        matches!(self, Self::Unknown(_))
-    }
-
     pub fn unknown(cause: UnknownCause) -> Self {
-        Self::Unknown(Unknown { cause })
+        head_failure(WriteFailure::unknown(cause))
     }
 }
 
@@ -903,6 +888,21 @@ mod tests {
         assert_eq!(equivocated, SegmentLogError::Equivocated { held: None, sent }, "not an unavailable log, nor nothing appended");
         let anomaly = crate::segment_log::segment_log_error(equivocated);
         assert_eq!((anomaly.category(), anomaly.code.name), (AnomalyCategory::Interrupted, crate::errors::WRITER_EQUIVOCATED.name));
+    }
+
+    #[test]
+    fn head_write_failures_preserve_the_refusal_or_the_unknown_cause() {
+        let refusal = HeadRefusal::Ruled(Ruling::Quarantined);
+        let definite = HeadWriteFailure::from(refusal.clone());
+        assert_eq!(definite.definite(), Some(&refusal));
+        assert!(!definite.is_unknown());
+        assert!(refused_by_quarantine(&definite));
+
+        let unknown = HeadWriteFailure::unknown(UnknownCause::Register);
+        assert_eq!(unknown.definite(), None);
+        assert!(unknown.is_unknown());
+        assert!(!refused_by_quarantine(&unknown));
+        assert_eq!(log_failure(unknown), WriteFailure::unknown(UnknownCause::Register));
     }
 
     #[test]

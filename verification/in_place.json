@@ -68005,6 +68005,8 @@
         "rtdb_log::recovery_history::ship_step::wire_length": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::window_step::last_window": "rust/crates/log/src/recovery_history/window_step.rs",
         "rtdb_log::recovery_history::window_step::probe_window": "rust/crates/log/src/recovery_history/window_step.rs",
+        "rtdb_log::refusal::refusal_step::FailedWrite::definite": "rust/crates/log/src/refusal/refusal_step.rs",
+        "rtdb_log::refusal::refusal_step::FailedWrite::is_unknown": "rust/crates/log/src/refusal/refusal_step.rs",
         "rtdb_log::refusal::refusal_step::beside_record": "rust/crates/log/src/refusal/refusal_step.rs",
         "rtdb_log::refusal::refusal_step::carried": "rust/crates/log/src/refusal/refusal_step.rs",
         "rtdb_log::refusal::refusal_step::naming": "rust/crates/log/src/refusal/refusal_step.rs",
@@ -69871,6 +69873,18 @@
           "file": "rust/crates/log/src/refusal/refusal_step.rs",
           "find": "key_home || inventory || task\n}",
           "replace": "key_home || inventory\n}"
+        },
+        "log_definite_refusal_lost": {
+          "function": "rtdb_log::refusal::refusal_step::FailedWrite::definite",
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "Self::Definite(refusal) => Some(refusal),",
+          "replace": "Self::Definite(_) => None,"
+        },
+        "log_unknown_write_reversed": {
+          "function": "rtdb_log::refusal::refusal_step::FailedWrite::is_unknown",
+          "file": "rust/crates/log/src/refusal/refusal_step.rs",
+          "find": "self.definite().is_none()",
+          "replace": "self.definite().is_some()"
         },
         "w16_c07_refusal_carried": {
           "function": "rtdb_log::refusal::refusal_step::carried",

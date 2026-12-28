@@ -66,6 +66,33 @@ pub(super) fn retired_before_birth(last: bool, held: bool, memo: &[u8], marker: 
     !last && !held && same_name(memo, marker)
 }
 
+/// Only a definite failure carries a refusal. An unknown outcome carries its own evidence.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum FailedWrite<R, U> {
+    Definite(R),
+    Unknown(U),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<R, U> FailedWrite<R, U> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is None <==> *self is Unknown,
+        out matches Some(refusal) ==> *self == Self::Definite(*refusal),
+    ))]
+    pub fn definite(&self) -> Option<&R> {
+        match self {
+            Self::Definite(refusal) => Some(refusal),
+            Self::Unknown(_) => None,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> *self is Unknown))]
+    pub fn is_unknown(&self) -> bool {
+        self.definite().is_none()
+    }
+}
+
 /// A definite refusal can reach the caller as the ruling or as its Logkeeper translation.
 pub(super) enum WriteReply {
     Quarantined,
