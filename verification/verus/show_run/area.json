@@ -14,9 +14,27 @@
     "proof::show_run::begin": "rust/crates/restore-plan/src/show_run.rs",
     "proof::show_run::ShowRun::step": "rust/crates/restore-plan/src/show_run.rs",
     "proof::laws::a_shown_restore_rests_on_nothing_missing": "verification/verus/show_run/laws.rs",
+    "proof::show_step::bound_log_step": "rust/crates/writer/src/pipeline/restore/show_step.rs",
     "proof::show_step::show_work": "rust/crates/writer/src/pipeline/restore/show_step.rs"
   },
   "controls": {
+    "restore_ignores_private_binding": {
+      "defect": "A claimed restore seals the ordinary log instead of its private log.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
+          "find": "Some(private) => private,",
+          "replace": "Some(private) => ordinary,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
+          "function": "bound_log_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_archive_is_not_asked": {
       "defect": "The run takes it that the archive names the pack.",
       "mutate": [

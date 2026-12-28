@@ -568,7 +568,7 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', "the recorded time of a head is read only as the proved step says",
              "observed.cut.frame_digest.is_some(), self.unwoken_version()?.is_some(),", ("observed.cut.frame_digest.is_some(), false,",)),
             ('hold-private-rewind', 'the writer opens the private log from the same registered claim',
-             'let log = bound.as_ref().unwrap_or(ordinary_log);', ('let log = ordinary_log;',)),
+             'let log = show_step::bound_log_step(bound.as_ref(), ordinary_log);', ('let log = ordinary_log;',)),
             ('hold-private-rewind', 'the captured base fixes the turn issued for every private read and seal',
              'let input = restore::issue(&pending)', ('let input = Some([0; 56])',)),
             ('hold-private-rewind', 'a selected private turn refuses public maintenance',
@@ -3779,7 +3779,7 @@ class WriterShellTests(ShellCase):
         holds = "every source contributes to the same minimum including pins and linked births"
         for law, original, mutant in (
             (admission, "if !raise_step::within_head(requested,", "if !raise_step::within_head(0,"),
-            (admission, "raise_end(requested, clamp.map(|clamp| clamp.at))", "requested"),
+            (admission, "raise_step::clamp_step(requested, candidate.map(|held| (held.at, held)))", "(candidate, requested)"),
             (admission, "if needs_record(raised_to, in_force,", "if needs_record(requested, in_force,"),
             (admission, "HistoryFloorRaised { position: Version(raised_to)", "HistoryFloorRaised { position: Version(requested)"),
             (admission, "finish_ordered_raise(writer_epoch, raised_to)", "finish_ordered_raise(writer_epoch, requested)"),

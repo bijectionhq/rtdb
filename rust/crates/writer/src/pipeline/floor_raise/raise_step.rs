@@ -144,6 +144,20 @@ pub(super) fn raise_end(requested: u64, clamp: Option<u64>) -> u64 {
     }
 }
 
+/// Report exactly the holder that reduces the target, at the same position as the raise.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match candidate {
+        None => out == (None::<T>, requested),
+        Some((at, holder)) => out == if at < requested { (Some(holder), at) } else { (None::<T>, requested) },
+    },
+))]
+pub(super) fn clamp_step<T>(requested: u64, candidate: Option<(u64, T)>) -> (Option<T>, u64) {
+    match candidate {
+        Some((at, holder)) if limits_raise(at, requested) => (Some(holder), raise_end(requested, Some(at))),
+        _ => (None, requested),
+    }
+}
+
 /// Whether a raise to `end` needs a record: it passes the floor in force and every raise that the head folded.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == needs_record_spec(end, in_force, folded)))]
 pub(super) fn needs_record(end: u64, in_force: u64, folded: Option<u64>) -> bool {

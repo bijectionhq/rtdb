@@ -1172,7 +1172,7 @@ impl Forks<'_> {
             Some(held) => Some(log.for_restore(held).await.map_err(log_anomaly)?),
             None => None,
         };
-        let log = bound.as_ref().unwrap_or(ordinary_log);
+        let log = show_step::bound_log_step(bound.as_ref(), ordinary_log);
         let resume = path_step::resume(Hidden {
             base: base.version.0, working: working.version.0, parked: matches!(working.value, Head::Sealed { .. }),
             word: SavedRestore::word(saved.as_ref()),

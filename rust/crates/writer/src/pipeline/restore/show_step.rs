@@ -68,3 +68,14 @@ pub(super) fn show_work(ask: Ask) -> ShowWork {
         Ask::Show => ShowWork::Show,
     }
 }
+
+/// Once a claim has bound a private log, every read and seal must use that binding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match bound { Some(private) => out == private, None => out == ordinary },
+))]
+pub(super) fn bound_log_step<T>(bound: Option<T>, ordinary: T) -> T {
+    match bound {
+        Some(private) => private,
+        None => ordinary,
+    }
+}

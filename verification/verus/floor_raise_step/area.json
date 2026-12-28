@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::raise_step::clamp_step": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "proof::raise_step::pin_report": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "proof::laws::a_pin_only_witnesses_its_own_strict_clamp": "verification/verus/floor_raise_step/laws.rs",
     "proof::laws::a_retry_requires_a_distinct_present_cut": "verification/verus/floor_raise_step/laws.rs",
@@ -25,6 +26,40 @@
     "proof::laws::collection_respects_the_reported_clamp": "verification/verus/floor_raise_step/laws.rs"
   },
   "controls": {
+    "floor_ignores_binding_clamp": {
+      "defect": "Reports a hold but advances the floor beyond it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "(Some(holder), raise_end(requested, Some(at)))",
+          "replace": "(Some(holder), requested)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "function": "clamp_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floor_loses_binding_holder": {
+      "defect": "Omits the holder that stopped the raise.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "(Some(holder), raise_end(requested, Some(at)))",
+          "replace": "(None, raise_end(requested, Some(at)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "function": "clamp_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "pin_report_uses_a_different_clamp": {
       "defect": "A pin above the lowest hold justifies a report at that hold.",
       "mutate": [{"file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs", "find": "if clamp == held { PinReport::Witness }", "replace": "if clamp <= held { PinReport::Witness }"}],

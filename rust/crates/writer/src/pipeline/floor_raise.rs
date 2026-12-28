@@ -17,7 +17,7 @@ use super::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod raise_step;
-use raise_step::{PinReport, clamps_further, needs_record, raise_end, unfinished};
+use raise_step::{PinReport, clamps_further, needs_record, unfinished};
 
 impl WriterCore {
     /// Raises this database's history floor to the batch at `requested` (spec/history.allium `RaiseFloor`).
@@ -39,12 +39,12 @@ impl WriterCore {
             return Err(Anomaly::from_code(crate::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head")
                 .with_remedy(Remedy::CutPastHead { greatest: Some(head.cut().basis.position()) }));
         }
-        let clamp = self.floor_clamp(&head).await?.filter(|clamp| raise_step::limits_raise(clamp.at, requested));
+        let candidate = self.floor_clamp(&head).await?;
+        let (clamp, raised_to) = raise_step::clamp_step(requested, candidate.map(|held| (held.at, held)));
         let pins = match clamp {
             Some(FloorClamp { holder: FloorHolder::Hold, at }) => self.pins_that_clamp(&head, at, requested).await?,
             _ => None,
         };
-        let raised_to = raise_end(requested, clamp.map(|clamp| clamp.at));
         let in_force = super::flush::history_floor_in_force(&self.db_log.seat().ok_or_else(no_writer)?.log).await?;
         if needs_record(raised_to, in_force, head.meta.raised_floor().map(|raised| raised.position)) {
             let time = rtdb_fold_persisted::persisted::batch_time(&head, &self.buffers, Version(raised_to)).await?;
@@ -57,16 +57,21 @@ impl WriterCore {
         Ok(FloorRaise { requested, raised_to, floor, clamp, pins })
     }
 
+    async fn roll_for_raise(&mut self, refused: Anomaly) -> Result<()> {
+        if refused.code != rtdb_fold_persisted::errors::ROOT_PAGE_UNREADABLE { return Err(refused); }
+        let state = self.require_prefix()?;
+        let raised = state.transactions.head().meta.raised_floor().map(|raised| raised.position);
+        let cut = state.cut.as_ref().map(|cut| cut.meta.raised_floor().map(|raised| raised.position));
+        if !raise_step::roll_past_cut(cut, raised) { return Err(refused); }
+        // A database that stores no root takes no write in the end, and the raise is its way back.
+        if !matches!(self.seat_lifecycle().roll_past_cut().await?, Roll::InPlace(_)) { return Err(refused); }
+        Ok(())
+    }
+
     /// Puts the recorded raise to `raised_to` in force and ends what it passed. Returns the floor in force.
     async fn finish_ordered_raise(&mut self, writer_epoch: AppendAuthority, raised_to: u64) -> Result<RestorableFloor> {
         if let Err(refused) = self.flush_writer().finish_raised_floor(writer_epoch).await {
-            if refused.code != rtdb_fold_persisted::errors::ROOT_PAGE_UNREADABLE { return Err(refused); }
-            let state = self.require_prefix()?;
-            let raised = state.transactions.head().meta.raised_floor().map(|raised| raised.position);
-            let cut = state.cut.as_ref().map(|cut| cut.meta.raised_floor().map(|raised| raised.position));
-            if !raise_step::roll_past_cut(cut, raised) { return Err(refused); }
-            // A database that stores no root takes no write in the end, and the raise is its way back.
-            if !matches!(self.seat_lifecycle().roll_past_cut().await?, Roll::InPlace(_)) { return Err(refused); }
+            self.roll_for_raise(refused).await?;
             let _ = self.flush_writer().finish_raised_floor(writer_epoch).await?;
         }
         let log = &self.db_log.seat().ok_or_else(no_writer)?.log;

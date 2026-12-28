@@ -118145,6 +118145,7 @@
         "rtdb_writer::pipeline::fences::enrollment_step::opening": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
         "rtdb_writer::pipeline::fences::enrollment_step::passes_unasked": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
         "rtdb_writer::pipeline::fences::enrollment_step::waits": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
+        "rtdb_writer::pipeline::floor_raise::raise_step::clamp_step": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::clamps_further": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::collection_owed": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::limits_raise": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
@@ -118399,6 +118400,7 @@
         "rtdb_writer::pipeline::replay::evidence_step::witness_of": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
         "rtdb_writer::pipeline::replay::kept::kept": "rust/crates/writer/src/pipeline/replay/kept.rs",
         "rtdb_writer::pipeline::replay::replay_w34_step::tells_other_history": "rust/crates/writer/src/pipeline/replay/replay_w34_step.rs",
+        "rtdb_writer::pipeline::restore::show_step::bound_log_step": "rust/crates/writer/src/pipeline/restore/show_step.rs",
         "rtdb_writer::pipeline::restore::show_step::show_work": "rust/crates/writer/src/pipeline/restore/show_step.rs",
         "rtdb_writer::pipeline::seat::mode::ServesNow::is_of": "rust/crates/writer/src/pipeline/seat/mode.rs",
         "rtdb_writer::pipeline::seat::mode::WriterMode::serves_now": "rust/crates/writer/src/pipeline/seat/mode.rs",
@@ -119028,6 +119030,27 @@
         "rtdb_writer::recovery::recovery_step::is_kept": "rust/crates/writer/src/recovery/recovery_step.rs"
       },
       "controls": {
+        "restore_ignores_private_binding": {
+          "function": "rtdb_writer::pipeline::restore::show_step::bound_log_step",
+          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
+          "find": "Some(private) => private,",
+          "replace": "Some(private) => ordinary,",
+          "defect": "A claimed restore seals the ordinary log instead of its private log."
+        },
+        "floor_ignores_binding_clamp": {
+          "function": "rtdb_writer::pipeline::floor_raise::raise_step::clamp_step",
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "(Some(holder), raise_end(requested, Some(at)))",
+          "replace": "(Some(holder), requested)",
+          "defect": "Reports a hold but advances the floor beyond it."
+        },
+        "floor_loses_binding_holder": {
+          "function": "rtdb_writer::pipeline::floor_raise::raise_step::clamp_step",
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "(Some(holder), raise_end(requested, Some(at)))",
+          "replace": "(None, raise_end(requested, Some(at)))",
+          "defect": "Omits the holder that stopped the raise."
+        },
         "writer_opening_fault_releases": {
           "function": "rtdb_writer::record_protection::record_protection_step::opening_failure_step",
           "file": "rust/crates/writer/src/record_protection_step.rs",
