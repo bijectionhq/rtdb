@@ -1,11 +1,13 @@
 {
-  "summary": "Every reader of a persisted data file decides its format by one rule: PAR1 is Parquet, ARROW1 is Arrow IPC, and anything else, a file shorter than four bytes included, is refused rather than read as Arrow; no file names both (RTDB Recovery.CanonicalPages formatOf, formatOf_short, magics_disjoint).",
+  "summary": "Every reader of a persisted data file decides its format by one rule: PAR1 is Parquet, ARROW1 is Arrow IPC, and anything else, a file shorter than four bytes included, is refused rather than read as Arrow; no file names both (RTDB Recovery.CanonicalPages formatOf, formatOf_short, magics_disjoint). Maintenance selects Arrow IPC for warm pages and Parquet for cold groups, preserving the requested size except for the small cold group override.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
     "silent",
     "--verify-module",
     "magic",
+    "--verify-module",
+    "cold_target",
     "--verify-module",
     "laws"
   ],
@@ -15,7 +17,10 @@
     "proof::laws::an_unknown_magic_is_refused": "verification/verus/data_format/laws.rs",
     "proof::laws::a_parquet_magic_reads_as_parquet": "verification/verus/data_format/laws.rs",
     "proof::laws::an_arrow_magic_reads_as_arrow": "verification/verus/data_format/laws.rs",
-    "proof::laws::no_file_names_both_formats": "verification/verus/data_format/laws.rs"
+    "proof::laws::no_file_names_both_formats": "verification/verus/data_format/laws.rs",
+    "proof::cold_target::ColdTarget::arrow": "rust/crates/maintenance/src/compact/cold_target.rs",
+    "proof::cold_target::ColdTarget::parquet": "rust/crates/maintenance/src/compact/cold_target.rs",
+    "proof::cold_target::cold_rows": "rust/crates/maintenance/src/compact/cold_target.rs"
   },
   "controls": {
     "unknown_read_as_arrow": {
@@ -86,6 +91,57 @@
           "file": "verification/verus/data_format/laws.rs",
           "function": "no_file_names_both_formats",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_warm_target_uses_parquet": {
+      "defect": "A warm page is written as Parquet.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_target.rs",
+          "find": "format: DataFormat::ArrowIpc,\n            row_group_rows: page_size,",
+          "replace": "format: DataFormat::Parquet,\n            row_group_rows: page_size,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_target.rs",
+          "function": "arrow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cold_target_ignores_the_small_group": {
+      "defect": "The cold target ignores the small group override.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_target.rs",
+          "find": "row_group_rows: cold_rows(profile_rows, small),",
+          "replace": "row_group_rows: profile_rows,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_target.rs",
+          "function": "parquet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_small_cold_group_uses_the_warm_limit": {
+      "defect": "A small cold group uses the warm page limit of 16 rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_target.rs",
+          "find": "    if small { 64 } else { rows }",
+          "replace": "    if small { 16 } else { rows }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cold_target.rs",
+          "function": "cold_rows",
+          "category": "postcondition not satisfied"
         }
       ]
     }

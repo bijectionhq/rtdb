@@ -57,13 +57,6 @@ pub(crate) fn cold_output(history: bool, level: u32, aged: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if small { 64usize } else { rows },
-))]
-pub(crate) fn cold_rows(rows: usize, small: bool) -> usize {
-    if small { 64 } else { rows }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if !small { rows } else if rows < 1 { 1usize }
         else if rows > 16 { 16usize } else { rows },
 ))]

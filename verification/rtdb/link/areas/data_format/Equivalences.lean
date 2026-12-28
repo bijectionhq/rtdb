@@ -2,7 +2,8 @@ import RTDB.Link.Generated
 import RTDB.Repr.CanonicalPages
 
 /-! `format/src/magic.rs` `format_of`, the contract of `detect_format` in Verus area `data_format`, is Lean
-`RTDB.Recovery.CanonicalPages.formatOf`. -/
+`RTDB.Recovery.CanonicalPages.formatOf`.
+The format of a maintenance output agrees with that reader on the corresponding magic bytes. -/
 
 namespace RTDB.Link.data_format
 
@@ -43,6 +44,12 @@ theorem link_format_of (lead : List UInt8) :
     · rw [ite_eq_right (fun named => arrow (arrow_iff.mp named)), ite_eq_right arrow]
       rfl
 
+theorem link_target_format (cold : Bool) :
+    some (target_format cold) =
+      (CanonicalPages.formatOf (if cold then CanonicalPages.parquetMagic else CanonicalPages.arrowMagic)).map formatOf := by
+  cases cold <;> rfl
+
 #print axioms link_format_of
+#print axioms link_target_format
 
 end RTDB.Link.data_format

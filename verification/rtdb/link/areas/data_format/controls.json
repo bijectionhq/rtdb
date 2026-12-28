@@ -12,5 +12,12 @@
     "find": "            Some(DataFormat::ArrowIpc)\n        } else {\n            None",
     "replace": "            Some(DataFormat::ArrowIpc)\n        } else {\n            Some(DataFormat::ArrowIpc)",
     "theorem": "link_format_of"
+  },
+  {
+    "name": "cold_target_names_arrow",
+    "file": "rust/crates/maintenance/src/compact/cold_target.rs",
+    "find": "if cold { DataFormat::Parquet } else { DataFormat::ArrowIpc }",
+    "replace": "if cold { DataFormat::ArrowIpc } else { DataFormat::ArrowIpc }",
+    "theorem": "link_target_format"
   }
 ]

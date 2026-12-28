@@ -17,6 +17,9 @@ mod table_keys {
 #[path = "../../../rust/crates/format/src/magic.rs"]
 mod magic;
 
+#[path = "../../../rust/crates/maintenance/src/compact/cold_target.rs"]
+mod cold_target;
+
 mod laws;
 
 fn main() {}

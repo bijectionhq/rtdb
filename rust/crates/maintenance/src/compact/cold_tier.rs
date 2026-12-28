@@ -5,15 +5,17 @@
 //! past `ColdTierPolicy::warm_window`, compaction graduates it to cold Parquet (16,384-row Row Groups
 //! for indexed tables, 65,536-row Row Groups for append-heavy archives) without dual-format copies.
 
+#[path = "cold_target.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cold_target;
+pub use cold_target::ColdTarget;
+
 #[path = "cold_tier_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cold_tier_step;
 
 use std::collections::BTreeMap;
 use std::time::Duration;
-
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
 
 use rtdb_blob::key::ObjectKey;
 use rtdb_catalog::{
@@ -84,40 +86,6 @@ impl Default for ColdTierPolicy {
             max_patch_ratio_bps: DEFAULT_MAX_PATCH_RATIO_BPS,
             indexed_row_group_rows: INDEXED_COLD_ROW_GROUP_ROWS,
             archive_row_group_rows: ARCHIVE_COLD_ROW_GROUP_ROWS,
-        }
-    }
-}
-
-/// Resolved physical output target for a compaction job.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct ColdTarget {
-    pub format: DataFormat,
-    pub row_group_rows: usize,
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl ColdTarget {
-    /// Arrow IPC warm/hot target using `page_size` rows per page.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.format == DataFormat::ArrowIpc,
-        out.row_group_rows == page_size,
-    ))]
-    pub const fn arrow(page_size: usize) -> Self {
-        Self {
-            format: DataFormat::ArrowIpc,
-            row_group_rows: page_size,
-        }
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.format == DataFormat::Parquet,
-        out.row_group_rows == if small { 64usize } else { profile_rows },
-    ))]
-    fn parquet(profile_rows: usize, small: bool) -> Self {
-        Self {
-            format: DataFormat::Parquet,
-            row_group_rows: cold_tier_step::cold_rows(profile_rows, small),
         }
     }
 }

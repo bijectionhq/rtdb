@@ -44,7 +44,6 @@
     "proof::cold_tier_step::group_sizes": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
     "proof::cold_tier_step::warm_micros": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
     "proof::cold_tier_step::cold_output": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-    "proof::cold_tier_step::cold_rows": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
     "proof::cold_tier_step::warm_rows": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
     "proof::cold_tier_step::trie_level": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
     "proof::cold_tier_step::historical_trie": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
@@ -637,23 +636,6 @@
         {
           "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
           "function": "cold_output",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c13_cold_tier_cold_rows": {
-      "defect": "Uses warm page sizing for a small cold group.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "find": "    if small { 64 } else { rows }",
-          "replace": "    if small { 16 } else { rows }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "function": "cold_rows",
           "category": "postcondition not satisfied"
         }
       ]
