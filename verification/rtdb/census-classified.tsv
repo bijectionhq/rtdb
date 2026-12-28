@@ -1701,7 +1701,7 @@ rust/crates/adapter-services/src/admin/mod.rs	write_state	shell	write_of decides
 rust/crates/adapter-services/src/admin/mod.rs	written	shell	ending decides; gives each ending its status
 rust/crates/adapter-services/src/admin/operator.rs	database_id	shell	maps named_database rejection to the operator RPC status
 rust/crates/adapter-services/src/admin/operator.rs	digest	shell	hashes the message name and encoded request in the operator domain
-rust/crates/adapter-services/src/admin/operator.rs	dispatch	shell	binds each RPC to its typed target and permit, passes both codec limits from message_limit and takes the flush credential from flush_account
+rust/crates/adapter-services/src/admin/operator.rs	dispatch	shell	Invokes the operator handler at method_index with the original HTTP request or returns the unsupported RPC status.
 rust/crates/adapter-services/src/admin/operator.rs	node	shell	parses a UUID and checks its canonical representation before binding the node
 rust/crates/adapter-services/src/admin/operator.rs	operator	shell	reads the authenticated operator extension or reports missing identity
 rust/crates/adapter-services/src/admin/operator.rs	retire	shell	Passes the permit, pool, validated mode and retry key to the desk and encodes its outcome or typed refusal.

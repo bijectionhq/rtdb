@@ -3609,6 +3609,7 @@
         "rtdb_adapter_services::admin::operator::operator_step::edit_reply": "rust/crates/adapter-services/src/admin/operator_step.rs",
         "rtdb_adapter_services::admin::operator::operator_step::first_account": "rust/crates/adapter-services/src/admin/operator_step.rs",
         "rtdb_adapter_services::admin::operator::operator_step::flush_account": "rust/crates/adapter-services/src/admin/operator_step.rs",
+        "rtdb_adapter_services::admin::operator::operator_step::method_index": "rust/crates/adapter-services/src/admin/operator_step.rs",
         "rtdb_adapter_services::admin::operator::operator_step::fork_time": "rust/crates/adapter-services/src/admin/operator_step.rs",
         "rtdb_adapter_services::admin::operator::operator_step::member_role": "rust/crates/adapter-services/src/admin/operator_step.rs",
         "rtdb_adapter_services::admin::operator::operator_step::member_standing": "rust/crates/adapter-services/src/admin/operator_step.rs",
@@ -4239,6 +4240,12 @@
         "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
       },
       "controls": {
+        "operator_unknown_rpc": {
+          "function": "rtdb_adapter_services::admin::operator::operator_step::method_index",
+          "file": "rust/crates/adapter-services/src/admin/operator_step.rs",
+          "find": "if routes[at].0 == path { return Some(at); }\n        at += 1;\n    }\n    None",
+          "replace": "if routes[at].0 == path { return Some(at); }\n        at += 1;\n    }\n    Some(0)"
+        },
         "native_empty_erase": {
           "function": "rtdb_adapter_services::protocol::native::native_step::erase_has_scope",
           "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",

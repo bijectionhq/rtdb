@@ -237,3 +237,27 @@ pub(crate) fn fork_time(system_time: Option<i64>, valid_time: Option<i64>) -> Op
         Some(_) => None,
     }
 }
+
+/// The first handler whose entire RPC path matches, or no handler when the method is unknown.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the route index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Some(at) => at < routes@.len() && routes@[at as int].0@ == path@
+            && forall|i: int| 0 <= i < at ==> (#[trigger] routes@[i]).0@ != path@,
+        None => forall|i: int| 0 <= i < routes@.len() ==> (#[trigger] routes@[i]).0@ != path@,
+    },
+))]
+pub(super) fn method_index<T>(routes: &[(&str, T)], path: &str) -> Option<usize> {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= routes@.len(),
+            forall|i: int| 0 <= i < at ==> (#[trigger] routes@[i]).0@ != path@,
+        decreases routes@.len() - at,
+    ))]
+    while at < routes.len() {
+        if routes[at].0 == path { return Some(at); }
+        at += 1;
+    }
+    None
+}
