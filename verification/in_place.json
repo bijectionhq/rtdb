@@ -243,6 +243,7 @@
         "rtdb_adapter_api::status::received::received_step::request": "rust/crates/adapter-api/src/status/received/received_step.rs",
         "rtdb_adapter_api::status::received::received_step::states_code": "rust/crates/adapter-api/src/status/received/received_step.rs",
         "rtdb_adapter_api::status::received::received_w42_step::resolve": "rust/crates/adapter-api/src/status/received/received_w42_step.rs",
+        "rtdb_adapter_api::status::refusal_step::absence": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::absent_database": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::busy_class": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::availability": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -516,6 +517,20 @@
           "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
           "find": "signed.activation == held.activation && same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)\n        && same(&signed.content, &held.content)",
           "replace": "same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)\n        && same(&signed.content, &held.content)"
+        },
+        "adapter_storage_gap_retires_database": {
+          "function": "rtdb_adapter_api::status::refusal_step::absence",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(_, Some(public::MISSING_OBJECT)) => Absence::Unavailable,",
+          "replace": "(_, Some(public::MISSING_OBJECT)) => Absence::Gone,",
+          "defect": "Treat a missing storage object as proof of database retirement."
+        },
+        "adapter_window_loses_precedence": {
+          "function": "rtdb_adapter_api::status::refusal_step::query_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(public::OUT_OF_WINDOW) => QueryLeaf::Window,",
+          "replace": "Some(public::OUT_OF_WINDOW) => QueryLeaf::Invalid,",
+          "defect": "Drop the time bounds of an out-of-window request."
         },
         "adapter_evidence_feature": {
           "function": "rtdb_adapter_api::status::refusal_step::evidence_feature",
@@ -1562,8 +1577,8 @@
         "unbounded_query_reports_a_witness_error": {
           "function": "rtdb_adapter_api::status::refusal_step::query_leaf",
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "find": "_ if unbounded => QueryLeaf::Unbounded,",
-          "replace": "_ if unbounded => QueryLeaf::Witness,"
+          "find": "_ if matches!(kind, IncorrectKind::RowPageUnbounded) => QueryLeaf::Unbounded,",
+          "replace": "_ if matches!(kind, IncorrectKind::RowPageUnbounded) => QueryLeaf::Witness,"
         },
         "unexplained_lower_live_floor": {
           "function": "rtdb_adapter_api::evidence::floors::admission_step::live_floor",

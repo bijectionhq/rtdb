@@ -362,12 +362,11 @@ rust/crates/adapter-api/src/status/admission.rs	reply_view	shell	Projects the re
 rust/crates/adapter-api/src/status/admission.rs	retired_cut	shell	Reads the retired cut discriminant from the optional wire error.
 rust/crates/adapter-api/src/status/admission.rs	retry_decision	shell	Projects the unverifiable header and detail into receipt_position.
 rust/crates/adapter-api/src/status/admission.rs	select_route	shell	Projects the key and deadline tags to priority and supplies raw counts and decoded views only for inspected_route.
-rust/crates/adapter-api/src/status/anomaly.rs	absent_reason	shell	absent_database decides first; names each other leaf
+rust/crates/adapter-api/src/status/anomaly.rs	absent_reason	shell	Renders refusal_step::absence and preserves the missing kind for the invalid request class.
 rust/crates/adapter-api/src/status/anomaly.rs	administration_conflict	shell	Renders the administration payload selected by refusal_step::conflict_leaf.
 rust/crates/adapter-api/src/status/anomaly.rs	anomaly_refusal	shell	gives a busy kind to busy_refusal and every other to non_busy_anomaly_refusal
 rust/crates/adapter-api/src/status/anomaly.rs	availability_refusal	shell	Renders availability and copies the calibration bound only for VectorUncalibrated.
 rust/crates/adapter-api/src/status/anomaly.rs	birth_conflict	shell	Renders the birth payload selected by refusal_step::conflict_leaf.
-rust/crates/adapter-api/src/status/anomaly.rs	bound_refusal	shell	Copies pin and window details and delegates limits to limit_reason.
 rust/crates/adapter-api/src/status/anomaly.rs	busy_refusal	shell	Renders the exact pressure variant and uses overload_number only for its typed dimension.
 rust/crates/adapter-api/src/status/anomaly.rs	conflict	shell	builds the wire conflict of a whole request from what stands
 rust/crates/adapter-api/src/status/anomaly.rs	conflict_reason	shell	may_repeat decides; builds the refusal
@@ -388,7 +387,7 @@ rust/crates/adapter-api/src/status/anomaly.rs	names_pins	shell	names_pins of ano
 rust/crates/adapter-api/src/status/anomaly.rs	non_busy_anomaly_refusal	shell	Renders the early route verdict before dispatching to the typed leaf renderer.
 rust/crates/adapter-api/src/status/anomaly.rs	publication_conflict	shell	Renders the publication payload selected by refusal_step::conflict_leaf.
 rust/crates/adapter-api/src/status/anomaly.rs	query_conflict	shell	Renders the query payload selected by refusal_step::conflict_leaf.
-rust/crates/adapter-api/src/status/anomaly.rs	query_refusal	shell	Renders query_leaf and delegates only its Bound case to the bound renderer.
+rust/crates/adapter-api/src/status/anomaly.rs	query_refusal	shell	Renders query_leaf, copies window bounds and passes the selected resource class to limit_reason.
 rust/crates/adapter-api/src/status/anomaly.rs	reason_for_anomaly	shell	Renders the category selected by refusal_step::fallback when no specific leaf supplies a refusal.
 rust/crates/adapter-api/src/status/anomaly.rs	request_fallback	shell	Renders the request category selected by fallback using the original diagnostic.
 rust/crates/adapter-api/src/status/anomaly.rs	row_conflict	shell	Renders the row payload selected by refusal_step::conflict_leaf.

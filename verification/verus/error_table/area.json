@@ -75,6 +75,7 @@
     "proof::laws::move_cause_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::refusal_step::busy_class": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::query_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
+    "proof::refusal_step::absence": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::absent_database": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::missing_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs"
   },
@@ -1063,6 +1064,40 @@
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
           "find": "Some(public::INVALID_READ_WITNESS) => QueryLeaf::Witness,",
           "replace": "Some(public::INVALID_READ_WITNESS) => QueryLeaf::Predicate,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "function": "query_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_storage_gap_retires_database": {
+      "defect": "Treat a missing storage object as proof of database retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(_, Some(public::MISSING_OBJECT)) => Absence::Unavailable,",
+          "replace": "(_, Some(public::MISSING_OBJECT)) => Absence::Gone,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "function": "absence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_window_loses_precedence": {
+      "defect": "Drop the time bounds of an out-of-window request.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(public::OUT_OF_WINDOW) => QueryLeaf::Window,",
+          "replace": "Some(public::OUT_OF_WINDOW) => QueryLeaf::Invalid,"
         }
       ],
       "expect": [

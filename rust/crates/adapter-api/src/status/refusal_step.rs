@@ -1,7 +1,7 @@
 //! Typed Data refusal choices before protobuf encoding.
 
 use rtdb_value::error::public;
-use rtdb_value::error::{BusyKind, ConflictKind, ForbiddenKind, Kind, LimitKind, NotFoundKind, Overload, RouteRefusal, UnavailableKind};
+use rtdb_value::error::{BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, LimitKind, NotFoundKind, Overload, RouteRefusal, UnavailableKind};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -294,25 +294,33 @@ pub(super) fn busy_class<T>(detail: Option<T>, family: T) -> T {
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum QueryLeaf {
-    Predicate, Unbounded, Witness, Aggregate, Pin, Bound,
+    Predicate, Unbounded, Witness, Aggregate, Pin, Window, Limit(LimitKind), Invalid,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if detail == Some(public::INVALID_PREDICATE) { QueryLeaf::Predicate }
-        else if unbounded { QueryLeaf::Unbounded }
+        else if kind is RowPageUnbounded { QueryLeaf::Unbounded }
         else if detail == Some(public::INVALID_READ_WITNESS) { QueryLeaf::Witness }
         else if detail == Some(public::ERASED_AGGREGATE_FIELD) { QueryLeaf::Aggregate }
         else if detail == Some(public::PIN_CONFLICT) { QueryLeaf::Pin }
-        else { QueryLeaf::Bound },
+        else if detail == Some(public::OUT_OF_WINDOW) { QueryLeaf::Window }
+        else { match kind {
+            IncorrectKind::LimitExceeded(class) => QueryLeaf::Limit(class),
+            _ => QueryLeaf::Invalid,
+        } },
 ))]
-pub(super) fn query_leaf(detail: Option<public::Detail>, unbounded: bool) -> QueryLeaf {
+pub(super) fn query_leaf(detail: Option<public::Detail>, kind: IncorrectKind) -> QueryLeaf {
     match detail {
         Some(public::INVALID_PREDICATE) => QueryLeaf::Predicate,
-        _ if unbounded => QueryLeaf::Unbounded,
+        _ if matches!(kind, IncorrectKind::RowPageUnbounded) => QueryLeaf::Unbounded,
         Some(public::INVALID_READ_WITNESS) => QueryLeaf::Witness,
         Some(public::ERASED_AGGREGATE_FIELD) => QueryLeaf::Aggregate,
         Some(public::PIN_CONFLICT) => QueryLeaf::Pin,
-        _ => QueryLeaf::Bound,
+        Some(public::OUT_OF_WINDOW) => QueryLeaf::Window,
+        _ => match kind {
+            IncorrectKind::LimitExceeded(class) => QueryLeaf::Limit(class),
+            _ => QueryLeaf::Invalid,
+        },
     }
 }
 
@@ -322,6 +330,31 @@ pub(super) fn query_leaf(detail: Option<public::Detail>, unbounded: bool) -> Que
 ))]
 pub(super) fn absent_database(missing: NotFoundKind, detail: Option<public::Detail>) -> bool {
     matches!((missing, detail), (NotFoundKind::Database, _) | (NotFoundKind::NotFound, Some(public::NO_HEAD)))
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Absence {
+    Gone, Retired, Incomplete, Unavailable, Invalid,
+}
+
+/// Without a more specific leaf, an unavailable object says nothing about the database's lifetime.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if missing is Database || (missing is NotFound && detail == Some(public::NO_HEAD)) { Absence::Gone }
+        else if missing is NotRetained || detail == Some(public::CUT_RETIRED) { Absence::Retired }
+        else if detail == Some(public::CUT_UNSEALABLE) || detail == Some(public::INCOMPLETE_HISTORY) { Absence::Incomplete }
+        else if detail == Some(public::MISSING_OBJECT) { Absence::Unavailable }
+        else { Absence::Invalid },
+))]
+pub(super) fn absence(missing: NotFoundKind, detail: Option<public::Detail>) -> Absence {
+    if absent_database(missing, detail) {
+        return Absence::Gone;
+    }
+    match (missing, detail) {
+        (NotFoundKind::NotRetained, _) | (_, Some(public::CUT_RETIRED)) => Absence::Retired,
+        (_, Some(public::CUT_UNSEALABLE | public::INCOMPLETE_HISTORY)) => Absence::Incomplete,
+        (_, Some(public::MISSING_OBJECT)) => Absence::Unavailable,
+        _ => Absence::Invalid,
+    }
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -452,11 +485,32 @@ mod tests {
     }
 
     #[test]
+    fn absence_keeps_database_retirement_and_storage_gaps_distinct() {
+        use NotFoundKind::{Database, NotFound, NotRetained};
+        assert!(matches!(absence(Database, Some(public::CUT_RETIRED)), Absence::Gone));
+        assert!(matches!(absence(NotFound, Some(public::NO_HEAD)), Absence::Gone));
+        assert!(matches!(absence(NotRetained, Some(public::INCOMPLETE_HISTORY)), Absence::Retired));
+        assert!(matches!(absence(NotFound, Some(public::CUT_RETIRED)), Absence::Retired));
+        assert!(matches!(absence(NotFound, Some(public::CUT_UNSEALABLE)), Absence::Incomplete));
+        assert!(matches!(absence(NotFound, Some(public::INCOMPLETE_HISTORY)), Absence::Incomplete));
+        assert!(matches!(absence(NotFound, Some(public::MISSING_OBJECT)), Absence::Unavailable));
+        assert!(matches!(absence(NotFound, None), Absence::Invalid));
+    }
+
+    #[test]
+    fn window_detail_precedes_a_limit_and_otherwise_preserves_its_class() {
+        let kind = IncorrectKind::LimitExceeded(LimitKind::MemoryBudget);
+        assert!(matches!(query_leaf(Some(public::OUT_OF_WINDOW), kind), QueryLeaf::Window));
+        assert!(matches!(query_leaf(None, kind), QueryLeaf::Limit(LimitKind::MemoryBudget)));
+        assert!(matches!(query_leaf(None, IncorrectKind::Invalid), QueryLeaf::Invalid));
+    }
+
+    #[test]
     fn public_details_and_family_facts_keep_their_precedence() {
         assert_eq!(busy_class(Some(7), 3), 7);
         assert_eq!(busy_class(None, 3), 3);
-        assert!(matches!(query_leaf(Some(public::INVALID_PREDICATE), true), QueryLeaf::Predicate));
-        assert!(matches!(query_leaf(Some(public::INVALID_READ_WITNESS), true), QueryLeaf::Unbounded));
+        assert!(matches!(query_leaf(Some(public::INVALID_PREDICATE), IncorrectKind::RowPageUnbounded), QueryLeaf::Predicate));
+        assert!(matches!(query_leaf(Some(public::INVALID_READ_WITNESS), IncorrectKind::RowPageUnbounded), QueryLeaf::Unbounded));
         assert!(matches!(missing_leaf(NotFoundKind::KeyExpired, Some(public::TABLE)), Some(Missing::Table)));
         assert!(matches!(missing_leaf(NotFoundKind::KeyExpired, Some(public::INCOMPLETE_HISTORY)), Some(Missing::Expired)));
         assert!(matches!(missing_leaf(NotFoundKind::NotFound, Some(public::NO_HEAD)), Some(Missing::Gone)));

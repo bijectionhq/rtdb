@@ -18,7 +18,7 @@ use proto::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod anomaly_step;
 use anomaly_step::{Early, Signs};
-use super::{refusal_step::{self, Fallback, Limit, Missing, Pressure, QueryLeaf, absent_database}, storage::class_told};
+use super::{refusal_step::{self, Absence, Fallback, Limit, Missing, Pressure, QueryLeaf}, storage::class_told};
 
 impl proto::refusal::InvalidPredicateDetail {
     pub fn from_anomaly(error: &Anomaly) -> Self {
@@ -53,7 +53,7 @@ pub fn busy_refusal(kind: BusyKind, detail: Option<public::Detail>, code: &str) 
 
 /// The typed refusal for an anomaly a route raised before any effect, chosen by its kind.
 /// Busy uses its dedicated arm or carries its code; overload names the dimension its kind carries.
-/// `Gone` is for a gone route and for a database that its own record says is absent ([`absent_database`]), `NotWriter` is for a node without the
+/// `Gone` is for a gone route and for a database that its own record says is absent ([`refusal_step::absent_database`]), `NotWriter` is for a node without the
 /// writer epoch, `Unsupported` for any unsupported anomaly, naming its `feature` context or else its code, one refusal
 /// per decision leaf (fenced, stale writer epoch, quarantine, retry key conflict or expiry, unknown table, predicate,
 /// hold and window refusals, a taken name, a settled fork, an immutable lineage), `InvalidRequest` for any other incorrect
@@ -77,7 +77,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     }
     Some(match error.kind {
         Kind::Conflict(ref kind) => return conflict_refusal(error, kind),
-        Kind::Incorrect(_) => incorrect_refusal(error),
+        Kind::Incorrect(kind) => incorrect_refusal(error, kind),
         Kind::Forbidden(kind) => return forbidden_refusal(error, kind),
         Kind::NotFound(missing) => return missing_refusal(error, missing),
         Kind::Interrupted(InterruptedKind::Withdrawn) => Reason::Withdrawn(Empty {}),
@@ -171,19 +171,19 @@ fn administration_conflict(error: &Anomaly, leaf: refusal_step::AdministrationCo
     }
 }
 
-fn incorrect_refusal(error: &Anomaly) -> Reason {
+fn incorrect_refusal(error: &Anomaly, kind: IncorrectKind) -> Reason {
     use refusal_step::IncorrectLeaf;
     match refusal_step::incorrect_leaf(error.code.detail) {
         IncorrectLeaf::MemberIpv4 => Reason::MemberIpv4(Empty {}),
         IncorrectLeaf::PublicationWrongDatabase => Reason::PublicationWrongDatabase(Empty {}),
         IncorrectLeaf::FounderAuthorityIntegrity => Reason::FounderAuthorityIntegrity(Empty {}),
         IncorrectLeaf::NotAFounder => Reason::NotAFounder(Empty {}),
-        IncorrectLeaf::Query => query_refusal(error),
+        IncorrectLeaf::Query => query_refusal(error, kind),
     }
 }
 
-fn query_refusal(error: &Anomaly) -> Reason {
-    match refusal_step::query_leaf(error.code.detail, matches!(error.kind, Kind::Incorrect(IncorrectKind::RowPageUnbounded))) {
+fn query_refusal(error: &Anomaly, kind: IncorrectKind) -> Reason {
+    match refusal_step::query_leaf(error.code.detail, kind) {
         QueryLeaf::Predicate => Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(error)),
         QueryLeaf::Unbounded => Reason::RowPageUnbounded(Empty {}),
         QueryLeaf::Witness => Reason::InvalidReadWitness(proto::refusal::InvalidReadWitness {
@@ -191,18 +191,12 @@ fn query_refusal(error: &Anomaly) -> Reason {
         }),
         QueryLeaf::Aggregate => Reason::ErasedAggregateField(Empty {}),
         QueryLeaf::Pin => Reason::PinConflict(Empty {}),
-        QueryLeaf::Bound => bound_refusal(error),
-    }
-}
-
-fn bound_refusal(error: &Anomaly) -> Reason {
-    match error.kind {
-        _ if error.has_detail(public::OUT_OF_WINDOW) => Reason::OutOfWindow(OutOfWindow {
+        QueryLeaf::Window => Reason::OutOfWindow(OutOfWindow {
             latest_until_micros: latest_until(error).map(|latest| latest.0),
             earliest_until_micros: earliest_until(error).map(|earliest| earliest.0),
         }),
-        Kind::Incorrect(IncorrectKind::LimitExceeded(class)) => limit_reason(error, class),
-        _ => invalid_request(error),
+        QueryLeaf::Limit(class) => limit_reason(error, class),
+        QueryLeaf::Invalid => invalid_request(error),
     }
 }
 
@@ -393,12 +387,12 @@ fn cut_undone(error: &Anomaly) -> Option<Reason> {
 
 /// The refusal of a missing thing that names no more than its leaf.
 pub fn absent_reason(missing: NotFoundKind, detail: Option<public::Detail>) -> Reason {
-    match (missing, detail) {
-        _ if absent_database(missing, detail) => Reason::Gone(Gone::default()),
-        (NotFoundKind::NotRetained, _) | (_, Some(public::CUT_RETIRED)) => Reason::BasisRetired(Default::default()),
-        (_, Some(public::CUT_UNSEALABLE | public::INCOMPLETE_HISTORY)) => Reason::IncompleteHistory(Empty {}),
-        (_, Some(public::MISSING_OBJECT)) => Reason::Unavailable(Empty {}),
-        _ => Reason::InvalidRequest(proto::refusal::InvalidRequest {
+    match refusal_step::absence(missing, detail) {
+        Absence::Gone => Reason::Gone(Gone::default()),
+        Absence::Retired => Reason::BasisRetired(Default::default()),
+        Absence::Incomplete => Reason::IncompleteHistory(Empty {}),
+        Absence::Unavailable => Reason::Unavailable(Empty {}),
+        Absence::Invalid => Reason::InvalidRequest(proto::refusal::InvalidRequest {
             class: class_told(Kind::NotFound(missing).unapplied_class()), ..Default::default()
         }),
     }
