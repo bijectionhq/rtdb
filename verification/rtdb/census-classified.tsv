@@ -41074,9 +41074,10 @@ rust/crates/value/src/error.rs	serialize	shell	writes the fields that carries_do
 rust/crates/value/src/error.rs	try_from	shell	Resolves the wire detail, checks same_kind and restores the carried diagnostics.
 rust/crates/value/src/error.rs	undone_by	shell	raises the kind under the name of the code
 rust/crates/value/src/error.rs	with_expected_calibration_bound	shell	puts a finite bound into the context
+rust/crates/value/src/error.rs	with_rejected_grant_root	shell	Writes the supplied root id and version to context and passes the optional current version and pool to with_known.
 rust/crates/value/src/error/after_apply.rs	from	shell	Delegates anomaly conversion to MayStand::behind and MayStand::into_anomaly.
+rust/crates/value/src/error/anomaly.rs	worded	shell	Passes through an owned String or copies the characters of a borrowed String or str into an owned String.
 rust/crates/value/src/error/facts.rs	answer_floor	shell	reads one number
-rust/crates/value/src/error/facts.rs	current_lineage	shell	all_of_three of the verified facts_step decides
 rust/crates/value/src/error/facts.rs	current_root_version	shell	reads one number
 rust/crates/value/src/error/facts.rs	epoch_in_force	shell	reads one number
 rust/crates/value/src/error/facts.rs	head_moved	shell	tells each field of the head, and the suspension that it holds
@@ -41094,8 +41095,15 @@ rust/crates/value/src/error/facts.rs	taken_name	shell	reads one text
 rust/crates/value/src/error/facts.rs	text	shell	reads the text under a key, and none where it is another kind of value
 rust/crates/value/src/error/facts.rs	time	shell	reads the signed number under a key, and none where it is another kind of value
 rust/crates/value/src/error/facts.rs	undone	shell	all_of_three of the verified facts_step decides
+rust/crates/value/src/error/facts.rs	with_answer_floor	shell	Converts the supplied position to JSON and forwards it under ANSWER_FLOOR to with_context.
+rust/crates/value/src/error/facts.rs	with_current_root_version	shell	Forwards the supplied version under ROOT_VERSION to with_context.
+rust/crates/value/src/error/facts.rs	with_epoch_in_force	shell	Forwards the supplied writer epoch under EPOCH to with_context.
+rust/crates/value/src/error/facts.rs	with_held_scope	shell	Wraps the supplied writer scope in Some for with_scope.
 rust/crates/value/src/error/facts.rs	with_missing_evidence	shell	tells the kind as a text
+rust/crates/value/src/error/facts.rs	with_scope	shell	Encodes the database as hex and passes the four optional writer fields to with_known, which preserves existing entries on absence.
 rust/crates/value/src/error/facts.rs	with_table	shell	tells the table as a text
+rust/crates/value/src/error/facts.rs	with_taken_name	shell	Copies the supplied name into the NAME context field through with_context.
+rust/crates/value/src/error/facts.rs	with_undone	shell	Writes the database, marker, cap and the time returned by reading::cut_time into the refusal context.
 rust/crates/value/src/error/facts.rs	without_writer_scope	shell	Removes writer and suspension context and clears the message when a scope marker is present.
 rust/crates/value/src/error/public.rs	code	shell	Passes the canonical name to named for the same detail.
 rust/crates/value/src/error/public.rs	declaration	shell	Unwraps the lookup of a private Detail constructed from a declared constant or an accepted wire tag.
@@ -41318,6 +41326,7 @@ rust/crates/value/src/logical.rs	validate_maybe	shell	Traverses logical types an
 rust/crates/value/src/logical.rs	validate_run_child	shell	Traverses logical types and assembles ordered legs around logical_step
 rust/crates/value/src/logical.rs	validate_union	shell	Traverses logical types and assembles ordered legs around logical_step
 rust/crates/value/src/logical.rs	visit_unencoded_legs	shell	Traverses logical types and assembles ordered legs around logical_step
+rust/crates/value/src/needed.rs	fmt	shell	Writes the field name and the diagnostic selected by rule::words to the formatter.
 rust/crates/value/src/numeric.rs	cast_float	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/value/src/numeric.rs	cast_integer	shell	takes its decision from the verified `within_long`, and moves values around it
 rust/crates/value/src/numeric.rs	cast_number	shell	selects among cases and passes refusals on; nothing here is proved
