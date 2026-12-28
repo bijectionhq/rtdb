@@ -12,7 +12,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 GRAPH = ROOT / "tools/crate-graph"
 sys.path.insert(0, str(GRAPH))
-from ideal import MAP
+from ideal import LOGKEEPER_BAND_ONE, MAP
+from production_features import HARNESSES
 
 LOGKEEPER = "https://github.com/bijectionhq/logkeeper"
 PIN = "1" * 40
@@ -28,6 +29,7 @@ class StaticChecks(unittest.TestCase):
         for source in (
             *GRAPH.glob("*.py"),
             GRAPH / "inversions.allow",
+            GRAPH / "external-consumers",
             ROOT / "dev/architecture/README.md",
             ROOT / "dev/check-static.sh",
             ROOT / "dev/check-s3e-boundary.py",
@@ -44,15 +46,19 @@ class StaticChecks(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
 
-        cls.write("Cargo.toml", '[workspace]\nmembers = ["rust/crates/*"]\n\n[workspace.dependencies]\n' + "".join(
-            f'{name} = {{ git = "{LOGKEEPER}.git", rev = "{PIN}" }}\n' for name in ("logkeeper", "logkeeper-local")
+        engine = sorted({"logkeeper", "logkeeper-local"}.union(*LOGKEEPER_BAND_ONE.values()))
+        default_members = [f"rust/crates/{name.removeprefix('rtdb-')}" for name in MAP if name not in HARNESSES]
+        cls.write("Cargo.toml", '[workspace]\nmembers = ["rust/crates/*"]\n'
+                  f"default-members = {json.dumps(default_members)}\n\n[workspace.dependencies]\n" + "".join(
+            f'{name} = {{ git = "{LOGKEEPER}.git", rev = "{PIN}" }}\n' for name in engine
         ))
         lock = "version = 4\n" + "".join(
             f'\n[[package]]\nname = "{name}"\nversion = "0.1.0"\nsource = "git+{LOGKEEPER}.git?rev={PIN}#{PIN}"\n'
-            for name in ("logkeeper", "logkeeper-local")
+            for name in engine
         )
         cls.write("Cargo.lock", lock + "".join(
-            f'\n[[package]]\nname = "{name}"\nversion = "0.1.0"\n' for name in sorted(MAP)
+            f'\n[[package]]\nname = "{name}"\nversion = "0.1.0"\ndependencies = {json.dumps(cls.engine_edges(name))}\n'
+            for name in sorted(MAP)
         ))
         cls.write("contracts/topology.json", json.dumps({"external_contracts": {"logkeeper": {
             "repository": LOGKEEPER + ".git", "module_path": "deploy/terraform/logkeeper-cluster", "revision": PIN, "iam": "contracts/iam.json",
@@ -74,15 +80,32 @@ class StaticChecks(unittest.TestCase):
         }))
         for name in MAP:
             crate = f"rust/crates/{name.removeprefix('rtdb-')}"
-            cls.write(f"{crate}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\n')
+            manifest = f'[package]\nname = "{name}"\nversion = "0.1.0"\n'
+            if name == "rtdb-conformance":
+                manifest += "publish = false\n"
+            for kind, table in (("normal", "dependencies"), ("dev", "dev-dependencies"), ("build", "build-dependencies")):
+                if edges := sorted(LOGKEEPER_BAND_ONE.get((kind, name), ())):
+                    manifest += f"\n[{table}]\n" + "".join(f"{edge}.workspace = true\n" for edge in edges)
+            cls.write(f"{crate}/Cargo.toml", manifest)
             cls.write(f"{crate}/src/lib.rs", "")
         cls.write("rust/crates/format/src/lib.rs", "mod errors;\n")
+        cls.write("rust/crates/effects/src/lib.rs", "pub fn now() -> std::time::Instant { std::time::Instant::now() }\n")
         cls.write("rust/crates/format/src/errors.rs", 'const SCOPE: &str = "rtdb.format/invalid-artefact-scope";\n')
         cls.write("tools/crate-graph/root-entrypoints.allow", "")
+        # Its vocabulary names what each crate of the repository reads.
+        cls.write("tools/crate-graph/error_codes.py", "def main(arguments, loaded):\n    return 0\n")
+        cls.write("tools/crate-graph/third_party.json", "{}")
+        cls.write("tools/crate-graph/kernel-vocabulary.baseline", "")
         # It reads the whole Terraform text, and its own planted errors are in verification/storage_rights_selftest.py.
         cls.write("verification/storage_rights.py", "")
         # It lists the sources with git, and `--self-test` runs its controls.
         cls.write("verification/credential_fields.py", "")
+        # They read the schemas, contracts and Terraform text of the whole repository.
+        for lint in (
+            "proto-schemas", "schema-families", "signing-domains", "stored-growth", "telemetry-contract",
+            "topology-contract", "verification-contract",
+        ):
+            cls.write(f"dev/lint-{lint}.py", "")
         cls.write("tools/crate-graph/persisted-names.json", json.dumps({
             "names": {"error.code": ["rtdb.format/invalid-artefact-scope"]},
         }))
@@ -92,6 +115,14 @@ class StaticChecks(unittest.TestCase):
                 "require": {"error module": "mod errors;"},
             }],
         }))
+
+        # `stalerefs.py` lists the tracked prose, and this repository tracks none.
+        cls.write("tools/crate-graph/stale-refs.baseline", "0\n")
+        subprocess.run(["git", "init", "--quiet", str(cls.tree)], check=True)
+
+    @staticmethod
+    def engine_edges(name):
+        return sorted({edge for (_, source), edges in LOGKEEPER_BAND_ONE.items() if source == name for edge in edges})
 
     @classmethod
     def write(cls, relative_path, source):
