@@ -1314,6 +1314,11 @@ class StorageShellTests(ShellCase):
              'if name == DELETE_UNITS_FIELD { return EventColumn::Units; }', 'if name == DELETE_UNITS_FIELD { return EventColumn::Other; }'),
             ("internal event projection carries delete units and the retry horizon",
              'EventColumn::Units | EventColumn::RetryHorizon => Step::Keep', 'EventColumn::Units | EventColumn::RetryHorizon => Step::Skip'),
+            ("compaction carries the delete units column if any input has it",
+             'inputs.iter().any(|input| input.data.reader.schema().index_of(field).is_ok())',
+             'inputs.iter().all(|input| input.data.reader.schema().index_of(field).is_ok())'),
+            ("compaction carries the delete units column if any input has it",
+             'redacted_leg, include_units,', 'redacted_leg, include_units: false,'),
         ):
             self.check_rejected_replacements("authz-event-custody", law, original, (mutant,))
 

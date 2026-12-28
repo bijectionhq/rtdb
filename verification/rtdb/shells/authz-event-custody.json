@@ -48,7 +48,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "compaction selects a fixed output column whenever an input carries admission evidence": "(?s)let include_admissions = inputs\\.iter\\(\\)\\.any\\(\\|input\\| input\\.data\\.reader\\.schema\\(\\)\\.index_of\\(rtdb_format::event::WRITE_ADMISSION_FIELD\\)\\.is_ok\\(\\)\\);.*?put, iid_encoding: None, recency: false, include_origins, include_admissions, positions, redacted_leg,"
+        "compaction carries the delete units column if any input has it": "(?s)fn any_has\\([^{}]*\\{\\s*inputs\\.iter\\(\\)\\.any\\(\\|input\\| input\\.data\\.reader\\.schema\\(\\)\\.index_of\\(field\\)\\.is_ok\\(\\)\\)\\s*\\}.*?fn merged_schema\\([^{}]*\\{\\s*let include_units = any_has\\(inputs, rtdb_format::event::DELETE_UNITS_FIELD\\);.*?Ok\\(OutputSchema \\{[^{}]*\\bredacted_leg, include_units,"
       }
     }
   ]
