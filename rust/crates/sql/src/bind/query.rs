@@ -10,7 +10,7 @@ use rtdb_value::{
 };
 
 use crate::column_bindings::HiddenColumn;
-use crate::expression::{BindQuery, ExpressionBinder, ExpressionState, ReplacementKey, Replacements, aggregate_type, expr_key};
+use crate::expression::{BindQuery, ExpressionBinder, ExpressionState, ReplacementKey, Replacements, aggregate_type, expr_key, order_column};
 use crate::planning_diagnostic::PlanningDiagnostic;
 use crate::query_bind_step::{self, DistinctOrderMode};
 use crate::subquery::{DeferredExpressionInput, ExpressionAttachment, ExpressionInput, ExpressionScope};
@@ -322,13 +322,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     fn bind_query_order_by(&mut self, mut input: Arc<Relation>, expressions: &[ast::OrderByExpr]) -> Result<Arc<Relation>> {
         let fields = input.schema().fields().to_vec();
         let order = expressions.iter().map(|order| {
-            if let Some(index) = ordinal(&order.expr)? {
-                let expr = fields.get(index).ok_or_else(|| error("ORDER BY position is out of range"))?.expression();
-                let (descending, nulls_first) = crate::sql_step::sort_flags(order.descending, order.nulls_first);
-                Ok(SortExpr { expr, descending, nulls_first })
-            } else {
-                self.expression_binder().relational_sort_expr(order, &mut input, &BTreeMap::new())
-            }
+            let column = order_column(&order.expr, &fields)?;
+            self.expression_binder().relational_sort_expr(order, &mut input, column)
         }).collect::<Result<_>>()?;
         input = Arc::new(input.sort(order)?);
         if input.schema().len() != fields.len() {
@@ -761,8 +756,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         if !aggregates.is_empty() {
             return Err(error("Aggregate functions are not allowed directly in ORDER BY"));
         }
-        let expr = if let Some(index) = ordinal(&expression.expr)? {
-            fields.get(index).ok_or_else(|| error("ORDER BY position is out of range"))?.expression()
+        let expr = if let Some(column) = order_column(&expression.expr, fields)? {
+            column
         } else {
             let mut expression_input = match grouped_source {
                 Some(source) => ExpressionInput::Grouped { input, source },

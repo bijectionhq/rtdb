@@ -113,6 +113,7 @@
     "proof::flight_step::resource_owner_matches": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::sql_step::minimum_magnitude": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::extraction": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::order_field_step": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::sort_flags": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::numeric_shape": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::window_name_allowed": "rust/crates/sql/src/sql_step.rs",
@@ -140,6 +141,7 @@
     "proof::sql_step::lead_lag_arity_verdict": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::offset_fits": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::window_offset": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::parameter_binding_step": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::parameter_one_based_to_zero_based": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::hex_literal_len_valid": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::arithmetic_needs_real_widening": "rust/crates/sql/src/sql_step.rs",
@@ -167,6 +169,40 @@
     "proof::sql_step::widening_step": "rust/crates/sql/src/sql_step.rs"
   },
   "controls": {
+    "sql_parameter_drops_declaration": {
+      "defect": "A parameter loses the declared type of its slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(ty) => ty,\n        None => untyped,",
+          "replace": "Some(_) => untyped,\n        None => untyped,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "parameter_binding_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_order_outside_output_rebinds": {
+      "defect": "An invalid ORDER BY position proceeds to ordinary expression binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(i) => Err(i),",
+          "replace": "Some(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "order_field_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "sql_minimum_off_by_one": {
       "defect": "The most negative i64 is mistaken for the negation of the maximum positive value.",
       "mutate": [{"file":"rust/crates/sql/src/sql_step.rs","find":"digits == \"9223372036854775808\"","replace":"digits == \"9223372036854775807\""}],

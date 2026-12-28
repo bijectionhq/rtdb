@@ -193,6 +193,12 @@ fn binary_string(prefix: &str, hex: &str) -> Result<Expr> {
     Ok(Expr::Literal(Value::Binary(bytes)))
 }
 
+pub(crate) fn order_column(expression: &ast::Expr, fields: &[Field]) -> Result<Option<Expr>> {
+    let field = sql_step::order_field_step(ordinal(expression)?, fields)
+        .map_err(|_| error("ORDER BY position is out of range"))?;
+    Ok(field.map(Field::expression))
+}
+
 impl ExpressionBinder<'_, '_> {
     pub(crate) fn bind_subquery(&mut self, query: &ast::Query) -> Result<Arc<Relation>> {
         self.queries.bind_query(self.state, query)
@@ -216,19 +222,13 @@ impl ExpressionBinder<'_, '_> {
         &mut self,
         order: &ast::OrderByExpr,
         input: &mut Arc<Relation>,
-        replacements: &Replacements,
+        column: Option<Expr>,
     ) -> Result<SortExpr> {
-        let expr = if let Some(index) = ordinal(&order.expr)? {
-            input
-                .schema()
-                .fields()
-                .get(index)
-                .ok_or_else(|| error("ORDER BY position is out of range"))?
-                .expression()
-        } else {
-            self.relational_expr(&order.expr, input, replacements)?
+        let expr = match column {
+            Some(column) => column,
+            None => self.relational_expr(&order.expr, input, &Replacements::new())?,
         };
-        let (descending, nulls_first) = crate::sql_step::sort_flags(order.descending, order.nulls_first);
+        let (descending, nulls_first) = sql_step::sort_flags(order.descending, order.nulls_first);
         Ok(SortExpr { expr, descending, nulls_first })
     }
 
@@ -425,17 +425,10 @@ impl ExpressionBinder<'_, '_> {
     }
 
     fn parameter_value(&mut self, index: Option<usize>) -> Result<Expr> {
-        let idx = sql_step::parameter_one_based_to_zero_based(index)
-            .ok_or_else(|| error("Invalid parameter index"))?;
-        Ok(self.state.ids.parameter(
-            idx,
-            self.state
-                .options
-                .parameter_types
-                .get(&idx)
-                .cloned()
-                .unwrap_or(LogicalType::Nothing),
-        ))
+        let (slot, ty) = sql_step::parameter_binding_step(
+            index, |slot| self.state.options.parameter_types.get(&slot).cloned(), LogicalType::Nothing,
+        ).ok_or_else(|| error("Invalid parameter index"))?;
+        Ok(self.state.ids.parameter(slot, ty))
     }
 
     fn predicate_value(
@@ -994,7 +987,8 @@ impl ExpressionBinder<'_, '_> {
         }
         let mut bound_order = Vec::new();
         for order in order_by {
-            bound_order.push(self.relational_sort_expr(order, input, &BTreeMap::new())?);
+            let column = order_column(&order.expr, input.schema().fields())?;
+            bound_order.push(self.relational_sort_expr(order, input, column)?);
         }
         let is_distinct = match step::quantifier(form, distinct) {
             Quantifier::All => false,

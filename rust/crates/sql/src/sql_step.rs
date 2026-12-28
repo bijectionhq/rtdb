@@ -765,6 +765,38 @@ pub(crate) fn parameter_one_based_to_zero_based(index: Option<usize>) -> Option<
     }
 }
 
+/// Look up the declaration at the slot used by the plan.
+/// An undeclared parameter keeps the slot and takes the untyped marker.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|slot: usize| #[trigger] call_requires(declared, (slot,)),
+    ensures
+        out is None <==> (index is None || index == Some(0usize)),
+        out matches Some((slot, ty)) ==> (index matches Some(one) && one == slot + 1)
+            && (call_ensures(declared, (slot,), Some(ty))
+                || (ty == untyped && call_ensures(declared, (slot,), None::<T>))),
+))]
+pub(crate) fn parameter_binding_step<T, F: FnOnce(usize) -> Option<T>>(
+    index: Option<usize>, declared: F, untyped: T,
+) -> Option<(usize, T)> {
+    let slot = parameter_one_based_to_zero_based(index)?;
+    let ty = match declared(slot) {
+        Some(ty) => ty,
+        None => untyped,
+    };
+    Some((slot, ty))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn parameters_read_their_zero_based_slot_only_after_validation() {
+    for index in [None, Some(0)] {
+        assert_eq!(parameter_binding_step(index, |_| panic!(), 0), None);
+    }
+    assert_eq!(parameter_binding_step(Some(1), |i| [7, 9].get(i).copied(), 0), Some((0, 7)));
+    assert_eq!(parameter_binding_step(Some(2), |i| [7, 9].get(i).copied(), 0), Some((1, 9)));
+    assert_eq!(parameter_binding_step(Some(3), |i| [7, 9].get(i).copied(), 0), Some((2, 0)));
+}
+
 /// Only this exact token after a minus bypasses the positive i64 parser.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> digits@ == "9223372036854775808"@,
@@ -1163,6 +1195,38 @@ pub(crate) fn report_bypassed(
     terminal_stands_alone: bool,
 ) -> bool {
     has_terminal && (!terminal_is_caller_error || terminal_stands_alone)
+}
+
+/// An ordinal indexes the visible output, even when binding earlier keys added hidden fields.
+/// Only an expression without an ordinal may continue to ordinary name resolution.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match position {
+        None => out == Ok::<Option<&T>, usize>(None),
+        Some(i) => match out {
+            Ok(Some(field)) => i < fields@.len() && *field == fields@[i as int],
+            Ok(None) => false,
+            Err(index) => i >= fields@.len() && index == i,
+        },
+    },
+))]
+pub(crate) fn order_field_step<T>(position: Option<usize>, fields: &[T]) -> Result<Option<&T>, usize> {
+    match position {
+        None => Ok(None),
+        Some(i) if i < fields.len() => Ok(Some(&fields[i])),
+        Some(i) => Err(i),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn an_out_of_range_order_key_never_falls_back_to_an_expression() {
+    let fields = [7, 11];
+    assert_eq!(order_field_step(None, &fields), Ok(None));
+    assert_eq!(order_field_step(Some(0), &fields), Ok(Some(&7)));
+    assert_eq!(order_field_step(Some(1), &fields), Ok(Some(&11)));
+    assert_eq!(order_field_step(Some(2), &fields), Err(2));
+    assert_eq!(order_field_step(Some(usize::MAX), &fields), Err(usize::MAX));
+    assert_eq!(order_field_step::<u8>(Some(0), &[]), Err(0));
 }
 
 /// SQL orders ascending by default. An explicit NULLS clause overrides either direction.

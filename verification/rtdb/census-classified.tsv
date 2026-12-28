@@ -31685,11 +31685,11 @@ rust/crates/sql/src/bind/query.rs	bind_join_rhs	shell	thin SQL query-binding she
 rust/crates/sql/src/bind/query.rs	bind_plain_join	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	bind_query	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	bind_query_limit_fetch	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	bind_query_order_by	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	bind_query_order_by	shell	Resolves order_column against the original output before binding relational keys and projecting away added fields.
 rust/crates/sql/src/bind/query.rs	bind_records	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	bind_records_register	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	bind_select_expr_item	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	bind_select_order_item	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	bind_select_order_item	shell	Checks aggregate syntax before order_column and binds non-positional keys in their grouped or relational scope.
 rust/crates/sql/src/bind/query.rs	bind_select_windows	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	bind_set_operation	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	bind_single_group_expr	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
@@ -31905,7 +31905,8 @@ rust/crates/sql/src/expression.rs	negated	shell	thin SQL planner/AST shell deleg
 rust/crates/sql/src/expression.rs	new	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	nullif	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	object_name_str	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/expression.rs	parameter_value	shell	Converts the one-based parameter position and supplies its declared type to PlanIds
+rust/crates/sql/src/expression.rs	order_column	shell	Projects the visible field selected by order_field_step and renders a rejected ordinal as a planning diagnostic.
+rust/crates/sql/src/expression.rs	parameter_value	shell	Supplies parameter_binding_step with the declaration lookup and passes its slot and type to PlanIds.
 rust/crates/sql/src/expression.rs	parse_signed_i64_literal	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	pattern_value	shell	Binds pattern and period predicates and applies predicate polarity after regex matching
 rust/crates/sql/src/expression.rs	percentile	shell	Binds the fraction accepted by fraction_fits and the key returned by percentile_order before constructing the ordered aggregate
@@ -31921,7 +31922,7 @@ rust/crates/sql/src/expression.rs	regexp_replace_literal	shell	thin SQL planner/
 rust/crates/sql/src/expression.rs	reject_ambiguous_columns	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	reject_array_concat	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	relational_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/expression.rs	relational_sort_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	relational_sort_expr	shell	Uses the column selected by order_field_step or binds the relational expression and applies sort_flags.
 rust/crates/sql/src/expression.rs	row_constructor	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	scalar_arguments	shell	Binds the slots chosen by scalar_inputs and bind_argument in source order. The scalar-trace law checks that argument_rule and argument_demand feed the actual expression before argument_suffix updates reachability.
 rust/crates/sql/src/expression.rs	scalar_literal	shell	Calls UUID cast, URI, keyword and duration decoders for typed literals

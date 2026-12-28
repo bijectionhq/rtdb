@@ -94572,6 +94572,7 @@
         "rtdb_sql::sql_step::numeric_shape": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::offset_fits": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::overlaps_arity_valid": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::parameter_binding_step": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::parameter_one_based_to_zero_based": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::path_minus": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::prepare_child_layer": "rust/crates/sql/src/sql_step.rs",
@@ -94582,6 +94583,7 @@
         "rtdb_sql::sql_step::signed_index": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::signed_path": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::single_prepared_statement_ok": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::order_field_step": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::sort_flags": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::sql_decimal_spec": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::temporal_call_precision_ok": "rust/crates/sql/src/sql_step.rs",
@@ -95210,6 +95212,13 @@
           "find": "None => default_length(&replacement)?,",
           "replace": "None => default_length(&target)?,"
         },
+        "sql_parameter_drops_declaration": {
+          "function": "rtdb_sql::sql_step::parameter_binding_step",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(ty) => ty,\n        None => untyped,",
+          "replace": "Some(_) => untyped,\n        None => untyped,",
+          "defect": "A parameter loses the declared type of its slot."
+        },
         "sql_param_index_no_shift": {
           "function": "rtdb_sql::sql_step::parameter_one_based_to_zero_based",
           "file": "rust/crates/sql/src/sql_step.rs",
@@ -95414,6 +95423,13 @@
           "file": "rust/crates/sql/src/expression/expression_step.rs",
           "find": "EffectDemand::Coalesce if null_result => SleepAnswer::Null,",
           "replace": "EffectDemand::Coalesce => SleepAnswer::Null,"
+        },
+        "sql_order_outside_output_rebinds": {
+          "function": "rtdb_sql::sql_step::order_field_step",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(i) => Err(i),",
+          "replace": "Some(_) => Ok(None),",
+          "defect": "An invalid ORDER BY position proceeds to ordinary expression binding."
         },
         "sql_sort_direction_default": {
           "function": "rtdb_sql::sql_step::sort_flags",
