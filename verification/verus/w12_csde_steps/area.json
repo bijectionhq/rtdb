@@ -157,7 +157,9 @@
     "proof::laws::decide_step_invariants_hold": "verification/verus/w12_csde_steps/laws.rs",
     "proof::laws::head_access_step_invariants_hold": "verification/verus/w12_csde_steps/laws.rs",
     "proof::laws::birth_step_invariants_hold": "verification/verus/w12_csde_steps/laws.rs",
-    "proof::laws::swap_step_invariants_hold": "verification/verus/w12_csde_steps/laws.rs"
+    "proof::laws::swap_step_invariants_hold": "verification/verus/w12_csde_steps/laws.rs",
+    "proof::feed_standing_step::ends_at": "rust/crates/cell-registers/src/feed_standing/step.rs",
+    "proof::feed_standing_step::reaches_hint": "rust/crates/cell-registers/src/feed_standing/step.rs"
   },
   "controls": {
     "cell_floor_accepts_foreign_head": {
@@ -2354,6 +2356,40 @@
         {
           "file": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
           "function": "reopen_completed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_end_matches_the_head": {
+      "defect": "Accepts a standing whose end lies past the head that was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/feed_standing/step.rs",
+          "find": "{ end == through }",
+          "replace": "{ end >= through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/feed_standing/step.rs",
+          "function": "ends_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hint_at_the_head_is_unanswered": {
+      "defect": "Refuses a hint that names the exact head of a live log.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/feed_standing/step.rs",
+          "find": "Some(at) => lost || at <= through,",
+          "replace": "Some(at) => lost || at < through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/feed_standing/step.rs",
+          "function": "reaches_hint",
           "category": "postcondition not satisfied"
         }
       ]

@@ -65,7 +65,10 @@
     "proof::text_step::in_ranges": "rust/crates/text/src/text_step.rs",
     "proof::text_step::read_header": "rust/crates/text/src/text_step.rs",
     "proof::text_step::write_header": "rust/crates/text/src/text_step.rs",
-    "proof::laws::declaration_round_trip": "verification/verus/w14_c06_steps/laws.rs"
+    "proof::laws::declaration_round_trip": "verification/verus/w14_c06_steps/laws.rs",
+    "proof::served_step::stands_on_birth": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::follows": "rust/crates/served/src/served/served_step.rs",
+    "proof::served_step::reaches": "rust/crates/served/src/served/served_step.rs"
   },
   "controls": {
     "declaration_changes_version": {
@@ -832,6 +835,57 @@
         {
           "file": "rust/crates/text/src/text_step.rs",
           "function": "analyzer_extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_history_implies_birth": {
+      "defect": "Accepts a history with no birth solely because its position is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "pub fn stands_on_birth(born: bool, through: u64) -> bool { born && through == 0 }",
+          "replace": "pub fn stands_on_birth(born: bool, through: u64) -> bool { through == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "function": "stands_on_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "continue_under_a_foreign_cut": {
+      "defect": "Accepts the next row even when its cut differs.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "pub fn follows(seen: u64, at: u64, same_cut: bool) -> bool { seen < u64::MAX && at == seen + 1 && same_cut }",
+          "replace": "pub fn follows(seen: u64, at: u64, same_cut: bool) -> bool { seen < u64::MAX && at == seen + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_a_history_past_the_target": {
+      "defect": "Treats a read past the requested position as an exact match.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ last == through }",
+          "replace": "{ last >= through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "function": "reaches",
           "category": "postcondition not satisfied"
         }
       ]

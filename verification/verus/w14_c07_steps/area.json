@@ -127,7 +127,8 @@
     "proof::laws::several_tasks_are_never_one": "verification/verus/w14_c07_steps/laws.rs",
     "proof::laws::stated_limits_keep_their_order": "verification/verus/w14_c07_steps/laws.rs",
     "proof::laws::right_operand_excludes_its_own_precedence": "verification/verus/w14_c07_steps/laws.rs",
-    "proof::laws::a_plain_axis_is_the_only_one": "verification/verus/w14_c07_steps/laws.rs"
+    "proof::laws::a_plain_axis_is_the_only_one": "verification/verus/w14_c07_steps/laws.rs",
+    "proof::process_step::owns_domain": "rust/crates/host/src/process/process_step.rs"
   },
   "controls": {
     "w14_c07_process_covers_unpublished": {
@@ -1826,6 +1827,23 @@
         {
           "file": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
           "function": "registry_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "open_a_foreign_domain": {
+      "defect": "Accepts a different storage domain from the one recorded for the pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "recorded == opened",
+          "replace": "recorded != opened"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "owns_domain",
           "category": "postcondition not satisfied"
         }
       ]

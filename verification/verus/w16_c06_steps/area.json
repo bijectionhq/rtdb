@@ -123,7 +123,8 @@
     "proof::page_policy::loads_routers": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::samples_text": "rust/crates/query/src/sections/read/page_policy.rs",
     "proof::page_policy::wrong_posting": "rust/crates/query/src/sections/read/page_policy.rs",
-    "proof::page_policy::reads_group_carry": "rust/crates/query/src/sections/read/page_policy.rs"
+    "proof::page_policy::reads_group_carry": "rust/crates/query/src/sections/read/page_policy.rs",
+    "proof::restore_step::admits_restore": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs"
   },
   "controls": {
     "w16_c06_steps_scan_costs": {
@@ -1754,6 +1755,23 @@
         {
           "file": "rust/crates/query/src/sections/read/page_policy.rs",
           "function": "reads_group_carry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_after_revision_change": {
+      "defect": "Ignores a change of revision since admission of the restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
+          "find": "revision == expected && !loss_reserved\n}",
+          "replace": "!loss_reserved\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
+          "function": "admits_restore",
           "category": "postcondition not satisfied"
         }
       ]

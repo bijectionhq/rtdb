@@ -66,7 +66,10 @@
     "proof::laws::searches_that_meet_share_no_key": "verification/verus/w16_c04_steps/laws.rs",
     "proof::laws::a_widened_witness_stays_true": "verification/verus/w16_c04_steps/laws.rs",
     "proof::laws::a_charge_grows_with_its_request": "verification/verus/w16_c04_steps/laws.rs",
-    "proof::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs"
+    "proof::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
+    "proof::timing_step::covers_rate": "rust/crates/cell-registers/src/timing_step.rs",
+    "proof::timing_step::widened": "rust/crates/cell-registers/src/timing_step.rs",
+    "proof::session_service_step::refuses_header": "rust/crates/native-api/src/grpc/session_service_step.rs"
   },
   "controls": {
     "w16_c04_wkb_dimensions": {
@@ -830,6 +833,57 @@
         {
           "file": "rust/crates/storage-encoding/src/keyed_step.rs",
           "function": "was_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reject_the_sampled_rate": {
+      "defect": "Rejects a clock rate equal to the sampled rate.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
+          "find": "pub(super) fn covers_rate(rate: u32, sampled: u32) -> bool { rate <= sampled }",
+          "replace": "pub(super) fn covers_rate(rate: u32, sampled: u32) -> bool { rate < sampled }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
+          "function": "covers_rate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "widen_the_upper_bound_only": {
+      "defect": "Leaves the lower bound unchanged when the allowed lead increases.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
+          "find": "let low = lo as i128 - (ahead - sampled_ahead) as i128;",
+          "replace": "let low = lo as i128;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/timing_step.rs",
+          "function": "widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reject_known_rtdb_headers": {
+      "defect": "Rejects a recognized RTDB header and lets an unknown one pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "find": "    names_rtdb && !known",
+          "replace": "    names_rtdb && known"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/session_service_step.rs",
+          "function": "refuses_header",
           "category": "postcondition not satisfied"
         }
       ]

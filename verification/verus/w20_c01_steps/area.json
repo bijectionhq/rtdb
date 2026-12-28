@@ -51,7 +51,9 @@
     "proof::laws::an_old_record_is_judged_by_its_place": "verification/verus/w20_c01_steps/laws.rs",
     "proof::laws::overdue_buckets_are_told_in_any_order": "verification/verus/w20_c01_steps/laws.rs",
     "proof::laws::a_type_names_one_width": "verification/verus/w20_c01_steps/laws.rs",
-    "proof::laws::run_ends_are_integers": "verification/verus/w20_c01_steps/laws.rs"
+    "proof::laws::run_ends_are_integers": "verification/verus/w20_c01_steps/laws.rs",
+    "proof::loss_step::ends_at_cut": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+    "proof::loss_step::is_reserved": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs"
   },
   "controls": {
     "w20_c01_reads_is_after": {
@@ -577,6 +579,40 @@
         {
           "file": "rust/crates/storage-encoding/src/column_type.rs",
           "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cursor_short_of_the_cut": {
+      "defect": "Accepts a cursor ending before the cut that its successor continues.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "find": "    same_database && end == through",
+          "replace": "    same_database && end <= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "function": "ends_at_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reserve_for_the_wrong_successor": {
+      "defect": "Accepts another successor's reservation at the same cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "find": "same_successor && same_order && reserved == through && holds_version(found, expected)",
+          "replace": "same_order && reserved == through && holds_version(found, expected)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
+          "function": "is_reserved",
           "category": "postcondition not satisfied"
         }
       ]
