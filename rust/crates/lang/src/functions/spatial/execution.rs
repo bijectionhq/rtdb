@@ -317,7 +317,7 @@ fn extend_arcs(
 ) -> Result<()> {
     work.charge(path.len()).map_err(geometry_error)?;
     for [a, b] in path.array_windows::<2>() {
-        if a[1].abs() < 90.0 && b[1].abs() < 90.0 {
+        if spatial_step::bounded_arc(a[1].abs() < 90.0, b[1].abs() < 90.0) {
             let [lo, bottom, hi, top] = arcs::arc_bounds(*a, *b);
             *south = (*south).min(bottom);
             *north = (*north).max(top);
@@ -416,6 +416,21 @@ impl ExtentState {
         }
     }
 
+    fn record_vertex(&mut self, [x, y]: Pos) {
+        use spatial_step::Vertex;
+        self.south = self.south.min(y);
+        self.north = self.north.max(y);
+        match spatial_step::vertex_step(y.abs() == 90.0, self.full_turn, x == -180.0) {
+            Vertex::Pole => self.pole_x = longitude(x),
+            Vertex::Covered => {}
+            Vertex::Span(seam) => {
+                if seam { self.seam = x; }
+                let x = longitude(x);
+                self.spans.push((x, x));
+            }
+        }
+    }
+
     fn extend(&mut self, geometry: &Geometry, work: &mut GeometryWork) -> Result<()> {
         let count = geometry.position_count();
         if count == 0 { return Ok(()); }
@@ -429,18 +444,7 @@ impl ExtentState {
             let batch = count.saturating_add(edges.saturating_mul(2));
             reserve_batch(&mut self.spans, &mut self.spans_bytes, batch, work, merge_spans)?;
         }
-        geometry.for_each(|&[x, y]| {
-            self.south = self.south.min(y);
-            self.north = self.north.max(y);
-            // A pole has no preferred longitude. A path ending there
-            // occupies only the meridian of its other endpoint.
-            if y.abs() == 90.0 {
-                self.pole_x = longitude(x);
-            } else if !self.full_turn {
-                if x == -180.0 { self.seam = x; }
-                self.spans.push((longitude(x), longitude(x)));
-            }
-        });
+        geometry.for_each(|&point| self.record_vertex(point));
         for path in paths {
             extend_arcs(path, &mut self.spans, &mut self.south, &mut self.north, self.full_turn, work)?;
         }
@@ -449,17 +453,22 @@ impl ExtentState {
             self.spans = Vec::new();
         }
         if self.collect_samples {
-            let level = arcs::direction([0., self.south]);
-            if level == arcs::direction([0., self.north]) && level != arcs::direction([0., 0.]) {
-                reserve_batch(&mut self.samples, &mut self.samples_bytes, count, work, |xs| {
-                    xs.sort_unstable_by(f64::total_cmp);
-                    xs.dedup();
-                })?;
-                geometry.for_each(|&[x, _]| self.samples.push(x));
-            } else {
-                work.release(std::mem::take(&mut self.samples_bytes));
-                self.samples = Vec::new();
-            }
+            self.update_samples(geometry, count, work)?;
+        }
+        Ok(())
+    }
+
+    fn update_samples(&mut self, geometry: &Geometry, count: usize, work: &mut GeometryWork) -> Result<()> {
+        let level = arcs::direction([0., self.south]);
+        if spatial_step::keep_samples(level == arcs::direction([0., self.north]), level == arcs::direction([0., 0.])) {
+            reserve_batch(&mut self.samples, &mut self.samples_bytes, count, work, |xs| {
+                xs.sort_unstable_by(f64::total_cmp);
+                xs.dedup();
+            })?;
+            geometry.for_each(|&[x, _]| self.samples.push(x));
+        } else {
+            work.release(std::mem::take(&mut self.samples_bytes));
+            self.samples = Vec::new();
         }
         Ok(())
     }
@@ -807,8 +816,8 @@ fn num_geometries(geometry: &Geometry) -> usize {
     match (&geometry.coords, geometry.kind) {
         (Coords::Empty, _) => 0,
         (Coords::Point(_), _) => 1,
-        (Coords::Points(points), _) => usize::from(!points.is_empty()),
-        (Coords::Lines(rings), Kind::Polygon) => usize::from(!rings.is_empty()),
+        (Coords::Points(points), _) => spatial_step::simple_count(points.len()),
+        (Coords::Lines(rings), Kind::Polygon) => spatial_step::simple_count(rings.len()),
         (Coords::Lines(lines), _) => lines.len(),
         (Coords::MultiPoint(points), _) => points.len(),
         (Coords::Polygons(polygons), _) => polygons.len(),
@@ -820,25 +829,24 @@ pub(super) fn eval_num_geometries(args: &[Value], ctx: &EvalContext<'_>) -> Resu
     eval_st_unary(args, ctx, |g, _| Ok(Value::I64(num_geometries(g) as i64)))
 }
 
-fn geometry_part(geometry: &Geometry, index: usize) -> Option<Geometry> {
+fn geometry_part(geometry: &Geometry, ordinal: i128) -> Option<Geometry> {
+    let index = spatial_step::part_index(ordinal, num_geometries(geometry))?;
     let space = geometry.space.clone();
     match (&geometry.coords, geometry.kind) {
         (Coords::Empty, _) => None,
-        (Coords::Point(_), _) => (index == 0).then(|| geometry.clone()),
-        (Coords::Points(points), _) => (index == 0 && !points.is_empty()).then(|| geometry.clone()),
-        (Coords::Lines(rings), Kind::Polygon) => (index == 0 && !rings.is_empty()).then(|| geometry.clone()),
+        (Coords::Point(_) | Coords::Points(_), _) | (Coords::Lines(_), Kind::Polygon) => Some(geometry.clone()),
         (Coords::MultiPoint(points), _) => {
             let point = *points.get(index)?;
             Some(Geometry::new(Kind::Point, point.map_or(Coords::Empty, Coords::Point), space))
         }
         (Coords::Lines(lines), _) => {
             let line = lines.get(index)?.clone();
-            let coords = if line.is_empty() { Coords::Empty } else { Coords::Points(line) };
+            let coords = spatial_step::part_coords(line.len(), Coords::Points(line), Coords::Empty);
             Some(Geometry::new(Kind::LineString, coords, space))
         }
         (Coords::Polygons(polygons), _) => {
             let rings = polygons.get(index)?.clone();
-            let coords = if rings.is_empty() { Coords::Empty } else { Coords::Lines(rings) };
+            let coords = spatial_step::part_coords(rings.len(), Coords::Lines(rings), Coords::Empty);
             Some(Geometry::new(Kind::Polygon, coords, space))
         }
         (Coords::Collection(members), _) => members.get(index).cloned(),
@@ -850,9 +858,7 @@ pub(super) fn eval_geometry_n(args: &[Value], ctx: &EvalContext<'_>) -> Result<V
     if spatial_step::pair_null(is_null(value), is_null(index)) { return Ok(Value::Null); }
     let Some(n) = integer(index) else { return Err(invalid("ST_GeometryN requires an integer index")); };
     eval_st_unary(std::slice::from_ref(value), ctx, |geometry, work| {
-        if n < 1 { return Ok(Value::Null); }
-        let Ok(zero_based) = usize::try_from(n - 1) else { return Ok(Value::Null); };
-        let Some(part) = geometry_part(geometry, zero_based) else { return Ok(Value::Null); };
+        let Some(part) = geometry_part(geometry, n) else { return Ok(Value::Null); };
         tagged_result(part, work)
     })
 }

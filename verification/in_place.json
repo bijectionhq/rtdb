@@ -65852,6 +65852,12 @@
         "rtdb_lang::functions::session_info::session_info_step::relation": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
         "rtdb_lang::functions::session_info::session_info_step::setting": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
         "rtdb_lang::functions::session_info::session_info_step::visible": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::bounded_arc": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::vertex_step": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::keep_samples": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::simple_count": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::part_index": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::part_coords": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::ordinate": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::region_and_operation": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::min_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -66263,6 +66269,48 @@
           "find": "Some(if count == 0 { 1 } else { count })",
           "replace": "Some(count)",
           "defect": "Reserves no space for the first collection member."
+        },
+        "spatial_pole_edge": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::bounded_arc",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    first_interior && last_interior\n",
+          "replace": "    first_interior || last_interior\n",
+          "defect": "Admits a polar endpoint to the arc extrema calculation."
+        },
+        "spatial_forget_seam": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::vertex_step",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "else { Vertex::Span(negative_seam) }",
+          "replace": "else { Vertex::Span(false) }",
+          "defect": "Forgets the negative spelling of the seam."
+        },
+        "spatial_equator_samples": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::keep_samples",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    level && !equator\n",
+          "replace": "    level && equator\n",
+          "defect": "Keeps the equator samples and loses the bowed parallel vertices."
+        },
+        "spatial_rings_are_parts": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::simple_count",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if components == 0 { 0 } else { 1 }",
+          "replace": "components",
+          "defect": "Treats each polygon ring as a separate geometry."
+        },
+        "spatial_last_part_lost": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::part_index",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "ordinal > count as i128",
+          "replace": "ordinal >= count as i128",
+          "defect": "Rejects the final top-level member."
+        },
+        "spatial_empty_part": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::part_coords",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if count == 0 { empty } else { populated }",
+          "replace": "populated",
+          "defect": "Emits a zero-length coordinate container for a typed empty part."
         },
         "envelope_full_turn": {
           "function": "rtdb_lang::functions::spatial::spatial_step::envelope_step",

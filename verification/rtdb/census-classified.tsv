@@ -37790,7 +37790,7 @@ rust/crates/lang/src/functions/spatial/execution.rs	envelope_parallel	shell	Spli
 rust/crates/lang/src/functions/spatial/execution.rs	envelope_side	shell	subdivides an envelope edge at safe angular steps
 rust/crates/lang/src/functions/spatial/execution.rs	eval_bound	shell	reads the requested envelope bound ordinate or SQL NULL for empty or null geometry
 rust/crates/lang/src/functions/spatial/execution.rs	eval_constructor	shell	propagates nulls and converts SQL arguments for geometry constructors
-rust/crates/lang/src/functions/spatial/execution.rs	eval_geometry_n	shell	validates the 1-based part index and encodes the selected member or SQL NULL
+rust/crates/lang/src/functions/spatial/execution.rs	eval_geometry_n	shell	Checks arity and integer type, passes the SQL ordinal to geometry_part and encodes a present member.
 rust/crates/lang/src/functions/spatial/execution.rs	eval_npoints	shell	returns the total coordinate count across a decoded geometry
 rust/crates/lang/src/functions/spatial/execution.rs	eval_num_geometries	shell	returns the top-level part count of a decoded geometry
 rust/crates/lang/src/functions/spatial/execution.rs	eval_ordinate	shell	Projects a point if present and wraps the coordinate chosen by ordinate or SQL NULL.
@@ -37810,12 +37810,12 @@ rust/crates/lang/src/functions/spatial/execution.rs	eval_st_topology	shell	check
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_unary	shell	evaluates unary ST_* accessors and conversions
 rust/crates/lang/src/functions/spatial/execution.rs	eval_st_within	shell	binds the within predicate
 rust/crates/lang/src/functions/spatial/execution.rs	evaluate_region	shell	reserves work, evaluates the decoded geometry and filters by past_lower_bound
-rust/crates/lang/src/functions/spatial/execution.rs	extend	shell	folds one geometry's positions, arcs, poles and parallel samples into the streaming extent state
-rust/crates/lang/src/functions/spatial/execution.rs	extend_arcs	shell	Accumulates arc bounds and keeps the full interval when polar_arc_step detects a pole.
+rust/crates/lang/src/functions/spatial/execution.rs	extend	shell	Charges and folds vertices and arcs, releasing full-turn spans and retaining parallel samples only when keep_samples selects them.
+rust/crates/lang/src/functions/spatial/execution.rs	extend_arcs	shell	Accumulates bounds for bounded_arc edges and keeps the full interval when polar_arc_step detects a pole.
 rust/crates/lang/src/functions/spatial/execution.rs	finish	shell	Encodes the retained band, extent, ordered collection or union, dissolving a solitary geometry collection once.
 rust/crates/lang/src/functions/spatial/execution.rs	finish_extent	shell	builds and validates the canonical envelope geometry from accumulated extent state
 rust/crates/lang/src/functions/spatial/execution.rs	full_band	shell	constructs bounding parallels or complementary hemispheres for a complete turn
-rust/crates/lang/src/functions/spatial/execution.rs	geometry_part	shell	extracts a 0-based top-level geometry member as a standalone Geometry value
+rust/crates/lang/src/functions/spatial/execution.rs	geometry_part	shell	Indexes the admitted ordinal from part_index and wraps the selected member with its geometry kind and part_coords.
 rust/crates/lang/src/functions/spatial/execution.rs	include_poles	shell	extends the latitude bounds through each contained pole and records a full turn
 rust/crates/lang/src/functions/spatial/execution.rs	is_envelope_band	shell	recognizes already-expanded envelope bands and polar caps to keep ST_Envelope idempotent
 rust/crates/lang/src/functions/spatial/execution.rs	is_null	shell	recognizes both null-like value variants
@@ -37823,10 +37823,12 @@ rust/crates/lang/src/functions/spatial/execution.rs	longitude	shell	normalizes a
 rust/crates/lang/src/functions/spatial/execution.rs	longitude_cover	shell	selects the complement of the widest gap while retaining the original longitudes
 rust/crates/lang/src/functions/spatial/execution.rs	merge_spans	shell	sorts and coalesces overlapping longitude intervals in place
 rust/crates/lang/src/functions/spatial/execution.rs	new	shell	initializes an empty streaming extent accumulator
-rust/crates/lang/src/functions/spatial/execution.rs	num_geometries	shell	counts top-level geometry parts for ST_NumGeometries
+rust/crates/lang/src/functions/spatial/execution.rs	num_geometries	shell	Projects the number of top-level members, using simple_count for line vertices and polygon rings.
 rust/crates/lang/src/functions/spatial/execution.rs	parallel_samples	shell	Orders longitudes cyclically, using merge_seam_step before removing duplicate endpoints.
 rust/crates/lang/src/functions/spatial/execution.rs	polygon_poles	shell	checks whether each pole remains inside every ring under the geometry work budget
+rust/crates/lang/src/functions/spatial/execution.rs	record_vertex	shell	Updates latitude extrema and applies the pole, covered or singleton longitude selected by vertex_step.
 rust/crates/lang/src/functions/spatial/execution.rs	reduce	shell	Starts the selected reduction on the first decoded geometry before release_empty can discard it, and returns NULL for absent groups.
+rust/crates/lang/src/functions/spatial/execution.rs	update_samples	shell	Reserves and appends the current longitudes or releases the sample buffer according to keep_samples.
 rust/crates/lang/src/functions/spatial/execution.rs	reserve_batch	shell	compacts and charges incremental buffer growth under the geometry work budget
 rust/crates/lang/src/functions/spatial/execution.rs	spatial_predicate	shell	translates operation names and reported_center into geometry predicates
 rust/crates/lang/src/functions/spatial/execution.rs	tagged	shell	tags a validated geometry as a SQL binary SpatialValue

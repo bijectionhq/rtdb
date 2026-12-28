@@ -36,6 +36,86 @@ pub(super) fn region_and_operation<T>(distance: bool, within_first: bool, second
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Envelope { Point, Meridian, Parallel, Area }
 
+/// A path ending at a pole only occupies the longitude of its other vertex.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (first_interior && last_interior),
+))]
+pub(super) fn bounded_arc(first_interior: bool, last_interior: bool) -> bool {
+    first_interior && last_interior
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Vertex { Pole, Covered, Span(bool) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Pole <==> pole,
+    out is Covered <==> (!pole && full),
+    out is Span <==> (!pole && !full),
+    out matches Vertex::Span(seam) ==> seam == negative_seam,
+))]
+pub(super) fn vertex_step(pole: bool, full: bool, negative_seam: bool) -> Vertex {
+    if pole { Vertex::Pole }
+    else if full { Vertex::Covered }
+    else { Vertex::Span(negative_seam) }
+}
+
+/// Only a level parallel away from the equator needs its original vertices.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (level && !equator)))]
+pub(super) fn keep_samples(level: bool, equator: bool) -> bool {
+    level && !equator
+}
+
+/// A simple line or polygon is one part regardless of its vertex or ring count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if components == 0 { 0usize } else { 1usize },
+))]
+pub(super) fn simple_count(components: usize) -> usize {
+    if components == 0 { 0 } else { 1 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (1 <= ordinal <= count),
+    out matches Some(index) ==> index + 1 == ordinal && index < count,
+))]
+pub(super) fn part_index(ordinal: i128, count: usize) -> Option<usize> {
+    if ordinal < 1 || ordinal > count as i128 { return None; }
+    Some((ordinal - 1) as usize)
+}
+
+/// Empty members of a multi-geometry keep their kind and use empty coordinates.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if count > 0 { populated } else { empty },
+))]
+pub(super) fn part_coords<T>(count: usize, populated: T, empty: T) -> T {
+    if count == 0 { empty } else { populated }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn pole_endpoints_and_level_samples_use_distinct_longitude_rules() {
+    assert!(!bounded_arc(true, false) && !bounded_arc(false, true) && bounded_arc(true, true));
+    assert!(matches!(vertex_step(true, true, false), Vertex::Pole));
+    assert!(matches!(vertex_step(false, true, true), Vertex::Covered));
+    assert!(matches!(vertex_step(false, false, true), Vertex::Span(true)));
+    assert!(matches!(vertex_step(false, false, false), Vertex::Span(false)));
+    assert!(keep_samples(true, false) && !keep_samples(true, true) && !keep_samples(false, false));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn geometry_ordinals_are_one_based_and_bounded_before_narrowing() {
+    assert_eq!((simple_count(0), simple_count(8)), (0, 1));
+    assert_eq!(part_index(1, 0), None);
+    assert_eq!(part_index(1, 2), Some(0));
+    assert_eq!(part_index(2, 2), Some(1));
+    for n in [i128::MIN, 0, 3, i128::MAX] {
+        assert_eq!(part_index(n, 2), None);
+    }
+    assert_eq!(part_index(usize::MAX as i128, usize::MAX), Some(usize::MAX - 1));
+    assert_eq!(part_coords(0, 7, 9), 9);
+    assert_eq!(part_coords(1, 7, 9), 7);
+}
+
 /// At the seam, coincident endpoint directions do not collapse a full turn.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Point <==> (short && aligned && level),

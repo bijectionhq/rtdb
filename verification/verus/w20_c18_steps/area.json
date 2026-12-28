@@ -41,6 +41,12 @@
     "proof::vectorized_join_step::boolean_word": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::vectorized_join_step::probe_kind": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::vectorized_join_step::word_matches": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::spatial_step::bounded_arc": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::vertex_step": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::keep_samples": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::simple_count": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::part_index": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::part_coords": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::ordinate": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::region_and_operation": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::min_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -314,6 +320,108 @@
         {
           "file": "rust/crates/lang/src/functions/spatial_step.rs",
           "function": "member_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_pole_edge": {
+      "defect": "Admits a polar endpoint to the arc extrema calculation.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    first_interior && last_interior\n",
+          "replace": "    first_interior || last_interior\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "bounded_arc",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_forget_seam": {
+      "defect": "Forgets the negative spelling of the seam.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "else { Vertex::Span(negative_seam) }",
+          "replace": "else { Vertex::Span(false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "vertex_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_equator_samples": {
+      "defect": "Keeps the equator samples and loses the bowed parallel vertices.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    level && !equator\n",
+          "replace": "    level && equator\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "keep_samples",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_rings_are_parts": {
+      "defect": "Treats each polygon ring as a separate geometry.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if components == 0 { 0 } else { 1 }",
+          "replace": "components"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "simple_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_last_part_lost": {
+      "defect": "Rejects the final top-level member.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "ordinal > count as i128",
+          "replace": "ordinal >= count as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "part_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_empty_part": {
+      "defect": "Emits a zero-length coordinate container for a typed empty part.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if count == 0 { empty } else { populated }",
+          "replace": "populated"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "part_coords",
           "category": "postcondition not satisfied"
         }
       ]
