@@ -27719,15 +27719,15 @@
         "rtdb_columnar::batch_work_step::red_zone": "rust/crates/columnar/src/batch_work_step.rs",
         "rtdb_columnar::batch_work_step::row_in_stride": "rust/crates/columnar/src/batch_work_step.rs",
         "rtdb_columnar::batch_work_step::stack_bytes": "rust/crates/columnar/src/batch_work_step.rs",
-        "rtdb_columnar::builders::bit_run::Filled::after": "rust/crates/columnar/src/builders/bit_run.rs",
-        "rtdb_columnar::builders::bit_run::Filled::clear": "rust/crates/columnar/src/builders/bit_run.rs",
-        "rtdb_columnar::builders::bit_run::Filled::len": "rust/crates/columnar/src/builders/bit_run.rs",
-        "rtdb_columnar::builders::bit_run::Filled::none": "rust/crates/columnar/src/builders/bit_run.rs",
-        "rtdb_columnar::builders::bit_run::bytes_for": "rust/crates/columnar/src/builders/bit_run.rs",
-        "rtdb_columnar::builders::bit_run::packed": "rust/crates/columnar/src/builders/bit_run.rs",
-        "rtdb_columnar::builders::bit_run::set": "rust/crates/columnar/src/builders/bit_run.rs",
-        "rtdb_columnar::builders::bit_run::set_flags": "rust/crates/columnar/src/builders/bit_run.rs",
-        "rtdb_columnar::builders::bit_run::set_run": "rust/crates/columnar/src/builders/bit_run.rs",
+        "rtdb_columnar::bit_run::Filled::after": "rust/crates/columnar/src/bit_run.rs",
+        "rtdb_columnar::bit_run::Filled::clear": "rust/crates/columnar/src/bit_run.rs",
+        "rtdb_columnar::bit_run::Filled::len": "rust/crates/columnar/src/bit_run.rs",
+        "rtdb_columnar::bit_run::Filled::none": "rust/crates/columnar/src/bit_run.rs",
+        "rtdb_columnar::bit_run::bytes_for": "rust/crates/columnar/src/bit_run.rs",
+        "rtdb_columnar::bit_run::packed": "rust/crates/columnar/src/bit_run.rs",
+        "rtdb_columnar::bit_run::set": "rust/crates/columnar/src/bit_run.rs",
+        "rtdb_columnar::bit_run::set_flags": "rust/crates/columnar/src/bit_run.rs",
+        "rtdb_columnar::bit_run::set_run": "rust/crates/columnar/src/bit_run.rs",
         "rtdb_columnar::builders::builder_step::bitmap_clear_count": "rust/crates/columnar/src/builders/builder_step.rs",
         "rtdb_columnar::builders::builder_step::bitmap_growth_needed": "rust/crates/columnar/src/builders/builder_step.rs",
         "rtdb_columnar::builders::builder_step::bitmap_needs_byte": "rust/crates/columnar/src/builders/builder_step.rs",
@@ -105420,7 +105420,8 @@
         "rtdb_sql::syntax_walk::syntax_walk_step::substring": "rust/crates/sql/src/syntax_walk_step.rs",
         "rtdb_sql::syntax_walk::syntax_walk_step::temporal_axes": "rust/crates/sql/src/syntax_walk_step.rs",
         "rtdb_sql::syntax_walk::syntax_walk_step::trim": "rust/crates/sql/src/syntax_walk_step.rs",
-        "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs"
+        "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs",
+        "rtdb_sql::sql_step::float_width": "rust/crates/sql/src/sql_step.rs"
       },
       "controls": {
         "decimal_defaults_to_whole": {
@@ -106865,6 +106866,13 @@
           "file": "rust/crates/sql/src/role_membership_step.rs",
           "find": "    if targeted { None } else if grant { Some(RoleChange::Add) } else { Some(RoleChange::Remove) }\n",
           "replace": "    if !targeted { None } else if grant { Some(RoleChange::Add) } else { Some(RoleChange::Remove) }\n"
+        },
+        "float_of_24_digits_is_widened": {
+          "defect": "The widest single precision is given a double.",
+          "function": "rtdb_sql::sql_step::float_width",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(p) if p <= MAX_SINGLE_PRECISION => Ok(FloatWidth::Single),",
+          "replace": "Some(p) if p < MAX_SINGLE_PRECISION => Ok(FloatWidth::Single),"
         }
       }
     },
