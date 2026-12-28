@@ -4002,7 +4002,6 @@ dependencies = [
  "bijection-object-store",
  "bytes",
  "futures",
- "logkeeper-primitives",
  "parking_lot",
  "rtdb-budget",
  "rtdb-buggify",
@@ -5373,7 +5372,6 @@ name = "rtdb-history"
 version = "0.1.0"
 dependencies = [
  "imbl",
- "logkeeper-law",
  "prost",
  "prost-build",
  "prost-types",
@@ -6700,7 +6698,6 @@ dependencies = [
  "imbl",
  "indexmap",
  "libm",
- "logkeeper-primitives",
  "num-bigint 0.4.8",
  "num-rational",
  "num-traits",
@@ -6720,7 +6717,6 @@ dependencies = [
  "async-trait",
  "bijection-effects",
  "bytes",
- "logkeeper-primitives",
  "parking_lot",
  "rtdb-blob",
  "rtdb-buggify",
