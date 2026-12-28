@@ -37174,6 +37174,7 @@ rust/crates/series/src/series_buckets.rs	finish_tumbling	shell	answers each pane
 rust/crates/series/src/series_buckets.rs	fold	shell	finds the pane, asks follows, and pushes the numbers into their terms
 rust/crates/series/src/series_buckets.rs	growth	shell	names the exact state that a number begins, for first_bytes
 rust/crates/series/src/series_buckets.rs	held	shell	adds up the bytes that sums and panes hold
+rust/crates/series/src/series_buckets.rs	held_bytes	shell	pane_charge counts a pane with its state; adds up the panes of a fold
 rust/crates/series/src/series_buckets.rs	improve	shell	stores a number that takes_extremum prefers
 rust/crates/series/src/series_buckets.rs	incorrect	shell	one anomaly with the given detail
 rust/crates/series/src/series_buckets.rs	is_decimal	shell	names the decimal variant
@@ -37211,8 +37212,9 @@ rust/crates/series/src/series_query.rs	admits_reading	shell	is_reading decides; 
 rust/crates/series/src/series_query.rs	begin	shell	charges the memory of a fold and assembles it
 rust/crates/series/src/series_query.rs	check_selection	shell	selects_support decides over the ids, places and window of a selection; refuses one without complete ids
 rust/crates/series/src/series_query.rs	fields	shell	passes the fields of one record to its fold
-rust/crates/series/src/series_query.rs	finish	shell	ends the walk and the fold and releases their memory
+rust/crates/series/src/series_query.rs	finish	shell	ends the walk and the fold and releases their memory; rows_bytes counts the groups and the buckets that they replace
 rust/crates/series/src/series_query.rs	held	shell	projects a value to what a reduction asks of it
+rust/crates/series/src/series_query.rs	held_bytes	shell	asks the panes of a bucket fold; rows_bytes counts the readings of a resampler
 rust/crates/series/src/series_query.rs	invalid_predicate	shell	wraps the wording as the fixed invalid predicate anomaly
 rust/crates/series/src/series_query.rs	panes	shell	cuts the edges into panes and rolls them
 rust/crates/series/src/series_query.rs	prior_lo	shell	subtracts the frame span from the start, down to the first instant

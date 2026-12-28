@@ -115,6 +115,15 @@ pub(super) fn answers_every(asked: Option<usize>, groups: usize) -> bool {
     }
 }
 
+/// What `rows` rows of `row` bytes each are charged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires rows * row <= u64::MAX,
+    ensures out == rows * row,
+))]
+pub(super) fn rows_bytes(rows: usize, row: u64) -> u64 {
+    rows as u64 * row
+}
+
 /// Whether a group at `at` comes strictly after the one before it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (last matches Some(last) && at <= last)))]
 pub(super) fn follows(last: Option<i64>, at: i64) -> bool {

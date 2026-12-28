@@ -111290,6 +111290,7 @@
         "rtdb_series::series_query::series_query_w40_step::is_one_series": "rust/crates/series/src/series_query/series_query_w40_step.rs",
         "rtdb_series::series_query::series_query_w40_step::is_reading": "rust/crates/series/src/series_query/series_query_w40_step.rs",
         "rtdb_series::series_query::series_query_w40_step::is_support": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+        "rtdb_series::series_query::series_query_w40_step::rows_bytes": "rust/crates/series/src/series_query/series_query_w40_step.rs",
         "rtdb_series::series_query::series_query_w40_step::selects_support": "rust/crates/series/src/series_query/series_query_w40_step.rs",
         "rtdb_series::series_query::series_query_w40_step::takes_span": "rust/crates/series/src/series_query/series_query_w40_step.rs",
         "rtdb_series::series_resample::series_resample_step::accepts": "rust/crates/series/src/series_resample_step.rs",
@@ -111626,6 +111627,12 @@
           "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
           "find": "            && one < at && distance(one, at) < gap,",
           "replace": "            && one < at && distance(one, at) <= gap,"
+        },
+        "w40-c02-series-query-rows-bytes": {
+          "function": "rtdb_series::series_query::series_query_w40_step::rows_bytes",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "    rows as u64 * row\n",
+          "replace": "    row\n"
         },
         "w40-c02-series-query-selects-support": {
           "function": "rtdb_series::series_query::series_query_w40_step::selects_support",

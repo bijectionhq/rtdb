@@ -13451,3 +13451,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The recorded in-place run of `rtdb-lang` was already older than the source.
   - [ ] Run `cargo check --locked -p rtdb-lang` and `cargo test --locked -p rtdb-lang --features eval`.
   - [ ] Run the Verus areas `lang_kernel` and `w25_c17_steps`, the in-place build of `rtdb-lang`, and `python3 verification/rtdb/census.py`.
+
+- **refactor(series): the bytes that a fold gives back are counted by verified steps (2026-12-28, by reading).** `Pane::held_bytes` counts with `bucket_step::pane_charge`, the step that charges a new pane. The new step `rows_bytes` counts the readings, the groups and the buckets of a fold. No count changed.
+  Nothing was compiled, tested or proved. That a count fits a word is what both steps require, and no proof shows it of their callers.
+  - [ ] Run the Verus area `w40_c02_steps` with its controls, and `rust/crates/series` in place with the control `w40-c02-series-query-rows-bytes`.
+  - [ ] Run `cargo test --locked -p rtdb-series --features execution`, and `cargo check --locked -p rtdb-series` without features.

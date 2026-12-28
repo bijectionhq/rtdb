@@ -33,6 +33,7 @@
     "proof::series_query_w40_step::is_reading": "rust/crates/series/src/series_query/series_query_w40_step.rs",
     "proof::series_query_w40_step::selects_support": "rust/crates/series/src/series_query/series_query_w40_step.rs",
     "proof::series_query_w40_step::answers_every": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::rows_bytes": "rust/crates/series/src/series_query/series_query_w40_step.rs",
     "proof::range_w40_step::shared_range": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
     "proof::range_w40_step::is_last": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
     "proof::series_w40_step::is_paged": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
@@ -311,6 +312,23 @@
         {
           "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
           "function": "answers_every",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c02_series_query_rows_bytes": {
+      "defect": "Charges one row, however many there are.",
+      "mutate": [
+        {
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "    rows as u64 * row\n",
+          "replace": "    row\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "function": "rows_bytes",
           "category": "postcondition not satisfied"
         }
       ]

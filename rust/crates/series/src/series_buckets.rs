@@ -415,7 +415,9 @@ struct Pane {
 #[cfg(feature = "execution")]
 impl Pane {
     /// The bytes charged for the pane and its state.
-    fn held_bytes(&self) -> u64 { PANE_BYTES + state_bytes(&self.state) }
+    fn held_bytes(&self) -> u64 {
+        bucket_step::pane_charge(PANE_BYTES, self.state.len(), size_of::<Term>(), self.state.iter().map(Term::held).sum())
+    }
 }
 
 #[cfg(feature = "execution")]

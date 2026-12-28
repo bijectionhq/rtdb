@@ -31,6 +31,7 @@ use crate::{
 };
 
 mod numeric;
+#[cfg_attr(not(feature = "execution"), allow(dead_code, reason = "Only a fold charges its rows."))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_query_w40_step;
 use series_query_w40_step::{Cell, Wants};
@@ -261,6 +262,10 @@ enum Fold<'a> {
 #[cfg(feature = "execution")]
 const READING_BYTES: u64 = (size_of::<SeriesGroup>() + 5 * size_of::<Value>()) as u64;
 
+/// What one answered bucket is charged as a group.
+#[cfg(feature = "execution")]
+const GROUP_BYTES: u64 = (size_of::<SeriesGroup>() + size_of::<Value>()) as u64;
+
 #[cfg(feature = "execution")]
 fn reading(row: Reading, out: &mut Vec<SeriesGroup>, memory: &mut impl Admission) -> Result<()> {
     let basis = match row.basis {
@@ -281,7 +286,7 @@ impl Fold<'_> {
     fn held_bytes(&self) -> u64 {
         match self {
             Self::Buckets(fold) => fold.held_bytes(),
-            Self::Resample(_, _, out) => out.len() as u64 * READING_BYTES,
+            Self::Resample(_, _, out) => series_query_w40_step::rows_bytes(out.len(), READING_BYTES),
         }
     }
 
@@ -307,11 +312,11 @@ impl Fold<'_> {
             Self::Buckets(fold) => {
                 let buckets = fold.finish(memory)?;
                 let count = buckets.len();
-                memory.charge((count * (size_of::<SeriesGroup>() + size_of::<Value>())) as u64)?;
+                memory.charge(series_query_w40_step::rows_bytes(count, GROUP_BYTES))?;
                 let out = buckets.into_iter().map(|bucket| SeriesGroup {
                     key: vec![Value::Timestamp(bucket.start)], measures: bucket.measures,
                 }).collect();
-                memory.release((count * size_of::<Bucket>()) as u64);
+                memory.release(series_query_w40_step::rows_bytes(count, size_of::<Bucket>() as u64));
                 Ok(out)
             }
             Self::Resample(fold, _, mut out) => {
