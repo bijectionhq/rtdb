@@ -102917,6 +102917,20 @@
           "find": "            Self::Family(family) => Some(family),\n            Self::Scope(_) | Self::Class(_) => None,\n",
           "replace": "            Self::Family(_) | Self::Scope(_) | Self::Class(_) => None,\n",
           "defect": "The keys of a family leave out its owner and its name."
+        },
+        "a_family_stands_under_every_scope": {
+          "function": "rtdb_register_schema::register::family::RegisterFamily::scope_kind",
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "{ self.grant_class.scope_kind() }",
+          "replace": "{ ScopeKind::Cell }",
+          "defect": "Puts the keys of every family under a cell."
+        },
+        "a_family_tells_its_discipline": {
+          "function": "rtdb_register_schema::register::family::RegisterFamily::write_discipline",
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "pub const fn write_discipline(self) -> WriteDiscipline { self.write_discipline }",
+          "replace": "pub const fn write_discipline(self) -> WriteDiscipline { WriteDiscipline::CasThenDelete }",
+          "defect": "Lets every family replace and delete its records."
         }
       }
     },
