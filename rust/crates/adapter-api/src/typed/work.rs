@@ -76,8 +76,8 @@ fn requirement(executor: Executor) -> work_step::Requirement {
 
 /// Validate that a decoded [`PlanReceipt`] is consistent with its enclosing
 /// [`QueryWork`]'s `access`, optional `executor`, `exact`, `exact_fallback`,
-/// and whether the query carries a joined breakdown (`has_join`, covering
-/// `Shape::NearestJoin` whose vector left leg may be approximate or exact-fallback).
+/// and whether the query carries a joined breakdown (`has_join`).
+/// A vector left leg of `Shape::NearestJoin` must explicitly request exact ranking.
 pub fn validate_plan_for_query_work(
     plan: &PlanReceipt,
     access: AccessPath,

@@ -159,6 +159,7 @@ impl QueryWork {
             part
         }));
         work.join = Some(join);
+        work.executor = Executor::TypedPages;
         work.access = AccessPath::Spatial;
         work.plan = Some(PlanReceipt::new(
             PlanDomain::Rank,
@@ -295,10 +296,12 @@ mod tests {
     #[test]
     fn join_includes_empty_probes_without_counting_inputs_twice() {
         let mut left = QueryWork::empty();
+        left.executor = super::Executor::IndexOnlyRows;
         left.examined(3, true);
         let mut right = QueryWork::empty();
         right.examined(7, true);
         let work = QueryWork::joined([left, QueryWork::empty(), right].into_iter());
+        assert_eq!(work.executor, super::Executor::TypedPages);
         assert_eq!(work.rows_examined, 10);
         assert_eq!(work.join, Some(JoinWork { left_rows_examined: 3, right_rows_examined: 7, right_probes: 2 }));
     }

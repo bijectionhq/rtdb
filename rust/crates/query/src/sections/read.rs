@@ -926,7 +926,7 @@ async fn evaluate_pages<S: SectionSource>(
         BatchMode::Direct => {
             let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); queries.len()]);
             let result = answer_at(
-                captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, &mut work, OrderedRowWork::section, |_| max_page_bytes,
+                captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, &mut work, PageOutput::Standalone, |_| max_page_bytes,
             ).await;
             report.record(&work);
             result.map(|answers| ReadResult { answers, fuse_inputs: BTreeMap::new(), work })
@@ -1076,7 +1076,7 @@ async fn evaluate_fused<S: SectionSource>(
     // Each fusion component must rank its full component window before RRF; `max_page_bytes`
     // bounds the fused output page and every non-fusion query answer below.
     let result = answer_at(captured, admission, definitions, &expanded, cut, scope, erasures, incarnation, clock,
-        &mut work, OrderedRowWork::section, |slot| page_policy::output_limit(component_slots.get(slot) == Some(&true), max_page_bytes)).await;
+        &mut work, PageOutput::Standalone, |slot| page_policy::output_limit(component_slots.get(slot) == Some(&true), max_page_bytes)).await;
     let mut merged_work = merged_reports(queries, work, clock.is_some());
     report.record(&merged_work);
     let mut individual = result?.into_iter();
@@ -1136,7 +1136,7 @@ fn spatial_binding<S: SectionSource>(
     let mut binding = rtdb_typed_model::Sha256Writer::with_prefix(b"rtdb.typed-join.cursor.v2\0");
     binding.update(&before_request(&[], incarnation.to_be_bytes(), scope.read_fingerprint(), erasures));
     binding.value(&(
-        (cut.basis, cut.system_time.0, indexes),
+        (cut.basis, cut.system_time.0, join_clocks(left_def, right_def, cut, captured.expiry_at()), indexes),
         (&query.predicate, &query.staged, index, area, project), (right, relation, distance_m, limit),
     ));
     Ok(binding.finish_digest())
@@ -1219,6 +1219,11 @@ fn page_evaluation(def: &TableDef, cut: Cut, expiry_at: Timestamp) -> Cut {
     }
 }
 
+fn join_clocks(left: &TableDef, right: &TableDef, cut: Cut, expiry_at: Timestamp) -> (i64, i64) {
+    let clock = |def| page_evaluation(def, cut, expiry_at).system_time.0;
+    (clock(left), clock(right))
+}
+
 /// The right page of one spatial probe that was given `remaining` pairs of the join's `limit`.
 fn spatial_right_page(side: Option<TypedAnswer>, probe: &Query, cut: Cut, remaining: usize, limit: u32) -> Result<RankedPage<AdapterRow>> {
     let Some(Answer::Ranked(mut page)) = side.map(|answer| answer.answer) else {
@@ -1299,7 +1304,7 @@ async fn join_answer<S: SectionSource>(
     // The full left page is input to the join. Only the final join cursor carries a continuation.
     let cursors = SpatialCursors { binding, identities: left_identities(&page, admission)?, cut };
     let skip = cursors.first_fact(after.as_ref())?;
-    bytes.ranked(&page.footprint, None, page.meta.as_ref());
+    bytes.ranked(&page.footprint, None, None);
     check_join_bytes(&bytes, max_page_bytes)?;
     let rows = page.rows.split_off(skip);
     let mut right_after = after.as_ref().and_then(|after| after.right.clone());
@@ -1348,11 +1353,10 @@ fn correlated_binding<S: SectionSource>(
     let left_generation = captured.generation(&left_def.table.table_ref());
     let left_index = query.join_left_index().map(|name| selection(left_def, name)).transpose()?;
     let indexes = (left_generation, left_index, selection(right_def, &right.index)?);
-    let evaluation = |def| page_evaluation(def, cut, captured.expiry_at()).system_time.0;
     let mut binding = rtdb_typed_model::Sha256Writer::with_prefix(b"rtdb.typed-correlated-join.cursor.v1\0");
     binding.update(&before_request(&[], incarnation.to_be_bytes(), scope.read_fingerprint(), erasures));
     binding.value(&(
-        (cut.basis, cut.system_time.0, evaluation(left_def), evaluation(right_def), indexes),
+        (cut.basis, cut.system_time.0, join_clocks(left_def, right_def, cut, captured.expiry_at()), indexes),
         (&query.predicate, &query.staged, left, origin, right),
     ));
     match &query.shape {
@@ -1391,7 +1395,7 @@ async fn join_side<S: SectionSource>(
     let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty()]);
     let result = Box::pin(answer_at(
         captured, admission, definitions, std::slice::from_ref(query), cut, scope, erasures, incarnation, clock,
-        &mut work, OrderedRowWork::keyset, |_| remaining_bytes,
+        &mut work, PageOutput::Joined, |_| remaining_bytes,
     )).await;
     parts.extend(work);
     match result {
@@ -1412,6 +1416,7 @@ fn join_work(clocked: bool, parts: Vec<QueryWork>, answer: &Answer<AdapterRow>) 
 fn join_left_page(answer: &mut TypedAnswer, predicate: &Predicate) -> Result<(RankedPage<AdapterRow>, Option<JoinLeft>)> {
     match std::mem::replace(&mut answer.answer, Answer::Count(0)) {
         Answer::Ranked(mut page) | Answer::Nearest { mut page, .. } => {
+            page.meta = None;
             let resume = page.resume.take().map(JoinLeft::Ranked);
             Ok((page, resume))
         }
@@ -1466,7 +1471,7 @@ async fn nearest_answer<S: SectionSource>(
     ).await?.ok_or_else(|| invalid_predicate("A correlated nearest read's left side has no answer"))?;
     let (mut page, position) = join_left_page(&mut answer, &query.predicate)?;
     let resume = nearest_resume(&binding, cut, position);
-    bytes.ranked(&page.footprint, None, page.meta.as_ref());
+    bytes.ranked(&page.footprint, None, None);
     bytes.join(resume.as_ref());
     check_join_bytes(&bytes, max_page_bytes)?;
     let mut pages = Vec::with_capacity(page.rows.len());
@@ -1497,7 +1502,7 @@ async fn nearest_answer<S: SectionSource>(
 async fn answer_at<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
     cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, work: &mut [QueryWork],
-    ordered_work: fn() -> OrderedRowWork, page_limit: impl Fn(usize) -> Option<u64> + Sync,
+    output: PageOutput, page_limit: impl Fn(usize) -> Option<u64> + Sync,
 ) -> Result<Vec<TypedAnswer>> {
     let expiry_at = captured.expiry_at().max(cut.system_time);
     // Keep the recorded cut for the reply and the captured expiry floor for row selection.
@@ -1896,7 +1901,10 @@ async fn answer_at<S: SectionSource>(
                                 report.set_plan(scan.receipt);
                             }
                             let mut erasure = AnswerErasure::default();
-                            let mut work = ordered_work();
+                            let mut work = match output {
+                                PageOutput::Standalone => OrderedRowWork::section(),
+                                PageOutput::Joined => OrderedRowWork::keyset(),
+                            };
                             let answer = ordered_answer(
                                 &ServingRanked(&*captured), PageBoundary::Captured(&page_cut), defined, query, plan, &places, &mut erasure, admission,
                                 telemetry.as_deref_mut(), &mut work, max_page_bytes,
@@ -1944,7 +1952,7 @@ async fn answer_at<S: SectionSource>(
                             let answer = match &query.shape {
                                 Shape::Text { .. } => text_page(&source, boundary, defined, query, &places, admission, access,
                                     additions, telemetry.as_deref_mut(), max_page_bytes).await?,
-                                Shape::Spatial { .. } => spatial_answer(&source, boundary, defined, query, &places, admission, access,
+                                Shape::Spatial { .. } => spatial_answer(&source, boundary, defined, query, &places, admission, access, output,
                                     additions, telemetry.as_deref_mut(), max_page_bytes).await?,
                                 Shape::Vector { .. } => vector_page(&source, boundary, defined, query, &places, admission, access,
                                     additions, telemetry.as_deref_mut(), max_page_bytes).await?,
@@ -2252,6 +2260,10 @@ impl<'a> OrderedQuery<'a> {
 
 /// Maximum candidate work for a bounded section page.
 pub const SECTION_PAGE_WORK: usize = 1 << 12;
+
+/// Joined rows use a logical keyset and omit standalone ranking metadata on the wire.
+#[derive(Clone, Copy)]
+enum PageOutput { Standalone, Joined }
 
 struct OrderedRowWork {
     limit: usize,
@@ -2723,7 +2735,7 @@ async fn spatial_rows<S: RankedPageSource>(
 #[allow(clippy::too_many_arguments)]
 async fn spatial_answer<S: RankedPageSource>(
     captured: &S, boundary: RankBoundary<'_>, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
-    budget: &mut S::Budget, access: RowAccess,
+    budget: &mut S::Budget, access: RowAccess, output: PageOutput,
     additions: &[&Row], mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
     let Shape::Spatial { index, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
@@ -2751,7 +2763,10 @@ async fn spatial_answer<S: RankedPageSource>(
     let left = ended.as_ref().map(|(_, left)| *left);
     settle_spatial(&mut probe, &window, left, places, &mut sought, budget)?;
     let sought_bytes = ranked_range_bytes(&sought, max_page_bytes)?;
-    let meta = spatial_meta(defined, query, &key, access, captured.visibility_column(&table).is_none());
+    let meta = match output {
+        PageOutput::Standalone => spatial_meta(defined, query, &key, access, captured.visibility_column(&table).is_none()),
+        PageOutput::Joined => None,
+    };
     let footprint = range_footprint(&query.predicate, key, sought);
     let page = window.finish_bounded(ended.map(|(cut, _)| cut), Some(footprint), meta, sought_bytes)?;
     if let Some(work) = work { work.section(bound_step::read_entries(0, work.index_entries)); }
@@ -3771,7 +3786,7 @@ async fn replay_fusion<S: RankedPageSource>(
         let staged: Vec<_> = admitted_staged_rows(&component.staged, cut.system_time, access, visibility).collect();
         answers.push(match component.shape {
             Shape::Text { .. } => text_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
-            Shape::Spatial { .. } => spatial_answer(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
+            Shape::Spatial { .. } => spatial_answer(source, boundary, defined, &component, places, budget, access, PageOutput::Standalone, &staged, None, None).await?,
             Shape::Vector { .. } => vector_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
             _ => return Err(rtdb_typed_model::query::other_shape()),
         });
@@ -4892,6 +4907,52 @@ mod ranked_access_tests {
     use super::*;
     use rtdb_typed_model::{filter::Column, read::AdapterOrigin};
 
+
+    #[test]
+    fn a_joined_left_ranking_fits_at_the_footprint_boundary_without_standalone_metadata() {
+        let table = TableName::new("app", "places").unwrap();
+        let predicate = Predicate {
+            table: table.clone(), partition_in: [vec![1]].into(), partition_prefixes: BTreeSet::new(),
+            valid: ValidSelect::All, filter: None,
+        };
+        let page = RankedPage {
+            rows: vec![], resume: None, footprint: (&predicate).into(),
+            meta: Some(RankedPageMeta {
+                index_version: RankedIndexVersion { table_generation: 1, projection_identity: [2; 32], router_generation: None },
+                text_served: None,
+            }),
+        };
+        let cap = rtdb_typed_model::query::checked_footprint_bytes(&page.footprint).unwrap();
+        let mut answer = TypedAnswer {
+            def: Arc::new(TableDef {
+                table, columns: vec![], valid_mode: Default::default(), expires: false,
+                indexes: vec![], primary_key: vec!["_id".into()], partition_by: None,
+            }),
+            visibility_column: None, uncovered_fields: BTreeSet::new(), series_digest: None,
+            answer: Answer::Ranked(page), section_footprint: None, row_erasure: None,
+            count_contributors: None, row_system_from: None,
+        };
+        assert!(answer.check_page_bytes(Some(cap)).is_err());
+        let (left, resume) = join_left_page(&mut answer, &predicate).unwrap();
+        assert!(resume.is_none() && left.meta.is_none());
+        answer.answer = Answer::Joined { left, right: vec![], right_def: Box::new((*answer.def).clone()), resume: None };
+        assert!(answer.check_page_bytes(Some(cap)).is_ok());
+        assert!(answer.check_page_bytes(Some(cap - 1)).is_err());
+    }
+
+    #[test]
+    fn join_clocks_bind_each_expiring_side_to_the_captured_floor() {
+        let table = |expires| TableDef {
+            table: TableName::new("app", "places").unwrap(), columns: vec![],
+            valid_mode: Default::default(), expires, indexes: vec![], primary_key: vec!["_id".into()], partition_by: None,
+        };
+        let cut = Cut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 7), system_time: Timestamp(10) };
+        let clocks = |left, right, at| join_clocks(&table(left), &table(right), cut, Timestamp(at));
+        assert_eq!(clocks(false, true, 15), (10, 15));
+        assert_eq!(clocks(true, false, 15), (15, 10));
+        assert_eq!(clocks(true, true, 9), (10, 10));
+        assert_eq!(clocks(false, false, 15), (10, 10));
+    }
 
     #[test]
     fn primary_replay_masks_the_committed_key_before_visibility_and_projects_after_filtering() {

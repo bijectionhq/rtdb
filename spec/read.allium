@@ -289,6 +289,7 @@
 -- The v1 adapter reserves the left Text index U+0000 followed by rtdb.rows.v1 for Rows, with the JSON OrderKey list in query and the ordinary projection and limit fields.
 -- A row position uses the same tag in the left cursor ranking and a protobuf Keyset in primary_key, with no other nested fields.
 -- The indexed spatial join retains its v1 SpatialJoin representation.
+-- Its continuation also binds each side’s evaluation time, including the captured expiry floor for an expiring table or instant series.
 -- A correlated spatial join uses the v1 NearestJoin left and right selectors and outer cursor.
 -- Its origin starts with U+0000 followed by rtdb.spatial.v1: then the canonical decimal SpatialRelation code, a colon and the origin column.
 -- In that tagged form per carries the pair limit and radius_m carries the optional Intersects distance.
@@ -299,6 +300,8 @@
 -- Rows at one distance are ordered by the rest of their position, so ties at the count are decided the same way on every read.
 -- A byte ceiling that would cut such a list short refuses the page, because no page reads the rest of it.
 -- Spatial and nearest joins share one byte ceiling across the left page and all right pages, including the footprints of empty probes.
+-- The joined answer omits standalone ranked metadata on both sides and charges no bytes for it.
+-- The combined work receipt reports TypedPages even when another executor produced the left rows.
 -- A join that exceeds the ceiling refuses before the next query runs, even when its left page has no rows.
 -- The left page supplies full rows for probes and cursor validation, but only the projected left rows returned on this page count toward the ceiling.
 -- Before requesting evidence, the validated dependency and barrier graph, disclosure, policy, valid time and staging determine any static order and its exact receipt without probing statistics or sending materialized counts.
