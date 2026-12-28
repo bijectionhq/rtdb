@@ -22379,11 +22379,13 @@ rust/crates/lang/src/value_ops.rs	sql_eq_values	shell	thin value-ops wrapper del
 rust/crates/lang/src/value_ops.rs	timestamp_micros	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lineage/src/lib.rs	is_birth	shell	Projects both parent records onto the evidence compared by same_birth, omitting the keeper witness.
 rust/crates/local-log/src/client.rs	alone	shell	builds the runtime of a simulated log with the hook of its host
+rust/crates/local-log/src/client.rs	backend	shell	binds the scoped adapter to a clone of the log
 rust/crates/local-log/src/client.rs	clock	shell	reads the signed time and the withheld one
 rust/crates/local-log/src/client.rs	close	shell	yields the keeper; the next opening asks for it where that fails
 rust/crates/local-log/src/client.rs	confirm_clock	shell	hands the time to the log
 rust/crates/local-log/src/client.rs	cooperate	shell	hands the yield to the supplied timeline
 rust/crates/local-log/src/client.rs	drop	shell	leaves the runtime to end behind the caller
+rust/crates/local-log/src/client.rs	execute	shell	binds the scoped adapter to the log and hands the call to run
 rust/crates/local-log/src/client.rs	for_medium	shell	starts the worker with the simulation idle hook when the medium supplies one
 rust/crates/local-log/src/client.rs	group	shell	names the one group of the embedded logs
 rust/crates/local-log/src/client.rs	now	shell	reads the monotonic clock; client_w33_step::counted_on decides
@@ -22399,6 +22401,13 @@ rust/crates/local-log/src/client.rs	stopwatch	shell	reads the monotonic clock be
 rust/crates/local-log/src/client.rs	through_suspend	shell	reads the supplied suspend clock
 rust/crates/local-log/src/client.rs	unopened	shell	Translates a full local store to StorageFull and preserves the original error as the cause.
 rust/crates/local-log/src/client.rs	yield_now	shell	hands the yield to the supplied timeline
+rust/crates/local-log/src/disk.rs	crash	shell	passes the call on to the fault disk of Logkeeper
+rust/crates/local-log/src/disk.rs	draw	shell	reads four bytes of the entropy of the fault disk as one number and reports a failed draw
+rust/crates/local-log/src/disk.rs	finds	shell	passes the call on to the fault disk of Logkeeper
+rust/crates/local-log/src/disk.rs	lost_power	shell	passes the call on to the fault disk of Logkeeper
+rust/crates/local-log/src/disk.rs	new	shell	makes the fault disk of Logkeeper from the seed and the settings
+rust/crates/local-log/src/disk.rs	set_capacity	shell	passes the call on to the fault disk of Logkeeper
+rust/crates/local-log/src/disk.rs	set_faults	shell	passes the settings on to the fault disk of Logkeeper
 rust/crates/local-log/src/images.rs	checkpoint	shell	gives the checkpoint of a basis, if it has one
 rust/crates/local-log/src/images.rs	custody	shell	words a failure of the payload custody
 rust/crates/local-log/src/images.rs	digest	shell	gives the digest that a basis states of its root
@@ -22424,11 +22433,8 @@ rust/crates/local-log/src/images.rs	unseal	shell	has the directory of the log op
 rust/crates/local-log/src/images.rs	write	shell	writes the next image under the incarnation of its predecessor
 rust/crates/local-log/src/images.rs	write_as	shell	seals an image and the root whose bytes a proved rule lays out, and puts the image first
 rust/crates/local-log/src/images.rs	write_birth	shell	draws an incarnation and refuses one that a proved rule says is empty
-rust/crates/local-log/src/lib.rs	create	shell	creates the site and the log in it
-rust/crates/local-log/src/lib.rs	new	shell	holds the path
-rust/crates/local-log/src/lib.rs	open	shell	opens the site and the log in it
+rust/crates/local-log/src/lib.rs	new	shell	hands the name to Logkeeper's ScopeId, which refuses one that it cannot hold
 rust/crates/local-log/src/lib.rs	own_installation	shell	writes the id of a database as the name of its installation
-rust/crates/local-log/src/lib.rs	present	shell	passes the call on to site::present
 rust/crates/local-log/src/log.rs	activate	shell	finishes the replay and boxes the log
 rust/crates/local-log/src/log.rs	after	shell	words the refusal of log_w33_step::position_after
 rust/crates/local-log/src/log.rs	answer_guard	shell	takes the guard of the images before it reads the head
@@ -22479,6 +22485,14 @@ rust/crates/local-log/src/log.rs	survey	shell	reads the digest of the birth root
 rust/crates/local-log/src/log.rs	take_over	shell	Logkeeper supplies the fence delay and log_w33_step::another_seal bounds the retries
 rust/crates/local-log/src/log.rs	witness	shell	reads the batch of the shown frame and joins its parts
 rust/crates/local-log/src/log.rs	write	shell	rolls a segment that the log asks to end, and binds the waiting decisions to one claim
+rust/crates/local-log/src/payload.rs	custody	shell	payload_step::is_lasting decides the kind; keeps the refusal as the cause
+rust/crates/local-log/src/payload.rs	holds_key	shell	opens the payload under a name that no payload has; payload_step::key_held judges the outcome
+rust/crates/local-log/src/payload.rs	of	shell	wraps the id that Logkeeper reads from the sealed bytes
+rust/crates/local-log/src/payload.rs	refusal	shell	names each case of PayloadError for payload_step, without what it carries
+rust/crates/local-log/src/payload.rs	rekey	shell	hands the key to the log and drops the number that it answers with
+rust/crates/local-log/src/payload.rs	retain	shell	hands the kept ids to the log; custody words a refusal
+rust/crates/local-log/src/payload.rs	seal	shell	has the log seal one payload and wraps its id; custody words a refusal
+rust/crates/local-log/src/payload.rs	unseal	shell	has the log open one payload; custody words a refusal
 rust/crates/local-log/src/record.rs	compose	shell	Draws a salt and encodes the header; record_step::record_bytes lays the record out and frame_fits judges its length.
 rust/crates/local-log/src/record.rs	follows	shell	Decision::new judges the step from the prior tip; this compares the ordinal that it gives with the signed one.
 rust/crates/local-log/src/record.rs	opening_body	shell	Joins the opening domain with the sequence of the tip.

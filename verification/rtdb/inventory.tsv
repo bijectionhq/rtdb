@@ -5811,6 +5811,8 @@ rust/crates/local-log/src/client.rs	w33_c08_steps	verus	keep	r-w1-core	W33-C08: 
 rust/crates/local-log/src/client/client_w33_step.rs	w33_c08_steps	verus	keep	r-w1-core	W33-C08: Elapsed time on the embedded database stopwatch. (w33_c08_steps)	design	active
 rust/crates/embedded/src/images.rs	w33_c06_steps	verus	keep	r-w1-core	W33-C06: Pure decisions for the roots and retirement of embedded images, the parts of a family erase, and the heads that a speculative decision stands on. (w33_c06_steps)	inferred	active
 rust/crates/embedded/src/images/images_step.rs	w33_c06_steps	verus	keep	r-w1-core	W33-C06: Pure decisions for the roots and retirement of embedded images, the parts of a family erase, and the heads that a speculative decision stands on. (w33_c06_steps)	design	active
+rust/crates/local-log/src/payload.rs	local_payload	verus	keep	r-w1-core	What a refusal of the payload custody says of the sealed bytes and of their key (local_payload)	design	active
+rust/crates/local-log/src/payload/payload_step.rs	local_payload	verus	keep	r-w1-core	What a refusal of the payload custody says of the sealed bytes and of their key (local_payload)	design	active
 rust/crates/local-log/src/sim_fs.rs	w37_c02_steps	verus	retire	r-w1-core	Source removed from w37_c02_steps	inferred	retired
 rust/crates/local-log/src/sim_fs/sim_fs_step.rs	w37_c02_steps	verus	retire	r-w1-core	Source removed from w37_c02_steps	design	retired
 rust/crates/embedded/src/site.rs	w32_c04_steps	verus	keep	r-w1-core	W32-C04: Pure decisions for the site of an embedded database, local log positions and images, claim clocks, ordered pages and replayed changes. (w32_c04_steps)	inferred	active
@@ -16481,6 +16483,12 @@ verification/verus/live_verdict/laws.rs	-	verus	keep	r-w1-core	Live verdict (no 
 verification/verus/live_verdict/laws.rs	live_verdict	verus	keep	r-w1-core	Live verdict (no Lean rule): the earliest cause of an invalidation, and the time to judge a stable witness again [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/live_verdict/proof.rs	-	verus	keep	r-w1-core	Live verdict (no Lean rule): the earliest cause of an invalidation, and the time to judge a stable witness again [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/live_verdict/proof.rs	live_verdict	verus	keep	r-w1-core	Live verdict (no Lean rule): the earliest cause of an invalidation, and the time to judge a stable witness again [spec/transaction.allium; rtdb-tx]	design	active
+verification/verus/local_payload/area.json	-	verus	keep	r-w1-core	What a refusal of the payload custody says of the sealed bytes and of their key (local_payload)	design	active
+verification/verus/local_payload/area.json	local_payload	verus	keep	r-w1-core	What a refusal of the payload custody says of the sealed bytes and of their key (local_payload)	design	active
+verification/verus/local_payload/laws.rs	-	verus	keep	r-w1-core	What a refusal of the payload custody says of the sealed bytes and of their key (local_payload)	design	active
+verification/verus/local_payload/laws.rs	local_payload	verus	keep	r-w1-core	What a refusal of the payload custody says of the sealed bytes and of their key (local_payload)	design	active
+verification/verus/local_payload/proof.rs	-	verus	keep	r-w1-core	What a refusal of the payload custody says of the sealed bytes and of their key (local_payload)	design	active
+verification/verus/local_payload/proof.rs	local_payload	verus	keep	r-w1-core	What a refusal of the payload custody says of the sealed bytes and of their key (local_payload)	design	active
 verification/verus/log_adapter_steps/area.json	-	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	design	active
 verification/verus/log_adapter_steps/area.json	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	design	active
 verification/verus/log_adapter_steps/laws.rs	-	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	design	active

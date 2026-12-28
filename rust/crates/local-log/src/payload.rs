@@ -7,6 +7,9 @@ use zeroize::Zeroizing;
 
 use crate::Client;
 
+mod payload_step;
+use payload_step::{Refusal, is_lasting, key_held};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PayloadId(logkeeper_local::PayloadId);
 
@@ -19,11 +22,17 @@ pub struct SealedPayload {
     pub bytes: Bytes,
 }
 
+fn refusal(error: &PayloadError) -> Refusal {
+    match error {
+        PayloadError::Damaged => Refusal::Damaged,
+        PayloadError::Erased => Refusal::Erased,
+        PayloadError::Full => Refusal::Full,
+        PayloadError::Keyring(_) => Refusal::Keyring,
+    }
+}
+
 fn custody(error: PayloadError) -> io::Error {
-    let kind = match &error {
-        PayloadError::Damaged | PayloadError::Erased => io::ErrorKind::InvalidData,
-        PayloadError::Full | PayloadError::Keyring(_) => io::ErrorKind::Other,
-    };
+    let kind = if is_lasting(refusal(&error)) { io::ErrorKind::InvalidData } else { io::ErrorKind::Other };
     io::Error::new(kind, error)
 }
 
@@ -47,10 +56,24 @@ impl Client {
     }
 
     pub fn holds_key(&self, sealed: Bytes) -> io::Result<bool> {
-        match self.run(move |log| async move { log.open_payload("another name", &sealed).await })? {
-            Ok(_) | Err(PayloadError::Damaged) => Ok(true),
-            Err(PayloadError::Erased) => Ok(false),
-            Err(error) => Err(custody(error)),
+        let opened = self.run(move |log| async move { log.open_payload("another name", &sealed).await })?;
+        key_held(opened.map(drop).map_err(|error| (refusal(&error), error))).map_err(custody)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use logkeeper_local::LocalError;
+
+    use super::*;
+
+    #[test]
+    fn only_a_refusal_that_lasts_is_told_as_invalid_data() {
+        for lasting in [PayloadError::Damaged, PayloadError::Erased] {
+            assert_eq!(custody(lasting).kind(), io::ErrorKind::InvalidData);
+        }
+        for passing in [PayloadError::Full, PayloadError::Keyring(LocalError::KeeperHeld)] {
+            assert_eq!(custody(passing).kind(), io::ErrorKind::Other);
         }
     }
 }

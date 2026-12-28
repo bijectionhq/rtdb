@@ -6556,6 +6556,10 @@
       "status": "unproved"
     },
     {
+      "id": "verus/local_payload",
+      "status": "unproved"
+    },
+    {
       "id": "verus/log_adapter_steps",
       "status": "unproved"
     },

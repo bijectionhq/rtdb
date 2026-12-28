@@ -1,0 +1,73 @@
+{
+  "summary": "What a refusal of the payload custody of a local log says of the sealed bytes and of their key.",
+  "caller_sources": [
+    "rust/crates/local-log/src/payload.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::payload_step::is_lasting": "rust/crates/local-log/src/payload/payload_step.rs",
+    "proof::payload_step::key_held": "rust/crates/local-log/src/payload/payload_step.rs",
+    "proof::laws::a_key_told_as_gone_was_erased": "verification/verus/local_payload/laws.rs",
+    "proof::laws::an_opened_payload_has_its_key": "verification/verus/local_payload/laws.rs",
+    "proof::laws::a_passing_refusal_tells_of_no_key": "verification/verus/local_payload/laws.rs"
+  },
+  "controls": {
+    "local_payload_full_keyring_told_as_damage": {
+      "defect": "A keyring that is full or was not read is told as damaged bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/payload/payload_step.rs",
+          "find": "        Refusal::Full | Refusal::Keyring => false,\n",
+          "replace": "        Refusal::Full | Refusal::Keyring => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/payload/payload_step.rs",
+          "function": "is_lasting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_payload_erased_key_told_as_held": {
+      "defect": "A key that was erased is told as held.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/payload/payload_step.rs",
+          "find": "        Err((Refusal::Erased, _)) => Ok(false),\n",
+          "replace": "        Err((Refusal::Erased, _)) => Ok(true),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/payload/payload_step.rs",
+          "function": "key_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_payload_unread_keyring_told_as_erased": {
+      "defect": "A keyring that was not read passes for an erased key.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/payload/payload_step.rs",
+          "find": "        Err((Refusal::Full | Refusal::Keyring, error)) => Err(error),\n",
+          "replace": "        Err((Refusal::Full | Refusal::Keyring, _)) => Ok(false),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/payload/payload_step.rs",
+          "function": "key_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
