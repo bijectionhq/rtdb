@@ -1253,38 +1253,32 @@ impl RtdbService {
         let refused = |error| continuation::told_status(Verb::Query, continues, read_status(error, &report));
         let (admitted, controls) = self.admit_program(&request, Verb::Query).map_err(refused)?;
         let deadline = controls.deadline;
-        let response = match program {
-            QueryProgram::Statement => self.statements()?.query(request).await?,
+        let (response, charged) = match program {
+            // The session cursor already owns its Arrow and request reservations.
+            QueryProgram::Statement => (self.statements()?.query(request).await?, None),
             QueryProgram::Structured => {
                 let (metadata, _, mut body) = request.into_parts();
                 let bytes = read_reservation(read_request_bytes(&mut body), body.resume_bytes()).map_err(refused)?;
                 let charged = charge(admitted.memory(), bytes, 1).map_err(refused)?;
-                self.route_read(admitted, metadata, body, &report, deadline).await.map_err(refused)?
-                    .map(|replies| Self::read_replies(replies, charged, report, continues))
+                let response = self.route_read(admitted, metadata, body, &report, deadline).await.map_err(refused)?;
+                let work = report.clone();
+                let response = response.map(|replies| replies.map_err(move |error| read_status(error, &work)).boxed());
+                (response, Some(charged))
             }
         };
-        Ok(response.map(|replies| Self::query_replies(replies, controls)))
+        Ok(response.map(|replies| Self::query_replies(replies, controls, charged, report, continues)))
     }
 
-    /// Keep a single lane permit across every page, including a relay or an Arrow stream.
-    fn query_replies(mut replies: Replies<v1::QueryFrame>, controls: RequestControls) -> Replies<v1::QueryFrame> {
-        Box::pin(async_stream::stream! {
-            let _controls = controls;
-            while let Some(reply) = replies.next().await { yield reply; }
-        })
-    }
-
-    // The section request owns its charge until its last projected page leaves.
-    fn read_replies(
-        replies: Replies<v1::QueryFrame>, charged: Arc<MemoryReservation>,
+    /// The listener owns the lane and any ingress charge through the final frame or cancellation.
+    fn query_replies(
+        mut replies: Replies<v1::QueryFrame>, controls: RequestControls, charged: Option<Arc<MemoryReservation>>,
         report: ReadReport, continues: bool,
     ) -> Replies<v1::QueryFrame> {
         Box::pin(async_stream::try_stream! {
-            let _charged = charged;
-            let mut replies = replies;
+            let _admission = (controls, charged);
             use v1::query_frame::Outcome;
             while let Some(reply) = replies.next().await {
-                let mut reply = reply.map_err(|error| continuation::told_status(Verb::Query, continues, read_status(error, &report)))?;
+                let mut reply = reply.map_err(|error| continuation::told_status(Verb::Query, continues, error))?;
                 if let Some(Outcome::Refusal(refusal)) = reply.outcome {
                     reply.outcome = Some(Outcome::Refusal(continuation::told(Verb::Query, continues, refusal)));
                 }
@@ -3426,6 +3420,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn statement_stream_retains_the_lane_and_preserves_session_status_details() {
+        let gate = LaneConcurrencyGate::with_total(1);
+        let controls = RequestControls {
+            lane: TrafficLane::Interactive, deadline: None,
+            _scan_permit: Some(gate.try_acquire(TrafficLane::Interactive).unwrap()),
+        };
+        let details = bytes::Bytes::from_static(b"session refusal");
+        let status = Status::with_details(tonic::Code::Aborted, "session", details.clone());
+        let replies = futures::stream::iter([Ok(v1::QueryFrame::default()), Err(status)]).boxed();
+        let mut frames = RtdbService::query_replies(replies, controls, None, ReadReport::default(), false);
+        assert!(frames.next().await.unwrap().is_ok());
+        assert_eq!(gate.snapshot().active_total(), 1);
+        let error = frames.next().await.unwrap().unwrap_err();
+        assert_eq!(error.code(), tonic::Code::Aborted);
+        assert_eq!(error.details(), details.as_ref());
+        drop(frames);
+        assert_eq!(gate.snapshot().active_total(), 0);
+    }
+
+    #[tokio::test]
     async fn read_streams_release_independent_admissions_over_one_backing() {
         let gate = LaneConcurrencyGate::with_total(2);
         let memory = MemoryBudget::new(2048);
@@ -3438,7 +3452,7 @@ mod tests {
             };
             let charged = memory.reserve_with_backing(512, [Arc::clone(&backing)].into_iter()).unwrap();
             let replies = futures::stream::iter([Ok(v1::QueryFrame::default())]).boxed();
-            RtdbService::query_replies(RtdbService::read_replies(replies, charged, ReadReport::default(), false), controls)
+            RtdbService::query_replies(replies, controls, Some(charged), ReadReport::default(), false)
         };
         let cancelled = open();
         let mut stalled = open();
@@ -3467,7 +3481,7 @@ mod tests {
         };
         let replies = futures::stream::iter([Ok(v1::QueryFrame::default())]).chain(futures::stream::pending()).boxed();
         let mut stream = RtdbService::query_replies(
-            RtdbService::read_replies(replies, charge(&memory, 32, 1).unwrap(), ReadReport::default(), false), controls,
+            replies, controls, Some(charge(&memory, 32, 1).unwrap()), ReadReport::default(), false,
         );
         assert!(stream.next().await.unwrap().is_ok());
         assert!(gate.try_acquire(TrafficLane::Interactive).is_err());
