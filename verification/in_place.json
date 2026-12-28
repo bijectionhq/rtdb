@@ -64539,6 +64539,9 @@
       }
     },
     "rust/crates/keys": {
+      "features": [
+        "key-home"
+      ],
       "left_out": {
         "rust/crates/keys/src/bucket/stored_key.rs": 1,
         "rust/crates/keys/src/keyrings/ggm/path.rs": 1,

@@ -21581,6 +21581,7 @@ rust/crates/keys/src/keyrings.rs	now	shell	reads the clock
 rust/crates/keys/src/keyrings.rs	number	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	object_successors	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	on_expiry	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	page_key	shell	Requests the covered leaf and passes its seed and the same leaf to PageKey::derive.
 rust/crates/keys/src/keyrings.rs	page_successors	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	pages	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	primary_keyring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
@@ -21611,6 +21612,7 @@ rust/crates/keys/src/keyrings/ggm.rs	child	shell	passes the direction label and 
 rust/crates/keys/src/keyrings/ggm.rs	descend	shell	follows the remaining path from a covering seed using turn
 rust/crates/keys/src/keyrings/ggm.rs	eq	shell	compares the cover nodes independently of cache state
 rust/crates/keys/src/keyrings/ggm.rs	excludes	shell	orders the cover and puncture spans for the disjointness check
+rust/crates/keys/src/keyrings/ggm.rs	from	shell	Transfers the invalid or corrupt reason to the corresponding key home error and keeps puncture distinct.
 rust/crates/keys/src/keyrings/ggm.rs	from_nodes	shell	binds the supplied nodes to an empty prefix cache
 rust/crates/keys/src/keyrings/ggm.rs	leaf	shell	derives from a cached prefix or a covering node and reports missing coverage
 rust/crates/keys/src/keyrings/ggm.rs	new	shell	initializes prefix slots or the root cover
@@ -21645,7 +21647,6 @@ rust/crates/keys/src/keyrings/keyring.rs	offer_floor	shell	commits the raised co
 rust/crates/keys/src/keyrings/keyring.rs	open	shell	refuses the fence, fetches the lineage key and passes both to format::open
 rust/crates/keys/src/keyrings/keyring.rs	opens	shell	one lookup of a name in an inventory
 rust/crates/keys/src/keyrings/keyring.rs	ordinal_for	shell	edit_step::ordinal_among decides
-rust/crates/keys/src/keyrings/keyring.rs	page_key	shell	derives the key of a page from the leaf of the cover; open callees: leaf (keys/src/keyrings/ggm.rs)
 rust/crates/keys/src/keyrings/keyring.rs	puncture_object	shell	passes the subtree of the object to rotation::puncture
 rust/crates/keys/src/keyrings/keyring.rs	puncture_page	shell	passes the subtree of the page to rotation::puncture
 rust/crates/keys/src/keyrings/keyring.rs	puncture_unnamed	shell	passes each subtree without a name to rotation::puncture

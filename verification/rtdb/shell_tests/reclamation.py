@@ -1319,8 +1319,8 @@ class ReclamationShellTests(ShellCase):
              "self.keyring.is_punctured(self.leaf(*page)) && self.successors(*page).next().is_none()",
              ("self.keyring.is_punctured(self.leaf(*page))",)),
             ("only fresh punctured leaves without a successor are lost",
-             "let keyring = self.keyrings.read_primary(seal.lineage, &keyring_name(seal.keyring)).await",
-             ("let keyring = self.keyrings.read(seal.lineage, &keyring_name(seal.keyring)).await",)),
+             "let keyring = self.home()?.read_primary(seal.lineage, &keyring_name(seal.keyring)).await",
+             ("let keyring = self.home()?.read(seal.lineage, &keyring_name(seal.keyring)).await",)),
             ("the domain's lineage chain is the maintenance chain over the domain store",
              "rtdb_maintenance::jobs::lineage_chain(self.options.domain_objects.as_ref(), self.options.database, descent).await",
              ("Ok(vec![self.options.database])", "rtdb_maintenance::jobs::lineage_chain(self.store.as_ref(), self.options.database, descent).await")),
@@ -1650,7 +1650,7 @@ class ReclamationShellTests(ShellCase):
     def test_an_invalid_leaf_does_not_count_as_punctured(self):
         self.check_rejected_replacements(
             "page-successors", "only a missing cover punctures a valid leaf",
-            "matches!(error, Error::Punctured)", ("true",),
+            "matches!(error, super::super::LeafError::Punctured)", ("true",),
         )
 
     def test_cell_refusals_raise_their_owner_declared_codes(self):

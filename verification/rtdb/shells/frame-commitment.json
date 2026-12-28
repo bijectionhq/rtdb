@@ -134,7 +134,8 @@
         "rust/crates/keys/src/keyrings.rs"
       ],
       "require": {
-        "record puncture updates the home before evicting its lease": "pub\\s+async\\s+fn\\s+puncture_object\\(&self,\\s+object:\\s+&ObjectKey,\\s+seal:\\s+UnitSeal\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+slot\\s+=\\s+self\\.leases\\.slot\\(seal\\.ring\\(\\)\\);\\s+let\\s+_guard\\s+=\\s+slot\\.lock\\(\\)\\.await;\\s+slot\\.clear\\(\\);\\s+self\\.keyrings\\.update_in_step\\(seal\\.lineage,\\s+&keyring_name\\(seal\\.keyring\\),\\s+\\|keyring\\|\\s+keyring\\.puncture_object\\(u32::from\\(seal\\.object\\)\\)\\)"
+        "page key derivation requires the covered leaf": "pub\\s+fn\\s+page_key\\(\\&self,\\s+leaf:\\s+Leaf\\)\\s+\\->\\s+std::result::Result<PageKey,\\s+LeafError>\\s+\\{\\s+Ok\\(PageKey::derive\\(\\&self\\.cover\\.leaf\\(leaf\\)\\?,\\s+leaf\\)\\)\\s+\\}",
+        "record puncture evicts its lease under the slot lock before updating the home": "pub\\s+async\\s+fn\\s+puncture_object\\(&self,\\s+object:\\s+&ObjectKey,\\s+seal:\\s+UnitSeal\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+match \\(&self\\.source, object, seal\\) \\{\\s*\\(Source::Live \\{ \\.\\. \\}, \\.\\.\\) => Err\\(Self::unpublished\\(\\)\\),\\s*#\\[cfg\\(feature = \"key-home\"\\)\\]\\s*\\(Source::Home\\(rings\\), object, seal\\) => \\{\\s*let\\s+slot\\s+=\\s+self\\.leases\\.slot\\(seal\\.ring\\(\\)\\);\\s+let\\s+_guard\\s+=\\s+slot\\.lock\\(\\)\\.await;\\s+slot\\.clear\\(\\);\\s+rings\\.update_in_step\\(seal\\.lineage,\\s+&keyring_name\\(seal\\.keyring\\),\\s+\\|keyring\\|\\s+keyring\\.puncture_object\\(u32::from\\(seal\\.object\\)\\)\\)"
       }
     },
     {
@@ -220,7 +221,7 @@
         "rust/crates/keys/src/keyrings/keyring.rs"
       ],
       "require": {
-        "object puncture removes the subtree used to derive its page key": "pub\\s+fn\\s+page_key\\(\\&self,\\s+leaf:\\s+Leaf\\)\\s+\\->\\s+Result<PageKey>\\s+\\{\\s+Ok\\(PageKey::derive\\(\\&self\\.cover\\.leaf\\(leaf\\)\\?,\\s+leaf\\)\\)\\s+\\}[\\s\\S]*?pub\\s+fn\\s+puncture_object\\(\\&mut\\s+self,\\s+object:\\s+u32\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+rotation::puncture\\(self,\\s+Subtree::object\\(object\\)\\?\\)\\s+\\}"
+        "object puncture removes the subtree used to derive its page key": "pub\\s+fn\\s+puncture_object\\(\\&mut\\s+self,\\s+object:\\s+u32\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+rotation::puncture\\(self,\\s+Subtree::object\\(object\\)\\?\\)\\s+\\}"
       }
     },
     {

@@ -871,8 +871,8 @@ class StorageShellTests(ShellCase):
     def test_the_waits_and_the_caches_share_the_key_watch(self):
         self.check_rejected_replacements(
             "keyring-lease", "serving and partner master caches use the selected lease and scheduling clocks",
-            "crate::keyrings::key_lease_time(&crate::keyrings::key_runtime(effects)), effects.monotonic().clone()",
-            ("crate::keyrings::key_lease_time(&crate::keyrings::key_runtime(effects)), rtdb_effects::system::monotonic()",),
+            "Arc::new(bijection_effects::LeaseClock::new(effects.monotonic().clone())), effects.monotonic().clone()",
+            ("Arc::new(bijection_effects::LeaseClock::new(effects.monotonic().clone())), rtdb_effects::system::monotonic()",),
             occurrences=2,
         )
         self.check_rejected_replacements(
@@ -901,14 +901,19 @@ class StorageShellTests(ShellCase):
              "if !runs(now, until) {",
              ("if !runs(until, now) {", "if false {")),
             ("keyring-lease", "renewal reads the key home past every lease",
-             "self.keyrings.read(seal.lineage, &keyring_name(seal.keyring)).await",
+             "self.home()?.read(seal.lineage, &keyring_name(seal.keyring)).await",
              ("Ok(Some(self.lease(object, seal).await?.0.as_ref().clone()))",)),
-            ("frame-commitment", "record puncture updates the home before evicting its lease",
+            ("frame-commitment", "page key derivation requires the covered leaf",
+             "PageKey::derive(&self.cover.leaf(leaf)?, leaf)",
+             ("PageKey::derive(&self.cover.leaf(Leaf { page: 0, ..leaf })?, leaf)",)),
+            ("frame-commitment", "object puncture removes the subtree used to derive its page key",
+             "rotation::puncture(self, Subtree::object(object)?)", ("Ok(())",)),
+            ("frame-commitment", "record puncture evicts its lease under the slot lock before updating the home",
              "|keyring| keyring.puncture_object(u32::from(seal.object))",
              ("|_| Ok(())",)),
-            ("frame-commitment", "record puncture updates the home before evicting its lease",
-             "slot.clear();\n        self.keyrings.update_in_step(",
-             ("self.keyrings.update_in_step(",)),
+            ("frame-commitment", "record puncture evicts its lease under the slot lock before updating the home",
+             "slot.clear();\n                rings.update_in_step(",
+             ("rings.update_in_step(",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
