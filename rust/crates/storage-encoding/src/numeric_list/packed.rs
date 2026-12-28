@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use super::{NumericCell, extend_coefficient};
 #[cfg(test)]
 use crate::decimal_text::DecimalValue;
-use crate::{column_scalar::column_scalar, logical::{LogicalType, ScalarType}, numeric_list_step, value::Value, decimal_arrow::{DecimalParameters, decimal_field_parameters, decimal_parameters, decimal_storage_precision, decimal_storage_scale, with_decimal_parameters, INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY}};
+use crate::{column_scalar::column_scalar, logical::{LogicalType, ScalarType}, numeric_list_step, value::Value, decimal_arrow::{DecimalParameters, decimal_field_parameters, decimal_storage_precision, decimal_storage_scale, with_decimal_parameters, INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY}};
 
 #[derive(Clone, Debug)]
 pub struct NumericList {
@@ -93,13 +93,6 @@ fn is_unsigned_int_type(ty: &DataType) -> bool {
     matches!(ty, DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64)
 }
 
-fn is_numeric_primitive_type(ty: &DataType) -> bool {
-    matches!(ty,
-        DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
-        | DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64
-        | DataType::Float16 | DataType::Float32 | DataType::Float64)
-}
-
 pub(crate) fn supported(field: &Field) -> bool {
     if let DataType::Union(fields, UnionMode::Dense) = field.data_type() {
         return field.metadata().is_empty() && fields.iter().all(|(_, field)| supported_scalar(field, false));
@@ -107,18 +100,24 @@ pub(crate) fn supported(field: &Field) -> bool {
     supported_scalar(field, false)
 }
 
-fn supported_decimal_metadata(field: &Field, allow_annotations: bool) -> bool {
-    !matches!(field.data_type(), DataType::Dictionary(_, _))
-        && (allow_annotations || field.metadata().keys().all(|key| matches!(key.as_str(), INTERNAL_DECIMAL_SCALE_KEY | INTERNAL_DECIMAL_PRECISION_KEY)))
-}
-
 pub(crate) fn supported_scalar(field: &Field, allow_annotations: bool) -> bool {
-    if !inert_metadata(field) { return false; }
-    if decimal_parameters(field.data_type()).is_some() {
-        return supported_decimal_metadata(field, allow_annotations);
-    }
-    if field.data_type() == &DataType::Null { return field.is_nullable(); }
-    (allow_annotations || field.metadata().is_empty()) && is_numeric_primitive_type(field.data_type())
+    use crate::numeric_list_step::NumericField;
+
+    let carrier = match field.data_type() {
+        DataType::Null => NumericField::Null { nullable: field.is_nullable() },
+        DataType::Decimal32(..) | DataType::Decimal64(..) | DataType::Decimal128(..) | DataType::Decimal256(..) => {
+            let canonical_metadata = field.metadata().keys().all(|key| {
+                matches!(key.as_str(), INTERNAL_DECIMAL_SCALE_KEY | INTERNAL_DECIMAL_PRECISION_KEY)
+            });
+            NumericField::Number { canonical_metadata }
+        }
+        DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
+        | DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64
+        | DataType::Float16 | DataType::Float32 | DataType::Float64 =>
+            NumericField::Number { canonical_metadata: field.metadata().is_empty() },
+        _ => NumericField::Other,
+    };
+    numeric_list_step::admits_scalar(carrier, inert_metadata(field), allow_annotations)
 }
 
 pub(crate) fn numeric_input(field: &Field) -> bool {
@@ -144,7 +143,7 @@ pub(crate) fn observed_numeric_type(field: &Field, array: &dyn Array) -> Logical
     if let DataType::Union(fields, UnionMode::Dense) = field.data_type() {
         return observed_union_type(fields, array.as_union(), scalar_type);
     } else if !array.is_empty() {
-        let nulls = if array.data_type() == &DataType::Null { array.len() } else { array.null_count() };
+        let nulls = numeric_list_step::numeric_or_null(array.data_type() == &DataType::Null, array.len(), || array.null_count());
         let (has_non_null, has_null) = numeric_list_step::scalar_observed_flags(array.len(), nulls);
         if has_non_null { types.push(scalar_type(field)); }
         if has_null { types.push(LogicalType::Null); }
@@ -253,9 +252,10 @@ fn selected_composite_header_valid(field: &Field, array: &dyn Array, range: &Ran
 
 #[allow(clippy::expect_used, reason = "Callers pass a field that `supported_scalar` took, whose other types are decimals with checked parameters.")]
 pub(crate) fn scalar_type(field: &Field) -> LogicalType {
-    if field.data_type() == &DataType::Null { return LogicalType::Null; }
-    let scalar = column_scalar(field, None).ok().flatten().expect("validated numeric field");
-    LogicalType::Scalar(scalar)
+    numeric_list_step::numeric_or_null(field.data_type() == &DataType::Null, LogicalType::Null, || {
+        let scalar = column_scalar(field, None).expect("validated decimal metadata").expect("validated numeric field");
+        LogicalType::Scalar(scalar)
+    })
 }
 
 #[allow(clippy::expect_used, clippy::unreachable, reason = "The array has the type of the field, and Arrow checks union tags and run ends.")]
@@ -595,6 +595,22 @@ pub(crate) fn pack(values: &[Value]) -> Option<NumericList> {
 mod tests {
     use super::*;
     use crate::list_value::{ListBuilder, ListValue, ListView};
+
+    #[test]
+    fn null_storage_and_numeric_annotations_are_admitted_separately() {
+        let null = Field::new("n", DataType::Null, true);
+        assert!(supported_scalar(&null, false));
+        assert_eq!(scalar_type(&null), LogicalType::Null);
+        assert_eq!(observed_numeric_type(&null, &arrow_array::NullArray::new(2)), LogicalType::Null);
+        assert!(!supported_scalar(&Field::new("n", DataType::Null, false), true));
+        let annotated = Field::new("n", DataType::Int32, false)
+            .with_metadata([("label".to_owned(), "count".to_owned())].into());
+        assert!(!supported_scalar(&annotated, false));
+        assert!(supported_scalar(&annotated, true));
+        assert_eq!(scalar_type(&annotated), LogicalType::Scalar(ScalarType::I32));
+        let dictionary = DataType::Dictionary(Box::new(DataType::Int8), Box::new(DataType::Decimal64(4, 2)));
+        assert!(!supported_scalar(&Field::new("n", dictionary, false), true));
+    }
 
     #[test]
     fn wave4_decimal_legs_keep_tags_and_full_width_parameters() {

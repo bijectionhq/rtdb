@@ -17,6 +17,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::numeric_list_step::admits_scalar": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+    "proof::numeric_list_step::numeric_or_null": "rust/crates/storage-encoding/src/numeric_list_step.rs",
     "proof::cell_step::cell_is_null_value": "rust/crates/columnar/src/cell_step.rs",
     "proof::cell_step::cell_is_plain_integer_readable": "rust/crates/columnar/src/cell_step.rs",
     "proof::cell_step::cell_is_unannotated_present": "rust/crates/columnar/src/cell_step.rs",
@@ -128,6 +130,40 @@
     "proof::transaction_step::table_visible_in_buffer": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs"
   },
   "controls": {
+    "packed_scalar_accepts_active_metadata": {
+      "defect": "A scalar with an extension or invalid decimal metadata is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+          "find": "if !inert { return false; }",
+          "replace": "if !inert { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+          "function": "admits_scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packed_number_is_always_null": {
+      "defect": "A numeric carrier is reported as all null even when its reader returns a value.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+          "find": "if null_carrier { all_null } else { read() }",
+          "replace": "if null_carrier { all_null } else { let _ = read(); all_null }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/numeric_list_step.rs",
+          "function": "numeric_or_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "binary_extension_loses_its_meaning": {
       "defect": "Returns an extension payload through the ordinary binary reader.",
       "mutate": [

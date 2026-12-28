@@ -4,13 +4,47 @@
 //! fill bytes, numeric span creation/slicing/indexing bounds, dense union leg-count and offset
 //! narrowing, nullable pair data-leg selection, and observed-type scan termination.
 //!
-//! `verification/verus/w12_fcfvi_steps` mounts this file and `rust/crates/value` verifies it in place.
+//! `verification/verus/w12_fcfvi_steps` mounts this file and `rust/crates/storage-encoding` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 #![forbid(unsafe_code)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// A decimal's own precision and scale are part of its storage.
+pub(crate) enum NumericField {
+    Null { nullable: bool },
+    Number { canonical_metadata: bool },
+    Other,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> inert && match field {
+        NumericField::Null { nullable } => nullable,
+        NumericField::Number { canonical_metadata } => canonical_metadata || allow_annotations,
+        NumericField::Other => false,
+    },
+))]
+pub(crate) fn admits_scalar(field: NumericField, inert: bool, allow_annotations: bool) -> bool {
+    if !inert { return false; }
+    match field {
+        NumericField::Null { nullable } => nullable,
+        NumericField::Number { canonical_metadata } => allow_annotations || canonical_metadata,
+        NumericField::Other => false,
+    }
+}
+
+/// Arrow's Null carrier has no scalar descriptor or validity bitmap to read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !null_carrier ==> call_requires(read, ()),
+    ensures
+        null_carrier ==> out == all_null,
+        !null_carrier ==> call_ensures(read, (), out),
+))]
+pub(crate) fn numeric_or_null<T, F: FnOnce() -> T>(null_carrier: bool, all_null: T, read: F) -> T {
+    if null_carrier { all_null } else { read() }
+}
 
 /// Whether a decimal value has a canonical bit width (`32`, `64`, `128`, `256`) and exact byte length.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
