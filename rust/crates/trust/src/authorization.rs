@@ -124,11 +124,7 @@ impl Authorized<DatabaseTarget> {
             self.target.id == id, self.target.birth_key.as_slice() == birth_key,
             Arc::ptr_eq(&self.target.roots, role.source()), self.target.token_digest == role.token_digest(),
         );
-        if !decision::advance(
-            same_use,
-            (self.target.positions.cell, self.target.positions.signer),
-            (current.versions().cell, current.versions().signer),
-        ) {
+        if !decision::advance(same_use, self.target.positions, current.versions()) {
             return Err(invalid_grant());
         }
         authorize(current, pool, id, birth_key, &self.target.ceilings, self.target.needed)

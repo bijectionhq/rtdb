@@ -34,11 +34,13 @@
     "proof::policy::follows": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::snapshot_valid": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::installs_issuer": "rust/crates/trust/src/policy/decision.rs",
-    "proof::policy::join_versions": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::stream_valid": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::agreement": "rust/crates/trust/src/policy/decision.rs",
     "proof::production::same_use": "rust/crates/trust/src/authorization/decision.rs",
-    "proof::production::exact_birth": "rust/crates/trust/src/authorization/decision.rs"
+    "proof::production::exact_birth": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::policy::PolicyVersions::join": "rust/crates/trust/src/policy/decision.rs",
+    "proof::policy::PolicyVersions::observed": "rust/crates/trust/src/policy/decision.rs",
+    "proof::policy::PolicyVersions::reach": "rust/crates/trust/src/policy/decision.rs"
   },
   "controls": {
     "trust_copy_key_ignores_last_byte": {
@@ -178,12 +180,12 @@
       ]
     },
     "advance_a_different_use": {
-      "defect": "A different chain or target can reuse a previous decision.",
+      "defect": "A new observation renews a permit for a different use.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "same_use && observed.0 >= accepted.0",
-          "replace": "observed.0 >= accepted.0"
+          "find": "same_use && observed.reach(accepted)",
+          "replace": "observed.reach(accepted)"
         }
       ],
       "expect": [
@@ -195,35 +197,35 @@
       ]
     },
     "advance_after_cell_rollback": {
-      "defect": "A newer signer register hides a rollback of the cell register.",
+      "defect": "Accepts a rollback of the cell register.",
       "mutate": [
         {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "observed.0 >= accepted.0 && observed.1 >= accepted.1",
-          "replace": "observed.1 >= accepted.1"
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "self.cell >= required.cell && self.signer >= required.signer",
+          "replace": "self.signer >= required.signer"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "advance",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "reach",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "advance_after_signer_rollback": {
-      "defect": "A newer cell register hides a rollback of the signer register.",
+      "defect": "Accepts a rollback of the signer register.",
       "mutate": [
         {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "observed.0 >= accepted.0 && observed.1 >= accepted.1",
-          "replace": "observed.0 >= accepted.0"
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "self.cell >= required.cell && self.signer >= required.signer",
+          "replace": "self.cell >= required.cell"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "advance",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "reach",
           "category": "postcondition not satisfied"
         }
       ]
@@ -433,18 +435,18 @@
       ]
     },
     "trust_policy_join_versions": {
-      "defect": "Loses a newer signer observation.",
+      "defect": "Keeps the lower signer version when combining observations.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/policy/decision.rs",
-          "find": "    (cell, signer)\n",
-          "replace": "    (cell, left.1)\n"
+          "find": "if self.signer < other.signer",
+          "replace": "if self.signer > other.signer"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/trust/src/policy/decision.rs",
-          "function": "join_versions",
+          "function": "join",
           "category": "postcondition not satisfied"
         }
       ]
@@ -530,6 +532,23 @@
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
           "function": "exact_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_policy_absent_signer": {
+      "defect": "Borrows the cell version for an absent signer.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "            None => 0,",
+          "replace": "            None => cell,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "function": "observed",
           "category": "postcondition not satisfied"
         }
       ]

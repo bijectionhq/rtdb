@@ -111267,7 +111267,6 @@
         "rtdb_trust::policy::decision::follows": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::snapshot_valid": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::installs_issuer": "rust/crates/trust/src/policy/decision.rs",
-        "rtdb_trust::policy::decision::join_versions": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::stream_valid": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::agreement": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::acl::coverage::covers_range": "rust/crates/trust/src/acl/coverage.rs",
@@ -111288,7 +111287,10 @@
         "rtdb_trust::principal::principal_step::AccountProof::identifies_member": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::principal_step::AccountProof::proves_account": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::policy_step::configured_rights": "rust/crates/trust/src/principal/policy_step.rs",
-        "rtdb_trust::operator_step::operator_admitted": "rust/crates/trust/src/operator_step.rs"
+        "rtdb_trust::operator_step::operator_admitted": "rust/crates/trust/src/operator_step.rs",
+        "rtdb_trust::policy::decision::PolicyVersions::join": "rust/crates/trust/src/policy/decision.rs",
+        "rtdb_trust::policy::decision::PolicyVersions::observed": "rust/crates/trust/src/policy/decision.rs",
+        "rtdb_trust::policy::decision::PolicyVersions::reach": "rust/crates/trust/src/policy/decision.rs"
       },
       "controls": {
         "trust_table_reader_claims_control": {
@@ -111484,13 +111486,6 @@
           "replace": "    version <= 1\n",
           "defect": "Reinstalls an issuer after genesis."
         },
-        "trust_policy_join_versions": {
-          "function": "rtdb_trust::policy::decision::join_versions",
-          "file": "rust/crates/trust/src/policy/decision.rs",
-          "find": "    (cell, signer)\n",
-          "replace": "    (cell, left.1)\n",
-          "defect": "Loses a newer signer observation."
-        },
         "trust_policy_stream_valid": {
           "function": "rtdb_trust::policy::decision::stream_valid",
           "file": "rust/crates/trust/src/policy/decision.rs",
@@ -111650,6 +111645,41 @@
           "find": "    same_cell && granted\n",
           "replace": "    granted\n",
           "defect": "An operation grant admits the operator in another cell."
+        },
+        "advance_a_different_use": {
+          "function": "rtdb_trust::authorization::decision::advance",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "same_use && observed.reach(accepted)",
+          "replace": "observed.reach(accepted)",
+          "defect": "A new observation renews a permit for a different use."
+        },
+        "trust_policy_join_versions": {
+          "function": "rtdb_trust::policy::decision::PolicyVersions::join",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "if self.signer < other.signer",
+          "replace": "if self.signer > other.signer",
+          "defect": "Keeps the lower signer version when combining observations."
+        },
+        "trust_policy_absent_signer": {
+          "function": "rtdb_trust::policy::decision::PolicyVersions::observed",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "            None => 0,",
+          "replace": "            None => cell,",
+          "defect": "Borrows the cell version for an absent signer."
+        },
+        "advance_after_cell_rollback": {
+          "function": "rtdb_trust::policy::decision::PolicyVersions::reach",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "self.cell >= required.cell && self.signer >= required.signer",
+          "replace": "self.signer >= required.signer",
+          "defect": "Accepts a rollback of the cell register."
+        },
+        "advance_after_signer_rollback": {
+          "function": "rtdb_trust::policy::decision::PolicyVersions::reach",
+          "file": "rust/crates/trust/src/policy/decision.rs",
+          "find": "self.cell >= required.cell && self.signer >= required.signer",
+          "replace": "self.cell >= required.cell",
+          "defect": "Accepts a rollback of the signer register."
         }
       },
       "areas_only": [

@@ -1,6 +1,7 @@
 #![allow(unexpected_cfgs)]
 #![allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 
+use crate::policy::PolicyVersions;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -13,9 +14,9 @@ verus! {
     }
 
     pub open spec fn covers(
-        same_use: bool, accepted: (u64, u64), observed: (u64, u64),
+        same_use: bool, accepted: PolicyVersions, observed: PolicyVersions,
     ) -> bool {
-        same_use && accepted.0 <= observed.0 && accepted.1 <= observed.1
+        same_use && accepted.cell <= observed.cell && accepted.signer <= observed.signer
     }
 
     /// Whether a fixed identifier carries at least one nonzero byte.
@@ -36,8 +37,8 @@ pub(crate) fn authorize(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == covers(same_use, accepted, observed),
 ))]
-pub(crate) fn advance(same_use: bool, accepted: (u64, u64), observed: (u64, u64)) -> bool {
-    same_use && observed.0 >= accepted.0 && observed.1 >= accepted.1
+pub(crate) fn advance(same_use: bool, accepted: PolicyVersions, observed: PolicyVersions) -> bool {
+    same_use && observed.reach(accepted)
 }
 
 /// Every coordinate of a use survives an advance, including the lease and signed token.

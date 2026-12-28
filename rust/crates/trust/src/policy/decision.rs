@@ -48,17 +48,48 @@ pub(super) fn installs_issuer(version: u64) -> bool {
     version == 0
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out.0 >= left.0 && out.0 >= right.0,
-        out.1 >= left.1 && out.1 >= right.1,
-        out.0 == left.0 || out.0 == right.0,
-        out.1 == left.1 || out.1 == right.1,
-))]
-pub(super) fn join_versions(left: (u64, u64), right: (u64, u64)) -> (u64, u64) {
-    let cell = if left.0 < right.0 { right.0 } else { left.0 };
-    let signer = if left.1 < right.1 { right.1 } else { left.1 };
-    (cell, signer)
+/// Independent high-water marks within one authenticated policy stream.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Eq, PartialEq, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct PolicyVersions {
+    pub cell: u64,
+    pub signer: u64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PolicyVersions {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.cell == cell,
+        signer is None ==> out.signer == 0,
+        signer matches Some(version) ==> out.signer == version,
+    ))]
+    pub(super) fn observed(cell: u64, signer: Option<u64>) -> Self {
+        let signer = match signer {
+            Some(version) => version,
+            None => 0,
+        };
+        Self { cell, signer }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> required.cell <= self.cell && required.signer <= self.signer,
+    ))]
+    pub fn reach(self, required: Self) -> bool {
+        self.cell >= required.cell && self.signer >= required.signer
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.cell >= self.cell && out.cell >= other.cell,
+        out.signer >= self.signer && out.signer >= other.signer,
+        out.cell == self.cell || out.cell == other.cell,
+        out.signer == self.signer || out.signer == other.signer,
+    ))]
+    pub fn join(self, other: Self) -> Self {
+        let cell = if self.cell < other.cell { other.cell } else { self.cell };
+        let signer = if self.signer < other.signer { other.signer } else { self.signer };
+        Self { cell, signer }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

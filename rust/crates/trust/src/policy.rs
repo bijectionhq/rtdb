@@ -3,6 +3,7 @@
 mod decision;
 
 use decision::Agreement;
+pub use decision::PolicyVersions;
 use std::future::Future;
 use rtdb_crypto::{PublicKey, evidence::PoolSignerSlot};
 use rtdb_domain::names::{CellName, PoolName};
@@ -146,23 +147,6 @@ impl CellPolicySnapshot {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
-pub struct PolicyVersions {
-    pub cell: u64,
-    pub signer: u64,
-}
-
-impl PolicyVersions {
-    pub fn reach(self, required: Self) -> bool {
-        crate::authorization::decision::advance(true, (required.cell, required.signer), (self.cell, self.signer))
-    }
-
-    pub fn join(self, other: Self) -> Self {
-        let (cell, signer) = decision::join_versions((self.cell, self.signer), (other.cell, other.signer));
-        Self { cell, signer }
-    }
-}
-
 /// The authenticated grant-root stream and the active authority incarnation that one observation belongs to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PolicyStream {
@@ -245,7 +229,7 @@ impl PoolPolicy {
     }
 
     pub fn versions(&self) -> PolicyVersions {
-        PolicyVersions { cell: self.roots.version, signer: self.signer.as_ref().map_or(0, PoolSignerSlot::version) }
+        PolicyVersions::observed(self.roots.version, self.signer.as_ref().map(PoolSignerSlot::version))
     }
 }
 
@@ -257,6 +241,17 @@ fn invalid_transition() -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_crypto::evidence::PoolSigner;
+
+    #[test]
+    fn absence_of_a_signer_cannot_advance_a_signer_observation() {
+        let signed = PolicyVersions::observed(3, Some(1));
+        let unsigned = PolicyVersions::observed(4, None);
+        assert_eq!(unsigned, PolicyVersions { cell: 4, signer: 0 });
+        assert!(!unsigned.reach(signed));
+        assert_eq!(unsigned.join(signed), PolicyVersions { cell: 4, signer: 1 });
+        assert!(signed.reach(signed));
+        assert!(PolicyVersions::observed(u64::MAX, Some(u64::MAX)).reach(signed));
+    }
 
     #[test]
     fn joined_observations_keep_both_high_water_marks() {

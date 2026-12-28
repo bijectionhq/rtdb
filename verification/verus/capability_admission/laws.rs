@@ -1,3 +1,4 @@
+use crate::policy::PolicyVersions;
 use crate::production::{allows, copy_actor_bound, covers};
 use vstd::prelude::*;
 
@@ -25,14 +26,14 @@ verus! {
     }
 
     pub proof fn deny_rollback_even_during_an_unrelated_advance(
-        admitted_cell: u64, admitted_signer: u64, current_cell: u64, current_signer: u64,
+        admitted: PolicyVersions, current: PolicyVersions,
     )
-        requires current_cell < admitted_cell || current_signer < admitted_signer,
-        ensures !covers(true, (admitted_cell, admitted_signer), (current_cell, current_signer)),
+        requires current.cell < admitted.cell || current.signer < admitted.signer,
+        ensures !covers(true, admitted, current),
     {}
 
     pub proof fn changed_use_refuses_at_even_a_newer_position(
-        admitted: (u64, u64), observed: (u64, u64),
+        admitted: PolicyVersions, observed: PolicyVersions,
     )
         ensures !covers(false, admitted, observed),
     {}
