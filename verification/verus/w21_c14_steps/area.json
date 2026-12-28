@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::type_edn_step::run_keyword": "rust/crates/value/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::interval_keyword": "rust/crates/value/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::unit_keyword": "rust/crates/value/src/compat/type_edn_step.rs",
     "proof::type_edn_step::separator": "rust/crates/value/src/compat/type_edn_step.rs",
     "proof::type_edn_step::delimiters": "rust/crates/value/src/compat/type_edn_step.rs",
     "proof::type_edn_step::short_escape": "rust/crates/value/src/compat/type_edn_step.rs",
@@ -76,6 +79,57 @@
     "proof::laws::either_empty_geometry_rules_out_distance": "verification/verus/w21_c14_steps/laws.rs"
   },
   "controls": {
+    "edn_run_keyword": {
+      "defect": "Render the 16-bit run end as the default 32-bit width.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "find": "RunEndWidth::I16 => \"ree-i16\"",
+          "replace": "RunEndWidth::I16 => \"ree\""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "function": "run_keyword",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "edn_interval_keyword": {
+      "defect": "Label a year-month interval as a day-time interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "find": "IntervalUnit::YearMonth => \"year-month\"",
+          "replace": "IntervalUnit::YearMonth => \"day-time\""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "function": "interval_keyword",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "edn_unit_keyword": {
+      "defect": "Render seconds as milliseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "find": "TimeUnit::Second => \"second\"",
+          "replace": "TimeUnit::Second => \"milli\""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "function": "unit_keyword",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w21_c14_like_run_flags": {
       "defect": "An empty run following the first percent is still a leading run.",
       "mutate": [{

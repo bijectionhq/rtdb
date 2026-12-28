@@ -12,6 +12,7 @@ mod time_unit;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scalar_type;
 
+pub use logical_step::RunEndWidth;
 pub use scalar_type::{IntervalUnit, ScalarType};
 pub use time_unit::TimeUnit;
 #[cfg(verus_keep_ghost)]
@@ -47,10 +48,6 @@ impl TimeUnit {
 fn tick_overflow() -> Anomaly {
     Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-pub enum RunEndWidth { I16, I32, I64 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum ListKind {

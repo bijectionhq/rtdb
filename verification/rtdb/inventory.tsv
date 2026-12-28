@@ -11613,6 +11613,7 @@ rust/crates/value/src/logical/decimal_join.rs	decimal_join	verus	keep	r-w4-query
 rust/crates/value/src/logical/decimal_join.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/value/src/logical/decimal_join.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
 rust/crates/value/src/logical/logical_step.rs	w13_c07_steps	verus	keep	r-w1-core	W13-C07: pure aggregate, join filter, analysis, catalog relation, logical type and temporal text steps (w13_c07_steps)	design	active
+rust/crates/value/src/logical/logical_step.rs	w21_c14_steps	verus	keep	r-w1-core	EDN keywords are determined by the stored run width and the logical temporal units.	design	active
 rust/crates/value/src/logical/scalar_type.rs	aggregate_types	verus	keep	r-w4-query	AGGREGATE-TYPES-1: an aggregate over flat cells reads cells of its argument type, and an integer sum is narrowed once (aggregate_types)	design	active
 rust/crates/value/src/logical/scalar_type.rs	equal_columns	verus	keep	r-w4-query	The scalar types compared by the equality rules.	design	active
 rust/crates/value/src/logical/scalar_type.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
@@ -11624,6 +11625,7 @@ rust/crates/value/src/logical/scalar_type.rs	w20_c12_steps	verus	keep	r-w1-core	
 rust/crates/value/src/logical/scalar_type.rs	w21_c01_steps	verus	keep	r-w1-core	W21-C01: Pure decisions for the stored numbers of column types, the settlement of index entries, a park and the text of kept votes. (w21_c01_steps)	design	active
 rust/crates/value/src/logical/scalar_type.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Scalar keys used in partial sorting.	design	active
 rust/crates/value/src/logical/scalar_type.rs	w21_c08_steps	verus	keep	r-w1-core	W21-C08: Scalar types admitted to exact planner equalities.	design	active
+rust/crates/value/src/logical/scalar_type.rs	w21_c14_steps	verus	keep	r-w1-core	EDN keywords are determined by the stored run width and the logical temporal units.	design	active
 rust/crates/value/src/logical/scalar_type.rs	w22_c04_steps	verus	keep	r-w1-core	W22-C04: Pure steps for local files, table schemas, Arrow pages, row charges, pins at a time and key services. (w22_c04_steps)	design	active
 rust/crates/value/src/logical/scalar_type.rs	w44_a13_steps	verus	keep	r-w1-core	W44-A13: Scalar types of value heads preserve widths, signedness, date units and decimal parameters. (w44_a13_steps)	design	active
 rust/crates/value/src/logical/time_unit.rs	aggregate_types	verus	keep	r-w4-query	AGGREGATE-TYPES-1: an aggregate over flat cells reads cells of its argument type, and an integer sum is narrowed once (aggregate_types)	design	active
@@ -11651,6 +11653,7 @@ rust/crates/value/src/logical/time_unit.rs	w20_c12_steps	verus	keep	r-w1-core	Al
 rust/crates/value/src/logical/time_unit.rs	w21_c01_steps	verus	keep	r-w1-core	W21-C01: Pure decisions for the stored numbers of column types, the settlement of index entries, a park and the text of kept votes. (w21_c01_steps)	design	active
 rust/crates/value/src/logical/time_unit.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Units carried by temporal sort keys.	design	active
 rust/crates/value/src/logical/time_unit.rs	w21_c08_steps	verus	keep	r-w1-core	W21-C08: Time units carried by the production scalar type.	design	active
+rust/crates/value/src/logical/time_unit.rs	w21_c14_steps	verus	keep	r-w1-core	EDN keywords are determined by the stored run width and the logical temporal units.	design	active
 rust/crates/value/src/logical/time_unit.rs	w22_c04_steps	verus	keep	r-w1-core	W22-C04: Pure steps for local files, table schemas, Arrow pages, row charges, pins at a time and key services. (w22_c04_steps)	design	active
 rust/crates/value/src/logical/time_unit.rs	w23_c05_steps	verus	keep	r-w1-core	W23-C05: Spatial requests, UTM and UPS grids, heads of flattened values, doubt about storage writes, built-in side indexes and kept mutation plans. (w23_c05_steps)	design	active
 rust/crates/value/src/logical/time_unit.rs	w23_c10_steps	verus	keep	r-w1-core	W23-C10: Pure steps for spatial joins, token keys, member ranks, batch times, index entries and point reads of history. (w23_c10_steps)	design	active

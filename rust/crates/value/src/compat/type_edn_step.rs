@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use crate::logical::{IntervalUnit, RunEndWidth, TimeUnit};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -98,4 +99,38 @@ pub(crate) fn decimal_fields(precision: i32, scale: i32, bits: u16) -> (i64, i64
 ))]
 pub(crate) fn needs_conjunction(preceding: usize) -> bool {
     preceding != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    width is I16 ==> out@ == "ree-i16"@,
+    width is I32 ==> out@ == "ree"@,
+    width is I64 ==> out@ == "ree-i64"@,
+))]
+pub(super) fn run_keyword(width: RunEndWidth) -> &'static str {
+    match width {
+        RunEndWidth::I16 => "ree-i16", RunEndWidth::I32 => "ree", RunEndWidth::I64 => "ree-i64",
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    unit is YearMonth ==> out@ == "year-month"@,
+    unit is DayTime ==> out@ == "day-time"@,
+    unit is MonthDayNano ==> out@ == "month-day-nano"@,
+))]
+pub(super) fn interval_keyword(unit: IntervalUnit) -> &'static str {
+    match unit {
+        IntervalUnit::YearMonth => "year-month", IntervalUnit::DayTime => "day-time", IntervalUnit::MonthDayNano => "month-day-nano",
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    unit is Second ==> out@ == "second"@,
+    unit is Millisecond ==> out@ == "milli"@,
+    unit is Microsecond ==> out@ == "micro"@,
+    unit is Nanosecond ==> out@ == "nano"@,
+))]
+pub(super) fn unit_keyword(unit: TimeUnit) -> &'static str {
+    match unit {
+        TimeUnit::Second => "second", TimeUnit::Millisecond => "milli", TimeUnit::Microsecond => "micro", TimeUnit::Nanosecond => "nano",
+    }
 }

@@ -6,9 +6,6 @@
 //! Each indexed value is written as a tag ordering the variants, then a body ordered within the variant and prefix-free,
 //! so a composite key splits back into its values and equal values give equal bytes.
 
-/// A key range `[lo, hi)`; an empty `hi` is unbounded. [`KeySpan`] says which keys it holds.
-pub type KeyRange = (Vec<u8>, Vec<u8>);
-
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound;
@@ -54,7 +51,7 @@ pub use ordered::ordered_spec;
 #[cfg(verus_keep_ghost)]
 pub use place::place_read_back;
 pub use place::{skip_ordered_place, split_ordered_place, split_ordered_place_cow};
-pub use ranges::KeyRanges;
+pub use ranges::{KeyRange, KeyRanges};
 pub use span::{KeySpan, intersection};
 #[cfg(verus_keep_ghost)]
 pub use span::{ends_above, lies_in};

@@ -6,12 +6,8 @@
 mod ranges_step;
 use ranges_step as step;
 
-use super::{KeyRange, KeySpan};
-
-/// Ranges in ascending order, each open, with a gap between any two. A read that asks for them holds no key in a gap.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
-pub struct KeyRanges(Vec<KeyRange>);
+pub use ranges_step::{KeyRange, KeyRanges};
+use super::KeySpan;
 
 impl KeyRanges {
     /// The keys that at least one of `ranges` holds.
@@ -31,29 +27,6 @@ impl KeyRanges {
     }
 
     pub fn iter(&self) -> std::slice::Iter<'_, KeyRange> { self.0.iter() }
-}
-
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-
-#[cfg(verus_keep_ghost)]
-verus! {
-impl KeyRanges {
-    pub closed spec fn ranges(self) -> Seq<KeyRange> { self.0@ }
-}
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl KeyRanges {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.ranges().len() == 0)))]
-    pub fn is_empty(&self) -> bool { step::holds_none(self.0.as_slice()) }
-
-    /// The one range, where there is no other.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Some <==> self.ranges().len() == 1,
-        out matches Some(range) ==> *range == self.ranges()[0],
-    ))]
-    pub fn only(&self) -> Option<&KeyRange> { step::sole(self.0.as_slice()) }
 }
 
 impl From<&KeyRange> for KeyRanges {

@@ -14,6 +14,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::ranges_step::KeyRanges::only": "rust/crates/value/src/index_key/ranges_step.rs",
+    "proof::ranges_step::KeyRanges::is_empty": "rust/crates/value/src/index_key/ranges_step.rs",
     "proof::ranges_step::is_unbounded": "rust/crates/value/src/index_key/ranges_step.rs",
     "proof::ranges_step::touches": "rust/crates/value/src/index_key/ranges_step.rs",
     "proof::ranges_step::ends_later": "rust/crates/value/src/index_key/ranges_step.rs",
@@ -37,6 +39,40 @@
     "proof::laws::a_smaller_document_costs_no_more": "verification/verus/w27_c08_steps/laws.rs"
   },
   "controls": {
+    "union_loses_singleton": {
+      "defect": "Loses the only span in a nonempty singleton union.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "find": "sole(self.0.as_slice())",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "function": "only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "union_empty_inverted": {
+      "defect": "Inverts the empty range union test.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "find": "holds_none(self.0.as_slice())",
+          "replace": "!holds_none(self.0.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/ranges_step.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w27_c08_ranges_is_unbounded": {
       "defect": "Takes an end of one byte for no bound.",
       "mutate": [
