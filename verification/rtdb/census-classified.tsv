@@ -21698,6 +21698,7 @@ rust/crates/keys/src/bucket/memory.rs	unwrap	shell	one require_enabled call, whi
 rust/crates/keys/src/bucket/memory.rs	wrap	shell	one require_enabled call, which decides whether the key may be used, then one Record::seal call; open callees: require_enabled (this file), bind (keys/src/bucket.rs)
 rust/crates/keys/src/compartment.rs	cold_object_scope	shell	Supplies the cold-object domain, unit bytes and full immutable key to the digest in that order.
 rust/crates/keys/src/compartment.rs	compartment_keyring_id	shell	Passes the domain, complete lineage and compartment unit to the digest and copies its first 16 bytes into the lineage-scoped identifier.
+rust/crates/keys/src/contract.rs	exercise	shell	Suite for tests: creates one generation twice, wraps and unwraps one key, and asserts the state and the refusals of each step.
 rust/crates/keys/src/custody.rs	binding	shell	Answers empty bytes for the unit id, since the log custody inspects and rotates generations only and binds no data key.
 rust/crates/keys/src/custody.rs	from	shell	Renames the two rotation variants and copies the exact successor or newest generation from the key home.
 rust/crates/keys/src/custody.rs	local	shell	Opens the file KMS with the supplied path and entropy and translates a failure through custody_error.
