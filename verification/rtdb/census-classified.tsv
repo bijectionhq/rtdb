@@ -38589,7 +38589,6 @@ rust/crates/typed-model/src/seek.rs	named	shell	thin seek shell delegating pure 
 rust/crates/typed-model/src/seek.rs	of	shell	builds a table reference from the schema, name and suffix of the index
 rust/crates/typed-model/src/seek.rs	ordered_prefix	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-model/src/seek.rs	ordered_tuple_key	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed-model/src/seek.rs	posted_key	shell	forwards one digest and a row key to unit_entry
 rust/crates/typed-model/src/seek.rs	prefix	shell	passes the entry and index columns to aggregate_prefix
 rust/crates/typed-model/src/seek.rs	row_of	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-model/src/seek.rs	sought_posting	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step

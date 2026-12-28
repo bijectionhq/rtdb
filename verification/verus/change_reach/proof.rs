@@ -54,6 +54,15 @@ pub mod posting;
 #[path = "../../../rust/crates/typed-model/src/key_span.rs"]
 pub mod key_span;
 
+#[path = "../../../rust/crates/typed-model/src/model/model_step.rs"]
+mod model_step;
+
+#[path = "../../../rust/crates/typed-model/src/model/primary_key.rs"]
+pub mod primary_key;
+
+#[path = "../../../rust/crates/typed-model/src/seek/keys.rs"]
+pub mod keys;
+
 #[path = "../../../rust/crates/typed-model/src/seek/row_postings.rs"]
 pub mod row_postings;
 

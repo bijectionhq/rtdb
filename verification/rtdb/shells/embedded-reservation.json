@@ -69,6 +69,7 @@
         "rust/crates/typed-memory/src/memory/decided.rs",
         "rust/crates/typed-model/src/instant.rs",
         "rust/crates/typed-model/src/model.rs",
+        "rust/crates/typed-model/src/model/primary_key.rs",
         "rust/crates/value/src/model.rs",
         "rust/crates/domain/src/typed_tables/table_name.rs",
         "rust/crates/value/src/valid_time.rs",
@@ -100,7 +101,9 @@
             "Sample": "Deserialize Serialize struct Sample { at_micros : i64 , accepted_micros : Option < i64 > , expires_after_micros : Option < i64 > , expires_micros : Option < i64 > , value : Vec < u8 > , label : Vec < u8 > , units : BTreeSet < Vec < u8 > > }"
           },
           "rust/crates/typed-model/src/model.rs": {
-            "Row": "Deserialize Serialize struct Row { key : PrimaryKey , units : BTreeSet < Vec < u8 > > , valid : ValidTime , expires : Option < i64 > , columns : BTreeMap < String , Value > }",
+            "Row": "Deserialize Serialize struct Row { key : PrimaryKey , units : BTreeSet < Vec < u8 > > , valid : ValidTime , expires : Option < i64 > , columns : BTreeMap < String , Value > }"
+          },
+          "rust/crates/typed-model/src/model/primary_key.rs": {
             "PrimaryKey": "Deserialize Serialize struct PrimaryKey { prefix : Vec < u8 > , suffix : Vec < u8 > }"
           },
           "rust/crates/domain/src/typed_tables/table_name.rs": {

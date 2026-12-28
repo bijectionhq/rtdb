@@ -3,21 +3,16 @@ use std::collections::BTreeSet;
 
 use rtdb_domain::typed_tables::UNITS_SUFFIX;
 use rtdb_storage_encoding::index_key::{ordered_field, ordered_component, skip_ordered_component, split_ordered_component, successor, KeyRange, KeySpan};
-use rtdb_storage_encoding::signed_word::split_instant;
-use rtdb_storage_encoding::row_key::{row_key, split_key};
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
-use {
-    rtdb_storage_encoding::{index_key::ordered_spec, row_key::{one_row, row_key_spec}},
-    rtdb_value::big_endian,
-    rtdb_storage_encoding::signed_word::signed_spec,
-    vstd::prelude::*,
-};
+use rtdb_storage_encoding::row_key::row_key;
 use serde::{Deserialize, Serialize};
 use rtdb_storage_encoding::id::TableRef;
 
 use rtdb_storage_encoding::key_id::KeyId;
 
 pub use super::filter::needs::conjuncts;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keys;
+pub use keys::{places_key, posted_key, row_point, split_expires_key, unit_row, whole_range};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod prefix;
 use prefix::consumed;
@@ -69,15 +64,6 @@ impl Index {
 /// The cell of an index entry naming the row's storage key.
 pub const ROW_CELL: &str = "row";
 
-/// The `places` entry of `place`.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
-    ensures out@ == ordered_spec(place@),
-))]
-pub fn places_key(place: &[u8]) -> Vec<u8> { ordered_component(place) }
-
-/// The `units` entry of the unit whose digest is `digest` on the row at storage key `key`.
-pub fn posted_key(digest: &[u8; 32], key: &[u8]) -> Vec<u8> { crate::key_span::unit_entry(digest, key) }
-
 /// The `units` entries under `digest` on the rows at `places`, one range for each place in the order of their keys: every such
 /// entry, and none of a row at another place ([`reach::unit_ranges`]). `None` for a place that no storage key can name.
 pub fn digest_entries_at(digest: &[u8; 32], places: &BTreeSet<Vec<u8>>) -> Option<Vec<KeyRange>> {
@@ -90,9 +76,6 @@ pub fn digest_entries_at(digest: &[u8; 32], places: &BTreeSet<Vec<u8>>) -> Optio
 /// The `units` entries of the unit whose digest is `digest`: what a database seeks for a unit an erase ledger entry
 /// names, holding no plaintext unit.
 pub fn digest_entries(digest: &[u8; 32]) -> KeyRange { prefixed(digest.to_vec()) }
-
-/// The storage key of the row a `units` entry names: the key after the entry's unit digest.
-pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> { crate::key_span::entry_row(entry) }
 
 /// A unit that a row carries, whose `units` entries name the row by the unit's digest, at every place at once.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -123,32 +106,6 @@ pub fn sought_posting(filter: &Filter) -> Option<Posting> {
         Filter::Contains { column: Column::Units, value: Value::Binary(unit) } => Some(Posting(unit.clone())),
         _ => None,
     })
-}
-
-/// Every key: the whole of a table or an index as one range.
-pub fn whole_range() -> KeyRange { (Vec::new(), Vec::new()) }
-
-/// The place, the expiry and the row id an `expires` entry names ([`expires_key`]).
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
-    ensures
-        out matches Some((place, instant, id)) ==>
-            key@ == row_key_spec(place@, big_endian::bytes(signed_spec(instant)) + id@),
-        out is None ==> forall|place: Seq<u8>, tail: Seq<u8>|
-            key@ == #[trigger] row_key_spec(place, tail) ==> tail.len() < 8,
-))]
-pub fn split_expires_key(key: &[u8]) -> Option<(Vec<u8>, i64, &[u8])> {
-    let (place, rest) = split_key(key)?;
-    let Some((instant, id)) = split_instant(rest) else {
-        #[cfg(all(verus_keep_ghost, feature = "verus"))]
-        proof! {
-            assert forall|p: Seq<u8>, tail: Seq<u8>| key@ == #[trigger] row_key_spec(p, tail)
-                implies tail.len() < 8 by {
-                one_row(place@, rest@, p, tail);
-            }
-        }
-        return None;
-    };
-    Some((place, instant, id))
 }
 
 /// The typed table whose `expires` index has this storage name.
@@ -252,21 +209,21 @@ pub fn ordered_tuple_key<'a>(place: &[u8], values: impl IntoIterator<Item = &'a 
     Some(key)
 }
 
-/// The storage keys of exactly the row at `key`: a point read as a key range.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
-    ensures out.0@ == key@, out.1@ == key@.push(0u8),
-))]
-pub fn row_point(key: &[u8]) -> KeyRange {
-    (key.to_vec(), after_row(key))
-}
-
-pub(crate) use crate::key_span::after_row;
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn within(range: &KeyRange, key: &[u8]) -> bool { KeySpan::of(range).holds(key) }
+
+    #[test]
+    fn a_unit_posting_needs_a_key_after_the_digest() {
+        let digest = [7; 32];
+        assert_eq!(unit_row(&digest), None);
+        let entry = posted_key(&digest, b"\0row");
+        assert_eq!(&entry[..32], &digest);
+        assert_eq!(unit_row(&entry), Some(b"\0row".to_vec()));
+        assert_eq!(whole_range(), (Vec::new(), Vec::new()));
+    }
 
     #[test]
     fn expiry_preserves_the_escaped_place_signed_instant_and_opaque_id() {

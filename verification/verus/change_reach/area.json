@@ -13,6 +13,14 @@
     "90"
   ],
   "required_functions": {
+    "proof::keys::places_key": "rust/crates/typed-model/src/seek/keys.rs",
+    "proof::keys::row_point": "rust/crates/typed-model/src/seek/keys.rs",
+    "proof::keys::split_expires_key": "rust/crates/typed-model/src/seek/keys.rs",
+    "proof::primary_key::PrimaryKey::encoded": "rust/crates/typed-model/src/model/primary_key.rs",
+    "proof::primary_key::PrimaryKey::decode": "rust/crates/typed-model/src/model/primary_key.rs",
+    "proof::keys::posted_key": "rust/crates/typed-model/src/seek/keys.rs",
+    "proof::keys::unit_row": "rust/crates/typed-model/src/seek/keys.rs",
+    "proof::keys::whole_range": "rust/crates/typed-model/src/seek/keys.rs",
     "proof::term::holds": "rust/crates/typed-model/src/seek/term.rs",
     "proof::term::negated": "rust/crates/typed-model/src/seek/term.rs",
     "proof::term::next": "rust/crates/typed-model/src/seek/term.rs",
@@ -40,6 +48,176 @@
     "proof::laws::a_sweep_ends_only_unneeded_entries": "verification/verus/change_reach/laws.rs"
   },
   "controls": {
+    "places_key_drops_escaping": {
+      "defect": "Indexes the raw place without escaping zeros or adding its terminator.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "find": "{ ordered_component(place) }",
+          "replace": "{ place.to_vec() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "function": "places_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "row_point_includes_no_row": {
+      "defect": "Stops the point range at the very key it must include.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "find": "(key.to_vec(), after_row(key))",
+          "replace": "(key.to_vec(), key.to_vec())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "function": "row_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expiry_loses_the_instant": {
+      "defect": "Reads every expiry as the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "find": "    Some((place, instant, id))",
+          "replace": "    Some((place, 0, id))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "function": "split_expires_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expiry_discards_complete_entries": {
+      "defect": "Rejects even a complete place and signed instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "find": "    Some((place, instant, id))",
+          "replace": "    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "function": "split_expires_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "primary_key_reverses_parts": {
+      "defect": "Routes by the suffix and stores the partition as the suffix.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "find": "row_key_into(&self.prefix, &self.suffix, &mut bytes)",
+          "replace": "row_key_into(&self.suffix, &self.prefix, &mut bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "function": "encoded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "primary_key_excludes_maximum": {
+      "defect": "Rejects a full-width key with a fully escaped prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "find": "bytes.len() > MAX_KEY_BYTES * 3 + 2",
+          "replace": "bytes.len() >= MAX_KEY_BYTES * 3 + 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "primary_key_forgets_suffix": {
+      "defect": "Drops the admitted suffix when reconstructing the primary key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "find": "Some(Self { prefix, suffix: suffix.to_vec() })",
+          "replace": "Some(Self { prefix, suffix: Vec::new() })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/model/primary_key.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "posting_omits_unit_digest": {
+      "defect": "Stores the row key outside its unit prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "find": "crate::key_span::unit_entry(digest, key)",
+          "replace": "key.to_vec()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "function": "posted_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unit_row_retains_digest": {
+      "defect": "Returns the entire posting as the row key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "find": "crate::key_span::entry_row(entry)",
+          "replace": "Some(entry.to_vec())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "function": "unit_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "whole_range_stops_at_zero": {
+      "defect": "Ends a full scan at the first zero byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "find": "(Vec::new(), Vec::new())",
+          "replace": "(Vec::new(), vec![0u8])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "function": "whole_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_place_takes_its_neighbours": {
       "defect": "The range of a place holds rows of its neighbours too, also of a place whose name begins with this one's.",
       "mutate": [

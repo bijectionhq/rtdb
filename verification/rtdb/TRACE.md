@@ -929,7 +929,7 @@ The table says what is registered. A run record says what passed.
 | [`change_images`](../verus/change_images/area.json) | 38 | 29 | `rust/crates/domain/src/liveness.rs`, `rust/crates/index/src/derive/moves.rs`, `rust/crates/index/src/derive/row_changes.rs`, `rust/crates/query/src/judge/row_history.rs` |
 | [`change_page_fit`](../verus/change_page_fit/area.json) | 15 | 12 | `rust/crates/adapter-services/src/verbs/change_step.rs` |
 | [`change_posting`](../verus/change_posting/area.json) | 17 | 18 | `rust/crates/storage-encoding/src/index_key/ordered.rs`, `rust/crates/storage-encoding/src/row_key/key.rs`, `rust/crates/typed-model/src/seek/posting.rs` |
-| [`change_reach`](../verus/change_reach/area.json) | 25 | 22 | `rust/crates/storage-encoding/src/signed_word.rs`, `rust/crates/typed-model/src/seek/reach.rs`, `rust/crates/typed-model/src/seek/row_postings.rs`, `rust/crates/typed-model/src/seek/term.rs` |
+| [`change_reach`](../verus/change_reach/area.json) | 33 | 32 | `rust/crates/storage-encoding/src/signed_word.rs`, `rust/crates/typed-model/src/model/primary_key.rs`, `rust/crates/typed-model/src/seek/keys.rs`, `rust/crates/typed-model/src/seek/reach.rs`, `rust/crates/typed-model/src/seek/row_postings.rs`, `rust/crates/typed-model/src/seek/term.rs` |
 | [`child_edit_run`](../verus/child_edit_run/area.json) | 7 | 11 | `rust/crates/unit-store/src/lineage/child_edit_run.rs` |
 | [`chosen_rows`](../verus/chosen_rows/area.json) | 14 | 17 | `rust/crates/storage-encoding/src/rows.rs` |
 | [`civil_date`](../verus/civil_date/area.json) | 16 | 17 | `rust/crates/storage-encoding/src/calendar/civil_date.rs` |

@@ -5742,7 +5742,7 @@ class TransactionShellTests(ShellCase):
             ("Row", model, "    pub key: PrimaryKey,\n    pub units: BTreeSet<Vec<u8>>,", "    pub units: BTreeSet<Vec<u8>>,\n    pub key: PrimaryKey,"),
             ("encode", writer, "self.predecessor.0, self.principal,", "self.principal, self.predecessor.0,"),
             ("DeleteValidTime", submit, "pub enum DeleteValidTime {\n    FromCommit,", "pub enum DeleteValidTime {\n    FromCommit(u64),"),
-            ("PrimaryKey", model, "    pub prefix: Vec<u8>,\n    pub suffix: Vec<u8>,", "    pub suffix: Vec<u8>,\n    pub prefix: Vec<u8>,"),
+            ("PrimaryKey", "rust/crates/typed-model/src/model/primary_key.rs", "    pub prefix: Vec<u8>,\n    pub suffix: Vec<u8>,", "    pub suffix: Vec<u8>,\n    pub prefix: Vec<u8>,"),
             ("ArmEffects", recorded, "pub closed: BTreeSet<KeyId>,", "pub closed: Vec<KeyId>,"),
             ("ArmEffects", recorded, "Serialize, Deserialize)]\npub struct ArmEffects", "Deserialize)]\npub struct ArmEffects"),
             ("TableRef", table, "    pub schema: String,", "    #[serde(default)]\n    pub schema: String,"),

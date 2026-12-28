@@ -129538,8 +129538,8 @@
         "rtdb_typed_model::maintained::shown::Shown::partial_cmp": "rust/crates/typed-model/src/maintained/shown.rs",
         "rtdb_typed_model::maintained::shown::shown_are_ordered": "rust/crates/typed-model/src/maintained/shown.rs",
         "rtdb_typed_model::model::model_step::column_name_admitted": "rust/crates/typed-model/src/model/model_step.rs",
-        "rtdb_typed_model::model::PrimaryKey::encoded": "rust/crates/typed-model/src/model.rs",
-        "rtdb_typed_model::model::PrimaryKey::decode": "rust/crates/typed-model/src/model.rs",
+        "rtdb_typed_model::model::primary_key::PrimaryKey::encoded": "rust/crates/typed-model/src/model/primary_key.rs",
+        "rtdb_typed_model::model::primary_key::PrimaryKey::decode": "rust/crates/typed-model/src/model/primary_key.rs",
         "rtdb_typed_model::model::charge::compared": "rust/crates/typed-model/src/model/charge.rs",
         "rtdb_typed_model::model::charge::distinct": "rust/crates/typed-model/src/model/charge.rs",
         "rtdb_typed_model::model::charge::ordered": "rust/crates/typed-model/src/model/charge.rs",
@@ -130090,9 +130090,9 @@
         "rtdb_typed_model::reservation::reservation_step::valid_payload": "rust/crates/typed-model/src/reservation_step.rs",
         "rtdb_typed_model::reservation::reservation_step::wire_guard": "rust/crates/typed-model/src/reservation_step.rs",
         "rtdb_typed_model::reservation::reservation_step::within_budget": "rust/crates/typed-model/src/reservation_step.rs",
-        "rtdb_typed_model::seek::places_key": "rust/crates/typed-model/src/seek.rs",
-        "rtdb_typed_model::seek::row_point": "rust/crates/typed-model/src/seek.rs",
-        "rtdb_typed_model::seek::split_expires_key": "rust/crates/typed-model/src/seek.rs",
+        "rtdb_typed_model::seek::keys::places_key": "rust/crates/typed-model/src/seek/keys.rs",
+        "rtdb_typed_model::seek::keys::row_point": "rust/crates/typed-model/src/seek/keys.rs",
+        "rtdb_typed_model::seek::keys::split_expires_key": "rust/crates/typed-model/src/seek/keys.rs",
         "rtdb_typed_model::seek::term::expiry_window": "rust/crates/typed-model/src/seek/term.rs",
         "rtdb_typed_model::seek::term::holds": "rust/crates/typed-model/src/seek/term.rs",
         "rtdb_typed_model::seek::term::narrowed": "rust/crates/typed-model/src/seek/term.rs",
@@ -130314,7 +130314,10 @@
         "rtdb_typed_model::ordered_merge::page::row_follows": "rust/crates/typed-model/src/ordered_merge/page.rs",
         "rtdb_typed_model::total_rule::counts_ended": "rust/crates/typed-model/src/total_rule.rs",
         "rtdb_typed_model::total_rule::counts_erased": "rust/crates/typed-model/src/total_rule.rs",
-        "rtdb_typed_model::seek::prefix::consumed": "rust/crates/typed-model/src/seek/prefix.rs"
+        "rtdb_typed_model::seek::prefix::consumed": "rust/crates/typed-model/src/seek/prefix.rs",
+        "rtdb_typed_model::seek::keys::posted_key": "rust/crates/typed-model/src/seek/keys.rs",
+        "rtdb_typed_model::seek::keys::unit_row": "rust/crates/typed-model/src/seek/keys.rs",
+        "rtdb_typed_model::seek::keys::whole_range": "rust/crates/typed-model/src/seek/keys.rs"
       },
       "areas_only": [
         "rust/crates/typed-model/src/changes/prior_slices.rs",
@@ -130634,29 +130637,29 @@
           "replace": "end: { let _ = receipt; WriterCommitEnd::Complete }"
         },
         "places_key_drops_escaping": {
-          "function": "rtdb_typed_model::seek::places_key",
-          "file": "rust/crates/typed-model/src/seek.rs",
+          "function": "rtdb_typed_model::seek::keys::places_key",
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
           "find": "{ ordered_component(place) }",
           "replace": "{ place.to_vec() }",
           "defect": "Indexes the raw place without escaping zeros or adding its terminator."
         },
         "row_point_includes_no_row": {
-          "function": "rtdb_typed_model::seek::row_point",
-          "file": "rust/crates/typed-model/src/seek.rs",
+          "function": "rtdb_typed_model::seek::keys::row_point",
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
           "find": "(key.to_vec(), after_row(key))",
           "replace": "(key.to_vec(), key.to_vec())",
           "defect": "Stops the point range at the very key it must include."
         },
         "expiry_loses_the_instant": {
-          "function": "rtdb_typed_model::seek::split_expires_key",
-          "file": "rust/crates/typed-model/src/seek.rs",
+          "function": "rtdb_typed_model::seek::keys::split_expires_key",
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
           "find": "    Some((place, instant, id))",
           "replace": "    Some((place, 0, id))",
           "defect": "Reads every expiry as the epoch."
         },
         "expiry_discards_complete_entries": {
-          "function": "rtdb_typed_model::seek::split_expires_key",
-          "file": "rust/crates/typed-model/src/seek.rs",
+          "function": "rtdb_typed_model::seek::keys::split_expires_key",
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
           "find": "    Some((place, instant, id))",
           "replace": "    None",
           "defect": "Rejects even a complete place and signed instant."
@@ -134929,22 +134932,22 @@
           "defect": "Refuses an application column exactly at the name limit."
         },
         "primary_key_reverses_parts": {
-          "function": "rtdb_typed_model::model::PrimaryKey::encoded",
-          "file": "rust/crates/typed-model/src/model.rs",
+          "function": "rtdb_typed_model::model::primary_key::PrimaryKey::encoded",
+          "file": "rust/crates/typed-model/src/model/primary_key.rs",
           "find": "row_key_into(&self.prefix, &self.suffix, &mut bytes)",
           "replace": "row_key_into(&self.suffix, &self.prefix, &mut bytes)",
           "defect": "Routes by the suffix and stores the partition as the suffix."
         },
         "primary_key_excludes_maximum": {
-          "function": "rtdb_typed_model::model::PrimaryKey::decode",
-          "file": "rust/crates/typed-model/src/model.rs",
+          "function": "rtdb_typed_model::model::primary_key::PrimaryKey::decode",
+          "file": "rust/crates/typed-model/src/model/primary_key.rs",
           "find": "bytes.len() > MAX_KEY_BYTES * 3 + 2",
           "replace": "bytes.len() >= MAX_KEY_BYTES * 3 + 2",
           "defect": "Rejects a full-width key with a fully escaped prefix."
         },
         "primary_key_forgets_suffix": {
-          "function": "rtdb_typed_model::model::PrimaryKey::decode",
-          "file": "rust/crates/typed-model/src/model.rs",
+          "function": "rtdb_typed_model::model::primary_key::PrimaryKey::decode",
+          "file": "rust/crates/typed-model/src/model/primary_key.rs",
           "find": "Some(Self { prefix, suffix: suffix.to_vec() })",
           "replace": "Some(Self { prefix, suffix: Vec::new() })",
           "defect": "Drops the admitted suffix when reconstructing the primary key."
@@ -135635,6 +135638,27 @@
           "file": "rust/crates/typed-model/src/seek/prefix.rs",
           "find": "    Some(prefix)\n}",
           "replace": "    Some(key)\n}"
+        },
+        "posting_omits_unit_digest": {
+          "function": "rtdb_typed_model::seek::keys::posted_key",
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "find": "crate::key_span::unit_entry(digest, key)",
+          "replace": "key.to_vec()",
+          "defect": "Stores the row key outside its unit prefix."
+        },
+        "unit_row_retains_digest": {
+          "function": "rtdb_typed_model::seek::keys::unit_row",
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "find": "crate::key_span::entry_row(entry)",
+          "replace": "Some(entry.to_vec())",
+          "defect": "Returns the entire posting as the row key."
+        },
+        "whole_range_stops_at_zero": {
+          "function": "rtdb_typed_model::seek::keys::whole_range",
+          "file": "rust/crates/typed-model/src/seek/keys.rs",
+          "find": "(Vec::new(), Vec::new())",
+          "replace": "(Vec::new(), vec![0u8])",
+          "defect": "Ends a full scan at the first zero byte."
         }
       }
     },
