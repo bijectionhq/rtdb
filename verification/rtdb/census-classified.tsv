@@ -38352,7 +38352,7 @@ rust/crates/typed-model/src/model.rs	validate_vector_index	shell	thin typed-mode
 rust/crates/typed-model/src/owner_counter.rs	terms	shell	Projects a counter outcome to its delay and attempt or the byte length of its cause.
 rust/crates/typed-model/src/owner_counter.rs	valid	shell	Passes key, add or settlement fields and the configured width limit to counter admission.
 rust/crates/typed-model/src/owner_counter.rs	waits_within_bound	shell	Projects outcome terms and the current delay ceiling into wait_allowed.
-rust/crates/typed-model/src/planning.rs	as_str	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/typed-model/src/planning.rs	as_str	shell	Uses strategy_name_step for the physical strategy and maps the domain, selection basis and rejection reason to their public names.
 rust/crates/typed-model/src/planning.rs	as_str_cost_stats	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/planning.rs	as_str_group	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/planning.rs	as_str_index_filter	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step

@@ -33,47 +33,11 @@ impl PlanDomain {
     }
 }
 
-/// Closed vocabulary of native physical execution strategies across scans,
-/// grouping and ranking.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub enum PhysicalStrategy {
-    // Scans
-    NoAccess,
-    PrimaryKeySeek,
-    OrderedIndexSeek,
-    UnitsSeek,
-    PrimaryColumnarScan,
-    PartitionScan,
-    WholeTableScan,
-    // Grouping
-    GroupIndexOnly,
-    // Ranking
-    RankVectorApproximate,
-    RankVectorExact,
-    RankSpatialRegion,
-    RankSpatialDistance,
-    RankTextBm25,
-    RankFused,
-}
+pub use planning_step::PhysicalStrategy;
 
 impl PhysicalStrategy {
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::NoAccess => "no_access",
-            Self::PrimaryKeySeek => "primary_key_seek",
-            Self::OrderedIndexSeek => "ordered_index_seek",
-            Self::UnitsSeek => "units_seek",
-            Self::PrimaryColumnarScan => "primary_columnar_scan",
-            Self::PartitionScan => "partition_scan",
-            Self::WholeTableScan => "whole_table_scan",
-            Self::GroupIndexOnly => "group_index_only",
-            Self::RankVectorApproximate => "rank_vector_approximate",
-            Self::RankVectorExact => "rank_vector_exact",
-            Self::RankSpatialRegion => "rank_spatial_region",
-            Self::RankSpatialDistance => "rank_spatial_distance",
-            Self::RankTextBm25 => "rank_text_bm25",
-            Self::RankFused => "rank_fused",
-        }
+        planning_step::strategy_name_step(self)
     }
 
     /// Canonical operator domain owning this physical strategy.

@@ -48,6 +48,7 @@
     "proof::planning_step::table_target_shape_valid": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::materialized_cardinality_valid": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::relationship_count_valid": "rust/crates/typed-model/src/planning/planning_step.rs",
+    "proof::planning_step::strategy_name_step": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::receipt_push_admitted": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::may_reject_candidate": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::dp_candidate_better": "rust/crates/typed-model/src/planning/planning_step.rs",
@@ -771,6 +772,40 @@
         {
           "file": "rust/crates/typed-model/src/planning/planning_step.rs",
           "function": "relationship_count_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "strategy_mislabels_exact": {
+      "defect": "Reports an exact vector rank as approximate.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "find": "PhysicalStrategy::RankVectorExact => \"rank_vector_exact\",",
+          "replace": "PhysicalStrategy::RankVectorExact => \"rank_vector_approximate\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "function": "strategy_name_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "strategy_mislabels_units": {
+      "defect": "Labels a units seek as an ordered index seek.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "find": "PhysicalStrategy::UnitsSeek => \"units_seek\",",
+          "replace": "PhysicalStrategy::UnitsSeek => \"ordered_index_seek\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "function": "strategy_name_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -132655,6 +132655,7 @@
         "rtdb_typed_model::planning::planning_step::multiplier_clamp_bps": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::probe_access": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::probe_overhead_by_shape": "rust/crates/typed-model/src/planning/planning_step.rs",
+        "rtdb_typed_model::planning::planning_step::strategy_name_step": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::receipt_push_admitted": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::relationship_count_valid": "rust/crates/typed-model/src/planning/planning_step.rs",
         "rtdb_typed_model::planning::planning_step::retain_budget_fits": "rust/crates/typed-model/src/planning/planning_step.rs",
@@ -138344,6 +138345,20 @@
           "file": "rust/crates/typed-model/src/planning/planning_step.rs",
           "find": "            1_000 + capped * 1_000",
           "replace": "            capped * 1_000"
+        },
+        "strategy_mislabels_exact": {
+          "function": "rtdb_typed_model::planning::planning_step::strategy_name_step",
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "find": "PhysicalStrategy::RankVectorExact => \"rank_vector_exact\",",
+          "replace": "PhysicalStrategy::RankVectorExact => \"rank_vector_approximate\",",
+          "defect": "Reports an exact vector rank as approximate."
+        },
+        "strategy_mislabels_units": {
+          "function": "rtdb_typed_model::planning::planning_step::strategy_name_step",
+          "file": "rust/crates/typed-model/src/planning/planning_step.rs",
+          "find": "PhysicalStrategy::UnitsSeek => \"units_seek\",",
+          "replace": "PhysicalStrategy::UnitsSeek => \"ordered_index_seek\",",
+          "defect": "Labels a units seek as an ordered index seek."
         },
         "w9_plan_receipt_push_allows_dup": {
           "function": "rtdb_typed_model::planning::planning_step::receipt_push_admitted",
