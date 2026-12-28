@@ -2,11 +2,11 @@
 
 use crate::{
     id::Iid,
-    keyed::{Contained, EmptyGroup, Grouped, Members, Rows, Shown, Stored, set_enter, set_leave, set_probe, stored_key, stored_pair},
+    keyed::{Contained, EmptyGroup, Grouped, Lent, Members, Rows, Shown, Stored, set_enter, set_leave, set_probe, stored_key, stored_pair},
     keyed_index::{Noted, asked_by, least_times, list_under, listed, no_empty_list, notes, reaches, relist, renote, requested, supplied},
 };
 use std::collections::{BTreeMap, BTreeSet};
-use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::{cloned, obeys_clone_eq}, prelude::*, std_specs::btree::*};
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::{cloned, obeys_clone_eq, strictly_cloned}, prelude::*, std_specs::btree::*};
 
 verus! {
 
@@ -354,6 +354,45 @@ fn standard_edit_history<S: Ord + Copy>(set: &mut BTreeSet<S>, edits: &[(S, bool
         }
         end += 1;
     }
+}
+
+/// A borrowed key of bytes is looked up and stored under its own bytes. A `Vec` promises no equal structure after a clone,
+/// and an order of the bytes asks for none.
+pub proof fn lent_bytes_are_the_bytes(key: &Vec<u8>, name: Vec<u8>)
+    requires <&Vec<u8> as Lent<Vec<u8>>>::lent(key, name),
+    ensures name@ == key@,
+{
+    if strictly_cloned::<Vec<u8>>(*key, name) {
+        assert(name.len() == key.len());
+        assert forall|i: int| 0 <= i < key@.len() implies #[trigger] name@[i] == key@[i] by {
+            assert(cloned::<u8>((*key)[i], name[i]));
+        }
+        assert(name@ =~= key@);
+    }
+}
+
+/// Behind a prefix the bytes are the same too, and the prefix is the caller's own.
+pub proof fn a_lent_pair_keeps_its_prefix_and_bytes<A>(prefix: A, key: &Vec<u8>, name: (A, Vec<u8>))
+    requires <(A, &Vec<u8>) as Lent<(A, Vec<u8>)>>::lent((prefix, key), name),
+    ensures
+        name.0 == prefix,
+        name.1@ == key@,
+{
+    lent_bytes_are_the_bytes(key, name.1);
+}
+
+/// Where a clone is the same value, the key that is lent is the stored key itself, alone and behind a prefix.
+pub proof fn a_faithful_clone_lends_the_stored_key<A, T: Clone>(prefix: A, key: &T, alone: T, paired: (A, T))
+    requires
+        obeys_clone_eq::<T>(),
+        <&T as Lent<T>>::lent(key, alone),
+        <(A, &T) as Lent<(A, T)>>::lent((prefix, key), paired),
+    ensures
+        alone == <&T as Stored<T>>::stored(key),
+        paired == <(A, &T) as Stored<(A, T)>>::stored((prefix, key)),
+{
+    assert(cloned::<T>(*key, alone));
+    assert(cloned::<T>(*key, paired.1));
 }
 
 /// A borrowed lookup and its owned insert reach the same name when the key clones faithfully.

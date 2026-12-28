@@ -13382,7 +13382,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run the Verus areas `flat_key`, `vector_hash`, `value_identity`, `w24_c15_steps`, `w25_c10_steps` and `w27_c07_steps`.
   - [ ] Run `python3 verification/in_place.py <crate> --verify` for `rust/crates/storage-encoding`, `rust/crates/columnar` and `rust/crates/query-operators`. The edit outdated the record of `columnar`.
   - [ ] Run `python3 -B verification/rtdb/shell_gate.py --selftest`: the law of the owned key in `keyed-adapters` repeated that of the borrowed one, and now has two planted errors of its own.
-  - [ ] `stored_key` and `stored_pair` promise the key itself only where a clone is equal in structure (`obeys_clone_eq`). The shipped `Address` and `(SectionKey, Vec<u8>)` hold a `Vec<u8>`, which `one_key` compares by its bytes alone, so no row of `census-premises.tsv` can name them. `Stored` has to name a key up to its order.
   - [ ] The 14 adapters of `keyed::believed` answer for contracts that hold of every key and every map. `BTreeMap::{get, set}` and the three methods of `BTreeSet` need a lawful order and `btree_map_inv` or `btree_set_inv` in the traits, and so in their callers in `erase-ledger`, `reclaim-ledger`, `tx`, `fold-core` and `fold-persisted`.
     The other nine, `first_where` and those of `imbl`, call code for which `vstd` states nothing. They need a contract that we assume of the library, or a collection of our own.
 - **fix(adapter-services): a hosted caller is compared with the audience of a birth again, and a query is refused by its size before it is decoded (2026-12-28, by reading).** `0a3eb5ae2d` replaced `binding.access.admits(Some(member))` with `is_allowed()` in `reaches_born` and `account_acts`, as it did for label access. `AttachmentAccess` has no such method, so the crate could not compile there. `48b818d6ff` renamed the read route to QUERY and gave it `checked_codec()`, which copies and decodes a frame before its byte limit is asked. QUERY has `read_codec()` again.
@@ -13412,3 +13411,12 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Nothing was compiled, tested or proved. The laws and planted errors were compared with the source by text search. Owes `python3 -B verification/rtdb/shell_gate.py --selftest`.
 - **fix(history): a scope job that names no erase is refused (2026-12-28, by reading).** `ScopeJobWire` read a missing `erase` as 0. Its writer always states the field, and the law of `error-as-answer` forbids the default.
   Nothing was compiled, tested or proved. Owes `cargo test --locked -p rtdb-history attachment::due` and `cargo test --locked -p rtdb-cell due_queue`.
+
+- [ ] refactor(storage-encoding): promise of a borrowed key what holds of every key type (unverified)
+  `stored_key`, `stored_pair` and the trait `KeyOf` promised the stored key only where a clone is equal in structure, which no `Vec<u8>` can show. They promise without a premise that the key they hand over is the caller's own or a clone of its borrowed component (`Lent`).
+  The laws of `keyed_index` say what follows: a key of bytes keeps its bytes, alone and behind a prefix, and a faithful clone is the stored key.
+  - [ ] Run the Verus areas `keyed_index`, `one_table`, `w16_c04_steps` and `w19_c03_steps`, and the others that mount `keyed.rs`: `census_rows`, `live_install`, `missed_erases`, `named_versions`, `read_pieces`, `receipt_published` and `retirement_names`.
+  - [ ] Run the seven new controls of `keyed_index`. Two older ones, which edited the contract of the trait and so broke three impls at once, are replaced by errors in one body each.
+  - [ ] Run `python3 verification/in_place.py rust/crates/storage-encoding --verify`.
+  - [ ] Run `python3 -B verification/rtdb/shell_gate.py --selftest` for `keyed-adapters`.
+  - [ ] No law says yet what a clone of `Address` or of `SectionKey` keeps. Both hold more than bytes and belong to `rtdb-storage-encoding`'s callers.

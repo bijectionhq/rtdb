@@ -1,5 +1,5 @@
 {
-  "summary": "A calendar of keys by time and a set of marked keys follow a change of one entry, and an item is listed under exactly the groups where it stands. The last decision for a membership wins. Distinct decisions commute on both the members and the surviving groups. Standard membership follows from vstd for a valid set, an order whose ties mean identity and a faithful clone of the borrowed component. Stored-key effects and the displaced elements determine membership changes and emptiness for borrowed names. The key conversions require value-preserving clones. Raw imbl effects remain premises. For the write's own standard map, the order of Iid and the vstd view establish that exactly the written rows are asked for, each from the minimum of the commit and that row's times.",
+  "summary": "A calendar of keys by time and a set of marked keys follow a change of one entry, and an item is listed under exactly the groups where it stands. The last decision for a membership wins. Distinct decisions commute on both the members and the surviving groups. Standard membership follows from vstd for a valid set, an order whose ties mean identity and a faithful clone of the borrowed component. Stored-key effects and the displaced elements determine membership changes and emptiness for borrowed names. A key conversion hands over the caller's own key or a clone of its borrowed component, which for a key of bytes has the same bytes. Raw imbl effects remain premises. For the write's own standard map, the order of Iid and the vstd view establish that exactly the written rows are asked for, each from the minimum of the commit and that row's times.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
     "rust/crates/fold-persisted/src/history/text_epochs.rs",
@@ -27,6 +27,9 @@
     "proof::keyed::conversion::impl&%2::into_stored": "rust/crates/storage-encoding/src/keyed/conversion.rs",
     "proof::keyed::stored_key": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::stored_pair": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::laws::lent_bytes_are_the_bytes": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::a_lent_pair_keeps_its_prefix_and_bytes": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::a_faithful_clone_lends_the_stored_key": "verification/verus/keyed_index/laws.rs",
     "proof::laws::borrowed_key_round_trip": "verification/verus/keyed_index/laws.rs",
     "proof::laws::borrowed_pair_round_trip": "verification/verus/keyed_index/laws.rs",
     "proof::keyed::set_probe": "rust/crates/storage-encoding/src/keyed.rs",
@@ -58,13 +61,13 @@
     "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
   },
   "controls": {
-    "a_probe_denies_its_callback_result": {
-      "defect": "A key probe rejects the result of invoking the callback at the stored key.",
+    "a_probe_lends_the_clone_of_a_clone": {
+      "defect": "A borrowed key is looked up under a clone of its clone, which need not be a clone of the key.",
       "mutate": [
         {
-          "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "ensures call_ensures(f, (&<Self as Stored<S>>::stored(*self),), out),",
-          "replace": "ensures !call_ensures(f, (&<Self as Stored<S>>::stored(*self),), out),"
+          "file": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+          "find": "{ f(*self) }",
+          "replace": "{ f(&stored_key(&stored_key(*self))) }"
         }
       ],
       "expect": [
@@ -75,19 +78,119 @@
         }
       ]
     },
-    "the_stored_key_changes_its_name": {
-      "defect": "Conversion must produce a key different from the one requested.",
+    "a_pair_probe_lends_the_clone_of_a_clone": {
+      "defect": "A borrowed suffix is looked up under a clone of its clone.",
       "mutate": [
         {
-          "file": "rust/crates/storage-encoding/src/keyed.rs",
-          "find": "ensures out == <Self as Stored<S>>::stored(self),",
-          "replace": "ensures out != <Self as Stored<S>>::stored(self),"
+          "file": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+          "find": "f(&stored_pair(*self))",
+          "replace": "f(&stored_pair((self.0, &stored_key(self.1))))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+          "function": "with_ref",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_is_stored_as_the_clone_of_a_clone": {
+      "defect": "A borrowed key is stored under a clone of its clone.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+          "find": "{ stored_key(self) }",
+          "replace": "{ stored_key(&stored_key(self)) }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/storage-encoding/src/keyed/conversion.rs",
           "function": "into_stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pair_is_stored_as_the_clone_of_a_clone": {
+      "defect": "A borrowed suffix is stored under a clone of its clone.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+          "find": "{ stored_pair(self) }",
+          "replace": "{ stored_pair((self.0, &stored_key(self.1))) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+          "function": "into_stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owned_key_is_replaced_by_another": {
+      "defect": "An owned key may be lent and stored only as a different key.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "open spec fn lent(self, name: T) -> bool { name == self }",
+          "replace": "open spec fn lent(self, name: T) -> bool { name != self }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+          "function": "into_stored",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+          "function": "with_ref",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_key_stands_for_a_borrowed_one": {
+      "defect": "A borrowed key may be lent as any other key.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "{ cloned::<T>(*self, name) }",
+          "replace": "{ true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "a_faithful_clone_lends_the_stored_key",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "lent_bytes_are_the_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pair_is_lent_under_another_prefix": {
+      "defect": "A pair may be lent with a prefix that the caller did not name.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "name.0 == self.0 && cloned::<T>(*self.1, name.1)",
+          "replace": "cloned::<T>(*self.1, name.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "a_faithful_clone_lends_the_stored_key",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/keyed_index/laws.rs",
+          "function": "a_lent_pair_keeps_its_prefix_and_bytes",
           "category": "postcondition not satisfied"
         }
       ]

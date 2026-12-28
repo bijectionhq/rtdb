@@ -7,8 +7,9 @@
 //! The shipped tree operations expose both the vstd relation and the exact edit or lookup it gives for lawful keys.
 //! The map and set laws compose these operations over successive edits and borrowed names.
 //! They require a valid tree and a lawful order in which only identical keys tie.
-//! The three KeyOf implementations lend and store the same key when cloning the borrowed component preserves its value.
-//! Applying these laws to an adapter still requires its tree, order and clone premises.
+//! The three KeyOf implementations lend and store the caller's own key, or one whose borrowed component is a clone of it ([`Lent`]).
+//! That holds of every key. What a clone keeps is a law of its type: a key of bytes keeps its bytes.
+//! Applying these laws to an adapter still requires its tree and order premises.
 //! Ordered range enumeration and the persistent collections remain premises.
 //! The scan over those entries is checked separately by `one_table`.
 //! The tests compare the adapters with a plain list.
@@ -17,7 +18,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(verus_keep_ghost)]
-use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::{cloned, obeys_clone_eq, strictly_cloned}, prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::{cloned, strictly_cloned}, prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 
 /// A map whose copies share their entries, so a changed copy costs what it changes. Its laws are those stated below.
 pub type SharedMap<K, V> = imbl::OrdMap<K, V>;
@@ -37,9 +38,11 @@ mod erased {
     impl<A, T> StoredForm<(A, T)> for (A, &T) {}
     pub trait Stored<S>: StoredForm<S> {}
     impl<S, T: StoredForm<S>> Stored<S> for T {}
+    pub trait Lent<S>: Stored<S> {}
+    impl<S, T: Stored<S>> Lent<S> for T {}
 }
 #[cfg(not(verus_keep_ghost))]
-pub use erased::{Contained, Ordered, Shown, Stored};
+pub use erased::{Contained, Lent, Ordered, Shown, Stored};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -84,6 +87,23 @@ verus! {
             assert(<(A, &T) as Stored<(A, T)>>::stored((key.0, &key.1)) == key);
         }
         proof fn same_name(left: Self, right: Self) {}
+    }
+
+    /// Whether `name` can stand for this key in a call of the library. A borrowed component is lent itself or as its clone.
+    pub trait Lent<S>: Stored<S> {
+        spec fn lent(self, name: S) -> bool;
+    }
+
+    impl<T> Lent<T> for T {
+        open spec fn lent(self, name: T) -> bool { name == self }
+    }
+
+    impl<T: Clone> Lent<T> for &T {
+        open spec fn lent(self, name: T) -> bool { cloned::<T>(*self, name) }
+    }
+
+    impl<A, T: Clone> Lent<(A, T)> for (A, &T) {
+        open spec fn lent(self, name: (A, T)) -> bool { name.0 == self.0 && cloned::<T>(*self.1, name.1) }
     }
 
     impl<S: Ord, T: Stored<S>> Contained<T> for BTreeSet<S> {
@@ -322,7 +342,6 @@ pub(crate) fn set_leave<S: Ord>(set: &mut BTreeSet<S>, key: &S) -> bool {
     ensures
         strictly_cloned::<T>(*key, out),
         cloned::<T>(*key, out),
-        obeys_clone_eq::<T>() ==> out == *key,
 ))]
 pub(crate) fn stored_key<T: Clone>(key: &T) -> T { T::clone(key) }
 
@@ -331,7 +350,7 @@ pub(crate) fn stored_key<T: Clone>(key: &T) -> T { T::clone(key) }
     ensures
         out.0 == key.0,
         strictly_cloned::<T>(*key.1, out.1),
-        obeys_clone_eq::<T>() ==> out == (key.0, *key.1),
+        cloned::<T>(*key.1, out.1),
 ))]
 pub(crate) fn stored_pair<A: Copy, T: Clone>(key: (A, &T)) -> (A, T) {
     (key.0, stored_key(key.1))
@@ -438,24 +457,16 @@ where
     found
 }
 
-/// A probe and an insertion name the same stored key when the cloned component is faithful.
+/// A probe and an insertion each hand the library a key that is [`Lent`] for the caller's. This asks nothing of the clone.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-trait KeyOf<S>: Stored<S> {
-    /// An owned key moves unchanged, so its cloned component is the unit type.
-    type Cloned: Clone;
-
+trait KeyOf<S>: Lent<S> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires
-            obeys_clone_eq::<Self::Cloned>(),
-            forall|probe: &S| #[trigger] call_requires(f, (probe,)),
-        ensures call_ensures(f, (&<Self as Stored<S>>::stored(*self),), out),
+        requires forall|probe: &S| #[trigger] call_requires(f, (probe,)),
+        ensures exists|name: S| <Self as Lent<S>>::lent(*self, name) && #[trigger] call_ensures(f, (&name,), out),
     ))]
     fn with_ref<R, F: FnOnce(&S) -> R>(&self, f: F) -> R;
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires obeys_clone_eq::<Self::Cloned>(),
-        ensures out == <Self as Stored<S>>::stored(self),
-    ))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures <Self as Lent<S>>::lent(self, out)))]
     fn into_stored(self) -> S;
 }
 
