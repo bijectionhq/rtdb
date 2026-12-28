@@ -125,9 +125,43 @@ pub(super) fn on_line(version: Version, floor: Version, cut: Version, placement:
     floor.0 <= version.0 && (version.0 <= cut.0 || (version.0 < placement.0 && !local))
 }
 
+/// Only a covered receipt on the retained line has an expected signer.
+/// The first database that reached its version signs it, falling through to the current holder.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (from is Some && from->Some_0 <= version.0 && floor.0 <= version.0
+        && (version.0 <= (cut.0).0 || (!local && version.0 < placement.0))),
+    out is Some ==> exists|count: int| #[trigger] passed_on(held@, version.0, count)
+        && out->Some_0 == if count < held@.len() { held@[count].database } else { cut.1 },
+))]
+pub(super) fn expected_signer_step(
+    held: &[Continuation], from: Option<u64>, version: Version, floor: Version,
+    cut: (Version, [u8; 16]), placement: Version, local: bool,
+) -> Option<[u8; 16]> {
+    if !on_line(version, floor, cut.0, placement, local) || !super::signed_line::covers(from, version.0) {
+        return None;
+    }
+    Some(signer(held, version, cut.1))
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_receipt_needs_both_a_signed_version_and_a_place_on_the_line() {
+        let held = [Continuation { database: [1; 16], through: Version(5) }];
+        let expected = |from, at, local| expected_signer_step(
+            &held, from, Version(at), Version(3), (Version(6), [2; 16]), Version(9), local,
+        );
+        assert_eq!(expected(None, 5, true), None);
+        assert_eq!(expected(Some(4), 3, true), None);
+        assert_eq!(expected(Some(1), 2, false), None);
+        assert_eq!(expected(Some(5), 5, true), Some([1; 16]));
+        assert_eq!(expected(Some(5), 6, true), Some([2; 16]));
+        assert_eq!(expected(Some(5), 8, false), Some([2; 16]));
+        assert_eq!(expected(Some(5), 8, true), None);
+        assert_eq!(expected(Some(5), 9, false), None);
+    }
 
     #[test]
     fn a_version_belongs_to_the_first_database_that_reached_it() {

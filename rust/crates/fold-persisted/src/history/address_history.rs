@@ -73,11 +73,6 @@ impl RowAddressHistory {
         signed_line::covers(self.signed_from.map(|from| from.0), first.0)
     }
 
-    /// The database whose log signed the commit at `version` of the line that `current` holds now.
-    fn signer(&self, version: Version, current: [u8; 16]) -> [u8; 16] {
-        signers::signer(&self.continued, version, current)
-    }
-
     pub(crate) fn record(&mut self, addresses: RowAddresses) {
         let version = addresses.version();
         self.remove(version);
@@ -146,15 +141,17 @@ impl RowAddressHistory {
         &self, cut: Cut, birth: Version, floor: Version, placement: Version, admitted: bool,
     ) -> Result<()> {
         let empty = self.commits.is_empty() && self.continued.is_empty();
-        if !signed_line::started(self.signed_from.map(|from| from.0), admitted, empty, cut.version().0, birth.0, floor.0) {
+        let from = self.signed_from.map(|from| from.0);
+        if !signed_line::started(from, admitted, empty, cut.version().0, birth.0, floor.0) {
             return Err(super::invalid("The row address checkpoint does not say from which version the line is signed"));
         }
         if !signers::turns_within(&self.continued, floor, cut.version()) {
             return Err(super::invalid("The row address checkpoint continues a line past its own cut"));
         }
         if self.commits.iter().any(|(version, record)| {
-            !signers::on_line(*version, floor, cut.version(), placement, record.local_slots().is_some())
-                || !self.covers(*version) || record.database() != self.signer(*version, cut.database_id())
+            signers::expected_signer_step(
+                &self.continued, from, *version, floor, (cut.version(), cut.database_id()), placement, record.local_slots().is_some(),
+            ) != Some(record.database())
         }) {
             return Err(super::invalid("The row address checkpoint lies outside its retained version line"));
         }

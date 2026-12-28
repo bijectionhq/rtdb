@@ -72,6 +72,7 @@
     "proof::coverage::Coverage::through": "rust/crates/typed-engine/src/changes/coverage.rs",
     "proof::coverage::Coverage::reach": "rust/crates/typed-engine/src/changes/coverage.rs",
     "proof::scoped_number::scoped_number": "rust/crates/typed-model/src/changes/scoped_number.rs",
+    "proof::signers::expected_signer_step": "rust/crates/fold-persisted/src/history/signers.rs",
     "proof::signers::on_line": "rust/crates/fold-persisted/src/history/signers.rs",
     "proof::signers::signer": "rust/crates/fold-persisted/src/history/signers.rs",
     "proof::signers::takes_turn": "rust/crates/fold-persisted/src/history/signers.rs",
@@ -370,6 +371,57 @@
       "defect": "Two previous databases can stop at the very same version.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/history/signers.rs", "find": "fn turns_within(held: &[Continuation], floor: Version, cut: Version) -> bool {", "replace": "fn turns_within(held: &[Continuation], floor: Version, cut: Version) -> bool {\n    if held.len() == 2 && held[0].through.0 == held[1].through.0 { return true; }"}],
       "expect": [{"file": "rust/crates/fold-persisted/src/history/signers.rs", "function": "turns_within", "category": "postcondition not satisfied"}]
+    },
+    "receipt_before_signing": {
+      "defect": "Assigns a signer to an unsigned receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/signers.rs",
+          "find": " || !super::signed_line::covers(from, version.0)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/signers.rs",
+          "function": "expected_signer_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_outside_line": {
+      "defect": "Assigns a signer outside the retained line.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/signers.rs",
+          "find": "!on_line(version, floor, cut.0, placement, local) || ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/signers.rs",
+          "function": "expected_signer_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_ignores_predecessor": {
+      "defect": "Credits the current database for a predecessor’s receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/signers.rs",
+          "find": "Some(signer(held, version, cut.1))",
+          "replace": "Some(cut.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/signers.rs",
+          "function": "expected_signer_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_local_receipt_can_route": {
       "defect": "A record with local slots reaches past the signed cut.",

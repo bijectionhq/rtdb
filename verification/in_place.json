@@ -36176,6 +36176,7 @@
         "rtdb_fold_persisted::history::signed_line::possible": "rust/crates/fold-persisted/src/history/signed_line.rs",
         "rtdb_fold_persisted::history::signed_line::started": "rust/crates/fold-persisted/src/history/signed_line.rs",
         "rtdb_fold_persisted::history::signed_line::trimmed": "rust/crates/fold-persisted/src/history/signed_line.rs",
+        "rtdb_fold_persisted::history::signers::expected_signer_step": "rust/crates/fold-persisted/src/history/signers.rs",
         "rtdb_fold_persisted::history::signers::on_line": "rust/crates/fold-persisted/src/history/signers.rs",
         "rtdb_fold_persisted::history::signers::signer": "rust/crates/fold-persisted/src/history/signers.rs",
         "rtdb_fold_persisted::history::signers::takes_turn": "rust/crates/fold-persisted/src/history/signers.rs",
@@ -37933,6 +37934,27 @@
           "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
           "find": "Some(time) => Some(confirms(Some(time), requested))",
           "replace": "Some(_) => None"
+        },
+        "receipt_before_signing": {
+          "function": "rtdb_fold_persisted::history::signers::expected_signer_step",
+          "file": "rust/crates/fold-persisted/src/history/signers.rs",
+          "find": " || !super::signed_line::covers(from, version.0)",
+          "replace": "",
+          "defect": "Assigns a signer to an unsigned receipt."
+        },
+        "receipt_outside_line": {
+          "function": "rtdb_fold_persisted::history::signers::expected_signer_step",
+          "file": "rust/crates/fold-persisted/src/history/signers.rs",
+          "find": "!on_line(version, floor, cut.0, placement, local) || ",
+          "replace": "",
+          "defect": "Assigns a signer outside the retained line."
+        },
+        "receipt_ignores_predecessor": {
+          "function": "rtdb_fold_persisted::history::signers::expected_signer_step",
+          "file": "rust/crates/fold-persisted/src/history/signers.rs",
+          "find": "Some(signer(held, version, cut.1))",
+          "replace": "Some(cut.1)",
+          "defect": "Credits the current database for a predecessor’s receipt."
         },
         "a_local_record_lies_past_the_cut": {
           "function": "rtdb_fold_persisted::history::signers::on_line",

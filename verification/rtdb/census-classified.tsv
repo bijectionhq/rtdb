@@ -14413,7 +14413,7 @@ rust/crates/fold-persisted/src/history/address_history.rs	remove_all	shell	remov
 rust/crates/fold-persisted/src/history/address_history.rs	rewind	shell	removes each commit above the cap
 rust/crates/fold-persisted/src/history/address_history.rs	trim_below	shell	moves the start by `signed_line::trimmed` and removes each commit below the floor
 rust/crates/fold-persisted/src/history/address_history.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
-rust/crates/fold-persisted/src/history/address_history.rs	validate	shell	refuses by `signed_line::started`, `signers::turns_within`, `signers::on_line` and `signers::signer`, each over every element
+rust/crates/fold-persisted/src/history/address_history.rs	validate	shell	Checks the start and continuation order with started and turns_within, then compares each stored database with expected_signer_step.
 rust/crates/fold-persisted/src/history/addresses.rs	iid	shell	Forwards the entity ID to TableIids::of under the supplied table's lineage key.
 rust/crates/fold-persisted/src/history/addresses.rs	table	shell	gives back what `table_of` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/cold_archive.rs	decode_summary	shell	Decodes keys, fixed-width digests and required fields before root validation.
