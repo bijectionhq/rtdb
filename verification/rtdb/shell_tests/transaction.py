@@ -5615,6 +5615,7 @@ class TransactionShellTests(ShellCase):
         for sort in ("Self::InstantSeries(_) => Sort::Series,", "Self::AddOwnerCounter(_) => Sort::AddCounter,",
                      "Self::SettleOwnerCounter(_) => Sort::SettleCounter,"):
             self.check_rejected_replacements(shell, sorted_as, sort, (sort.split(" => ")[0] + " => Sort::Plain,",))
+        self.check_rejected_replacements(shell, sorted_as, "sorts::writer_sort(self.upkeep())", ("Sort::Plain",))
         self.check_rejected_replacements(
             shell, append,
             "&& cancelled.is_empty() && erasures.is_empty()\n            && submit.ops.iter().all(|op| !op.answers(Ask::Append))",
