@@ -20,11 +20,10 @@ pub(crate) open spec fn erase_outstanding(position: u64, floor: u64) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires maximum > 0,
     ensures
         out == capped(bytes, maximum),
         out <= bytes && out <= maximum,
-        (out > 0) <==> (bytes > 0),
+        (out > 0) <==> (bytes > 0 && maximum > 0),
 ))]
 pub(super) fn image_limit(bytes: usize, maximum: usize) -> usize {
     if bytes > maximum { maximum } else { bytes }

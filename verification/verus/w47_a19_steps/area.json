@@ -83,7 +83,24 @@
         {
           "file": "verification/verus/w47_a19_steps/laws.rs",
           "function": "checkpoint_progress",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a19-zero-maximum": {
+      "defect": "Treats a zero maximum as an unlimited engine budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w47_step.rs",
+          "find": "if bytes > maximum { maximum } else { bytes }",
+          "replace": "if maximum > 0 && bytes > maximum { maximum } else { bytes }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w47_step.rs",
+          "function": "image_limit",
+          "category": "postcondition not satisfied"
         }
       ]
     }

@@ -52,6 +52,16 @@ fn an_undecided_retry_can_replace_a_doubt_only_after_refusal() {
 }
 
 #[test]
+fn either_zero_budget_caps_the_image_at_zero() {
+    use super::database_w47_step::image_limit;
+
+    assert_eq!(image_limit(usize::MAX, 0), 0);
+    assert_eq!(image_limit(0, usize::MAX), 0);
+    assert_eq!(image_limit(0, 0), 0);
+    assert_eq!(image_limit(1, 1), 1);
+}
+
+#[test]
 fn an_erase_needs_a_known_position_and_an_inclusive_checkpoint_floor() {
     assert_eq!(super::erase_pending(None, u64::MAX), None);
     assert_eq!(super::erase_pending(Some(7), 6), Some(true));
