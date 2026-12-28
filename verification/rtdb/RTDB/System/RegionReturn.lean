@@ -92,6 +92,19 @@ theorem an_observation_names_exactly_the_restorable_point {D : Type} (database :
 
 #print axioms an_observation_names_exactly_the_restorable_point
 
+/-- The basis compares the database and logical version, independently of the log position. -/
+def imageMatchesCut (sameBasis : Bool) (position through : Nat) (time certifiedTime : Int) : Prop :=
+  sameBasis = true ∧ position = through ∧ time = certifiedTime
+
+theorem images_of_one_certified_cut_agree {leftBasis rightBasis : Bool} {left right through : Nat}
+    {first second certifiedTime : Int}
+    (a : imageMatchesCut leftBasis left through first certifiedTime)
+    (b : imageMatchesCut rightBasis right through second certifiedTime) :
+    leftBasis = true ∧ rightBasis = true ∧ left = right ∧ first = second :=
+  ⟨a.1, b.1, a.2.1.trans b.2.1.symm, a.2.2.trans b.2.2.symm⟩
+
+#print axioms images_of_one_certified_cut_agree
+
 /-- The segment named by authenticated keeper evidence, with both endpoints included. -/
 structure KeeperTenure where
   database : Nat

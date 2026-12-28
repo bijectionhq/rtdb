@@ -42,4 +42,11 @@ theorem link_observed_point_spec {D : Type} [Nonempty D] (database : D) (version
 
 #print axioms link_observed_point_spec
 
+theorem link_image_cut_matches_spec (sameBasis : Bool) (position through : Nat) (time certifiedTime : Int) :
+    image_cut_matches_spec sameBasis position through time certifiedTime ↔
+      imageMatchesCut sameBasis position through time certifiedTime := by
+  simp [image_cut_matches_spec, imageMatchesCut, and_assoc]
+
+#print axioms link_image_cut_matches_spec
+
 end RTDB.Link.certified_cut

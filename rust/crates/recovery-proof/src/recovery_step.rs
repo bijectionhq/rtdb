@@ -2,7 +2,7 @@
 //! revision bounds, manifest cut comparison, and refusal classification decisions for
 //! `dr-recovery/src/family_head/recovery.rs`.
 //!
-//! `verification/verus/w12_aigabw_steps` mounts this file and `rust/crates/keys` verifies it in place.
+//! `verification/verus/w12_aigabw_steps` mounts this file and `rust/crates/recovery-proof` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -36,6 +36,13 @@ pub open spec fn registration_spec(fresh: bool, prior: Option<bool>) -> Registra
 // lean-link: witness_record = RTDB.Erase.FamilyHead.belongsToFamily
 pub open spec fn bucket_family_matches_spec(domain: bool, founder: bool) -> bool {
     domain && founder
+}
+
+// lean-link: certified_cut = RTDB.System.RegionReturn.imageMatchesCut
+pub open spec fn image_cut_matches_spec(
+    same_basis: bool, position: u64, through: u64, time: i64, certified_time: i64,
+) -> bool {
+    same_basis && position == through && time == certified_time
 }
 }
 
@@ -193,6 +200,25 @@ pub fn suffix_extent_contiguous(
     extent_last: u64,
 ) -> bool {
     follows_prev && extent_last >= extent_first
+}
+
+/// The basis binds the database and logical version independently of the physical log position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == image_cut_matches_spec(same_basis, position, through, time, certified_time),
+))]
+pub(crate) fn image_cut_matches(
+    same_basis: bool, position: u64, through: u64, time: i64, certified_time: i64,
+) -> bool {
+    position == through && same_basis && time == certified_time
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn an_image_must_match_the_basis_log_position_and_instant_together() {
+    assert!(image_cut_matches(true, 7, 7, -1, -1));
+    assert!(!image_cut_matches(false, 7, 7, -1, -1));
+    assert!(!image_cut_matches(true, 6, 7, -1, -1));
+    assert!(!image_cut_matches(true, 7, 7, -2, -1));
 }
 
 /// Whether a keeper-authenticated `Tenure` covers the certificate's domain, database, epoch, and position.

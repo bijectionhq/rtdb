@@ -155,10 +155,10 @@ impl CertificateBody {
     }
 
     pub fn check_image_cut(&self, physical: Lsn, logical: TimedCut) -> Result<()> {
-        if physical != Lsn(self.through) || logical.basis.database_id() != *self.bucket.database.as_bytes()
-            || logical.basis.version().0 != self.through_version
-            || logical.system_time != self.through_time
-        {
+        let same_basis = logical.basis.is_at(*self.bucket.database.as_bytes(), self.through_version);
+        if !recovery_step::image_cut_matches(
+            same_basis, physical.0, self.through, logical.system_time.0, self.through_time.0,
+        ) {
             return Err(fault("The checked recovery image disagrees with the certified database, log cut or time"));
         }
         Ok(())

@@ -29442,7 +29442,7 @@ rust/crates/recovery-proof/src/cell.rs	verify_installation	shell	installation_bo
 rust/crates/recovery-proof/src/cell.rs	writer_fenced	shell	puts one fixed error together
 rust/crates/recovery-proof/src/certificate.rs	check	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/recovery-proof/src/certificate.rs	check_body_header	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/recovery-proof/src/certificate.rs	check_image_cut	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/certificate.rs	check_image_cut	shell	Passes the database and version match from Cut::is_at, both log positions and both times to image_cut_matches and maps a mismatch to a recovery fault.
 rust/crates/recovery-proof/src/certificate.rs	check_suffix_continuity	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/recovery-proof/src/certificate.rs	describe	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/recovery-proof/src/certificate.rs	from	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement

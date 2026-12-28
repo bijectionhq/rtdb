@@ -28,6 +28,13 @@
     "theorem": "link_observed_point_spec"
   },
   {
+    "name": "an_image_from_another_basis_matches_the_cut",
+    "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "find": "same_basis && position == through && time == certified_time",
+    "replace": "position == through && time == certified_time",
+    "theorem": "link_image_cut_matches_spec"
+  },
+  {
     "name": "insertion_point_opens_the_next_database",
     "file": "rust/crates/recovery-proof/src/verified_step.rs",
     "find": "Err(_insertion) => None",

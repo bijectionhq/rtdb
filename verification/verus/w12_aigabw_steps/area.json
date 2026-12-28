@@ -114,6 +114,7 @@
     "proof::recovery_step::open_erase_within_cut": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::certificate_base_valid": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::suffix_extent_contiguous": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::image_cut_matches": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::tenure_covers_cut": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::shipment_inventory_count_ok": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::settlement_bound_micros": "rust/crates/recovery-proof/src/recovery_step.rs",
@@ -1716,6 +1717,23 @@
         {
           "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "suffix_extent_contiguous",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_log_position_matches_the_certified_image": {
+      "defect": "Admits an image behind the signed physical log position even when the version matches.",
+      "mutate": [
+        {
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "position == through && same_basis && time == certified_time",
+          "replace": "position <= through && same_basis && time == certified_time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "function": "image_cut_matches",
           "category": "postcondition not satisfied"
         }
       ]

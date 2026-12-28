@@ -89609,6 +89609,7 @@
         "rtdb_recovery_proof::recovery_step::certified_revision_valid": "rust/crates/recovery-proof/src/recovery_step.rs",
         "rtdb_recovery_proof::recovery_step::closure_advances_position": "rust/crates/recovery-proof/src/recovery_step.rs",
         "rtdb_recovery_proof::recovery_step::cut_time_within_bucket": "rust/crates/recovery-proof/src/recovery_step.rs",
+        "rtdb_recovery_proof::recovery_step::image_cut_matches": "rust/crates/recovery-proof/src/recovery_step.rs",
         "rtdb_recovery_proof::recovery_step::manifest_cut_matches": "rust/crates/recovery-proof/src/recovery_step.rs",
         "rtdb_recovery_proof::recovery_step::object_plaintext_matches": "rust/crates/recovery-proof/src/recovery_step.rs",
         "rtdb_recovery_proof::recovery_step::object_size_nonzero": "rust/crates/recovery-proof/src/recovery_step.rs",
@@ -89870,6 +89871,13 @@
           "find": "pub fn cut_time_within_bucket(through_micros: i64, bucket_micros: i64) -> bool {\n    through_micros <= bucket_micros\n}",
           "replace": "pub fn cut_time_within_bucket(through_micros: i64, bucket_micros: i64) -> bool {\n    through_micros < bucket_micros\n}",
           "defect": "cut_time_within_bucket rejects through_micros == bucket_micros."
+        },
+        "an_earlier_instant_matches_the_certified_image": {
+          "function": "rtdb_recovery_proof::recovery_step::image_cut_matches",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "position == through && same_basis && time == certified_time",
+          "replace": "position == through && same_basis && time <= certified_time",
+          "defect": "Accepts an older image time at the same basis and physical position."
         },
         "w12_recovery_step_manifest_cut_matches_ignores_bucket_time": {
           "function": "rtdb_recovery_proof::recovery_step::manifest_cut_matches",
