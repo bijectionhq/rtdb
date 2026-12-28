@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use {logkeeper_primitives::Key32, bijection_object_store::Bucket, keyhome::{MemoryKeyBucket, MemoryKms}};
+use {bijection_object_store::Bucket, keyhome::{MemoryKeyBucket, MemoryKms}};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_keys::{
     BucketKeyService, KeyRetirement, Medium, bucket::{MemoryBucket, MemoryKeystore},

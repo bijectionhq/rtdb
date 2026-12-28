@@ -62,7 +62,6 @@ uuid.workspace = true
 libc = "0.2"
 
 [dev-dependencies]
-logkeeper-primitives.workspace = true
 bijection-object-store.workspace = true
 tempfile.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }

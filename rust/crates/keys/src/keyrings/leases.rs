@@ -18,7 +18,7 @@ use tokio::{
     task::AbortHandle,
 };
 
-use {logkeeper_primitives::{L_KEY, KEY_WATCH}, crate::keyrings::KeyLeaseTime};
+use crate::keyrings::{KEY_WATCH, KeyLeaseTime, L_KEY};
 use rtdb_effects::plan::{drive, lent};
 
 use super::slot_users::{entered, is_kept, left};
@@ -388,7 +388,7 @@ async fn expire<K, V>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use {logkeeper_primitives::L_KEY, crate::keyrings::KeyLeaseTime};
+    use crate::keyrings::{KeyLeaseTime, L_KEY};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     #[derive(Default)]

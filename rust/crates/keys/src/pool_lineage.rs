@@ -1,7 +1,7 @@
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use futures::future::BoxFuture;
-use {keyhome::{Change, Error, Held, Kms, Result}, logkeeper_primitives::{L_KEY, Key32}, crate::keyrings::KeyLeaseTime};
+use {keyhome::{Change, Error, Held, Kms, Result}, logkeeper_primitives::Key32, crate::keyrings::{KeyLeaseTime, L_KEY}};
 use rtdb_crypto::symmetric::HmacSha256;
 use rtdb_effects::plan::{drive, lent};
 

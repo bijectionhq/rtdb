@@ -414,7 +414,7 @@ impl LineageSecrets {
         Ok(LineageKey::new(founder, self.key(LineageId(founder.into_bytes())).await?))
     }
 
-    /// `lineage`'s key, unwrapped at most [`logkeeper_primitives::L_KEY`] ago on the lease clock; concurrent callers share one unwrap. It
+    /// `lineage`'s key, unwrapped at most [`crate::keyrings::L_KEY`] ago on the lease clock; concurrent callers share one unwrap. It
     /// never leaves the crate.
     pub(crate) async fn key(&self, lineage: LineageId) -> Result<Key32> {
         Ok(self.leased(lineage, LeaseUse::Now).await?.0)

@@ -16,7 +16,12 @@ use std::{
 use bijection_effects::{Entropy, Monotonic};
 use rtdb_value::error::Anomaly;
 use uuid::Uuid;
-pub use logkeeper_primitives::{L_KEY, Key32};
+pub use logkeeper_primitives::Key32;
+
+/// Maximum life of a cached publication key, measured on the lease clock.
+pub const L_KEY: Duration = Duration::from_secs(30);
+/// Maximum interval between checks for a key that has been withdrawn.
+pub const KEY_WATCH: Duration = Duration::from_secs(5);
 
 /// A cache uses the end of time once its suspend-aware clock stops answering.
 /// No existing or newly issued key lease can be live at that point.

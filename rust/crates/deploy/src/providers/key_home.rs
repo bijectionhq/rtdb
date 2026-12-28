@@ -249,7 +249,9 @@ mod key_home_bucket_tests {
             ).as_bytes()).await.unwrap();
         };
         let wrap = async {
-            let wrapped = kms.wrap(b"segment", &logkeeper_primitives::Key32::new([7; 32])).await.unwrap();
+            use rtdb_effects::deterministic::{Seed, SeededEntropy};
+            let key = bijection_effects::Entropy::draw_key(&SeededEntropy::new(Seed(7))).unwrap();
+            let wrapped = kms.wrap(b"segment", &key).await.unwrap();
             assert_eq!(wrapped.as_slice(), b"wrapped");
         };
         tokio::time::timeout(timeout, async { tokio::join!(serve, wrap) }).await.unwrap();

@@ -179,7 +179,7 @@ pub struct MemoryMedia {
     key_home: KeyHomeMedia,
     log_keys: LogKeyMedia,
     #[cfg(feature = "sim")]
-    kms_key: [u8; 32],
+    kms_key: rtdb_keys::DataKey,
     /// RTDB's own two key buckets.
     #[cfg(feature = "sim")]
     key_buckets: [Arc<keyhome::MemoryKeyBucket>; 2],
@@ -192,10 +192,10 @@ pub struct MemoryMedia {
 
 /// RTDB's key home over `own` and that of the log over `log`. No key lies in both, and one KMS key wraps for the two.
 fn key_homes(
-    own: &[Arc<keyhome::MemoryKeyBucket>; 2], log: [Arc<dyn bijection_object_store::Bucket>; 2], kms_key: [u8; 32], effects: &Effects,
+    own: &[Arc<keyhome::MemoryKeyBucket>; 2], log: [Arc<dyn bijection_object_store::Bucket>; 2], kms_key: &rtdb_keys::DataKey, effects: &Effects,
 ) -> Result<(KeyHomeMedia, LogKeyMedia)> {
     let domain = StorageDomain::new(MEMORY_DOMAIN)?;
-    let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new(kms_key), effects.entropy().clone()));
+    let kms = rtdb_keys::memory::memory_kms(kms_key, effects.entropy().clone());
     let unstated = rtdb_keys::keyrings::HomeMedium::Unstated;
     let ([primary, secondary], [log_primary, log_secondary]) = (own.clone(), log);
     Ok((
@@ -242,13 +242,12 @@ impl MemoryMedia {
                 Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?,
             )?),
         };
-        let mut kms_key = [0; 32];
-        effects.entropy().fill_bytes(&mut kms_key).map_err(|_| rtdb_value::errors::entropy_failed())?;
+        let kms_key = rtdb_keys::random_key(effects.entropy().as_ref())?;
         let recovery = Arc::new(keyhome::MemoryKeyBucket::new("log-secondary"));
         let primary = Arc::new(keyhome::MemoryKeyBucket::new("log-primary"));
         set.read_keys(rtdb_log::memory::key_copies(primary.clone(), recovery.clone()));
         let key_buckets = [Arc::new(keyhome::MemoryKeyBucket::new("primary")), Arc::new(keyhome::MemoryKeyBucket::new("secondary"))];
-        let (key_home, log_keys) = key_homes(&key_buckets, [primary.clone(), recovery.clone()], kms_key, &effects)?;
+        let (key_home, log_keys) = key_homes(&key_buckets, [primary.clone(), recovery.clone()], &kms_key, &effects)?;
         let registers_store = MemoryBlobStore::new(format!("{MEMORY_CELL}-registers"));
         let (registers, _) = registers_store.open_with_retirement(Arc::clone(effects.monotonic()), Arc::clone(effects.entropy()), &StorageRoot::root())?;
         Ok(Self {
@@ -318,7 +317,7 @@ impl MemoryMedia {
         let recovery = Arc::new(clone_key_bucket(&self.recovery));
         keepers.read_keys(rtdb_log::memory::key_copies(primary.clone(), recovery.clone()));
         let key_buckets = self.key_buckets.each_ref().map(|bucket| Arc::new(clone_key_bucket(bucket)));
-        let (key_home, log_keys) = key_homes(&key_buckets, [primary.clone(), recovery.clone()], self.kms_key, &effects)?;
+        let (key_home, log_keys) = key_homes(&key_buckets, [primary.clone(), recovery.clone()], &self.kms_key, &effects)?;
         let authority = match &self.authority {
             Authority::Simulated(cluster) => Authority::Simulated(cluster.fork_snapshot(&effects)?),
             Authority::Local(_) => {
@@ -343,7 +342,7 @@ impl MemoryMedia {
             keys,
             key_home,
             log_keys,
-            kms_key: self.kms_key,
+            kms_key: self.kms_key.clone(),
             key_buckets,
             recovery,
             primary,

@@ -492,7 +492,7 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
             Arc::new(keyhome::MemoryKeyBucket::new("primary")),
             Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
             rtdb_keys::keyrings::HomeMedium::Unstated,
-            Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([7; 32]), rtdb_effects::system::entropy())),
+            rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy()),
             &rtdb_effects::system::effects(),
         ).node_home().await.unwrap(),
         keyrings: rtdb_keys::memory::boot_clock_keyrings(),

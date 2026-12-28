@@ -11,7 +11,7 @@ verify = true
 
 [features]
 test-support = ["rtdb-keys/test-support"]
-verus = ["logkeeper-primitives/verus", "logkeeper-law/verus", "bijection-object-store/verus",
+verus = ["logkeeper-law/verus", "bijection-object-store/verus",
     "bijection-effects/verus",
     "keyhome/verus",
     "logkeeper-contract/verus",
@@ -27,7 +27,6 @@ verus = ["logkeeper-primitives/verus", "logkeeper-law/verus", "bijection-object-
 ]
 
 [dependencies]
-logkeeper-primitives.workspace = true
 logkeeper-law.workspace = true
 bijection-object-store.workspace = true
 bijection-effects.workspace = true

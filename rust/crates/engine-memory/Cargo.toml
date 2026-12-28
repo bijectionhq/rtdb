@@ -13,7 +13,6 @@ sim = ["rtdb-engine/sim", "rtdb-log/sim"]
 
 [dependencies]
 logkeeper-proto.workspace = true
-logkeeper-primitives.workspace = true
 logkeeper-law.workspace = true
 bijection-object-store.workspace = true
 rtdb-served.workspace = true

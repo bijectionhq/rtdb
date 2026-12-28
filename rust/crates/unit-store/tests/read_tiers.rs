@@ -390,7 +390,7 @@ async fn a_punctured_objects_cached_copy_does_not_open() {
 
     let seal = UnitHeader::parse(&key, &domain.provider.at_rest(&key).await).unwrap().seal;
     domain.keys.puncture_object(&key, seal).await.unwrap();
-    domain.clock.advance(logkeeper_primitives::L_KEY);
+    domain.clock.advance(rtdb_keys::keyrings::L_KEY);
     let erased = node.units.read_object(&key, ObjectRead::Expecting(&digest)).await.unwrap_err();
     assert!(matches!(erased, Error::KeyPunctured { .. }), "{erased:?}");
     assert!(matches!(node.units.read_object(&key, ObjectRead::Whole).await.unwrap_err(), Error::KeyPunctured { .. }));

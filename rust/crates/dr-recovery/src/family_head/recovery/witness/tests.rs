@@ -475,7 +475,9 @@ impl RecoveryKeys for NoKeys {
     }
 
     async fn source_lineage(&self, _: &Bucket) -> Result<rtdb_keys::keyrings::LineageKey> {
-        Ok(rtdb_keys::keyrings::LineageKey::new(Uuid::from_u128(9), logkeeper_primitives::Key32::new([6; 32])))
+        use rtdb_effects::deterministic::{Seed, SeededEntropy};
+        let key = bijection_effects::Entropy::draw_key(&SeededEntropy::new(Seed(6))).unwrap();
+        Ok(rtdb_keys::keyrings::LineageKey::new(Uuid::from_u128(9), key))
     }
 }
 
@@ -906,7 +908,7 @@ async fn recovery_keys(region: &str) -> (ReplicaRecoveryKeys, Arc<rtdb_keys::Buc
     let (serving, recovery) = regional_media();
     let generations = Arc::new(rtdb_keys::BucketKeyService::open(domain.clone(), serving, recovery.clone(), &rtdb_effects::system::effects()).await.unwrap());
     let replica = Arc::new(keyhome::MemoryKeyBucket::new("b"));
-    let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([5; 32]), rtdb_effects::system::entropy()));
+    let kms: Arc<dyn keyhome::Kms> = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([5; 32]), rtdb_effects::system::entropy());
     let home = Arc::new(rtdb_keys::keyrings::PublicationKeyHome::open(
         "domain", Arc::new(keyhome::MemoryKeyBucket::new("a")), replica.clone(),
         keyhome::KeyRuntime::host(),

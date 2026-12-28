@@ -49,6 +49,11 @@ fn refused(slot: Option<&Slot>) -> KeyFailure {
     }
 }
 
+/// A wrapping key over memory media. The caller retains only the RTDB data key when forking a simulation.
+pub fn memory_kms(master: &DataKey, entropy: Arc<dyn bijection_effects::Entropy>) -> Arc<dyn keyhome::Kms> {
+    Arc::new(MemoryKms::new(logkeeper_primitives::Key32::copied(master), entropy))
+}
+
 /// Ordinary, always-compiled in-memory [`KeyService`] with no fault hooks.
 ///
 /// A clone is another handle on the same keys, as each process of a memory cell opens its own service over the

@@ -413,7 +413,7 @@ pub async fn database_destroyed(store: &UnitStore, secrets: &StorageKeys, databa
 
 #[cfg(test)]
 mod tests {
-    use {logkeeper_primitives::Key32, keyhome::{MemoryKeyBucket, MemoryKms}};
+    use keyhome::MemoryKeyBucket;
     use rtdb_keys::keyrings::PublicationKeyHome;
     use {rtdb_storage_encoding::id::{EntityId, TableRef}, rtdb_keys::{DataKey, lineage::{LineageKeys, LineageSecrets as _}}};
 
@@ -436,7 +436,7 @@ mod tests {
             "d", Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")),
             keyhome::KeyRuntime::host(),
         ).await.unwrap());
-        StorageKeys::new(store, Arc::new(LineageSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]), rtdb_effects::system::entropy())))))
+        StorageKeys::new(store, Arc::new(LineageSecrets::new(home, rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([5; 32]), rtdb_effects::system::entropy()))))
     }
 
     async fn secret(secrets: &StorageKeys, database: Uuid) -> Result<DataKey> {
@@ -572,7 +572,9 @@ mod tests {
         inherit_birth(store.as_ref(), CHILD, ROOT, &lost_from("east", 1, 17)).await.unwrap();
         assert!(secret(&secrets, CHILD).await.is_err());
         assert!(!secrets.holds(ROOT).await.unwrap());
-        secrets.adopt(&rtdb_keys::keyrings::LineageKey::new(ROOT, Key32::new([6; 32]))).await.unwrap();
+        use rtdb_effects::deterministic::{Seed, SeededEntropy};
+        let key = bijection_effects::Entropy::draw_key(&SeededEntropy::new(Seed(6))).unwrap();
+        secrets.adopt(&rtdb_keys::keyrings::LineageKey::new(ROOT, key)).await.unwrap();
         secret(&secrets, CHILD).await.unwrap();
     }
 

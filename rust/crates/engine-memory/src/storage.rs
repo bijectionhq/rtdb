@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use bijection_effects::{Entropy, Monotonic};
-use {logkeeper_primitives::Key32, keyhome::{Kms, MemoryKeyBucket, MemoryKms}};
+use keyhome::{Kms, MemoryKeyBucket};
 use {logkeeper::LogConfig, bijection_object_store::Objects};
 use {logkeeper_law::ClockBounds, logkeeper_proto::{HeadReads, Heads, SegmentReads}, logkeeper_contract::{NodeId, Replication}};
 use logkeeper_segment_keys::SegmentKeys;
@@ -91,7 +91,7 @@ impl Keys {
     async fn open(effects: &Effects) -> Result<Self> {
         let primary = Arc::new(MemoryKeyBucket::new("primary"));
         let secondary = Arc::new(MemoryKeyBucket::new("secondary"));
-        let kms = Arc::new(MemoryKms::new(Key32::new(random(effects.entropy().as_ref())?), Arc::clone(effects.entropy())));
+        let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::random_key(effects.entropy().as_ref())?, Arc::clone(effects.entropy()));
         let home = PublicationKeyHome::open(DOMAIN, primary.clone(), secondary.clone(), key_runtime(effects)).await.map_err(unfit)?;
         Ok(Self { primary, secondary, kms, home: Arc::new(home) })
     }

@@ -2091,7 +2091,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", Arc::new(keyhome::MemoryKeyBucket::new("serving")), recovery.clone(), keyhome::KeyRuntime::host())
             .await.unwrap();
         let lease = Arc::new(ManualLeaseClock::default());
-        let kms = Arc::new(keyhome::MemoryKms::new(logkeeper_primitives::Key32::new([41; 32]), rtdb_effects::system::entropy()));
+        let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([41; 32]), rtdb_effects::system::entropy());
         let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::with_clock(Arc::new(home), kms, lease.clone()));
         let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, lease.clone()));
         let cell = HostedCell::with_keyrings(Arc::new(|| Timestamp(10)), lease, Arc::clone(&keyrings));

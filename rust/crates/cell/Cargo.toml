@@ -12,7 +12,7 @@ verify = true
 
 [features]
 test-support = ["rtdb-cell-registers/test-fixtures", "rtdb-erasure/test-support", "rtdb-writer/test-support"]
-verus = ["rtdb-identity-records/verus", "logkeeper-proto/verus", "logkeeper-primitives/verus", "logkeeper-law/verus",
+verus = ["rtdb-identity-records/verus", "logkeeper-proto/verus", "logkeeper-law/verus",
     "rtdb-pool-feed/verus",
     "rtdb-dr-export/verus",
     "rtdb-cell-bridge/verus",
@@ -43,7 +43,6 @@ verus = ["rtdb-identity-records/verus", "logkeeper-proto/verus", "logkeeper-prim
 [dependencies]
 rtdb-identity-records.workspace = true
 logkeeper-proto.workspace = true
-logkeeper-primitives.workspace = true
 logkeeper-law.workspace = true
 rtdb-pool-feed.workspace = true
 rtdb-dr-export.workspace = true

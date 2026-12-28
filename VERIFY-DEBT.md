@@ -12646,6 +12646,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
     Exercise admission overflow, linear charges, empty and pre-epoch records, interrupted sends and conditional write readback.
     Regenerate the census and run Verus, Lean, TLA+, shell, link, mutation, crate graph and code generation checks for the local rules and their callers.
 
+- [ ] refactor(keys): own publication lease bounds and memory wrapping inputs (Wave 37 Lane 5, unverified)
+  - [ ] Reconcile the lockfile and check host, cell, deploy, dr-recovery, engine-memory, unit-store, erasure and keys builds and lints. Exercise lease expiry, recovery, KMS and simulation snapshot tests and recheck affected proofs. Pinned keyhome and segment custody still require their nominal key type.
+
 - [ ] dev(crate-graph): enforce the Band 2 Logkeeper boundary (Wave 37 Lane 5, unverified)
   - [ ] Run the crate-graph unit suite, both metadata and manifest checks, and the static gates after the adapter and consumer cutovers.
     Check normal, dev, renamed, optional and build dependencies, including the shared libraries from the same Git repository.

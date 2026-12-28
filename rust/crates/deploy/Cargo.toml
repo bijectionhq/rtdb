@@ -11,7 +11,7 @@ description = "RTDB deployment assembly: the configuration document, the real pr
 verify = true
 
 [features]
-verus = ["rtdb-identity-records/verus", "logkeeper-primitives/verus", "logkeeper-pki/verus", "logkeeper-law/verus", "bijection-object-store/verus",
+verus = ["rtdb-identity-records/verus", "logkeeper-pki/verus", "logkeeper-law/verus", "bijection-object-store/verus",
     "rtdb-cell-custody/verus",
     "rtdb-cell-ingress/verus",
     "rtdb-deploy-config/verus",
@@ -45,7 +45,6 @@ verus = ["rtdb-identity-records/verus", "logkeeper-primitives/verus", "logkeeper
 
 [dependencies]
 rtdb-identity-records.workspace = true
-logkeeper-primitives.workspace = true
 logkeeper-pki.workspace = true
 logkeeper-law.workspace = true
 bijection-object-store = { workspace = true, features = ["s3", "fs"] }
