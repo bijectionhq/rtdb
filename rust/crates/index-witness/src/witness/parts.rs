@@ -207,6 +207,20 @@ impl<A> Sections<A> {
         }
     }
 
+    /// Ordered reads watch for router activation even when no router was active at the cut.
+    /// Exact vector reads skip router changes even when they watch the same data ranges.
+    #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
+        (out is Some) == (*self is OrderedRanges),
+        out matches Some(key) ==> *self == Sections::<A>::OrderedRanges(*key),
+    ))]
+    pub(super) fn router_section(&self) -> Option<&SectionKey> {
+        match self {
+            Self::OrderedRanges(key) => Some(key),
+            Self::ExactVector(_) | Self::Partitioned(_) | Self::Rows { .. }
+            | Self::Membership(_) | Self::Summary(..) => None,
+        }
+    }
+
     /// The rows that a commit keeps in this part without their entries. They were counted for one section, and a part over
     /// another one, or over another generation of the same index, has none of them.
     #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures

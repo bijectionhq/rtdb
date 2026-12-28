@@ -111,6 +111,15 @@ fn a_held_answer_folds_nothing<A>(live: DerivedFootprint<A>, part: &Sections<A>,
     }
 }
 
+// LAW: exact and ordered vector reads both watch their own data generation.
+// Only the ordered read also watches the router for that generation.
+fn vector_watches_follow_the_read_mode<A>(part: &Sections<A>) {
+    let data = part.ranged();
+    let router = part.router_section();
+    assert(*part matches Sections::ExactVector(key) ==> (data matches Some(held) && *held == key) && router is None);
+    assert(*part matches Sections::OrderedRanges(key) ==> (data matches Some(held) && *held == key) && router == data);
+}
+
 // LAW: the rows that a boundary keeps are counted by the parts over its own section, and by no part over another one.
 fn kept_rows_reach_their_section_alone<A>(part: &Sections<A>, section: &SectionKey, rows: i128) {
     let counted = part.kept_rows(Some((section, rows)));

@@ -41,6 +41,8 @@
     "proof::parts::earliest": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::laws::no_part_was_judged_earlier": "verification/verus/answer_footprint/laws.rs",
     "proof::parts::Sections::ranged": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::Sections::router_section": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::laws::vector_watches_follow_the_read_mode": "verification/verus/answer_footprint/laws.rs",
     "proof::parts::Sections::kept_rows": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::Sections::folded": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::laws::a_held_answer_folds_nothing": "verification/verus/answer_footprint/laws.rs",
@@ -503,6 +505,40 @@
           "file": "rust/crates/index-witness/src/witness/parts.rs",
           "function": "earliest",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "an_exact_vector_watches_the_router": {
+      "defect": "A router change invalidates an exact vector read that never consulted the router.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "Self::OrderedRanges(key) => Some(key),\n            Self::ExactVector(_) | Self::Partitioned(_)",
+          "replace": "Self::OrderedRanges(key) | Self::ExactVector(key) => Some(key),\n            Self::Partitioned(_)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "router_section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ordered_read_misses_router_activation": {
+      "defect": "An ordered read loses its section posting and misses activation of a learned router.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "Self::OrderedRanges(key) => Some(key),",
+          "replace": "Self::OrderedRanges(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "router_section",
+          "category": "postcondition not satisfied"
         }
       ]
     },

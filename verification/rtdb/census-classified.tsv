@@ -20670,7 +20670,7 @@ rust/crates/index-witness/src/witness.rs	read_places	shell	Uses read_places_deci
 rust/crates/index-witness/src/witness.rs	receives_kept_counts	shell	TotalWitness declares that its summary accepts kept counts.
 rust/crates/index-witness/src/witness.rs	refused	shell	Maps the restoration refusal to the fixed invalid derived token anomaly.
 rust/crates/index-witness/src/witness.rs	registry_keys_at	shell	Maps admitted member keys to registry row keys using the declared arity.
-rust/crates/index-witness/src/witness.rs	router_sections	shell	Yields only ordered range sections, excluding exact vector reads and projections that do not use routing.
+rust/crates/index-witness/src/witness.rs	router_sections	shell	Visits projections in order and yields each key selected by Sections::router_section.
 rust/crates/index-witness/src/witness.rs	rows	shell	Captures the row places and expiry without a signed key range.
 rust/crates/index-witness/src/witness.rs	schedule	shell	Uses candidate membership and stay to post entry and inverse exit boundaries and report immediate visibility.
 rust/crates/index-witness/src/witness.rs	sections	shell	Flattens Sections::keys for every projection in the footprint.

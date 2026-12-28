@@ -576,14 +576,7 @@ impl<A: Clone> DerivedFootprint<A> {
     /// Sections whose ranking can change on a learned router lifecycle transition or calibration.
     /// Exact vector reads (`exact_vector_ranges`) are excluded so router-only commits keep them quiet.
     pub fn router_sections(&self) -> impl Iterator<Item = &SectionKey> {
-        // The vector planner emits OrderedRanges even for NoActiveRouter.
-        // Partitioned text, registry and summary reads never consult routing.
-        self.projections.iter().filter_map(|part| match part.sections.as_ref() {
-            Sections::OrderedRanges(key) => Some(key),
-            Sections::ExactVector(_) | Sections::Partitioned(_) | Sections::Rows { .. }
-            | Sections::Membership(_)
-            | Sections::Summary(..) => None,
-        })
+        self.projections.iter().filter_map(|part| part.sections.router_section())
     }
 
     /// What each part of the footprint holds of `place`.
@@ -1289,6 +1282,17 @@ mod tests {
             (left, prefix_range(ordered_component(b"left"))),
             (right, prefix_range(ordered_component(b"right"))),
         ]));
+    }
+
+    #[test]
+    fn router_watches_keep_ordered_generations_across_mixed_projections() {
+        let first = SectionKey { table: TableRef::new("app", "vectors"), identity: [5; 32], generation: 1 };
+        let second = SectionKey { generation: 2, ..first.clone() };
+        let footprint = DerivedFootprint::ranges(first.clone(), Vec::new())
+            .combine(DerivedFootprint::exact_vector_ranges(second.clone(), Vec::new()))
+            .combine(DerivedFootprint::summary(first.clone(), Vec::new(), ()))
+            .combine(DerivedFootprint::ranges(second.clone(), Vec::new()));
+        assert_eq!(footprint.router_sections().collect::<Vec<_>>(), [&first, &second]);
     }
 
     #[test]
