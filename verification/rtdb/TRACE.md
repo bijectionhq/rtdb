@@ -975,7 +975,6 @@ The table says what is registered. A run record says what passed.
 | [`coord_engine_steps`](../verus/coord_engine_steps/area.json) | 81 | 79 | `rust/crates/catalog/src/publish_record_step.rs`, `rust/crates/catalog/src/registry/registry_step.rs`, `rust/crates/cell-membership/src/membership/membership_step.rs`, `rust/crates/schema-vocab/src/built_in_schema.rs`, `rust/crates/writer/src/pipeline/erasure/erasure_step.rs` |
 | [`copy_trust`](../verus/copy_trust/area.json) | 2 | 3 | `rust/crates/unit-store/src/copy_trust.rs` |
 | [`cosine_range`](../verus/cosine_range/area.json) | 1 | 3 | `rust/crates/value/src/cosine_range.rs` |
-| [`counted_bag`](../verus/counted_bag/area.json) | 18 | 11 | `rust/crates/scalar/src/comparison.rs`, `rust/crates/scalar/src/lookup.rs`, `rust/crates/typed-model/src/maintained/counts.rs`, `rust/crates/typed-engine/src/operators/maintained/bags.rs` |
 | [`counted_erase`](../verus/counted_erase/area.json) | 3 | 6 | `rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs` |
 | [`counted_row`](../verus/counted_row/area.json) | 3 | 5 | `rust/crates/tx/src/transact/candidate/counted_row.rs` |
 | [`counter`](../verus/counter/area.json) | 6 | 6 | `rust/crates/storage-encoding/src/counter.rs` |
@@ -1499,8 +1498,6 @@ The table says what is registered. A run record says what passed.
 | [`raised_time`](../verus/raised_time/area.json) | 2 | 2 | `rust/crates/cell-registers/src/records/raise_step.rs` |
 | [`range_change`](../verus/range_change/area.json) | 17 | 11 | `rust/crates/adapter-feeds/src/feeds/range_change.rs`, `rust/crates/domain/src/birth.rs`, `rust/crates/log/src/feed_key/selection.rs` |
 | [`range_cut`](../verus/range_cut/area.json) | 3 | 2 | `rust/crates/storage-encoding/src/index_key/cut.rs` |
-| [`ranked_answer`](../verus/ranked_answer/area.json) | 38 | 16 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/scalar/src/float_bits.rs`, `rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout.rs`, `rust/crates/typed-engine/src/operators/maintained/ranked_answer/layout_step.rs`, `rust/crates/value/src/framing.rs` |
-| [`ranked_plan`](../verus/ranked_plan/area.json) | 5 | 5 | `rust/crates/typed-engine/src/operators/maintained/ranked_plan.rs`, `rust/crates/typed-model/src/request_limit.rs` |
 | [`read_ahead`](../verus/read_ahead/area.json) | 7 | 7 | `rust/crates/fold-persisted/src/persisted/read_ahead.rs` |
 | [`read_basis`](../verus/read_basis/area.json) | 19 | 10 | `rust/crates/adapter-services/src/protocol/read_step.rs` |
 | [`read_caps`](../verus/read_caps/area.json) | 8 | 7 | `rust/crates/fold-persisted/src/persisted/read_set/seek/asked.rs`, `rust/crates/fold-persisted/src/read/floor_step.rs`, `rust/crates/fold-persisted/src/snapshot/read_caps.rs` |

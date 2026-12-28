@@ -5392,10 +5392,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/counted_bag",
-      "status": "unproved"
-    },
-    {
       "id": "verus/counted_erase",
       "status": "unproved"
     },
@@ -7497,14 +7493,6 @@
     },
     {
       "id": "verus/range_cut",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/ranked_answer",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/ranked_plan",
       "status": "unproved"
     },
     {

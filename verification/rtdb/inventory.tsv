@@ -7399,7 +7399,7 @@ rust/crates/scalar/src/big_endian.rs	ordered_selection	verus	keep	r-w4-query	RTD
 rust/crates/scalar/src/big_endian.rs	own_cut	verus	keep	r-w2-fold	Fixed signed time and pending fields in a recorded cut	design	active
 rust/crates/scalar/src/big_endian.rs	owner_counter_step	verus	keep	r-w2-fold	Shared input of owner_counter_step: the sixteen big-endian bytes of a snapshot total	inferred	active
 rust/crates/scalar/src/big_endian.rs	placement_intervals	verus	keep	r-w1-core	A place prefix names a big-endian coordinate (placement_intervals)	design	active
-rust/crates/scalar/src/big_endian.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	active
+rust/crates/scalar/src/big_endian.rs	ranked_answer	verus	retire	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	retired
 rust/crates/scalar/src/big_endian.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/scalar/src/big_endian.rs	reply_inputs	verus	keep	r-w10-system	Shared input of reply_inputs: big-endian words of fixed width	inferred	active
 rust/crates/scalar/src/big_endian.rs	restore_pages	verus	keep	r-w1-log-link	A paged restore walk has the verdict of the same entries in one page, bound to its database and every unresolved newer cap [N-T, A9]	design	active
@@ -7525,7 +7525,7 @@ rust/crates/scalar/src/byte_order_keys.rs	zone_compiled	verus	keep	r-w2-fold	The
 rust/crates/scalar/src/byte_order_keys.rs	zone_question	verus	keep	r-w2-fold	The question of a read (no Lean rule): the union of two questions and the one for newer versions keep every row that is needed	inferred	active
 rust/crates/scalar/src/comparison.rs	adapter_submit_judge	verus	keep	pass-A	Lemma library (no Lean rule): keys that compare equal are one class (adapter_submit_judge)	design	active
 rust/crates/scalar/src/comparison.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
-rust/crates/scalar/src/comparison.rs	counted_bag	verus	keep	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	active
+rust/crates/scalar/src/comparison.rs	counted_bag	verus	retire	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	retired
 rust/crates/scalar/src/comparison.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
 rust/crates/scalar/src/comparison.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-services]	design	active
 rust/crates/scalar/src/comparison.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
@@ -7608,7 +7608,7 @@ rust/crates/scalar/src/float_bits.rs	page_bounds	verus	keep	r-w2-fold	RTDB.Read.
 rust/crates/scalar/src/float_bits.rs	page_choice	verus	keep	r-w2-fold	RTDB.Read.FileReach: which file and page a read of keys or histories may leave out, by what it looks for and what the page records [spec/read.allium]	inferred	active
 rust/crates/scalar/src/float_bits.rs	percentile	verus	keep	r-w4-query	Shared input of percentile: the equality classes and the order of binary64 values	inferred	active
 rust/crates/scalar/src/float_bits.rs	primary_walk	verus	keep	r-w4-query	Shared input of primary_walk: the comparison that the bounds of a page are asked about	design	active
-rust/crates/scalar/src/float_bits.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: ranked score words separate exactly the typed equality classes	design	active
+rust/crates/scalar/src/float_bits.rs	ranked_answer	verus	retire	r-w1-core	READ-PAGE-13: ranked score words separate exactly the typed equality classes	design	retired
 rust/crates/scalar/src/float_bits.rs	ranked_window	verus	retire	r-w1-core	RANKED-WINDOW-5 and WINDOW-KEY-1, the scores and keys that the service gives a window have a lawful order (ranked_window)	design	retired
 rust/crates/scalar/src/float_bits.rs	scalar_order	verus	keep	r-w4-query	RTDB.Query.Relational keyRelation/sqlRelation and numeric_coarsens_key over float_bits numeric_key (the binary64 order)	design	active
 rust/crates/scalar/src/float_bits.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
@@ -7839,7 +7839,7 @@ rust/crates/scalar/src/limbs.rs	exact_sum	verus	keep	r-w4-query	RTDB.Query.Aggre
 rust/crates/scalar/src/limbs.rs	maintained_total	verus	keep	r-w4-query	MAINTAINED-TOTAL-1: a maintained decimal sum is exact at every step or refuses, and a count of rows never wraps or falls below zero	design	active
 rust/crates/scalar/src/limbs.rs	w28_c02_steps	verus	keep	r-w1-core	W28-C02: Key order and counts of the manifest tree, the columns of a wide product, recorded sketch lengths and the line of a hold. (w28_c02_steps)	design	active
 rust/crates/scalar/src/lookup.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
-rust/crates/scalar/src/lookup.rs	counted_bag	verus	keep	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	active
+rust/crates/scalar/src/lookup.rs	counted_bag	verus	retire	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	retired
 rust/crates/scalar/src/lookup.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
 rust/crates/scalar/src/lookup.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
 rust/crates/scalar/src/lookup.rs	keyed_bags	verus	retire	r-w1-core	KEYED-BAGS-1..3: one side of a live join counts its rows under their keys, and a key has an entry exactly while it has a row (keyed_bags)	design	retired
@@ -8706,7 +8706,7 @@ rust/crates/text/src/query/expr.rs	text_reach	verus	keep	r-w1-core	How a ranked 
 rust/crates/text/src/query/query_step.rs	w18_c10_steps	verus	keep	r-w1-core	Every literal slot occurs once in query order before exact lookup sorts the slots, and each phrase counts the occurrences it requires [spec/search.allium]	design	active
 rust/crates/text/src/query/syntax.rs	w16_c02_steps	verus	keep	r-w1-core	W16-C02: Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries. (w16_c02_steps)	inferred	active
 rust/crates/text/src/query/syntax/syntax_step.rs	w16_c02_steps	verus	keep	r-w1-core	W16-C02: Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries. (w16_c02_steps)	design	active
-rust/crates/text/src/score/counts.rs	ranked_answer	verus	keep	r-w1-core	Production signed corpus statistics committed by the ranked snapshot (ranked_answer)	design	active
+rust/crates/text/src/score/counts.rs	ranked_answer	verus	retire	r-w1-core	Production signed corpus statistics committed by the ranked snapshot (ranked_answer)	design	retired
 rust/crates/text/src/score/counts.rs	text_counts	verus	keep	r-w1-core	Signed corpus totals, term admission, drift bands, BM25 length rounding, outsider comparisons and the reverse walk of retained winners [spec/search.allium]	design	active
 rust/crates/text/src/score/counts.rs	w21_c03_steps	verus	keep	r-w1-core	Successive rank witnesses use nested bands, the retained prefix and every term of this query	design	active
 rust/crates/text/src/score/counts.rs	w22_c14_steps	verus	keep	r-w1-core	W22-C14: Pure steps for transaction diagnostics, fork receipts, append clocks, text stability, immutable publication and global generations. (w22_c14_steps)	design	active
@@ -8726,7 +8726,7 @@ rust/crates/text/src/score/operand_step.rs	w25_c04_steps	verus	keep	r-w1-core	W2
 rust/crates/text/src/score/score_step.rs	w24_c14_steps	verus	keep	r-w1-core	Exact operands and expanded terms carry the same absent weight and exclude negative matches (w24_c14_steps)	design	active
 rust/crates/text/src/score/score_step.rs	w26_c08_steps	verus	keep	r-w1-core	W26-C08: Exact BM25 counts, retained erase views, gathered column layouts, maintenance cycles, SQL preparation images and decision leaf bytes. (w26_c08_steps)	design	active
 rust/crates/text/src/score/score_step.rs	w27_c16_steps	verus	keep	r-w1-core	W27-C16: Flight SQL shutdown, document scoring, keeper probes, canonical cell bounds, removal pace and reclaim permissions. (w27_c16_steps)	design	active
-rust/crates/text/src/score/stability.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	inferred	active
+rust/crates/text/src/score/stability.rs	ranked_answer	verus	retire	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	inferred	retired
 rust/crates/text/src/score/stability.rs	text_counts	verus	keep	r-w1-core	The last retained lower bound faces every outsider and each distinct earlier winner must beat the next upper bound [spec/search.allium]	design	active
 rust/crates/text/src/score/stability.rs	w21_c03_steps	verus	keep	r-w1-core	W21-C03: Pure decisions for call admission, masked row evidence, rank certificates, cell numbers and installation calls. (w21_c03_steps)	inferred	active
 rust/crates/text/src/score/stability.rs	w22_c14_steps	verus	keep	r-w1-core	W22-C14: Pure steps for transaction diagnostics, fork receipts, append clocks, text stability, immutable publication and global generations. (w22_c14_steps)	inferred	active
@@ -9626,7 +9626,7 @@ rust/crates/query/src/sections/read.rs	ordered_selection	verus	keep	r-w4-query	c
 rust/crates/query/src/sections/read.rs	page_bytes	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
 rust/crates/query/src/sections/read.rs	page_note	verus	keep	r-w4-query	PAGE-NOTE-1: a commit that takes away the first item that a page left, or changes an item before it, meets the note of the page	design	active
 rust/crates/query/src/sections/read.rs	primary_walk	verus	keep	r-w4-query	RTDB.Read.VisibleWindow (primary_at_closure), RTDB.Query.RangeObservation (continuation_eq): PRIMARY-WALK-1..27, a primary page misses no stored key it calls settled, a seek and a point read report every key they pass, a page without a continuation is the last, and a chain delivers each slice once	design	active
-rust/crates/query/src/sections/read.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	inferred	active
+rust/crates/query/src/sections/read.rs	ranked_answer	verus	retire	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	inferred	retired
 rust/crates/query/src/sections/read.rs	reader_reach	verus	keep	r-w4-query	READER-REACH-1: a read takes exactly the rows that its reader may see, and no place with a hidden row whole	design	active
 rust/crates/query/src/sections/read.rs	region_end	verus	keep	r-w4-query	REGION-END-1: a commit that takes away the entry or the hit that a region page says is left meets the page's footprint	design	active
 rust/crates/query/src/sections/read.rs	seek_window	verus	keep	r-w4-query	RTDB.Query.IndexBounds window_exact, Exact.both: the window of a typed seek holds exactly the present values that satisfy its comparisons	design	active
@@ -10201,7 +10201,7 @@ rust/crates/query/src/sections/key_walk.rs	window_rows	verus	keep	r-w4-query	WIN
 rust/crates/typed-model/src/key_span.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
 rust/crates/typed-model/src/lib.rs	w19_c11_steps	verus	keep	r-w1-core	W19-C11: Pure decisions for sample retention, digest buffering, log-space recovery, router commits and table versions. (w19_c11_steps)	inferred	active
 rust/crates/typed-model/src/maintained.rs	w45_a20_steps	verus	keep	r-w1-core	W45-A20: Decimal groups skip narrowing when empty and distinguish live overflow from a null snapshot. (w45_a20_steps)	inferred	active
-rust/crates/typed-model/src/maintained/counts.rs	counted_bag	verus	keep	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	active
+rust/crates/typed-model/src/maintained/counts.rs	counted_bag	verus	retire	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	retired
 rust/crates/typed-model/src/maintained/counts.rs	decimal_sum	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
 rust/crates/typed-model/src/maintained/counts.rs	failed_pairs	verus	retire	r-w1-core	The pairs of a live join for which its ON fails, over one commit (failed_pairs)	design	retired
 rust/crates/typed-model/src/maintained/counts.rs	interest_keys	verus	keep	r-w1-core	The interest index files by lawful keys, and a row that ties with a filter is found (interest_keys)	design	active
@@ -10224,7 +10224,7 @@ rust/crates/typed-model/src/model.rs	contributor_page	verus	keep	r-w4-query	RTDB
 rust/crates/typed-model/src/model.rs	decision_encoding	verus	keep	r-w10-system	RTDB.Transaction.DecisionEncoding.commitment_binds: a decision commitment binds the salt, request, receipt key and every field of the outcome	inferred	active
 rust/crates/typed-model/src/model.rs	declared_name	verus	retire	r-w1-core	Area no longer reads this source. Former target: The bytes of a declared name (no Lean rule) (declared_name)	inferred	retired
 rust/crates/typed-model/src/model.rs	query_names	verus	keep	r-w4-query	QUERY-NAMES-1: a request reads only columns that the definition holds and only as their values can be used, and the values of a total name one of its groups	design	active
-rust/crates/typed-model/src/model.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	inferred	active
+rust/crates/typed-model/src/model.rs	ranked_answer	verus	retire	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	inferred	retired
 rust/crates/typed-model/src/model.rs	stored_column_types	verus	keep	r-w1-core	The type of a declared column is read as it was written (stored_column_types)	design	active
 rust/crates/typed-model/src/model.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
 rust/crates/typed-model/src/model.rs	table_names	verus	retire	r-w1-core	Area no longer reads this source. Former target: A table passes for a typed one only with one of two schemas and a declared name (table_names)	design	retired
@@ -10499,7 +10499,7 @@ rust/crates/typed-memory/src/replication/population/population_step.rs	w32_c05_s
 rust/crates/typed-memory/src/replication/replication_step.rs	w32_c09_steps	verus	keep	r-w1-core	W32-C09: Pure decisions for retained releases, embedded clocks and checkpoint room. (w32_c09_steps)	design	active
 rust/crates/typed-model/src/replication/replication_w33_step.rs	w33_c09_steps	verus	keep	r-w1-core	W33-C09: Pure decisions for retained predecessors, resting routes, bound names, renewed leases, merge columns and simulated sites. (w33_c09_steps)	design	active
 rust/crates/typed-memory/src/replication/ending_step.rs	w33_c09_steps	verus	keep	r-w1-core	W33-C09: Pure decisions for retained predecessors, resting routes, bound names, renewed leases, merge columns and simulated sites. (w33_c09_steps)	design	active
-rust/crates/typed-model/src/request_limit.rs	ranked_plan	verus	keep	r-w4-query	Shared input of ranked_plan: the page size that a request gets	inferred	active
+rust/crates/typed-model/src/request_limit.rs	ranked_plan	verus	retire	r-w4-query	Shared input of ranked_plan: the page size that a request gets	inferred	retired
 rust/crates/typed-model/src/request_limit.rs	request_limit	verus	keep	r-w11-adapter	RTDB.Read.Changes requestLimit/limitedPage_progress/admittedLimit: a zero page request asks for the page bound and any other is cut to it, so a page never exceeds its bound or a nonzero request and is never empty under a positive bound; a protocol page request is admitted with its fallback for zero, exactly within the bound and refused past it; a maintained ranked leg keeps limit + lookahead hits and reads one past them, the sum taken once and refused when the read leaves usize (rankedKept/rankedRead_tells_more) (request_limit)	design	active
 rust/crates/typed-model/src/reservation.rs	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	inferred	active
 rust/crates/typed-model/src/reservation.rs	key_span	verus	keep	r-w1-core	the keys that a half-open range holds (RTDB.Query.Relational bytesBefore, through lex.rs)	inferred	active
@@ -11401,7 +11401,7 @@ rust/crates/value/src/framing.rs	header_commitment	verus	retire	r-w10-system	no 
 rust/crates/value/src/framing.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
 rust/crates/value/src/framing.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
 rust/crates/value/src/framing.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
-rust/crates/value/src/framing.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	active
+rust/crates/value/src/framing.rs	ranked_answer	verus	retire	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	retired
 rust/crates/value/src/framing.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision and namespace_free: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
 rust/crates/value/src/framing.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 rust/crates/value/src/framing.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history [rtdb-value]	inferred	active
@@ -15293,12 +15293,12 @@ verification/verus/cosine_range/area.json	-	verus	keep	r-w4-query	A cosine dista
 verification/verus/cosine_range/area.json	cosine_range	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
 verification/verus/cosine_range/proof.rs	-	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
 verification/verus/cosine_range/proof.rs	cosine_range	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
-verification/verus/counted_bag/area.json	-	verus	keep	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	active
-verification/verus/counted_bag/area.json	counted_bag	verus	keep	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	active
-verification/verus/counted_bag/laws.rs	-	verus	keep	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	active
-verification/verus/counted_bag/laws.rs	counted_bag	verus	keep	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	active
-verification/verus/counted_bag/proof.rs	-	verus	keep	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	active
-verification/verus/counted_bag/proof.rs	counted_bag	verus	keep	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	active
+verification/verus/counted_bag/area.json	-	verus	retire	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	retired
+verification/verus/counted_bag/area.json	counted_bag	verus	retire	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	retired
+verification/verus/counted_bag/laws.rs	-	verus	retire	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	retired
+verification/verus/counted_bag/laws.rs	counted_bag	verus	retire	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	retired
+verification/verus/counted_bag/proof.rs	-	verus	retire	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	retired
+verification/verus/counted_bag/proof.rs	counted_bag	verus	retire	r-w1-core	COUNTED-BAG-1..3: a bag of a maintained view says how many copies of each value there are, in whatever order they came (counted_bag)	design	retired
 verification/verus/counted_erase/area.json	-	verus	keep	r-w1-core	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
 verification/verus/counted_erase/area.json	counted_erase	verus	keep	r-w1-core	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
 verification/verus/counted_erase/laws.rs	-	verus	keep	r-w1-core	An erase of a row counts for every guard at the position of its own commit, whatever a pass leaves of it (counted_erase)	design	active
@@ -18469,18 +18469,18 @@ verification/verus/range_cut/area.json	-	verus	keep	r-w4-query	RTDB.Query.Relati
 verification/verus/range_cut/area.json	range_cut	verus	keep	r-w4-query	RTDB.Query.Relational Comparison.lowerCut/upperCut, cuts_answer; RTDB.Query.IndexBounds window_exact (link range_cut)	design	active
 verification/verus/range_cut/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational Comparison.lowerCut/upperCut, cuts_answer; RTDB.Query.IndexBounds window_exact (link range_cut)	design	active
 verification/verus/range_cut/proof.rs	range_cut	verus	keep	r-w4-query	RTDB.Query.Relational Comparison.lowerCut/upperCut, cuts_answer; RTDB.Query.IndexBounds window_exact (link range_cut)	design	active
-verification/verus/ranked_answer/area.json	-	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	active
-verification/verus/ranked_answer/area.json	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	active
-verification/verus/ranked_answer/laws.rs	-	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	active
-verification/verus/ranked_answer/laws.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	active
-verification/verus/ranked_answer/leaf.rs	-	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	active
-verification/verus/ranked_answer/leaf.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	active
-verification/verus/ranked_answer/proof.rs	-	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	active
-verification/verus/ranked_answer/proof.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	active
-verification/verus/ranked_plan/area.json	-	verus	keep	r-w4-query	RANKED-PLAN-1: a ranked read is maintained only where its window is bounded and its scores are exact and local to the rows shown	design	active
-verification/verus/ranked_plan/area.json	ranked_plan	verus	keep	r-w4-query	RANKED-PLAN-1: a ranked read is maintained only where its window is bounded and its scores are exact and local to the rows shown	design	active
-verification/verus/ranked_plan/proof.rs	-	verus	keep	r-w4-query	RANKED-PLAN-1: a ranked read is maintained only where its window is bounded and its scores are exact and local to the rows shown	design	active
-verification/verus/ranked_plan/proof.rs	ranked_plan	verus	keep	r-w4-query	RANKED-PLAN-1: a ranked read is maintained only where its window is bounded and its scores are exact and local to the rows shown	design	active
+verification/verus/ranked_answer/area.json	-	verus	retire	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	retired
+verification/verus/ranked_answer/area.json	ranked_answer	verus	retire	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	retired
+verification/verus/ranked_answer/laws.rs	-	verus	retire	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	retired
+verification/verus/ranked_answer/laws.rs	ranked_answer	verus	retire	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	retired
+verification/verus/ranked_answer/leaf.rs	-	verus	retire	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	retired
+verification/verus/ranked_answer/leaf.rs	ranked_answer	verus	retire	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	retired
+verification/verus/ranked_answer/proof.rs	-	verus	retire	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	retired
+verification/verus/ranked_answer/proof.rs	ranked_answer	verus	retire	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	design	retired
+verification/verus/ranked_plan/area.json	-	verus	retire	r-w4-query	RANKED-PLAN-1: a ranked read is maintained only where its window is bounded and its scores are exact and local to the rows shown	design	retired
+verification/verus/ranked_plan/area.json	ranked_plan	verus	retire	r-w4-query	RANKED-PLAN-1: a ranked read is maintained only where its window is bounded and its scores are exact and local to the rows shown	design	retired
+verification/verus/ranked_plan/proof.rs	-	verus	retire	r-w4-query	RANKED-PLAN-1: a ranked read is maintained only where its window is bounded and its scores are exact and local to the rows shown	design	retired
+verification/verus/ranked_plan/proof.rs	ranked_plan	verus	retire	r-w4-query	RANKED-PLAN-1: a ranked read is maintained only where its window is bounded and its scores are exact and local to the rows shown	design	retired
 verification/verus/ranked_prior/area.json	-	verus	retire	r-w1-core	RANKED-PRIOR-1: a ranked watch knows a prior row only from the one image of its own address, and a touch at a covered place always asks for a refill	design	retired
 verification/verus/ranked_prior/area.json	ranked_prior	verus	retire	r-w1-core	RANKED-PRIOR-1: a ranked watch knows a prior row only from the one image of its own address, and a touch at a covered place always asks for a refill	design	retired
 verification/verus/ranked_prior/proof.rs	-	verus	retire	r-w1-core	RANKED-PRIOR-1: a ranked watch knows a prior row only from the one image of its own address, and a touch at a covered place always asks for a refill	design	retired
@@ -18924,7 +18924,7 @@ verification/verus/reply_inputs/area.json	-	verus	keep	r-w10-system	Bijection Re
 verification/verus/reply_inputs/area.json	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
 verification/verus/reply_inputs/hashing.rs	-	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
 verification/verus/reply_inputs/hashing.rs	decision_encoding	verus	keep	r-w10-system	RTDB.Transaction.DecisionEncoding.commitment_binds: the commitment is the hash of exactly the encoded statement	design	active
-verification/verus/reply_inputs/hashing.rs	ranked_answer	verus	keep	r-w1-core	Shared input of ranked_answer: the specification of the hash over a domain and its parts	inferred	active
+verification/verus/reply_inputs/hashing.rs	ranked_answer	verus	retire	r-w1-core	Shared input of ranked_answer: the specification of the hash over a domain and its parts	inferred	retired
 verification/verus/reply_inputs/hashing.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
 verification/verus/reply_inputs/proof.rs	-	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
 verification/verus/reply_inputs/proof.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
