@@ -16,10 +16,10 @@ pub use execution::GeometryInput;
 use execution::{
     eval_spatial_match, eval_spatial_distance, eval_st_topology, eval_st_contains, eval_st_intersects,
     eval_st_within, eval_st_distance, eval_st_dwithin, tagged, envelope, eval_st_unary, eval_st_measure,
-    eval_st_geomfromwkb, eval_constructor, eval_ordinate,
+    eval_st_geomfromwkb, eval_constructor, eval_ordinate, eval_st_buffer, eval_st_overlay,
 };
 #[cfg(feature = "eval")]
-use rtdb_geometry::{centroid, measure::Measurement, predicates::TopologyPredicate, spatial_read::geometry_error, wkt};
+use rtdb_geometry::{centroid, measure::Measurement, operations::Overlay, predicates::TopologyPredicate, spatial_read::geometry_error, wkt};
 #[cfg(feature = "eval")]
 use rtdb_storage_encoding::value::Value;
 use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
@@ -49,6 +49,7 @@ pub fn defs() -> Vec<FunctionDef> {
     let unary = || Params::fixed([TypePattern::Binary]);
     let pair = || Params::fixed([TypePattern::Binary, TypePattern::Binary]);
     let topology = |id: ScalarId, evaluate: RowFn| definition(id, id.canonical_name(), pair(), ScalarType::Bool, evaluate);
+    let overlay = |id: ScalarId, evaluate: RowFn| definition(id, id.canonical_name(), pair(), ScalarType::Binary, evaluate);
     vec![
         definition(ScalarId::SpatialMatch, "spatial_match", spatial(false), ScalarType::Bool, callback!(eval_spatial_match)),
         definition(ScalarId::SpatialDistance, "spatial_distance", spatial(true), ScalarType::F64, callback!(eval_spatial_distance)),
@@ -72,6 +73,12 @@ pub fn defs() -> Vec<FunctionDef> {
             callback!(|a, c| eval_st_unary(a, c, |g, w| tagged(&centroid::centroid(g, w).map_err(geometry_error)?)))),
         definition(ScalarId::StEnvelope, "st_envelope", unary(), ScalarType::Binary,
             callback!(|a, c| eval_st_unary(a, c, |g, w| tagged(&envelope(g, w)?)))),
+        definition(ScalarId::StBuffer, "st_buffer", Params::fixed([TypePattern::Binary, TypePattern::Numeric]),
+            ScalarType::Binary, callback!(eval_st_buffer)),
+        overlay(ScalarId::StIntersection, callback!(|a, c| eval_st_overlay(a, c, Overlay::Intersection))),
+        overlay(ScalarId::StUnion, callback!(|a, c| eval_st_overlay(a, c, Overlay::Union))),
+        overlay(ScalarId::StDifference, callback!(|a, c| eval_st_overlay(a, c, Overlay::Difference))),
+        overlay(ScalarId::StSymDifference, callback!(|a, c| eval_st_overlay(a, c, Overlay::SymmetricDifference))),
         definition(ScalarId::StGeomFromWkb, "st_geomfromwkb", unary(), ScalarType::Binary, callback!(eval_st_geomfromwkb)),
         definition(ScalarId::StAsWkb, "st_aswkb", unary(), ScalarType::Binary,
             callback!(|a, c| eval_st_unary(a, c, |g, _| Ok(Value::Binary(g.wkb()))))),
@@ -98,4 +105,67 @@ pub fn defs() -> Vec<FunctionDef> {
         definition(ScalarId::StGeometryType, "st_geometrytype", unary(), ScalarType::Utf8,
             callback!(|a, c| eval_st_unary(a, c, |g, _| Ok(Value::Utf8(format!("ST_{}", g.kind.name())))))),
     ]
+}
+
+#[cfg(all(test, feature = "eval"))]
+mod construction_tests {
+    use super::execution::tests::call;
+    use rtdb_geometry::spatial_read::invalid;
+    use super::Value;
+
+    fn point(x: f64, y: f64) -> Value {
+        call("st_makepoint", &[Value::F64(x), Value::F64(y)]).unwrap()
+    }
+
+    fn wkt(text: &str) -> Value {
+        call("st_geomfromtext", &[Value::Utf8(text.into())]).unwrap()
+    }
+
+    #[test]
+    fn buffer_uses_metres_preserves_zero_and_refuses_invalid_radii() {
+        let p = point(10., 20.);
+        let buffer = |distance| call("st_buffer", &[p.clone(), distance]);
+        assert_eq!(buffer(Value::I64(0)).unwrap(), p);
+        assert_eq!(buffer(Value::Null).unwrap(), Value::Null);
+        assert_eq!(call("st_buffer", &[Value::Null, Value::I64(-1)]).unwrap(), Value::Null);
+        for distance in [-1., f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(buffer(Value::F64(distance)).unwrap_err().code, invalid("distance").code);
+        }
+        let empty = wkt("LINESTRING EMPTY");
+        assert_eq!(call("st_buffer", &[empty.clone(), Value::I64(5)]).unwrap(), empty);
+        let disk = buffer(Value::I64(1000)).unwrap();
+        assert_eq!(call("st_geometrytype", &[disk.clone()]).unwrap(), Value::Utf8("ST_Polygon".into()));
+        for (x, covered) in [(10., true), (10.009, true), (10.011, false)] {
+            assert_eq!(call("st_covers", &[disk.clone(), point(x, 20.)]).unwrap(), Value::Bool(covered));
+        }
+        assert!(call("st_buffer", &[Value::Binary(vec![0]), Value::I64(1)]).is_err());
+    }
+
+    #[test]
+    fn overlays_keep_the_correct_members_and_propagate_null_before_decoding() {
+        let a = wkt("MULTIPOINT((179 0),(180 0))");
+        let b = wkt("MULTIPOINT((180 0),(-179 0))");
+        let bad = Value::Binary(vec![0]);
+        for (name, expected) in [
+            ("st_intersection", [false, true, false]),
+            ("st_union", [true, true, true]),
+            ("st_difference", [true, false, false]),
+            ("st_symdifference", [true, false, true]),
+        ] {
+            let result = call(name, &[a.clone(), b.clone()]).unwrap();
+            for (x, covered) in [179., 180., -179.].into_iter().zip(expected) {
+                assert_eq!(call("st_intersects", &[result.clone(), point(x, 0.)]).unwrap(), Value::Bool(covered), "{name}");
+            }
+            assert_eq!(call(name, &[bad.clone(), Value::Null]).unwrap(), Value::Null);
+            assert_eq!(call(name, &[Value::Null, bad.clone()]).unwrap(), Value::Null);
+            assert!(call(name, &[a.clone(), bad.clone()]).is_err());
+            let empty = call(name, &[wkt("POINT EMPTY"), wkt("POLYGON EMPTY")]).unwrap();
+            assert_eq!(call("st_isempty", &[empty]).unwrap(), Value::Bool(true));
+        }
+        let line = wkt("LINESTRING(179 0,-179 0)");
+        let crossing = call("st_intersection", &[line, wkt("LINESTRING(180 -1,180 1)")]).unwrap();
+        assert_eq!(call("st_equals", &[crossing, point(180., 0.)]).unwrap(), Value::Bool(true));
+        let difference = call("st_symdifference", &[a.clone(), a]).unwrap();
+        assert_eq!(call("st_isempty", &[difference]).unwrap(), Value::Bool(true));
+    }
 }

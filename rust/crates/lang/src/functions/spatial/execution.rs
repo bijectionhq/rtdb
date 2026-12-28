@@ -2,7 +2,7 @@ use super::spatial_step;
 
 use rtdb_geometry::{
     Coords, Geometry, GeometrySpace, GeometryWork, Kind, LARGE, Pos, arcs,
-    measure::{Measurement, measure}, predicates::{self, TopologyPredicate}, wkb, wkt,
+    measure::{Measurement, measure}, operations::Overlay, predicates::{self, TopologyPredicate}, wkb, wkt,
 };
 use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS, geometry_error, invalid};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
@@ -163,6 +163,122 @@ fn decode_geometry(bytes: &[u8], work: &mut GeometryWork) -> Result<Geometry> {
     let location = work.scoped(|work| Location::decode(bytes, work))?;
     work.allocate(location.geometry.retained_bytes()).map_err(geometry_error)?;
     Ok(location.geometry)
+}
+
+fn tagged_result(result: Geometry, work: &mut GeometryWork) -> Result<Value> {
+    work.allocate(result.retained_bytes() + 2 * result.wkb_len() + 1).map_err(geometry_error)?;
+    tagged(&result)
+}
+
+/// The public realization API runs its own meter. Lend it only the remaining
+/// allowance and debit its usage before admitting the returned coordinates.
+fn realize(term: String, deviation: f64, work: &mut GeometryWork) -> Result<Geometry> {
+    use rtdb_geometry::{GeometryBound, GeometryRefusal, GeometryRefusalCode, TierBound};
+
+    let policy = GeometrySpace::wgs84_xy().numerics;
+    let absolute = policy.distance_absolute_m.get();
+    let relative = policy.distance_relative.get();
+    let steps = work.remaining_steps();
+    let bytes = WORK_BYTES.saturating_sub(work.usage().peak_allocated_bytes);
+    let request = format!(r#"{{
+        "operation":"realize","size":"large","side":"nearest","max_deviation_m":{deviation:e},
+        "space":{{"frame":{{"kind":"wgs84"}},"dimensions":{{"kind":"xy"}},"segments":"great_elliptic",
+                  "numerics":{{"topology":"binary64_exact","distance_absolute_m":{absolute:e},"distance_relative":{relative:e}}}}},
+        "limits":{{"steps":{steps},"allocated_bytes":{bytes}}},"term":{term}
+    }}"#);
+    drop(term);
+    let input = request.parse().map_err(|_| invalid("Invalid geometry generator request"))?;
+    drop(request);
+    let reply = rtdb_geometry::generator::invoke(input);
+    let usage = |key: &str| reply.get("usage").and_then(|u| u.get(key))?.as_u64().and_then(|n| usize::try_from(n).ok());
+    let spent = usage("steps").ok_or_else(|| invalid("Missing geometry work count"))?;
+    let peak = usage("peak_allocated_bytes").ok_or_else(|| invalid("Missing geometry allocation count"))?;
+    work.charge(spent).map_err(geometry_error)?;
+    work.scoped(|work| work.allocate(peak)).map_err(geometry_error)?;
+    if let Some(refusal) = reply.get("refusal") {
+        let message = refusal.get("message").and_then(|v| v.as_str()).unwrap_or("Geometry construction refused");
+        if let Some(bound) = refusal.get("bound")
+            && let Some(kind) = [TierBound::AllocatedBytes, TierBound::WorkSteps].into_iter()
+                .find(|kind| bound.get("kind").and_then(|v| v.as_str()) == Some(kind.name()))
+        {
+            return Err(geometry_error(GeometryRefusal {
+                code: GeometryRefusalCode::SpatialWorkLimit, message: message.into(),
+                bound: Some(GeometryBound { kind, limit: bound.get("limit").and_then(|v| v.as_u64()).unwrap_or(kind.limit()) }),
+            }));
+        }
+        return Err(invalid(message));
+    }
+    let value = reply.get("value").and_then(|v| v.get("value")).ok_or_else(|| invalid("Missing constructed geometry"))?;
+    let output = rtdb_geometry::json::write(value);
+    drop(reply);
+    work.allocate(output.capacity()).map_err(geometry_error)?;
+    Geometry::from_geojson_with_work(&output, &GeometrySpace::wgs84_xy(), &LARGE, work).map_err(geometry_error)
+}
+
+// Four times WKB for GeoJSON, as for ST_AsGeoJSON, for each of the leaf,
+// term, enclosing request and parsed operand. Include the fixed request fields.
+fn request_bytes(input_bytes: usize) -> usize {
+    4096 + 4 * 4 * input_bytes
+}
+
+/// Only admitted geometry is interpolated into a value term.
+fn leaf(geometry: &Geometry) -> String {
+    format!(r#"{{"kind":"value","value":{}}}"#, geometry.js_json())
+}
+
+pub(super) fn eval_st_buffer(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [value, distance] = args else { return Err(invalid("ST_Buffer expects a geometry and metres")); };
+    if spatial_step::pair_null(is_null(value), is_null(distance)) { return Ok(Value::Null); }
+    let metres = number(distance).filter(|m| spatial_step::valid_bound(m.is_finite(), *m >= 0.0))
+        .ok_or_else(|| invalid("ST_Buffer requires finite nonnegative metres"))?;
+    eval_st_unary(std::slice::from_ref(value), ctx, |geometry, work| {
+        if metres == 0.0 || geometry.is_empty() {
+            work.allocate(2 * geometry.wkb_len() + 1).map_err(geometry_error)?;
+            return tagged(geometry);
+        }
+        let deviation = geometry.space.numerics.distance_absolute_m.get().max(metres * 0.001);
+        let result = work.scoped(|work| {
+            work.allocate(request_bytes(geometry.wkb_len())).map_err(geometry_error)?;
+            realize(format!(r#"{{"kind":"buffer","of":{},"metres":{metres:e}}}"#, leaf(geometry)), deviation, work)
+        })?;
+        tagged_result(result, work)
+    })
+}
+
+pub(super) fn eval_st_overlay(args: &[Value], ctx: &EvalContext<'_>, operation: Overlay) -> Result<Value> {
+    let [a, b] = args else { return Err(invalid("Spatial overlay expects two geometries")); };
+    if spatial_step::pair_null(is_null(a), is_null(b)) { return Ok(Value::Null); }
+    let (Value::Binary(a), Value::Binary(b)) = (a, b) else { return Err(invalid("Spatial overlay requires binary geometry")); };
+    let _lease = ctx.budget.reserve(WORK_BYTES)?;
+    let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
+    let result = work.scoped(|work| {
+        let a = decode_geometry(a, work)?;
+        let b = decode_geometry(b, work)?;
+        let space = GeometrySpace::wgs84_xy();
+        let operands = |copies: usize, work: &mut GeometryWork| {
+            work.allocate(request_bytes(copies * (a.wkb_len() + b.wkb_len()))).map_err(geometry_error)?;
+            Ok::<_, Anomaly>((leaf(&a), leaf(&b)))
+        };
+        let difference = |a: &str, b: &str| format!(r#"{{"kind":"difference","left":{a},"right":{b}}}"#);
+        let term = match operation {
+            Overlay::Union => return rtdb_geometry::union::reduce([a, b], &space, work).map_err(geometry_error),
+            Overlay::Intersection => {
+                let (left, right) = operands(1, work)?;
+                format!(r#"{{"kind":"intersection","left":{left},"right":{right}}}"#)
+            }
+            Overlay::Difference => {
+                let (left, right) = operands(1, work)?;
+                difference(&left, &right)
+            }
+            Overlay::SymmetricDifference => {
+                let (left, right) = operands(2, work)?;
+                format!(r#"{{"kind":"union","left":{},"right":{}}}"#,
+                    difference(&left, &right), difference(&right, &left))
+            }
+        };
+        realize(term, space.numerics.distance_absolute_m.get(), work)
+    })?;
+    tagged_result(result, &mut work)
 }
 
 /// Wrap interpolated vertices and give the seam a single representative.
@@ -540,12 +656,12 @@ pub(super) fn eval_ordinate(args: &[Value], ctx: &EvalContext<'_>, select: fn(Po
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::{ComputeDispatch, EmptyCatalogNames, FunctionCatalog, NeverCancelled, Resolved, Selected, StatementInstant};
     use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
 
-    fn call(name: &str, args: &[Value]) -> Result<Value> {
+    pub(in crate::functions::spatial) fn call(name: &str, args: &[Value]) -> Result<Value> {
         let catalog = FunctionCatalog::shared_builtins();
         let Some(Resolved::Scalar(id)) = catalog.resolve(name) else { panic!("missing {name}") };
         assert_eq!(id.canonical_name(), name);

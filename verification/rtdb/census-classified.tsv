@@ -21899,7 +21899,7 @@ rust/crates/lang/src/functions/session_info.rs	server_defs	shell	a table of defi
 rust/crates/lang/src/functions/session_info.rs	utf8	shell	one fixed result rule
 rust/crates/lang/src/functions/session_info.rs	utf8_nullable	shell	one fixed result rule
 rust/crates/lang/src/functions/spatial.rs	definition	shell	builds the kernel descriptor using intrinsically_nullable for its result rule
-rust/crates/lang/src/functions/spatial.rs	defs	shell	registers the spatial kernels with arity supplied by max_arguments
+rust/crates/lang/src/functions/spatial.rs	defs	shell	registers spatial kernels, fixed constructive signatures and optional arities supplied by max_arguments
 rust/crates/lang/src/functions/string.rs	bool_nullable	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/string.rs	concat_and_str_defs	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
 rust/crates/lang/src/functions/string.rs	defs	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step

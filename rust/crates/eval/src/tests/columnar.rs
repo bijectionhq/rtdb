@@ -1345,3 +1345,32 @@ fn spatial_constructors_and_nullable_ordinates_agree_in_rows_and_arrow() {
         assert_arrow_row_parity(&expr, &schema, &batch, &ctx);
     }
 }
+
+#[test]
+fn constructive_geometries_agree_in_arrow_and_rows() {
+    use rtdb_lang::ScalarId as S;
+
+    let effects = DeterministicEffects::new(Seed(15), FaultPlan::empty()).unwrap().effects();
+    let budget = MemoryBudget::new(32 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = test_ctx(&effects, &budget, &scope, &[]);
+    let ty = LogicalType::Scalar(ScalarType::Utf8).maybe();
+    let schema = Schema::new(vec![Field { data_type: ty.clone(), ..int_field(0, "wkt") }]).unwrap();
+    let rows = [Value::Utf8("POINT(179 0)".into()), Value::Utf8("POINT EMPTY".into()), Value::Null];
+    let batch = typed_batch(&[(&ty, &rows)], &budget);
+    let g = builtin_call(S::StGeomFromText, vec![Expr::column(ColumnId(0), ty)]);
+    let other = builtin_call(S::StMakePoint, vec![Expr::Literal(Value::I64(-179)), Expr::Literal(Value::I64(0))]);
+    for id in [S::StBuffer, S::StIntersection, S::StUnion, S::StDifference, S::StSymDifference] {
+        let rhs = if id == S::StBuffer { Expr::Literal(Value::I64(100)) } else { other.clone() };
+        let expr = builtin_call(id, vec![g.clone(), rhs]);
+        assert_arrow_row_parity(&expr, &schema, &batch, &ctx);
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        let params = BoundParameters::empty();
+        let mut run = ProgramRun::with_builtins(&program, &params);
+        let expected = run.eval_values(&batch, &ctx).unwrap();
+        assert_eq!(expected.last(), Some(&Value::Null));
+        for (row, value) in rows.iter().zip(expected) {
+            assert_eq!(run.eval_row(ExpressionRow::Values(std::slice::from_ref(row)), &ctx).unwrap(), value);
+        }
+    }
+}

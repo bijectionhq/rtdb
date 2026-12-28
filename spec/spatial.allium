@@ -13,6 +13,10 @@ use "./read.allium" as read
 -- Trailing input, unsupported dimensions and malformed topology are refused.
 -- Admission preserves kind, dimensions, typed empties and the distinction between absent geometry and unknown position accuracy.
 -- Exact evaluation and its portable binding use the same operation arity, operand rules and typed refusals.
+-- SQL constructive operations decode both recorded positions and tagged geometries at the large tier.
+-- Realization shares the call's remaining step and memory allowance and admits the complete result before encoding.
+-- Union flattens collections and drops duplicate or empty leaves without dissolving polygon boundaries.
+-- A refused overlay or offset propagates its refusal even when another operand has empty support.
 -- Geographic area uses the same edge turns for a polygon and the exposed boundary of a collection.
 -- Between nonpolar endpoints an edge crosses a pole only when its auxiliary directions are exactly coplanar with the polar axis and lie on opposite meridians.
 -- The initial tangent selects the crossed pole.

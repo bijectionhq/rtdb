@@ -464,3 +464,36 @@ async fn sql_envelopes_keep_seam_samples_clamped_bands_and_maximal_parallels() {
     drop(session);
     placed.stop().await;
 }
+
+#[tokio::test]
+async fn sql_constructive_geometry_preserves_nulls_and_set_membership() {
+    let placed = Placed::start(local()).await;
+    let mut session = placed.node.session("rtdb", placed::eraser().await).unwrap();
+    let sql = "SELECT 1 FROM (SELECT ST_MakePoint(179, 0) AS a, ST_MakePoint(-179, 0) AS b) AS p
+               WHERE ST_Covers(ST_Buffer(a, 1000), a)
+                 AND ST_IsEmpty(ST_Intersection(a, b))
+                 AND ST_Covers(ST_Union(a, b), b)
+                 AND ST_Equals(ST_Difference(a, b), a)
+                 AND ST_IsEmpty(ST_SymDifference(b, b))
+                 AND ST_Buffer(a, NULL) IS NULL
+                 AND ST_Intersection(NULL, b) IS NULL
+                 AND ST_Union(a, NULL) IS NULL
+                 AND ST_Difference(NULL, b) IS NULL
+                 AND ST_SymDifference(NULL, b) IS NULL";
+    assert_eq!(read(&mut session, sql).await, [1]);
+    for (sql, arg) in [
+        ("SELECT ST_Buffer(ST_MakePoint(0, 0), ?)", Value::I64(-1)),
+        ("SELECT ST_Difference(?, ST_MakePoint(0, 0))", Value::Binary(vec![0])),
+    ] {
+        let error = match session.query_sql(sql, vec![arg]).await {
+            Err(error) => error,
+            Ok(mut cursor) => match cursor.next_batch().await {
+                Err(error) => error,
+                Ok(_) => panic!("expected invalid geometry for {sql}"),
+            },
+        };
+        assert_eq!(error.code.name, "rtdb.spatial/invalid");
+    }
+    drop(session);
+    placed.stop().await;
+}
