@@ -331,6 +331,7 @@ impl Value {
 
 /// The type of a declared column.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum ColumnType {
     Bool,
     Int64,
@@ -363,6 +364,7 @@ pub fn direction(vector: &[F32]) -> Direction { rtdb_index::router::direction_of
 
 /// One field of a struct column.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct FieldType {
     pub name: String,
     pub ty: ColumnType,
@@ -463,6 +465,7 @@ impl ColumnType {
 
 /// One declared column.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct ColumnDef {
     pub name: String,
     pub ty: ColumnType,
@@ -487,6 +490,7 @@ impl ColumnDef {
 /// The analyzer named by a typed text declaration, including its stop-word policy.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct TextAnalyzer(pub rtdb_text::Analyzer);
 
 impl TryFrom<String> for TextAnalyzer {
@@ -503,6 +507,7 @@ impl From<TextAnalyzer> for String {
 
 /// What happens to a total's contribution when an event expires.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum OnExpire {
     #[default]
     Drop,
@@ -511,6 +516,7 @@ pub enum OnExpire {
 
 /// What an index serves. `_key_prefix` leads every index, so every lookup stays inside the places a read names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum IndexKind {
     /// An ordered index over `(_key_prefix, columns…, _id)`.
     Ordered { columns: Vec<String> },
@@ -564,6 +570,7 @@ pub enum IndexKind {
 ///
 /// The quantity is read through an ordinary `Total` read, under the read's visibility, at one cut: there is no special "used" read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct TotalBound {
     /// The `Int64` sum the bound limits, one of the total's `sums`; empty bounds the total's row count.
     #[serde(default)]
@@ -596,6 +603,7 @@ impl TotalBound {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct IndexDef {
     pub name: String,
     pub kind: IndexKind,
@@ -631,6 +639,7 @@ impl IndexDef {
 
 /// A staged index retains the target shape of the new fields it reads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct StagedIndex {
     #[serde(flatten)]
     pub index: IndexDef,
@@ -668,6 +677,7 @@ impl StagedIndex {
 /// Wire values zero and one retain the original boolean interpretation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(i32)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum ValidMode {
     #[default]
     None = 0,
@@ -702,6 +712,7 @@ impl TryFrom<i32> for ValidMode {
 /// An evolving definition keeps existing rows. A change that would discard or reinterpret them refuses
 /// `IncompatibleDefinition`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct TableDef {
     /// Ordered, distinct key columns. A sole `_id` denotes an opaque address.
     pub primary_key: Vec<String>,
@@ -1013,6 +1024,7 @@ impl TableDef {
 /// A column the table was defined with has no position: no version of the table's generation predates it.
 /// A staged index is maintained until activation or a superseding declaration.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Defined {
     pub def: TableDef,
     pub added: BTreeMap<String, u64>,
@@ -1130,6 +1142,7 @@ impl PrimaryKey {
 
 /// One row version: its system cells and its declared columns. An absent declared column reads as `Null`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Row {
     pub id: Vec<u8>,
     pub place: Vec<u8>,

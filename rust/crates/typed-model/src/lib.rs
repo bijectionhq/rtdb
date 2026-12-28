@@ -24,6 +24,7 @@ pub mod index_projection;
 mod expiry;
 use rtdb_domain::liveness;
 pub mod filter;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod model;
 pub mod maintained;
 pub mod operators;
