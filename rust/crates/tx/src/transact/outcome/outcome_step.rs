@@ -87,15 +87,15 @@ pub(super) fn request_binding(same_key: bool, admitted: i64, committed: i64, fra
 
 /// Only an admitted router record can use a retired generation as its sole effect.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires call_requires(admit, ()), call_requires(retired, ()),
+    requires call_requires(check_admission, ()), call_requires(retired, ()),
     ensures
-        out ==> router && call_ensures(admit, (), true) && call_ensures(retired, (), true),
-        !out ==> !router || call_ensures(admit, (), false)
-            || (call_ensures(admit, (), true) && call_ensures(retired, (), false)),
+        out ==> router && call_ensures(check_admission, (), true) && call_ensures(retired, (), true),
+        !out ==> !router || call_ensures(check_admission, (), false)
+            || (call_ensures(check_admission, (), true) && call_ensures(retired, (), false)),
 ))]
-pub(super) fn router_retirement<A: FnOnce() -> bool, R: FnOnce() -> bool>(router: bool, admit: A, retired: R) -> bool {
+pub(super) fn router_retirement<A: FnOnce() -> bool, R: FnOnce() -> bool>(router: bool, check_admission: A, retired: R) -> bool {
     if !router { return false; }
-    if !admit() { return false; }
+    if !check_admission() { return false; }
     retired()
 }
 

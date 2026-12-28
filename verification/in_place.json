@@ -138208,8 +138208,8 @@
         "w14_c08_outcome_router_retirement": {
           "function": "rtdb_tx::transact::outcome::outcome_step::router_retirement",
           "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
-          "find": "if !admit() { return false; }",
-          "replace": "if !admit() { return true; }"
+          "find": "if !check_admission() { return false; }",
+          "replace": "if !check_admission() { return true; }"
         },
         "w14_c09_family_step_bounds": {
           "function": "rtdb_tx::family::family_step::bounds",
