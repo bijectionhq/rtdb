@@ -56,7 +56,7 @@ rtdb-erasure.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-identity = { workspace = true, optional = true }
-rtdb-keys.workspace = true
+rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-log.workspace = true
 rtdb-observe.workspace = true
 rtdb-served.workspace = true

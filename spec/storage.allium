@@ -44,6 +44,8 @@
 -- Registered and linked modes retain the opening clock for removal observations after each durable barrier.
 -- A memory read yields to its caller every 128 primary row windows so long scans can be interrupted.
 -- The directory C library exposes only the typed database, write, query and handle operations.
+-- Directory reads use live heads and the local journal without opening a publication key home or scanning Parquet.
+-- The directory store refuses published-unit key assignment and lease requests as unsupported, including in a build shared with the memory engine.
 -- Directory SQL accepts SELECT * and SELECT COUNT(*) over one app table across all places and valid times at one cut.
 -- It refuses other forms and returns the same cursors as the typed directory API.
 -- Each C library issues and checks handles in its own registry, even when all libraries share a build.

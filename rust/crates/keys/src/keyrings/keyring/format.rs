@@ -11,6 +11,7 @@ use {keyhome::{Error, Result, open as open_sealed, seal as seal_bytes}, logkeepe
 use {rtdb_storage_encoding::byte_reader::{Misread, Reader}, rtdb_value::codec::{ImageError, image, read_image}};
 
 use super::{
+    Keyring, Successor,
     successor_fields::{PatchPage, SourcePage},
     stored::{self, Entry, NAMES, NODES, PUNCTURES, SUCCESSORS, Shape, Unsound},
     super::ggm::{Cover, Leaf, Node, OBJECT_BITS, PAGE_BITS, Subtree},
@@ -18,29 +19,6 @@ use super::{
 
 /// The keyring format this build writes and the highest it reads.
 pub const KEYRING_FORMAT: u32 = 4;
-
-/// What replaces `leaf`'s page for the databases in `scope`: entry `page` of the patch object `patch`.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Successor {
-    pub patch: String,
-    pub page: u32,
-    /// The database whose lineage subtree the successor applies to: that database and every descendant of it.
-    pub scope: [u8; 16],
-    /// The segment ordinal of `scope` the erase job recorded it under, so that which segment named a patch is read from
-    /// the compare-and-swap that named it, not from the patch's tag.
-    pub segment: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Keyring {
-    /// Every swap generation up to this one is closed: no erase at or below it changes the keyring. It only rises.
-    pub(super) closed_through: u64,
-    pub(super) cover: Cover,
-    pub(super) punctures: BTreeSet<Subtree>,
-    pub(super) successors: BTreeMap<Leaf, BTreeSet<Successor>>,
-    /// The name of each object the keyring covers, by ordinal, so that a whole object is found without listing.
-    pub(super) names: BTreeMap<u32, String>,
-}
 
 pub(super) fn seal(key: &Key32, path: &str, keyring: &Keyring, entropy: &dyn bijection_effects::Entropy) -> Result<Vec<u8>> {
     exclude_punctures(&keyring.cover, &keyring.punctures)?;

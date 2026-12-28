@@ -66,15 +66,15 @@ pub struct DomainCollection {
 }
 
 impl DomainCollection {
-    pub fn new(reach: ByReachability, parts: CollectionParts) -> Self {
+    pub fn new(reach: ByReachability, parts: CollectionParts) -> Result<Self> {
         let CollectionParts { domain, units, keys, options, registers, incidents, terminals, objects } = parts;
         let store: Arc<UnitStore> = Arc::new(units.clone());
-        let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&store), Arc::clone(units.keys().lineages()));
+        let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&store), Arc::clone(units.keys().lineages()?));
         let pending_retirements = Arc::new(crate::PendingRetirements::new(Arc::clone(&options.wall)));
-        Self {
+        Ok(Self {
             reach, domain, units, store, keys, options, families, registers, incidents, terminals, objects, retirement_windows: None,
             pending_retirements,
-        }
+        })
     }
 
     pub fn with_retirement_windows(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>) -> Self {

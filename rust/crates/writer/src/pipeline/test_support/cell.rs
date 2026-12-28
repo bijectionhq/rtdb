@@ -351,7 +351,7 @@ impl Cell {
                 incidents: incidents.clone(),
                 terminals: None,
                 objects: objects.clone(),
-            })),
+            }).unwrap()),
             ports: PoolPorts { masking_marks: Some(masking_marks()), ..PoolPorts::isolated() },
         }).expect("fresh root cache");
         let passes = erasure_storage(&passes_opener.parked_floor(), registers, objects.clone());
@@ -517,7 +517,7 @@ pub(crate) fn erasure_storage(floor: &rtdb_writer_retention::parked_floor::Parke
             erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
         },
         rtdb_unit_store::birth_records::StorageKeys::new(
-            Arc::clone(floor.store()), Arc::clone(floor.units().keys().lineages()),
+            Arc::clone(floor.store()), Arc::clone(floor.units().keys().lineages().unwrap()),
         ),
         floor.units().clone(),
         registers,

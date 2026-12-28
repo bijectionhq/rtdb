@@ -178,7 +178,7 @@ pub fn node_domain(
         incidents: Arc::clone(&incidents),
         terminals: Some(rtdb_cell::databases::terminal_retention(seat.registers, seat.cell.clone())),
         objects: rtdb_unit_store::retirement::ObjectRetirement::new(objects_retirement),
-    }).with_retirement_windows(configuration.domain_storage.erase_retirement.as_ref()
+    })?.with_retirement_windows(configuration.domain_storage.erase_retirement.as_ref()
         .map(crate::config::EraseRetirementSettings::authorize).transpose()?));
     let mut ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     // Every writer of a serving node judges a write's admission against the grant roots that the node observes at its decision.
@@ -407,7 +407,7 @@ fn open_domain(
         None => units,
     };
     let registers = rtdb_store::register::RegisterStore::new(spaces.registers);
-    let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::new(units.clone()), Arc::clone(keyrings.lineages()));
+    let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::new(units.clone()), Arc::clone(keyrings.lineages()?));
     let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(families.clone());
     let settings = DatabaseSettings {
         erase_ledger_bytes: settings.erase_ledger_bytes(memory.limit_bytes())?,

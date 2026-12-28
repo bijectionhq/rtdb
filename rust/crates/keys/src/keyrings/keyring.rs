@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use {keyhome::{Change, Error, Held, Result}, logkeeper_primitives::Key32};
+use keyhome::{Change, Error, Held, Result};
 use rtdb_blob::mutation::{MutationSends, Sent};
 use bijection_effects::Entropy;
 use rtdb_blob::{Dated, ReadSince};
@@ -23,11 +23,10 @@ use rtdb_storage_encoding::ordered_hex::hex_bytes;
 use crate::{key_state::KeyState, names::directory::KEYRINGS};
 
 use super::{
-    KeyringCommit, LineageId, LineageSecrets,
+    Keyring, KeyringCommit, LineageId, LineageSecrets, Successor,
     edit_step::{self, NameStep},
     ggm::{Cover, Leaf, Subtree},
     held_state,
-    page::PageKey,
     ring_step::{self, Bind, Compared, Created, Landed},
 };
 
@@ -44,8 +43,6 @@ mod stored;
 mod successor_fields;
 
 use commit_step::{BaseStep, Unanswered};
-
-pub use format::{Keyring, Successor};
 
 pub(super) const RETRIES: u32 = 8;
 
@@ -141,15 +138,15 @@ impl CondemnedRing<'_> {
         let _guard = slot.lock().await;
         slot.clear();
         let name = super::keyring_name(ring.keyring);
-        let home = owner.lineages.home();
+        let home = owner.lineages()?.home();
         let failed = |error| super::keyring_error(ring, error);
         let path = path(ring.lineage, &name);
         let base = match inventory {
             Inventory::Live { base, .. } => base,
             Inventory::Absent => {
-                let Some(empty) = owner.keyrings.sealed_without_seeds(ring.lineage, &name).await.map_err(failed)? else {
+                let Some(empty) = owner.home()?.sealed_without_seeds(ring.lineage, &name).await.map_err(failed)? else {
                     // Without the family key nothing opens what a late create stores, so no copy needs to be compared.
-                    return owner.keyrings.retire(ring.lineage, &name).await.map_err(failed);
+                    return owner.home()?.retire(ring.lineage, &name).await.map_err(failed);
                 };
                 let settled = home.commit(&path, Change::Create(&empty)).await.map_err(failed)?;
                 match (settled.won, settled.held) {
@@ -173,13 +170,13 @@ impl super::UnitKeyrings {
         let name = super::keyring_name(ring.keyring);
         let failed = |error| super::keyring_error(ring, error);
         let path = path(ring.lineage, &name);
-        let current = Dated::read(self.lineages.home().commit(&path, Change::Keep)).await.map_err(failed)?;
+        let current = Dated::read(self.lineages()?.home().commit(&path, Change::Keep)).await.map_err(failed)?;
         let since = current.since();
         let inventory = match current.into_value().held {
             Held::Retired => return Ok(None),
             Held::Absent => Inventory::Absent,
             Held::Live(base) => {
-                let keyring = self.keyrings.open(ring.lineage, &name, base.payload()).await.map_err(failed)?;
+                let keyring = self.home()?.open(ring.lineage, &name, base.payload()).await.map_err(failed)?;
                 let mut open = BTreeSet::new();
                 for (object, name) in keyring.objects() {
                     if !keyring.gone_whole(object).map_err(failed)? { open.insert(name.to_owned()); }
@@ -296,11 +293,6 @@ impl Keyring {
         })
     }
 
-    /// `leaf`'s page key, or [`Error::Punctured`].
-    pub fn page_key(&self, leaf: Leaf) -> Result<PageKey> {
-        Ok(PageKey::derive(&self.cover.leaf(leaf)?, leaf))
-    }
-
     /// This keyring with its swap floor raised to `through`, or `None` where the floor already covers it.
     fn closing(&self, through: u64) -> Option<Self> {
         if commit_step::swap_closed(Some(through), self.closed_through) { return None; }
@@ -408,7 +400,7 @@ impl Keyring {
 
 /// The keyrings of the key home, opened under their lineage keys.
 pub struct Keyrings {
-    lineages: Arc<LineageSecrets>,
+    pub(super) lineages: Arc<LineageSecrets>,
 }
 
 fn path(lineage: LineageId, name: &KeyringName) -> String {

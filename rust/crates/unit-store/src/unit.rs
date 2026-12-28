@@ -14,7 +14,7 @@ use bytes::Bytes;
 use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
 use rtdb_crypto::symmetric::hkdf_sha256;
 use rtdb_keys::{
-    keyrings::{Keyring, Leaf, PAGE_BITS, key_error},
+    keyrings::{Keyring, Leaf, LeafError, PAGE_BITS},
     names::{LineageId, UnitSeal},
 };
 use rtdb_storage_encoding::page_layout::{ChunkOf, PageLayout};
@@ -238,6 +238,15 @@ struct UnitKeys<'a> {
     page0: std::cell::OnceCell<rtdb_keys::keyrings::PageKey>,
 }
 
+fn leaf_error(object: &ObjectKey, error: LeafError) -> Error {
+    let key = object.to_string();
+    match error {
+        LeafError::Punctured => Error::KeyPunctured { key },
+        LeafError::Invalid(reason) => Error::KeyHomeInvalid { key, reason },
+        LeafError::Corrupt(reason) => Error::KeyHomeDamaged { key, reason },
+    }
+}
+
 impl UnitKeys<'_> {
     fn page_key(&self, ring: &Keyring, page: u32) -> Result<rtdb_keys::keyrings::PageKey> {
         if page == 0 {
@@ -245,12 +254,12 @@ impl UnitKeys<'_> {
                 return Ok(cached.clone());
             }
             let key = ring.page_key(Leaf { object: u32::from(self.seal.object), page: 0 })
-                .map_err(|error| key_error(self.object, error))?;
+                .map_err(|error| leaf_error(self.object, error))?;
             let _ = self.page0.set(key.clone());
             return Ok(key);
         }
         ring.page_key(Leaf { object: u32::from(self.seal.object), page })
-            .map_err(|error| key_error(self.object, error))
+            .map_err(|error| leaf_error(self.object, error))
     }
 
     fn derived_salt(&self, ring: &Keyring, layout: &PageLayout, digest: &[u8; 32]) -> Result<[u8; 16]> {

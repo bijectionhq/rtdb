@@ -211,7 +211,7 @@ impl Storage {
         let (units, spaces) = UnitStore::open_provider(scratch, opened, Arc::clone(&keyrings), PlaintextTier::Off)?;
         let units = units.with_damage_told_to(Arc::clone(&incidents));
         let registers = rtdb_store::register::RegisterStore::new(spaces.registers);
-        let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::new(units.clone()), Arc::clone(keyrings.lineages()));
+        let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::new(units.clone()), Arc::clone(keyrings.lineages()?));
         let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(families);
         let inflight = EraseInflight::new(ERASE_INFLIGHT, ERASE_REWRITE_BOUND)?;
         let settings = DatabaseSettings {
@@ -232,7 +232,7 @@ impl Storage {
             incidents: Arc::clone(&incidents),
             terminals: None,
             objects: ObjectRetirement::new(Arc::new(objects)),
-        }));
+        })?);
         let marks = MaskingMarks::new(registers, DOMAIN.to_owned(), Arc::clone(units.keys().clock()));
         let opener = DatabaseOpener::new(OpenerParts {
             replication: Replication::Standard,

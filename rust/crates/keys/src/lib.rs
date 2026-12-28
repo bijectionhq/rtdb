@@ -13,6 +13,7 @@ pub(crate) use service::{unwrap_wrapped_key, wrap_with_key};
 pub mod compartment;
 #[cfg(any(test, feature = "test-support"))]
 pub mod contract;
+#[cfg(feature = "key-home")]
 pub mod custody;
 pub mod database_keys;
 #[cfg(any(test, feature = "test-support"))]
@@ -30,10 +31,14 @@ pub mod keystore;
 pub mod lineage;
 pub mod memory;
 pub mod names;
+#[cfg(feature = "key-home")]
 pub mod pool_keys;
+#[cfg(feature = "key-home")]
 pub use pool_keys::PoolKeyPurpose;
+#[cfg(feature = "key-home")]
 pub mod pool_lineage;
 pub mod service;
+#[cfg(feature = "key-home")]
 pub mod session_state;
 pub mod tokens;
 

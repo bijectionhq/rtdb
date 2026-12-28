@@ -9,18 +9,21 @@ use std::{num::NonZeroU64, sync::Arc};
 use async_trait::async_trait;
 use rtdb_domain::lapse::OnlineBounds;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_keys::{errors::KEY_HOME, keyrings::{lineage_error, custody_error}};
+use rtdb_keys::{errors::KEY_HOME, DataKey, keyrings::LineageKey};
+#[cfg(feature = "key-home")]
+use rtdb_keys::keyrings::{lineage_error, custody_error};
 use rtdb_recovery_proof::cell::cell_step;
 
 use super::{ExposureRecord, RecoveryWitness, authority_step};
 
+#[cfg(feature = "key-home")]
 use rtdb_keys::{
-    BucketKeyService, DataKey, Medium, RegionalGenerations, keyrings::{LineageKey, LineageSecrets, ReplicaLineageKeys},
+    BucketKeyService, Medium, RegionalGenerations, keyrings::{LineageSecrets, ReplicaLineageKeys},
 };
 use crate::{
     family_head::{FamilyAddress, FamilyHeader, FamilyWitnessRead, recovery::{cell::admit_reader, family_state::RegionalFamilyMaterial, ClosureReplay, CommittedRecoveryState, EligibleBucket, Exposure, RecoveryAuthority, RecoveryExposure, Tenure, fault, invalid_bucket}},
 };
-use rtdb_recovery_proof::{Bucket, Generation, IssuerMark, RegionalKey, canonical, check_live_bucket};
+use rtdb_recovery_proof::{Bucket, Generation, IssuerMark, RegionalKey, check_live_bucket};
 use rtdb_domain::storage_domain::StorageDomain;
 
 /// Opens recovery key material from the key home of the bucket's storage domain in this process's region, after the
@@ -38,18 +41,21 @@ pub trait RecoveryKeys: Send + Sync {
     async fn source_lineage(&self, bucket: &Bucket) -> Result<LineageKey>;
 }
 
+#[cfg(feature = "key-home")]
 const BUCKET_KEY: &[u8] = b"rtdb.recovery-bucket-key/v1";
 
 /// The serving Cell's [`RecoveryKeys`]: the domain's generation service and lineage keys as opened in one region, whose
 /// primary medium is that region's key bucket under the domain key's regional replica.
 /// It opens either regional generation of its own domain's buckets from that medium: the source Cell seals the partner
 /// region's copy under the partner's generation, and the partner opens its own.
+#[cfg(feature = "key-home")]
 pub struct KeyHomeRecoveryKeys {
     region: String,
     generations: Arc<BucketKeyService>,
     lineages: Arc<LineageSecrets>,
 }
 
+#[cfg(feature = "key-home")]
 impl KeyHomeRecoveryKeys {
     pub fn new(region: String, generations: Arc<BucketKeyService>, lineages: Arc<LineageSecrets>) -> Result<Self> {
         if !authority_step::named_region(region.len()) {
@@ -59,6 +65,7 @@ impl KeyHomeRecoveryKeys {
     }
 }
 
+#[cfg(feature = "key-home")]
 #[async_trait]
 impl RecoveryKeys for KeyHomeRecoveryKeys {
     async fn open(&self, bucket: &Bucket, generation: Generation) -> Result<DataKey> {
@@ -82,12 +89,14 @@ impl RecoveryKeys for KeyHomeRecoveryKeys {
 ///   through `ReplicaLineageKeys`, never the two-bucket key home, which cannot open once the primary's region is
 ///   lost.
 /// - Neither reader can write, settle or serve: nothing here creates, adopts or destroys a key.
+#[cfg(feature = "key-home")]
 pub struct ReplicaRecoveryKeys {
     region: String,
     generations: RegionalGenerations,
     lineages: ReplicaLineageKeys,
 }
 
+#[cfg(feature = "key-home")]
 impl ReplicaRecoveryKeys {
     /// Both readers of the one key replica bucket of `domain` in `region`: `medium` reads its generations, and `replica`
     /// with `kms` its lineage keys. No caller names a domain for one reader alone, so the two cannot be of different ones.
@@ -113,6 +122,7 @@ impl ReplicaRecoveryKeys {
     }
 }
 
+#[cfg(feature = "key-home")]
 #[async_trait]
 impl RecoveryKeys for ReplicaRecoveryKeys {
     async fn open(&self, bucket: &Bucket, generation: Generation) -> Result<DataKey> {
@@ -126,6 +136,7 @@ impl RecoveryKeys for ReplicaRecoveryKeys {
     }
 }
 
+#[cfg(feature = "key-home")]
 fn require_domain(domain: &StorageDomain, bucket: &Bucket) -> Result<()> {
     if !authority_step::same_name(bucket.domain.as_bytes(), domain.as_str().as_bytes()) {
         return Err(fault("Recovery keys open only their own storage domain's buckets"));
@@ -134,6 +145,7 @@ fn require_domain(domain: &StorageDomain, bucket: &Bucket) -> Result<()> {
 }
 
 /// The generation and exact binding of `bucket`'s key from one of its two regional generations, never its escrow.
+#[cfg(feature = "key-home")]
 fn bucket_key(domain: &StorageDomain, bucket: &Bucket, generation: Generation) -> Result<(rtdb_keys::names::KeyName, Vec<u8>)> {
     require_domain(domain, bucket)?;
     let [left, right] = &bucket.regional_keys;
@@ -141,7 +153,7 @@ fn bucket_key(domain: &StorageDomain, bucket: &Bucket, generation: Generation) -
     if !cell_step::regional_generation(coordinates(generation), coordinates(left.generation), coordinates(right.generation)) {
         return Err(invalid_bucket());
     }
-    Ok((super::super::buckets::generation_name(generation), canonical(BUCKET_KEY, bucket)?))
+    Ok((super::super::buckets::generation_name(generation), rtdb_recovery_proof::canonical(BUCKET_KEY, bucket)?))
 }
 
 fn listed_region(bucket: &Bucket, region: &RegionalKey) -> bool {

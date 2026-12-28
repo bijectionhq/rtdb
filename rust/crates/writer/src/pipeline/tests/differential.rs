@@ -411,7 +411,7 @@ impl DifferentialCell {
                 terminals: None,
                 objects: rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(retirement)),
             },
-        )));
+        ).unwrap()));
         let storage = rtdb_writer::DatabaseOpener::new(rtdb_writer::OpenerParts {
             replication: rtdb_log::physical::Replication::Standard,
             interpreters: crate::OpenerInterpreters::aligned(),

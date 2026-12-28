@@ -10,9 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
+key-home = ["rtdb-keys/key-home"]
 default = []
 arrow = ["dep:arrow-array", "dep:rtdb-format"]
-test-support = ["rtdb-keys/test-support"]
+test-support = ["key-home", "rtdb-keys/test-support"]
 verus = ["rtdb-format-keys/verus", "bijection-effects/verus", "rtdb-domain/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-dr-recovery/verus", "rtdb-effects/verus", "rtdb-format?/verus", "rtdb-recovery-proof/verus", "rtdb-store/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]

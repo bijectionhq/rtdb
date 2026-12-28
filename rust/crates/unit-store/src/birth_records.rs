@@ -1,9 +1,11 @@
 //! The birth record of each database, which contains the founder of its fork family, and what is recorded of a family that was
 //! imported from a lost region.
 
+#[cfg(feature = "key-home")]
 use rtdb_reclaim::CondemnedFamily;
 use crate::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
+#[cfg(feature = "key-home")]
 use std::sync::Arc;
 
 use crate::passthrough::{framed, unframed};
@@ -11,6 +13,7 @@ use rtdb_recovery_proof::replaced::{
     CertifiedControl, CheckedDestruction, ControlStatements, DestroyedRegion, ReplacedRegion, ReplacedRegions,
     SignedDestroyedRegion,
 };
+#[cfg(feature = "key-home")]
 use rtdb_keys::{DataKey, keyrings::{LineageKey, LineageSecrets, lineage_error}, lineage::LineageSecret, names::LineageId};
 use rtdb_blob::error::Error as StorageError;
 use crate::passthrough::{Passthrough, Register};
@@ -337,11 +340,13 @@ pub async fn lineage_of(store: &UnitStore, database: Uuid) -> Result<Uuid> {
 /// Database key resolution follows immutable physical birth records. A shared CoW
 /// page must keep its object names and row identifiers in every reader.
 #[derive(Clone)]
+#[cfg(feature = "key-home")]
 pub struct StorageKeys {
     store: Arc<UnitStore>,
     keys: Arc<LineageSecrets>,
 }
 
+#[cfg(feature = "key-home")]
 impl StorageKeys {
     pub fn new(store: Arc<UnitStore>, keys: Arc<LineageSecrets>) -> Self {
         Self { store, keys }
@@ -378,17 +383,20 @@ impl StorageKeys {
     }
 }
 
+#[cfg(feature = "key-home")]
 impl rtdb_keys::lineage::LineageSecrets for StorageKeys {
     fn of(&self, database: [u8; 16]) -> Arc<dyn LineageSecret> {
         Arc::new(DatabaseSecret { storage: self.clone(), database: Uuid::from_bytes(database) })
     }
 }
 
+#[cfg(feature = "key-home")]
 struct DatabaseSecret {
     storage: StorageKeys,
     database: Uuid,
 }
 
+#[cfg(feature = "key-home")]
 impl LineageSecret for DatabaseSecret {
     fn lineage_secret(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<DataKey>> + Send + '_>> {
         Box::pin(self.storage.secret(self.database))
@@ -397,6 +405,7 @@ impl LineageSecret for DatabaseSecret {
 
 /// Destroys the family secret and retires the idle hold fence after the family's last member here is removed. An
 /// inherited root releases its own member lease first, since no founder record here will.
+#[cfg(feature = "key-home")]
 pub async fn destroy_last_member(store: &UnitStore, secrets: &StorageKeys, condemned: CondemnedFamily) -> Result<()> {
     let [database, founder] = [condemned.last(), condemned.founder()].map(|id| id.uuid());
     if step::release_lease(database.as_u128(), founder.as_u128()) {
@@ -406,6 +415,7 @@ pub async fn destroy_last_member(store: &UnitStore, secrets: &StorageKeys, conde
 }
 
 /// Checks for a key-home destruction of the entire lineage of `database`.
+#[cfg(feature = "key-home")]
 pub async fn database_destroyed(store: &UnitStore, secrets: &StorageKeys, database: Uuid) -> Result<bool> {
     let Some(birth) = read_birth(store, database).await? else { return Ok(false); };
     secrets.destroyed(birth.founder()).await

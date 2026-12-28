@@ -1,5 +1,6 @@
 use bytes::Bytes;
 use rtdb_blob::{error::Error, key::ObjectKey, ListingWalk};
+use rtdb_keys::keyrings::KeyringRegions;
 use rtdb_keys::names::{LineageId, UnitSeal};
 
 use rtdb_storage_encoding::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
@@ -8,8 +9,7 @@ use uuid::Uuid;
 
 use super::{
     CollectionKey, CollectionRecords, LeaseScope, bad_key,
-    late_key::{BeforeCut, Cut, before_cut, is_gone},
-    late_writes::regions,
+    late_key::{BeforeCut, Cut, Regions, before_cut, is_gone},
 };
 use rtdb_unit_store::{collection_kind::CollectionKind, passthrough::delete_missing_ok, publication::ending::{WriterKind, require_open}};
 
@@ -17,6 +17,15 @@ mod stored;
 #[allow(clippy::indexing_slicing, reason = "Verus proves both adjacent indices in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unit_order;
+
+pub(super) fn regions(found: KeyringRegions) -> Regions {
+    match found {
+        KeyringRegions::Live => Regions::Live,
+        KeyringRegions::Retired => Regions::Retired,
+        KeyringRegions::Behind => Regions::Behind,
+        KeyringRegions::Absent => Regions::Absent,
+    }
+}
 
 /// Custody of one allocated payload leaf, independent of the lifetime of the staged directory. It records the units its part
 /// carries, never none by type, so an erase's purge receipt holds only on payloads whose units intersect its own

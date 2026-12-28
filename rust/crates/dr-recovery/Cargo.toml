@@ -10,7 +10,8 @@ publish.workspace = true
 verify = true
 
 [features]
-test-support = ["rtdb-keys/test-support", "rtdb-domain/test-support"]
+key-home = ["rtdb-keys/key-home"]
+test-support = ["key-home", "rtdb-keys/test-support", "rtdb-domain/test-support"]
 verus = ["bijection-object-store/verus",
     "bijection-effects/verus",
     "logkeeper-contract/verus",
@@ -50,6 +51,7 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+rtdb-dr-recovery = { path = ".", features = ["key-home"] }
 rtdb-domain = { workspace = true, features = ["test-support"] }
 logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true

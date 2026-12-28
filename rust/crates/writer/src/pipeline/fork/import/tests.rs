@@ -141,7 +141,7 @@ async fn partner() -> Cell {
 
     let cell = Cell::new();
     let lineage = LineageKey::new(DATABASE, Key32::new([6; 32]));
-    cell.storage.units().keys().lineages().adopt_recovered(&lineage).await.unwrap();
+    cell.storage.units().keys().lineages().unwrap().adopt_recovered(&lineage).await.unwrap();
     let lost = rtdb_recovery_proof::replaced::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(13), Timestamp(13)).unwrap();
     let region = rtdb_recovery_proof::replaced::ReplacedRegions::default().followed_by(lost).unwrap();
     rtdb_unit_store::birth_records::inherit_birth(cell.store.as_ref(), REPLACEMENT, DATABASE, &region).await.unwrap();

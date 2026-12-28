@@ -57,7 +57,7 @@ bijection-effects.workspace = true
 rtdb-domain.workspace = true
 async-trait.workspace = true
 rtdb-budget.workspace = true
-rtdb-dr-recovery.workspace = true
+rtdb-dr-recovery = { workspace = true, features = ["key-home"] }
 rtdb-head-look.workspace = true
 rtdb-outbound = { workspace = true, features = ["aws"] }
 aws-config.workspace = true

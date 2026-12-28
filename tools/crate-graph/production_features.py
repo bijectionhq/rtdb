@@ -53,6 +53,8 @@ ARROW_OPT_IN = CLIENT_TYPES + PLANNING + FORMAT_FREE
 TLS = {"rtdb-identity", "rtdb-net", "rustls", "tokio-rustls", "rustls-webpki"}
 CODECS = {"lz4_flex", "zstd", "zstd-sys"}
 DEFAULT_EXCLUSIONS = {
+    **{root: {"keyhome", "parquet", "rtdb-query-scan", "rtdb-writer"}
+       for root in ("rtdb-embedded", "rtdb-ffi", "rtdb-ffi-sql")},
     **{root: {"rtdb-format", "zstd", "zstd-sys", "prost", "prost-types"} for root in FORMAT_FREE},
     **{root: CODECS | {"regex", "regex-syntax"} for root in PLANNING},
     **{root: {"prost", "prost-derive"} for root in (*CLIENT_TYPES, "rtdb-history")},

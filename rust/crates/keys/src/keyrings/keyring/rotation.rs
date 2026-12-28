@@ -10,10 +10,10 @@ use keyhome::{Error, Result};
 
 use super::super::{edit_step, ggm::{Leaf, Subtree}};
 
-use super::{format::{Keyring, Successor}, keyring_step};
+use super::{Keyring, Successor, keyring_step};
 
 pub(super) fn is_punctured(keyring: &Keyring, leaf: Leaf) -> bool {
-    let failure = keyring.cover.leaf(leaf).err().map(|error| matches!(error, Error::Punctured));
+    let failure = keyring.cover.leaf(leaf).err().map(|error| matches!(error, super::super::LeafError::Punctured));
     rotation_step::punctured(failure)
 }
 

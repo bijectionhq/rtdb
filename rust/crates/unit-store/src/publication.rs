@@ -24,7 +24,9 @@ use rtdb_blob::{
     error::{Error, Result},
     sha256,
 };
-use rtdb_keys::{keyrings::{KeyringCommit, ObjectErasure}, names::KeyringId};
+use rtdb_keys::names::KeyringId;
+#[cfg(feature = "key-home")]
+use rtdb_keys::keyrings::{KeyringCommit, ObjectErasure};
 use rtdb_storage_encoding::coord::{Version, WriterEpoch};
 use uuid::Uuid;
 
@@ -251,6 +253,7 @@ impl LandedSwaps {
     /// Applies `edits` to `ring` ([`UnitStore::erase`]). `dependencies` are the uploads that the edits lead to. They count as
     /// held where the swap landed in both regions or had nothing to edit. A recovery region that is behind still reads the
     /// former state, and an error leaves the outcome open, so neither adds any.
+    #[cfg(feature = "key-home")]
     pub async fn commit(
         &mut self, units: &UnitStore, ring: KeyringId, generation: std::num::NonZeroU64, edits: &[ObjectErasure],
         dependencies: &BTreeSet<ObjectKey>,

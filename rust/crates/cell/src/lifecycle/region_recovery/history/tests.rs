@@ -217,7 +217,7 @@ async fn fixture() -> Fixture {
     let units = Arc::new(units.with_statement_roots(Arc::new(
         rtdb_cell_registers::records::ControlStatementCheck::new(records.clone(), Cell::new("partner")),
     )));
-    let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&units), Arc::clone(units.keys().lineages()));
+    let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&units), Arc::clone(units.keys().lineages().unwrap()));
     let root = Arc::new(CountingRoot { units: Arc::clone(&units), born: Mutex::new(BTreeSet::new()) });
     let clock = Arc::new(AtomicI64::new(0));
     let plane = ReplacementPlane::new(

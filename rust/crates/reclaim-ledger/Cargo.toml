@@ -10,7 +10,8 @@ publish.workspace = true
 verify = true
 
 [features]
-test-support = []
+key-home = ["rtdb-keys/key-home", "rtdb-unit-store/key-home"]
+test-support = ["key-home"]
 verus = ["logkeeper-proto/verus", "logkeeper-primitives/verus", "bijection-effects/verus", "logkeeper-contract/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-log/verus", "rtdb-store/verus", "rtdb-unit-store/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus"]
 
 [dependencies]
@@ -43,6 +44,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-reclaim-ledger = { path = ".", features = ["key-home"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 rtdb-log = { workspace = true, features = ["test-fixtures"] }

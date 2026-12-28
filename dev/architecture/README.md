@@ -801,6 +801,8 @@ A ban on an external library follows production dependencies through workspace c
 An optional external dependency counts when the checked crate enables it, including through defaults or forwarded features.
 The following boundaries distinguish what a port implements internally from what its caller may use.
 The directory ABIs reach the keeper and key home only through `rtdb-local-log` and `logkeeper-local`, which uses the key home directly and through `logkeeper-segment-keys`.
+The directory engine opens a live head without publication keys, even when a sibling library enables the hosted key home in the same build.
+Hosted storage opts into `rtdb-keys/key-home` and snapshot readers opt into `rtdb-query/persisted` and `rtdb-fold-persisted/parquet`.
 These paths follow normal dependencies in the pinned Logkeeper repository and leave every other path to the same package subject to the ban.
 The layer permissions alone would admit some of them, so each is its own rule in `tools/crate-graph/ideal.py`, and no entry under [Known violations](#known-violations) can exempt one.
 

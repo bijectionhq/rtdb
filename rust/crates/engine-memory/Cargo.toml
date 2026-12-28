@@ -38,14 +38,14 @@ rtdb-format.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-index.workspace = true
-rtdb-keys.workspace = true
+rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-log = { workspace = true, features = ["memory"] }
 rtdb-maintenance.workspace = true
 rtdb-observe.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-session.workspace = true
 rtdb-typed-model.workspace = true
-rtdb-unit-store.workspace = true
+rtdb-unit-store = { workspace = true, features = ["key-home"] }
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 rtdb-writer.workspace = true

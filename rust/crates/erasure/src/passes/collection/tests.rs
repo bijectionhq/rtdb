@@ -253,7 +253,7 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
     let units = units.with_statement_roots(Arc::new(SignsAsOne));
     let store = Arc::new(units.clone());
     let unit_store: Arc<UnitStore> = Arc::new(units.clone());
-    let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&unit_store), Arc::clone(keyrings.lineages()));
+    let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&unit_store), Arc::clone(keyrings.lineages().unwrap()));
     let wall = Arc::new(AtomicI64::new(10));
     let options = crate::ErasureOptions {
         cache_bytes: 1 << 20,
@@ -2529,7 +2529,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
     let wall = Arc::new(AtomicI64::new(10));
     let store = Arc::new(units.clone());
     assert!(store_slot.set(Arc::clone(&store)).is_ok());
-    let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
+    let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&store), Arc::clone(keyrings.lineages().unwrap()));
     let options = crate::ErasureOptions {
         cache_bytes: 1 << 20,
         memory: rtdb_budget::memory::MemoryBudget::new(64 << 20),
@@ -3646,7 +3646,7 @@ mod erase_retirement {
                 assert_eq!(records.published(&committed).await.unwrap(), None, "a settled erase is not told purged before its receipt is published");
                 let told = records.archive_settled(8, &committed, 0, state, async { Ok(()) }).await.unwrap();
                 let ErasureState::Purged { evidence, .. } = &told else { panic!("the receipt is published") };
-                let stated = cell.store.keys().lineages().erasure_assurance().await.unwrap();
+                let stated = cell.store.keys().lineages().unwrap().erasure_assurance().await.unwrap();
                 assert!(stated.is_some() && evidence.erasure_assurance == stated, "the receipt says what its key custody assures");
                 // A member that a late pass adds owes its own destruction, so the live settlement goes back. The answer does not.
                 let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, 8);

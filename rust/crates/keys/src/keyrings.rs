@@ -14,6 +14,7 @@ use std::{
 };
 
 use bijection_effects::{Entropy, Monotonic};
+#[cfg(feature = "key-home")]
 use rtdb_value::error::Anomaly;
 use uuid::Uuid;
 pub use logkeeper_primitives::Key32;
@@ -33,15 +34,20 @@ impl KeyLeaseTime for bijection_effects::LeaseClock {
     fn now(&self) -> Duration { self.now().unwrap_or(Duration::MAX) }
 }
 
+#[cfg(feature = "key-home")]
 pub fn key_lease_time(runtime: &keyhome::KeyRuntime) -> Arc<dyn KeyLeaseTime> {
     Arc::new(bijection_effects::LeaseClock::new(runtime.monotonic.clone()))
 }
+#[cfg(feature = "key-home")]
 pub(crate) use swap_answer::HomeRefusal;
 
+#[cfg(feature = "key-home")]
 mod custody;
+#[cfg(feature = "key-home")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod edit_step;
 mod ggm;
+#[cfg(feature = "key-home")]
 mod keyring;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod keyrings_step;
@@ -51,28 +57,66 @@ mod lease_step;
 mod slot_users;
 pub(crate) mod leases;
 use leases::{Leases, ends_by, runs};
+#[cfg(feature = "key-home")]
 mod lineage_secrets;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ordinal_step;
 mod page;
+#[cfg(feature = "key-home")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ring_step;
+#[cfg(feature = "key-home")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod swap_answer;
 
-pub use ggm::{Leaf, PAGE_BITS};
-pub use keyring::{CondemnedRing, KeptRing, Keyring, RingInventory, Successor};
+pub use ggm::{Leaf, LeafError, PAGE_BITS};
+#[cfg(feature = "key-home")]
+pub use keyring::{CondemnedRing, KeptRing, RingInventory};
+#[cfg(feature = "key-home")]
 pub use lineage_secrets::{HomeMedium, LineageSecrets, PublicationKeyHome, ReplicaLineageKeys};
+#[cfg(feature = "key-home")]
 pub(crate) use lineage_secrets::held_state;
 pub use page::PageKey;
+#[cfg(feature = "key-home")]
 use edit_step::SuccessorStep;
+#[cfg(feature = "key-home")]
 use keyring::{KeyringName, Keyrings, Mutation, Settled, SwapClosure, UpdateOutcome};
 use ordinal_step::Stored;
+#[cfg(feature = "key-home")]
 use ring_step::{Bind, Copies};
 use {crate::names::KeyringId, crate::names::LineageId, crate::names::UnitSeal};
 
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_storage_encoding::ordered_hex::hex_bytes;
+
+/// What replaces `leaf`'s page for the databases in `scope`: entry `page` of the patch object `patch`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Successor {
+    pub patch: String,
+    pub page: u32,
+    /// The database whose lineage subtree the successor applies to: that database and every descendant of it.
+    pub scope: [u8; 16],
+    /// The segment ordinal of `scope` the erase job recorded it under, so that which segment named a patch is read from
+    /// the compare-and-swap that named it, not from the patch's tag.
+    pub segment: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Keyring {
+    /// Every swap generation up to this one is closed: no erase at or below it changes the keyring. It only rises.
+    closed_through: u64,
+    cover: ggm::Cover,
+    punctures: BTreeSet<ggm::Subtree>,
+    successors: BTreeMap<Leaf, BTreeSet<Successor>>,
+    /// The name of each object the keyring covers, by ordinal, so that a whole object is found without listing.
+    names: BTreeMap<u32, String>,
+}
+
+impl Keyring {
+    pub fn page_key(&self, leaf: Leaf) -> std::result::Result<PageKey, LeafError> {
+        Ok(PageKey::derive(&self.cover.leaf(leaf)?, leaf))
+    }
+}
 
 /// The plaintext lineage key of one source fork family, from the recovery-region replica of the source key home.
 /// Only this crate reads its bytes, to wrap it under the replacement Cell's key home.
@@ -100,11 +144,13 @@ impl std::fmt::Debug for LineageKey {
 }
 
 /// Preserve the storage outcome, including a write whose acknowledgement was lost.
+#[cfg(feature = "key-home")]
 pub fn custody_error(key: impl Into<String>, error: keyhome::Error) -> Anomaly {
     home_error(key.into(), error).into()
 }
 
 /// A punctured family secret means the last member has gone.
+#[cfg(feature = "key-home")]
 pub fn lineage_error(founder: Uuid, error: keyhome::Error) -> Anomaly {
     match home_refusal(&error) {
         HomeRefusal::Retired => Anomaly::from_code(crate::errors::LINEAGE_DESTROYED,
@@ -116,10 +162,12 @@ pub fn lineage_error(founder: Uuid, error: keyhome::Error) -> Anomaly {
 }
 
 /// `error`, met while sealing or opening `object`, as a storage error.
+#[cfg(feature = "key-home")]
 pub fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {
     home_error(object.to_string(), error)
 }
 
+#[cfg(feature = "key-home")]
 fn home_error_tag(error: &keyhome::Error) -> keyrings_step::HomeErrorTag {
     use keyrings_step::HomeErrorTag as Tag;
 
@@ -136,6 +184,7 @@ fn home_error_tag(error: &keyhome::Error) -> keyrings_step::HomeErrorTag {
     }
 }
 
+#[cfg(feature = "key-home")]
 fn home_availability_error(key: String, error: keyhome::Error) -> Error {
     match error {
         keyhome::Error::Unavailable(message) => Error::Remote { key, message },
@@ -146,6 +195,7 @@ fn home_availability_error(key: String, error: keyhome::Error) -> Error {
     }
 }
 
+#[cfg(feature = "key-home")]
 fn home_integrity_error(key: String, error: keyhome::Error) -> Error {
     match error {
         keyhome::Error::Corrupt(reason) | keyhome::Error::Diverged(reason) => Error::KeyHomeDamaged { key, reason },
@@ -156,6 +206,7 @@ fn home_integrity_error(key: String, error: keyhome::Error) -> Error {
     }
 }
 
+#[cfg(feature = "key-home")]
 fn home_protocol_error(key: String, error: keyhome::Error) -> Error {
     match error {
         keyhome::Error::Punctured => Error::KeyPunctured { key },
@@ -167,6 +218,7 @@ fn home_protocol_error(key: String, error: keyhome::Error) -> Error {
     }
 }
 
+#[cfg(feature = "key-home")]
 fn home_error(key: String, error: keyhome::Error) -> Error {
     match keyrings_step::home_error_class(home_error_tag(&error)) {
         keyrings_step::HomeErrorClass::Availability => home_availability_error(key, error),
@@ -175,10 +227,12 @@ fn home_error(key: String, error: keyhome::Error) -> Error {
     }
 }
 
+#[cfg(feature = "key-home")]
 fn keyring_error(ring: KeyringId, error: keyhome::Error) -> Error {
     home_error(format!("keyring {}", hex_bytes(&ring.keyring)), error)
 }
 
+#[cfg(feature = "key-home")]
 pub(crate) fn home_refusal(error: &keyhome::Error) -> HomeRefusal {
     match keyrings_step::home_refusal_class(home_error_tag(error)) {
         keyrings_step::HomeRefusalClass::Missing => HomeRefusal::Missing,
@@ -193,6 +247,7 @@ fn expired_keyring_read(object: &ObjectKey) -> Error {
     Error::KeyLeaseExpired { key: object.to_string() }
 }
 
+#[cfg(feature = "key-home")]
 fn keyring_name(id: [u8; 16]) -> KeyringName {
     KeyringName::of_id(id)
 }
@@ -276,61 +331,118 @@ impl HeldRing {
 }
 
 /// Fix key generation, CAS backoff and cleanup to the same runtime at open.
+#[cfg(feature = "key-home")]
 pub fn key_runtime(effects: &rtdb_effects::Effects) -> keyhome::KeyRuntime {
     keyhome::KeyRuntime { monotonic: effects.monotonic().clone(), entropy: effects.entropy().clone() }
 }
 
-/// Passive: the keyrings this node's units open under.
+/// Live directory heads have no published units. Only a home can open or create a publication.
+enum Source {
+    Live { monotonic: Arc<dyn Monotonic>, entropy: Arc<dyn Entropy> },
+    #[cfg(feature = "key-home")]
+    Home(Keyrings),
+}
+
+/// Passive key access and lease cache for one unit store.
 pub struct UnitKeyrings {
-    lineages: Arc<LineageSecrets>,
-    keyrings: Keyrings,
+    source: Source,
     clock: Arc<dyn KeyLeaseTime>,
     leases: Leases<KeyringId, HeldRing>,
 }
 
+impl UnitKeyrings {
+    /// Directory heads use the clock and entropy ports without publishing sealed units.
+    pub fn live(effects: &rtdb_effects::Effects) -> Self {
+        let clock: Arc<dyn KeyLeaseTime> = Arc::new(bijection_effects::LeaseClock::new(effects.monotonic().clone()));
+        Self {
+            leases: Leases::new(clock.clone(), effects.monotonic().clone()),
+            source: Source::Live { monotonic: effects.monotonic().clone(), entropy: effects.entropy().clone() },
+            clock,
+        }
+    }
+
+    pub fn entropy(&self) -> &Arc<dyn Entropy> {
+        match &self.source {
+            Source::Live { entropy, .. } => entropy,
+            #[cfg(feature = "key-home")]
+            Source::Home(rings) => &rings.lineages.home().runtime().entropy,
+        }
+    }
+
+    pub fn monotonic(&self) -> &Arc<dyn Monotonic> {
+        match &self.source {
+            Source::Live { monotonic, .. } => monotonic,
+            #[cfg(feature = "key-home")]
+            Source::Home(rings) => &rings.lineages.home().runtime().monotonic,
+        }
+    }
+
+    fn require_publication(&self) -> Result<()> {
+        match &self.source {
+            Source::Live { .. } => Err(Self::unpublished()),
+            #[cfg(feature = "key-home")]
+            Source::Home(_) => Ok(()),
+        }
+    }
+
+    fn unpublished() -> Error {
+        Error::Unsupported("A live-only store has no publication key home".into())
+    }
+}
+
+#[cfg(feature = "key-home")]
 impl UnitKeyrings {
     pub fn new(lineages: Arc<LineageSecrets>) -> Self {
         let clock = lineages.clock().clone();
         Self::with_clock(lineages, clock)
     }
 
-    /// A separate temporary key home can share the ports without sharing key material.
-    pub fn runtime(&self) -> keyhome::KeyRuntime {
-        keyhome::KeyRuntime { monotonic: self.monotonic().clone(), entropy: self.entropy().clone() }
+    pub fn runtime(&self) -> Result<keyhome::KeyRuntime> {
+        Ok(self.lineages()?.home().runtime().clone())
     }
 
-    pub fn entropy(&self) -> &Arc<dyn Entropy> { &self.lineages.home().runtime().entropy }
-
-    pub fn monotonic(&self) -> &Arc<dyn Monotonic> { &self.lineages.home().runtime().monotonic }
-
-    /// Keyrings leased on `clock`, which `lineages` should share.
     pub fn with_clock(lineages: Arc<LineageSecrets>, clock: Arc<dyn KeyLeaseTime>) -> Self {
         Self {
             leases: Leases::new(Arc::clone(&clock), lineages.home().runtime().monotonic.clone()),
-            keyrings: Keyrings::new(Arc::clone(&lineages)),
-            lineages,
+            source: Source::Home(Keyrings::new(lineages)),
             clock,
         }
     }
 
-    pub fn lineages(&self) -> &Arc<LineageSecrets> {
-        &self.lineages
+    fn home(&self) -> Result<&Keyrings> {
+        match &self.source {
+            Source::Live { .. } => Err(Self::unpublished()),
+            Source::Home(rings) => Ok(rings),
+        }
     }
 
+    pub fn lineages(&self) -> Result<&Arc<LineageSecrets>> {
+        Ok(&self.home()?.lineages)
+    }
+}
+
+impl UnitKeyrings {
     /// Brings the recovery region's copy of `ring` up to the serving region's, through the key home, and answers where
     /// the two stand (round 28 G4). Every revision of a keyring keeps every puncture before it, so a puncture read in
     /// `ring` before this answers [`KeyringRegions::Live`] is in both regions; [`KeyringRegions::Retired`] means both
     /// hold its tombstone. It reads no key material.
     pub async fn settle(&self, ring: KeyringId) -> Result<KeyringRegions> {
-        Self::regions(ring, self.keyrings.settle(ring.lineage, &keyring_name(ring.keyring)).await)
+        match (&self.source, ring) {
+            (Source::Live { .. }, ..) => Err(Self::unpublished()),
+            #[cfg(feature = "key-home")]
+            (Source::Home(rings), ring) => Self::regions(ring, rings.settle(ring.lineage, &keyring_name(ring.keyring)).await),
+        }
     }
+}
 
+#[cfg(feature = "key-home")]
+impl UnitKeyrings {
     /// Current closed swap generation floor for `ring` in the key home: `0` where no floor is set or the ring is
     /// absent or retired, since no floor then refuses a swap generation. A key home that cannot answer keeps its own
     /// refusal ([`key_error`]): busy, unsettled and unavailable stay distinct.
     pub async fn swap_closed_through(&self, ring: KeyringId) -> Result<u64> {
         let name = keyring_name(ring.keyring);
-        match self.keyrings.closed_through(ring.lineage, &name).await {
+        match self.home()?.closed_through(ring.lineage, &name).await {
             Ok(floor) => Ok(keyrings_step::closed_floor_or_zero(floor)),
             Err(error) if swap_answer::proves_no_floor(home_refusal(&error)) => Ok(0),
             Err(error) => Err(keyring_error(ring, error)),
@@ -340,7 +452,7 @@ impl UnitKeyrings {
     /// Fence registered swaps without waiting on the very lease slot a paused sender may hold.
     /// Only a completed follow yields evidence. None leaves the same closure owed on restart.
     pub async fn close_swaps(&self, ring: KeyringId, through: std::num::NonZeroU64) -> Result<Option<ClosedSwaps>> {
-        let result = self.keyrings.close_swaps(ring.lineage, &keyring_name(ring.keyring), through).await;
+        let result = self.home()?.close_swaps(ring.lineage, &keyring_name(ring.keyring), through).await;
         Ok(Self::closure_result(ring, result)?.map(|closure| ClosedSwaps { ring, through, closure }))
     }
 
@@ -352,7 +464,7 @@ impl UnitKeyrings {
         if rtdb_buggify::buggify!("keys::delay_swap_confirmation") {
             rtdb_effects::yield_now().await;
         }
-        let result = self.keyrings.confirm_swaps(ring.lineage, &keyring_name(ring.keyring), through).await;
+        let result = self.home()?.confirm_swaps(ring.lineage, &keyring_name(ring.keyring), through).await;
         Ok(Self::closure_result(ring, result)?.is_some())
     }
 
@@ -378,7 +490,9 @@ impl UnitKeyrings {
             },
         }
     }
+}
 
+impl UnitKeyrings {
     /// The time on the lease clock.
     pub fn now(&self) -> Duration {
         self.clock.now()
@@ -402,6 +516,7 @@ impl UnitKeyrings {
     }
 
     pub async fn range_lease(&self, object: &ObjectKey, seal: UnitSeal) -> Result<(Arc<Keyring>, RangeLease)> {
+        self.require_publication()?;
         if rtdb_buggify::buggify!("keys::delay_lease_lookup") {
             rtdb_effects::yield_now().await;
         }
@@ -434,14 +549,23 @@ impl UnitKeyrings {
     /// Punctures every page of the object `seal` names in its keyring: this node stops opening it at once, and every
     /// other node once its lease ends.
     pub async fn puncture_object(&self, object: &ObjectKey, seal: UnitSeal) -> Result<()> {
-        let slot = self.leases.slot(seal.ring());
-        let _guard = slot.lock().await;
-        slot.clear();
-        self.keyrings.update_in_step(seal.lineage, &keyring_name(seal.keyring), |keyring| keyring.puncture_object(u32::from(seal.object)))
-            .await.map_err(|error| key_error(object, error))?;
-        Ok(())
+        match (&self.source, object, seal) {
+            (Source::Live { .. }, ..) => Err(Self::unpublished()),
+            #[cfg(feature = "key-home")]
+            (Source::Home(rings), object, seal) => {
+                let slot = self.leases.slot(seal.ring());
+                let _guard = slot.lock().await;
+                slot.clear();
+                rings.update_in_step(seal.lineage, &keyring_name(seal.keyring), |keyring| keyring.puncture_object(u32::from(seal.object)))
+                    .await.map_err(|error| key_error(object, error))?;
+                Ok(())
+            }
+        }
     }
+}
 
+#[cfg(feature = "key-home")]
+impl UnitKeyrings {
     /// Makes late bytes of `objects` unreadable: uploads under `ring` that collection found missing, deleted or beaten by
     /// an upload under another keyring. Answers those that `ring` opens no more in either region.
     ///
@@ -453,7 +577,7 @@ impl UnitKeyrings {
         let _guard = slot.lock().await;
         slot.clear();
         let mut gone = BTreeSet::new();
-        self.keyrings.update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
+        self.home()?.update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
             gone.clear();
             let mut named: BTreeMap<String, Vec<u32>> = BTreeMap::new();
             for (ordinal, name) in keyring.objects() { named.entry(name.to_owned()).or_default().push(ordinal); }
@@ -487,7 +611,7 @@ impl UnitKeyrings {
         let _guard = slot.lock().await;
         slot.clear();
         let mut moved = None;
-        let updated = self.keyrings
+        let updated = self.home()?
             .update(ring.lineage, &keyring_name(ring.keyring), Mutation::Swap(generation), |keyring| {
                 for edit in edits {
                     let object = u32::from(edit.seal.object);
@@ -585,7 +709,7 @@ impl UnitKeyrings {
         let _guard = slot.lock().await;
         slot.clear();
         let mut moved = None;
-        let updated = self.keyrings.update(ring.lineage, &keyring_name(ring.keyring), Mutation::Maintenance, |keyring| {
+        let updated = self.home()?.update(ring.lineage, &keyring_name(ring.keyring), Mutation::Maintenance, |keyring| {
             folds.iter().try_for_each(|fold| Self::apply_leaf_fold(keyring, fold, &mut moved))
         }).await;
         Self::finish_keyring_update(&first.object, updated, moved)
@@ -603,28 +727,41 @@ impl UnitKeyrings {
     /// primary is unreachable it is the secondary's copy, which may lag. A caller that destroys, collects, retires or
     /// skips something reads [`Self::primary_keyring`].
     pub async fn fresh(&self, object: &ObjectKey, seal: UnitSeal) -> Result<Keyring> {
-        self.keyrings.read(seal.lineage, &keyring_name(seal.keyring)).await
+        self.home()?.read(seal.lineage, &keyring_name(seal.keyring)).await
             .map_err(|error| key_error(object, error))?
             .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })
     }
+}
 
+impl UnitKeyrings {
     /// [`Self::fresh`] for a caller that leases the keyring, with the end of the lease of the family key that opened it.
     async fn read_to_lease(&self, object: &ObjectKey, seal: UnitSeal) -> Result<(Keyring, Duration)> {
-        self.keyrings.read_to_lease(seal.lineage, &keyring_name(seal.keyring)).await
-            .map_err(|error| key_error(object, error))?
-            .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })
+        match (&self.source, object, seal) {
+            (Source::Live { .. }, ..) => Err(Self::unpublished()),
+            #[cfg(feature = "key-home")]
+            (Source::Home(rings), object, seal) => {
+                rings.read_to_lease(seal.lineage, &keyring_name(seal.keyring)).await
+                    .map_err(|error| key_error(object, error))?
+                    .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })
+            }
+        }
     }
+}
 
+#[cfg(feature = "key-home")]
+impl UnitKeyrings {
     /// The keyring `seal` names as the key home's primary holds it now, past every lease: what a destructive decision
     /// about `object` reads. It never answers from the secondary, so an erase the secondary has not followed is always
     /// in it. While the primary is unreachable it refuses [`Error::KeyHomeBusy`], which leaves the decision owed.
     pub async fn primary_keyring(&self, object: &ObjectKey, seal: UnitSeal) -> Result<PrimaryKeyring> {
-        let keyring = self.keyrings.read_primary(seal.lineage, &keyring_name(seal.keyring)).await
+        let keyring = self.home()?.read_primary(seal.lineage, &keyring_name(seal.keyring)).await
             .map_err(|error| key_error(object, error))?
             .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })?;
         Ok(PrimaryKeyring { keyring, object: u32::from(seal.object) })
     }
+}
 
+impl UnitKeyrings {
     pub async fn fresh_assignment(&self, object: &ObjectKey, seal: UnitSeal) -> Result<AssignedKeyring> {
         for _ in 0..2 {
             let own = self.now().saturating_add(L_KEY);
@@ -636,7 +773,10 @@ impl UnitKeyrings {
         }
         Err(expired_keyring_read(object))
     }
+}
 
+#[cfg(feature = "key-home")]
+impl UnitKeyrings {
     /// The successor a database reads in place of page `page` of the object `seal` names: the nearest of `lineage`'s
     /// (the reading database, then its ancestors nearest first).
     pub async fn successor(
@@ -669,35 +809,46 @@ impl UnitKeyrings {
     pub async fn named_objects(&self, ring: KeyringId) -> Result<Option<BTreeMap<u32, String>>> {
         Ok(self.held(ring).await?.map(|keyring| keyring.objects().map(|(object, name)| (object, name.to_owned())).collect()))
     }
+}
 
+impl UnitKeyrings {
     /// Recheck both ownership and liveness on every CAS base, including
     /// idempotent retries. Only a settled primary can confirm a no-op.
     async fn register(&self, ring: KeyringId, registration: Registration<'_>) -> Result<()> {
-        let mut conflict = None;
-        let result = self.keyrings.update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
-            let mut bind = |keyring: &mut Keyring, ordinal: u16, name: &str| match keyring.bind(ordinal, name)? {
-                Bind::Keep | Bind::Name => Ok(()),
-                Bind::Gone => Err(keyhome::Error::Punctured),
-                Bind::Taken => {
-                    conflict = Some(name.to_owned());
-                    Err(keyhome::Error::Conflict)
-                }
-            };
-            match registration {
-                Registration::Coverage(names) => names.iter().try_for_each(|(&ordinal, name)| bind(keyring, ordinal, name)),
-                Registration::Publication { names, beaten } => {
-                    names.iter().try_for_each(|(&ordinal, name)| bind(keyring, ordinal, name))?;
-                    beaten.iter().try_for_each(|&ordinal| keyring.puncture_object(u32::from(ordinal)))
-                }
-                Registration::Adoption { ordinal, object } => {
-                    keyring.require_intact(ordinal)?;
-                    bind(keyring, ordinal, object.as_str())
-                }
+        match (&self.source, ring, registration) {
+            (Source::Live { .. }, ..) => Err(Self::unpublished()),
+            #[cfg(feature = "key-home")]
+            (Source::Home(rings), ring, registration) => {
+                let mut conflict = None;
+                let result = rings.update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
+                    let mut bind = |keyring: &mut Keyring, ordinal: u16, name: &str| match keyring.bind(ordinal, name)? {
+                        Bind::Keep | Bind::Name => Ok(()),
+                        Bind::Gone => Err(keyhome::Error::Punctured),
+                        Bind::Taken => {
+                            conflict = Some(name.to_owned());
+                            Err(keyhome::Error::Conflict)
+                        }
+                    };
+                    match registration {
+                        Registration::Coverage(names) => names.iter().try_for_each(|(&ordinal, name)| bind(keyring, ordinal, name)),
+                        Registration::Publication { names, beaten } => {
+                            names.iter().try_for_each(|(&ordinal, name)| bind(keyring, ordinal, name))?;
+                            beaten.iter().try_for_each(|&ordinal| keyring.puncture_object(u32::from(ordinal)))
+                        }
+                        Registration::Adoption { ordinal, object } => {
+                            keyring.require_intact(ordinal)?;
+                            bind(keyring, ordinal, object.as_str())
+                        }
+                    }
+                }).await;
+                Self::finish_register(ring, result, conflict)
             }
-        }).await;
-        Self::finish_register(ring, result, conflict)
+        }
     }
+}
 
+#[cfg(feature = "key-home")]
+impl UnitKeyrings {
     fn finish_register(ring: KeyringId, result: keyhome::Result<()>, conflict: Option<String>) -> Result<()> {
         let action = keyrings_step::register_finish_action(
             result.is_ok(),
@@ -711,7 +862,9 @@ impl UnitKeyrings {
             _ => Ok(()),
         }
     }
+}
 
+impl UnitKeyrings {
     /// Bind each seal to its name before adoption, rooted claim release or
     /// erase-ledger publication. Each ring settles in one conditional update.
     pub async fn cover(&self, units: &[(ObjectKey, UnitSeal)]) -> Result<()> {
@@ -735,29 +888,38 @@ impl UnitKeyrings {
     /// under one ordinal, which would share their page keys and let puncturing one destroy the other.
     /// Refuses [`Error::KeyPunctured`] once the keyring is retired.
     pub async fn reserve_ordinal(&self, object: &ObjectKey, ring: KeyringId) -> Result<u16> {
-        let name = object.as_str();
-        let mut reserved = None;
-        self.keyrings
-            .update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
-                let ordinal = keyring.ordinal_for(name)
-                    .ok_or_else(|| keyhome::Error::Invalid("a keyring ordinal".into()))?;
-                match keyring.bind(ordinal, name)? {
-                    Bind::Keep | Bind::Name => {
-                        reserved = Some(ordinal);
-                        Ok(())
-                    }
-                    Bind::Gone => Err(keyhome::Error::Punctured),
-                    Bind::Taken => Err(keyhome::Error::Conflict),
-                }
-            })
-            .await
-            .map_err(|error| key_error(object, error))?;
-        reserved.ok_or_else(|| Error::Task(format!("Shared keyring {} reserved no ordinal for {name}", hex_bytes(&ring.keyring))))
+        match (&self.source, object, ring) {
+            (Source::Live { .. }, ..) => Err(Self::unpublished()),
+            #[cfg(feature = "key-home")]
+            (Source::Home(rings), object, ring) => {
+                let name = object.as_str();
+                let mut reserved = None;
+                rings
+                    .update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
+                        let ordinal = keyring.ordinal_for(name)
+                            .ok_or_else(|| keyhome::Error::Invalid("a keyring ordinal".into()))?;
+                        match keyring.bind(ordinal, name)? {
+                            Bind::Keep | Bind::Name => {
+                                reserved = Some(ordinal);
+                                Ok(())
+                            }
+                            Bind::Gone => Err(keyhome::Error::Punctured),
+                            Bind::Taken => Err(keyhome::Error::Conflict),
+                        }
+                    })
+                    .await
+                    .map_err(|error| key_error(object, error))?;
+                reserved.ok_or_else(|| Error::Task(format!("Shared keyring {} reserved no ordinal for {name}", hex_bytes(&ring.keyring))))
+            }
+        }
     }
+}
 
+#[cfg(feature = "key-home")]
+impl UnitKeyrings {
     /// `ring` as the primary holds it: `None` before it is published, and once it is retired.
     async fn held(&self, ring: KeyringId) -> Result<Option<Keyring>> {
-        match self.keyrings.read_primary(ring.lineage, &keyring_name(ring.keyring)).await {
+        match self.home()?.read_primary(ring.lineage, &keyring_name(ring.keyring)).await {
             Ok(keyring) => Ok(keyring),
             Err(keyhome::Error::Punctured) => Ok(None),
             Err(error) => Err(keyring_error(ring, error)),
@@ -770,9 +932,9 @@ impl UnitKeyrings {
     #[cfg(any(test, feature = "test-support"))]
     pub async fn ensure_keyring(&self, ring: KeyringId) -> Result<()> {
         let map_err = |error| keyring_error(ring, error);
-        self.lineages.create(ring.lineage).await.map_err(map_err)?;
+        self.lineages()?.create(ring.lineage).await.map_err(map_err)?;
         let keyring = Keyring::new(self.entropy().as_ref()).map_err(map_err)?;
-        self.keyrings
+        self.home()?
             .create(ring.lineage, &keyring_name(ring.keyring), keyring)
             .await
             .map_err(map_err)?;
@@ -785,17 +947,16 @@ impl UnitKeyrings {
         let slot = self.leases.slot(ring);
         let _guard = slot.lock().await;
         slot.clear();
-        self.keyrings.retire(ring.lineage, &keyring_name(ring.keyring)).await
+        self.home()?.retire(ring.lineage, &keyring_name(ring.keyring)).await
             .map_err(|error| keyring_error(ring, error))?;
         Ok(())
     }
-
-
 }
 
 /// The evidence that both regions hold the closure of the swaps of one keyring through one generation. Only
 /// [`UnitKeyrings::close_swaps`] makes it, so a confirmation asks for exactly what was closed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(feature = "key-home")]
 pub struct ClosedSwaps {
     ring: KeyringId,
     through: std::num::NonZeroU64,
@@ -831,11 +992,13 @@ pub enum KeyringRegions {
 /// The successors are what the distinction is for: the secondary misses the ones it has not followed, and a walk that
 /// misses a successor takes the patch it names for unreachable.
 #[derive(Clone, Debug)]
+#[cfg(feature = "key-home")]
 pub struct PrimaryKeyring {
     keyring: Keyring,
     object: u32,
 }
 
+#[cfg(feature = "key-home")]
 impl PrimaryKeyring {
     fn leaf(&self, page: u32) -> Leaf {
         Leaf { object: self.object, page }
@@ -876,6 +1039,7 @@ impl PrimaryKeyring {
 /// from the key home past it. Either may come from the secondary while the primary is unreachable, so neither decides
 /// anything destructive: that reads a [`PrimaryKeyring`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(feature = "key-home")]
 pub enum KeyringRead {
     Leased,
     Fresh,
@@ -1156,7 +1320,13 @@ impl PublicationKeys {
     /// The store opening a winner and the publication registering it must
     /// operate through the same key home, even with separate lease caches.
     pub fn belongs_to(&self, owner: &UnitKeyrings) -> bool {
-        std::ptr::eq(self.keyrings.lineages.home(), owner.lineages.home())
+        match (&self.keyrings.source, &owner.source) {
+            #[cfg(feature = "key-home")]
+            (Source::Home(left), Source::Home(right)) => std::ptr::eq(left.lineages.home(), right.lineages.home()),
+            (Source::Live { .. }, _) => false,
+            #[cfg(feature = "key-home")]
+            (Source::Home(_), Source::Live { .. }) => false,
+        }
     }
 
     pub fn lineage(&self) -> LineageId {
@@ -1166,6 +1336,7 @@ impl PublicationKeys {
     /// Allocate once before the first tag or assignment. A failed draw leaves no identity,
     /// ordinal or key-home write, so the caller may retry the same empty publication.
     pub fn ring(&self) -> Result<KeyringId> {
+        self.keyrings.require_publication()?;
         let mut id = self.id.lock();
         let keyring = match *id {
             Some(id) => id,
@@ -1218,6 +1389,19 @@ impl PublicationKeys {
         Ok(AssignedKeyring { seal, keyring, until, clock: Arc::clone(self.keyrings.clock()) })
     }
 
+    async fn create_ring(&self, object: &ObjectKey, ring: KeyringId) -> Result<Keyring> {
+        match (&self.keyrings.source, object, ring) {
+            (Source::Live { .. }, ..) => Err(UnitKeyrings::unpublished()),
+            #[cfg(feature = "key-home")]
+            (Source::Home(rings), object, ring) => {
+                let failed = |error| key_error(object, error);
+                rings.lineages.create(self.lineage).await.map_err(failed)?;
+                let keyring = Keyring::new(self.keyrings.entropy().as_ref()).map_err(failed)?;
+                rings.create(self.lineage, &keyring_name(ring.keyring), keyring).await.map_err(failed)
+            }
+        }
+    }
+
     async fn create_initial_keyring(
         &self,
         objects: &mut Objects,
@@ -1227,10 +1411,7 @@ impl PublicationKeys {
     ) -> Result<AssignedKeyring> {
         let seal_for = |object| UnitSeal { lineage: ring.lineage, keyring: ring.keyring, object };
         let until = self.keyrings.now().saturating_add(L_KEY);
-        let failed = |error| key_error(object, error);
-        self.keyrings.lineages.create(self.lineage).await.map_err(failed)?;
-        let keyring = Keyring::new(self.keyrings.entropy().as_ref()).map_err(failed)?;
-        let held = self.keyrings.keyrings.create(self.lineage, &keyring_name(ring.keyring), keyring).await.map_err(failed)?;
+        let held = self.create_ring(object, ring).await?;
         objects.created = true;
         let ordinal = match allocated {
             Some(ordinal) => ordinal,
@@ -1363,6 +1544,20 @@ mod tests {
 
     use super::*;
 
+    #[tokio::test]
+    async fn live_heads_refuse_published_units_even_with_a_key_home_built_in() {
+        let keys = Arc::new(UnitKeyrings::live(&rtdb_effects::system::effects()));
+        let lineage = LineageId([8; 16]);
+        let publication = PublicationKeys::new(keys.clone(), lineage);
+        let object = ObjectKey::new("live/object").unwrap();
+        let seal = UnitSeal { lineage, keyring: [1; 16], object: 0 };
+        assert!(!publication.belongs_to(&keys));
+        assert!(matches!(publication.ring(), Err(Error::Unsupported(_))));
+        assert!(matches!(publication.assign(&object).await, Err(Error::Unsupported(_))));
+        assert!(matches!(keys.range_lease(&object, seal).await, Err(Error::Unsupported(_))));
+        assert!(matches!(keys.lineages(), Err(Error::Unsupported(_))));
+    }
+
     #[test]
     fn lost_lineage_is_distinct_from_a_key_home_conflict() {
         let founder = uuid::Uuid::from_u128(17);
@@ -1487,7 +1682,7 @@ mod tests {
     #[tokio::test]
     async fn adoption_and_collection_compete_on_the_same_revision_across_nodes() {
         let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-        let other = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), Arc::clone(keys.clock()));
+        let other = UnitKeyrings::with_clock(Arc::clone(keys.lineages().unwrap()), Arc::clone(keys.clock()));
         let lineage = LineageId([7; 16]);
         let original = PublicationKeys::new(keys.clone(), lineage);
         let adopter = PublicationKeys::new(keys.clone(), lineage);
@@ -1560,7 +1755,7 @@ mod tests {
     #[tokio::test]
     async fn stale_leases_cannot_adopt_an_object_with_a_punctured_page() {
         let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
-        let other = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), Arc::clone(keys.clock()));
+        let other = UnitKeyrings::with_clock(Arc::clone(keys.lineages().unwrap()), Arc::clone(keys.clock()));
         let lineage = LineageId([7; 16]);
         let original = PublicationKeys::new(keys.clone(), lineage);
         let adopter = PublicationKeys::new(keys.clone(), lineage);
@@ -1729,7 +1924,7 @@ mod tests {
         });
         bucket.opened.notified().await;
         clock.advance(Duration::from_secs(16 * 60));
-        let restarted = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), clock);
+        let restarted = UnitKeyrings::with_clock(Arc::clone(keys.lineages().unwrap()), clock);
         let closure = restarted.close_swaps(seal.ring(), generation).await.unwrap().unwrap();
         assert_eq!(closure.closure, SwapClosure::Floor(15));
         bucket.resume.notify_one();
@@ -1751,7 +1946,7 @@ mod tests {
         });
         bucket.opened.notified().await;
         keyrings
-            .keyrings
+            .home().unwrap()
             .retire(seal.lineage, &keyring_name(seal.keyring))
             .await
             .unwrap();
@@ -1849,11 +2044,11 @@ mod tests {
         assert_eq!(publication.assign(&second).await.unwrap().seal.object, 1);
         assert_eq!(publication.assign(&first).await.unwrap().seal.object, 0, "a retried upload keeps its ordinal");
         let (lineage, ring) = (seal.lineage, keyring_name(seal.keyring));
-        let stored = keyrings.keyrings.read(lineage, &ring).await.unwrap().unwrap();
+        let stored = keyrings.home().unwrap().read(lineage, &ring).await.unwrap().unwrap();
         assert_eq!(stored.objects().count(), 0, "no name is written before the publication is");
 
         publication.publish().await.unwrap();
-        let stored = keyrings.keyrings.read(lineage, &ring).await.unwrap().unwrap();
+        let stored = keyrings.home().unwrap().read(lineage, &ring).await.unwrap().unwrap();
         assert_eq!(stored.objects().collect::<Vec<_>>(), [(0, "~objects/a/0"), (1, "~objects/a/1")]);
     }
 
@@ -1876,7 +2071,7 @@ mod tests {
         let lineage = LineageId([5; 16]);
         let publication = PublicationKeys::new(Arc::clone(&keyrings), lineage);
         publication.assign(&ObjectKey::new("~objects/a/0").unwrap()).await.unwrap();
-        keyrings.lineages().delete(lineage).await.unwrap();
+        keyrings.lineages().unwrap().delete(lineage).await.unwrap();
 
         assert!(matches!(publication.assign(&ObjectKey::new("~objects/a/1").unwrap()).await, Err(Error::KeyPunctured { .. })));
     }
@@ -1886,7 +2081,7 @@ mod tests {
         let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([3; 16]));
         publication.publish().await.unwrap();
-        assert_eq!(keyrings.keyrings.read(LineageId([3; 16]), &keyring_name(publication.ring().unwrap().keyring)).await.unwrap(), None);
+        assert_eq!(keyrings.home().unwrap().read(LineageId([3; 16]), &keyring_name(publication.ring().unwrap().keyring)).await.unwrap(), None);
     }
 
     #[tokio::test]
@@ -1958,7 +2153,7 @@ mod tests {
     async fn a_primary_keyring_names_a_successor_another_node_recorded_within_the_lease() {
         let clock = Arc::new(ManualLeaseClock::default());
         let reader = memory_keyrings(clock.clone()).unwrap();
-        let writer = Arc::new(UnitKeyrings::with_clock(Arc::clone(reader.lineages()), clock));
+        let writer = Arc::new(UnitKeyrings::with_clock(Arc::clone(reader.lineages().unwrap()), clock));
         let publication = PublicationKeys::new(Arc::clone(&reader), LineageId([6; 16]));
         let object = ObjectKey::new("~objects/a/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
@@ -2104,7 +2299,7 @@ mod tests {
         let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(LineageSecrets::new(Arc::new(home), kms))));
         let ring = KeyringId { lineage: LineageId([8; 16]), keyring: [7; 16] };
-        keyrings.lineages().create(ring.lineage).await.unwrap();
+        keyrings.lineages().unwrap().create(ring.lineage).await.unwrap();
         recovery.refuse_writes.store(true, Ordering::SeqCst);
         assert!(keyrings.ensure_keyring(ring).await.is_err(), "the secondary did not take the keyring");
         let object = ObjectKey::new("~objects/e/0").unwrap();
@@ -2190,7 +2385,7 @@ mod tests {
 
         clock.advance(L_KEY);
         assert!(assigned.leased().is_none(), "no seal uses the keyring once its lease has ended");
-        keyrings.keyrings.update(assigned.seal.lineage, &keyring_name(assigned.seal.keyring), Mutation::Maintenance, |keyring| keyring.puncture_object(0))
+        keyrings.home().unwrap().update(assigned.seal.lineage, &keyring_name(assigned.seal.keyring), Mutation::Maintenance, |keyring| keyring.puncture_object(0))
             .await.unwrap();
         let renewed = publication.renewed(&object, assigned).await.unwrap();
         assert!(renewed.leased().unwrap().is_punctured(Leaf { object: 0, page: 0 }), "the ended lease is read again from the key home");
@@ -2216,7 +2411,7 @@ mod tests {
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([2; 16]));
         let object = ObjectKey::new("~objects/b/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
-        let node = || UnitKeyrings::with_clock(Arc::clone(keyrings.lineages()), clock.clone());
+        let node = || UnitKeyrings::with_clock(Arc::clone(keyrings.lineages().unwrap()), clock.clone());
         clock.advance(L_KEY / 4);
         assert_eq!(node().lease(&object, seal).await.unwrap().1, L_KEY, "the family key was read at the start");
         assert!(node().fresh_assignment(&object, seal).await.unwrap().has_live_lease());
@@ -2233,7 +2428,7 @@ mod tests {
         let seal = publication.assign(&object).await.unwrap().seal;
         let (_, until) = keyrings.lease(&object, seal).await.unwrap();
         assert_eq!(until, L_KEY);
-        keyrings.keyrings.update(seal.lineage, &keyring_name(seal.keyring), Mutation::Maintenance, |keyring| keyring.puncture_object(0))
+        keyrings.home().unwrap().update(seal.lineage, &keyring_name(seal.keyring), Mutation::Maintenance, |keyring| keyring.puncture_object(0))
             .await.unwrap();
         assert!(!keyrings.lease(&object, seal).await.unwrap().0.is_punctured(Leaf { object: 0, page: 0 }),
             "the leased copy serves until its lease ends");
@@ -2350,8 +2545,8 @@ mod tests {
         let seal = publication.assign(&object).await.unwrap().seal;
         publication.publish().await.unwrap();
         let generation = std::num::NonZeroU64::new(15).unwrap();
-        let older = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), clock.clone());
-        let later = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), clock.clone());
+        let older = UnitKeyrings::with_clock(Arc::clone(keys.lineages().unwrap()), clock.clone());
+        let later = UnitKeyrings::with_clock(Arc::clone(keys.lineages().unwrap()), clock.clone());
         let (_, first_lease) = older.range_lease(&object, seal).await.unwrap();
         clock.advance(L_KEY / 2);
         let (_, late_lease) = later.range_lease(&object, seal).await.unwrap();
@@ -2364,7 +2559,7 @@ mod tests {
         let late = ObjectErasure::puncture(object.clone(), seal, LeafPuncture::page(1));
         assert!(matches!(keys.erase(seal.ring(), generation, &[late]).await, Err(Error::SwapGenerationClosed { closed_through: 15, .. })));
         recovery.refusing.store(false, Ordering::SeqCst);
-        let restarted = UnitKeyrings::with_clock(Arc::clone(keys.lineages()), Arc::clone(keys.clock()));
+        let restarted = UnitKeyrings::with_clock(Arc::clone(keys.lineages().unwrap()), Arc::clone(keys.clock()));
         let closure = restarted.close_swaps(seal.ring(), generation).await.unwrap().unwrap();
         assert_eq!(closure.closure, SwapClosure::Floor(15));
         assert!(restarted.confirm_swaps(&closure).await.unwrap());
@@ -2414,14 +2609,14 @@ mod tests {
         let claims = RingClaims::read(false, Observed::now());
         for family_gone in [false, true] {
             let ring = KeyringId { lineage: LineageId([7; 16]), keyring: [u8::from(family_gone); 16] };
-            keys.lineages().create(ring.lineage).await.unwrap();
+            keys.lineages().unwrap().create(ring.lineage).await.unwrap();
             let late = Keyring::new(keys.entropy().as_ref()).unwrap();
-            if family_gone { keys.lineages().delete(ring.lineage).await.unwrap(); }
+            if family_gone { keys.lineages().unwrap().delete(ring.lineage).await.unwrap(); }
             let absent = keys.inventory(ring).await.unwrap().unwrap();
             assert!(absent.names().is_none());
             given_up(absent, claims).retire().await.unwrap();
             assert_eq!(keys.settle(ring).await.unwrap(), KeyringRegions::Retired);
-            assert!(matches!(keys.keyrings.create(ring.lineage, &keyring_name(ring.keyring), late).await, Err(keyhome::Error::Punctured)));
+            assert!(matches!(keys.home().unwrap().create(ring.lineage, &keyring_name(ring.keyring), late).await, Err(keyhome::Error::Punctured)));
         }
     }
 
@@ -2430,7 +2625,7 @@ mod tests {
         let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
         let ring = KeyringId { lineage: LineageId([7; 16]), keyring: [1; 16] };
         keys.ensure_keyring(ring).await.unwrap();
-        keys.lineages().delete(ring.lineage).await.unwrap();
+        keys.lineages().unwrap().delete(ring.lineage).await.unwrap();
         let closed = keys.close_swaps(ring, std::num::NonZeroU64::new(15).unwrap()).await.unwrap().unwrap();
         assert_eq!(closed.closure, SwapClosure::Gone);
         assert_eq!(keys.swap_closed_through(ring).await.unwrap(), 0);
@@ -2566,7 +2761,7 @@ mod tests {
         serving.arm.store(true, Ordering::SeqCst);
         recovery.refusing.store(true, Ordering::SeqCst);
         let result = keyrings
-            .keyrings
+            .home().unwrap()
             .update(seal.lineage, &keyring_name(seal.keyring), Mutation::Maintenance, |keyring| keyring.puncture_object(0))
             .await;
         assert!(

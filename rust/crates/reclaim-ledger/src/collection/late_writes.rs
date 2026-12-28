@@ -2,7 +2,7 @@
 
 use rtdb_value::error::public;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
-use rtdb_keys::{keyrings::{KeyringRegions, key_error}, names::{KeyringId, UnitSeal}};
+use rtdb_keys::{keyrings::key_error, names::{KeyringId, UnitSeal}};
 use rtdb_log::Witnessed;
 use rtdb_reclaim::{Look, NameEvidence, RingClaims};
 use rtdb_store::ObjectRead;
@@ -12,9 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 use super::{
-    Claim, CollectionRecords, DisposalSettled,
+    Claim, CollectionRecords, DisposalSettled, staged_payload::regions,
     late_claim::{self, By, CutStep, Step, Told},
-    late_key::{BeforeCut, Cut, NameStep, Probe, Regions, after_failed_cut, before_cut, is_gone, name_step},
+    late_key::{BeforeCut, Cut, NameStep, Probe, after_failed_cut, before_cut, is_gone, name_step},
 };
 
 /// How far the writes that landed after the last sweep are destroyed.
@@ -176,20 +176,11 @@ impl CollectionRecords<'_> {
     /// key home refused `ring`, says that nothing opens.
     async fn unless_family_gone(&self, ring: KeyringId, object: &ObjectKey, error: StorageError) -> Result<()> {
         let retired = match &error {
-            StorageError::KeyPunctured { .. } => Some(self.store.keys().lineages().retired(ring.lineage).await
+            StorageError::KeyPunctured { .. } => Some(self.store.keys().lineages()?.retired(ring.lineage).await
                 .map_err(|error| key_error(object, error))?),
             _ => None,
         };
         after_failed_cut(error, retired).map_err(Into::into)
-    }
-}
-
-pub(super) fn regions(found: KeyringRegions) -> Regions {
-    match found {
-        KeyringRegions::Live => Regions::Live,
-        KeyringRegions::Retired => Regions::Retired,
-        KeyringRegions::Behind => Regions::Behind,
-        KeyringRegions::Absent => Regions::Absent,
     }
 }
 

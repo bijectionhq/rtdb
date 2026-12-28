@@ -45,7 +45,7 @@ rtdb-buggify.workspace = true
 bijection-effects.workspace = true
 rtdb-domain.workspace = true
 rtdb-frame-evidence.workspace = true
-rtdb-reclaim-ledger.workspace = true
+rtdb-reclaim-ledger = { workspace = true, features = ["key-home"] }
 rtdb-lineage.workspace = true
 rtdb-index.workspace = true
 rtdb-blob.workspace = true
@@ -54,8 +54,8 @@ rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true
 rtdb-reclaim.workspace = true
-rtdb-keys.workspace = true
-rtdb-unit-store.workspace = true
+rtdb-keys = { workspace = true, features = ["key-home"] }
+rtdb-unit-store = { workspace = true, features = ["key-home"] }
 rtdb-store.workspace = true
 rtdb-typed-model.workspace = true
 async-trait.workspace = true

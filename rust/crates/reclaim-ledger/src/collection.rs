@@ -888,13 +888,16 @@ mod key_leases;
 pub use key_leases::LeaseScope;
 #[cfg(test)]
 use key_leases::MAX_RETIRED_KEY_LEASES;
+#[cfg(feature = "key-home")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod late_claim;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod late_key;
+#[cfg(feature = "key-home")]
 mod late_writes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lease_edit_run;
+#[cfg(feature = "key-home")]
 pub use late_writes::LateWrites;
 mod log_retirement;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

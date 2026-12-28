@@ -1,21 +1,25 @@
-//! Always-compiled in-memory key service and memory keyrings (Pass O §3.2, I14-01).
+//! In-memory key service and optional publication keyrings (Pass O §3.2, I14-01).
 
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
+#[cfg(feature = "key-home")]
 use futures::FutureExt;
+#[cfg(feature = "key-home")]
 use keyhome::{KeyRuntime, MemoryKeyBucket, MemoryKms};
-use crate::keyrings::{LineageSecrets, PublicationKeyHome};
+#[cfg(feature = "key-home")]
+use crate::keyrings::{LineageSecrets, PublicationKeyHome, UnitKeyrings};
 #[cfg(any(test, feature = "test-support"))]
 use bijection_object_store::{Bucket, Objects as _};
 use parking_lot::Mutex;
+#[cfg(feature = "key-home")]
 use rtdb_blob::error::{Error, Result as BlobResult};
 use crate::names::KeyName as ServiceGeneration;
 use rtdb_value::error::Result;
 
 use crate::{
     DataKey, GenerationState, KeyFailure, KeyRetirement, KeyService, Qualification, ServiceId, key_state,
-    keyrings::{KeyLeaseTime, UnitKeyrings},
+    keyrings::KeyLeaseTime,
     random_key, unwrap_wrapped_key, wrap_with_key,
 };
 
@@ -50,11 +54,13 @@ fn refused(slot: Option<&Slot>) -> KeyFailure {
 }
 
 /// A wrapping key over memory media. The caller retains only the RTDB data key when forking a simulation.
+#[cfg(feature = "key-home")]
 pub fn memory_kms(master: &DataKey, entropy: Arc<dyn bijection_effects::Entropy>) -> Arc<crate::custody::DomainKey> {
     crate::custody::DomainKey::memory(master, entropy)
 }
 
 /// Isolated, unversioned media for memory cells, including their log registers.
+#[cfg(feature = "key-home")]
 pub fn memory_bucket(name: impl Into<String>) -> Arc<dyn bijection_object_store::Bucket> {
     Arc::new(MemoryKeyBucket::new(name))
 }
@@ -258,12 +264,14 @@ pub fn memory_keyrings(clock: Arc<dyn KeyLeaseTime>) -> BlobResult<Arc<UnitKeyri
 }
 
 /// Use the supplied timeline and entropy for every operation on this memory key home.
+#[cfg(feature = "key-home")]
 pub fn memory_keyrings_on(clock: Arc<dyn KeyLeaseTime>, runtime: KeyRuntime) -> BlobResult<Arc<UnitKeyrings>> {
     let (home, kms) = memory_home("memory", runtime)?;
     let lineages = Arc::new(LineageSecrets::with_clock(home, kms, Arc::clone(&clock)));
     Ok(Arc::new(UnitKeyrings::with_clock(lineages, clock)))
 }
 
+#[cfg(feature = "key-home")]
 fn memory_home(domain: &str, runtime: KeyRuntime) -> BlobResult<(Arc<PublicationKeyHome>, Arc<MemoryKms>)> {
     let (primary, secondary) = (Arc::new(MemoryKeyBucket::new("primary")), Arc::new(MemoryKeyBucket::new("secondary")));
     // MemoryKeyBucket::versioning is an immediate read. Poll the ordinary

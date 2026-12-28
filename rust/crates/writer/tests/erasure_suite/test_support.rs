@@ -83,10 +83,10 @@ impl TestCollection {
     /// The passes that `reach` runs over the domain of `parts`.
     pub(crate) fn new(reach: rtdb_erasure::ByReachability, parts: rtdb_erasure::CollectionParts) -> Self {
         let families = rtdb_unit_store::birth_records::StorageKeys::new(
-            Arc::new(parts.units.clone()), Arc::clone(parts.units.keys().lineages()),
+            Arc::new(parts.units.clone()), Arc::clone(parts.units.keys().lineages().unwrap()),
         );
         let (objects, registers) = (parts.objects.clone(), parts.registers.clone());
-        Self { domain: rtdb_erasure::DomainCollection::new(reach, parts), objects, registers, families }
+        Self { domain: rtdb_erasure::DomainCollection::new(reach, parts).unwrap(), objects, registers, families }
     }
 }
 

@@ -34,7 +34,7 @@ rtdb-cell-records.workspace = true
 rtdb-domain.workspace = true
 rtdb-dr-recovery.workspace = true
 rtdb-identity-records.workspace = true
-rtdb-keys.workspace = true
+rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde_json.workspace = true

@@ -376,7 +376,7 @@ pub(in crate::lifecycle) mod tests {
         let mut image = certified(cell.logs()).await;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let lineage = LineageKey::new(SOURCE, rtdb_keys::keyrings::Key32::new([6; 32]));
-        cell.storage().units().keys().lineages().adopt_recovered(&lineage).await.unwrap();
+        cell.storage().units().keys().lineages().unwrap().adopt_recovered(&lineage).await.unwrap();
         let lost = ReplacedRegion::new("source", Uuid::from_u128(0xe1), "east", image.cut().1.system_time, image.cut().1.system_time).unwrap();
         let regions = ReplacedRegions::default().followed_by(lost.clone()).unwrap();
         let registers = DueStore::in_memory();

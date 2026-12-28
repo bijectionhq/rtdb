@@ -910,7 +910,7 @@ impl Cell {
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::clone(&home), kms.clone()))));
         let (units, _, objects) = self.open_objects(Arc::clone(&keyrings));
         let store: Arc<UnitStore> = Arc::new(units.clone());
-        let lineage_secrets = Arc::new(rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
+        let lineage_secrets = Arc::new(rtdb_unit_store::birth_records::StorageKeys::new(Arc::clone(&store), Arc::clone(keyrings.lineages()?)));
         let effects = rtdb_effects::system::effects();
         let settings = DatabaseSettings {
             staging_stock_bytes: 64 << 20,
@@ -943,7 +943,7 @@ impl Cell {
                 terminals: Some(rtdb_cell::databases::terminal_retention(&self.registers, rtdb_store::register::Cell::new(CELL))),
                 objects: rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(objects)),
             },
-        ));
+        )?);
         let mut ports = rtdb_host::database_runtime::install().pool_ports(registers, &rtdb_store::register::Cell::new(CELL), pool, node, &domain, Arc::clone(keyrings.clock()));
         ports.equivocations = Some(Arc::new(rtdb_cell::lifecycle::equivocation::PoolEquivocations::new(
             rtdb_cell::lifecycle::pool_heads::PoolHeads::new(

@@ -24,8 +24,28 @@ mod ggm_step;
 
 use std::{collections::BTreeSet, sync::{Arc, OnceLock}};
 
-use {keyhome::{Error, Result}, logkeeper_primitives::Key32};
+use logkeeper_primitives::Key32;
 use rtdb_crypto::symmetric::HmacSha256;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum LeafError {
+    Invalid(String),
+    Corrupt(String),
+    Punctured,
+}
+
+#[cfg(feature = "key-home")]
+impl From<LeafError> for keyhome::Error {
+    fn from(error: LeafError) -> Self {
+        match error {
+            LeafError::Invalid(reason) => Self::Invalid(reason),
+            LeafError::Corrupt(reason) => Self::Corrupt(reason),
+            LeafError::Punctured => Self::Punctured,
+        }
+    }
+}
+
+type Result<T> = std::result::Result<T, LeafError>;
 
 use apart::{Leaves, apart};
 use cut::{Part, Step, cut};
@@ -46,7 +66,7 @@ impl Leaf {
     /// Refuses an ordinal past the format's widths rather than letting it wrap onto another leaf.
     pub(crate) fn index(self) -> Result<u64> {
         path::leaf_index(self.object, self.page).ok_or_else(|| {
-            Error::Invalid(format!("leaf {self:?} is past the keyring's {OBJECT_BITS}+{PAGE_BITS}-bit widths"))
+            LeafError::Invalid(format!("leaf {self:?} is past the keyring's {OBJECT_BITS}+{PAGE_BITS}-bit widths"))
         })
     }
 }
@@ -88,7 +108,7 @@ impl Subtree {
         let mut spans = named.iter().map(|&object| Self::object(object).map(Self::leaves)).collect::<Result<Vec<_>>>()?;
         spans.extend(free.iter().map(|at| at.leaves()));
         spans.sort_unstable_by_key(|span| span.start);
-        if tiles::tiles(&spans) { Ok(free) } else { Err(Error::Corrupt("a keyring's names do not split its tree".into())) }
+        if tiles::tiles(&spans) { Ok(free) } else { Err(LeafError::Corrupt("a keyring's names do not split its tree".into())) }
     }
 
     pub(crate) fn valid(self) -> bool {
@@ -197,13 +217,13 @@ impl Cover {
         }])
     }
 
-    /// The seed of `leaf`, or [`Error::Punctured`] where no node covers it.
+    /// The seed of `leaf`, or [`LeafError::Punctured`] where no node covers it.
     pub(crate) fn leaf(&self, leaf: Leaf) -> Result<Key32> {
         let target = Subtree::page(leaf)?;
         if let Some(cached) = self.cached_prefix(leaf.object) {
             return Ok(descend(cached, 12, target.prefix));
         }
-        let node = self.nodes.iter().find(|node| node.at.contains(target)).ok_or(Error::Punctured)?;
+        let node = self.nodes.iter().find(|node| node.at.contains(target)).ok_or(LeafError::Punctured)?;
         Ok(descend(&node.seed, node.at.depth, target.prefix))
     }
 
@@ -265,7 +285,7 @@ mod tests {
             assert!(cover.excludes(&free.into_iter().collect()));
             for object in [0, 1, 2, 3, 4, 7, 8, 39, 40, 41, 42, 65534, 65535] {
                 let leaf = Leaf { object, page: 5 };
-                let expected = if named.contains(&object) { original.leaf(leaf) } else { Err(Error::Punctured) };
+                let expected = if named.contains(&object) { original.leaf(leaf) } else { Err(LeafError::Punctured) };
                 assert_eq!(cover.leaf(leaf), expected, "{object} of {named:?}");
             }
         }
@@ -277,7 +297,7 @@ mod tests {
         let mut cover = original.clone();
         let gone = Leaf { object: 3, page: 9 };
         cover.puncture(Subtree::page(gone).unwrap());
-        assert_eq!(cover.leaf(gone), Err(Error::Punctured));
+        assert_eq!(cover.leaf(gone), Err(LeafError::Punctured));
         assert!(cover.nodes.len() <= usize::from(DEPTH));
         for leaf in [
             Leaf { object: 3, page: 8 },
@@ -310,7 +330,7 @@ mod tests {
         cover.puncture(Subtree::page(Leaf { object: 5, page: 1 }).unwrap());
         cover.puncture(Subtree::object(5).unwrap());
         for page in [0, 1, 65_535] {
-            assert_eq!(cover.leaf(Leaf { object: 5, page }), Err(Error::Punctured));
+            assert_eq!(cover.leaf(Leaf { object: 5, page }), Err(LeafError::Punctured));
         }
         assert_eq!(
             cover.leaf(Leaf { object: 4, page: 1 }).unwrap(),
@@ -353,7 +373,7 @@ mod tests {
                 page: 0
             }
             .index(),
-            Err(Error::Invalid(_))
+            Err(LeafError::Invalid(_))
         ));
         assert!(matches!(
             Leaf {
@@ -361,7 +381,7 @@ mod tests {
                 page: 1 << 16
             }
             .index(),
-            Err(Error::Invalid(_))
+            Err(LeafError::Invalid(_))
         ));
     }
 
@@ -396,7 +416,7 @@ mod tests {
         }
         // Puncture an object inside the cached prefix range and ensure cache invalidation holds.
         cover.puncture(Subtree::object(16).unwrap());
-        assert_eq!(cover.leaf(Leaf { object: 16, page: 0 }), Err(Error::Punctured));
+        assert_eq!(cover.leaf(Leaf { object: 16, page: 0 }), Err(LeafError::Punctured));
         for &leaf in &sample {
             if leaf.object == 16 { continue; }
             assert_eq!(cover.leaf(leaf).unwrap(), direct(leaf), "post-puncture {leaf:?}");

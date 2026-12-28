@@ -130,7 +130,7 @@ impl FakeStorage {
                     terminals: None,
                     objects: rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(retirement)),
                 },
-            ));
+            ).unwrap());
             let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
                 rtdb_store::register::RegisterStore::in_memory(),
                 domain.as_str().to_owned(),

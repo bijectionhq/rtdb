@@ -22,7 +22,7 @@ use rtdb_fold_persisted::{
 use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_keys::{
-    keyrings::{key_lease_time, key_runtime}, lineage::LineageKeys, memory::memory_keyrings_on,
+    keyrings::UnitKeyrings, lineage::LineageKeys,
     tokens::{SealingTokenKey, TokenKeyMaterial, TokenKeyRing},
 };
 use rtdb_query::sections::read::{AnswerWitness, ReadRefusal, ReadReport, ReadResult, WorkClock};
@@ -105,9 +105,7 @@ pub(crate) enum Decision {
 
 impl Engine {
     pub(crate) fn open(id: [u8; 16], key: Digest, ports: &rtdb_effects::Effects) -> Result<Self> {
-        let effects = ports.clone();
-        let runtime = key_runtime(&effects);
-        let rings = memory_keyrings_on(key_lease_time(&runtime), runtime)?;
+        let rings = Arc::new(UnitKeyrings::live(ports));
         let (leaf, _) = MemoryBlobStore::new("embedded").open_with_retirement(
             ports.monotonic().clone(), ports.entropy().clone(), &StorageRoot::root(),
         )?;

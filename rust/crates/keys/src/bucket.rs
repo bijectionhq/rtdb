@@ -244,7 +244,7 @@ impl BucketKeyService {
             replica,
             ceiling,
             drifted: Mutex::new(true),
-            masters: Leases::new(crate::keyrings::key_lease_time(&crate::keyrings::key_runtime(effects)), effects.monotonic().clone()),
+            masters: Leases::new(Arc::new(bijection_effects::LeaseClock::new(effects.monotonic().clone())), effects.monotonic().clone()),
         };
         opening_evidence(service.requalify().await).map(|_| service)
     }
@@ -459,7 +459,7 @@ pub struct RegionalGenerations {
 
 impl RegionalGenerations {
     pub fn open(domain: StorageDomain, medium: Medium, effects: &rtdb_effects::Effects) -> Self {
-        Self { domain, medium, masters: Leases::new(crate::keyrings::key_lease_time(&crate::keyrings::key_runtime(effects)), effects.monotonic().clone()) }
+        Self { domain, medium, masters: Leases::new(Arc::new(bijection_effects::LeaseClock::new(effects.monotonic().clone())), effects.monotonic().clone()) }
     }
 
     pub fn domain(&self) -> &StorageDomain {

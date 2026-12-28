@@ -7,7 +7,9 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod memory_step;
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
+#[cfg(feature = "key-home")]
+use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use rtdb_blob::error::Result;
@@ -15,7 +17,12 @@ use rtdb_storage_encoding::page_layout::Paging;
 
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_blob::{BlobStore, RetirementHandle};
-use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
+use rtdb_blob::key::ObjectKey;
+#[cfg(feature = "key-home")]
+use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+#[cfg(feature = "key-home")]
+use crate::unit_store::{PlaintextTier, RecoveryDigest};
+#[cfg(feature = "key-home")]
 use rtdb_dr_recovery::family_head::recovery::image::CertifiedImage;
 use rtdb_keys::names::LineageId;
 #[cfg(any(test, feature = "test-support"))]
@@ -28,7 +35,7 @@ use crate::{
     StoredUnit,
     publication::UploadTag,
     unit_name::UnitName,
-    unit_store::{PlaintextTier, RecoveryDigest, UnitStore},
+    unit_store::UnitStore,
 };
 
 #[cfg(any(test, feature = "test-support"))]
@@ -60,9 +67,10 @@ pub fn units_of(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>) -> Uni
 
 /// Stages an authenticated source image on its own memory leaf using temporary keys.
 /// Source sealed references are translated only on this reader, against the digests the image certifies.
+#[cfg(feature = "key-home")]
 pub async fn stage_recovery_image(destination: &UnitStore, image: &CertifiedImage, lineage: LineageId) -> rtdb_value::error::Result<Arc<UnitStore>> {
     let source = image.database();
-    let runtime = destination.keys().runtime();
+    let runtime = destination.keys().runtime()?;
     let keyrings = rtdb_keys::memory::memory_keyrings_on(rtdb_keys::keyrings::key_lease_time(&runtime), runtime)?;
     let leaf = MemoryBlobStore::new(memory_step::leaf_namespace(true));
     let (opened, _) = leaf.open_with_retirement(Arc::clone(keyrings.monotonic()), Arc::clone(keyrings.entropy()), &StorageRoot::root())?;

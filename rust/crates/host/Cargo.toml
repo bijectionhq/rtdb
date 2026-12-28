@@ -130,8 +130,8 @@ logkeeper-contract.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-segment-keys.workspace = true
 rtdb-sql.workspace = true
-rtdb-keys.workspace = true
-rtdb-unit-store.workspace = true
+rtdb-keys = { workspace = true, features = ["key-home"] }
+rtdb-unit-store = { workspace = true, features = ["key-home"] }
 parking_lot.workspace = true
 rtdb-cell.workspace = true
 rtdb-cell-membership = { workspace = true, features = ["network"] }

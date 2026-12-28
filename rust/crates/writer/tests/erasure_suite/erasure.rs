@@ -3161,9 +3161,9 @@ async fn terminal_retention_ends_early_only_for_a_whole_database_destroy() {
     let collector = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
     cell.set_keeper_interval(3_000, 3_001);
 
-    cell.keyrings.lineages().revoke_custody(rtdb_keys::names::LineageId(DATABASE.into_bytes()), DATABASE.into_bytes(), [1; 16]).await.unwrap();
+    cell.keyrings.lineages().unwrap().revoke_custody(rtdb_keys::names::LineageId(DATABASE.into_bytes()), DATABASE.into_bytes(), [1; 16]).await.unwrap();
     assert_eq!(collector.retained_disposal_until_for_test(ended).await, Some(until));
-    cell.keyrings.lineages().delete(rtdb_keys::names::LineageId(DATABASE.into_bytes())).await.unwrap();
+    cell.keyrings.lineages().unwrap().delete(rtdb_keys::names::LineageId(DATABASE.into_bytes())).await.unwrap();
     assert_eq!(collector.retained_disposal_until_for_test(ended).await, None);
     collector.dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
 }
@@ -5205,7 +5205,7 @@ async fn disposing_an_inherited_family_root_retires_the_adopted_lineage_key() {
         .disposal_settled(CHILD).await.unwrap().expect("disposal settled");
     assert_eq!(settlement.end, end);
     assert!(!families.holds(FOUNDER).await.unwrap(), "the adopted key goes with the family's last member here");
-    assert!(erasure.units().keys().lineages().retired(LineageId(FOUNDER.into_bytes())).await.unwrap());
+    assert!(erasure.units().keys().lineages().unwrap().retired(LineageId(FOUNDER.into_bytes())).await.unwrap());
     assert!(!birth_records::has_birth(store, CHILD).await.unwrap(), "the root's birth record goes after the key");
 }
 

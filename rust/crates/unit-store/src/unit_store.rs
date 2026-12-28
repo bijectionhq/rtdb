@@ -18,7 +18,9 @@ use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use crate::artefact_io::{ArtefactStager, LocalArtefactStager};
 use rtdb_recovery_proof::replaced::ControlStatements;
-use rtdb_keys::keyrings::{Keyring, KeyringCommit, ObjectErasure, PublicationKeys, RangeLease, UnitKeyrings};
+#[cfg(feature = "key-home")]
+use rtdb_keys::keyrings::{KeyringCommit, ObjectErasure};
+use rtdb_keys::keyrings::{Keyring, PublicationKeys, RangeLease, UnitKeyrings};
 use rtdb_storage_encoding::page_layout::{PageLayout, Paging};
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names::UnitSeal};
 
@@ -585,6 +587,7 @@ impl UnitStore {
 
     /// Applies `edits` to the keyring `ring` names, as [`UnitKeyrings::erase`] does, and drops this node's plaintext of
     /// every object they name before returning.
+    #[cfg(feature = "key-home")]
     pub async fn erase(&self, ring: KeyringId, generation: std::num::NonZeroU64, edits: &[ObjectErasure]) -> Result<KeyringCommit> {
         let erased = self.keys.erase(ring, generation, edits).await;
         self.forget_objects(edits.iter().map(|edit| &edit.object));
@@ -2233,7 +2236,7 @@ mod tests {
     /// Punctures every page of `unit`'s object from another node, whose keyrings share this one's key home and clock.
     async fn puncture_elsewhere(store: &UnitStore, raw: &Raw, unit: &ObjectKey, clock: &Arc<ManualLeaseClock>) {
         let seal = UnitHeader::parse(unit, &raw.read_object(unit, ObjectRead::Whole).await.unwrap()).unwrap().seal;
-        let elsewhere = UnitKeyrings::with_clock(Arc::clone(store.keys().lineages()), clock.clone());
+        let elsewhere = UnitKeyrings::with_clock(Arc::clone(store.keys().lineages().unwrap()), clock.clone());
         elsewhere.puncture_object(unit, seal).await.unwrap();
     }
 

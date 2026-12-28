@@ -12873,6 +12873,15 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Run `cargo check --locked -p rtdb-query --no-default-features`, `cargo check --locked -p rtdb-query --features persisted`, `cargo test --locked -p rtdb-fold-persisted parquet` and `cargo test --locked -p rtdb-adapter-feeds adapter_changes`.
   Verify Cargo resolution and lockfile, both codec configurations, and the query and fold Verus and Link areas against the new feature boundary.
 
+- refactor(keys): isolate publication key homes from directory stores (unverified)
+  Run the crate-graph Python unit suite, including the directory dependency regression, after the implementation-only restriction ends.
+  Verify locked Cargo resolution, self dev-dependencies and feature unification across keys, recovery, unit-store, reclaim-ledger, embedded, both directory ABIs, ephemeral and hosted builds.
+  Inspect the resolved external paths to confirm only Logkeeper's local journal reaches its own key home from the directory ABIs.
+  Exercise the live-head refusal regression, directory restart, query and SQL reads, shared-build isolation, hosted publication, lease expiry, puncture, late writes, erasure and regional recovery.
+  Recheck the keyring, lease, recovery and reclaim proofs, shell coverage and in-place feature selection with the hosted modules enabled.
+  The manifest checks leave the same 88 Logkeeper quarantine diagnostics in ideal, six host-effect findings in embedded and local-log in purity, and six vocabulary findings in unit-store, writer, query and typed-memory.
+  Reconcile those boundaries and vocabulary counts independently.
+
 - refactor(identity): retire keeper enrollment from the RTDB cell CA (Wave 40 Lane 1, source review only)
   Reconcile the identity URN codec, issuance and evidence checks, identity-issuer bootstrap, cell peer and membership matches, pool validators, deploy and adapter-services callers with the three RTDB pool kinds.
   Check the identity-aws manifest for unused quick-xml and sha2 dependencies after removing the EC2 client.

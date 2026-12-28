@@ -116,7 +116,7 @@ impl HostedCell {
                 terminals: None,
                 objects: ObjectRetirement::new(Arc::new(retirement)),
             },
-        ));
+        ).unwrap());
         let marks = rtdb_store::register::RegisterStore::in_memory();
         let masking_marks = rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             marks.clone(), domain.as_str().to_owned(),

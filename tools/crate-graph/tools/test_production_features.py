@@ -60,6 +60,18 @@ class ProductionFeatures(unittest.TestCase):
         self.assertIn(("rtdb-query", "persisted"), hosted.requests)
         self.assertTrue(persisted | {"parquet", "keyhome"} <= hosted.reached)
 
+    def test_directory_roots_reject_transitive_publication_and_snapshot_dependencies(self):
+        packages = clean()
+        packages["rtdb-embedded"][0].append(dep("rtdb-keys", ["key-home"]))
+        packages["rtdb-keys"] = ([dep("keyhome", optional=True)], {"key-home": ["dep:keyhome"]})
+        packages["rtdb-embedded"][0].append(dep("rtdb-fold-persisted", ["parquet"]))
+        packages["rtdb-fold-persisted"] = ([dep("parquet", optional=True)], {"parquet": ["dep:parquet"]})
+        self.assertCountEqual(production_features.problems(meta(**packages)), [
+            f"{root} links {package} by default"
+            for root in ("rtdb-embedded", "rtdb-ffi", "rtdb-ffi-sql")
+            for package in ("keyhome", "parquet")
+        ])
+
     def test_arrow_is_opt_in_across_the_client_and_model(self):
         packages = clean()
         packages["rtdb-client-api"] = ([dep("rtdb-typed-model")], {"arrow": ["rtdb-typed-model/arrow"]})
