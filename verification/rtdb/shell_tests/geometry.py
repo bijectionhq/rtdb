@@ -33,12 +33,14 @@ class GeometryShellTests(ShellCase):
             self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
 
     def test_native_spatial_operands_follow_the_selected_operation(self):
-        prepare = "native spatial operands use the declared preparation and only classify flags its right operand as a region"
+        prepare = "native spatial operands use their exact box flags and the declared preparation"
         for law, original, mutant in (
-            (prepare, "first, space, false, operation.preparation()", "first, space, false, Preparation::Metric"),
-            (prepare, "operation == SpatialOperation::Classify,\n            operation.preparation(),",
-             "operation == SpatialOperation::Classify,\n            Preparation::Metric,"),
-            (prepare, "operands.get(1)", "operands.get(0)"),
+            (prepare, "exact_boxes(operation, first, operands.get(1))", "exact_boxes(operation, first, None)"),
+            (prepare, "first, space, left_box", "first, space, right_box"),
+            (prepare, "left_box, operation.preparation()", "left_box, predicates::prepared::Preparation::Metric"),
+            (prepare, "right_box,\n            operation.preparation(),", "left_box,\n            operation.preparation(),"),
+            (prepare, "right_box,\n            operation.preparation(),", "right_box,\n            predicates::prepared::Preparation::Metric,"),
+            (prepare, "let right = match operands.get(1)", "let right = match operands.get(0)"),
             ("native spatial arity is checked against the selected operator",
              "step::arity(count, operation.arity())", "step::arity(count, 2)"),
             ("native spatial arity is checked before null propagation",

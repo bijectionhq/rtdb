@@ -8,7 +8,6 @@ use evaluation_step as step;
 mod evaluation_w29_step;
 use evaluation_w29_step::{OperandShape, box_pair, exact_box, meeting_answer, operand_shape};
 
-use anyhow::Context;
 use serde::{Deserialize, Serialize};
 
 use crate::{GeometrySpace, Kind, predicates};
@@ -259,7 +258,7 @@ pub fn admit_operand(
     exact_region: bool,
     preparation: crate::predicates::prepared::Preparation,
     work: &mut crate::GeometryWork,
-) -> anyhow::Result<AdmittedOperand> {
+) -> Result<AdmittedOperand, crate::GeometryRefusal> {
     use crate::{GeometryDeclaration, Gv, Size};
     let declaration = GeometryDeclaration { space: space.clone(), size: Size::Large };
     let shape = operand_shape(
@@ -277,16 +276,12 @@ pub fn admit_operand(
     })
 }
 
-fn quantity(value: &crate::Gv, name: &str) -> anyhow::Result<f64> {
-    let value = value
+fn quantity(value: &crate::Gv, name: &str) -> Result<f64, crate::GeometryRefusal> {
+    value
         .get(name)
         .and_then(crate::number)
-        .context("A spatial quantity requires a finite number")?;
-    anyhow::ensure!(
-        value.is_finite(),
-        "A spatial quantity requires a finite number"
-    );
-    Ok(value)
+        .filter(|number| number.is_finite())
+        .ok_or_else(|| crate::invalid("A spatial quantity requires a finite number"))
 }
 
 fn field_count(value: &crate::Gv) -> Option<usize> {
@@ -309,23 +304,22 @@ impl predicates::BoxRegion {
 }
 
 /// Admit the same closed WGS84 bounds for index selection and residual evaluation.
-pub fn box_region(value: &crate::Gv) -> anyhow::Result<predicates::BoxRegion> {
+pub fn box_region(value: &crate::Gv) -> Result<predicates::BoxRegion, crate::GeometryRefusal> {
     predicates::BoxRegion {
         west: quantity(value, "west")?,
         east: quantity(value, "east")?,
         south: quantity(value, "south")?,
         north: quantity(value, "north")?,
-    }.admit_fields(field_count(value)).context("A box requires WGS84 west, south, east and north bounds")
+    }.admit_fields(field_count(value)).ok_or_else(|| crate::invalid("A box requires WGS84 west, south, east and north bounds"))
 }
 
 fn admit_box(
     value: &crate::Gv, space: &GeometrySpace, exact_region: bool,
     preparation: predicates::prepared::Preparation, work: &mut crate::GeometryWork,
-) -> anyhow::Result<AdmittedOperand> {
-    anyhow::ensure!(
-        *space == GeometrySpace::wgs84_xy(),
-        "Box bounds require WGS84 XY"
-    );
+) -> Result<AdmittedOperand, crate::GeometryRefusal> {
+    if *space != GeometrySpace::wgs84_xy() {
+        return Err(crate::invalid("Box bounds require WGS84 XY"));
+    }
     let bounds = box_region(value)?;
     Ok(if exact_region {
         AdmittedOperand::Box(bounds)
@@ -342,25 +336,25 @@ fn admit_box(
 
 fn admit_circle(
     value: &crate::Gv, declaration: &crate::GeometryDeclaration, work: &mut crate::GeometryWork,
-) -> anyhow::Result<AdmittedOperand> {
-    anyhow::ensure!(
-        declaration.space == GeometrySpace::wgs84_xy(),
-        "Circle regions require WGS84 XY"
-    );
-    anyhow::ensure!(
-        step::circle_shape(field_count(value)),
-        "A circle has center and radius_m"
-    );
+) -> Result<AdmittedOperand, crate::GeometryRefusal> {
+    if declaration.space != GeometrySpace::wgs84_xy() {
+        return Err(crate::invalid("Circle regions require WGS84 XY"));
+    }
+    if !step::circle_shape(field_count(value)) {
+        return Err(crate::invalid("A circle has center and radius_m"));
+    }
     let radius_m = quantity(value, "radius_m")?;
-    anyhow::ensure!(radius_m >= 0.0, "A circle radius is non-negative metres");
+    if radius_m < 0.0 {
+        return Err(crate::invalid("A circle radius is non-negative metres"));
+    }
     let center = crate::admit_declared_with_work(
-        value.get("center").context("A circle requires a center")?,
+        value.get("center").ok_or_else(|| crate::invalid("A circle requires a center"))?,
         &[Kind::Point],
         declaration,
         work,
     )?;
     let crate::Coords::Point(center) = center.coords else {
-        return Err(crate::invalid("A circle requires a non-empty center").into());
+        return Err(crate::invalid("A circle requires a non-empty center"));
     };
     Ok(AdmittedOperand::Circle { center, radius_m })
 }
@@ -416,22 +410,16 @@ pub fn evaluate_values(
     space: &GeometrySpace,
     operands: &[crate::Gv],
     work: &mut crate::GeometryWork,
-) -> anyhow::Result<SpatialResult> {
+) -> Result<SpatialResult, crate::GeometryRefusal> {
     require_arity(operation, operands.len())?;
     work.charge(1)?;
     if operands
         .iter()
         .any(|value| matches!(value, crate::Gv::Null))
     {
-        return Ok(evaluate(
-            operation,
-            space,
-            Operand::Absent,
-            Operand::Absent,
-            work,
-        )?);
+        return evaluate(operation, space, Operand::Absent, Operand::Absent, work);
     }
-    let first = operands.first().context("A spatial operation requires an operand")?;
+    let first = operands.first().ok_or_else(|| crate::invalid("A spatial operation requires an operand"))?;
     let (left_box, right_box) = exact_boxes(operation, first, operands.get(1));
     let left = admit_operand(first, space, left_box, operation.preparation(), work)?;
     let right = match operands.get(1) {
@@ -444,13 +432,7 @@ pub fn evaluate_values(
         )?,
         None => AdmittedOperand::Absent,
     };
-    Ok(evaluate(
-        operation,
-        space,
-        left.borrow(),
-        right.borrow(),
-        work,
-    )?)
+    evaluate(operation, space, left.borrow(), right.borrow(), work)
 }
 
 /// Which of the operands keep their box.
@@ -465,17 +447,16 @@ fn exact_boxes(operation: SpatialOperation, first: &crate::Gv, second: Option<&c
     )
 }
 
-fn require_arity(operation: SpatialOperation, count: usize) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        step::arity(count, operation.arity()),
-        "Native operation has an invalid number of operands"
-    );
+fn require_arity(operation: SpatialOperation, count: usize) -> Result<(), crate::GeometryRefusal> {
+    if !step::arity(count, operation.arity()) {
+        return Err(crate::invalid("Native operation has an invalid number of operands"));
+    }
     Ok(())
 }
 
 /// Spatial SDK binding with the same operators as native reads.
-pub fn invoke(request: serde_json::Value) -> anyhow::Result<serde_json::Value> {
-    let request: SpatialEvaluation = serde_json::from_value(request)?;
+pub fn invoke(request: serde_json::Value) -> Result<serde_json::Value, crate::GeometryRefusal> {
+    let request: SpatialEvaluation = serde_json::from_value(request).map_err(crate::invalid)?;
     if let Err(refusal) = request.space.validate_kernel() {
         return Ok(reply(
             Err(refusal),
@@ -484,16 +465,10 @@ pub fn invoke(request: serde_json::Value) -> anyhow::Result<serde_json::Value> {
     }
     require_arity(request.operation, request.operands.len())?;
     let mut work = GeometryLimits::start(request.allowance);
-    let value = work.scoped(|work| -> anyhow::Result<serde_json::Value> {
+    let value = work.scoped(|work| {
         let operands: Vec<_> = request.operands.iter().map(crate::Gv::from).collect();
-        Ok(evaluate_values(request.operation, &request.space, &operands, work)?.into())
+        evaluate_values(request.operation, &request.space, &operands, work).map(serde_json::Value::from)
     });
-    let value = value.map_err(
-        |error| match error.downcast::<crate::GeometryRefusal>() {
-            Ok(refusal) => refusal,
-            Err(error) => crate::invalid(error),
-        },
-    );
     Ok(reply(value, work.usage()))
 }
 
@@ -565,8 +540,20 @@ mod evaluation_tests {
             serde_json::json!({"space":crate::GeometrySpace::wgs84_xy(),"operation":"intersects","operands":[]}),
             serde_json::json!({"space":crate::GeometrySpace::wgs84_xy(),"operation":"intersects","operands":[{"type":"Point","coordinates":[0,0,1]},null],"fallback":true}),
         ] {
-            assert!(super::invoke(request).is_err());
+            assert_eq!(super::invoke(request).unwrap_err().code, crate::GeometryRefusalCode::InvalidGeometry);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn spatial_work_refusals_keep_the_bound_in_the_reply() -> anyhow::Result<()> {
+        let reply = super::invoke(serde_json::json!({
+            "space": crate::GeometrySpace::wgs84_xy(), "operation": "distance",
+            "operands": [null, null], "allowance": {"steps": 0, "allocated_bytes": 64}
+        }))?;
+        assert_eq!(reply["refusal"]["code"], "SpatialWorkLimit");
+        assert_eq!(reply["refusal"]["bound"], serde_json::json!({"kind": "geometry_work_steps", "limit": 0}));
+        assert_eq!(reply["usage"]["steps"], 0);
         Ok(())
     }
 }
