@@ -205,32 +205,14 @@ impl ExpressionAttachment {
 
     fn bind(self, input: Arc<Relation>) -> Result<Arc<Relation>> {
         let relation = match self {
-            Self::SingleJoin { dependent, output } => {
-                let schema = input.schema().concat(&Schema::new(vec![output.clone()])?)?;
-                let [source] = dependent.schema().fields() else {
-                    return Err(error("Scalar subquery requires a single column"));
-                };
-                let field = Field { data_type: source.data_type.clone(), ..output };
-                let expr = source.expression();
-                let right = Arc::new(dependent.project(vec![NamedExpr { field, expr }])?);
-                Relation::new(schema, RelationNode::Join { left: input, right, kind: JoinKind::Single, condition: None })?
-            }
+            Self::SingleJoin { dependent, output } => single_join(input, dependent, output)?,
             Self::Apply { dependent, arguments, kind, output } => {
-                let schema = input.schema().concat(&Schema::new(vec![output.clone()])?)?;
+                let schema = appended_schema(&input, &output)?;
                 Relation::new(schema, RelationNode::Apply { input, dependent, arguments, kind, output: Some(output) })?
             }
-            Self::Materialize(expression) => {
-                let mut expressions = input
-                    .schema()
-                    .fields()
-                    .iter()
-                    .map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
-                    .collect::<Vec<_>>();
-                expressions.push(expression);
-                input.project(expressions)?
-            }
+            Self::Materialize(expression) => materialized(input, expression)?,
             Self::Mark { dependent, arguments, comparison, output } => {
-                let schema = input.schema().concat(&Schema::new(vec![output.clone()])?)?;
+                let schema = appended_schema(&input, &output)?;
                 Relation::new(
                     schema,
                     RelationNode::Mark { input, dependent, arguments, condition: None, comparison, output },
@@ -242,6 +224,35 @@ impl ExpressionAttachment {
         };
         Ok(Arc::new(relation))
     }
+}
+
+/// The columns of the input with one more behind them.
+fn appended_schema(input: &Relation, output: &Field) -> Result<Schema> {
+    input.schema().concat(&Schema::new(vec![output.clone()])?)
+}
+
+/// The input beside the one row of a dependent query that reads nothing of it.
+fn single_join(input: Arc<Relation>, dependent: Arc<Relation>, output: Field) -> Result<Relation> {
+    let schema = appended_schema(&input, &output)?;
+    let [source] = dependent.schema().fields() else {
+        return Err(error("Scalar subquery requires a single column"));
+    };
+    let field = Field { data_type: source.data_type.clone(), ..output };
+    let expr = source.expression();
+    let right = Arc::new(dependent.project(vec![NamedExpr { field, expr }])?);
+    Relation::new(schema, RelationNode::Join { left: input, right, kind: JoinKind::Single, condition: None })
+}
+
+/// The input with the value of one expression computed behind its columns.
+fn materialized(input: Arc<Relation>, expression: NamedExpr) -> Result<Relation> {
+    let mut expressions = input
+        .schema()
+        .fields()
+        .iter()
+        .map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
+        .collect::<Vec<_>>();
+    expressions.push(expression);
+    input.project(expressions)
 }
 
 pub(crate) fn aggregate_relation(

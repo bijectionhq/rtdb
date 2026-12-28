@@ -1422,11 +1422,11 @@ fn aggregate_function(name: &str) -> Option<OrdinaryAggregate> {
     lowering_step::aggregate_named(&name.to_lowercase())
 }
 
-/// Unmodified two-argument ST_Union resolves to the binary overlay scalar; one-argument or modified calls bind as the aggregate.
 pub(crate) fn is_modified(over: bool, filter: bool, within_group: bool, quantified: bool, ordered: bool) -> bool {
     step::is_modified(over, filter, within_group, quantified, ordered)
 }
 
+/// Unmodified two-argument ST_Union resolves to the binary overlay scalar; one-argument or modified calls bind as the aggregate.
 pub(crate) fn is_ordinary_aggregate_call(raw_name: &str, arity: usize, modified: bool) -> bool {
     match aggregate_function(raw_name) {
         Some(OrdinaryAggregate::StUnion) => arity != 2 || modified,
