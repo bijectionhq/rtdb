@@ -23,6 +23,14 @@ pub struct TimeWindow {
 }
 
 impl TimeWindow {
+    /// Logkeeper already applied the clock allowances to this bound.
+    pub fn from_bound(bound_us: u64, skew_us: u64) -> Option<Self> {
+        let bound_us = i64::try_from(bound_us).ok()?;
+        let upper = Timestamp(bound_us.checked_add_unsigned(skew_us)?);
+        if upper.0 == i64::MAX { return None; }
+        Some(Self { lower: TrustedTime { bound_us, skew_us }, upper })
+    }
+
     pub fn from_readings(lo: i64, hi: i64, ahead_us: u64, behind_us: u64) -> Option<Self> {
         if lo > hi { return None; }
         let bound_us = lo.checked_sub_unsigned(ahead_us)?;

@@ -202,13 +202,13 @@ impl Client {
     }
 
     pub fn backend(&self) -> impl rtdb_log::RtdbLog + use<> {
-        rtdb_log::Adapter::bind(self.log.clone(), 0)
+        rtdb_log::Adapter::bind(self.log.clone())
     }
 
     pub fn execute<T: Send + 'static, F: Future<Output = T>>(
         &self, work: impl FnOnce(rtdb_log::Adapter) -> F + Send + 'static,
     ) -> io::Result<T> {
-        self.run(move |log| work(rtdb_log::Adapter::bind(log, 0)))
+        self.run(move |log| work(rtdb_log::Adapter::bind(log)))
     }
 
     pub fn clock(&self) -> io::Result<ClockReading> {

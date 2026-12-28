@@ -4,12 +4,18 @@ use rtdb_storage_encoding::coord::{DatabaseId, Lsn, WriterEpoch};
 use crate::{AppendBatch, CommitProof, LogCursor, MutationError, StorageRefusal, proof::portable};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Generation(pub(crate) logkeeper::Generation);
+pub struct Generation {
+    epoch: WriterEpoch,
+    token: [u8; 24],
+}
 
 impl Generation {
-    pub fn epoch(self) -> WriterEpoch { WriterEpoch(self.0.seen_at().0) }
-    pub fn bytes(self) -> [u8; 24] { self.0.bytes() }
-    pub fn decode(bytes: &[u8]) -> Option<Self> { logkeeper::Generation::decode(bytes).map(Self) }
+    pub(crate) fn observed(epoch: u64, token: [u8; 24]) -> Self {
+        Self { epoch: WriterEpoch(epoch), token }
+    }
+
+    pub fn epoch(self) -> WriterEpoch { self.epoch }
+    pub fn bytes(self) -> [u8; 24] { self.token }
 }
 
 #[derive(Clone, Debug)]
@@ -93,14 +99,19 @@ pub struct Writer(pub(crate) logkeeper::Writer);
 
 impl Writer {
     pub fn database(&self) -> DatabaseId { DatabaseId::from_log_number(self.0.log_ref().log.0) }
-    pub fn generation(&self) -> Generation { Generation(self.0.generation()) }
+    pub fn generation(&self) -> Generation {
+        let held = self.0.generation();
+        Generation::observed(held.seen_at().0, held.bytes())
+    }
     pub fn leads(&self) -> bool { self.0.leads() }
 
     /// A generation-bound decision must be reconsidered by the caller after a roll.
     pub async fn append_on(&self, expected: Generation, batch: AppendBatch) -> AppendOutcome {
         if batch.database != self.database() { return AppendOutcome::Refused(StorageRefusal::Invalid); }
         if batch.epoch() != expected.epoch() { return AppendOutcome::Refused(StorageRefusal::Invalid); }
-        self.0.append_on(expected.0, logkeeper::Lsn(batch.at.0), batch.payloads).await.into()
+        let held = self.0.generation();
+        if held.bytes() != expected.bytes() { return AppendOutcome::NeedsRoll(RollReason::GenerationChanged); }
+        self.0.append_on(held, logkeeper::Lsn(batch.at.0), batch.payloads).await.into()
     }
 
     /// For frames whose meaning survives a change of generation.

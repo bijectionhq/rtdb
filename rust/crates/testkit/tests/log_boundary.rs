@@ -14,8 +14,8 @@ fn scope(pool: &str) -> Scope {
 #[tokio::test]
 async fn hosted_proof_binds_the_database_position_and_every_control() {
     let cluster = TestCluster::builder().cluster("cell-a").scope("domain-a").group("pool-a").build();
-    assert!(Adapter::hosted(cluster.log(Node(0)), &scope("pool-b"), 0).is_err());
-    let log = Adapter::hosted(cluster.log(Node(1)), &scope("pool-a"), 0).unwrap();
+    assert!(Adapter::hosted(cluster.log(Node(0)), &scope("pool-b")).is_err());
+    let log = Adapter::hosted(cluster.log(Node(1)), &scope("pool-a")).unwrap();
     let db = DatabaseId([4; 16]);
     log.birth(db, root_digest(b"birth")).await.unwrap();
     let writer = log.open_writer(db).await.unwrap();

@@ -31,10 +31,14 @@ pub enum OperatorError {
 /// Logkeeper verifies the signature before it records the declaration.
 pub fn destruction_message(cell: &CellName, source: SourceId, store: StoreId) -> Vec<u8> {
     let mut bytes = b"logkeeper/store-destroyed/v1\0".to_vec();
+    append_store(&mut bytes, cell, source, store);
+    bytes
+}
+
+fn append_store(bytes: &mut Vec<u8>, cell: &CellName, source: SourceId, store: StoreId) {
     bytes.extend_from_slice(&source.0.to_be_bytes());
     bytes.extend_from_slice(&store.0.to_be_bytes());
     bytes.extend_from_slice(cell.as_str().as_bytes());
-    bytes
 }
 
 struct Authority(Arc<dyn Operator>);
@@ -43,7 +47,7 @@ impl logkeeper::StoreDestructionAuthority for Authority {
     fn statement<'a>(
         &'a self, cluster: &'a logkeeper::ClusterId, scope: &'a logkeeper::ScopeId,
         keeper: logkeeper::KeeperId, store: logkeeper::StoreIncarnation,
-    ) -> BoxFuture<'a, Result<logkeeper::StoreDestroyed, logkeeper::Refusal>> {
+    ) -> BoxFuture<'a, Result<Vec<u8>, logkeeper::Refusal>> {
         Box::pin(async move {
             let cell = log_address::cell(cluster).map_err(|_| logkeeper::Refusal::Unauthorized)?;
             let domain = log_address::domain(scope).map_err(|_| logkeeper::Refusal::Unauthorized)?;
@@ -52,7 +56,9 @@ impl logkeeper::StoreDestructionAuthority for Authority {
                     OperatorError::Unauthorized => logkeeper::Refusal::Unauthorized,
                     OperatorError::Unavailable => logkeeper::Refusal::Transient,
                 })?;
-            Ok(logkeeper::StoreDestroyed { cluster: cluster.clone(), keeper, store, signature })
+            let mut statement = signature.to_vec();
+            append_store(&mut statement, &cell, SourceId(keeper.0), StoreId(store.0));
+            Ok(statement)
         })
     }
 }

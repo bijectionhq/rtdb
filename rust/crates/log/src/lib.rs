@@ -63,24 +63,23 @@ pub trait RtdbLog: TimeOracle {
     fn admin(&self) -> Admin;
 }
 
-/// The backend and immutable deployment policy are the only inputs retained across calls.
+/// The scoped backend supplies already bounded time, including the round trip.
 pub struct Adapter {
     backend: Arc<dyn LogBackend>,
-    max_skew_us: u64,
 }
 
 impl Adapter {
-    pub fn hosted(client: logkeeper::Log, scope: &Scope, max_skew_us: u64) -> Result<Self, StorageRefusal> {
+    pub fn hosted(client: logkeeper::Log, scope: &Scope) -> Result<Self, StorageRefusal> {
         let actual = client.log_ref_of(logkeeper::LogId(0));
         let expected = log_address::group_ref(scope);
         if actual.cluster != expected.cluster || actual.owner != expected.owner {
             return Err(StorageRefusal::Unauthorized);
         }
-        Ok(Self::bind(client, max_skew_us))
+        Ok(Self::bind(client))
     }
 
-    pub fn bind(backend: impl LogBackend + 'static, max_skew_us: u64) -> Self {
-        Self { backend: Arc::new(backend), max_skew_us }
+    pub fn bind(backend: impl LogBackend + 'static) -> Self {
+        Self { backend: Arc::new(backend) }
     }
 
     fn address(&self, database: DatabaseId) -> logkeeper::LogRef {
@@ -100,7 +99,7 @@ impl RtdbLog for Adapter {
     }
 
     async fn birth(&self, database: DatabaseId, digest: [u8; 32]) -> Result<(), MutationError> {
-        self.backend.writer().birth(&self.address(database), logkeeper::Birth::empty(digest)).await?;
+        self.backend.writer().birth(&self.address(database), digest).await?;
         Ok(())
     }
 
@@ -117,7 +116,7 @@ impl RtdbLog for Adapter {
         let Some(state) = observed else { return Ok(None) };
         if state.owner != self.address(database).owner { return Ok(None); }
         Ok(Some(match state.phase {
-            logkeeper::Phase::Open { generation } => State::Writing(Generation(generation)),
+            logkeeper::Phase::Open { generation } => State::Writing(Generation::observed(generation.seen_at().0, generation.bytes())),
             logkeeper::Phase::Sealed { through, root } => State::Parked { through: Lsn(through.0), digest: root },
             logkeeper::Phase::Ended { through, by: logkeeper::EndedBy::Close { .. }, .. } => State::Closed { through: Lsn(through.0) },
             logkeeper::Phase::Ended { through, by: logkeeper::EndedBy::Loss, .. } => State::Lost { through: Lsn(through.0) },
@@ -171,21 +170,27 @@ impl RtdbLog for Adapter {
 
 impl Adapter {
     async fn sample(&self) -> Result<TimeWindow, StorageRefusal> {
-        let address = self.backend.log_ref_of(logkeeper::LogId(0));
-        let group = logkeeper::GroupRef { cluster: address.cluster, owner: address.owner };
-        let round = self.backend.client().witness(&group).await
-            .map_err(|error| error.refusal(logkeeper::Lsn(0)))?;
-        let mut ahead = self.max_skew_us;
-        let mut behind = self.max_skew_us;
-        if round.answers.is_empty() || round.time.lo > round.time.hi {
-            return Err(StorageRefusal::IntegrityFault);
-        }
-        for answer in round.answers {
-            if !answer.clock_bounds.is_valid() { return Err(StorageRefusal::IntegrityFault); }
-            ahead = ahead.max(answer.clock_bounds.max_ahead_us);
-            behind = behind.max(answer.clock_bounds.max_behind_us);
-        }
-        TimeWindow::from_readings(round.time.lo, round.time.hi, ahead, behind).ok_or(StorageRefusal::Invalid)
+        let time = self.backend.trusted_time().await?;
+        public_window(time)
+    }
+}
+
+fn public_window(time: logkeeper::TrustedTime) -> Result<TimeWindow, StorageRefusal> {
+    TimeWindow::from_bound(time.bound_us, time.skew_us).ok_or(StorageRefusal::Invalid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_backend_bound_is_already_adjusted_for_clock_error() {
+        let window = public_window(logkeeper::TrustedTime { bound_us: 100, skew_us: 9 }).unwrap();
+        assert_eq!(window.lower().bound_us(), 100);
+        assert_eq!(window.lower().skew_us(), 9);
+        assert_eq!(window.upper().0, 109);
+        assert!(public_window(logkeeper::TrustedTime { bound_us: u64::MAX, skew_us: 0 }).is_err());
+        assert!(public_window(logkeeper::TrustedTime { bound_us: 1, skew_us: u64::MAX }).is_err());
     }
 }
 
@@ -205,13 +210,13 @@ pub struct ClusterConnection {
 
 #[cfg(feature = "stream")]
 impl ClusterConnection {
-    pub async fn connect(&self, scope: &Scope, max_skew_us: u64) -> Result<Adapter, StorageRefusal> {
+    pub async fn connect(&self, scope: &Scope) -> Result<Adapter, StorageRefusal> {
         let client = logkeeper::Log::connect(&self.bootstrap, self.credentials.clone()).await
             .map_err(|why| match why {
                 logkeeper::ConnectError::Identity(_) => StorageRefusal::Unauthorized,
                 logkeeper::ConnectError::Config(_) => StorageRefusal::Invalid,
                 logkeeper::ConnectError::NoExecutor => StorageRefusal::Transient,
             })?;
-        Adapter::hosted(client, scope, max_skew_us)
+        Adapter::hosted(client, scope)
     }
 }

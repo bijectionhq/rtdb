@@ -214,7 +214,8 @@ rule DiscoverCommits {
 }
 
 -- A trusted time is a conservative lower bound in microseconds from an authenticated round.
--- Use the larger of the configured skew allowance and the signed allowances for each direction.
+-- The backend has already applied clock and round-trip allowances to both bounds.
+-- The upper endpoint equals the returned bound plus the returned interval width.
 -- Apply the margin once and refuse an unrepresentable bound.
 -- A lower bound may expire an existing lease.
 -- A new lease following a completed operation starts at the upper bound of a subsequent round.

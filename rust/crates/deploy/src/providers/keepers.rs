@@ -15,7 +15,6 @@ pub struct PoolConnection {
 
 pub struct HostedLogs {
     pub pools: BTreeMap<Scope, PoolConnection>,
-    pub max_skew_us: u64,
     pub pool_keks: Arc<dyn rtdb_cell_registers::pool_kek::PoolKeks>,
 }
 
@@ -28,7 +27,7 @@ impl HostedLogs {
 #[async_trait::async_trait]
 impl Directory for HostedLogs {
     async fn connect(&self, scope: &Scope) -> Result<Arc<dyn RtdbLog>> {
-        let client = self.pool(scope)?.cluster.connect(scope, self.max_skew_us).await
+        let client = self.pool(scope)?.cluster.connect(scope).await
             .map_err(StorageRefusal::anomaly)?;
         Ok(Arc::new(client))
     }
