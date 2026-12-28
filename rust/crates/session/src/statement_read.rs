@@ -131,14 +131,6 @@ impl StatementAdmission {
         Ok(self)
     }
 
-    pub fn with_narrowed_reader_scope(
-        mut self,
-        requested: Option<&std::collections::BTreeSet<Vec<u8>>>,
-    ) -> Result<Self> {
-        self.read = self.read.with_narrowed_reader_scope(requested)?;
-        Ok(self)
-    }
-
     pub fn with_traffic_lane(mut self, lane: rtdb_budget::traffic_lane::TrafficLane) -> Self {
         self.read = self.read.with_traffic_lane(lane);
         self
@@ -160,14 +152,6 @@ pub struct StatementPreparation(QueryAdmission);
 impl StatementPreparation {
     pub fn binding(&self) -> StatementBinding<'_> {
         StatementBinding(self.0.binding())
-    }
-
-    pub fn with_narrowed_reader_scope(
-        mut self,
-        requested: Option<&std::collections::BTreeSet<Vec<u8>>>,
-    ) -> Result<Self> {
-        self.0 = self.0.with_narrowed_reader_scope(requested)?;
-        Ok(self)
     }
 }
 
@@ -332,16 +316,12 @@ impl Session {
         result
     }
 
-    /// Captures a statement read pinned to an optional exact `LogCut` (admitting scoped and
-    /// unrestricted readers alike while enforcing `ScopeFilter` and live erasure masks), an
-    /// optional default valid-time `AS OF` timestamp or half-open valid-time range, and an
-    /// optional fail-closed read-filter narrowing set.
+    /// Captures a statement read at the requested cut and valid time.
     pub async fn capture_statement_read_at(
         &mut self,
         exact_cut: Option<Cut>,
         valid_at: Option<Timestamp>,
         valid_range: Option<rtdb_value::time::Interval>,
-        read_filter: Option<&std::collections::BTreeSet<Vec<u8>>>,
         cancellation: &CancellationToken,
     ) -> Result<(QueryBasis<QueryCapture<Database>>, StatementRead)> {
         let same_db = match exact_cut {
@@ -351,7 +331,7 @@ impl Session {
         let cut = match (statement_read_step::exact_cut_route(exact_cut.is_some(), same_db), exact_cut) {
             (statement_read_step::ExactCutRoute::DefaultRead, _) | (_, None) => {
                 let (basis, context) = self
-                    .read_context_with_valid_at(valid_at, valid_range, read_filter, cancellation)
+                    .read_context_with_valid_at(valid_at, valid_range, cancellation)
                     .await?;
                 return Ok((basis, StatementRead::new(context)));
             }
@@ -378,8 +358,7 @@ impl Session {
             .query_admission_at(&basis, selector, cancellation)
             .await?
             .with_default_valid_time(valid_at)?
-            .with_default_valid_time_range(valid_range)?
-            .with_narrowed_reader_scope(read_filter)?;
+            .with_default_valid_time_range(valid_range)?;
         let context = read.open(Default::default())?;
         Ok((basis, StatementRead::new(context)))
     }

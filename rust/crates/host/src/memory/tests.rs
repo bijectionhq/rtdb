@@ -138,7 +138,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     use rtdb_cell::lifecycle::desk::GenesisDatabase;
     use rtdb_cell_registers::name::DatabaseName;
     use rtdb_store::register::{Db, Pool};
-    use rtdb_trust::acl::{Coverage, LabelCoverage};
+    use rtdb_trust::acl::{Coverage};
     use rtdb_crypto::evidence::PoolSigner;
     use rtdb_trust::{
         access::{Access, AssignmentRoot},

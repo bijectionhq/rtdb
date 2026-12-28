@@ -8,7 +8,7 @@ use rtdb_tx_contract::receipt::Receipt;
 use {rtdb_value::{error::{Anomaly, Key, Result}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use tokio_util::sync::CancellationToken;
 
-use crate::{AdmittedQuery, ServingScope, connection::Writer, statement_read::MaterializedDelivery};
+use crate::{connection::Writer, statement_read::MaterializedDelivery};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_step;
@@ -215,65 +215,6 @@ impl Writer for WritePort<'_> {
 impl FeedPort<'_> {
     pub async fn watch_applied(&self) -> rtdb_database::read_progress::AppliedProgress {
         self.0.placed.watch_applied().await
-    }
-}
-
-impl QueryPort<'_> {
-    /// `track` is the current valid time of a tracked statement, which its claim carries.
-    pub async fn query_scoped(&self, at: ReadSelector, track: Option<Timestamp>, now: Timestamp,
-                          scope: &ServingScope, cancellation: &CancellationToken) -> Result<AdmittedQuery> {
-        let placed = &self.0.placed;
-        placed.admit_statement_cut(cancellation, || async {
-            let head = placed.handle().statement_head(at).await?;
-            let admission = placed.handle().admit_replica_read(&head, None).await?;
-            let head = admission.mask(&head);
-            let (mut query, raw) = scope.query(&head, placed.files(), placed.memory(), at, now).await?;
-            admission.require_cut(raw.position())?;
-            if let Some((raw, valid_at)) = cut_step::tracked_cut(raw, track) {
-                query.claim = Some(placed.read_tokens().seal_scoped_claim(raw, valid_at, &scope.labels).await?);
-            }
-            Ok(query)
-        }).await
-    }
-}
-
-impl WritePort<'_> {
-    pub async fn transact_scoped(&self, request: OrderedTransaction, scope: ServingScope,
-                             cancellation: &CancellationToken) -> Result<Receipt> {
-        self.0.placed.require_writable().map_err(|error| error.with_key(Key::Uncompared))?;
-        cancellation.run_until_cancelled(self.0.placed.handle().transact_scoped(request, scope.labels, scope.receipt_namespace))
-            .await.ok_or_else(write_interrupted)?
-    }
-
-    pub async fn tx_status_scoped(&self, key: &rtdb_domain::retry_identity::RetryIdentity, scope: &ServingScope,
-                              cancellation: &CancellationToken) -> Result<Receipt> {
-        cancellation.run_until_cancelled(async {
-            self.0.placed.handle().tx_status_scoped(key, &scope.labels, scope.receipt_namespace).await
-        }).await.ok_or_else(interrupted)?
-    }
-}
-
-/// A label scoped change page, with the basis its delivery is judged against until its last frame.
-pub struct ScopedChangePage {
-    pub page: ChangePage,
-    pub inflight: InflightBasis,
-}
-
-impl AsRef<ChangePage> for ScopedChangePage {
-    fn as_ref(&self) -> &ChangePage { &self.page }
-}
-
-impl FeedPort<'_> {
-    pub async fn changes_scoped(&self, request: Changes, scope: &ServingScope,
-                            cancellation: &CancellationToken) -> Result<ScopedChangePage> {
-        let request = &request;
-        request.poll_attachment(self.0.placed.watch_applied(), || self.0.placed.runtime_now(), cancellation, interrupted, || async move {
-            let (head, floor) = self.0.placed.admitted_change_head().await?;
-            let page = scope.changes(self.0.placed.change_source(&head, floor), request).await?;
-            let inflight = InflightBasis::of(&head);
-            self.0.placed.handle().require_current_family(&inflight).await?;
-            Ok(ScopedChangePage { page, inflight })
-        }).await
     }
 }
 

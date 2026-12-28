@@ -102,7 +102,7 @@ async fn held_statement_reads_follow_their_admitted_database() {
     let service = ServiceAdmission::new(node.clone());
     let database = node.catalog().database(OTHER).unwrap();
     let admitted = service.admit_database(&caller, &database, Right::Read, &cancellation).unwrap();
-    let read = admitted.query(ReadSelector::latest(), None, node.now()).await.unwrap().read;
+    let read = admitted.query(ReadSelector::latest(), node.now()).await.unwrap().read;
 
     assert!(node.wire_query_at_read(OTHER, &caller.principal, read.clone(), node.query_instant(), &cancellation).await.is_ok());
     let refused = node.wire_query_at_read(MAIN, &caller.principal, read, node.query_instant(), &cancellation)
@@ -121,7 +121,7 @@ async fn database_read_permit_checks_full_capability_target() {
     use bijection_effects::WallTime;
     use rtdb_session::{admission::ExactReplicaTarget, connection::{Caller, CallerOwner}};
     use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
-    use rtdb_trust::acl::{Coverage, LabelCoverage};
+    use rtdb_trust::acl::{Coverage};
     use rtdb_crypto::evidence::PoolSigner;
     use rtdb_trust::policy::{PoolPolicy, CellPolicySnapshot};
     use rtdb_auth::policy_cache::PolicyCache;
@@ -170,7 +170,7 @@ async fn database_read_permit_checks_full_capability_target() {
             cell: cell.clone(),
             issued_at: rtdb_value::timestamp::Timestamp(node.now().0),
             subject_key,
-            coverage: Coverage::Database { id: database.database_id(), birth_key, labels: LabelCoverage::All },
+            coverage: Coverage::Database { id: database.database_id(), birth_key },
             rights: right,
             expires_at: Timestamp(node.now().0 + 1_000_000),
             access: None,

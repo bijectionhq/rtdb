@@ -16,7 +16,7 @@ pub fn texts(database: &Standalone) -> Vec<String> {
         staged: Default::default(), section_after: None,
     };
     let read = wait(snapshot.read(
-        &[query], Some(cut.basis.position()), &ScopeFilter::Unrestricted, usize::MAX, cut.system_time, None,
+        &[query], Some(cut.basis.position()), &ScopeFilter::Database, usize::MAX, cut.system_time, None,
     )).unwrap();
     let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
     rows.iter().map(|(row, _)| match &row.columns["text"] {

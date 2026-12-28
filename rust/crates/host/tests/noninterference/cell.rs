@@ -59,7 +59,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     let realm = CellName::try_from("cell".to_owned()).unwrap();
     let owner_key = [21; 32];
     let visitor_key = [22; 32];
-    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
+    let rights = RightSet::only(Right::Read);
     let issuer = PoolSigner::new(1, &[19; 32]);
     let roots = CellPolicySnapshot::genesis()
         .with_issuer(&rtdb_trust::access::AssignmentRoot::new(issuer.slot().key().clone()))

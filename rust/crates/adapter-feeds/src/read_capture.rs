@@ -554,13 +554,6 @@ impl StatelessAnalyticalReader {
     pub fn reader_scope_digest(&self) -> [u8; 32] { self.reader_scope.read_fingerprint() }
     pub fn erase_mask_digest(&self) -> [u8; 32] { self.erase_mask_digest }
 
-    /// Narrows this reader's `ScopeFilter` to `requested`, failing closed with
-    /// `rtdb_value::error::public::OUT_OF_SCOPE` if any requested label is not covered by the admitted scope.
-    pub fn with_narrowed_reader_scope(mut self, requested: &BTreeSet<Vec<u8>>) -> Result<Self> {
-        self.reader_scope = self.reader_scope.narrow_to_read_labels(requested)?;
-        Ok(self)
-    }
-
     /// Refuses `rtdb/erased-since-basis` unless this reader's pinned erasure mask matches `expected`.
     pub fn require_erasure_digest(&self, expected: [u8; 32]) -> Result<()> {
         if !erasure_digest_matches(true, self.erase_mask_digest == expected) {
@@ -627,7 +620,7 @@ mod tests {
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
         use rtdb_format::event::StoredOperation;
         use rtdb_unit_store::cache::BufferPool;
-        use {rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn}, rtdb_storage_encoding::{position::{TransactionKey, TxId}, key_id::KeyId}, rtdb_value::{ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value}};
+        use {rtdb_domain::scope::{ScopeFilter, ScopeTagColumn}, rtdb_storage_encoding::{position::{TransactionKey, TxId}, key_id::KeyId}, rtdb_value::{ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value}};
 
         let database = [9u8; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -680,7 +673,7 @@ mod tests {
         )));
         let analytical_files = oltp_files.isolated_for_analytics(2 << 20);
         let analytical_memory = MemoryBudget::new(512 << 10);
-        let scope = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![7]]), ..ScopeGrant::default() });
+        let scope = ScopeFilter::Denied;
 
         let reader = StatelessAnalyticalReader::open_at_cut(
             head_after_erase.clone(),
@@ -716,16 +709,6 @@ mod tests {
         let write_err = analytical_read_only_refusal();
         assert_eq!(write_err.code, crate::errors::FOLLOWER_SOURCE);
 
-        // Narrowing reader scope succeeds for a covered subset and refuses widening fail-closed.
-        let covered = BTreeSet::from([vec![7]]);
-        let narrowed = reader.clone().with_narrowed_reader_scope(&covered)?;
-        assert_eq!(narrowed.reader_scope_digest(), reader.reader_scope_digest());
-        let widened = BTreeSet::from([vec![7], vec![8]]);
-        let widen_err = reader.with_narrowed_reader_scope(&widened).err().expect("a widened scope is refused");
-        assert_eq!(
-            widen_err.code.detail,
-            Some(public::OUT_OF_SCOPE),
-        );
         Ok(())
     }
 }

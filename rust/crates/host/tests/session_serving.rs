@@ -18,7 +18,6 @@ use rtdb_database::{AttachmentHealth, DatabaseHandle};
 use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::serving::Attachment;
 use rtdb_typed_engine::changes::Reach;
-use rtdb_session::ServingScope;
 use rtdb_storage_encoding::coord::{Cut as Basis, TimedCut as Cut, Version};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Kind, Result};
 use rtdb_value::id::TableRef;
@@ -73,7 +72,7 @@ async fn titles(read: HeldRead, cell: &HostedCell) -> Vec<Value> {
     let snapshot = DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(&cell.buffers), rtdb_query::open_source).unwrap();
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
     let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &rtdb_xtql::Xtql, &catalog, &Default::default(), &cell.memory).unwrap();
-    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap_or(Timestamp(10)), "UTC", rtdb_domain::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new())
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap_or(Timestamp(10)), "UTC", rtdb_domain::scope::ScopeFilter::Database, QueryOptions::default(), &CancellationToken::new())
         .unwrap();
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory).unwrap().execute(context, Vec::new()).await.unwrap();
     let mut values = Vec::new();
@@ -181,7 +180,7 @@ async fn a_followed_query_reads_the_replica_s_applied_cut() {
     assert_eq!(scope.cut().basis, first.basis);
     let context = |snapshot: DatabaseSnapshot| {
         let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
-        let settings = rtdb_query::ReadSettings { system_time_cap: Some(first.system_time), ..rtdb_query::ReadSettings::at(first.system_time, "UTC", rtdb_query::Asker::nobody(), rtdb_domain::scope::ScopeFilter::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)) };
+        let settings = rtdb_query::ReadSettings { system_time_cap: Some(first.system_time), ..rtdb_query::ReadSettings::at(first.system_time, "UTC", rtdb_query::Asker::nobody(), rtdb_domain::scope::ScopeFilter::Database, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)) };
         QueryContext::hosted(catalog, rtdb_query::QueryHost::detached(), rtdb_query::Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation).unwrap()
     };
     let original = context(DatabaseSnapshot::new(vec![original.into_engine_read()], Arc::clone(&buffers), rtdb_query::open_source));
@@ -223,7 +222,7 @@ async fn a_linearizable_read_at_a_followed_database_holds_every_commit_acknowled
         assert!(certified.position() >= written.basis.position());
         let until = rtdb_effects::system::monotonic().now().saturating_add(Duration::from_secs(10));
         let read = follower.placed().adapter_read_replica(Vec::new(), ReplicaRead::from_read_index(certified), until,
-            AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancellation, false).await.unwrap();
+            AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Database, &cancellation, false).await.unwrap();
         assert_eq!(read.rows.cut.basis, certified);
     }
 }
@@ -270,7 +269,7 @@ async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
         Arc::clone(&cell.memory),
         Timestamp(11),
         "UTC",
-        rtdb_domain::scope::ScopeFilter::Unrestricted,
+        rtdb_domain::scope::ScopeFilter::Database,
         QueryOptions::default(),
         &cancel,
     )
@@ -348,326 +347,20 @@ async fn a_change_page_pending_before_the_write_wakes_at_its_applied_basis() {
     assert_eq!(page.through, second.basis);
 }
 
-#[tokio::test]
-async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
-    use rtdb_tx::transact::{Guard, Version};
-    use {rtdb_value::error::ForbiddenKind, rtdb_domain::scope::ScopeGrant};
-
-    let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-    let id = Uuid::from_u128(1);
-    cell.create(id).await;
-    let driver = Attachment::new(HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory)));
-    assert!(driver.write().features().contains(&TRANSACT_REQUIRES));
-    let cancel = CancellationToken::new();
-    let mut declared = write(1, "declaration", None);
-    declared.then = CatalogEffect::Declare {
-        table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
-    }.into();
-    assert_eq!(driver.write().transact(declared.into(), &cancel).await.unwrap().outcome, Outcome::Then);
-    let labelled = |key, label, id| {
-        let mut submission = write(key, "row", None);
-        let RowEffect::Put { rows, .. } = &mut submission.then.rows[0] else { unreachable!() };
-        rows[0].id = EntityId::Integer(id);
-        rows[0].valid = Some(Interval::ALL.into());
-        rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![label])));
-        submission
-    };
-    let scope = ServingScope {
-        labels: ScopeGrant { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) },
-        receipt_namespace: [7; 32], hold: None,
-    };
-    let receipt = driver.write().transact_scoped(labelled(2, 1, 1).into(), scope.clone(), &cancel).await.unwrap();
-    assert_eq!(receipt.outcome, Outcome::Then);
-    assert_eq!(receipt.basis.position(), 1, "the first visible write advances the live projected basis");
-    let raw = driver.write().transact(labelled(3, 2, 2).into(), &cancel).await.unwrap();
-    let view = driver.query().query_scoped(ReadSelector::linearizable(), Some(Timestamp(11)), Timestamp(11), &scope, &cancel).await.unwrap();
-    assert_eq!(view.cut.basis, receipt.basis);
-    assert_eq!(raw.outcome, Outcome::Then);
-    assert_eq!(view.cut.basis.database_id(), raw.basis.database_id());
-    assert!(view.cut.basis.position() < raw.basis.position());
-    let claim = view.claim.unwrap();
-    let changes = || Changes {
-        tables: BTreeSet::new(), after: Some(receipt.basis), until: None,
-        order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 1, wait: Duration::ZERO,
-    };
-    let page = driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap().page;
-    assert_eq!(page.through, receipt.basis);
-    assert!(page.groups.is_empty());
-    let key2 = rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![2; 16]).unwrap();
-    let status = driver.write().tx_status_scoped(&key2, &scope, &cancel).await.unwrap();
-    assert_eq!(status.basis, receipt.basis);
-    assert!(status.replayed);
-    assert!(driver.write().tx_status(&key2, &cancel).await.is_err());
-
-    let version = |id, expect| Guard::Version {
-        table: TableRef::new("public", "notes"),
-        id: EntityId::Integer(id), valid_at: None, expect,
-    };
-    let mut transaction = labelled(4, 1, 3);
-    transaction.require.push(TRANSACT_REQUIRES.into());
-    // trust.allium DecisionScopeSupport: a condition on a row the request does not put refuses alike whether that row is
-    // hidden (2), visible (1) or absent (7), before any version is read.
-    for guard in [Guard::Unchanged(claim), version(2, Version::Absent), version(1, Version::Present), version(7, Version::Absent)] {
-        let mut protected = transaction.clone();
-        protected.requires = vec![guard];
-        let error = driver.write().transact_scoped(protected.into(), scope.clone(), &cancel).await.unwrap_err();
-        assert_eq!(error.code.detail, Some(public::PROTECTED_ROW_UNREADABLE));
-    }
-    transaction.requires = vec![version(4, Version::Absent), version(3, Version::Present)];
-    transaction.guards = vec![version(3, Version::Present)];
-    transaction.otherwise = labelled(5, 1, 4).then;
-
-    let refused = driver.write().transact_scoped(transaction.clone().into(), scope.clone(), &cancel).await.unwrap();
-    assert_eq!(refused.outcome, Outcome::Refused {
-        error: Anomaly::from_code(rtdb_tx::errors::REQUIREMENT_FAILED, "Requirement 1 failed"),
-    });
-    assert_eq!(refused.basis, receipt.basis);
-    assert!(refused.system_time > raw.system_time, "the refusal keeps its own ordered receipt time");
-    assert!(driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap().page.groups.is_empty());
-    let mut replayed = refused;
-    replayed.replayed = true;
-    let retry = driver.write().transact_scoped(transaction.clone().into(), scope.clone(), &cancel).await.unwrap();
-    assert_eq!(retry, replayed);
-    assert_eq!(driver.write().tx_status_scoped(&transaction.key, &scope, &cancel).await.unwrap(), replayed);
-    assert_eq!(driver.write().tx_status(&transaction.key, &cancel).await.unwrap_err().code.name, "rtdb/unknown-transaction");
-
-    transaction.key = rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![5; 16]).unwrap();
-    transaction.requires.truncate(1);
-    let query = driver.query();
-    let next_visible = rtdb_storage_encoding::coord::Cut::new(receipt.basis.database_id(), 2);
-    let mut waiting = Box::pin(query.query_scoped(ReadSelector::at_least(next_visible), None, Timestamp(11), &scope, &cancel));
-    assert!(tokio::time::timeout(Duration::from_millis(20), &mut waiting).await.is_err());
-
-    let selected = driver.write().transact_scoped(transaction.into(), scope.clone(), &cancel).await.unwrap();
-    assert_eq!(selected.outcome, Outcome::Otherwise { failed: vec![0] });
-    assert_eq!(selected.basis.position(), 2, "hidden writes and refused requirements leave the projected basis where it was");
-    let admitted = tokio::time::timeout(Duration::from_secs(10), waiting).await.unwrap().unwrap();
-    assert_eq!(admitted.cut.basis, next_visible);
-    let page = driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap().page;
-    assert_eq!(page.through, selected.basis);
-    let [group] = page.groups.as_slice() else { panic!("expected one change group"); };
-    let [row] = group.rows.as_slice() else { panic!("expected one changed row"); };
-    assert_eq!(row.id, EntityId::Integer(4));
-}
 
 /// A scope counts the batches that take a row from it, not only those that give it one: a delete and a move to a label it
 /// does not read each advance its projected basis and close the row in its feed. Negative control: with the labels of the
 /// written rows alone, both batches are passed in silence and the reader keeps the row.
-#[tokio::test]
-async fn a_scoped_feed_closes_a_row_that_a_delete_or_a_new_label_takes_away() {
-    use rtdb_domain::scope::ScopeGrant;
-
-    let (_cell, clock, writer, _) = clocked_writer().await;
-    let cancel = CancellationToken::new();
-    let mut declared = write(1, "declaration", None);
-    declared.then = CatalogEffect::Declare {
-        table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
-    }.into();
-    let declared = writer.write().transact(declared.into(), &cancel).await.unwrap();
-    assert_eq!(declared.outcome, Outcome::Then);
-    let labelled = |key, label, id| {
-        let mut submission = write(key, "row", None);
-        let RowEffect::Put { rows, .. } = &mut submission.then.rows[0] else { unreachable!() };
-        rows[0].id = EntityId::Integer(id);
-        rows[0].valid = Some(Interval::ALL.into());
-        rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![label])));
-        submission
-    };
-    let scope = |label| ServingScope {
-        labels: ScopeGrant { read: BTreeSet::from([vec![label]]), write: BTreeSet::from([vec![label]]) },
-        receipt_namespace: [7; 32], hold: None,
-    };
-    for (key, label, id) in [(2, 1, 1), (3, 1, 2)] {
-        writer.write().transact(labelled(key, label, id).into(), &cancel).await.unwrap();
-    }
-    let (writer, cancel) = (&writer, &cancel);
-    let page = |scope: ServingScope, after: u64| async move {
-        let after = Basis::new(scope.labels.main_read_database_id(declared.basis.database_id()), after);
-        writer.feed().changes_scoped(Changes {
-            tables: BTreeSet::new(), after: Some(after), until: None,
-            order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 8, wait: Duration::ZERO,
-        }, &scope, cancel).await.unwrap().page
-    };
-    clock.advance_to(20);
-    let mut delete = write(4, "row", None);
-    delete.then.rows = vec![RowEffect::Delete {
-        table: TableRef::new("public", "notes"), ids: vec![EntityId::Integer(1)], valid: Some(Interval::ALL.into()),
-    }];
-    writer.write().transact(delete.into(), cancel).await.unwrap();
-    clock.advance_to(30);
-    writer.write().transact(labelled(5, 2, 2).into(), cancel).await.unwrap();
-
-    let closed = page(scope(1), 2).await;
-    assert_eq!(closed.through.position(), 4);
-    let rows = |page: &rtdb_adapter_feeds::feeds::ChangePage| page.groups.iter().map(|group| (
-        group.cut.basis.position(),
-        group.rows.iter().map(|row| (row.id.clone(), row.before.is_some(), row.after.is_some())).collect::<Vec<_>>(),
-    )).collect::<Vec<_>>();
-    assert_eq!(rows(&closed), [
-        (3, vec![(EntityId::Integer(1), true, false)]),
-        (4, vec![(EntityId::Integer(2), true, false)]),
-    ]);
-    // The other scope sees the row arrive in its first batch, and learns of no delete.
-    let arrived = page(scope(2), 0).await;
-    assert_eq!(rows(&arrived), [(1, vec![(EntityId::Integer(2), false, true)])]);
-}
 
 /// Every commit writes the same row again, and together its versions hold more than one change group may read. Negative
 /// control: with the whole history read for the image before, both pages are refused as out of memory.
-#[tokio::test]
-async fn a_change_page_of_a_row_with_a_long_history_reads_only_what_stood_before() {
-    use rtdb_adapter_feeds::feeds::CHANGE_IMAGE_READ_BYTES;
-    use rtdb_domain::scope::ScopeGrant;
-
-    const VERSIONS: u64 = 1_200;
-    let (_cell, _clock, writer, seat) = clocked_writer().await;
-    let cancel = CancellationToken::new();
-    let title = |version: u64| format!("{version:08}{}", "x".repeat(8 << 10));
-    assert!(VERSIONS * (8 << 10) > CHANGE_IMAGE_READ_BYTES);
-    let mut declared = write(1, "declaration", None);
-    declared.then = CatalogEffect::Declare {
-        table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
-    }.into();
-    let declared = writer.write().transact(declared.into(), &cancel).await.unwrap().basis;
-    for version in 1..=VERSIONS {
-        let mut next = write(1, &title(version), None);
-        next.key = rtdb_domain::retry_identity::RetryIdentity::perpetual([&[2; 8][..], &version.to_be_bytes()].concat()).unwrap();
-        let RowEffect::Put { rows, .. } = &mut next.then.rows[0] else { unreachable!() };
-        rows[0].valid = Some(Interval::ALL.into());
-        rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![1])));
-        writer.write().transact(next.into(), &cancel).await.unwrap();
-        if version % 400 == 0 { seat.maintenance().retained_root(None).await.unwrap(); }
-    }
-
-    let scope = ServingScope {
-        labels: ScopeGrant { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) },
-        receipt_namespace: [7; 32], hold: None,
-    };
-    let request = |database: [u8; 16], after: u64| Changes {
-        tables: BTreeSet::new(), after: Some(Basis::new(database, after)), until: None,
-        order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 2, wait: Duration::ZERO,
-    };
-    for behind in [1, 300] {
-        let version = VERSIONS - behind + 1;
-        let whole = writer.feed().changes(request(declared.database_id(), declared.position() + version - 1), &cancel).await.unwrap();
-        // The scope counts no declaration, so its positions are the versions.
-        let line = scope.labels.main_read_database_id(declared.database_id());
-        let scoped = writer.feed().changes_scoped(request(line, version - 1), &scope, &cancel).await.unwrap().page;
-        for page in [&whole, &scoped] {
-            let [closed, opened] = page.groups[0].rows.as_slice() else { panic!("one closure and one opening") };
-            assert_eq!(closed.before.as_ref().unwrap()["title"], Value::Utf8(title(version - 1)), "{behind} behind");
-            assert_eq!(opened.after.as_ref().unwrap()["title"], Value::Utf8(title(version)), "{behind} behind");
-        }
-    }
-}
 
 /// An erase leaves no image to show, so it ends the feed of each reader who may hold the row, with the answer an expired
 /// cursor gets, after the changes before it are delivered. A scope that never could read the row reads on and learns of no
 /// erase, and a feed from genesis holds nothing. Negative control: with `erase_end` answering none, the first scope and the
 /// unrestricted reader pass the erase in silence and keep the row.
-#[tokio::test]
-async fn an_erase_ends_the_feed_of_a_reader_who_may_hold_the_row_and_no_other() {
-    use rtdb_domain::scope::ScopeGrant;
-
-    let (cell, clock, writer, _) = clocked_writer().await;
-    let cancel = CancellationToken::new();
-    let mut declared = write(1, "declaration", None);
-    declared.then = CatalogEffect::Declare {
-        table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
-    }.into();
-    let declared = writer.write().transact(declared.into(), &cancel).await.unwrap().basis;
-    let labelled = |key, label, id| {
-        let mut submission = write(key, "row", None);
-        let RowEffect::Put { rows, .. } = &mut submission.then.rows[0] else { unreachable!() };
-        rows[0].id = EntityId::Integer(id);
-        rows[0].valid = Some(Interval::ALL.into());
-        rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![label])));
-        submission
-    };
-    let scope = |label| ServingScope {
-        labels: ScopeGrant { read: BTreeSet::from([vec![label]]), write: BTreeSet::from([vec![label]]) },
-        receipt_namespace: [7; 32], hold: None,
-    };
-    for (key, label, id) in [(2, 1, 1), (3, 2, 2), (4, 1, 3)] {
-        clock.advance_to(i64::from(key) * 10);
-        writer.write().transact(labelled(key, label, id).into(), &cancel).await.unwrap();
-    }
-    clock.advance_to(50);
-    cell.pass_writes();
-    let erased = writer.write().transact(erase_note(5, 1).into(), &cancel).await.unwrap().basis;
-    clock.advance_to(60);
-    writer.write().transact(labelled(6, 2, 4).into(), &cancel).await.unwrap();
-
-    let request = |after: Basis| Changes {
-        tables: BTreeSet::new(), after: Some(after), until: None,
-        order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 8, wait: Duration::ZERO,
-    };
-    let (writer, cancel) = (&writer, &cancel);
-    let page = |scope: ServingScope, after: u64| async move {
-        let after = Basis::new(scope.labels.main_read_database_id(declared.database_id()), after);
-        writer.feed().changes_scoped(request(after), &scope, cancel).await.map(|page| page.page)
-    };
-    let ids = |page: &rtdb_adapter_feeds::feeds::ChangePage| page.groups.iter()
-        .flat_map(|group| group.rows.iter().map(|row| (group.cut.basis.position(), row.id.clone()))).collect::<Vec<_>>();
-
-    let before = page(scope(1), 1).await.unwrap();
-    assert_eq!((ids(&before), before.through.position(), before.coverage.reach()), (vec![(2, EntityId::Integer(3))], 2, Reach::More));
-    let ended = page(scope(1), 2).await.err().unwrap();
-    assert_eq!((ended.code, ended.message), {
-        let expired = rtdb_adapter_feeds::feeds::cursor_expired();
-        (expired.code, expired.message)
-    });
-    assert_eq!(page(scope(1), 3).await.unwrap().groups.len(), 0, "a cursor past the erase reads on");
-
-    let other = page(scope(2), 1).await.unwrap();
-    assert_eq!((ids(&other), other.through.position(), other.coverage.reach()), (vec![(2, EntityId::Integer(4))], 2, Reach::Whole));
-
-    let unscoped = |after: u64| async move { writer.feed().changes(request(Basis::new(declared.database_id(), after)), cancel).await };
-    assert_eq!(unscoped(erased.position() - 1).await.err().unwrap().code.name, "rtdb/cursor-expired");
-    assert!(unscoped(erased.position()).await.is_ok());
-    assert!(unscoped(0).await.is_ok(), "a reader from genesis holds no row");
-}
 
 /// The record that reflects a parent's erase in a fork names no label. Every reader of a label is told of it.
-#[tokio::test]
-async fn a_forks_record_of_its_parents_erase_ends_the_feed_of_a_reader_of_a_label() {
-    use rtdb_domain::scope::ScopeGrant;
-
-    let (cell, clock, parent, seat) = clocked_writer().await;
-    let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
-    let cancel = CancellationToken::new();
-    let mut declared = write(1, "declaration", None);
-    declared.then = CatalogEffect::Declare {
-        table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
-    }.into();
-    parent.write().transact(declared.into(), &cancel).await.unwrap();
-    let mut labelled = write(2, "row", None);
-    let RowEffect::Put { rows, .. } = &mut labelled.then.rows[0] else { unreachable!() };
-    rows[0].id = EntityId::Integer(1);
-    rows[0].valid = Some(Interval::ALL.into());
-    rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![1])));
-    clock.advance_to(20);
-    parent.write().transact(labelled.into(), &cancel).await.unwrap();
-    let (at, root) = seat.maintenance().retained_root(None).await.unwrap();
-    fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
-    let writer = Arc::new(cell.writer(child_id, 1).await);
-    let child = Attachment::new(HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory)));
-    let labels = ScopeGrant { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) };
-    let request = Changes {
-        tables: BTreeSet::new(), after: Some(Basis::new(labels.main_read_database_id(child_id.into_bytes()), 1)), until: None,
-        order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 8, wait: Duration::ZERO,
-    };
-    let scope = ServingScope { labels, receipt_namespace: [7; 32], hold: None };
-    assert!(child.feed().changes_scoped(request.clone(), &scope, &cancel).await.is_ok(), "nothing was erased yet");
-
-    clock.advance_to(30);
-    cell.pass_writes();
-    parent.placed().handle().transact(erase_note(3, 1).into()).await.unwrap();
-    cell.past_lease();
-    clock.advance_to(40);
-    assert!(writer.apply_lineage_masks().await.unwrap(), "the fork records the erase and no batch");
-    assert_eq!(child.feed().changes_scoped(request, &scope, &cancel).await.err().unwrap().code.name, "rtdb/cursor-expired");
-}
 
 #[tokio::test]
 async fn an_anchored_write_has_its_receipt_at_its_anchor_and_at_no_other_place() {
@@ -684,9 +377,9 @@ async fn an_anchored_write_has_its_receipt_at_its_anchor_and_at_no_other_place()
     assert_ne!(place, Place::Home);
     for (transaction, namespace, visibility) in [
         (1, None, None),
-        (2, None, Some(ScopeFilter::Unrestricted.for_decision())),
+        (2, None, Some(ScopeFilter::Database.for_decision())),
         (3, Some([4; 32]), None),
-        (4, Some([4; 32]), Some(ScopeFilter::Unrestricted.for_decision())),
+        (4, Some([4; 32]), Some(ScopeFilter::Database.for_decision())),
     ] {
         let mut write = write(transaction, "placed", None);
         write.anchor = place;
@@ -741,7 +434,7 @@ async fn native_decisions_refuse_unreadable_versions_and_occ_conflicts() {
         request.then = Effects::default();
         request.guards = vec![guard];
         let request = OrderedTransaction::from(request);
-        let restricted = request.clone().with_visibility(ScopeFilter::PublicOnly.for_decision());
+        let restricted = request.clone().with_visibility(ScopeFilter::Denied.for_decision());
         let error = driver.write().transact(restricted, &cancel).await.unwrap_err();
         assert_eq!(error.code.detail, Some(public::PROTECTED_ROW_UNREADABLE));
         let admitted = request.with_visibility(DecisionScope::unrestricted());
@@ -1100,86 +793,6 @@ async fn a_drop_ends_the_native_feed_of_its_table_once_and_wakes_a_waiting_follo
 }
 
 /// A drop of a table with labels has a number in every label scope, so the scope is told once and goes on from its next read.
-#[tokio::test]
-async fn a_drop_of_a_table_with_labels_ends_the_feed_of_every_label_scope_once() {
-    use rtdb_tx::transact::Declaration;
-    use {rtdb_domain::scope::ScopeGrant, rtdb_value::logical::{LogicalType, ScalarType}};
-
-    let (_cell, clock, writer, _seat) = clocked_writer().await;
-    let writer = Arc::new(writer);
-    let cancel = CancellationToken::new();
-    let (notes, plain) = (TableRef::new("public", "notes"), TableRef::new("public", "plain"));
-    let transact = async |now, write: GuardedWrite| {
-        clock.advance_to(now);
-        let receipt = writer.write().transact(write.into(), &cancel).await.unwrap();
-        assert_eq!(receipt.outcome, Outcome::Then);
-        receipt.basis
-    };
-    let declare = |table: &TableRef, change| CatalogEffect::Declare { table: table.clone(), change };
-    let columns = || Declaration::Schema(StructFields::from([
-        ("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("title".into(), LogicalType::Scalar(ScalarType::Utf8)),
-        ("label".into(), LogicalType::Scalar(ScalarType::Binary)),
-    ]), Vec::new());
-    let labelled = |key, label, id| {
-        let mut submission = write(key, "row", None);
-        let RowEffect::Put { rows, .. } = &mut submission.then.rows[0] else { unreachable!() };
-        rows[0].id = EntityId::Integer(id);
-        rows[0].valid = Some(Interval::ALL.into());
-        rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![label])));
-        submission
-    };
-    let scope = |label| ServingScope {
-        labels: ScopeGrant { read: BTreeSet::from([vec![label]]), write: BTreeSet::from([vec![label]]) },
-        receipt_namespace: [7; 32], hold: None,
-    };
-    let database = transact(10, single(1, declare(&notes, fixtures::fold::label_visibility("label")))).await.database_id();
-    let request = |tables: &[&TableRef], scope: &ServingScope, after: u64, wait| Changes {
-        tables: tables.iter().map(|table| (*table).clone()).collect(),
-        after: Some(Basis::new(scope.labels.main_read_database_id(database), after)), until: None,
-        order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 8, wait,
-    };
-    let follow = async |tables: &[&TableRef], label, after| {
-        let scope = scope(label);
-        writer.feed().changes_scoped(request(tables, &scope, after, Duration::ZERO), &scope, &cancel).await.map(|page| page.page)
-    };
-    let refused = |answer: Result<rtdb_adapter_feeds::feeds::ChangePage>, table: Option<&TableRef>, number| {
-        assert_eq!(answer.err().expect("the drop ends the feed"), rtdb_adapter_feeds::feeds::table_dropped(table, number));
-    };
-
-    transact(20, labelled(2, 1, 1)).await;
-    transact(30, single(3, declare(&plain, columns()))).await;
-    transact(40, single(4, declare(&plain, Declaration::Drop))).await;
-    let quiet = follow(&[], 1, 1).await.unwrap();
-    assert_eq!((quiet.groups.len(), quiet.through.position()), (0, 1), "a table without labels gave the scope no row");
-
-    let waiting = tokio::spawn({
-        let (writer, cancel, scope) = (Arc::clone(&writer), cancel.clone(), scope(1));
-        let request = request(&[], &scope, 1, Duration::from_secs(30));
-        async move { writer.feed().changes_scoped(request, &scope, &cancel).await.map(|page| page.page) }
-    });
-    tokio::task::yield_now().await;
-    let dropped = transact(50, single(5, declare(&notes, Declaration::Drop))).await;
-    refused(tokio::time::timeout(Duration::from_secs(10), waiting).await.expect("the drop wakes the follower").unwrap(), None, 2);
-    refused(follow(&[&notes], 1, 1).await, Some(&notes), 2);
-    assert!(follow(&[&plain], 1, 1).await.unwrap().groups.is_empty(), "a request for another table is not ended");
-    let read = writer.query().query_scoped(ReadSelector::linearizable(), Some(Timestamp(51)), Timestamp(51), &scope(1), &cancel).await.unwrap();
-    assert_eq!(read.cut.basis.position(), 2, "the next read lies at the drop");
-    assert!(follow(&[], 1, 2).await.unwrap().groups.is_empty(), "the follower does not meet the drop again");
-    assert!(follow(&[], 2, 0).await.unwrap().groups.is_empty(), "a reader from the start was given no row before the drop");
-    let first = follow(&[], 1, 0).await.unwrap();
-    assert_eq!((first.groups.len(), first.through.position(), first.coverage.reach()), (1, 1, Reach::More));
-
-    let closed = Changes { after: Some(Basis::new(database, dropped.position() - 1)), ..request(&[], &scope(1), 1, Duration::ZERO) };
-    let unscoped = writer.feed().changes(closed, &cancel).await;
-    refused(unscoped, Some(&notes), dropped.position());
-
-    transact(60, single(6, declare(&notes, columns()))).await;
-    transact(70, labelled(7, 1, 2)).await;
-    assert_eq!(follow(&[], 1, 2).await.unwrap().through.position(), 3);
-    transact(80, single(8, vec![declare(&notes, Declaration::Drop), declare(&notes, columns())])).await;
-    refused(follow(&[], 1, 3).await, None, 4);
-    assert!(follow(&[], 1, 4).await.unwrap().groups.is_empty());
-}
 
 #[tokio::test]
 async fn both_heads_serve_an_old_cut_under_the_definition_in_force_there() {
@@ -1563,7 +1176,7 @@ async fn opened_titles(view: HeldRead, cell: &HostedCell) -> Result<Vec<Value>> 
     let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)]))?;
     let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &rtdb_xtql::Xtql, &catalog, &Default::default(), &cell.memory)?;
-    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", rtdb_domain::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", rtdb_domain::scope::ScopeFilter::Database, QueryOptions::default(), &CancellationToken::new())?;
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
     let mut values = Vec::new();
     while let Some(result) = rows.next_batch().await? {
@@ -1596,7 +1209,7 @@ async fn scanned_titles(view: HeldRead, cell: &HostedCell) -> Result<Vec<Value>>
     let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)]))?;
     let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &rtdb_xtql::Xtql, &catalog, &Default::default(), &cell.memory)?;
-    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", rtdb_domain::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", rtdb_domain::scope::ScopeFilter::Database, QueryOptions::default(), &CancellationToken::new())?;
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
     let mut values = Vec::new();
     while let Some(result) = rows.next_batch().await? {
@@ -1764,7 +1377,7 @@ async fn half_delivered() -> (HostedCell, Attachment, Seat, rtdb_session::Result
     let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source).unwrap();
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
     let prepared = rtdb_sql::prepare_in("SELECT title FROM firsts UNION ALL SELECT title FROM notes", &rtdb_xtql::Xtql, &catalog, &Default::default(), &cell.memory).unwrap();
-    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", ScopeFilter::Unrestricted,
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", ScopeFilter::Database,
         QueryOptions { batch_rows: 1, ..Default::default() }, &cancellation).unwrap();
     let mut cursor = rtdb_session::ResultCursor::from(
         PreparedQuery::from_prepared(prepared, &cell.memory).unwrap().execute(context, Vec::new()).await.unwrap());
@@ -1824,40 +1437,6 @@ async fn a_read_that_finds_a_file_of_the_newest_root_damaged_after_part_of_its_a
     assert_eq!(unknown.code.name, "rtdb.session/root-collected");
 }
 
-#[tokio::test]
-async fn both_heads_give_a_scoped_read_the_same_label_filter() {
-    use rtdb_tx::transact::Declaration;
-    use rtdb_domain::scope::ScopeGrant;
-
-    let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-    let id = Uuid::from_u128(1);
-    cell.create(id).await;
-    let writer = Attachment::new(HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory)));
-    let cancel = CancellationToken::new();
-    let declared = single(1, CatalogEffect::Declare {
-        table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
-    });
-    assert_eq!(writer.write().transact(declared.into(), &cancel).await.unwrap().outcome, Outcome::Then);
-    let mut labelled = write(2, "row", None);
-    let RowEffect::Put { rows, .. } = &mut labelled.then.rows[0] else { unreachable!() };
-    rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![1])));
-    let raw = writer.write().transact(labelled.into(), &cancel).await.unwrap();
-    let scope = ServingScope {
-        labels: ScopeGrant { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) },
-        receipt_namespace: [7; 32], hold: None,
-    };
-
-    let mut columns = Vec::new();
-    for reply in both_heads(&writer, ReadSelector::exact(raw.basis)).await {
-        let (view, basis) = scope.query(&reply, writer.placed().files(), &cell.memory, ReadSelector::latest(), Timestamp(11)).await.unwrap();
-        assert_eq!(basis, raw.basis);
-        assert_eq!(view.reader_scope, rtdb_domain::scope::ScopeFilter::scoped(scope.labels.clone()));
-        let unloaded = view.read.into_admitted().unloaded(Arc::clone(&cell.buffers)).unwrap();
-        columns.push(unloaded.read().snapshot().label_column(&TableRef::new("public", "notes")).map(str::to_owned));
-    }
-    assert_eq!(columns[0], Some("label".to_owned()));
-    assert_eq!(columns[0], columns[1]);
-}
 
 /// A writer that committed row 1 ("one"), for a successor on another node to supersede and write on while the first
 /// writer's mirror stays where it was: the cell, the first writer and the basis of row 1.
@@ -1994,7 +1573,7 @@ async fn adapter_empty_read_still_checks_the_captured_basis() {
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
-    let (read, view) = driver.adapter_read(vec![], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &CancellationToken::new(), false).await.unwrap();
+    let (read, view) = driver.adapter_read(vec![], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::Exact, &rtdb_domain::scope::ScopeFilter::Database, &CancellationToken::new(), false).await.unwrap();
     assert_eq!(read.cut.basis.database_id(), *id.as_bytes());
     assert!(read.answers.is_empty(), "a read that names no query reads the cut alone");
     view.grant(&CancellationToken::new()).await.unwrap();
@@ -2148,7 +1727,7 @@ async fn a_typed_read_is_served_from_a_placed_database_without_a_sql_session() {
     let (_cell, database) = notes_table(notes_definition(), &[(b"key", Some("value"))]).await;
     let (page, _) = database.adapter_read(
         vec![notes_rows(1, false, None)], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None,
-        &rtdb_domain::scope::ScopeFilter::Unrestricted, &CancellationToken::new(),
+        &rtdb_domain::scope::ScopeFilter::Database, &CancellationToken::new(),
         false,
     ).await.unwrap();
     let (rows, _) = answered_rows(&page);
@@ -2175,7 +1754,7 @@ async fn primary_rows_report_one_page_of_work_on_a_large_live_table() {
     }
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let scope = rtdb_domain::scope::ScopeFilter::Unrestricted;
+    let scope = rtdb_domain::scope::ScopeFilter::Database;
     let mut after = None;
     for first in [0u16, 4] {
         let query = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 4, after, include_system_from: false });
@@ -2217,7 +1796,7 @@ async fn typed_read_work_excludes_superseded_and_deleted_versions_across_files()
     writes.push((b"e", Some("live")));
     let (_cell, driver) = notes_table(notes_definition(), &writes).await;
     let cancel = CancellationToken::new();
-    let (whole, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, true).await.unwrap();
+    let (whole, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Database, &cancel, true).await.unwrap();
     let (rows, resume) = answered_rows(&whole);
     assert_eq!(resume, None);
     let live = rows.iter().map(|(row, _)| (row.id.clone(), note_text(row).map(str::to_owned))).collect::<Vec<_>>();
@@ -2230,7 +1809,7 @@ async fn typed_read_work_excludes_superseded_and_deleted_versions_across_files()
     assert_eq!((work.rows_examined, work.rows_returned), (7, 7));
 
     let (count, _) = driver.adapter_read(
-        vec![notes_query(rtdb_typed_model::query::Shape::Count)], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel,
+        vec![notes_query(rtdb_typed_model::query::Shape::Count)], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Database, &cancel,
         true,
     ).await.unwrap();
     assert!(matches!(count.answers[0].answer, rtdb_typed_model::query::Answer::Count(7)));
@@ -2281,7 +1860,7 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
         (Some(before.basis.position()), (1.0_f64 + 2.5 / 1.5).ln() * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 / 2.0))),
         (None, (1.0_f64 + 0.5 / 1.5).ln()),
     ] {
-        let (read, _) = driver.adapter_read(vec![query.clone()], at, NoEvidence, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+        let (read, _) = driver.adapter_read(vec![query.clone()], at, NoEvidence, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
         let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected text hits") };
         assert!(page.resume.is_none());
         let hits = &page.rows;
@@ -2326,7 +1905,7 @@ async fn typed_text_matches_boolean_phrases_and_expanded_postings() {
 
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let scope = rtdb_domain::scope::ScopeFilter::Unrestricted;
+    let scope = rtdb_domain::scope::ScopeFilter::Database;
     let probe = |query: &str| notes_query(Shape::Text {
         index: "by_text".into(), query: query.into(), project: Projection::All, limit: 0, after: None,
     });
@@ -2395,7 +1974,7 @@ async fn typed_text_scores_follow_the_published_epoch_across_flush() {
     let mut scores = Vec::new();
     for cut in [initial.basis, within.basis, outside.basis] {
         let (read, _) = driver.adapter_read(
-            vec![probe.clone()], Some(cut.position()), NoEvidence, &ScopeFilter::Unrestricted, &CancellationToken::new(),
+            vec![probe.clone()], Some(cut.position()), NoEvidence, &ScopeFilter::Database, &CancellationToken::new(),
             false,
         ).await.unwrap();
         let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected ranked notes") };
@@ -2408,74 +1987,6 @@ async fn typed_text_scores_follow_the_published_epoch_across_flush() {
     assert!(scores[2] > scores[1]);
 }
 
-#[tokio::test]
-async fn restricted_text_scores_use_only_visible_documents() {
-    use rtdb_adapter_feeds::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_typed_model::{
-        model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape},
-        submit::{Mutation, Term},
-    };
-    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
-
-    let (cell, clock) = HostedClock::new(100);
-    let id = Uuid::from_u128(1);
-    cell.create(id).await;
-    let writer = cell.writer(id, 1).await;
-    let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
-    definition.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
-    definition.indexes.push(IndexDef {
-        name: "by_text".into(),
-        kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
-    });
-    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
-    let declared = writer.transact(single(81, CatalogEffect::Declare {
-        table: notes().table_ref(), change: fixtures::fold::label_visibility("label"),
-    })).await.unwrap();
-    assert_eq!(declared.outcome, Outcome::Then);
-    let put = |id: &[u8], text, label| {
-        let mut mutation = note_write(id, Some(text));
-        let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
-        row.columns.insert("label".into(), Term::Value(Value::Binary(vec![label])));
-        mutation
-    };
-    clock.advance_by(10);
-    let initial = submit_typed!(&writer, epoch, 1, vec![put(b"a", "fox", 1), put(b"b", "owl", 3)]);
-    clock.advance_by(10);
-    let invisible = submit_typed!(&writer, epoch, 2, vec![put(b"hidden", "fox fox fox fox", 2)]);
-    clock.advance_by(10);
-    let within = submit_typed!(&writer, epoch, 3, vec![put(b"c", "lynx", 3)]);
-    clock.advance_by(10);
-    let outside = submit_typed!(&writer, epoch, 4, vec![put(b"d", "hare", 3)]);
-
-    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
-    let probe = notes_query(Shape::Text {
-        index: "by_text".into(), query: "fox".into(), project: Projection::All, limit: 1, after: None,
-    });
-    let scope = |labels| ScopeFilter::scoped(ScopeGrant { read: labels, write: BTreeSet::new() });
-    let allowed = scope(BTreeSet::from([vec![1], vec![3]]));
-    let additional_labels = scope((1..=66u8).filter(|label| *label != 2).map(|label| vec![label]).collect());
-    let mut scores = Vec::new();
-    for (cut, reader) in [
-        (initial.basis, &allowed), (invisible.basis, &allowed), (within.basis, &allowed),
-        (outside.basis, &allowed), (within.basis, &additional_labels),
-    ] {
-        let (read, _) = driver.adapter_read(
-            vec![probe.clone()], Some(cut.position()), NoEvidence, reader, &CancellationToken::new(),
-            false,
-        ).await.unwrap();
-        let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected ranked notes") };
-        assert_eq!(page.rows.len(), 1);
-        assert_eq!(page.rows[0].0.0.id, b"a");
-        assert!(!page.footprint.text_statistics_partition_limit);
-        assert!(!page.footprint.text_scores_may_be_sampled, "a row label makes the reader's own corpus exact");
-        scores.push(page.rows[0].1);
-    }
-    assert_eq!(scores[0], scores[1]);
-    assert!(scores[2] > scores[1]);
-    assert!(scores[3] > scores[2]);
-    assert_eq!(scores[4], scores[2]);
-}
 
 #[tokio::test]
 async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
@@ -2509,7 +2020,7 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     let mut query = notes_query(Shape::Text {
         index: "by_text".into(), query: "fox".into(), project: Projection::All, limit: 0, after: None,
     });
-    let scope = rtdb_domain::scope::ScopeFilter::Unrestricted;
+    let scope = rtdb_domain::scope::ScopeFilter::Database;
     let (default, _) = driver.adapter_read(vec![query.clone()], Some(before.basis.position()), NoEvidence, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(default) = &default.answers[0].answer else { panic!("expected text hits") };
     assert_eq!(default.rows.len(), 128);
@@ -2609,7 +2120,7 @@ async fn maintenance_trains_a_router_for_each_place_of_a_table() {
         });
         query.predicate.partition_in = BTreeSet::from([place.as_bytes().to_vec()]);
         let (read, _) = driver.adapter_read(
-            vec![query], None, NoEvidence, &ScopeFilter::Unrestricted, &CancellationToken::new(), false,
+            vec![query], None, NoEvidence, &ScopeFilter::Database, &CancellationToken::new(), false,
         ).await.unwrap();
         let Answer::Nearest { served, .. } = &read.answers[0].answer else { panic!("expected vector hits") };
         assert_eq!(served.route, VectorRoute::Router, "{place}");
@@ -2634,7 +2145,7 @@ async fn the_pages_of_a_routed_vector_read_continue_in_the_default_mode_and_repe
     let mut approximate = false;
     for page_number in 0.. {
         assert!(page_number <= u32::from(ROWS) / PAGE, "the continuation ends");
-        let (read, _) = driver.adapter_read(vec![query.clone()], cut, NoEvidence, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+        let (read, _) = driver.adapter_read(vec![query.clone()], cut, NoEvidence, &ScopeFilter::Database, &cancel, false).await.unwrap();
         cut = Some(read.cut.basis.position());
         let Answer::Nearest { page, served } = &read.answers[0].answer else { panic!("expected vector hits") };
         assert_eq!(served.route, VectorRoute::Router);
@@ -2707,7 +2218,7 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
         column: Column::Field("text".into()), op: Compare::Eq, value: Value::Utf8("wanted".into()),
     });
     for (cut, winner) in [(first.basis, b"a"), (later.basis, b"d"), (promoted.basis, b"b")] {
-        let (page, _) = driver.adapter_read(vec![query.clone()], Some(cut.position()), NoEvidence, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+        let (page, _) = driver.adapter_read(vec![query.clone()], Some(cut.position()), NoEvidence, &ScopeFilter::Database, &cancel, false).await.unwrap();
         let Answer::Nearest { page, served } = &page.answers[0].answer else { panic!("expected vector hits") };
         assert!(page.footprint.derived.is_some());
         assert_eq!(page.rows[0].0.0.id.as_slice(), winner);
@@ -2719,7 +2230,7 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
             let Shape::Vector { after, .. } = &mut query.shape else { unreachable!() };
             *after = Some(page.resume.clone().expect("equal-distance runner-up"));
             let (tail, _) = driver.adapter_read(
-                vec![query.clone()], Some(cut.position()), NoEvidence, &ScopeFilter::Unrestricted, &cancel, false,
+                vec![query.clone()], Some(cut.position()), NoEvidence, &ScopeFilter::Database, &cancel, false,
             ).await.unwrap();
             let Answer::Nearest { page, served } = &tail.answers[0].answer else { panic!("expected vector tail") };
             assert!(served.exact);
@@ -2776,7 +2287,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     submit_typed!(&writer, epoch, 2, vec![Mutation::Delete { table: notes(), place: b"west".to_vec(), id: b"a".to_vec(), units: Default::default() }]);
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let mut query = notes_query(notes_fusion("by_text", "by_v", vec![F32(1.0), F32(0.0)], Some(Nearness::Exact)));
     query.predicate.partition_in = BTreeSet::from([b"east".to_vec(), b"west".to_vec()]);
     let Shape::Fuse { components, .. } = &mut query.shape else { unreachable!() };
@@ -2864,7 +2375,7 @@ async fn weighted_fuse_reads_filtered_tables_at_one_cut_across_compaction() {
     components[1].predicate.table = right_table.clone();
     query.predicate = components[0].predicate.clone();
 
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let cancel = CancellationToken::new();
     let read = |query| driver.adapter_read(vec![query], Some(cut), NoEvidence, &scope, &cancel, false);
     let (page, _) = read(query.clone()).await.unwrap();
@@ -2941,7 +2452,7 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
     let query = |value: &str| notes_query(Shape::Total { frame: None, index: "by_text".into(), group: vec![Value::Utf8(value.into())] });
     for (at, count) in [(first.basis.position(), 1), (second.basis.position(), 0)] {
         let (page, _) = driver.adapter_read(
-            vec![query("before"), query("after")], Some(at), NoEvidence, &ScopeFilter::Unrestricted, &cancel,
+            vec![query("before"), query("after")], Some(at), NoEvidence, &ScopeFilter::Database, &cancel,
             false,
         ).await.unwrap();
         assert_eq!(page.answers[0].answer, Answer::Total { count, sums: Vec::new() });
@@ -3021,7 +2532,7 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     };
     let (page, _) = driver.adapter_read(
         vec![query("original", 5), query("original", 15), query("current", 5)],
-        Some(floor.basis.position()), NoEvidence, &ScopeFilter::Unrestricted, &CancellationToken::new(),
+        Some(floor.basis.position()), NoEvidence, &ScopeFilter::Database, &CancellationToken::new(),
         false,
     ).await.unwrap();
     assert_eq!(page.answers.len(), 3);
@@ -3039,7 +2550,7 @@ async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
         let mut after = None;
         let mut seen = Vec::new();
         loop {
-            let (read, _) = driver.adapter_read(vec![notes_rows(2, descending, after.clone())], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+            let (read, _) = driver.adapter_read(vec![notes_rows(2, descending, after.clone())], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
             let (rows, resume) = answered_rows(&read);
             assert!(rows.len() <= 2);
             seen.extend(rows.iter().map(|(row, _)| row.id.clone()));
@@ -3082,7 +2593,7 @@ async fn ordered_section_pages_seek_past_tied_keys_in_each_direction() {
         });
         let mut seen = Vec::new();
         for _ in 0..expected.len() {
-            let (page, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+            let (page, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ScopeFilter::Database, &cancel, false).await.unwrap();
             let (rows, resume) = answered_rows(&page);
             assert_eq!(rows.len(), 1);
             seen.push(rows[0].0.id.clone());
@@ -3135,7 +2646,7 @@ async fn ordered_section_pages_break_equal_cross_place_ids_by_place_in_both_dire
         let mut query = notes_query(Shape::Rows { project: Projection::All, order, limit: 1, after: None });
         query.predicate.partition_in = [b"left".to_vec(), b"right".to_vec()].into();
         for (expected_id, expected_place) in expected {
-            let (read, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+            let (read, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ScopeFilter::Database, &cancel, false).await.unwrap();
             let (rows, resume) = answered_rows(&read);
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].0.id.as_slice(), &[expected_id]);
@@ -3193,7 +2704,7 @@ async fn ordered_valid_slices_page_across_explicit_places_and_families() {
         query.predicate.partition_in = [b"right".to_vec()].into();
         query.predicate.partition_prefixes = [b"left".to_vec()].into();
         for (text, place, from) in expected {
-            let (page, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+            let (page, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ScopeFilter::Database, &cancel, false).await.unwrap();
             assert!(page.answers[0].section_footprint.is_some());
             let (rows, resume) = answered_rows(&page);
             assert_eq!(rows.len(), 1);
@@ -3206,7 +2717,7 @@ async fn ordered_valid_slices_page_across_explicit_places_and_families() {
         query.predicate.valid = ValidSelect::At(15);
         let Shape::Rows { limit, .. } = &mut query.shape else { unreachable!() };
         *limit = 4;
-        let (page, _) = driver.adapter_read(vec![query], None, NoEvidence, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+        let (page, _) = driver.adapter_read(vec![query], None, NoEvidence, &ScopeFilter::Database, &cancel, false).await.unwrap();
         let (rows, resume) = answered_rows(&page);
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().any(|(row, _)| row.place.as_slice() == b"left\0member" && note_text(row) == Some("z")));
@@ -3253,7 +2764,7 @@ async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut()
     });
     let mut groups = notes_query(Shape::Aggregate { group_by: vec!["text".into()], measures: vec![Measure::Count] });
     let (page, _) = driver.adapter_read(
-        vec![rows.clone(), groups.clone()], None, NoEvidence, &ScopeFilter::Unrestricted, &cancel,
+        vec![rows.clone(), groups.clone()], None, NoEvidence, &ScopeFilter::Database, &cancel,
         false,
     ).await.unwrap();
     let Answer::SectionRows { rows: first, resume } = &page.answers[0].answer else { panic!("expected sparse page") };
@@ -3271,7 +2782,7 @@ async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut()
     assert_eq!(resume.cut, page.cut.basis);
     groups.section_after = Some(resume.clone());
     let (next, _) = driver.adapter_read(
-        vec![rows.clone(), groups], Some(page.cut.basis.position()), NoEvidence, &ScopeFilter::Unrestricted, &cancel,
+        vec![rows.clone(), groups], Some(page.cut.basis.position()), NoEvidence, &ScopeFilter::Database, &cancel,
         false,
     ).await.unwrap();
     let Answer::Rows { rows: last, resume: None } = &next.answers[0].answer else { panic!("expected final listing page") };
@@ -3284,7 +2795,7 @@ async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut()
 
     rows.predicate.filter = None;
     assert!(driver.adapter_read(
-        vec![rows], Some(page.cut.basis.position()), NoEvidence, &ScopeFilter::Unrestricted, &cancel,
+        vec![rows], Some(page.cut.basis.position()), NoEvidence, &ScopeFilter::Database, &cancel,
         false,
     ).await.is_err());
 }
@@ -3335,7 +2846,7 @@ async fn expiry_ordered_rows_follow_renewals_across_durable_index_files() {
         let mut terms = vec![bound(Compare::Gt, after)];
         if let Some(at) = through { terms.push(bound(Compare::Le, at)); }
         query.predicate.filter = Some(Filter::And(terms));
-        let (page, _) = driver.adapter_read(vec![query], at, NoEvidence, &ScopeFilter::Unrestricted, &CancellationToken::new(), false).await.unwrap();
+        let (page, _) = driver.adapter_read(vec![query], at, NoEvidence, &ScopeFilter::Database, &CancellationToken::new(), false).await.unwrap();
         let Answer::Rows { rows, .. } = &page.answers[0].answer else { panic!("expected rows") };
         assert_eq!(rows.len(), usize::from(expected.is_some()));
         assert_eq!(rows.first().and_then(|(row, _)| row.expires), expected);
@@ -3348,7 +2859,7 @@ async fn sql_values(read: HeldRead, cell: &HostedCell, sql: &str) -> Vec<Value> 
     let snapshot = DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(&cell.buffers), rtdb_query::open_source).unwrap().with_definitions().await.unwrap();
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
     let prepared = rtdb_sql::prepare_in(sql, &rtdb_xtql::Xtql, &catalog, &Default::default(), &cell.memory).unwrap();
-    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), time, "UTC", ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), time, "UTC", ScopeFilter::Database, QueryOptions::default(), &CancellationToken::new()).unwrap();
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory).unwrap().execute(context, Vec::new()).await.unwrap();
     let mut values = Vec::new();
     while let Some(result) = rows.next_batch().await.unwrap() {
@@ -3395,7 +2906,7 @@ async fn sql_and_typed_reads_of_one_cut_agree_on_expired_rows() {
     let served = Attachment::new(HostedDatabase::new(handle, Arc::clone(&cell.memory)));
     let cancellation = CancellationToken::new();
     for (basis, live, early) in [(flushed, 0, 0), (passed, 0, 0), (ended, 1, 0)] {
-        let (page, _) = typed.adapter_read(vec![notes_query(Shape::Count)], Some(basis.position()), NoEvidence, &ScopeFilter::Unrestricted, &cancellation, false).await.unwrap();
+        let (page, _) = typed.adapter_read(vec![notes_query(Shape::Count)], Some(basis.position()), NoEvidence, &ScopeFilter::Database, &cancellation, false).await.unwrap();
         assert_eq!(page.answers[0].answer, Answer::Count(live));
         for (sql, expected) in [
             ("SELECT text FROM app.notes", live),
@@ -3457,7 +2968,7 @@ async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
     groups.predicate.valid = ValidSelect::All;
     groups.shape = Shape::Aggregate { group_by: vec!["text".into()], measures: vec![Measure::Count] };
     let (page, _) = driver.adapter_read(
-        vec![count, groups], None, NoEvidence, &ScopeFilter::Unrestricted, &CancellationToken::new(),
+        vec![count, groups], None, NoEvidence, &ScopeFilter::Database, &CancellationToken::new(),
         true,
     ).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Count(1));
@@ -3468,67 +2979,6 @@ async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
     assert!(page.work.iter().all(|work| work.index.as_deref() == Some("by_text")));
 }
 
-#[tokio::test]
-async fn scoped_aggregates_admit_signed_temporal_slices_and_expiry_from_sections() {
-    use rtdb_adapter_feeds::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_typed_model::{
-        submit::{Instant, Mutation, Term}, filter::ValidSelect,
-        model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape},
-    };
-    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
-
-    let (cell, clock) = HostedClock::new(100);
-    let id = Uuid::from_u128(1);
-    cell.create(id).await;
-    let mut writer = cell.writer(id, 1).await;
-    let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
-    definition.valid_mode = (true).into();
-    definition.expires = true;
-    definition.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
-    definition.indexes.push(IndexDef {
-        name: "by_label_text".into(), kind: IndexKind::Ordered { columns: vec!["label".into(), "text".into()] },
-    });
-    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
-    let declared = writer.transact(single(81, CatalogEffect::Declare {
-        table: notes().table_ref(), change: fixtures::fold::label_visibility("label"),
-    })).await.unwrap();
-    assert_eq!(declared.outcome, Outcome::Then);
-    let put = |id: &[u8], label, from, to, expires: Option<i64>| {
-        let mut mutation = note_write(id, Some("x"));
-        let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
-        row.columns.insert("label".into(), Term::Value(Value::Binary(vec![label])));
-        row.valid_from = Some(Instant::At(from));
-        row.valid_to = Some(Instant::At(to));
-        row.expires = expires.map(Instant::At);
-        mutation
-    };
-    clock.advance_by(10);
-    let before = submit_typed!(&writer, epoch, 1, vec![
-        put(b"split", 1, 0, 30, None), put(b"hidden", 2, 0, 30, None), put(b"expires", 1, 0, 30, Some(70_000_000)),
-    ]).basis.position();
-    clock.advance_by(61_000_000);
-    assert!(writer.flush().await.unwrap().is_some());
-    let changed = submit_typed!(&writer, epoch, 2, vec![put(b"split", 2, 10, 20, None)]).basis.position();
-    clock.advance_to(80_000_000);
-    let expired = submit_typed!(&writer, epoch, 3, vec![put(b"hidden", 2, 0, 30, None)]).basis.position();
-    let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
-    let scope = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![1]]), write: BTreeSet::new() });
-    let mut count = notes_query(Shape::Count);
-    count.predicate.valid = ValidSelect::At(15);
-    let groups = notes_query(Shape::Aggregate { group_by: vec!["text".into()], measures: vec![Measure::Count] });
-    for (cut, point_count, slice_count) in [(before, 2, 2), (changed, 1, 3), (expired, 0, 2)] {
-        let (page, _) = driver.adapter_read(
-            vec![count.clone(), groups.clone()], Some(cut), NoEvidence, &scope, &CancellationToken::new(),
-            false,
-        ).await.unwrap();
-        assert_eq!(page.answers[0].answer, Answer::Count(point_count));
-        assert_eq!(page.answers[1].answer, Answer::Groups(vec![Group {
-            key: vec![Value::Utf8("x".into())], measures: vec![Value::Int64(slice_count)],
-        }]));
-        assert!(page.answers.iter().all(|answer| answer.section_footprint.is_some()));
-    }
-}
 
 #[tokio::test]
 async fn spatial_split_survives_restore_and_takeover() {
@@ -3590,7 +3040,7 @@ async fn spatial_split_survives_restore_and_takeover() {
     cell.past_lease();
     let writer = cell.writer(id, 2).await;
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let cancel = CancellationToken::new();
     let mut primary = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 3, after: None, include_system_from: false });
     primary.predicate.filter = Some(Filter::Compare {
@@ -3690,7 +3140,7 @@ async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
     query.predicate.filter = Some(Filter::Compare {
         column: Column::Field("text".into()), op: Compare::Eq, value: Value::Utf8("geo".into()),
     });
-    let (page, _) = driver.adapter_read(vec![query.clone()], Some(pinned), NoEvidence, &ScopeFilter::Unrestricted, &cancel, true).await.unwrap();
+    let (page, _) = driver.adapter_read(vec![query.clone()], Some(pinned), NoEvidence, &ScopeFilter::Database, &cancel, true).await.unwrap();
     let Answer::Ranked(first) = &page.answers[0].answer else { panic!("expected a spatial page") };
     assert_eq!(first.rows[0].0.0.id, b"first");
     assert!(first.footprint.derived.is_some());
@@ -3700,7 +3150,7 @@ async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
     assert_eq!((page.work[0].rows_examined, page.work[0].rows_returned), (2, 1));
     let Shape::Spatial { after, .. } = &mut query.shape else { unreachable!() };
     *after = first.resume.clone();
-    let (page, _) = driver.adapter_read(vec![query.clone()], Some(pinned), NoEvidence, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (page, _) = driver.adapter_read(vec![query.clone()], Some(pinned), NoEvidence, &ScopeFilter::Database, &cancel, false).await.unwrap();
     let Answer::Ranked(last) = &page.answers[0].answer else { panic!("expected a spatial page") };
     assert_eq!(last.rows[0].0.0.id, b"second");
     assert!(last.resume.is_none());
@@ -3708,7 +3158,7 @@ async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
         index: "geo".into(), area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(500_000.0) },
         project: Projection::All, limit: 3, after: None,
     });
-    let (all, _) = driver.adapter_read(vec![unfiltered], Some(pinned), NoEvidence, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (all, _) = driver.adapter_read(vec![unfiltered], Some(pinned), NoEvidence, &ScopeFilter::Database, &cancel, false).await.unwrap();
     let Answer::Ranked(all) = &all.answers[0].answer else { panic!("expected a spatial page") };
     let ids: Vec<_> = all.rows.iter().map(|((row, _), _)| row.id.as_slice()).collect();
     assert_eq!(ids, vec![b"other".as_slice(), b"first".as_slice(), b"second".as_slice()]);
@@ -3742,7 +3192,7 @@ async fn covered_aggregate_work_reports_only_admitted_index_entries() {
         column: Column::Field("text".into()), values: vec![Value::Utf8("x".into()), Value::Utf8("y".into())],
     });
     let (page, _) = driver.adapter_read(
-        vec![notes_query(Shape::Count), grouped, filtered_count], None, NoEvidence, &ScopeFilter::Unrestricted, &CancellationToken::new(),
+        vec![notes_query(Shape::Count), grouped, filtered_count], None, NoEvidence, &ScopeFilter::Database, &CancellationToken::new(),
         true,
     ).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Count(3));
@@ -3779,7 +3229,7 @@ async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
     ]).await;
 
     let cancel = CancellationToken::new();
-    let (scan, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, true).await.unwrap();
+    let (scan, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &rtdb_domain::scope::ScopeFilter::Database, &cancel, true).await.unwrap();
     for op in [Compare::Eq, Compare::Ge] {
         let filter = Filter::Compare {
             column: Column::Field("text".into()),
@@ -3792,7 +3242,7 @@ async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
         let Shape::Rows { order, .. } = &mut query.shape else { unreachable!() };
         order.insert(0, OrderKey { column: Column::Field("text".into()), descending: false });
         let (seek, _) = driver.adapter_read(
-            vec![query], Some(scan.cut.basis.position()), NoEvidence, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel,
+            vec![query], Some(scan.cut.basis.position()), NoEvidence, &rtdb_domain::scope::ScopeFilter::Database, &cancel,
             true,
         ).await.unwrap();
         let (hits, resume) = answered_rows(&seek);
@@ -3844,14 +3294,14 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
     let query = |index: &str| notes_query(Shape::Total { frame: None, index: index.into(), group: Vec::new() });
     let cancel = CancellationToken::new();
     let (page, _) = driver.adapter_read(
-        vec![query("kept"), query("ordinary")], Some(erase.basis.position()), NoEvidence, &ScopeFilter::Unrestricted, &cancel,
+        vec![query("kept"), query("ordinary")], Some(erase.basis.position()), NoEvidence, &ScopeFilter::Database, &cancel,
         true,
     ).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
     assert_eq!(page.answers[1].answer, Answer::Total { count: 0, sums: Vec::new() });
     assert!(page.work.iter().all(|work| (work.rows_examined, work.index_entries, work.sections_read) == (0, 0, 0)));
     let (page, _) = driver.adapter_read(
-        vec![query("kept")], Some(before.position()), NoEvidence, &ScopeFilter::Unrestricted, &cancel,
+        vec![query("kept")], Some(before.position()), NoEvidence, &ScopeFilter::Database, &cancel,
         true,
     ).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Total { count: 0, sums: Vec::new() });
@@ -3880,7 +3330,7 @@ async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
     let at = submit_typed!(&writer, epoch, 1, vec![notes_definition(), sensitive, note_write(b"surviving", Some("live"))]).basis.position();
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let queries = vec![notes_rows(0, false, None)];
     let (before, _) = driver.adapter_read(queries.clone(), Some(at), NoEvidence, &scope, &cancel, true).await.unwrap();
     assert_eq!((before.work[0].rows_examined, before.work[0].rows_returned), (2, 2));
@@ -3931,7 +3381,7 @@ async fn a_held_answer_names_its_units_and_places_under_a_key_alone() {
 
     let mut query = notes_query(Shape::Count);
     query.predicate.partition_in = BTreeSet::from([KEY_PREFIX.to_vec()]);
-    let (mut page, _) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (mut page, _) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None, &ScopeFilter::Database, &cancel, false).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Count(1));
     let observation = page.query_dependencies[0].clone().unwrap();
     page.hold_answer(&driver.read_tokens(), &observation).await.unwrap();
@@ -4005,7 +3455,7 @@ async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_ar
 
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let total = |index: &str, group: &str| {
         let mut query = notes_query(Shape::Total { frame: None, index: index.into(), group: vec![Value::Utf8(group.into())] });
         query.predicate.partition_in.insert(b"west".to_vec());
@@ -4043,7 +3493,7 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
         model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, ValidTime, Value},
         query::{Answer, Projection, Shape, Staged},
     };
-    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::{ScopeFilter};
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -4098,73 +3548,18 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let query = notes_query(Shape::Total { frame: None, index: "total_by_text".into(), group: vec![Value::Utf8("picked".into())] });
-    let scoped = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![1]]), write: BTreeSet::new() });
-    for (cut, count, sum, scoped_sum) in [(at.basis, 3, 2 * i128::from(i64::MAX), i128::from(i64::MAX)), (head.basis, 2, -4, -4)] {
+    for (cut, count, sum) in [(at.basis, 3, 2 * i128::from(i64::MAX)), (head.basis, 2, -4)] {
         for (scope, count, sum) in [
-            (&ScopeFilter::Unrestricted, count, sum),
-            (&ScopeFilter::PublicOnly, 0, 0),
-            (&scoped, 1, scoped_sum),
+            (&ScopeFilter::Database, count, sum),
+            (&ScopeFilter::Denied, 0, 0),
         ] {
             let (page, _) = driver.adapter_read(vec![query.clone()], Some(cut.position()), NoEvidence, scope, &cancel, true).await.unwrap();
             assert_eq!(page.answers[0].answer, Answer::Total { count, sums: vec![sum] });
             assert_eq!(page.answers[0].section_footprint.as_ref().and_then(|footprint| footprint.derived.as_ref()).is_some(),
-                scope != &ScopeFilter::PublicOnly);
+                scope != &ScopeFilter::Denied);
             assert_eq!(page.work[0].rows_examined, count);
             assert_eq!(page.work[0].index_entries, count);
             assert_eq!(page.work[0].sections_read, u64::from(count > 0));
-        }
-        let grouped = |label| notes_query(Shape::Total {
-            frame: None,
-            index: "total_by_text_label".into(), group: vec![Value::Utf8("picked".into()), Value::Binary(vec![label])],
-        });
-        let (page, _) = driver.adapter_read(
-            vec![grouped(1), grouped(2)], Some(cut.position()), NoEvidence, &scoped, &cancel,
-            false,
-        ).await.unwrap();
-        assert_eq!(page.answers[0].answer, Answer::Total { count: 1, sums: vec![scoped_sum] });
-        assert_eq!(page.answers[1].answer, Answer::Total { count: 0, sums: vec![0] });
-        for (answer, expected) in page.answers.iter().zip([1, 0]) {
-            let mut ranges = 0;
-            answer.section_footprint.as_ref().unwrap().derived.as_ref().unwrap().visit_ranges(|_, _| ranges += 1);
-            assert_eq!(ranges, expected);
-        }
-    }
-    let mut search = notes_query(Shape::Text {
-        index: "search".into(), query: "picked".into(), project: Projection::All, limit: 3, after: None,
-    });
-    let (page, _) = driver.adapter_read(vec![search.clone()], Some(at.basis.position()), NoEvidence, &scoped, &cancel, true).await.unwrap();
-    assert_eq!((page.work[0].rows_examined, page.work[0].rows_returned, page.work[0].ranked_candidates), (1, 1, 1));
-    let Answer::Ranked(page) = &page.answers[0].answer else { panic!("expected text hits") };
-    let hits = &page.rows;
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].0.0.id, b"a");
-    assert!((hits[0].1.0 - (1.0_f64 + 0.5 / 1.5).ln()).abs() < 1e-12);
-
-    let staged = |id: &[u8], text: &str, label| Row {
-        id: id.to_vec(),
-        place: b"public".to_vec(),
-        units: BTreeSet::new(),
-        valid: ValidTime::ALWAYS,
-        expires: None,
-        columns: [
-            ("text".into(), Value::Utf8(text.into())),
-            ("label".into(), Value::Binary(vec![label])),
-        ].into(),
-    };
-    search.staged = Staged::new(
-        vec![staged(b"allowed", "picked picked", 1), staged(b"hidden", "picked", 2)],
-        vec![(b"public".to_vec(), b"a".to_vec())],
-    ).unwrap();
-    for (scope, count) in [(&scoped, 1), (&ScopeFilter::PublicOnly, 0)] {
-        let (read, _) = driver.adapter_read(vec![search.clone()], Some(at.basis.position()), NoEvidence, scope, &cancel, false).await.unwrap();
-        let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected text hits") };
-        assert_eq!(page.rows.len(), count);
-        assert_eq!(page.footprint.partition_in, search.predicate.partition_in);
-        assert!(page.resume.is_none());
-        if let [((row, origin), score)] = page.rows.as_slice() {
-            assert_eq!(row.id.as_slice(), b"allowed");
-            assert_eq!(*origin, AdapterOrigin::Staged);
-            assert!((score.0 - (1.0_f64 + 0.5 / 1.5).ln() * 4.4 / 3.2).abs() < 1e-12);
         }
     }
 }
@@ -4204,10 +3599,10 @@ async fn a_typed_read_hides_a_row_expired_at_the_head_even_at_an_earlier_cut() {
     let cancel = CancellationToken::new();
 
     let ids = |read: &rtdb_adapter_feeds::feeds::AdapterRows| answered_rows(read).0.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>();
-    let (head, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (head, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
     assert!(head.cut.system_time.0 >= 150, "the head's cut is past the expiry");
     assert_eq!(ids(&head), vec![b"plain".to_vec()], "the head's cut hides the expired row");
-    let (earlier, _) = driver.adapter_read(vec![notes_rows(0, false, None)], Some(short.basis.position()), NoEvidence, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (earlier, _) = driver.adapter_read(vec![notes_rows(0, false, None)], Some(short.basis.position()), NoEvidence, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
     assert!(earlier.cut.system_time.0 < 150, "the earlier cut is before the expiry");
     assert!(ids(&earlier).is_empty());
 }
@@ -4235,7 +3630,7 @@ async fn a_follower_proves_the_exact_frame_applied_after_it_opened() {
     let until = follower.handle().monotonic().now().saturating_add(Duration::from_secs(10));
     follower.handle().admitted_head(position, until).await.unwrap();
 
-    let (read, _) = follower.adapter_read(vec![notes_rows(1, false, None)], Some(position), Exact, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (read, _) = follower.adapter_read(vec![notes_rows(1, false, None)], Some(position), Exact, &ScopeFilter::Database, &cancel, false).await.unwrap();
     assert_eq!(read.cut.basis, receipt.basis);
     assert_eq!(read.frame_digest, Some(original.digest()));
     assert_eq!(read.exact_seal.as_ref(), Some(&original.witness));
@@ -4259,7 +3654,7 @@ async fn a_bounded_follower_read_that_an_erase_and_its_merge_overtake_is_admitte
     let seat = Seat::new(writer);
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let submit = async |retry: u8, ops: Vec<Mutation>| {
         clock.advance_by(10);
         let request = typed_submit(driver.database_id(), retry, ops);
@@ -4346,13 +3741,13 @@ async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
 
     let reader = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let (read, _) = reader.adapter_read(vec![], Some(marker), Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (read, _) = reader.adapter_read(vec![], Some(marker), Exact, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
     let seal = read.exact_seal.unwrap();
     assert!(read.frame_digest.is_some());
     assert_eq!(seal.genesis.base.0, marker);
     assert!(seal.seal.unwrap().verifies_batch(&seal.genesis.header()));
     assert_eq!(reader.adapter_exact_seal(marker, &cancel).await.unwrap(), Some(seal));
-    let (read, _) = reader.adapter_read(vec![], Some(kept.basis.position()), Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (read, _) = reader.adapter_read(vec![], Some(kept.basis.position()), Exact, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
     assert!(read.exact_seal.is_some());
 }
 
@@ -4375,7 +3770,7 @@ async fn an_adapter_read_reports_only_the_recorded_time_across_restore_and_reope
         let (cell, cancel) = (&cell, &cancel);
         async move {
             let reader = HostedDatabase::new(DatabaseHandle::open(Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
-            let (read, _) = reader.adapter_read(vec![], at, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, cancel, false).await.unwrap();
+            let (read, _) = reader.adapter_read(vec![], at, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Database, cancel, false).await.unwrap();
             read.cut.system_time
         }
     };
@@ -4417,7 +3812,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let Some(Evidence::Applied { batch_digest, .. }) = &first.adapter else { panic!("the batch applied") };
     let position = first.basis.position();
     let query = || vec![notes_rows(1, false, None)];
-    let (live, _) = driver.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (live, _) = driver.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
     assert_eq!(first.system_time, live.cut.system_time);
     let live_digest = live.frame_digest.expect("the committed frame has a digest");
     assert_ne!(live_digest, *batch_digest);
@@ -4451,7 +3846,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
     assert_eq!(seal, Some(original), "a retry after the drop returns the original frame and seal from the archive");
 
-    let (read, _) = reopened.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (read, _) = reopened.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
     assert_eq!(read.frame_digest, Some(live_digest));
     assert_eq!(read.exact_seal, original_seal);
     assert_eq!(note_text(&answered_rows(&read).0[0].0), Some("one"));
@@ -4465,7 +3860,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let (expired, seal) = reopened.adapter_submit(next_epoch, principal, initial, None, DecisionScope::unrestricted(), &cancel).await.unwrap();
     assert!(matches!(expired.adapter, Some(Evidence::Unrecorded(rtdb_typed_model::submit::Refusal::KeyExpired))), "{:?}", expired.adapter);
     assert!(seal.is_none());
-    let (pinned, _) = reopened.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (pinned, _) = reopened.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
     assert_eq!(pinned.exact_seal, original_seal);
     assert_eq!(note_text(&answered_rows(&pinned).0[0].0), Some("one"));
 
@@ -4473,7 +3868,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     clock.advance_to(3_000);
     reopened.adapter_submit(next_epoch, principal, fourth, None, DecisionScope::unrestricted(), &cancel).await.unwrap();
     reopened_seat.maintenance().flush().await.unwrap();
-    let refused = reopened.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.err().unwrap();
+    let refused = reopened.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.err().unwrap();
     assert_eq!(refused.code.name, rtdb_value::error::CUT_RETIRED);
 }
 
@@ -4551,7 +3946,7 @@ async fn an_answer_guard_replays_the_indexed_key_in_at_the_writer() {
             },
         }), residual: None,
     });
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let cancel = CancellationToken::new();
     let (mut page, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Count(1));
@@ -4654,7 +4049,7 @@ async fn a_batch_never_prunes_what_a_query_witness_depends_on() {
     cell.logs().compact_all(id, &writer).await.unwrap();
 
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let cancel = CancellationToken::new();
     let mut members = notes_query(Shape::Count);
     members.predicate.partition_in.clear();
@@ -4775,7 +4170,7 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
         note(b"a", "fox", 10), note(b"b", "fox", 10), note(b"c", "fox", 10)]);
     assert!(matches!(installed.adapter, Some(Evidence::Applied { .. })));
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let cancel = CancellationToken::new();
     let mut query = notes_query(Shape::Text { index: "words".into(), query: "fox".into(), project: Projection::All, limit: 1, after: None });
     if uses_valid_time { query.predicate.valid = ValidSelect::At(15); }
@@ -4851,7 +4246,7 @@ async fn vector_and_fused_guards_replay_scored_pages_and_serving_evidence() {
     };
     submit_typed!(&writer, epoch, 1, vec![Mutation::Define(def), row(b"a", "fox", 1.0, 0.0), row(b"b", "fox", 1.0, 1.0), row(b"c", "fox", 0.0, 1.0)]);
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let cancel = CancellationToken::new();
     let vector = vec![F32(1.0), F32(0.0)];
     let near = Some(Nearness::Approximate { recall: F64(0.9) });
@@ -4931,7 +4326,7 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
     assert!(matches!(submit_typed!(&writer, epoch, 2, vec![middle]).adapter, Some(Evidence::Applied { .. })));
 
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let cancel = CancellationToken::new();
     let vector = vec![F32(1.0), F32(0.0)];
     let near = Some(Nearness::Exact);
@@ -5030,7 +4425,7 @@ async fn a_grouped_live_erase_keeps_the_signed_amount_after_takeover() {
     let query = notes_query(Shape::Total { index: "kept".into(), group: vec![Value::Utf8("group".into())], frame: None });
     let (page, _) = driver.adapter_read(
         vec![query, notes_query(Shape::Count)], None, AdapterReadEvidence::None,
-        &ScopeFilter::Unrestricted, &CancellationToken::new(), false,
+        &ScopeFilter::Database, &CancellationToken::new(), false,
     ).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Total { count: 1, sums: vec![-17] });
     assert_eq!(page.answers[1].answer, Answer::Count(0));
@@ -5078,7 +4473,7 @@ async fn a_grouped_expiry_replacement_preserves_its_old_total_after_flush_and_ta
     cell.past_lease();
     let writer = cell.writer(id, 2).await;
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let cancel = CancellationToken::new();
     let query = |group: &str| notes_query(Shape::Total { index: "events".into(), group: vec![Value::Utf8(group.into())], frame: None });
     let (page, _) = driver.adapter_read(vec![query("old"), query("new")], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
@@ -5145,7 +4540,7 @@ async fn a_family_resolution_folds_only_the_expired_child_event() {
     }));
     let (read, _) = driver.adapter_read(
         queries.into(), Some(later.basis.position()), rtdb_adapter_feeds::feeds::AdapterReadEvidence::None,
-        &ScopeFilter::Unrestricted, &CancellationToken::new(), false,
+        &ScopeFilter::Database, &CancellationToken::new(), false,
     ).await.unwrap();
     assert_eq!(read.answers[0].answer, Answer::Total { count: 2, sums: Vec::new() });
     assert_eq!(read.answers[1].answer, Answer::Total { count: 3, sums: Vec::new() });
@@ -5196,7 +4591,7 @@ async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
     let end = [key.as_slice(), &[0u8]].concat();
     let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(AdapterChangesRequest {
         columns: None, table, ranges: vec![(key.clone(), Some(end.clone()))], after: written.basis.position(), after_event: None, pinned_rows: Default::default(), scan_events: None,
-        through: Some(later.basis.position()), scope: ScopeFilter::Unrestricted,
+        through: Some(later.basis.position()), scope: ScopeFilter::Database,
     }, &CancellationToken::new()).await.unwrap() else { panic!("child change page") };
 
     let [touch] = touches.as_slice() else { panic!("one exact erase: {touches:?}") };
@@ -5228,9 +4623,9 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     let seat = Seat::new(writer);
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let request = |after, scope: Option<rtdb_domain::scope::ScopeGrant>| AdapterChangesRequest {
+    let request = |after, scope: Option<rtdb_domain::scope::ScopeFilter>| AdapterChangesRequest {
         columns: None, table: table.clone(), ranges: vec![], after, through: None, after_event: None, pinned_rows: Default::default(), scan_events: None,
-        scope: scope.map_or(rtdb_domain::scope::ScopeFilter::Unrestricted, rtdb_domain::scope::ScopeFilter::scoped),
+        scope: scope.unwrap_or(rtdb_domain::scope::ScopeFilter::Database),
     };
     let AdapterChanges::Touches { touches, through, .. } = driver.adapter_changes(request(defined.basis.position(), None), &cancel).await.unwrap() else {
         panic!("no restore lies under the cursor")
@@ -5247,18 +4642,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     ], "the flushed write and the live one, each at its position and under its place and id");
     assert!(touches.iter().all(|touch| touch.visible && !touch.withheld && touch.latest_erasure.is_none()));
 
-    let outside = rtdb_domain::scope::ScopeGrant { read: BTreeSet::from([vec![1]]), ..Default::default() };
-    let AdapterChanges::Touches { touches: scoped, .. } = driver.adapter_changes(request(defined.basis.position(), Some(outside)), &cancel).await.unwrap() else {
-        panic!("no restore lies under the cursor")
-    };
-    assert_eq!(scoped.len(), touches.len());
-    assert!(scoped.iter().all(|touch| !touch.visible), "a scope that cannot read the unlabelled table sees none of its touches");
-    assert_eq!(
-        scoped.iter().map(|touch| touch.event_key).collect::<Vec<_>>(),
-        touches.iter().map(|touch| touch.event_key).collect::<Vec<_>>(),
-    );
-
-    let (read, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (read, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::Exact, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
     assert!(read.frame_digest.is_some(), "the cut's frame digest is delivered as its evidence");
     let origins = answered_rows(&read).0.iter().map(|(row, origin)| (row.id.clone(), *origin)).collect::<Vec<_>>();
     assert_eq!(origins, vec![(b"k".to_vec(), rtdb_typed_model::read::AdapterOrigin::Committed { database: None, position: second.basis.position() })],
@@ -5317,7 +4701,7 @@ async fn a_feed_tells_the_same_over_rows_that_a_restore_a_birth_or_a_drop_hid() 
 
     let request = |after, after_event, ranges| AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges, after, through: None, after_event,
-        pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Database,
     };
     let place = || vec![rtdb_storage_encoding::row_key::row_prefix_range(b"public").unwrap()];
     let page = async |database: &HostedDatabase, after, after_event| {
@@ -5400,7 +4784,7 @@ async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
     let cancel = CancellationToken::new();
     let request = |after, ranges| AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges, after, through: None, after_event: None,
-        pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Database,
     };
     let place = |place: &[u8]| vec![rtdb_storage_encoding::row_key::row_prefix_range(place).unwrap()];
     let cap = first.basis.position();
@@ -5472,7 +4856,7 @@ async fn a_series_feed_ends_at_an_erased_sample() {
     let cancel = CancellationToken::new();
     let request = |after, ranges| AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges, after, through: None, after_event: None,
-        pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Database,
     };
     let place = |place: &[u8]| vec![rtdb_storage_encoding::row_key::row_prefix_range(place).unwrap()];
     let cap = first.basis.position();
@@ -5528,7 +4912,7 @@ async fn a_series_reader_at_the_cap_passes_a_restore_before_an_erase() {
     let cancel = CancellationToken::new();
     let page = async |after| driver.adapter_changes(AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: None, after_event: None,
-        pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Database,
     }, &cancel).await.unwrap();
     clock.advance_by(10);
     seat.maintenance().restore_to(first.system_time).await.unwrap();
@@ -5589,7 +4973,7 @@ async fn a_series_page_below_the_newest_erase_ends_at_an_older_one() {
         let answer = driver.adapter_changes(AdapterChangesRequest {
             columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: Some(through), after_event: None,
             pinned_rows: Default::default(), scan_events: None,
-            scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
+            scope: rtdb_domain::scope::ScopeFilter::Database,
         }, &cancel).await.unwrap();
         assert_eq!(matches!(answer, AdapterChanges::Expired { .. }), ends, "{after} to {through}: {answer:?}");
     }
@@ -5633,7 +5017,7 @@ async fn a_series_feed_ends_at_an_erase_unless_it_follows_from_before_the_first_
     let cancel = CancellationToken::new();
     let page = async |after| driver.adapter_changes(AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: None, after_event: None,
-        pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Database,
     }, &cancel).await;
     let answer = page(defined).await.unwrap();
     assert!(matches!(answer, AdapterChanges::Expired { end: rtdb_typed_model::changes::FeedEnd::Cut { head }, .. } if head == erased), "{answer:?}");
@@ -5656,88 +5040,6 @@ async fn a_series_feed_ends_at_an_erase_unless_it_follows_from_before_the_first_
 /// The first version of a row is replaced, the replacement is erased, and a merge drops the first version before the feed reaches
 /// the erase. The reader of the first version learns at the replacement that it ended. The erase cannot tell: it
 /// names only the label of the replacement.
-#[tokio::test]
-async fn a_label_reader_learns_that_a_row_ended_where_an_erased_put_replaced_it() {
-    use rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
-    use rtdb_typed_model::{model::{ColumnDef, ColumnType, Value as TypedValue}, submit::{EraseScope, Mutation, Term}};
-    use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
-
-    let scoped = |label: u8| ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![label]]), write: BTreeSet::new() });
-    // The label of the replacement, the reader, and whether the reader could read the first version, which has label 7.
-    for (replacement, reader, reads) in [(7, 7, true), (8, 7, true), (7, 9, false), (8, 8, false)] {
-        let (cell, clock) = HostedClock::new(100);
-        let id = Uuid::from_u128(1);
-        cell.create(id).await;
-        let writer = cell.writer(id, 1).await;
-        let epoch = writer.adapter_writer().await.unwrap().epoch;
-        let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
-        def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
-        let put = |key: &[u8], text: &str, label: u8, units: &[&[u8]]| {
-            let mut mutation = note_write(key, Some(text));
-            let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
-            row.columns.insert("label".to_owned(), Term::Value(TypedValue::Binary(vec![label])));
-            row.units = units.iter().map(|unit| unit.to_vec()).collect();
-            mutation
-        };
-        let start = submit_typed!(&writer, epoch, 0, vec![
-            Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } },
-        ]).basis.position();
-        clock.advance_by(10);
-        let first = submit_typed!(&writer, epoch, 1, vec![put(b"a", "first", 7, &[])]).basis.position();
-        writer.retained_root(None).await.unwrap();
-        clock.advance_by(10);
-        let replaced = submit_typed!(&writer, epoch, 2, vec![put(b"a", "second", replacement, &[b"unit/gone"])]).basis.position();
-        writer.retained_root(None).await.unwrap();
-        clock.advance_by(10);
-        let floor = submit_typed!(&writer, epoch, 3, vec![put(b"other", "other", 1, &[])]);
-        let between = floor.basis.position();
-        writer.retained_root(None).await.unwrap();
-        clock.advance_by(10);
-        cell.pass_writes();
-        let erased = submit_typed!(&writer, epoch, 4, vec![Mutation::Erase(EraseScope { scope_keys: [b"unit/gone".to_vec()].into() })]).basis.position();
-        assert!(first < replaced && replaced < between && between < erased);
-
-        let seat = Seat::new(writer);
-        let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
-        let cancel = CancellationToken::new();
-        let page = async |after, through| driver.adapter_changes(AdapterChangesRequest {
-            columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: Some(through), after_event: None,
-            pinned_rows: Default::default(), scan_events: None, scope: scoped(reader),
-        }, &cancel).await.unwrap();
-        // What the page builder delivers to this reader.
-        let told = |answer| {
-            let AdapterChanges::Touches { touches, .. } = answer else { panic!("the feed goes on: {answer:?}") };
-            touches.into_iter().filter(|touch| touch.visible || !touch.before.is_empty()).collect::<Vec<_>>()
-        };
-        let opening = told(page(start, first).await);
-        assert_eq!(opening.len(), usize::from(reads));
-        assert!(opening.iter().all(|touch| matches!(touch.change, AdapterChange::Put { .. })));
-
-        let ending = told(page(first, between).await);
-        assert_eq!(ending.len(), usize::from(reads), "{ending:?}");
-        for touch in &ending {
-            assert_eq!((touch.at, &touch.change), (replaced, &AdapterChange::Delete));
-            assert!(matches!(touch.before.as_slice(), [(_, cells)] if cells.get("text") == Some(&Value::Utf8("first".into()))));
-            assert!(touch.transition_cut.is_none() && !touch.origin.masked());
-        }
-
-        // The floor passes the replacement, and the merge drops the version that it ended.
-        clock.advance_by(10);
-        assert_eq!(seat.handle().raise_floor(between).await.unwrap().raised_to, between);
-        seat.maintenance().retained_root(None).await.unwrap();
-        rewrite_erasures(&cell, id, &seat).await;
-        let table = notes().table_ref();
-        let head = seat.maintenance().applied_head().await.unwrap().make_resident(std::slice::from_ref(&table)).await.unwrap();
-        assert_eq!(head.catalog().pruned_through(&table), Some(floor.system_time), "the merge read every file of the table");
-        // The erase names only the label of the replacement, so it ends the feed of a reader of that label and tells no other.
-        let after = page(between, erased).await;
-        if reader == replacement {
-            assert!(matches!(after, AdapterChanges::Expired { .. }), "{after:?}");
-        } else {
-            assert!(told(after).is_empty(), "nothing is left that could tell the reader at the erase");
-        }
-    }
-}
 
 /// An edit over an erased sample is told without its series. A removal keeps its own while the history holds what it removed.
 #[tokio::test]
@@ -5777,7 +5079,7 @@ async fn a_series_feed_names_no_series_of_an_erased_sample() {
     let told = async |after, after_event| {
         let answer = driver.adapter_changes(AdapterChangesRequest {
             columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: Some(written), after_event,
-            pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
+            pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Database,
         }, &cancel).await.unwrap();
         let AdapterChanges::Touches { touches, .. } = answer else { panic!("the page ends before the erase: {answer:?}") };
         let named = touches.iter().filter_map(|touch| match &touch.change {
@@ -5804,7 +5106,7 @@ async fn a_series_feed_names_no_series_of_an_erased_sample() {
         pinned_rows: Default::default(), scan_events: None, scope,
     }, &cancel).await.unwrap();
     let other = vec![rtdb_storage_encoding::row_key::row_prefix_range(b"other").unwrap()];
-    let AdapterChanges::Touches { touches, .. } = part(rtdb_domain::scope::ScopeFilter::Unrestricted, other).await
+    let AdapterChanges::Touches { touches, .. } = part(rtdb_domain::scope::ScopeFilter::Database, other).await
         else { panic!("the page ends before the erase") };
     assert!(!touches.is_empty() && touches.iter().all(|touch| touch.key.is_empty() && touch.change == AdapterChange::ErasedSample));
 
@@ -5840,7 +5142,7 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
     let head = handle.applied_head().await.unwrap().unmasked();
     let files = handle.files();
     let request = |after, through| AdapterChangesRequest {
-        columns: None, table: table.clone(), ranges: Vec::new(), after, through, after_event: None, pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
+        columns: None, table: table.clone(), ranges: Vec::new(), after, through, after_event: None, pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Database,
     };
     let AdapterChanges::Expired { end: rtdb_typed_model::changes::FeedEnd::Retired { floor }, .. } =
         read_adapter_changes_from_floor(&head, &files, &request(0, None), deleted).await.unwrap()
@@ -5899,7 +5201,7 @@ async fn a_forks_feed_from_position_0_expires_below_the_time_floor_it_inherits()
         }
         let request = AdapterChangesRequest {
             columns: None, table: notes().table_ref(), ranges: Vec::new(), after: 0, after_event: None,
-            pinned_rows: Default::default(), scan_events: None, through: None, scope: ScopeFilter::Unrestricted,
+            pinned_rows: Default::default(), scan_events: None, through: None, scope: ScopeFilter::Database,
         };
         let served = |changes: AdapterChanges| match changes {
             AdapterChanges::Touches { touches, .. } => touches.iter()
@@ -5946,7 +5248,7 @@ async fn adapter_changes_history_skips_the_consumed_writer_prefix_but_keeps_the_
     let files = handle.files();
     let request = AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges: Vec::new(), after: declared, after_event: None, pinned_rows: Default::default(), scan_events: None,
-        through: Some(written), scope: ScopeFilter::Unrestricted,
+        through: Some(written), scope: ScopeFilter::Database,
     };
     let AdapterChanges::Touches { touches, .. } = read_adapter_changes(&head, &files, &request).await.unwrap()
         else { panic!("the commit is retained"); };
@@ -6001,41 +5303,6 @@ fn notes_with_late(value: i64) -> rtdb_typed_model::model::TableDef {
     wider
 }
 
-#[tokio::test]
-async fn a_labelled_change_page_shows_the_backfill_of_a_definition_that_it_passed() {
-    use rtdb_typed_model::submit::Mutation;
-    use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
-
-    let (_cell, clock, attachment, seat) = clocked_writer().await;
-    let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
-    let commit = async |retry: u8, ops: Vec<Mutation>| {
-        clock.advance_by(10);
-        submit_typed!(seat.handle(), epoch, retry, ops);
-    };
-    let governed = |def| Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } };
-    let Mutation::Define(first) = notes_definition() else { unreachable!() };
-    commit(1, vec![governed(first)]).await;
-    commit(2, vec![note_write(b"a", Some("first"))]).await;
-
-    let cancel = CancellationToken::new();
-    let late = async |label: &[u8]| {
-        let labels = ScopeGrant { read: BTreeSet::from([label.to_vec()]), write: BTreeSet::from([label.to_vec()]) };
-        let scope = ServingScope { labels, receipt_namespace: [7; 32], hold: None };
-        let request = Changes {
-            tables: BTreeSet::from([notes().table_ref()]), after: None, until: None, order: ChangeOrder::Ascending,
-            images: ChangeImages::Both, limit: 64, wait: Duration::ZERO,
-        };
-        let page = attachment.feed().changes_scoped(request, &scope, &cancel).await.unwrap().page;
-        page.groups.iter().flat_map(|group| &group.rows).flat_map(|row| row.before.iter().chain(&row.after))
-            .map(|image| image.get("late").cloned()).collect::<Vec<_>>()
-    };
-    assert_eq!(late(b"public").await, [None]);
-    commit(3, vec![governed(notes_with_late(7))]).await;
-    assert_eq!(late(b"public").await, [Some(Value::I64(7))]);
-    commit(4, vec![note_write(b"a", None)]).await;
-    assert_eq!(late(b"public").await, [Some(Value::I64(7)), Some(Value::I64(7))]);
-    assert_eq!(late(b"other").await, []);
-}
 
 #[tokio::test]
 async fn a_fork_and_a_restore_show_the_backfills_of_their_own_definitions() {
@@ -6087,7 +5354,7 @@ async fn a_fork_and_a_restore_show_the_backfills_of_their_own_definitions() {
 async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_drop() {
     use rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
     use rtdb_typed_model::{model::{ColumnDef, ColumnType, IndexDef, IndexKind}, submit::{EraseScope, Mutation}};
-    use rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn};
+    use rtdb_domain::scope::{ScopeFilter, ScopeTagColumn};
 
     let (cell, clock, _, seat) = clocked_writer().await;
     let database = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
@@ -6143,12 +5410,12 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
     let schema = |touches: &[rtdb_adapter_feeds::feeds::AdapterTouch]| touches.iter()
         .filter(|touch| touch.change == AdapterChange::Schema).map(|touch| touch.at).collect::<Vec<_>>();
 
-    let (columns, through, touches) = page(ScopeFilter::Unrestricted, 0).await;
+    let (columns, through, touches) = page(ScopeFilter::Database, 0).await;
     assert_eq!((columns, through), (Some(2), dropped - 1), "the page before a drop reads the dropped table");
     assert_eq!(schema(&touches), [defined, widened, governed], "an index is storage alone");
     assert_eq!(touches.last().unwrap().at, first_row);
 
-    let (columns, through, touches) = page(ScopeFilter::Unrestricted, through).await;
+    let (columns, through, touches) = page(ScopeFilter::Database, through).await;
     assert_eq!((columns, through), (Some(1), erased));
     assert_eq!(schema(&touches), [dropped, redefined]);
     let of_redefinition = touches.iter().filter(|touch| touch.at == redefined).collect::<Vec<_>>();
@@ -6158,10 +5425,6 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
     assert!(put.before.is_empty() && put.origin == rtdb_typed_model::changes::PutOrigin::Written { masked: false }, "a row of the dropped table is not replaced");
     assert!(!touches.iter().any(|touch| touch.at == erased && matches!(touch.change, AdapterChange::Put { .. })));
 
-    let stranger = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([b"unused".to_vec()]), ..ScopeGrant::default() });
-    let (_, _, touches) = page(stranger, 0).await;
-    assert_eq!(schema(&touches), [defined, widened, governed], "a reader whom the declaration excludes is told of it");
-    assert!(touches.iter().all(|touch| touch.change == AdapterChange::Schema || !touch.visible && touch.before.is_empty()));
     assert_eq!(database.adapter_feed_definition(
         &rtdb_typed_model::model::TableName::new("app", "missing").unwrap(), 0, false,
     ).await.err().unwrap().code, rtdb_typed_engine::read::unknown_table(&notes()).code);
@@ -6211,7 +5474,7 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     let files = seat.handle().files();
     let site = AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges: vec![row_prefix_range(b"site").unwrap()], after: start,
-        after_event: None, pinned_rows: Default::default(), scan_events: None, through: None, scope: ScopeFilter::Unrestricted,
+        after_event: None, pinned_rows: Default::default(), scan_events: None, through: None, scope: ScopeFilter::Database,
     };
     let page = async |request: &AdapterChangesRequest| {
         let head = seat.handle().applied_head().await.unwrap().unmasked();
@@ -6304,7 +5567,7 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
     let seat = Seat::new(writer);
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let request = AdapterChangesRequest {
-        columns: None, table, ranges: Vec::new(), after: start, through: Some(private), after_event: None, pinned_rows: Default::default(), scan_events: None, scope: ScopeFilter::Unrestricted,
+        columns: None, table, ranges: Vec::new(), after: start, through: Some(private), after_event: None, pinned_rows: Default::default(), scan_events: None, scope: ScopeFilter::Database,
     };
     let cancel = CancellationToken::new();
     let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(request.clone(), &cancel).await.unwrap()
@@ -6464,7 +5727,7 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
         }};
     }
     async fn value_at(reader: &Attachment, at: Option<u64>, cancel: &CancellationToken) -> rtdb_value::error::Result<String> {
-        let (page, _) = reader.placed().adapter_read(vec![notes_rows(1, false, None)], at, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, cancel, false).await?;
+        let (page, _) = reader.placed().adapter_read(vec![notes_rows(1, false, None)], at, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Database, cancel, false).await?;
         Ok(note_text(&answered_rows(&page).0[0].0).expect("the note has text").to_owned())
     }
 
@@ -6559,7 +5822,7 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let mut memory = Model::create(*id.as_bytes(), [7; 32]);
     let authority = DecisionScope::unrestricted();
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let mut cuts = Vec::new();
     for (number, operations) in [
         vec![notes_definition()],
@@ -6719,7 +5982,7 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
         let driver = &driver;
         async move {
             driver.adapter_read(vec![query], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None,
-                &ScopeFilter::Unrestricted, &CancellationToken::new(), false).await
+                &ScopeFilter::Database, &CancellationToken::new(), false).await
                 .map(|(page, _)| answered_rows(&page).0.into_iter()
                     .map(|(row, _)| (row.valid.from / HOUR, note_text(&row).map(str::to_owned))).collect::<Vec<_>>())
                 .map_err(|error| format!("{error:?}"))
@@ -6837,7 +6100,7 @@ async fn a_window_of_the_typed_feeds_names_a_write_into_the_past_that_was_archiv
         for ranges in [vec![], vec![place.clone()]] {
             let request = AdapterChangesRequest {
                 columns: Some(BTreeSet::new()), table: table.clone(), ranges, after: at - 1, through: Some(at),
-                after_event: None, pinned_rows: Default::default(), scan_events: None, scope: ScopeFilter::Unrestricted,
+                after_event: None, pinned_rows: Default::default(), scan_events: None, scope: ScopeFilter::Database,
             };
             let owner = async |cells| read_adapter_owner_changes(&head, &head, cells, &files, &request, complete, 0, &HeadTimes).await;
             let pages = [
@@ -6874,7 +6137,7 @@ async fn a_repeat_is_answered_from_its_receipt_after_the_answer_of_its_guard_end
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     submit_typed!(&writer, epoch, 1, vec![notes_definition(), note_write(b"k", Some("read"))]);
     let driver = HostedDatabase::new(DatabaseHandle::open(writer.clone()), Arc::clone(&cell.memory));
-    let (cancel, scope) = (CancellationToken::new(), ScopeFilter::Unrestricted);
+    let (cancel, scope) = (CancellationToken::new(), ScopeFilter::Database);
     let count = || driver.adapter_read(vec![notes_query(Shape::Count)], None, AdapterReadEvidence::None, &scope, &cancel, false);
     let tokens = driver.read_tokens();
     let (mut read, _) = count().await.unwrap();
@@ -6927,7 +6190,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
         let driver = HostedDatabase::new(DatabaseHandle::open(writer.clone()), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
-        let scope = ScopeFilter::Unrestricted;
+        let scope = ScopeFilter::Database;
         let capture = || driver.adapter_read(
             vec![notes_query(Shape::Count)], None, AdapterReadEvidence::None, &scope, &cancel, false,
         );
@@ -7150,7 +6413,7 @@ fn ordered_series_edits_survive_takeover_and_restore_the_exact_predecessor() {
         writer.flush().await.unwrap();
         let driver = HostedDatabase::new(DatabaseHandle::open(writer.clone()), cell.memory.clone());
         let cancel = CancellationToken::new();
-        let scope = ScopeFilter::Unrestricted;
+        let scope = ScopeFilter::Database;
         let projection = |page: &rtdb_adapter_feeds::feeds::AdapterRows| {
             let (rows, resume) = answered_rows(page);
             assert!(resume.is_none());
@@ -7287,7 +6550,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
     query.predicate.valid = ValidSelect::At(10);
     assert!(!rtdb_typed_engine::query_witness::can_record(&rtdb_typed_model::query::Query { shape: Shape::Count, ..query.clone() }));
     let (mut page, _) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None,
-        &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+        &ScopeFilter::Database, &cancel, false).await.unwrap();
     let record = page.query_dependencies[0].clone().unwrap();
     let held = page.hold_answer(&driver.read_tokens(), &record).await.unwrap();
     let check = |retry, is_writer_bound| {
@@ -7342,7 +6605,7 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
         query::{Answer, Shape}, submit::{Evidence, Mutation, Refusal},
     };
     use rtdb_embedded::reference::Model;
-    use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
+    use rtdb_domain::scope::{ScopeTagColumn};
 
     let runtime = DeterministicEffects::with_epoch(Seed(2902), WallTime::from_secs(1_700_000_000).unwrap(), FaultPlan::empty()).unwrap();
     let effects = runtime.effects();
@@ -7378,8 +6641,7 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
         });
         range.predicate.valid = ValidSelect::Overlaps(ValidTime { from: 12, to: Some(15) });
         let mut guards = Vec::new();
-        let public = ScopeFilter::scoped(ScopeGrant { read: [vec![1]].into(), ..Default::default() });
-        let all = ScopeFilter::Unrestricted;
+        let all = ScopeFilter::Database;
         for (retry, ops, starts) in [
             (1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } }], vec![]),
             (2, vec![Mutation::InstantSeries(put(10, 1)), Mutation::InstantSeries(put(15, 2))], vec![]),
@@ -7395,14 +6657,9 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
 
             let mut at = range.clone();
             at.predicate.valid = ValidSelect::At(15);
-            let mut staged = at.clone();
-            staged.staged.instant_series = vec![put(14, 1), edit(1, Op::Point(14)), put(13, 1)];
-            let visible = if retry == 1 { vec![] } else if retry == 3 { vec![12] } else { vec![10] };
             for (query, scope, expected) in [
                 (&range, &all, starts),
-                (&at, &public, visible),
                 (&at, &all, if retry == 1 { vec![] } else { vec![15] }),
-                (&staged, &public, vec![13]),
             ] {
                 let (mut native, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, scope, &cancel, false).await.unwrap();
                 let embedded = memory.read(std::slice::from_ref(query), None, scope, 1 << 20, receipt.system_time, None).await.unwrap();
@@ -7454,7 +6711,7 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
             assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
             assert!(matches!(memory.submit(&request, [4; 32], &authority, receipt.system_time).unwrap(), Evidence::Applied { .. }));
             writer.flush().await.unwrap();
-            for (scope, start, byte) in [(&public, 10, 1), (&all, winner, value)] {
+            for (scope, start, byte) in [(&all, winner, value)] {
                 let (native, _) = driver.adapter_read(vec![at.clone()], None, AdapterReadEvidence::None, scope, &cancel, false).await.unwrap();
                 let embedded = memory.read(std::slice::from_ref(&at), None, scope, 1 << 20, receipt.system_time, None).await.unwrap();
                 let (rows, resume) = answered_rows(&native);

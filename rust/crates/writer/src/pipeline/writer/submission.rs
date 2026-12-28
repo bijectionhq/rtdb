@@ -1580,10 +1580,9 @@ impl JoinedRetries {
         timing: Option<submission_time::WriteTime>,
         answer: Answer,
     ) {
-        let has_labels = origin.transaction().authority().and_then(|authority| authority.labels).is_some();
         let owes_frame = matches!(origin, Origin::Typed { .. });
         // A replay carries the admission its receipt row holds, so it needs no read before it answers.
-        if submission_step::settle_parts_fast_path(retries.is_some(), has_labels, owes_frame) {
+        if submission_step::settle_parts_fast_path(retries.is_some(), owes_frame) {
             if let Some(timing) = timing { timing.report(database.options.monotonic.now()); }
             origin.reply_sync(database, Ok(answer));
             return;
@@ -1603,8 +1602,7 @@ impl JoinedRetries {
             if let Some(retries) = retries {
                 Self::answer_joined_retries(database, retries).await;
             }
-            let answer = database.write_view().project_answer(answer, origin.transaction().authority()).await
-                .map_err(Anomaly::with_prior_use_unknown);
+            let answer = Ok(answer);
             if let Some(timing) = timing { timing.report(database.options.monotonic.now()); }
             origin.reply(database, answer).await;
         })
@@ -1637,11 +1635,11 @@ impl JoinedRetries {
                 let replayed = match verdict.map(|recorded| Answer::retried(recorded, current)).transpose()? {
                     Some(Ok(found)) => found,
                     Some(Err(found)) =>
-                        return Err(view.retry_conflict(found, scope, &retry.request).await),
+                        return Err(view.retry_conflict(found).await),
                     None => return Err(Anomaly::from_code(rtdb_tx_contract::errors::UNKNOWN_TRANSACTION,
                         "The joined request has no receipt at its selected anchor").with_prior_use_unknown()),
                 };
-                view.project_answer(replayed, scope).await.map_err(Anomaly::with_prior_use_unknown)
+                Ok(replayed)
             }.await;
             if let Some(timing) = retry.timing { timing.report(database.options.monotonic.now()); }
             retry.origin.reply(database, answer).await;

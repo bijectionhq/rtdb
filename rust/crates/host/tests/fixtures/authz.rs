@@ -7,7 +7,7 @@ use rtdb_budget::memory::MemoryBudget;
 
 pub const CATALOG_PASSWORD: &str = "catalog-test";
 
-const CATALOG_WRITER: RightSet = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
+const CATALOG_WRITER: RightSet = RightSet::only(Right::Read).with(Right::Write);
 
 pub async fn catalog_principal(memory: &Arc<MemoryBudget>) -> Arc<Principal> {
     configured_principal("rtdb", [("*".to_owned(), PolicyGrant::rights(CATALOG_WRITER))].into(), memory).await

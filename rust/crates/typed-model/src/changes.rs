@@ -12,7 +12,7 @@ use crate::{filter::ValidSelect, request_limit::request_limit, interest::{Change
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod changes_step;
-use changes_step::{ChangeActionTag, EraseReaderTag, RemainsTag, RowAccessTag};
+use changes_step::ChangeActionTag;
 mod transition;
 pub use transition::{ChangeTransition, transition_binding, transition_columns, transition_image};
 mod hash_range;
@@ -31,7 +31,7 @@ pub mod window_step;
 pub use window_step::{EdgeSide, WindowEdge};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod erase_notice;
-pub use erase_notice::{EraseNotice, ErasedRow, Reader, Remains, erase_notice, reaches_table, read_erased};
+pub use erase_notice::{EraseNotice, ErasedRow, erase_notice, reaches_table};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_end;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -366,65 +366,6 @@ pub fn series_event_bytes(edit: &crate::instant::Edit) -> usize {
 /// sample removes only its image. The original point and ordinal still apply.
 pub fn purge_series_event(edit: &mut crate::instant::Edit, closed: impl Fn(&rtdb_storage_encoding::key_id::KeyId) -> bool) {
     if let crate::instant::Op::Put(sample) = &edit.op && sample.is_erased(closed) { edit.forget_key(); }
-}
-
-pub fn admits_series_event(edit: &crate::instant::Edit, scope: &rtdb_domain::scope::ScopeFilter,
-    visibility: Option<&rtdb_domain::scope::ScopeTagColumn>,
-) -> bool {
-    scope.for_table(visibility.is_some()).admits(series_label(edit, visibility))
-}
-
-/// The label that a series edit is read under, `None` for a table without a visibility.
-pub fn series_label<'a>(edit: &'a crate::instant::Edit, visibility: Option<&rtdb_domain::scope::ScopeTagColumn>) -> Option<&'a [u8]> {
-    visibility.map(|v| if v.column == crate::model::KEY_PREFIX { edit.place.as_slice() } else { edit.label.as_slice() })
-}
-
-/// The rows that `scope` reads of a table that a label governs or not.
-pub fn erase_reader(scope: &rtdb_domain::scope::ScopeFilter, governed: bool) -> Reader {
-    use rtdb_domain::scope::RowAccess;
-
-    let (tag, empty) = match scope.for_table(governed) {
-        RowAccess::All => (RowAccessTag::All, false),
-        RowAccess::Hidden => (RowAccessTag::Hidden, false),
-        RowAccess::Labels(labels) => (RowAccessTag::Labels, labels.is_empty()),
-    };
-    match changes_step::erase_reader_tag(tag, empty) {
-        EraseReaderTag::Every => Reader::Every,
-        EraseReaderTag::Nothing => Reader::Nothing,
-        EraseReaderTag::Labels => Reader::Labels,
-    }
-}
-
-/// Whether the reader reads an erased row of `place`, and whether it may have read it. `recorded` says whether a label that
-/// the erase left behind is one that the reader reads, and is `None` where the erase left none.
-pub fn reads_erased_row(
-    scope: &rtdb_domain::scope::ScopeFilter, visibility: Option<&rtdb_domain::scope::ScopeTagColumn>, place: &[u8], recorded: Option<bool>,
-) -> (bool, bool) {
-    let by_place = visibility.is_some_and(|label| label.column == crate::model::KEY_PREFIX);
-    let place_admitted = by_place && scope.for_table(true).admits(Some(place));
-    let remains = match changes_step::erased_row_remains_tag(by_place, place_admitted, recorded) {
-        RemainsTag::Place(ok) => Remains::Place(ok),
-        RemainsTag::Recorded(names) => Remains::Recorded(names),
-        RemainsTag::Unknown => Remains::Unknown,
-    };
-    read_erased(erase_reader(scope, visibility.is_some()), remains)
-}
-
-/// The same of an erased sample. The erase leaves its table alone, because its place and its label can name a person. So any
-/// reader of labels may hold the sample.
-pub fn reads_erased_sample(
-    scope: &rtdb_domain::scope::ScopeFilter, visibility: Option<&rtdb_domain::scope::ScopeTagColumn>,
-) -> (bool, bool) {
-    read_erased(erase_reader(scope, visibility.is_some()), Remains::Unknown)
-}
-
-/// Whether an answer ends because an erase removed a row of `place`: its reader may hold the row. Another reader is told
-/// nothing.
-pub fn may_hold_erased(
-    scope: &rtdb_domain::scope::ScopeFilter, visibility: Option<&rtdb_domain::scope::ScopeTagColumn>, place: &[u8], recorded: Option<bool>,
-) -> bool {
-    let (reads, may_read) = reads_erased_row(scope, visibility, place, recorded);
-    erase_notice(ErasedRow { reads, may_read, starts_empty: false, named: false }) == EraseNotice::End
 }
 
 impl<Image> ChangeAction<Image> {

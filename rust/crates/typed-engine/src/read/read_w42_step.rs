@@ -5,8 +5,6 @@
 
 use rtdb_typed_model::read::reader_reach::ScopeReach;
 #[cfg(verus_keep_ghost)]
-use rtdb_typed_model::read::reader_reach::may_see;
-#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 pub(crate) enum Scan {
@@ -17,11 +15,11 @@ pub(crate) enum Scan {
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(super) open spec fn filtered(reach: ScopeReach) -> bool {
-    !may_see(reach, false)
+    reach is Nothing
 }
 
 pub(super) open spec fn clear_fields(reach: ScopeReach) -> bool {
-    may_see(reach, true)
+    reach is Every
 }
 
 pub(super) open spec fn finishes_early(recorded: bool, reach: ScopeReach) -> bool {
@@ -40,7 +38,6 @@ pub(super) open spec fn opens_sections(spans: usize) -> bool {
 pub(super) fn access_flags(reach: ScopeReach) -> (bool, bool) {
     match reach {
         ScopeReach::Every => (false, true),
-        ScopeReach::Labelled => (true, true),
         ScopeReach::Nothing => (true, false),
     }
 }
@@ -53,7 +50,7 @@ pub(super) fn access_flags(reach: ScopeReach) -> (bool, bool) {
 pub(super) fn empty_replay<C>(recorded: Option<C>, reach: ScopeReach) -> Option<C> {
     match reach {
         ScopeReach::Nothing => recorded,
-        ScopeReach::Every | ScopeReach::Labelled => None,
+        ScopeReach::Every => None,
     }
 }
 

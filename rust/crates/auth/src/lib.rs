@@ -49,7 +49,7 @@ use rtdb_trust::principal::{AccountProof, ConfiguredAuthority, CredentialRefresh
 pub use rtdb_trust::{
     access::AccessVerb,
     authorization::{Authorized, DatabaseTarget},
-    acl::{AccessTarget, Coverage, LabelCoverage},
+    acl::{AccessTarget, Coverage},
     rights::{Right, RightSet, WritePath, WriteUse},
     session::DatabaseSession,
 };
@@ -795,8 +795,7 @@ mod tests {
     use std::sync::Mutex;
 
     use async_trait::async_trait;
-    use rtdb_trust::principal::ROW_VISIBILITY;
-    use rtdb_domain::scope::{ScopeFilter, ScopeGrant};
+    use rtdb_domain::scope::ScopeFilter;
     use rtdb_domain::names::CellName;
 
     use super::*;
@@ -812,13 +811,13 @@ mod tests {
         let realm = CellName::try_from("cell".to_owned()).unwrap();
         let alice = rtdb_domain::tenant::PrincipalIdentity::Local { realm, subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) };
         let read = PolicyGrant::rights(RightSet::only(Right::Read));
-        let policy = AccessPolicy::with_labels(read.clone(), [("orders".to_owned(), read.clone().with_control().unwrap())].into());
+        let policy = AccessPolicy::from_grants(read.clone(), [("orders".to_owned(), read.clone().with_control().unwrap())].into());
         let default = policy.grant_id_on(&alice, "other");
         assert_eq!(default, policy.grant_id_on(&alice, "third"));
-        assert_eq!(default, rtdb_trust::actor::configured_grant(&alice, "*", RightSet::only(Right::Read), &LabelCoverage::All, false));
+        assert_eq!(default, rtdb_trust::actor::configured_grant(&alice, "*", RightSet::only(Right::Read), false));
         let orders = policy.grant_id_on(&alice, "orders");
         assert_ne!(orders, default);
-        assert_eq!(orders, rtdb_trust::actor::configured_grant(&alice, "orders", RightSet::only(Right::Read), &LabelCoverage::All, true));
+        assert_eq!(orders, rtdb_trust::actor::configured_grant(&alice, "orders", RightSet::only(Right::Read), true));
     }
 
     #[test]
@@ -876,11 +875,10 @@ mod tests {
     #[tokio::test]
     async fn a_configured_footprint_release_requires_current_whole_database_authority() {
         let realm = CellName::try_from("cell".to_owned()).unwrap();
-        let rights = RightSet::only(Right::ReadFootprint).with(Right::ReadProtected);
+        let rights = RightSet::only(Right::ReadFootprint);
         let grants = [
             ("allowed".to_owned(), PolicyGrant::rights(rights)),
-            ("partial".to_owned(), PolicyGrant::scoped(rights, ScopeGrant::default())),
-            ("rows".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected))),
+            ("rows".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read))),
         ];
         let config = AuthConfig::UserList {
             users: listed("alice", 1), rules: Vec::new(), grants: [("alice".to_owned(), grants.into())].into(),
@@ -891,7 +889,6 @@ mod tests {
         ).await.unwrap();
         let alice = auth.configured_named(UserName::new("alice").unwrap()).unwrap();
         assert!(alice.configured_footprint("allowed").is_ok());
-        assert!(alice.configured_footprint("partial").is_err());
         assert!(alice.configured_footprint("rows").is_err());
         *recorded.0.lock().unwrap() = [9; 32];
         assert!(alice.configured_footprint("allowed").is_err());
@@ -999,18 +996,14 @@ mod tests {
         assert!(account_member(&AccountIdentity::Local { name, incarnation: Some(AccountIncarnation::ROOT) }).is_some());
     }
 
-    /// 13 N12: one actor keeps one retry-key space across grant narrowing and widening and label changes, so a key
-    /// sent under one grant is answered, not decided again, after the grant changes; distinct actors never share one.
     #[tokio::test]
-    async fn a_grant_or_label_change_keeps_the_actors_receipt_namespace() {
+    async fn a_grant_change_keeps_the_actors_receipt_namespace() {
         let write = RightSet::only(Right::Read).with(Right::Write);
-        let team = |label: &[u8]| ScopeGrant { read: [label.to_vec()].into(), write: [label.to_vec()].into() };
         let wide = verified_user("alice", BTreeMap::from([("orders".to_owned(), PolicyGrant::rights(RightSet::ALL))])).await;
-        let narrowed = verified_user("alice", BTreeMap::from([("orders".to_owned(), PolicyGrant::scoped(write, team(b"a")))])).await;
-        let relabelled = verified_user("alice", BTreeMap::from([("orders".to_owned(), PolicyGrant::scoped(write, team(b"b")))])).await;
+        let narrowed = verified_user("alice", BTreeMap::from([("orders".to_owned(), PolicyGrant::rights(write))])).await;
         let none = verified_user("alice", BTreeMap::new()).await;
-        assert_ne!(wide.labels_on("orders"), narrowed.labels_on("orders"));
-        for other in [&narrowed, &relabelled, &none] {
+        assert_ne!(wide.rights_on("orders"), narrowed.rights_on("orders"));
+        for other in [&narrowed, &none] {
             assert_eq!(wide.receipt_owner(), other.receipt_owner(), "a grant change keeps the key space");
         }
         let bob = verified_user("bob", BTreeMap::from([("orders".to_owned(), PolicyGrant::rights(RightSet::ALL))])).await;
@@ -1051,37 +1044,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn decision_write_coverage_is_independent_of_protected_read_access() {
-        use rtdb_domain::scope::{ProtectedRowUnreadable, RowAnswers, RowWrites};
+    async fn decision_write_coverage_is_independent_of_read_access() {
+        use rtdb_domain::scope::{RowAnswers, RowWrites};
 
         let read = RightSet::only(Right::Read);
         let write = read.with(Right::Write);
-        let labels = ScopeGrant { read: [b"private".to_vec()].into(), write: [b"team".to_vec()].into() };
         let grants = BTreeMap::from([
             ("whole".to_owned(), PolicyGrant::rights(write)),
-            ("limited".to_owned(), PolicyGrant::scoped(write, labels)),
-            ("reader".to_owned(), PolicyGrant::rights(read.with(Right::ReadProtected))),
+            ("reader".to_owned(), PolicyGrant::rights(read)),
             ("sender".to_owned(), PolicyGrant::rights(RightSet::only(Right::Write))),
         ]);
         let principal = verified_user("writer", grants).await;
 
         let whole = principal.decision_visibility("whole");
-        assert_eq!(whole.read_scope(), &ScopeFilter::PublicOnly);
+        assert_eq!(whole.read_scope(), &ScopeFilter::Database);
         assert_eq!(whole.row_writes(), RowWrites::Given);
-        assert!(whole.admits_write_label(b"private"));
-        assert_eq!(whole.require(true, Some(b"private")), Err(ProtectedRowUnreadable));
-
-        let limited = principal.decision_visibility("limited");
-        assert_eq!(limited.read_scope(), &ScopeFilter::PublicOnly);
-        assert!(limited.admits_write_label(b"team"));
-        assert!(!limited.admits_write_label(b"private"));
-        assert_eq!(limited.require(true, Some(b"team")), Err(ProtectedRowUnreadable));
+        assert!(whole.require_read().is_ok());
+        assert!(whole.may_write());
 
         let reader = principal.decision_visibility("reader");
-        assert_eq!(reader.read_scope(), &ScopeFilter::Unrestricted);
+        assert_eq!(reader.read_scope(), &ScopeFilter::Database);
         assert_eq!(reader.row_writes(), RowWrites::Refused);
-        assert!(reader.require(true, Some(b"team")).is_ok());
-        assert!(!reader.admits_write_label(b"team"));
+        assert!(reader.require_read().is_ok());
+        assert!(!reader.may_write());
         assert_eq!(reader.row_answers(), RowAnswers::Given);
         assert_eq!(principal.decision_visibility("sender").row_answers(), RowAnswers::Refused);
     }
@@ -1140,21 +1125,13 @@ mod tests {
     #[tokio::test]
     async fn whole_database_checks_require_unrestricted_visibility_after_checking_rights() {
         let both = RightSet::only(Right::Read).with(Right::Write);
-        let protected = both.with(Right::ReadProtected);
-        let labels = ScopeGrant { read: [b"private".to_vec()].into(), write: [b"private".to_vec()].into() };
         let grants = [
             ("*".into(), PolicyGrant::rights(RightSet::NONE)),
             ("public".into(), PolicyGrant::rights(RightSet::only(Right::Read))),
-            ("scoped".into(), PolicyGrant::scoped(protected, labels.clone())),
-            ("whole".into(), PolicyGrant::rights(protected)),
+            ("whole".into(), PolicyGrant::rights(both)),
         ].into();
         let principal = verified_user("author", grants).await;
-        for (database, scope) in [("scoped", ScopeFilter::scoped(labels)), ("public", ScopeFilter::PublicOnly)] {
-            assert_eq!(principal.authorize_scoped(database, Right::Read).unwrap(), scope);
-            let refused = principal.authorize_whole(database, Right::Read).unwrap_err();
-            assert_eq!(refused.code, rtdb_trust::principal::errors::RESTRICTED_READ_PROJECTION);
-            assert_eq!(refused.context.get("feature").and_then(|feature| feature.as_str()), Some(ROW_VISIBILITY));
-        }
+        assert!(principal.authorize_whole("public", Right::Read).is_ok());
         assert!(principal.authorize_whole("whole", Right::Write).is_ok());
         assert_eq!(principal.authorize_whole("public", Right::Write).unwrap_err().code, rtdb_trust::principal::errors::READ_ONLY_GRANT);
         assert_eq!(principal.authorize_whole("absent", Right::Read).unwrap_err().code, rtdb_trust::principal::errors::DATABASE_NOT_GRANTED);

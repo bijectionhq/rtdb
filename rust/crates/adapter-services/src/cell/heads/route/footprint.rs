@@ -1,7 +1,7 @@
 use rtdb_trust::session::DatabaseSession;
 use rtdb_cell::head_access::{Incarnation, IncarnationFloors};
 use rtdb_history::attachment::access::AttachmentAccess;
-use rtdb_trust::{acl::{AccessTarget, LabelCoverage}, rights::Right};
+use rtdb_trust::{acl::{AccessTarget}, rights::Right};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod footprint_step;
@@ -77,7 +77,7 @@ impl BoundHeads {
         let access = &self.heads.access;
         let pool = capability.pool().as_str();
         let covers = |_: &Pool, birth_key: &[u8]| {
-            let target = AccessTarget::Database { id: *database.as_bytes(), birth_key, labels: &LabelCoverage::All };
+            let target = AccessTarget::Database { id: *database.as_bytes(), birth_key };
             Ok(capability.rights_on(target, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::ReadFootprint)))
         };
         let (pool, generation) = match access.metadata_binding(database, |held| held.admits(self.principal.tenant_member()), covers).await.map_err(|_| Reason::Unavailable(Empty {}))? {

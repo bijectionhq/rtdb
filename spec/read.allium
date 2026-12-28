@@ -196,7 +196,7 @@
 -- Charge the numeric input, retained frame, fold state and output cells to the read account.
 -- Series bucket folds consume one resolved instant series at the held knowledge cut, each visible sample once, instants strictly ascending.
 -- Instant series reads use the authorized places, families or whole table and either an exact id set or a byte prefix at one retained cut.
--- Apply ordered staged edits, then exclude closed, expired and label-inaccessible samples before seeking.
+-- Apply ordered staged edits, then exclude closed or expired samples before seeking.
 -- A series read takes no filter except a live term at one instant, and judges expiry at the later of that instant and the answering head’s order time.
 -- A recorded series answer is replayed at the later of that instant and the commit time, so a sample expired at the instant is in neither the answer nor its replay.
 -- A sample that expires after the instant and by the commit time changes the replay and refuses the commit, and an attempt that reads at a later instant can succeed without another commit.
@@ -215,9 +215,9 @@
 -- Only adjacent, ordered portions of that same selection compose, with the union of their erasure subjects.
 -- Replace the leaf at an equal start and drop covered leaves on removal, preserving the old root for its own cut.
 -- Canonical ordered branches split at the highest differing signed-key bit and suppress unary branches.
--- A whole branch can supply its ordered commitment only when all starts pass current label, expiry and closure policy.
+-- A whole branch can supply its ordered commitment only when all starts pass expiry and closure policy.
 -- Resolve heterogeneous attachments down to exact runs and admit every distinct unit before returning evidence.
--- At an exact cut, descend in signed order on mixed governed labels or an inconclusive lifetime bound, omitting only proven invisible runs.
+-- At an exact cut, descend in signed order on an inconclusive lifetime bound, omitting only proven invisible runs.
 -- A finite latest deadline at or before the cut excludes the entire run even across mixed units and labels.
 -- A member without a deadline prevents this exclusion, and nonpositive relative lifetimes are invisible even at the first instant.
 -- A closed common attachment excludes the run, but an expired minimum cannot exclude a live sibling.
@@ -474,12 +474,7 @@
 -- An image keeps to the definitions before the next drop of its table, also on a page that goes on over the drop, and whether the reader may see an image is judged by the declaration at the change's own version.
 -- A definition that adds a column with a backfill changes what older rows show and writes no row, so no group of the native feed tells of it. A follower that was past such a row before the definition reads the table again to get the value; the typed feed gives a schema event there.
 -- No other change of a definition alters a row that a native follower holds: a visibility column is declared before the first row and outlives a drop, a redeclared schema only adds columns, and an expiry rule applies to later puts, whose cells hold their expiry. A restore in place has its own marker.
--- A drop of a table with a visibility column names the unknown label, so it advances the number of every scope that reads a label, and a feed of a label scope ends before it in the same way.
--- Such a scope learns that some table with a visibility column was dropped, also where it could read no row of it. The refusal names the table only where the request names it, and counts the version as the scope counts.
--- A drop of a table without a visibility column takes no row from a label scope, which is not told of it. Every other reader is told only of a table whose rows it sees.
--- What a label scope is given of rows and numbers is the same for a log without the images that it may not read, and without the labels of each batch except whether the batch meets the scope (`RTDB.Read.ScopedCopy`).
--- So it can learn that a batch met it where none of its rows changed, and it never learns a label, a key or a value of another scope.
--- A drop whose record names no label shares its number with the cut before it, and a label scope passes it in silence. Builds before d0ea210ccb recorded every drop so, and later ones a drop that shares its commit with a new definition of the table.
+-- Feed cursors and drop notices use the same database positions as ordinary reads.
 -- A change feed's applied-batch read includes the table's offloaded cold runs covering its positions alongside the hot files, so a resume before an offload reads every write.
 -- It chooses those runs by position alone. A run is filed under a date of valid time, so a commit that writes into the past is read from its run however old that date is.
 -- The typed feeds ask for the archived runs of every date up to their head, both to find the rows that a window changed and to read the histories of those rows.
@@ -510,10 +505,7 @@ use "./history.allium" as history
 -- A bound C ABI query takes one argument row and returns a columnar cursor.
 -- A protocol preparation or schema request binds over an admitted catalog without pinning a bare BEGIN.
 -- A statement preparation outside a pinned transaction binds against a head that is confirmed after the request, as a linearizable read does. A writer that lost its seat refuses it, because its catalog can lack what its successor defined.
--- Restricted readers bind governed tables from their SQL declarations, excluding row-derived names and types from result descriptions and wildcard expansion.
--- Relation discovery for restricted readers omits governed table identities, their index declarations, and system relations that require unrestricted visibility.
--- A restricted reader's catalog relations project exactly the relations discovery lists, each with the schema the reader's own binding gives it.
--- Reading or binding a storage inventory or live inventory system relation, whose rows derive from stored rows, requires unrestricted row visibility and otherwise returns PermissionDenied.
+-- The catalog uses the admitted database and table rights.
 -- For an unrestricted reader, the metric relations expose process series and database series tagged with the session's database.
 -- A restricted reader's metric relations keep their schemas and admit no sample, because every sample aggregates allocation and work over rows it cannot see, and its statements never sample telemetry.
 -- A direct session query binds against its admitted catalog.
@@ -720,7 +712,6 @@ entity TypedRead {
     -- Where a step ends depends on the files, so it never ends a page: the page holds the rows, and has the cursor, of its whole ranges.
     -- A sweep at changing head cuts can reflect inserts and deletes between pages.
     -- Only a reader who may see every row of the table gets a page that ends early. It continues after the last key that it looked at (paired with i64::MAX on valid-time tables), a returned row or not.
-    -- A page for a reader whom a label restricts reads window after window until it is full or its ranges are read. Its cursor is the last row that it shows.
     -- Two databases that differ only in rows which such a reader may not read give it the same pages, cursors and refusals, except for time.
     -- The exception is a continuation of a section, ranked, spatial or SQL page, which ends when something in the database changes under it: an erase of any row, a restore, the end of the retention or a rebuilt index.
     -- A read that goes on from an earlier page, or under the Flight ticket of a query, hears one refusal for all of them, RankedContinuationStale: begin again. It carries no work and no cut, and only the server's log has the cause. It keeps the custody evidence of R103, which is absent where the read was refused before it opened its cut. So a reader learns that something changed, and never that a row was erased.
@@ -793,7 +784,6 @@ entity TypedRead {
     -- A missing or extra slot refuses the page before positional pairing, including on recorded reads.
     -- Only leading columns omitted from the requested order are removed from the merge key, lookahead and continuation.
     -- For unrestricted rows, a compatible order reads this suffix and id in order across explicit places and family members.
-    -- A scope on the place label can use a compatible order over exact places it admits, opening the sections separately for each place.
     -- Ordered sections retain the effective valid slices and expiry of the versions that carry them.
     -- A valid-time selection excludes index keys without a live slice in the requested window before it resolves points.
     -- An index stores an open end as the greatest instant, so a row selection that starts at that instant is refused rather than answered as empty.
@@ -846,8 +836,6 @@ entity TypedRead {
     -- An index key names no valid slice, so late materialization tests every fetched slice against the requested valid time, even where the sought ranges enforce the whole filter.
     -- Index-only plans never activate when a residual predicate references a non-indexed column, when any projected or filtered index column uses a lossy encoding, when staged edits, unindexed live overlays, fork ancestry, erasure units, or unresolved bitemporal overlaps can shadow an index entry, or when visibility requires a column absent from the index.
     -- Covering and late-materialized reads preserve the exact read footprint and answer guard witnesses of the equivalent base-table scan.
-    -- For a label-scoped read, the ordered prefix must pin the stored visibility column to admitted nonempty labels before scanning.
-    -- A virtual backfill is not a stored scope label.
     -- A count adds signed block summaries at the cut when its predicate is fully described by the selected key ranges.
     -- Covered aggregates restrict the section scan to the selected prefixes and comparison bounds before evaluating residual predicates.
     -- A covered predicate and aggregate evaluate once per prefix fixing every remaining input, weighted by its count of live valid slices.
@@ -918,11 +906,9 @@ entity TypedRead {
     -- A text read using published statistics records its posting ranges and the admitted (label, epoch) vector for each selected place and serving generation.
     -- A non-temporal text read selects physical slices at the pinned cut's system instant, including when it falls back to exact section statistics.
     -- A missing admitted label at a ready place contributes zero and its first publication invalidates the witness.
-    -- A write that keeps both signs outside the read's label clearance cannot invalidate its posting or epoch dependencies.
     -- A text or fused page reports text_statistics_partition_limit when the ranking used exact admitted statistics after exceeding 64 epoch partitions.
     -- A text or fused page reports text_scores_may_be_sampled when published statistics may score it: the table has no valid time, the reader sees every row of the places that the read opens, and the read stages no edit.
     -- The definition, the reader's scope and the request decide that report, and no row does, so its value tells nothing of rows that the reader cannot see.
-    -- A page whose table has scope labels or expiry does not report whether a sample served it, because expired and erased rows decide that.
     -- An unswept expiration in an admitted partition requires exact statistics at that cut.
     -- An epoch witness also rechecks when an admitted corpus expiration becomes due before the sweep folds its signed retractions.
     -- Rank the admitted corpus at this cut before omitting any text hydration.
@@ -1068,8 +1054,6 @@ entity TypedRead {
     -- An erase ends an answer only at the places that it read, and only for a reader who may hold the erased row.
     -- A membership read took rows only from the places that its registry granted at its cut, so an erase in another place of the same family ends no answer of it.
     -- Where the witness holds a range that names no place, an erase in any place ends the answer.
-    -- An erase leaves no label on its row, so its reader is judged by the labels that the commit of the erase recorded, and by the row's place where the place is the label.
-    -- Where no label of the erase is known, as for an erase of another database, any reader of labels may hold the row.
     -- Every host judges that member, and every definition, erase, restore and row-history change, before folding the commit's signed entries; the first commit one fires on is the witness's first change.
     -- An indexed KeyIn resolves one or more binary output prefixes through admitted rows of ordered membership indexes on other tables at the same system cut as the data read.
     -- An indexed selector names its binary output prefix and a complete tuple, a leading tuple prefix or a half-open tuple range at its registry place.
@@ -1200,12 +1184,6 @@ entity TypedRead {
     -- A fused comparison includes each component rank and the vector serving evidence.
     -- A learned router, its calibration and its cell bounds derive from every row of its place, so a vector query ranks only places the reader admits whole.
     -- An unrestricted reader admits every selected place whole.
-    -- A scope on the place label admits the selected places among its nonempty read labels and drops the rest before any router, section or row is read.
-    -- A dropped place contributes no candidate, router, calibration, examined count, distance bound or signed range, so its writes stay unobservable.
-    -- Over admitted places an approximate query routes and certifies recall as an unrestricted query over those places would.
-    -- A label-scoped query with no active router at any admitted place ranks those places exactly on the flat candidate path.
-    -- A scope on any other label column uses the exact flat candidate path at capture and ordering, admitting each candidate version before statistics and scoring.
-    -- A label-scoped approximate query's recorded answer retains the logical continuation, requested recall, served distance bound and examined count.
     -- Ordering reruns the exact scorer if the signed dependency reaches that observation.
     -- A section aggregate page over explicit places can record its exact fragment and logical next prefix under a single ordering authority.
     -- The signed range includes the next prefix because its presence can determine the continuation.
@@ -1251,7 +1229,6 @@ entity TypedRead {
     -- A total names a declared summarized ordered projection and one group tuple.
     -- The predicate selects places and valid time, and the total reads only those groups' signed index summaries.
     -- Its exact result is the count of live valid slices and one signed integer sum per declared column.
-    -- A total group that fixes the stored scope label is summarized directly when admitted and is empty when refused by scope.
     -- A total requires a committed view.
     -- An entry names exactly a version visible at the cut; the query applies its whole filter to the rows read, so its
     -- answer is the one a seek of every row at its places gives.
@@ -1409,26 +1386,17 @@ entity SealedSnapshotRead {
     }
 }
 
--- SQL, typed reads and change feeds apply the same protected row rule on writers, sealed histories and followers.
--- A query without ReadProtected filters the rows of governed tables.
--- A read used for a transaction decision over a governed row outside the caller's visibility refuses the whole request with ProtectedRowUnreadable.
--- A decision may not substitute absence for an unreadable row.
--- A SQL decision read names no support narrower than its table, so over a governed table its scope restricts it refuses before any partition reads a row (trust.allium DecisionScopeSupport).
--- Text statistics for a SQL decision read are cleared the same way before the corpus is read.
+-- SQL, typed reads and change feeds use the same database authority on writers, sealed histories and followers.
+-- The application kernel supplies any confidentiality predicate as a regular filter.
+-- RTDB applies it to the selected versions, preserving expiry and erasure checks.
+-- An unauthorized decision read refuses the request before reading the table.
 -- SQL mutation inputs, assertions, and tracked reads of a read-write transaction are decision reads.
 -- Native transactions, SQL decision reads and typed mutations derive decision visibility from the admitted principal's authority.
--- The effective reader scope governs decision reads and the Write right and raw write-label coverage govern write labels independently.
 -- Every query context uses the reader or decision scope supplied by its admission, including detached contexts and empty-partition delivery.
 -- A held wire read's database identifier equals the session admission's identifier before the catalog opens.
--- A protected version filtered at the selected cut still shadows older versions it would otherwise displace.
--- Partition scans may prune persisted pages before decompression using leaf column summaries and `RTDBDIR3` zone maps for query scope labels, place predicates, and erasure units.
--- A directory with up to 128 distinct salted label identities intersects each page mask with the query mask in one bitwise operation.
--- Larger directories compare the full sorted salted identities without truncation.
--- Mixed label sources cannot exclude a page.
+-- Page pruning uses physical bounds and query predicates, including explicit place constraints.
 -- A page summary that names no erasure unit but states that its rows have one contradicts itself, and the page is read.
 -- Summary agreement does not prove coverage or grant visibility, and a match still requires the current winner check before ordering and paging.
--- Scope labels and places remain opaque bytes in distinct domains, and a page summary never grants row access.
--- That pruning never skips a page lacking the needed summary, never skips pages for transaction decision visibility or unrestricted redaction checks, and retains any newer dependent page that can shadow, trim, or erase a visible version.
 -- A page is written only where its valid-time and system-time bounds, read back as a reader reads them, enclose the times of all its rows.
 -- Typed read visibility and index generation select the declaration by the admitted cut's version.
 -- At equal system times, a later declaration does not change an earlier exact cut's visibility or generation.
@@ -1451,7 +1419,6 @@ entity SealedSnapshotRead {
 -- An image that a later event shows of such a row has the backfill.
 -- Its receipt depends on the table alone, so every page and every owner that gives the event gives the same one.
 -- Every interest on the table gets it, whatever its places, filter, key, projection and label scope.
--- A label-restricted reader learns from it only that the table's definition changed at that commit, which the catalog it may read also shows.
 -- It does not say what changed, and it is the same whether or not the commit wrote a row that the reader may not see.
 -- A reader that a new visibility excludes gets it too, because the rows that it holds are no longer rows it may see.
 -- A page ends before the next drop of a table that it reads, and the page after it starts at the drop.
@@ -1473,7 +1440,7 @@ entity SealedSnapshotRead {
 -- Pages in a row, also where one ends within a commit, give each put and each delete between the cursor and the last page that writes or replaces an image which the selection admits (`RTDB.Read.FeedAdmits`).
 -- Where an erase took an image of such an event before the page was served, the marker of the erase stands for it. The only other exception is a feed that ends: an expired cursor, an erase, a drop or a restore.
 -- No erase ends the feed of a reader who reads every row, on a page of rows or ranges of a table without samples: it shows him each one (`RTDB.Read.FeedAdmits.no_erase_ends_the_feed_of_a_whole_reader`).
--- An erase can end a feed whose reader never held the row: of a reader of labels where the batch names one of his labels for another row or its labels are not held, of a hash range where no address in the range names the row, and of samples, whose erase names the table alone.
+-- An erase can end a feed if the reader may hold an earlier image and the feed cannot identify it.
 -- The filter of a selection is not asked there, because the erase leaves no image to ask it of.
 -- A page leaves out a file, a cold run or a page of a file only by a stored bound that no wanted row meets, and never for its date (`RTDB.Read.FeedSources`).
 -- A page of every row shows no expired image, but a selection that held it gets a delete, so there the stored event decides and not the page.
@@ -1488,7 +1455,6 @@ entity SealedSnapshotRead {
 -- A page that ends at the version of the erase gives it, whichever head serves the page, and a page from a cursor past that version gives the later markers.
 -- It carries no place, no key, no label and no unit, and every interest on the table gets it, whatever its places.
 -- On the wire it is an erased address with a mark that no other event carries, so a reader tells it from an event whose write was erased.
--- The feed of a label-restricted reader of a table with labels ends there as at any erase whose rows it cannot name, and one of a table without labels passes it.
 -- A restore that undid the closing undid no erase, so a reader at its cap who may hold a row of the table gets no marker of the restore and starts over.
 -- The embedded engine names every row at the version of the erase, so it owes no such event.
 -- An erase of an ancestor hides at once too, and its markers come with the record that reflects it: at the next maintenance pass of an awake fork, and for a quiet or parked one at the visit that the erase itself arms.
@@ -1509,8 +1475,6 @@ entity SealedSnapshotRead {
 -- An image that an erase hides counts as replaced where the erase came after the put. The marker of an earlier erase ended the image itself.
 -- A put may also say nothing, and then no conclusion holds from the images that it shows.
 -- That is so for a keys-only change, a latest-row interest, an erase at or after a put that can have left no trace of an image, also one after the end of the page, an embedded commit that both erases and writes the row, and a server that does not know the statement.
--- A label-restricted reader is never given the statement, whether or not an image is hidden, so what it receives of a put is the same whether or not a hidden image existed (`RTDB.Read.FeedReplaced`).
--- A label-restricted reader of a row gets the marker of an erase of that row and then the row's surviving slices as puts; the marker tells it of the erase, and the puts add nothing to that.
 -- Its writer receipt exposes the event's original commit version, and a typed read row exposes its own originating commit version, including for inherited rows.
 -- A latest-row interest selects one partition prefix of a table without valid time.
 -- It keeps only the last admitted point change per place and id within each bounded cursor interval and omits the before-images.
@@ -1574,20 +1538,13 @@ entity SealedSnapshotRead {
 -- The restricted reader receives neither hidden due addresses nor raw history progress.
 -- Only disclosed due positions advance the sealed continuation and watermark.
 -- QueryWork records the access path, declared indexes, logical rows examined and returned, contributing logical index views and monotonic server time.
--- QueryWork.exact_fallback names why a ranking that allowed approximation was answered exactly: the reader's labels filter versions inside a place, or no admitted place has an active router.
+-- QueryWork.exact_fallback records why an approximate request used exact ranking.
 -- It is unset when the request required an exact ranking, when the answer is approximate and when no place was admitted.
 -- Each reported count includes only inputs the caller's R18 visibility and the R52 family erase mask admit at the read's cut.
 -- An admitted read refusal reports work already done in query order under those same visibility and mask premises.
 -- A Native query for a restricted reader returns rows at the current admitted view and an empty progress trailer.
 -- Native scoped query requests for explicit cut selection, tracking, pagination or applied positions refuse before capturing the query.
--- Data Read admits an unrestricted reader, and a reader whose scope names one nonempty label where the request stays at the place of that name.
--- Such a request is unwitnessed, holds at least one query and names exactly that place and no family in each of them.
--- Its shapes are rows, primary rows, counts, groups, instant series, text, vector and spatial.
--- It asks for no cut evidence, signed cut, epoch, work report, recorded answer, staged edit, join or speculative head.
--- A lookup names its own targets and cannot accompany these place queries.
--- Its filters choose no place by a registry and name no units, no span and no other system field spelled as a field.
--- This restriction applies to spatial field names and keyset columns at every depth of a Boolean filter.
--- Row visibility and the erasure masks apply to it as to every read.
+-- Data Read checks database authority or a table grant for every referenced table before opening the query.
 -- Its page names the cut, so its reader learns how far the log has advanced and nothing of what was written elsewhere.
 -- Data Read refuses every other restricted request before opening a database, requesting a read index or relaying the request.
 -- That refusal depends on the request and the scope alone.
@@ -1612,7 +1569,7 @@ entity SealedSnapshotRead {
 -- A missing probe key contributes no right read, while an executed empty probe contributes one.
 -- On refusal the join reports work from all completed sides and any partial side in its own query slot, even when preparing a probe or charging the answer fails.
 -- Change feeds filter the keys and images of protected events as well as their row payloads.
--- A live typed Changes page applies the ReadProtected right of each registered or renewed interest, independently of the stream opener.
+-- A live typed Changes page rechecks the read authority of each registered or renewed interest.
 -- A live typed Changes page, with the witness invalidations it drains, is released jointly by every live interest's authority after its snapshot, never by the stream opener's.
 -- Sealed reads use the request's authority.
 -- Every Changes page says what its start leaves out: nothing, the changes through a named version with the reason, or a loss whose end nobody recorded. A page that does not say is refused by its reader.
@@ -1652,13 +1609,10 @@ entity EmbeddedTypedFeedPage {
     -- R113. A delete carries the selected predecessor image from the last version of each valid-time slice it removes.
     -- Scoped SQL Changes uses the batch's version to select the declaration governing its images.
     -- A change of a row is told from the versions that stood at the commit before it, so the history behind them bounds no feed.
-    -- A reader of labels is told that a row went only where a version that he could read still stood.
     -- The embedded feed differs from the hosted one on purpose in the lines below, and where another line of this file names one engine. Any other difference in what a follower comes to hold is a defect.
     -- An event whose own image an erase took names its row and shows no image. A hosted event page gives such a put as an erased address, and a hosted whole-commit page names the row.
-    -- To a reader of labels such a put is a plain delete of each image that it ended and that he reads. The hosted feed shows him no image there, and tells him by the marker of the erase, which he gets where he could read an earlier put of the row.
     -- The marker of an erase always names the row. The embedded store holds every row that it erases, so it gives no range and no event of which only a signed address is left.
     -- The rows of one commit come in the order of table, place and row identifier, and two events of one row in the order of the commit. The hosted feed keeps the order of the commit for all rows.
-    -- An erase that a fork inherited ends the feed of a reader of labels only if it took a row under a label that he reads, because the fork finds the labels in its own history. The hosted feed ends for each such reader.
     -- The feed of a fork starts at its birth cut, and a cursor below that has expired. The hosted feed also gives the retained versions that the fork inherited.
     -- Below the floor of the series no mark is left. A feed that names no rows, and whose cursor is a cap below that floor, therefore ends there in place of the marker, unless it starts from nothing.
     -- A reader at the cap of a restore gets the marker if the erase of a series came after the marker, and his feed ends at the erase. The hosted store keeps the newest erase of a table of series alone. So where one inside the undone interval was followed by one after the marker, the embedded feed ends at once, and the hosted one gives the marker first and ends at the later erase.
@@ -1740,7 +1694,6 @@ entity TypedFeedPage {
     -- On a governed table, a reader without table-wide row authority sees both fresh and persisted redactions as ordinary deletes over their original valid-time slices.
     -- A reader who could have received an erased slice must stop holding it, so its feed shows the erase or ends.
     -- A reader who never could read the slice must not learn that it existed, so its feed goes on unchanged.
-    -- The erase leaves no label of the row it removed, so a label-scoped feed is judged by the labels that the erasing batch names, and by the row's place where the place is the label.
     -- Where the store can no longer tell, the feed ends.
     -- The end of a typed feed says why to a reader of every row, in one of three ways, and names no row and no range.
     -- It is retired where the history no longer holds every version after the cursor, and names the floor from which it does.
@@ -3078,7 +3031,7 @@ entity ReadWithVersions {
 -- Interactive is the default when absent.
 -- Bulk and background scans spend their lane quotas, and an unknown or repeated header is refused.
 -- An optional statement default valid-time instant (`default_valid_time`, supplied by Flight SQL `x-rtdb-valid-at`) or mutually exclusive half-open valid-time range (`default_valid_time_range`, supplied by Flight SQL `x-rtdb-valid-from` / `x-rtdb-valid-to`) pins `TemporalFilter::Default` scans without overriding explicit `FOR VALID_TIME` clauses or the query's `CURRENT_TIMESTAMP` clock.
--- Optional request-scoped read-filter narrowing (`x-rtdb-read-filter`) intersects fail-closed with the caller's admitted `ScopeFilter` before opening `StatelessAnalyticalReader` or `QueryAdmission`, refusing any uncovered label or widening attempt with `public::OUT_OF_SCOPE` (`PermissionDenied`).
+-- Flight SQL applies the SQL statement predicates under the admitted reader role.
 
 -- Without a fleet observation a configured principal can receive data without timed authority.
 -- Read and feed replies expose neither a keeper clock certificate nor a separate expiry clock.

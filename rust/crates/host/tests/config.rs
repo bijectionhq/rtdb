@@ -222,7 +222,7 @@ fn a_cache_states_its_size_once() {
 fn a_user_list_grants_databases_per_user() {
     let config = decode("authn: !UserList\n  users:\n    alice: {incarnation: 00000000-0000-0000-0000-000000000001, password: !Argon2id encoded}\n  grants:\n    alice:\n      '*': {access: READ_WRITE}\n      control: {access: DENY}\n      blog: {access: READ, tables: [app.posts]}").unwrap();
     let AuthConfig::UserList { grants, .. } = config.auth else { panic!() };
-    assert_eq!(grants["alice"]["*"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected)));
+    assert_eq!(grants["alice"]["*"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write)));
     assert_eq!(grants["alice"]["control"], rtdb_auth::PolicyGrant::rights(RightSet::NONE));
     assert_eq!(grants["alice"]["blog"], rtdb_auth::PolicyGrant::table_reader([rtdb_domain::typed_tables::TableName::new("app", "posts").unwrap()].into()).unwrap());
     assert!(decode("authn: !UserList\n  users: {}\n  grants:\n    alice:\n      shop: {access: READ}").is_err());
@@ -372,7 +372,7 @@ fn an_oidc_subject_erases_only_by_a_stated_grant_and_is_never_trusted_without_a_
         "{oidc}\n  grants: {{operator: {{plain: {{access: READ_WRITE, control: true}}, erasing: {{access: READ_WRITE, erase: true}}}}}}"
     )).unwrap();
     let AuthConfig::OpenIdConnect(config) = config.auth else { panic!() };
-    let labelled = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
+    let labelled = RightSet::only(Right::Read).with(Right::Write);
     assert_eq!(config.grants["operator"]["plain"], rtdb_auth::PolicyGrant::rights(labelled.with(Right::ReadFootprint)).with_control().unwrap());
     assert_eq!(config.grants["operator"]["erasing"], rtdb_auth::PolicyGrant::rights(labelled.with(Right::Erase)));
     let error = decode(&format!("{oidc}\n  rules: [{{method: TRUST, remoteAddress: 127.0.0.1}}]")).unwrap_err();
@@ -540,12 +540,12 @@ fn configured_roles_compile_only_final_disjoint_memberships() {
     let AuthConfig::UserList { grants, .. } = decode(source).unwrap().auth else { panic!() };
     assert_eq!(grants["alice"]["db"], rtdb_auth::PolicyGrant::table_reader([rtdb_domain::typed_tables::TableName::new("app", "posts").unwrap()].into()).unwrap());
     assert_eq!(grants["Bob"]["db"], rtdb_auth::PolicyGrant::rights(
-        RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected)));
+        RightSet::only(Right::Read).with(Right::Write)));
     for suffix in ["GRANT editor TO alice", "GRANT editor TO bob", "GRANT ghost TO alice",
                    "GRANT reader ON db TO alice", "SELECT 1", "GRANT editor TO"] {
         assert!(decode(&format!("{source}    {suffix}")).is_err(), "{suffix}");
     }
     for key in ["db", "*"] {
-        assert!(decode(&format!("{source}  grants: {{alice: {{'{key}': {{access: DENY, labels: {{}}}}}}}}")).is_err());
+        assert!(decode(&format!("{source}  grants: {{alice: {{'{key}': {{access: DENY}}}}}}")).is_err());
     }
 }

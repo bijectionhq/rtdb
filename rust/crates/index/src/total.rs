@@ -46,9 +46,9 @@ pub struct KeptTotal {
     pub next_admission: Option<Timestamp>,
 }
 
-pub fn admits_carry(access: RowAccess<'_>, place_is_label: bool, place: &[u8]) -> bool {
+pub fn admits_carry(access: RowAccess, place_is_label: bool, place: &[u8]) -> bool {
     let all = access == RowAccess::All;
-    let admitted = step::needs_label(all, place_is_label) && access.admits(Some(place));
+    let admitted = step::needs_label(all, place_is_label) && access.is_allowed();
     step::carry_allowed(all, admitted)
 }
 

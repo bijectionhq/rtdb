@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use bincode::Options;
 use rtdb_history::archive::{Digest, Refusal, RowKey, Relation, SourceTip};
-use {rtdb_storage_encoding::{coord::TimedCut, key_id::KeyId}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
+use {rtdb_storage_encoding::{coord::TimedCut, key_id::KeyId}, rtdb_domain::scope::{ScopeFilter}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use crate::{
@@ -183,7 +183,7 @@ async fn selected(
 ) -> Result<Rows, Refusal> {
     let table = name(relation)?;
     let predicate = population(&table, &relation.place, ids);
-    let scope = ScopeFilter::scoped(ScopeGrant { read: predicate.partition_in.clone(), write: BTreeSet::new() });
+    let scope = ScopeFilter::Database;
     let mut rows = Rows::new();
     let mut after: Option<Keyset> = None;
     loop {

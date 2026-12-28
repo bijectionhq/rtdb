@@ -51,7 +51,6 @@ pub(super) enum WriterControl {
     TxStatusAt {
         key: rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_storage_encoding::id::Place, wanted: rtdb_tx_contract::receipt::ReceiptMatch, reply: Reply<Receipt>,
     },
-        TxStatusScoped { key: rtdb_domain::retry_identity::RetryIdentity, labels: ScopeGrant, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
     AuthenticatedHeadMeta(Reply<Arc<rtdb_fold_persisted::history::DbHead>>),
     PinRead { at: Version, reply: Reply<(super::super::read_pins::ReadPin, HeadState)> },
@@ -150,7 +149,7 @@ pub(super) enum AfterCutControl {
         key: PartKey,
         expected: Option<[u8; 32]>,
         body: StoredPartBody,
-        /// The labels that the caller may write.
+        /// The rights required to stage this part.
         visibility: DecisionScope,
         reply: Reply<StagedPart>,
     },
@@ -346,10 +345,6 @@ impl WriterControl {
         match self {
             Self::TxStatusAt { key, namespace, anchor, wanted, reply } => {
                 let result = db.writes().anchored_receipt(&key, namespace, anchor, wanted).await;
-                finish(db, status, reply, result);
-            }
-            Self::TxStatusScoped { key, labels, receipt_namespace, reply } => {
-                let result = db.writes().tx_status_scoped(&key, WriteAuthority { labels: Some(&labels), receipt_namespace }).await;
                 finish(db, status, reply, result);
             }
             Self::PinRead { at, reply } => finish(db, status, reply, db.pin_read(at)),
@@ -908,11 +903,6 @@ impl WriterHandle {
     ) -> Result<Receipt> {
         let key = key.clone();
         self.call_control(|reply| WriterControl::TxStatusAt { key, namespace, anchor, wanted, reply }).await
-    }
-
-    pub async fn tx_status_scoped(&self, key: &rtdb_domain::retry_identity::RetryIdentity, labels: &ScopeGrant, receipt_namespace: [u8; 32]) -> Result<Receipt> {
-        let (key, labels) = (key.clone(), labels.clone());
-        self.call_control(|reply| WriterControl::TxStatusScoped { key, labels, receipt_namespace, reply }).await
     }
 
     /// Pins the retention of a database of one shard at `at` and returns the state it reads there

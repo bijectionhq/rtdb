@@ -16,7 +16,7 @@ async fn first(source: &str, arguments: Vec<Value>) -> Result<Value> {
     let memory = MemoryBudget::new(1 << 24);
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", rtdb_domain::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
+    let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", rtdb_domain::scope::ScopeFilter::Database, QueryOptions::default(), &CancellationToken::new()).unwrap();
     let options = PrepareOptions { parameter_types: arguments.iter().map(|value| rtdb_columnar::execution_type(&value.logical_type())).enumerate().collect(), ..PrepareOptions::default() };
     let statement = rtdb_sql::prepare_in(source, &rtdb_xtql::Xtql, &context.catalog, &options, &memory)?.statement;
     let Statement::Query(relation) = statement else { panic!("expected query") };

@@ -14,7 +14,7 @@ mod ledger_step;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::head::HeadState;
-use {rtdb_storage_encoding::coord::Cut, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::{scope::ScopeGrant, retry_identity::{RetryIdentity, RetryWindow}}};
+use {rtdb_storage_encoding::coord::Cut, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::{retry_identity::{RetryIdentity, RetryWindow}}};
 
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_domain::retry_key::{DEFAULT_MAX_RETRY_WINDOW, key_expired, key_window_too_long};
@@ -27,35 +27,12 @@ mod key_admission;
 pub enum SubmitRefusal {
     /// A different request body was submitted under a `(Principal, RetryKey)` that already has a
     /// durable decided receipt. Never constructed from an unacknowledged speculative entry.
-    KeyConflict { receipt: ProjectedReceipt },
+    KeyConflict { receipt: Receipt },
     /// The keeper-witnessed lower bound has reached the key's horizon `not_after`: unreceipted refusal.
     KeyExpired { not_after: Timestamp },
     /// The horizon exceeds the witnessed lower bound by more than the effective maximum retry window: refused,
     /// never clamped.
     KeyWindowTooLong { not_after: Timestamp, max_window: Duration },
-}
-
-/// A durable receipt at the position its caller can see.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProjectedReceipt(Receipt);
-
-impl ProjectedReceipt {
-    pub async fn project(
-        head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-        mut receipt: Receipt, labels: Option<&ScopeGrant>,
-    ) -> Result<Self> {
-        let projected = if let Some(labels) = labels {
-            let cut = receipt.timed_cut();
-            Some(Box::pin(rtdb_fold_persisted::persisted::projected_basis(head, buffers, memory, cut, labels)).await?)
-        } else {
-            None
-        };
-        let (database, position) = ledger_step::receipt_basis(receipt.basis.database_id(), receipt.basis.position(), projected);
-        receipt.basis = Cut::new(database, position);
-        Ok(Self(receipt))
-    }
-
-    pub fn into_receipt(self) -> Receipt { self.0 }
 }
 
 impl From<SubmitRefusal> for Anomaly {
@@ -71,7 +48,7 @@ impl From<SubmitRefusal> for Anomaly {
 
 /// Builds a `KeyConflict` anomaly carrying the durable receipt's decided position, system time,
 /// and outcome (Pass N §3.1, N-5a).
-pub fn conflicting_key_with(ProjectedReceipt(receipt): &ProjectedReceipt) -> Anomaly {
+pub fn conflicting_key_with(receipt: &Receipt) -> Anomaly {
     use rtdb_tx_contract::transaction_api::settlement::Outcome;
     let decision = match &receipt.outcome {
         Outcome::Then => Ok(true),
@@ -188,7 +165,7 @@ mod tests {
     #[test]
     fn durable_key_conflict_carries_the_decided_receipt_diagnostics() {
         let receipt = sample_receipt(RetryIdentity::bounded(Timestamp(9_000), [1; 16]).unwrap());
-        let anomaly: Anomaly = SubmitRefusal::KeyConflict { receipt: ProjectedReceipt(receipt) }.into();
+        let anomaly: Anomaly = SubmitRefusal::KeyConflict { receipt }.into();
         assert_eq!(anomaly.category(), AnomalyCategory::Conflict);
         assert_eq!(anomaly.code, crate::errors::IDEMPOTENCY_KEY);
         assert_eq!(anomaly.context.get("receipt-position").and_then(|v| v.as_u64()), Some(7));

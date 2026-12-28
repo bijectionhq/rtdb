@@ -199,15 +199,9 @@ impl Node {
         }
     }
 
-    fn policy(&self, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>, place: &[u8],
+    fn policy(&self, time: Timestamp, access: RowAccess, visibility: Option<&str>, place: &[u8],
         closed: &impl Fn(&KeyId) -> bool) -> Judged {
-        let listed = matches!(access, RowAccess::Labels(_));
-        let admitted = match range_step::asked(visibility.is_some(), visibility == Some(KEY_PREFIX), self.label.is_some(), listed) {
-            Asked::Nobody => Some(access.admits(None)),
-            Asked::Place => Some(access.admits(Some(place))),
-            Asked::Each => None,
-            Asked::Run => Some(access.admits(self.label.as_deref())),
-        };
+        let admitted = Some(access.is_allowed());
         let closed = self.units.as_ref().map(|units| range_step::asks_units(admitted) && units.iter().any(closed));
         judged(Run { admitted, closed, earliest: self.earliest, latest: self.latest }, time.0)
     }
@@ -294,7 +288,7 @@ impl Index {
 
     /// Locate the sole frame that can extend across the support boundary.
     /// Only the subsequent cover takes custody, including that frame exactly once.
-    pub(super) fn predecessor(&self, overlay: &Reduction<&Sample>, lo: i64, hi: i64, time: Timestamp, access: RowAccess<'_>,
+    pub(super) fn predecessor(&self, overlay: &Reduction<&Sample>, lo: i64, hi: i64, time: Timestamp, access: RowAccess,
         visibility: Option<&str>, place: &[u8], closed: impl Fn(&KeyId) -> bool) -> Option<i64> {
         let staged = overlay.append.range(lo..=hi).rev().find_map(|(&at, row)|
             super::visible(row, time, access, visibility, place, &closed).then_some(at));
@@ -307,7 +301,7 @@ impl Index {
     /// Admission failure discards the entire selection, including any partial union.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn cover(
-        &self, overlay: &Reduction<&Sample>, lo: i64, hi: i64, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
+        &self, overlay: &Reduction<&Sample>, lo: i64, hi: i64, time: Timestamp, access: RowAccess, visibility: Option<&str>,
         place: &[u8], closed: impl Fn(&KeyId) -> bool, erasure: &mut AnswerErasure, budget: &mut impl Admission,
     ) -> Result<Stream> {
         let mut stream = Stream::default();
@@ -461,10 +455,9 @@ mod tests {
         last.label = vec![3];
         index.put(Version(1), &last);
         let unit = KeyId::of(&[2; 8]);
-        let labels = [vec![9]].into();
         let mut held = AnswerErasure::default();
         let mut budget = Workspace::unlimited();
-        for (now, access, close) in [(6, RowAccess::All, false), (5, RowAccess::Labels(&labels), false), (5, RowAccess::All, true)] {
+        for (now, access, close) in [(6, RowAccess::All, false), (5, RowAccess::All, true)] {
             let mut custody = AnswerErasure::default();
             let mut account = Workspace::unlimited();
             let selected = index.cover(&Reduction::default(), 0, 10, Timestamp(now), access, Some("label"), &[], |u| close && *u == unit,

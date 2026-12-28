@@ -195,7 +195,7 @@ impl Running {
         let node_clock: Arc<dyn WallClock> = ticks.clone();
         let auth_config = setup.grpc.as_ref().and_then(|grpc| grpc.auth.clone()).unwrap_or_else(|| match setup.password.as_deref() {
             Some(password) => {
-                let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
+                let rights = RightSet::only(Right::Read).with(Right::Write);
                 AuthConfig::UserList {
                     users: [(rtdb_auth::ROOT_USERNAME.into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt(password, rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
                     rules: vec![MethodRule::any(Method::Password)],

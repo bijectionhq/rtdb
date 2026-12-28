@@ -56,12 +56,12 @@ impl<'a> MemorySections<'a> {
         let raw = event.row()?;
         let live_ok = live_at.is_none_or(|at| raw.live_at(at.0));
         let visibility = table.visibility.as_ref();
-        let access = self.scope.for_table(visibility.is_some());
+        let access = self.scope.access();
         if !source_step::row_admit_precheck(live_ok, event.erased(self.erased), access == RowAccess::Hidden) {
             return None;
         }
         let row = event.read_row(&table.def).expect("a put has a row");
-        access.admits(visibility.and_then(|label| row.scope_label(&label.column))).then_some(row)
+        access.is_allowed().then_some(row)
     }
 
     fn place_keys_in_ranges(&self, table: &Table, ranges: &[KeyRange], wanted: Option<usize>) -> Result<BTreeSet<Vec<u8>>> {
@@ -246,7 +246,7 @@ impl OwnerSectionSource for MemorySections<'_> {
 }
 
 pub(super) fn select_samples(
-    state: &State, query: &rtdb_typed_model::query::Query, time: Timestamp, access: rtdb_domain::scope::RowAccess<'_>,
+    state: &State, query: &rtdb_typed_model::query::Query, time: Timestamp, access: rtdb_domain::scope::RowAccess,
     label: Option<&str>, erased: &BTreeSet<KeyId>, budget: &mut impl Admission,
     purpose: rtdb_typed_model::read::series::Purpose,
 ) -> Result<rtdb_typed_model::read::series::Selection> {
@@ -267,7 +267,7 @@ impl SectionSource for MemorySections<'_> {
 
     async fn instant_selection(&self, query: &rtdb_typed_model::query::Query, budget: &mut Budget) -> Result<rtdb_typed_model::read::series::Selection> {
         let label = self.visibility_column(&query.predicate.table.table_ref());
-        select_samples(self.state, query, self.expiry_at, self.scope.for_table(label.is_some()), label, self.erased, budget, self.series_purpose)
+        select_samples(self.state, query, self.expiry_at, self.scope.access(), label, self.erased, budget, self.series_purpose)
     }
 
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Exact }
@@ -377,7 +377,7 @@ impl SectionSource for MemorySections<'_> {
         let mut page = PrimaryPage {
             table,
             temporal: def.def.valid_time(),
-            restricted: self.scope.for_table(table.visibility.is_some()) != RowAccess::All,
+            restricted: self.scope.access() != RowAccess::All,
             valid,
             live_at: live_at.map(|time| time.max(self.expiry_at)),
             window: RowWindow::new(walk.limit()),

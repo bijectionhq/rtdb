@@ -145,10 +145,10 @@ The order rests on the event key, which starts with the ordinal of the write (`r
 ## Ordered point decisions
 
 The hosted and memory judges give the passive `AtCommit` one assigned time.
-Its `slice` selects valid time and `live_row` discards expired rows before requiring the effective label.
+The judge selects the current valid slice and discards expired rows before requiring read access.
 The judge checks the guards at that cut, then reads each mutation through `Overlay` so it sees earlier writes.
 `AtomicAdd` takes a table, the place and id of a live row, an Int64 column, a signed delta and optional inclusive bounds.
-The judge clears the governed point before lookup and checks the row's write label and units.
+The judge checks write authority and the row’s units.
 A missing or expired row, arithmetic overflow or a result outside the requested interval refuses the batch with `CounterBound`.
 Each successful add records the resulting row without changing its lifetime or units, and returns its exact delta and ordinal.
 
@@ -345,7 +345,7 @@ A retry repeats the body, the key, the anchor and the protocol; `spec/transactio
 Both bind a client key to the named database's current birth in Control before admission through the one `rtdb_session::key_births::KeyBirths` port the host hands the session `Node` (`ControlKeyBirths`); a key bound to another birth of the name is settled from the original slot (`settle_origin`): its receipt, `RetryBirthRebound` on a complete miss (MAY_HAVE_APPLIED while that birth can still take a write), `RetryHistoryLost` when the birth ended in a declared loss and its successor inherited no receipt, or indeterminate with prior use unknown.
 While no Control replica answers, only a receipt that the named database decided itself for the same request answers a client key, and nothing is decided ([control outage](control-outage-proposal.md)).
 The binding also records the anchor: a request that names another one is refused `RetryAnotherPlace`, and a node outside a cell, which has no bindings, takes no anchor.
-The effective reader scope determines the projected receipt position on fresh decisions, exact retries and status, so a PublicOnly writer's raw label grant cannot advance that position.
+Fresh decisions, exact retries and status return the original database position.
 SQL claim validation compares recorded write and erase versions with the claim's exact cut, including writes and erases at the same system time.
 It compares valid-time boundaries with the read and decision times.
 Every outcome is a typed per-family refusal or `Anomaly` carrying `rtdb-error-bin` and explicitly stating `NOT_APPLIED` or `MAY_HAVE_APPLIED`.
@@ -356,7 +356,6 @@ A failed condition returns `CapacityExceeded` with definite non-application and 
 Both checks share one refusal, which carries no constraint name, key, bound or observed count.
 The ordered candidate checks authority over all affected constraint domains before reporting capacity.
 Range conditions over a governed table require whole-table clearance.
-A grouped condition can prove a narrower domain through equality on the governed label.
 A caller lacking clearance receives `ConstraintAboveWriter`.
 The SQL resolver carries each update row's original IID into its mutation batch, then deletes that IID over the put's valid interval when the new locality gives the row a different IID.
 The mutation columns stay in their original order when the resolver projects off the `RETURNING` columns, so response aliases cannot change the IID used for the move.
@@ -630,7 +629,7 @@ A SQL write keeps the rule through its claim: `ClaimEvidence::live_at` is the ti
 Both are the transaction's time for a write.
 A boundary between the claim's cut and that time was already read, so it fails no claim: a retry on a quiet database keeps the old cut but takes a new time.
 A tracked query (`QueryRequest.track`) judges the two at different instants: lifetimes at its cut, and the current valid time at its node's clock, or at the time it was asked to read as of.
-Its claim therefore leaves `live_at` empty and carries the clock in `valid_at`, and the claim of a label-scoped query does the same.
+Its claim therefore leaves `live_at` empty and carries the clock in `valid_at`.
 One instant for both would be wrong: with the clock, a row that expired between the cut and the clock was shown and its expiry is missed, and with the cut, a node clock ahead of the commit shows a row early and nothing notices.
 A tracked query that still shows a row expired since its cut gets a claim that fails, until a later commit moves the cut.
 The session then resolves the statements again, or refuses the commit with a serialization failure where its client already read inside the transaction.
@@ -876,7 +875,7 @@ Each one names the database and publication key under the principal.
 Stage takes one part with a named Home cell or a half-open numeric cell span.
 A staged SetGlobal belongs to a Home part and remains inert until Publish.
 The single-owner writer folds selected global edits with the selected row effects and the receipt in one transaction at the publication version.
-The ordinary SetGlobal authority check applies to the publisher: unrestricted Read and Write over every label.
+The ordinary SetGlobal authority check applies to the publisher: unrestricted Read and Write.
 The wire carries no edit, guard or read of a global, so only a caller of the library reaches this register.
 Publish judges the assembled guards and mutations in manifest order, with the tail last.
 It returns the part digest and the exact manifest for subsequent replacement, publication or abandonment.
@@ -1012,8 +1011,8 @@ Lifetimes are judged at the cut, and a flush or a compaction moves rows between 
 Plans that cannot confine by IID, such as a sort, a group or a join, have one endpoint whether or not the client names a cut, so endpoint concatenation preserves the query result.
 The service checks standing and delivery again after the final fetch before reporting success.
 In `GetFlightInfo`, when the effective slice count exceeds one for an eligible non-transaction read-only query, `Service::query_endpoints` emits `N` `FlightEndpoint` entries pinned to the same exact `Cut`, `reader_scope_digest`, and `erase_mask_digest`, querying `AnalyticalEndpointRouter::assign_slice_uris` dynamically on every `GetFlightInfo` (backed by the live `AnalyticalReaderDirectory` Monitor Object on hosted coordinators, or `StaticAnalyticalRouter` when unplaced).
-`GetFlightInfo` and `GetSchema` accept optional `x-rtdb-cut` (`<32-lower-hex-database-id>:<u64-position>`), `x-rtdb-valid-at` (signed decimal `i64` epoch microseconds), mutually exclusive `x-rtdb-valid-from` / `x-rtdb-valid-to` (half-open valid-time range in signed decimal `i64` epoch microseconds with `from <= to`), and `x-rtdb-read-filter` (bounded comma-separated ASCII lowercase hex-encoded physical label bytes) headers, rejecting malformed values, duplicates, conflicting temporal headers, inverted ranges, transaction/DML/control combinations, or database-id mismatches with typed `Invalid` refusals (`rtdb.flight-sql/invalid-cut-header`, `rtdb.flight-sql/invalid-valid-at-header`, `rtdb.flight-sql/invalid-valid-time-range-header`, `rtdb.flight-sql/invalid-read-filter-header`).
-When `x-rtdb-read-filter` is supplied, `GetFlightInfo`, `GetSchema`, and `DoGet` narrow the caller's admitted `ScopeFilter` fail-closed (refusing any uncovered place or widening attempt with `PermissionDenied`), commit the narrowed `read_filter` and effective `reader_scope_digest` into `TicketBasis`, and apply the narrowed scope inside `StatelessAnalyticalReader` and `QueryAdmission` on every redeemed page.
+Flight SQL accepts an exact cut and mutually exclusive valid-time instant or range headers.
+The ticket authenticates the reader authority and query, including ordinary SQL predicates.
 In `DoGet`, `Service::redeem` and `Service::query_stream` verify the authenticated `PartitionSlice` ticket, enforce caller `reader_scope_digest`, check live erasure-mask equality (the caller hears `RankedContinuationStale`, as for each other event that ends a page) and re-admit caller standing (`AnswerRelease`) before releasing every batch, push `PartitionSlice::iid_range` into `PartitionRead::confined` for single-table base scans, refuse one of several slices of any other plan with `rtdb.flight-sql/invalid-ticket`, and execute under an isolated analytical `MemoryBudget`.
 On `StatelessReader` nodes without pre-attached writer catalogs, `Service::admit_call`, `GetFlightInfo`, `GetSchema`, `CreatePreparedStatement`, and `DoGet` open and re-admit pool databases on demand through `Node::stateless_analytical` (`StatelessAnalyticalPort` backed by `CutViews` and `PoolReads`) and `Node::admit_analytical_statement_with`.
 `AnalyticalMode::StatelessReader` and `ServingRole::StatelessAnalytical` enforce read-only execution end to end across `rtdb-flight-sql`, `rtdb-session`, and `rtdb-database`, refusing all DML, update, transaction-begin, and bulk-ingest statements with `rtdb.session/read-only-tx`.

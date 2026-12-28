@@ -168,47 +168,6 @@ async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_n
     assert!(owed(CHILD, &successor.head().meta).is_empty());
 }
 
-#[tokio::test]
-async fn a_global_and_a_counter_settlement_need_read_and_write_over_every_label() {
-    use rtdb_typed_model::owner_counter::{Address, Key, Outcome, Settlement, Tenure};
-    use {rtdb_storage_encoding::coord::{DatabaseId, Version}, rtdb_domain::scope::{ScopeFilter, WriteLabels}};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let global = || adapter::Mutation::SetGlobal { key: b"release".to_vec(), value_digest: [8; 32] };
-    let settle = || adapter::Mutation::SettleOwnerCounter(Settlement {
-        serving_owner: HOME_OWNER,
-        address: Address {
-            tenure: Tenure { database: DatabaseId::from_uuid(DATABASE), owner: HOME_OWNER, epoch },
-            actor: COUNTER_ACTOR, key: Key { window_end_micros: 10, scope: b"meter".to_vec() },
-        },
-        revision: Version(1), outcome: Outcome::Retire,
-    });
-    let every = DecisionScope::unrestricted;
-    let reads = || every().with_write_labels(WriteLabels::Only([b"team".to_vec()].into()));
-    let writes = || ScopeFilter::PublicOnly.for_decision().with_write_labels(WriteLabels::All);
-
-    let first = submission(&cell, &writer, 1, vec![], vec![global()]);
-    let applied = writer.writes().adapter_submit(epoch, PRINCIPAL, first.clone(), every()).await.unwrap();
-    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
-    let head = writer.state().head;
-
-    for (retry, (op, visibility)) in (2..).zip([(global(), reads()), (global(), writes()), (settle(), reads()), (settle(), writes())]) {
-        let request = submission(&cell, &writer, retry, vec![], vec![op]);
-        let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, request, visibility).await.unwrap();
-        assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Unauthorized)), "retry {retry}");
-    }
-    let unnamed = submission(&cell, &writer, 6, vec![], vec![settle()]);
-    let unnamed = writer.writes().adapter_submit(epoch, PRINCIPAL, unnamed, every()).await.unwrap();
-    assert_eq!(unnamed.adapter, Some(Evidence::Unrecorded(Refusal::InvalidMutation { mutation: 0 })), "a settlement names its incarnation");
-
-    let replayed = writer.writes().adapter_submit(epoch, PRINCIPAL, first, reads()).await.unwrap();
-    assert!(replayed.replayed, "a retained receipt answers its retry under a narrower grant");
-    assert_eq!(replayed.adapter, applied.adapter);
-    assert_eq!(writer.state().head, head);
-}
 
 #[tokio::test]
 async fn an_inherited_exact_mask_captures_the_source_deadline_and_every_kept_total() {
@@ -1857,7 +1816,7 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
     cell.logs.set_time(50_000);
     let mut writer = cell.writer(DATABASE, 1).await;
     let claims = rtdb_token_issuer::verify_claims_in(
-        writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
+        writer.options.database, writer.tokens.as_ref(), std::iter::empty(),
     ).await;
 
     // Stage the first batch in flight at keeper time 50_000 without acknowledging it yet.
@@ -1917,56 +1876,6 @@ async fn batch_labels(database: &WriterCore) -> std::collections::BTreeMap<u64, 
 
 /// transaction.allium: an erase by `_id` removes the row that a dropped table of the name stored there, so that row's label
 /// must admit the caller, and the batch names it. (Unrun.)
-#[tokio::test]
-async fn an_erase_by_id_answers_for_the_labels_of_the_dropped_table_of_its_name() {
-    use rtdb_tx::transact::{Declaration, WriteAuthority};
-    use {rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn}, rtdb_value::logical::{LogicalType, ScalarType}};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let secret = TableRef::new("public", "secret");
-    let (high, low) = (b"high".to_vec(), b"low".to_vec());
-    let declare = |key: u8, change| request(key, CatalogEffect::Declare { table: secret.clone(), change });
-    let labelled = |key: u8, label: &[u8]| request(key, RowEffect::Put { table: secret.clone(), rows: vec![Row {
-        id: EntityId::Integer(1), valid: None,
-        cells: StructFields::from([("label".to_owned(), TxCell::Value(Value::Binary(label.to_vec())))]),
-    }], if_absent: false });
-    let erase = |key: u8| request(key, RowEffect::Erase { table: secret.clone(), ids: vec![EntityId::Integer(1)] });
-    async fn erased_as(writer: &mut WriterCore, request: &GuardedWrite, labels: &[Vec<u8>]) -> Outcome {
-        let labels: BTreeSet<_> = labels.iter().cloned().collect();
-        let scope = ScopeGrant { read: labels.clone(), write: labels };
-        let visibility = ScopeFilter::scoped(scope.clone()).for_decision();
-        let order = TransactionOrder::Scoped(WriteAuthority { receipt_namespace: [9; 32], labels: Some(&scope) }, &visibility);
-        writer.apply_serial_transaction(request, order, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap().into_receipt().outcome
-    }
-    let refused = |outcome: Outcome| match outcome {
-        Outcome::Refused { error } => assert_eq!(error.code, rtdb_tx::errors::WRITE_SCOPE),
-        other => panic!("the erase removes a row that its caller may not write, got {other:?}"),
-    };
-
-    for (at, written) in [
-        declare(1, Declaration::Visibility(ScopeTagColumn { column: "label".into() })), labelled(2, &high), declare(3, Declaration::Drop),
-    ].iter().enumerate() {
-        cell.at(1_000 * (at as i64 + 1));
-        assert_eq!(writer.apply_transaction(written).await.unwrap().outcome, Outcome::Then);
-    }
-    cell.at(4_000);
-    refused(erased_as(&mut writer, &erase(4), &[low.clone()]).await);
-    let columns = StructFields::from([
-        ("_id".to_owned(), LogicalType::Scalar(ScalarType::I64)), ("label".to_owned(), LogicalType::Scalar(ScalarType::Binary)),
-    ]);
-    for (at, written) in [declare(5, Declaration::Schema(columns, Vec::new())), labelled(6, &low)].iter().enumerate() {
-        cell.at(1_000 * (at as i64 + 5));
-        assert_eq!(writer.apply_transaction(written).await.unwrap().outcome, Outcome::Then);
-    }
-    cell.at(7_000);
-    refused(erased_as(&mut writer, &erase(7), &[low.clone()]).await);
-    cell.at(8_000);
-    assert_eq!(erased_as(&mut writer, &erase(8), &[low.clone(), high.clone()]).await, Outcome::Then);
-    let (_, named) = batch_labels(&writer).await.pop_last().unwrap();
-    assert_eq!(named, named_labels(&writer, [high, low]));
-}
 
 /// A batch time names the label of every row its batch wrote, and here the label is the row's place. A filtered child keeps
 /// when each batch was and names no place its filter excludes, neither in the batch's row nor in a basis counted from it.
@@ -4822,7 +4731,7 @@ async fn an_erase_staged_after_a_puts_snapshot_refuses_the_put_and_a_put_ordered
     cell.create(DATABASE).await;
     let (mut writer, _epoch) = writer_with_history(&cell).await;
     let claims = rtdb_token_issuer::verify_claims_in(
-        writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
+        writer.options.database, writer.tokens.as_ref(), std::iter::empty(),
     ).await;
     let typed = |submit| GuardedWrite::adapter(PRINCIPAL, submit);
 
@@ -5932,7 +5841,7 @@ async fn a_family_resolution_waits_for_the_writes_in_flight() {
     end_idle_hold(&fork).await;
     let request = submission(&cell, &fork, 2, vec![], vec![put_unit(b"kept", b"value", b"unit/other")]);
     let claims = rtdb_token_issuer::verify_claims_in(
-        fork.options.database, fork.tokens.as_ref(), std::iter::empty(), None,
+        fork.options.database, fork.tokens.as_ref(), std::iter::empty(),
     ).await;
     let crate::pipeline::writer::Planned::Append(write) = fork.writes()
         .decide_one(
@@ -6251,7 +6160,7 @@ async fn append_after_root_unit_erase(written: &[u8]) -> Result<Vec<Receipt>> {
         PRINCIPAL, submission(&cell, &child, 1, vec![], vec![put_unit(b"late", b"value", written)]),
     );
     let claims = rtdb_token_issuer::verify_claims_in(
-        CHILD, child.tokens.as_ref(), std::iter::empty(), None,
+        CHILD, child.tokens.as_ref(), std::iter::empty(),
     ).await;
     let crate::pipeline::writer::Planned::Append(write) =
         child.writes().decide_one(&put, TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
@@ -7479,45 +7388,3 @@ async fn a_write_with_more_units_to_look_up_than_places_is_decided() {
 
 /// Unrun. A Stage tells of a closed unit only whoever may write its row. Anybody else hears the same for a closed unit and for an
 /// open one.
-#[tokio::test]
-async fn a_stage_judges_the_right_to_a_row_before_its_units() {
-    use rtdb_writer_index::publication::PublicationAdmission;
-    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed_model::{model::{KEY_PREFIX, TableDef, TableName}, submit::PutRow};
-    use rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    let table = TableName::new("app", "governed").unwrap();
-    let define = adapter::Mutation::DefineGoverned {
-        def: TableDef { table: table.clone(), ..adapter_definition() }, visibility: ScopeTagColumn { column: KEY_PREFIX.into() },
-    };
-    let define = submission(&cell, &root, 1, vec![], vec![define]);
-    assert!(matches!(submit(&mut root, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
-    let erase = adapter::Mutation::Erase(adapter::EraseScope { scope_keys: [b"unit/gone".to_vec()].into() });
-    let erase = submission(&cell, &root, 2, vec![], vec![erase]);
-    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-
-    let team = BTreeSet::from([b"team".to_vec()]);
-    let team = ScopeFilter::Scoped { labels: ScopeGrant { read: team.clone(), write: team } }.for_decision();
-    let binding = root.writes().adapter_writer().await.unwrap();
-    let admission = PublicationAdmission { writer: binding, grant: None, request: None };
-    let mut answers = Vec::new();
-    for (key, (place, unit)) in (3_u8..).zip([(b"team", b"unit/gone"), (b"else", b"unit/gone"), (b"else", b"unit/open"), (b"team", b"unit/open")]) {
-        let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap() };
-        let row = PutRow {
-            id: b"row".to_vec(), place: place.to_vec(), units: [unit.to_vec()].into(), valid_from: None, valid_to: None, expires: None,
-            columns: Default::default(),
-        };
-        let part = Part::new(Vec::new(), vec![adapter::Mutation::Put { table: table.clone(), row }]).unwrap();
-        let lease = rtdb_tx::publication::StageLease::Requested { until: root.longest_lease().await };
-        let body = rtdb_writer_index::publication::directory::stored_body(part.with_stage_lease(Some(lease))).unwrap();
-        answers.push(root.stage_stored_part(admission, &id, PartKey { cell: PartCell::HOME, name: b"part".to_vec() }, None, body, 8192, &team).await);
-    }
-    let [own, closed, open, admitted]: [_; 4] = answers.try_into().unwrap();
-    assert_eq!(own.unwrap_err().erased_unit(), Some(b"unit/gone".as_slice()));
-    let (closed, open) = (closed.unwrap_err(), open.unwrap_err());
-    assert_eq!((closed.erased_unit(), &closed.code, closed.to_string()), (None, &open.code, open.to_string()));
-    admitted.unwrap();
-}

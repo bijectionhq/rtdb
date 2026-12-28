@@ -99,7 +99,7 @@ impl QueryAdmission {
         check_default_instant(default_valid_time, default_valid_time_range.is_some())?;
         check_iid_range(scan_iid_range)?;
         let settings = ReadSettings { clock, pinned, timezone, asker, system_time_cap, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope: reader_scope.into(), delivery_guard, traffic_lane, deadline };
-        catalog.restricts_schema = settings.reader_scope.restricts_table(true);
+        catalog.restricts_schema = settings.reader_scope.restricts_table();
         Ok(Self {
             catalog, host, observation, settings, memory, options,
             cancellation: cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(),
@@ -156,29 +156,6 @@ impl QueryAdmission {
             return Err(two_defaults());
         }
         self.settings.default_valid_time_range = range;
-        Ok(self)
-    }
-
-    /// Narrows the admitted reader scope to `requested`, refusing fail-closed with
-    /// `rtdb_value::error::public::OUT_OF_SCOPE` if any requested label is not covered by the admitted scope.
-    pub fn with_narrowed_reader_scope(
-        mut self,
-        requested: Option<&std::collections::BTreeSet<Vec<u8>>>,
-    ) -> Result<Self> {
-        let Some(requested) = requested else {
-            return Ok(self);
-        };
-        self.settings.reader_scope = match &self.settings.reader_scope {
-            rtdb_domain::scope::StatementScope::Query(scope) => {
-                rtdb_domain::scope::StatementScope::Query(scope.narrow_to_read_labels(requested)?)
-            }
-            rtdb_domain::scope::StatementScope::Decision(decision) => {
-                rtdb_domain::scope::StatementScope::Decision(
-                    decision.read_scope().narrow_to_read_labels(requested)?.for_decision(),
-                )
-            }
-        };
-        self.catalog.restricts_schema = self.settings.reader_scope.restricts_table(true);
         Ok(self)
     }
 

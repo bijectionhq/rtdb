@@ -739,11 +739,11 @@ mod tests {
     #[test]
     fn a_touched_place_finds_only_the_interests_that_read_it() {
         let mut index = InterestIndex::default();
-        index.register_scoped(1, selection("items", &[b"home"], &[]), ScopeFilter::Unrestricted, None).unwrap();
-        index.register_scoped(2, selection("items", &[b"away"], &[]), ScopeFilter::Unrestricted, None).unwrap();
-        index.register_scoped(3, selection("items", &[], &[b"tenant"]), ScopeFilter::Unrestricted, None).unwrap();
-        index.register_scoped(4, selection("items", &[], &[]), ScopeFilter::Unrestricted, None).unwrap();
-        index.register_scoped(5, selection("other", &[b"home"], &[]), ScopeFilter::Unrestricted, None).unwrap();
+        index.register_scoped(1, selection("items", &[b"home"], &[]), ScopeFilter::Database, None).unwrap();
+        index.register_scoped(2, selection("items", &[b"away"], &[]), ScopeFilter::Database, None).unwrap();
+        index.register_scoped(3, selection("items", &[], &[b"tenant"]), ScopeFilter::Database, None).unwrap();
+        index.register_scoped(4, selection("items", &[], &[]), ScopeFilter::Database, None).unwrap();
+        index.register_scoped(5, selection("other", &[b"home"], &[]), ScopeFilter::Database, None).unwrap();
         assert_eq!(reading(&index, "items", b"home"), [1, 4]);
         assert_eq!(reading(&index, "items", b"tenant\0member"), [3, 4]);
         assert_eq!(reading(&index, "items", b"elsewhere"), [4]);
@@ -755,7 +755,7 @@ mod tests {
     fn subscriptions_match_overlapping_binary_prefixes_once() {
         let mut index = InterestIndex::default();
         for (id, prefixes) in [(1, vec![b"t".as_slice(), b"te"]), (2, vec![b"te\0a"]), (3, vec![b"tea"])] {
-            index.register_scoped(id, selection("items", &[], &prefixes), ScopeFilter::Unrestricted, None).unwrap();
+            index.register_scoped(id, selection("items", &[], &prefixes), ScopeFilter::Database, None).unwrap();
         }
         assert_eq!(reading(&index, "items", b"te\0ab"), [1, 2]);
         assert_eq!(reading(&index, "items", b"tea"), [1, 3]);
@@ -765,7 +765,7 @@ mod tests {
     fn membership_posts_absent_ids_once_and_unregisters_each_posting() {
         use rtdb_typed_model::{filter::{Column, Filter}, model::{Row, ValidTime, Value}};
 
-        let mut index = InterestIndex::with_scope(ScopeFilter::Unrestricted);
+        let mut index = InterestIndex::with_scope(ScopeFilter::Database);
         for (interest, ids) in [(1, vec![1, 2, 1]), (2, vec![2, 3]), (3, vec![3; 5])] {
             let mut selected = selection("items", &[b"home"], &[]);
             selected.filter = Some(Filter::In {
@@ -831,7 +831,7 @@ mod tests {
         });
         let equal = |score| Filter::Compare { column: Column::Field("score".into()), op: Compare::Eq, value: Value::Int64(score) };
         let prefix = Filter::Prefix { column: Column::Field("name".into()), prefix: Value::Utf8("ok".into()) };
-        let mut index = InterestIndex::with_scope(ScopeFilter::Unrestricted);
+        let mut index = InterestIndex::with_scope(ScopeFilter::Database);
         for id in 0..192u64 {
             let score = (id * 73 % 23) as i64;
             let order = vec![OrderKey { column: Column::Field("score".into()), descending: id % 2 == 0 }];
@@ -889,7 +889,7 @@ mod tests {
         });
         let order = vec![OrderKey { column: Column::Field("score".into()), descending: false }];
         let range = Filter::Keyset { key: Keyset::of(&order, &row(10)), order, side: KeysetSide::Through };
-        let mut index = InterestIndex::with_scope(ScopeFilter::Unrestricted);
+        let mut index = InterestIndex::with_scope(ScopeFilter::Database);
         for (id, filter) in [
             (1, range),
             (2, Filter::Prefix { column: Column::Field("name".into()), prefix: Value::Utf8("excluded".into()) }),
@@ -917,21 +917,21 @@ mod tests {
     #[test]
     fn an_interest_reading_a_place_twice_is_found_once() {
         let mut index = InterestIndex::default();
-        index.register_scoped(7, selection("items", &[b"tenant\0member"], &[b"tenant"]), ScopeFilter::Unrestricted, None).unwrap();
+        index.register_scoped(7, selection("items", &[b"tenant\0member"], &[b"tenant"]), ScopeFilter::Database, None).unwrap();
         assert_eq!(reading(&index, "items", b"tenant\0member"), [7]);
     }
 
     #[test]
     fn a_live_id_is_registered_once_and_an_unregistered_interest_matches_nothing() {
         let mut index = InterestIndex::default();
-        index.register_scoped(1, selection("items", &[b"home"], &[]), ScopeFilter::Unrestricted, None).unwrap();
-        assert_eq!(index.register_scoped(1, selection("items", &[b"away"], &[]), ScopeFilter::Unrestricted, None), Err(DuplicateInterest(1)));
+        index.register_scoped(1, selection("items", &[b"home"], &[]), ScopeFilter::Database, None).unwrap();
+        assert_eq!(index.register_scoped(1, selection("items", &[b"away"], &[]), ScopeFilter::Database, None), Err(DuplicateInterest(1)));
         assert_eq!(reading(&index, "items", b"away"), Vec::<InterestId>::new(), "the refused registration left no trace");
         assert!(index.unregister(1));
         assert!(!index.unregister(1));
         assert!(index.is_empty());
         assert_eq!(index.tables().count(), 0, "a table no interest reads leaves the index");
-        index.register_scoped(1, selection("items", &[b"away"], &[]), ScopeFilter::Unrestricted, None).unwrap();
+        index.register_scoped(1, selection("items", &[b"away"], &[]), ScopeFilter::Database, None).unwrap();
         assert_eq!(reading(&index, "items", b"away"), [1], "an unregistered id may be registered again");
     }
 
@@ -940,7 +940,7 @@ mod tests {
         let mut index = InterestIndex::default();
         for id in 0..1000u64 {
             let place = id.to_be_bytes();
-            index.register_scoped(id, selection("items", &[&place], &[]), ScopeFilter::Unrestricted, None).unwrap();
+            index.register_scoped(id, selection("items", &[&place], &[]), ScopeFilter::Database, None).unwrap();
         }
         assert_eq!(index.len(), 1000);
         assert_eq!(reading(&index, "items", &999u64.to_be_bytes()), [999]);
@@ -950,7 +950,7 @@ mod tests {
     fn an_interest_charge_is_released_when_it_is_unregistered() {
         let budget = rtdb_budget::memory::MemoryBudget::new(1024);
         let mut index = InterestIndex::default();
-        index.register_scoped(1, selection("items", &[b"home"], &[]), ScopeFilter::Unrestricted, Some(budget.reserve(512).unwrap())).unwrap();
+        index.register_scoped(1, selection("items", &[b"home"], &[]), ScopeFilter::Database, Some(budget.reserve(512).unwrap())).unwrap();
         assert_eq!(budget.used_bytes(), 512);
         index.unregister(1);
         assert_eq!(budget.used_bytes(), 0);
@@ -959,8 +959,8 @@ mod tests {
     #[test]
     fn a_table_of_placed_interests_is_read_only_at_their_places() {
         let mut index = InterestIndex::default();
-        index.register_scoped(1, selection("items", &[b"home"], &[]), ScopeFilter::Unrestricted, None).unwrap();
-        index.register_scoped(2, selection("items", &[b"away", b"home"], &[]), ScopeFilter::Unrestricted, None).unwrap();
+        index.register_scoped(1, selection("items", &[b"home"], &[]), ScopeFilter::Database, None).unwrap();
+        index.register_scoped(2, selection("items", &[b"away", b"home"], &[]), ScopeFilter::Database, None).unwrap();
         let range = |place: &[u8]| {
             let start = rtdb_storage_encoding::row_key::row_key(place, &[]);
             let mut end = start.clone();
@@ -996,7 +996,7 @@ mod tests {
         let mut index = InterestIndex::default();
         for (id, filter) in (1..).zip(&filters) {
             let selected = Selection { filter: Some(filter.clone()), ..selection("items", &[b"home"], &[]) };
-            index.register_scoped(id, selected, ScopeFilter::Unrestricted, None).unwrap();
+            index.register_scoped(id, selected, ScopeFilter::Database, None).unwrap();
         }
         for held in [decimal(500, 2), decimal(5, 0), Value::Int64(5), decimal(5005, 3), decimal(501, 2), decimal(1000, 2)] {
             let row = Arc::new(Row {
@@ -1020,33 +1020,33 @@ mod tests {
         let filtered = |filter: Filter| Selection { filter: Some(filter), ..selection("items", &[b"home"], &[]) };
         let pinned = BTreeMap::from([(b"home".to_vec(), PlaceRows::Named(BTreeSet::from([b"a".to_vec(), b"b".to_vec()])))]);
         let mut index = InterestIndex::default();
-        index.register_scoped(1, filtered(id(b"b")), ScopeFilter::Unrestricted, None).unwrap();
-        index.register_scoped(2, filtered(Filter::And(vec![id(b"a"), body.clone()])), ScopeFilter::PublicOnly, None).unwrap();
+        index.register_scoped(1, filtered(id(b"b")), ScopeFilter::Database, None).unwrap();
+        index.register_scoped(2, filtered(Filter::And(vec![id(b"a"), body.clone()])), ScopeFilter::Database, None).unwrap();
         assert_eq!(index.pinned_rows(&table("items")), pinned);
         for (interest, wider) in [(3, body.clone()), (4, Filter::Not(Box::new(body.clone())))] {
-            index.register_scoped(interest, filtered(wider), ScopeFilter::Unrestricted, None).unwrap();
+            index.register_scoped(interest, filtered(wider), ScopeFilter::Database, None).unwrap();
             assert!(index.pinned_rows(&table("items")).is_empty(), "one interest can select another row");
             index.unregister(interest);
         }
         let prefix = Filter::Prefix { column: Column::Id, prefix: Value::Binary(b"job/".to_vec()) };
-        index.register_scoped(3, filtered(prefix.clone()), ScopeFilter::Unrestricted, None).unwrap();
+        index.register_scoped(3, filtered(prefix.clone()), ScopeFilter::Database, None).unwrap();
         let filters = PlaceRows::Selected(vec![id(b"b"), Filter::And(vec![id(b"a"), body.clone()]), prefix]);
         assert_eq!(index.pinned_rows(&table("items")), BTreeMap::from([(b"home".to_vec(), filters)]), "every filter reads the id");
         index.unregister(3);
-        index.register_scoped(5, selection("items", &[b"away"], &[]), ScopeFilter::Unrestricted, None).unwrap();
+        index.register_scoped(5, selection("items", &[b"away"], &[]), ScopeFilter::Database, None).unwrap();
         assert_eq!(index.pinned_rows(&table("items")), pinned, "another place's interest leaves these rows pinned");
         assert_eq!(index.table_read(&table("items")), TableRead::Places(vec![place_keys(b"away").unwrap(), place_keys(b"home").unwrap()]));
-        index.register_scoped(6, selection("items", &[], &[]), ScopeFilter::Unrestricted, None).unwrap();
+        index.register_scoped(6, selection("items", &[], &[]), ScopeFilter::Database, None).unwrap();
         assert!(index.pinned_rows(&table("items")).is_empty(), "an interest in every place reads the other rows too");
     }
 
     #[test]
     fn an_every_place_or_family_interest_widens_its_table_to_the_whole_table() {
         let mut index = InterestIndex::default();
-        index.register_scoped(1, selection("items", &[b"home"], &[]), ScopeFilter::Unrestricted, None).unwrap();
-        index.register_scoped(2, selection("items", &[], &[]), ScopeFilter::Unrestricted, None).unwrap();
-        index.register_scoped(3, selection("other", &[b"home"], &[]), ScopeFilter::Unrestricted, None).unwrap();
-        index.register_scoped(4, selection("other", &[], &[b"tenant"]), ScopeFilter::Unrestricted, None).unwrap();
+        index.register_scoped(1, selection("items", &[b"home"], &[]), ScopeFilter::Database, None).unwrap();
+        index.register_scoped(2, selection("items", &[], &[]), ScopeFilter::Database, None).unwrap();
+        index.register_scoped(3, selection("other", &[b"home"], &[]), ScopeFilter::Database, None).unwrap();
+        index.register_scoped(4, selection("other", &[], &[b"tenant"]), ScopeFilter::Database, None).unwrap();
         assert_eq!(index.table_read(&table("items")), TableRead::Whole);
         assert_eq!(index.table_read(&table("other")), TableRead::Whole);
         index.unregister(2);
@@ -1061,9 +1061,6 @@ mod tests {
         assert!(place_keys(&vec![0; usize::from(u16::MAX) + 1]).is_some());
     }
 
-    fn scoped(read: &[u8]) -> ScopeFilter {
-        ScopeFilter::scoped(rtdb_domain::scope::ScopeGrant { read: [read.to_vec()].into(), write: Default::default() })
-    }
 
     fn admitted(authority: &'static str, scope: ScopeFilter, lapses_at: Option<i64>) -> Admission<&'static str> {
         Admission { authority, scope, lapses_at: lapses_at.map(WallTime::from_micros) }
@@ -1072,13 +1069,13 @@ mod tests {
     #[test]
     fn range_owners_survive_independent_scope_withdrawal_and_stop_at_whole_cuts() {
         let mut index = InterestIndex::default();
-        for (handle, label) in [(1, b"red".as_slice()), (2, b"blue".as_slice())] {
-            assert!(index.register_authority(handle, admitted("reader", scoped(label), None), None));
+        for (handle, scope) in [(1, ScopeFilter::Denied), (2, ScopeFilter::Database)] {
+            assert!(index.register_authority(handle, admitted("reader", scope, None), None));
         }
         index.register(9, selection("items", &[b"home"], &[]), 1, None).unwrap();
         index.register(3, selection("items", &[b"home"], &[]), 2, None).unwrap();
         index.register(5, selection("items", &[], &[]), 2, None).unwrap();
-        assert!(!index.renew_authority(1, admitted("reader", scoped(b"blue"), None), None));
+        assert!(!index.renew_authority(1, admitted("reader", ScopeFilter::Database, None), None));
         assert!(index.register(9, selection("items", &[], &[]), 2, None).is_err());
         let bounds = |index: &InterestIndex<&str>, partial| index.range_completeness(7, partial)
             .map(|range| (range.interest, range.complete_through)).collect::<Vec<_>>();
@@ -1086,7 +1083,7 @@ mod tests {
         assert_eq!(index.end_authority(1), BTreeSet::from([9]));
         assert!(!index.unregister(9));
         assert_eq!(bounds(&index, false), [(3, 7)]);
-        assert_eq!(index.scopes(&table("items")).collect::<Vec<_>>(), [&scoped(b"blue")]);
+        assert_eq!(index.scopes(&table("items")).collect::<Vec<_>>(), [&ScopeFilter::Database]);
         assert!(index.unregister(3));
         assert!(bounds(&index, false).is_empty());
         assert_eq!(index.reading(&table("items"), b"home", None).map(|(id, _, _)| id).collect::<Vec<_>>(), [5]);
@@ -1095,23 +1092,23 @@ mod tests {
     #[test]
     fn each_interest_reads_under_its_own_scope_and_a_table_lists_each_scope_once() {
         let mut index = InterestIndex::default();
-        assert!(index.register_authority(1, admitted("reader", scoped(b"red"), None), None));
-        assert!(index.register_authority(2, admitted("writer", ScopeFilter::Unrestricted, None), None));
+        assert!(index.register_authority(1, admitted("reader", ScopeFilter::Denied, None), None));
+        assert!(index.register_authority(2, admitted("writer", ScopeFilter::Database, None), None));
         index.register(1, selection("items", &[b"home"], &[]), 1, None).unwrap();
         index.register(2, selection("items", &[], &[]), 2, None).unwrap();
         index.register(3, selection("items", &[b"home"], &[]), 1, None).unwrap();
-        assert_eq!(index.scopes(&table("items")).collect::<Vec<_>>(), [&scoped(b"red"), &ScopeFilter::Unrestricted]);
+        assert_eq!(index.scopes(&table("items")).collect::<Vec<_>>(), [&ScopeFilter::Denied, &ScopeFilter::Database]);
         let read = index.reading(&table("items"), b"home", None).map(|(id, _, scope)| (id, scope.clone())).collect::<Vec<_>>();
-        assert_eq!(read, [(1, scoped(b"red")), (2, ScopeFilter::Unrestricted), (3, scoped(b"red"))]);
+        assert_eq!(read, [(1, ScopeFilter::Denied), (2, ScopeFilter::Database), (3, ScopeFilter::Denied)]);
         assert_eq!(index.active_authorities().map(|(id, authority, _)| (id, authority)).collect::<Vec<_>>(), [(1, &"reader"), (2, &"writer")]);
         index.unregister(2);
-        assert_eq!(index.scopes(&table("items")).collect::<Vec<_>>(), [&scoped(b"red")]);
+        assert_eq!(index.scopes(&table("items")).collect::<Vec<_>>(), [&ScopeFilter::Denied]);
     }
 
     #[tokio::test]
     async fn ten_thousand_interests_cost_one_authority_check_at_each_page_boundary() {
         let mut index = InterestIndex::default();
-        assert!(index.register_authority(7, admitted("reader", ScopeFilter::PublicOnly, None), None));
+        assert!(index.register_authority(7, admitted("reader", ScopeFilter::Database, None), None));
         for id in 0..10_000 {
             index.register(id, selection("items", &[b"home"], &[]), 7, None).unwrap();
         }
@@ -1133,7 +1130,7 @@ mod tests {
         let ended = async |lapses: &[Option<i64>]| {
             let mut index = InterestIndex::default();
             for (handle, &lapses_at) in (1..).zip(lapses) {
-                assert!(index.register_authority(handle, admitted("reader", ScopeFilter::PublicOnly, lapses_at), None));
+                assert!(index.register_authority(handle, admitted("reader", ScopeFilter::Database, lapses_at), None));
                 index.register(handle, selection("items", &[b"home"], &[]), handle, None).unwrap();
             }
             let checked = index.check_authorities(now, |_| std::future::ready(Ok(()))).await;
@@ -1161,7 +1158,7 @@ mod tests {
     async fn a_slow_authority_holds_up_no_other() {
         let mut index = InterestIndex::default();
         for (handle, name) in [(1, "slow"), (2, "ready")] {
-            assert!(index.register_authority(handle, admitted(name, ScopeFilter::PublicOnly, None), None));
+            assert!(index.register_authority(handle, admitted(name, ScopeFilter::Database, None), None));
             index.register(handle, selection("items", &[b"home"], &[]), handle, None).unwrap();
         }
         let ready = tokio::sync::Notify::new();
@@ -1179,14 +1176,14 @@ mod tests {
     fn one_renewal_replaces_the_authority_for_all_its_interests_and_keeps_their_admission() {
         let budget = rtdb_budget::memory::MemoryBudget::new(1024);
         let mut index = InterestIndex::default();
-        assert!(index.register_authority(7, admitted("first", ScopeFilter::PublicOnly, Some(100)), Some(budget.reserve(256).unwrap())));
-        assert!(index.register_authority(8, admitted("other", ScopeFilter::PublicOnly, Some(200)), None));
+        assert!(index.register_authority(7, admitted("first", ScopeFilter::Database, Some(100)), Some(budget.reserve(256).unwrap())));
+        assert!(index.register_authority(8, admitted("other", ScopeFilter::Database, Some(200)), None));
         index.register(1, selection("items", &[b"home"], &[]), 7, None).unwrap();
         index.register(2, selection("items", &[b"away"], &[]), 7, None).unwrap();
         index.register(3, selection("items", &[b"home"], &[]), 8, None).unwrap();
         assert_eq!(index.lapsed(WallTime::from_micros(150)), [7]);
-        assert!(!index.renew_authority(7, admitted("changed scope", scoped(b"red"), Some(400)), None));
-        assert!(index.renew_authority(7, admitted("renewed", ScopeFilter::PublicOnly, Some(400)), Some(budget.reserve(128).unwrap())));
+        assert!(!index.renew_authority(7, admitted("changed scope", ScopeFilter::Denied, Some(400)), None));
+        assert!(index.renew_authority(7, admitted("renewed", ScopeFilter::Database, Some(400)), Some(budget.reserve(128).unwrap())));
         assert_eq!(budget.used_bytes(), 128);
         assert_eq!(index.next_lapse(), Some(WallTime::from_micros(200)));
         assert_eq!(index.lapsed(WallTime::from_micros(400)), [8, 7]);
@@ -1208,15 +1205,15 @@ mod tests {
 
         let mut index = InterestIndex::default();
         let columns = |name: &str| Selection { projection: ChangeProjection::Columns([name.to_owned()].into()), ..selection("items", &[b"home"], &[]) };
-        index.register_scoped(1, columns("gone"), ScopeFilter::Unrestricted, None).unwrap();
-        index.register_scoped(2, selection("items", &[b"home"], &[]), ScopeFilter::Unrestricted, None).unwrap();
-        index.register_scoped(3, Selection { table: table("other"), ..columns("gone") }, ScopeFilter::Unrestricted, None).unwrap();
+        index.register_scoped(1, columns("gone"), ScopeFilter::Database, None).unwrap();
+        index.register_scoped(2, selection("items", &[b"home"], &[]), ScopeFilter::Database, None).unwrap();
+        index.register_scoped(3, Selection { table: table("other"), ..columns("gone") }, ScopeFilter::Database, None).unwrap();
         let numbered = |value| Selection {
             filter: Some(Filter::Compare { column: Column::Field("n".into()), op: Compare::Eq, value }),
             ..selection("items", &[b"home"], &[])
         };
-        index.register_scoped(4, numbered(Value::Int64(1)), ScopeFilter::Unrestricted, None).unwrap();
-        index.register_scoped(5, numbered(Value::Utf8("one".into())), ScopeFilter::Unrestricted, None).unwrap();
+        index.register_scoped(4, numbered(Value::Int64(1)), ScopeFilter::Database, None).unwrap();
+        index.register_scoped(5, numbered(Value::Utf8("one".into())), ScopeFilter::Database, None).unwrap();
         let n = ColumnDef { name: "n".into(), ty: ColumnType::Utf8, nullable: true, backfill: None };
         let def = TableDef {
             table: table("items"), columns: vec![n], indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
@@ -1231,7 +1228,7 @@ mod tests {
             id: Some(id),
             target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(proto::Table { schema: "app".into(), name: "items".into() }), ..Default::default() })),
         };
-        assert_eq!(SealedInterests::decode(&[interest(1), interest(2)]).unwrap().admit(ScopeFilter::Unrestricted).0.len(), 2);
+        assert_eq!(SealedInterests::decode(&[interest(1), interest(2)]).unwrap().admit(ScopeFilter::Database).0.len(), 2);
         assert!(SealedInterests::decode(&[interest(1), interest(1)]).is_err());
         assert!(SealedInterests::decode(&[proto::Interest { id: Some(3), target: None }]).is_err());
         assert!(SealedInterests::decode(&[proto::Interest { id: None, ..interest(1) }]).is_err());

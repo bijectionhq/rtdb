@@ -60,10 +60,8 @@ impl ScanCursor {
             scan, &context.catalog, database_partitions.first().map(Partition::snapshot), execution.parameters.as_parameters(),
         )?;
         let visibility = execution.context.visibility();
-        let governed = |snapshot: &Snapshot| snapshot.label_column(&scan.table.name.table).is_some();
-        // Reject restricted decision reads across all partitions before opening any rows.
-        for snapshot in database.snapshots() { visibility.admit_table(governed(snapshot))?; }
-        let restricted = database.snapshots().any(|snapshot| visibility.restricts_table(governed(snapshot)));
+        visibility.admit_table()?;
+        let restricted = visibility.restricts_table();
         let accelerate = open_w51_step::accelerate(
             scan.nullness.is_empty(), database.is_shared(), restricted, context.scan_iid_range.is_some(),
         );
@@ -218,8 +216,7 @@ impl ScanAssembly {
             let snapshot = gatherer.partition;
             let context = &gatherer.execution.context;
             let visibility = context.visibility();
-            let governed = |snapshot: &Snapshot| snapshot.label_column(&scan.table.name.table).is_some();
-            if visibility.filters_table(governed(snapshot)) { continue; }
+            if visibility.filters_table() { continue; }
             partition.read().check_opened(&scan.table.name.table)?;
             let Some(confined) = partition.share().of_table(snapshot.placement(&scan.table.name.table)) else { continue };
             let Some(confined) = intersect_confined(confined, context.scan_iid_range) else { continue };

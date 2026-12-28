@@ -613,7 +613,6 @@ An ordinary count or byte overflow instead clips the ranges through the excluded
 A sparse fragment can contain no matches.
 The continuation routes back to the exact retained cut and binds the query, section generation, restore incarnation, erasure admission and effective read scope.
 A covering ordered index can supply counts, groups, integer sums and extrema from its sections.
-For a label-scoped reader, the range prefix fixes the stored visibility column to admitted labels, after any leading fields fixed by the predicate.
 The plan uses row resolution when a label cannot be fixed within the prefix bound or the index may contain a virtual backfill for that label.
 A count whose predicate is fully expressed by its key ranges adds their signed block summaries at the cut.
 For example, on `(status, amount)`, a nested conjunction fixing `status = open` and bounding `amount >= 150` selects one range per explicit place.
@@ -757,7 +756,6 @@ The operator declares the exact sample range that can decide its instants, holds
 A `Query.total` names an `IndexDef.total` and supplies its group tuple in declaration order.
 The query predicate supplies the selected places and valid window.
 The reader folds that group's signed contributions from the sections at the cut, with no row lookups.
-A label-scoped total can use those summaries directly when the group includes the stored scope label.
 The requested label admits the entire range or makes the group empty.
 If the group lacks the stored label, the reader admits each named version under the same visibility rule as a row read.
 `Answer.total` returns the count and exact signed 128-bit sums in the declared measure order.
@@ -1067,7 +1065,6 @@ A typed or SQL read that goes on from an earlier page hears `RankedContinuationS
 A ranked cursor naming a different exact cut of the same database returns `RankedContinuationStale` with definite non-application, including when the mismatch is detected before routing.
 Typed vector reads select candidates from signed entries at the pinned cut and resolve candidate rows by point.
 The requested vector mode defaults to approximate at the declared recall target, and a small filtered population is scored exactly.
-A label-scoped approximate request on a non-bitemporal table can record its exact flat vector answer for ordering.
 After the signed dependency signals a possible change, the guard compares the projected rows and scores, logical continuation, recall, distance bound and examined count under the same row authority.
 A row reads as absent when `_expires` is at or below the captured expiry floor, even at an earlier cut.
 An erase also masks a version.
@@ -1140,7 +1137,7 @@ The stream's credentials admit opening under Read and cursor-pin controls under 
 A feed registers each credential with `RegisterAuthority` before using its handle in `RegisterInterest`.
 The port admits the capability chain against the stream's SPKI-bound client key and binds any writer epoch to the database.
 An empty chain uses the stream's credentials only when those credentials are configured credentials.
-The authority entry holds its read call, label scope and lapse time, while each interest holds its handle.
+The authority entry holds its read call, database grant and lapse time, while each interest holds its handle.
 Both boundaries of a page, before the read and after the snapshot, ask the authorities side by side (`InterestIndex::authorities_asked`).
 A handle that fails ends with its own interests, and the page is read again at once for the others.
 The earliest window of the joint release bounds the page for everyone, so a handle with less than `HANDOFF_MICROS` left ends first where a longer one shares the page.
@@ -1615,42 +1612,20 @@ A relay validates its authenticated peer and the carried keeper witness when it 
 The transport tracks stalled clients and incomplete responses.
 A consumer that retains an answer owns its subsequent disclosure and erasure.
 
-## Protected rows
+## Read authorization
 
-After database admission, the principal supplies its effective ScopeFilter from the configured grant or capability leaf.
-The one rule in `rtdb_domain::scope` combines the filter with the table's tag column at the admitted cut ([Opaque scope isolation](trust.md#opaque-scope-isolation)).
-Session admits native requests through `ServiceAdmission` and keeps the selected reader scope and coordinate interpretation private to that admission.
-Native queries and change-feed reads use the stored reader scope where they open the database's main coordinates.
-Typed reads select that declaration and the index generation by the admitted cut's version, including when a later commit has the same system time.
-Queries without ReadProtected filter the rows of governed tables.
-A decision uses the same visibility rule through `DecisionScope`, which returns a typed refusal when it encounters an unreadable version.
-The typed submission judge applies this to the rows and change images read by guards and to the predecessor of a bounded add.
-SQL mutation resolution and reads recorded in a read-write transaction's OCC claim use decision visibility.
-Session uses the same `Principal::decision_visibility` projection as typed Submit and Publish for native transactions, SQL write admission and tracked reads.
-The effective reader scope determines row readability, while the Write right and raw write-label coverage determine write authority.
-The ordered writer applies the same authority when it checks an OCC claim, so a change that introduces an unreadable version cannot produce a usable write decision.
+Database admission checks the principal's read right.
+For a table grant, the service checks every table in the typed request before binding the principal for that call.
+The engine treats application labels as ordinary data.
+Applications supply any required label predicates in their queries.
+Decisions require read authority for their inputs and write authority for mutations.
+The admitted cut and erasure masks still determine which versions may contribute to an answer.
 
-
-A restricted decision examines stored winners before content or join filters can affect its answer.
-Restricted SQL table reads use the partition resolver, which applies visibility while resolving winning versions.
-A label-coverage restriction also filters governed winners whose nonempty binary label is outside its read set.
-Typed reads and the SQL partition resolver apply visibility before projections, predicates, limits or aggregates.
-For label-restricted typed totals and text scoring, index entries name candidate rows for the same visibility resolver.
-The signed contributions of admitted versions determine totals and corpus statistics, and an unrestricted total reads its sections directly.
-A cached index block may contribute as a whole only when all its versions are admitted and none is erased.
-An invisible winning version still shadows the versions it supersedes.
 Live, replica and sealed typed reads return one `QueryWork` per query in request order when `report_work` is set.
 An admitted refusal carries the work already completed in `Refusal.work` under the same reader and erasure checks.
-Data Read admits an unrestricted reader, because its responses describe the raw database cut, work and evidence.
-It also admits a reader whose scope names one label, for a read without evidence of exactly the place of that name (`typed::place_reader`).
-Such a page names its cut, so its reader learns how far the log has advanced.
-Native scoped queries retain their ordinary row answer at the latest view and omit the progress fields from the trailer.
-Scoped requests for explicit cut selection, tracking, pagination or applied positions receive the row-visibility refusal.
-Its reported row payload count is zero.
-This contract is advertised as `typed.refusal-query-work`.
-The typed engine counts logical inputs after R18 visibility and the admitted R52 family erase mask.
+The typed engine counts logical inputs after applying the admitted R52 family erase mask.
 `exact_fallback` names why a ranking that allowed approximation was answered exactly, and is unset when the request required an exact ranking or the answer is approximate.
-The reason depends on the reader's own labels and on the routers of admitted places only.
+The reason depends on the routers of admitted places.
 `member_roots` counts distinct destinations of the admitted indexed KeyIn before data predicates or pagination, including those without matching data.
 
 `Read` admits at most 4 MiB of encoded protobuf per request across all queries and their explicit places and families, with a separate allowance for sealed section cursors.
@@ -2078,7 +2053,8 @@ For base-scan IID-partitionable plans (`Relation::supports_iid_scan_confinement`
 Every other plan is read in one slice, because two runs of it can give their rows in two orders.
 `ReadSettings::default_valid_time` propagates an optional statement default valid-time `AS OF` timestamp (such as Flight SQL's `x-rtdb-valid-at` header) into `ScanBasis::default_valid_time`, governing `TemporalFilter::Default` without overriding explicit `FOR VALID_TIME` clauses or `CURRENT_TIMESTAMP`.
 `ReadSettings::default_valid_time_range` propagates an optional half-open valid-time window `[from, to)` (such as Flight SQL's `x-rtdb-valid-from` / `x-rtdb-valid-to` headers, mutually exclusive with `default_valid_time`) into `ScanBasis::default_valid_time_range`, governing `TemporalFilter::Default` scans without rewriting SQL text or overriding explicit `FOR VALID_TIME` clauses.
-`ScopeFilter::narrow_to_read_labels`, `StatelessAnalyticalReader::with_narrowed_reader_scope`, and `QueryAdmission::with_narrowed_reader_scope` enforce fail-closed read-scope narrowing (such as Flight SQL's `x-rtdb-read-filter` header), intersecting into a covered subset of the caller's admitted `ScopeFilter` and refusing any uncovered label or widening attempt with `ForbiddenKind::OutOfScope` (`PermissionDenied`).
+The application kernel supplies ordinary SQL predicates such as WHERE _label IN (...).
+Flight SQL rechecks database authority on redemption and delivery.
 
 ## Borrowed binary row pages
 

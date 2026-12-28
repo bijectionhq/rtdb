@@ -32,9 +32,6 @@ const INVALID_TICKET_CODE: Code = Code::new(
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 
-/// Maximum number of comma-separated entries accepted in `x-rtdb-read-filter`.
-pub const MAX_READ_FILTER_ENTRIES: usize = 256;
-
 /// Authenticated disjoint partition slice embedded inside a parallel Flight SQL [`TicketBasis`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartitionSlice {
@@ -124,8 +121,6 @@ pub(crate) struct TransactionQuery {
     pub columns: [u8; 32],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valid_at: Option<Timestamp>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub read_filter: Option<BTreeSet<Vec<u8>>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,8 +136,6 @@ pub(crate) struct TicketBasis {
     pub cut: Cut,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub partition: Option<PartitionSlice>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub read_filter: Option<BTreeSet<Vec<u8>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reader_scope_digest: Option<[u8; 32]>,
 }
@@ -210,7 +203,6 @@ impl QueryRun {
             self.basis.cut.bound()?,
             ticket_step::partition(self.basis.partition.is_some(), size_of::<PartitionSlice>())?,
             self.columns.len(),
-            read_filter_bound(self.basis.read_filter.as_ref())?,
         ])
     }
 }
@@ -233,7 +225,6 @@ impl TransactionQuery {
             names_bound(&self.search_path)?,
             self.transaction.len(),
             self.columns.len(),
-            read_filter_bound(self.read_filter.as_ref())?,
         ])
     }
 }
@@ -482,30 +473,12 @@ pub fn parse_cut_header(value: &str) -> rtdb_value::error::Result<LogCut> {
     Ok(LogCut::new(db_id, position))
 }
 
-fn is_valid_read_filter_bytes(bytes: &[u8]) -> bool {
-    flight_step::read_filter_label_valid(bytes.len())
-}
-
-fn validate_read_filter_set(labels: &BTreeSet<Vec<u8>>) -> bool {
-    flight_step::read_filter_set_valid(labels.len(), labels.iter().all(|label| is_valid_read_filter_bytes(label)))
-}
-
-fn read_filter_bound(labels: Option<&BTreeSet<Vec<u8>>>) -> Option<usize> {
-    labels.map_or(Some(0), |set| {
-        set.iter().try_fold(8usize, |bytes, label| ticket_step::with_text(bytes, label.len()))
-    })
-}
-
 fn validate_run_basis(basis: &TicketBasis) -> Result<(), Status> {
     let valid_at_ok = basis.valid_at.is_none_or(|ts| Interval::at(ts).is_ok());
-    let read_filter_ok = basis.read_filter.as_ref().is_none_or(validate_read_filter_set);
     if !flight_step::run_basis_valid(
         basis.valid_at.is_some(),
         valid_at_ok,
         basis.valid_range.is_some(),
-        basis.read_filter.is_some(),
-        read_filter_ok,
-        basis.reader_scope_digest.is_some(),
     ) {
         return Err(invalid_ticket());
     }
@@ -514,12 +487,9 @@ fn validate_run_basis(basis: &TicketBasis) -> Result<(), Status> {
 
 fn validate_transaction_query(query: &TransactionQuery) -> Result<(), Status> {
     let valid_at_ok = query.valid_at.is_none_or(|ts| Interval::at(ts).is_ok());
-    let read_filter_ok = query.read_filter.as_ref().is_none_or(validate_read_filter_set);
     if !flight_step::transaction_query_valid(
         query.valid_at.is_some(),
         valid_at_ok,
-        query.read_filter.is_some(),
-        read_filter_ok,
     ) {
         return Err(invalid_ticket());
     }
@@ -570,42 +540,6 @@ pub fn parse_valid_to_header(value: &str) -> rtdb_value::error::Result<Timestamp
     )
 }
 
-/// Parses an optional `x-rtdb-read-filter` header as a non-empty comma-separated list of
-/// lowercase hex-encoded physical label bytes, bounded to [`MAX_READ_FILTER_ENTRIES`].
-pub fn parse_read_filter_header(value: &str) -> rtdb_value::error::Result<BTreeSet<Vec<u8>>> {
-    if value.is_empty() {
-        return Err(invalid_read_filter());
-    }
-    let mut labels = BTreeSet::new();
-    for (index, segment) in value.split(',').enumerate() {
-        labels.insert(decode_read_filter_segment(index + 1, segment)?);
-    }
-    if labels.is_empty() {
-        return Err(invalid_read_filter());
-    }
-    Ok(labels)
-}
-
-fn invalid_read_filter() -> Anomaly {
-    Anomaly::from_code(
-        crate::errors::INVALID_READ_FILTER_HEADER,
-        "x-rtdb-read-filter must be a non-empty comma-separated list of lowercase hex labels",
-    )
-}
-
-fn decode_read_filter_segment(count: usize, segment: &str) -> rtdb_value::error::Result<Vec<u8>> {
-    let all_hex = segment.bytes().all(|b| flight_step::lower_hex_nibble(b).is_some());
-    if !flight_step::read_filter_hex_segment_valid(count, segment.len(), all_hex) {
-        return Err(invalid_read_filter());
-    }
-    let mut label = Vec::with_capacity(segment.len() / 2);
-    for pair in segment.as_bytes().as_chunks::<2>().0 {
-        let digits = std::str::from_utf8(pair).map_err(|_| invalid_read_filter())?;
-        label.push(u8::from_str_radix(digits, 16).map_err(|_| invalid_read_filter())?);
-    }
-    Ok(label)
-}
-
 fn build_valid_range(
     valid_at: Option<Timestamp>,
     valid_from: Option<Timestamp>,
@@ -636,7 +570,6 @@ pub(crate) struct FlightReadHints {
     pub exact_cut: Option<LogCut>,
     pub valid_at: Option<Timestamp>,
     pub valid_range: Option<Interval>,
-    pub read_filter: Option<BTreeSet<Vec<u8>>>,
 }
 
 impl FlightReadHints {
@@ -650,9 +583,7 @@ impl FlightReadHints {
         let valid_to = single_ascii_header(metadata, crate::VALID_TO_HEADER, crate::errors::INVALID_VALID_TIME_RANGE_HEADER)?
             .map(parse_valid_to_header).transpose().map_err(status)?;
         let valid_range = build_valid_range(valid_at, valid_from, valid_to)?;
-        let read_filter = single_ascii_header(metadata, crate::READ_FILTER_HEADER, crate::errors::INVALID_READ_FILTER_HEADER)?
-            .map(parse_read_filter_header).transpose().map_err(status)?;
-        Ok(Self { exact_cut, valid_at, valid_range, read_filter })
+        Ok(Self { exact_cut, valid_at, valid_range })
     }
 
     pub fn reject_for_control(&self) -> Result<(), Status> {
@@ -672,12 +603,6 @@ impl FlightReadHints {
             return Err(status(Anomaly::from_code(
                 crate::errors::INVALID_VALID_TIME_RANGE_HEADER,
                 "x-rtdb-valid-from and x-rtdb-valid-to only support read queries",
-            )));
-        }
-        if self.read_filter.is_some() {
-            return Err(status(Anomaly::from_code(
-                crate::errors::INVALID_READ_FILTER_HEADER,
-                "x-rtdb-read-filter only supports read queries",
             )));
         }
         Ok(())
@@ -700,12 +625,6 @@ impl FlightReadHints {
             return Err(status(Anomaly::from_code(
                 crate::errors::INVALID_VALID_TIME_RANGE_HEADER,
                 "x-rtdb-valid-from and x-rtdb-valid-to cannot be used with DML statements",
-            )));
-        }
-        if self.read_filter.is_some() {
-            return Err(status(Anomaly::from_code(
-                crate::errors::INVALID_READ_FILTER_HEADER,
-                "x-rtdb-read-filter cannot be used with DML statements",
             )));
         }
         Ok(())
@@ -782,7 +701,6 @@ mod tests {
                 valid_range: None,
                 cut,
                 partition: None,
-                read_filter: None,
                 reader_scope_digest: None,
             },
             params,
@@ -890,7 +808,6 @@ mod tests {
                     valid_range: None,
                     cut: Cut::Exact(cut),
                     partition: Some(slice),
-                    read_filter: None,
                     reader_scope_digest: Some(scope_digest),
                 },
                 params: None,
@@ -932,7 +849,6 @@ mod tests {
                 valid_range: None,
                 cut: Cut::Exact(cut),
                 partition: Some(slice),
-                read_filter: None,
                 reader_scope_digest: Some([0x55; 32]),
             },
             params: None,
@@ -1066,68 +982,7 @@ mod tests {
     }
 
     #[test]
-    fn read_filter_and_valid_time_range_headers_parse_strictly_and_reject_invalid_combinations() {
-        let parsed = parse_read_filter_header("610062,2c,ff").unwrap();
-        assert_eq!(
-            parsed,
-            BTreeSet::from([
-                b"a\0b".to_vec(),
-                vec![44],
-                vec![255],
-            ]),
-        );
-        // Duplicate entries within one header canonicalize cleanly while raw count stays bounded.
-        assert_eq!(
-            parse_read_filter_header("74656e616e743a61,74656e616e743a61").unwrap(),
-            BTreeSet::from([b"tenant:a".to_vec()]),
-        );
-        // Exactly MAX_READ_FILTER_ENTRIES succeeds; MAX_READ_FILTER_ENTRIES + 1 fails.
-        let at_limit = (0..MAX_READ_FILTER_ENTRIES)
-            .map(|i| format!("{i:04x}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        assert_eq!(parse_read_filter_header(&at_limit).unwrap().len(), MAX_READ_FILTER_ENTRIES);
-        let over_limit = (0..=MAX_READ_FILTER_ENTRIES)
-            .map(|i| format!("{i:04x}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        assert_eq!(
-            parse_read_filter_header(&over_limit).unwrap_err().code,
-            crate::errors::INVALID_READ_FILTER_HEADER,
-        );
-        let oversized_label = "a".repeat(2 * MAX_READ_FILTER_LABEL_BYTES + 2);
-        for bad_scope in [
-            "",
-            ",",
-            "AA", "abc", "tenant:a", "00,",
-            ",tenant:a",
-            "tenant:a,,tenant:b",
-            " tenant:a",
-            "tenant:a ",
-            "tenant:a, tenant:b",
-            "tenant:*",
-            "tenant a",
-            "tenant;drop",
-            "tenant'a",
-            "tenant\\a",
-            &oversized_label,
-        ] {
-            assert_eq!(
-                parse_read_filter_header(bad_scope).unwrap_err().code,
-                crate::errors::INVALID_READ_FILTER_HEADER,
-                "expected an invalid read filter for {bad_scope:?}",
-            );
-        }
-
-        // Duplicate x-rtdb-read-filter headers are rejected.
-        let mut dup_scope = tonic::metadata::MetadataMap::new();
-        dup_scope.insert(crate::READ_FILTER_HEADER, "61".parse().unwrap());
-        dup_scope.append(crate::READ_FILTER_HEADER, "62".parse().unwrap());
-        assert_eq!(
-            FlightReadHints::from_metadata(&dup_scope).unwrap_err().code(),
-            tonic::Code::InvalidArgument,
-        );
-
+    fn valid_time_range_headers_parse_strictly_and_reject_invalid_combinations() {
         // Valid-time range headers parse strictly, including negative pre-1970 timestamps.
         assert_eq!(parse_valid_from_header("-1577836800000000").unwrap(), Timestamp(-1_577_836_800_000_000));
         assert_eq!(parse_valid_to_header("1700000000000000").unwrap(), Timestamp(1_700_000_000_000_000));
@@ -1146,14 +1001,9 @@ mod tests {
         let mut meta = tonic::metadata::MetadataMap::new();
         meta.insert(crate::VALID_FROM_HEADER, "-1000".parse().unwrap());
         meta.insert(crate::VALID_TO_HEADER, "2000".parse().unwrap());
-        meta.insert(crate::READ_FILTER_HEADER, "74656e616e743a61,74656e616e743a62".parse().unwrap());
         let hints = FlightReadHints::from_metadata(&meta).unwrap();
         assert_eq!(hints.valid_at, None);
         assert_eq!(hints.valid_range, Some(Interval::from_micros(-1000, 2000).unwrap()));
-        assert_eq!(
-            hints.read_filter,
-            Some(BTreeSet::from([b"tenant:a".to_vec(), b"tenant:b".to_vec()])),
-        );
         assert_eq!(hints.reject_for_transaction().unwrap_err().code(), tonic::Code::InvalidArgument);
         assert_eq!(hints.reject_for_dml().unwrap_err().code(), tonic::Code::InvalidArgument);
         assert_eq!(hints.reject_for_control().unwrap_err().code(), tonic::Code::InvalidArgument);
@@ -1191,7 +1041,7 @@ mod tests {
                 (crate::VALID_TO_HEADER, "150"),
             ],
         ] {
-            let mut conflict = tonic::metadata::MetadataMap::new();
+            let conflict = tonic::metadata::MetadataMap::new();
             for (k, v) in pair {
                 conflict.insert(k, v.parse().unwrap());
             }
@@ -1212,14 +1062,14 @@ mod tests {
     }
 
     #[test]
-    fn ticket_encode_rejects_conflicting_valid_time_or_uncommitted_read_filter() {
+    fn ticket_encode_rejects_conflicting_valid_time() {
         let memory = MemoryBudget::new(1 << 20);
         let ring = SessionStateKeyring::new(SessionStateKey::new(1, [0x44; 32]));
         let signer = principal_binding("s1", CallerOwner::Anonymous, [0x11; 32], &ring);
         let cut = LogCut::new([0x0c; 16], 10);
         let slice = PartitionSlice::disjoint_slices(2, [0xdd; 32]).unwrap()[0];
 
-        let mut conflict = QueryRun {
+        let conflict = QueryRun {
             database: "analytics".into(),
             sql: "SELECT * FROM events".into(),
             search_path: vec!["public".into()],
@@ -1231,7 +1081,6 @@ mod tests {
                 valid_range: Some(Interval::from_micros(50, 150).unwrap()),
                 cut: Cut::Exact(cut),
                 partition: Some(slice),
-                read_filter: None,
                 reader_scope_digest: Some([0x55; 32]),
             },
             params: None,
@@ -1239,15 +1088,6 @@ mod tests {
         };
         assert_eq!(
             Ticket::PartitionRun(conflict.clone()).encode(&signer, &memory).unwrap_err().code(),
-            tonic::Code::InvalidArgument,
-        );
-
-        // Carrying read_filter without committing reader_scope_digest is refused.
-        conflict.basis.valid_at = None;
-        conflict.basis.read_filter = Some(BTreeSet::from([b"tenant:a".to_vec()]));
-        conflict.basis.reader_scope_digest = None;
-        assert_eq!(
-            Ticket::PartitionRun(conflict).encode(&signer, &memory).unwrap_err().code(),
             tonic::Code::InvalidArgument,
         );
     }

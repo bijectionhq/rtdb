@@ -2135,7 +2135,7 @@ fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units()
     for zm in &zms_vis.pages {
         assert_eq!(zm.flags & FLAG_PLACE_LABELS, 0);
     }
-    let only_secret_a = ZoneMapQuery::unrestricted().with_column_scopes([b"secret-a".to_vec()]);
+    let only_secret_a = ZoneMapQuery::unrestricted().with_labels(ScopeDomain::Any, [b"secret-a".to_vec()]);
     assert_eq!(dir_vis.evaluate_zone_map_query(0, &only_secret_a), ZoneMapDecision::MayMatch);
     assert_eq!(dir_vis.evaluate_zone_map_query(1, &only_secret_a), ZoneMapDecision::SkipOutOfScope);
     // Cross-domain place query conservatively admits scope-label pages (zero false negatives).

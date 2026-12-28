@@ -103,7 +103,6 @@ pub use signed_line::Coverage as AddressCoverage;
 pub use named_line::NamedLine;
 pub use fork_child::{BirthRoot, fork_depth_overflow};
 use rtdb_history::{SectionFamily, history_pin::HistoryPinState};
-pub use scoped_hold::scoped_publication_version;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unreadable};
 pub use reservation::{LiveReservation, RedemptionState, ReservationRedemption, ReservationRegister, ReservationSnapshot};

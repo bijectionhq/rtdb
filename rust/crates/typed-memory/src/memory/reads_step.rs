@@ -10,7 +10,7 @@ pub(crate) enum Basis { Head, Exact(u64) }
 
 pub(crate) enum Reader { Public, Scoped, Unrestricted }
 
-pub(crate) enum Access { Whole, Labels, Hidden }
+pub(crate) enum Access { Whole, Hidden }
 
 pub(crate) struct Limits {
     pub scan: usize,
@@ -50,7 +50,7 @@ pub(crate) fn governed(visibility: Option<bool>) -> bool {
     ensures out == visible(access),
 ))]
 pub(crate) fn may_describe(access: Access) -> bool {
-    match access { Access::Whole | Access::Labels => true, Access::Hidden => false }
+    match access { Access::Whole => true, Access::Hidden => false }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -726,10 +726,9 @@ impl Submit {
 
     pub fn sets_global(&self) -> bool { self.asks(Ask::Global) }
 
-    /// Whether the caller may set the named globals and settle the owner counters of the submission. Neither has a label, so
-    /// both take Read and Write over every label.
+    /// Globals and owner counters require both database read and write authority.
     pub fn admits_unlabelled_writes(&self, visibility: &rtdb_domain::scope::DecisionScope) -> bool {
-        scope_ceiling::admits(self.asks(Ask::Unlabelled), visibility.is_unrestricted(), visibility.writes_every_label())
+        scope_ceiling::admits(self.asks(Ask::Unlabelled), visibility.require_read().is_ok(), visibility.may_write())
     }
 
     pub fn adds_owner_counters(&self) -> bool { self.asks(Ask::OwnCounter) }
@@ -1408,7 +1407,7 @@ mod tests {
             }),
         };
         let part = |destinations: &[&[u8]]| IndexedGuardBasis::capture(
-            &guard(destinations), cut, 1, &ScopeFilter::Unrestricted,
+            &guard(destinations), cut, 1, &ScopeFilter::Database,
             |_, _| unreachable!("an exact destination reads no registry"),
         ).unwrap();
         let mut deciding = part(&[b"a", b"b"]);

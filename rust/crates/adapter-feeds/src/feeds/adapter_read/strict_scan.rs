@@ -32,8 +32,8 @@ async fn scan_definition(
     Ok(defined)
 }
 
-fn require_unrestricted(scope: &ScopeFilter, governed: bool) -> Result<()> {
-    if scope.for_table(governed) != RowAccess::All {
+fn require_unrestricted(scope: &ScopeFilter) -> Result<()> {
+    if scope.access() != RowAccess::All {
         return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "A strict scan needs unrestricted visibility of the selected table"));
     }
     Ok(())
@@ -121,7 +121,7 @@ pub async fn read_strict_scan_at(
     let start = remaining.start;
     let defined = scan_definition(head, storage, query, cut, &mut budget).await?;
     let visibility = scope_column_at_cut(head, &table, cut.basis);
-    require_unrestricted(scope, visibility.is_some())?;
+    require_unrestricted(scope)?;
     let limit = effective_limit(limit);
     let tables = BTreeSet::from([table.clone()]);
     let (end, resume);

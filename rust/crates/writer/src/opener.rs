@@ -723,24 +723,24 @@ impl ReceiptDirectory {
 
     pub async fn lookup(
         &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_storage_encoding::id::Place,
-        labels: Option<&rtdb_domain::scope::ScopeGrant>,
+
     ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         if !opener_step::answers_receipts(self.reader.applied_head()?.meta.placed()) {
             return Err(rtdb_log::no_writer());
         }
-        self.reader.write_view().original_receipt(&self.current, key, namespace, anchor, labels).await
+        self.reader.write_view().original_receipt(&self.current, key, namespace, anchor).await
     }
 
     /// The receipt of a database that was lost, read from the successor this directory opened. `None` says that the
     /// surviving history has no receipt for the key. It says nothing about the part that was lost.
     pub async fn inherited(
         &self, chain: &rtdb_log::lost_end::LossChain, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32],
-        anchor: rtdb_storage_encoding::id::Place, labels: Option<&rtdb_domain::scope::ScopeGrant>,
+        anchor: rtdb_storage_encoding::id::Place,
     ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         if !opener_step::answers_receipts(self.reader.applied_head()?.meta.placed()) {
             return Err(rtdb_log::no_writer());
         }
-        self.reader.write_view().inherited_receipt(&self.current, chain, key, namespace, anchor, labels).await
+        self.reader.write_view().inherited_receipt(&self.current, chain, key, namespace, anchor).await
     }
 }
 

@@ -198,7 +198,7 @@ mod tests {
             table: TableName::new("app", table).unwrap(), partition_in: places, partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
         };
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
-        let evidence = WitnessEvidence::new(cut, 0, &ScopeFilter::Unrestricted, selection, footprint, Timestamp(10));
+        let evidence = WitnessEvidence::new(cut, 0, &ScopeFilter::Database, selection, footprint, Timestamp(10));
         WatchedWitness::new(WitnessInterest::new(evidence, None, false), |table, place| keys.change_place(table, place))
     }
 

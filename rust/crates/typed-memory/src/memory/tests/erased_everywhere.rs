@@ -134,7 +134,7 @@ fn read(db: &MemoryDatabase, after: ChangeCursor) -> Changes {
         table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None,
         projection: rtdb_typed_model::interest::ChangeProjection::Full,
     };
-    db.changes(after, None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted).unwrap()
+    db.changes(after, None, ChangeLimits::default(), &selection, &ScopeFilter::Database).unwrap()
 }
 
 #[test]

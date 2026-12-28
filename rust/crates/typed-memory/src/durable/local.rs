@@ -1529,7 +1529,7 @@ mod tests {
             let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
             assert!(matches!(submit(&mut db), Evidence::Applied { .. }));
             db.checkpoint(|| Timestamp(100))?;
-            let scope = ScopeFilter::Unrestricted;
+            let scope = ScopeFilter::Database;
             let inline = ReadOptions { witness: AnswerWitness::Inline, ..Default::default() };
             let writer = session(&mut db);
             assert!(complete(writer.database().read(&queries, None, &scope, 1 << 20, Timestamp(2), None)).is_err());

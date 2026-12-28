@@ -41,7 +41,7 @@ struct Scan<'a, 'head> {
     table: TableRef,
     limit: usize,
     visibility: Option<&'a ScopeTagColumn>,
-    access: RowAccess<'a>,
+    access: RowAccess,
     executor: read::Executor,
     started: Option<Instant>,
     now: &'a (dyn Fn() -> Instant + Sync),
@@ -50,7 +50,7 @@ struct Scan<'a, 'head> {
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn evaluate_rows(
     source: &DurableSections<'_>, read: DirectRead<'_>, planned: &TypedCoveringPlan,
-    visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>, fetch: Fetch<'_>,
+    visibility: Option<&ScopeTagColumn>, access: RowAccess, fetch: Fetch<'_>,
     started: Option<Instant>, now: &(dyn Fn() -> Instant + Sync), budget: &mut ReadBudget,
 ) -> Result<PageAnswer> {
     let (executor, wrong_shape, missing_order) = match fetch {
@@ -229,7 +229,7 @@ impl<'a> Scan<'a, '_> {
         &self, rows: &mut Vec<(VersionId, Row)>, keeps_all: bool, out: &mut Output, budget: &mut ReadBudget,
     ) -> Result<bool> {
         for (version, row) in rows.drain(..) {
-            let visible = entry_visibility_admitted(&row, self.planned.indexed_visibility_column.as_deref(), self.access);
+            let visible = self.access.is_allowed();
             if !read_policy::index_admitted(visible, self.read.query.predicate.valid.admits(&row.valid)) { continue; }
             self.examine(out, version, None, budget)?;
             match self.slice_action(&row, out) {
@@ -516,7 +516,7 @@ impl<'a> Scan<'a, '_> {
         self.started.map(|started| QueryWork {
             choice: None,
             plan: Some(fast_path_plan_receipt(
-                &self.read.defined.def, self.visibility.is_some(), self.access, self.read.batch.scope == &ScopeFilter::Unrestricted,
+                &self.read.defined.def, self.access, self.read.batch.scope == &ScopeFilter::Database,
                 rtdb_typed_model::planning::PlanDomain::Scan, rtdb_typed_model::planning::PhysicalStrategy::OrderedIndexSeek, basis,
             )),
             join: None, executor: self.executor, access: read::AccessPath::OrderedIndexSeek,

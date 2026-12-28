@@ -289,7 +289,7 @@ async fn a_statement_answers_the_user_and_the_search_path_of_its_own_session() {
     use rtdb_auth::{PolicyGrant, Right, RightSet};
 
     let placed = placed().await;
-    let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
+    let rights = RightSet::only(Right::Read).with(Right::Write);
     let parse = |sql: &str| rtdb_sql::parse_control_in(sql, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     let text = |value: &str| Value::Utf8(value.into());
     let mut sessions = Vec::new();

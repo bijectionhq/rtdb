@@ -12,7 +12,7 @@ use rtdb_log::physical::Cause;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, Reason, refusal::GoneCause};
 use crate::protocol::{Outcome as Reply, Verb, gone, seal_evidence::seal_evidence, status::RefusalVerbExt as _};
 use rtdb_adapter_api::evidence::recovery_certificate::{Observation, seal_regional_head};
-use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, PolicyLookup};
+use rtdb_auth::{AccessTarget, Principal, Right, PolicyLookup};
 use rtdb_cell::head_access::{AdmittedDatabase, Binding, HeadAccess, SealedChangesReader, Served};
 use rtdb_cell_registers::records::Pool;
 use rtdb_history::continuation::Continuation;
@@ -276,7 +276,6 @@ impl NodeHeads {
             cell: capability.cell().as_str() == self.access.cell(),
             cell_wide: matches!(capability.pool_ceiling(), rtdb_trust::acl::PoolCeiling::CellWide),
             right,
-            every_label: matches!(capability.label_coverage(), LabelCoverage::All),
         });
         if !cell_reach(read, held) { return Err(Reason::Unauthorized(Default::default())); }
         Ok(())
@@ -583,7 +582,7 @@ fn reads(
 fn holds(
     capability: &DatabaseSession, db: uuid::Uuid, birth_key: &[u8], right: Right, now: bijection_effects::WallTime,
 ) -> Result<bool> {
-    let target = AccessTarget::Database { id: *db.as_bytes(), birth_key, labels: &LabelCoverage::All };
+    let target = AccessTarget::Database { id: *db.as_bytes(), birth_key };
     Ok(capability.rights_on(target, now)?.contains(right))
 }
 

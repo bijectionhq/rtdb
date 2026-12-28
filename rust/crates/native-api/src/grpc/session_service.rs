@@ -326,10 +326,6 @@ impl NativeService {
         {
             return Err(status::map_status(placement_changed()));
         }
-        let all_labels = matches!(call.caller.principal.labels_on(&target.database), rtdb_auth::LabelCoverage::All);
-        if !session_service_step::sees_every_row(all_labels, require_unrestricted_read(scope.reader_scope()).is_ok()) {
-            return Err(status::unsupported(ROW_VISIBILITY));
-        }
         Ok(scope)
     }
 

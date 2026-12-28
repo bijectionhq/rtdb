@@ -244,7 +244,7 @@ fn an_absent_guard_refuses_once_a_visible_row_satisfies_its_predicate() {
 
 #[test]
 fn typed_decisions_refuse_unreadable_guards_and_atomic_adds() {
-    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::ScopeFilter;
 
     let mut protected = counter_row(1, None);
     protected.columns.insert("label".into(), Value::Binary(b"private".to_vec()));
@@ -261,10 +261,7 @@ fn typed_decisions_refuse_unreadable_guards_and_atomic_adds() {
     let mut unchanged = absent.clone();
     unchanged.guards = vec![Guard::Unchanged { predicate: owner_is("ada"), since: 3 }];
     let add = submit(vec![balance_delta(1)]);
-    for scope in [ScopeFilter::PublicOnly, ScopeFilter::scoped(ScopeGrant {
-        read: BTreeSet::from([b"other".to_vec()]),
-        write: BTreeSet::from([b"private".to_vec()]),
-    })] {
+    for scope in [ScopeFilter::Denied] {
         let visibility = scope.for_decision();
         for batch in [&absent, &unchanged, &add] {
             let result = Judge::judge_at(&view, &visibility, PRINCIPAL, batch, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)));
@@ -277,7 +274,7 @@ fn typed_decisions_refuse_unreadable_guards_and_atomic_adds() {
     assert!(matches!(decide(&view, &add), Ok(Resolution::Append(_))));
 
     view.changes.insert(table(), TableChanges { redacted: Some(Version(4)), ..TableChanges::default() });
-    let visibility = ScopeFilter::PublicOnly.for_decision();
+    let visibility = ScopeFilter::Denied.for_decision();
     let result = Judge::judge_at(&view, &visibility, PRINCIPAL, &unchanged, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)));
     assert_eq!(result.unwrap_err(), Refusal::ProtectedRowUnreadable);
     assert_eq!(decide(&view, &unchanged).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(4) });
@@ -884,12 +881,6 @@ fn decide_with(view: &impl Predecessor, submit: &Submit) -> Result<Resolution, R
     Judge::judge_at(view, &DecisionScope::unrestricted(), PRINCIPAL, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
 }
 
-fn scoped(read: &[u8], write: &[u8]) -> DecisionScope {
-    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
-
-    ScopeFilter::scoped(ScopeGrant { read: [read.to_vec()].into(), write: [write.to_vec()].into() }).for_decision()
-}
-
 fn judge_scoped(view: &View, visibility: &DecisionScope, request: &Submit) -> Result<Resolution, Refusal> {
     Judge::judge_at(view, visibility, PRINCIPAL, request, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
 }
@@ -900,113 +891,8 @@ fn id_is(id: &[u8]) -> Predicate {
 
 /// Unrun. An erase takes the label of a row, but not its place. A caller who reads each place that the guard names hears a
 /// conflict. One who only writes a named place, or whose label was a column, hears that something there is unreadable.
-#[test]
-fn a_restricted_guard_hears_an_erase_only_at_places_that_its_caller_reads() {
-    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 
-    let mut away = put(b"k9", "bob");
-    let Mutation::Put { row, .. } = &mut away else { panic!("a put") };
-    row.place = b"away".to_vec();
-    let mut batch = submit(vec![put(b"k9", "bob"), away]);
-    let mut guard = |column: &str, places: &[&[u8]], read: &[u8]| {
-        let mut view = defined();
-        view.label_columns.insert(table(), column.to_owned());
-        view.changes.insert(table(), TableChanges { redacted: Some(Version(4)), ..TableChanges::default() });
-        let predicate = Predicate { partition_in: places.iter().map(|place| place.to_vec()).collect(), ..id_is(b"k9") };
-        batch.guards = vec![Guard::Unchanged { predicate, since: 3 }];
-        let write = [b"home".to_vec(), b"away".to_vec()].into();
-        let visibility = ScopeFilter::scoped(ScopeGrant { read: [read.to_vec()].into(), write }).for_decision();
-        judge_scoped(&view, &visibility, &batch).unwrap_err()
-    };
-    assert_eq!(guard("_key_prefix", &[b"home"], b"home"), Refusal::AssertFailed { guard: 0, competitor: Some(4) });
-    assert_eq!(guard("_key_prefix", &[b"home"], b"team"), Refusal::ProtectedRowUnreadable, "it writes the place and does not read it");
-    assert_eq!(guard("_key_prefix", &[b"home", b"away"], b"home"), Refusal::ProtectedRowUnreadable, "it reads only one of the places");
-    assert_eq!(guard("label", &[b"home"], b"home"), Refusal::ProtectedRowUnreadable, "the label went with the row");
-}
 
-#[test]
-fn a_restricted_guard_beyond_readable_or_written_support_refuses_whatever_the_table_holds() {
-    // X12: the caller writes k9 only, so whether a hidden row matches its guard is never disclosed.
-    let view = |hidden: bool| {
-        let mut view = defined();
-        view.label_columns.insert(table(), "label".to_owned());
-        let mut row = row(b"a", "ada", &[]);
-        row.columns.insert("label".into(), Value::Binary(b"private".to_vec()));
-        if hidden { view.rows.insert((table(), row.key()), vec![row.clone()]); }
-        view.changes.insert(table(), TableChanges {
-            images: if hidden { vec![(Version(4), row)] } else { Vec::new() },
-            ..TableChanges::default()
-        });
-        view
-    };
-    let mut absent = submit(vec![put(b"k9", "bob")]);
-    absent.guards = vec![Guard::Absent { predicate: owner_is("ada") }];
-    let mut unchanged = absent.clone();
-    unchanged.guards = vec![Guard::Unchanged { predicate: owner_is("ada"), since: 3 }];
-    let mut pinned_elsewhere = absent.clone();
-    pinned_elsewhere.guards = vec![Guard::Unchanged { predicate: id_is(b"a"), since: 3 }];
-    let visibility = scoped(b"team", b"team");
-    for request in [&absent, &unchanged, &pinned_elsewhere] {
-        for hidden in [false, true] {
-            assert_eq!(judge_scoped(&view(hidden), &visibility, request).unwrap_err(), Refusal::ProtectedRowUnreadable);
-        }
-    }
-}
-
-#[test]
-fn a_write_needs_a_label_that_the_caller_may_write() {
-    let labelled = |id: &[u8], label: Option<&[u8]>| {
-        let Mutation::Put { table, mut row } = put(id, "ada") else { unreachable!() };
-        if let Some(label) = label { row.columns.insert("label".into(), Term::Value(Value::Binary(label.to_vec()))); }
-        Mutation::Put { table, row }
-    };
-    let removed = |id: &[u8]| Mutation::Delete { table: table(), place: b"home".to_vec(), id: id.to_vec(), units: Default::default() };
-    let judged = |view: &View, write: &[u8], op: Mutation| judge_scoped(view, &scoped(b"other", write), &submit(vec![op]));
-    let view = |column: &str| {
-        let mut held = counter_row(5, None);
-        held.columns.insert("label".into(), Value::Binary(b"other".to_vec()));
-        let mut view = holding(held);
-        view.definitions.get_mut(&table()).unwrap().def.columns.push(rtdb_typed_model::model::ColumnDef {
-            name: "label".into(), ty: rtdb_typed_model::model::ColumnType::Binary, nullable: true, backfill: None,
-        });
-        view.label_columns.insert(table(), column.to_owned());
-        view
-    };
-
-    let by_column = view("label");
-    assert!(matches!(judged(&by_column, b"team", labelled(b"new", Some(b"team"))), Ok(Resolution::Append(_))));
-    for label in [None, Some(b"".as_slice()), Some(b"other".as_slice())] {
-        assert_eq!(judged(&by_column, b"team", labelled(b"new", label)).unwrap_err(), Refusal::ProtectedRowUnreadable);
-    }
-    // The caller reads the held row, whose label is `other`.
-    for op in [removed(b"c"), balance_delta(1)] {
-        assert_eq!(judged(&by_column, b"team", op.clone()).unwrap_err(), Refusal::ProtectedRowUnreadable);
-        assert!(matches!(judged(&by_column, b"other", op), Ok(Resolution::Append(_))));
-    }
-
-    // A put over the held row needs the label that it replaces, and may then change it.
-    let relabel = || labelled(b"c", Some(b"team"));
-    assert_eq!(judged(&by_column, b"team", relabel()).unwrap_err(), Refusal::ProtectedRowUnreadable);
-    let both = rtdb_domain::scope::ScopeFilter::PublicOnly.for_decision()
-        .with_write_labels(rtdb_domain::scope::WriteLabels::Only([b"team".to_vec(), b"other".to_vec()].into()));
-    assert!(matches!(judge_scoped(&by_column, &both, &submit(vec![relabel()])), Ok(Resolution::Append(_))));
-    assert!(matches!(decide_with(&by_column, &submit(vec![relabel()])), Ok(Resolution::Append(_))));
-    let mut ended = view("label");
-    ended.rows.values_mut().flatten().for_each(|row| row.expires = Some(110));
-    assert!(matches!(judged(&ended, b"team", relabel()), Ok(Resolution::Append(_))));
-
-    let mut versioned = view("label");
-    versioned.definitions.get_mut(&table()).unwrap().def.valid_mode = true.into();
-    let retract = Mutation::Retract { table: table(), place: b"home".to_vec(), id: b"c".to_vec(), from: None, to: None, units: Default::default() };
-    assert_eq!(judged(&versioned, b"team", retract.clone()).unwrap_err(), Refusal::ProtectedRowUnreadable);
-    assert!(matches!(judged(&versioned, b"other", retract), Ok(Resolution::Append(_))));
-
-    let by_place = view("_key_prefix");
-    for op in [put(b"new", "ada"), removed(b"absent"), Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd { table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"absent".to_vec() }, column: "balance".into(), delta: 1, min: None, max: None })] {
-        assert_eq!(judged(&by_place, b"team", op).unwrap_err(), Refusal::ProtectedRowUnreadable);
-    }
-    assert!(matches!(judged(&by_place, b"home", put(b"new", "ada")), Ok(Resolution::Append(_))));
-}
 
 #[test]
 fn a_governed_row_needs_a_label_whoever_writes_it() {
@@ -1046,106 +932,10 @@ fn a_governed_row_needs_a_label_whoever_writes_it() {
     }
 }
 
-#[test]
-fn a_change_to_a_definition_needs_a_caller_that_may_write_every_label() {
-    let unlabelled = defined();
-    let mut labelled = defined();
-    labelled.label_columns.insert(table(), "_key_prefix".to_owned());
-    let mut wider = def();
-    wider.columns.push(ColumnDef { name: "note".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
-    let governed = Mutation::DefineGoverned { def: def(), visibility: rtdb_domain::scope::ScopeTagColumn { column: "_key_prefix".into() } };
-    let drop = Mutation::DropTable { table: table(), permit: [4; 32] };
-    for (view, op) in [
-        (&unlabelled, Mutation::Define(def())), (&unlabelled, Mutation::Define(wider.clone())), (&unlabelled, governed),
-        (&unlabelled, drop.clone()), (&labelled, Mutation::Define(wider)), (&labelled, drop),
-    ] {
-        assert_eq!(judge_scoped(view, &scoped(b"home", b"home"), &submit(vec![op.clone()])).unwrap_err(), Refusal::ProtectedRowUnreadable);
-        assert!(decide_with(view, &submit(vec![op])).is_ok());
-    }
-}
 
-#[test]
-fn a_guard_at_readable_places_is_judged_on_content() {
-    let mut view = defined();
-    view.label_columns.insert(table(), "_key_prefix".to_owned());
-    view.rows.insert((table(), row(b"a", "ada", &[]).key()), vec![row(b"a", "ada", &[])]);
-    let mut absent = submit(vec![put(b"b", "bob")]);
-    absent.guards = vec![Guard::Absent { predicate: owner_is("ada") }];
-    assert_eq!(judge_scoped(&view, &scoped(b"home", b"home"), &absent).unwrap_err(), Refusal::AssertFailed { guard: 0, competitor: Some(5) });
-    assert_eq!(judge_scoped(&view, &scoped(b"elsewhere", b"home"), &absent).unwrap_err(), Refusal::ProtectedRowUnreadable);
-    view.rows.clear();
-    assert!(matches!(judge_scoped(&view, &scoped(b"home", b"home"), &absent), Ok(Resolution::Append(_))));
-}
 
-#[test]
-fn a_guard_pinned_to_keys_the_request_writes_with_admitted_labels_may_disclose_them() {
-    let view = |present: bool| {
-        let mut view = defined();
-        view.label_columns.insert(table(), "_key_prefix".to_owned());
-        if present { view.rows.insert((table(), row(b"a", "ada", &[]).key()), vec![row(b"a", "ada", &[])]); }
-        view
-    };
-    let mut written = submit(vec![put(b"a", "bob")]);
-    written.guards = vec![Guard::Absent { predicate: id_is(b"a") }];
-    let write_only = scoped(b"elsewhere", b"home");
-    assert_eq!(judge_scoped(&view(true), &write_only, &written).unwrap_err(), Refusal::ProtectedRowUnreadable);
-    assert!(matches!(judge_scoped(&view(false), &write_only, &written).unwrap(), Resolution::Append(_)));
 
-    let unauthorized = scoped(b"elsewhere", b"elsewhere");
-    for present in [false, true] {
-        assert_eq!(judge_scoped(&view(present), &unauthorized, &written).unwrap_err(), Refusal::ProtectedRowUnreadable);
-    }
-}
 
-#[test]
-fn a_written_key_guard_refuses_hidden_payloads_before_filtering() {
-    let visibility = scoped(b"elsewhere", b"home");
-    let predicate = id_is(b"a").and(owner_is("ada").filter.unwrap());
-    for owner in ["ada", "bob"] {
-        let hidden = row(b"a", owner, &[]);
-        let mut view = defined();
-        view.label_columns.insert(table(), "_key_prefix".to_owned());
-        view.rows.insert((table(), hidden.key()), vec![hidden.clone()]);
-        let mut written = submit(vec![put(b"a", "next")]);
-        written.guards = vec![Guard::Absent { predicate: predicate.clone() }];
-        assert_eq!(judge_scoped(&view, &visibility, &written).unwrap_err(), Refusal::ProtectedRowUnreadable);
-
-        written.guards = vec![Guard::Unchanged { predicate: predicate.clone(), since: 3 }];
-        view.changes.insert(table(), TableChanges { images: vec![(Version(4), hidden.clone())], ..Default::default() });
-        assert_eq!(judge_scoped(&view, &visibility, &written).unwrap_err(), Refusal::ProtectedRowUnreadable);
-
-        let expired = Row { expires: Some(110), ..hidden.clone() };
-        view.changes.insert(table(), TableChanges { expiring: vec![expired], ..Default::default() });
-        assert_eq!(judge_scoped(&view, &visibility, &written).unwrap_err(), Refusal::ProtectedRowUnreadable);
-
-        view.definitions.get_mut(&table()).unwrap().def.valid_mode = (true).into();
-        let present = Predicate { valid: ValidSelect::Present(100), ..predicate.clone() };
-        written.guards = vec![Guard::Unchanged { predicate: present, since: 3 }];
-        view.changes.insert(table(), TableChanges::default());
-        let moved = Row { valid: ValidTime { from: 110, to: None }, ..hidden };
-        view.rows.insert((table(), moved.key()), vec![moved]);
-        assert_eq!(judge_scoped(&view, &visibility, &written).unwrap_err(), Refusal::ProtectedRowUnreadable);
-    }
-}
-
-#[test]
-fn a_written_key_guard_ignores_hidden_images_at_other_keys() {
-    // X-B4: another row's hidden image at the guarded place neither conflicts with nor refuses the guard.
-    let view = |other: bool| {
-        let mut view = defined();
-        view.label_columns.insert(table(), "_key_prefix".to_owned());
-        view.changes.insert(table(), TableChanges {
-            images: if other { vec![(Version(4), row(b"b", "bob", &[]))] } else { Vec::new() },
-            ..TableChanges::default()
-        });
-        view
-    };
-    let mut written = submit(vec![put(b"a", "ada")]);
-    written.guards = vec![Guard::Unchanged { predicate: id_is(b"a"), since: 3 }];
-    for other in [false, true] {
-        assert!(matches!(judge_scoped(&view(other), &scoped(b"elsewhere", b"home"), &written).unwrap(), Resolution::Append(_)));
-    }
-}
 
 fn expiring_row(id: &[u8], expires: Option<i64>) -> Row { Row { id: id.to_vec(), ..counter_row(1, expires) } }
 
@@ -1422,37 +1212,6 @@ fn assert_failed_reports_the_earliest_competing_commit_version() {
     );
 }
 
-#[test]
-fn hot_delta_requires_read_clearance_before_testing_bounds_and_preserves_the_carrier() {
-    let mut row = counter_row(8, Some(200));
-    row.units.insert(b"unit/account".to_vec());
-    let mut view = holding(row.clone());
-    view.label_columns.insert(table(), "_key_prefix".into());
-    let request = |delta| submit(vec![Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
-        table: table(), key: rtdb_typed_model::model::PrimaryKey { prefix: row.place.clone(), suffix: row.id.clone() }, column: "balance".into(),
-        delta, min: Some(0), max: None,
-    })]);
-    assert_eq!(judge_scoped(&view, &scoped(b"home", b"other"), &request(-1)).unwrap_err(),
-        Refusal::ProtectedRowUnreadable);
-    for delta in [-8, -9, i64::MAX] {
-        assert_eq!(judge_scoped(&view, &scoped(b"other", b"home"), &request(delta)).unwrap_err(),
-            Refusal::ProtectedRowUnreadable);
-    }
-    for delta in [-9, i64::MAX] {
-        assert_eq!(decide(&view, &request(delta)).unwrap_err(), Refusal::CounterBound { mutation: 0 });
-    }
-    let mut absent = defined();
-    absent.label_columns.insert(table(), "_key_prefix".into());
-    assert_eq!(judge_scoped(&absent, &scoped(b"other", b"home"), &request(-1)).unwrap_err(),
-        Refusal::ProtectedRowUnreadable);
-    let mut erased = holding(row.clone());
-    erased.erased.insert(b"unit/account".to_vec());
-    assert_eq!(decide(&erased, &request(-9)).unwrap_err(),
-        Refusal::Erased { mutation: 0, unit: b"unit/account".to_vec() });
-    let BatchOutcome::Writes { writes, .. } = outcome(&view, &request(-8)) else { panic!("writes") };
-    row.columns.insert("balance".into(), Value::Int64(0));
-    assert_eq!(writes, vec![Write::Put { table: table(), row }]);
-}
 
 fn balance_delta(delta: i64) -> Mutation {
     Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {

@@ -74,7 +74,7 @@ impl Authorized<DirectoryPageTarget> {
 
 impl DirectoryRead<'_> {
     fn facts(self, observation: &RoleObservation<'_>) -> decision::DirectoryFacts {
-        use crate::acl::{LabelCoverage, PoolCeiling};
+        use crate::acl::{PoolCeiling};
         use decision::DirectoryFacts;
 
         let role = observation.role_session();
@@ -85,7 +85,7 @@ impl DirectoryRead<'_> {
             },
             DirectoryRead::Route { pool, id, birth_key } => DirectoryFacts::Route {
                 pool_allowed: role.pool_ceiling().admits(pool), key_len: birth_key.len(),
-                readable: reads(AccessTarget::Database { id, birth_key, labels: &LabelCoverage::All }),
+                readable: reads(AccessTarget::Database { id, birth_key }),
             },
             DirectoryRead::Journal => DirectoryFacts::Journal {
                 cell_wide: matches!(role.pool_ceiling(), PoolCeiling::CellWide), readable: reads(AccessTarget::Cell),
@@ -157,11 +157,11 @@ impl Authorized<DatabaseTarget> {
 
     pub(crate) fn bind_copy_actor(self, actor: PrincipalIdentity, verified_member: [u8; 32]) -> Result<Authorized<CopyExportTarget>> {
         let database = self.target;
-        let needed = RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);
+        let needed = RightSet::only(Right::Read).with(Right::Export);
         let member = actor.member_in(&database.cell).ok_or_else(invalid_grant)?;
         let key_mismatch = matches!(member, TenantMember::CapabilityKey { key_digest, .. } if key_digest != verified_member);
         if !decision::copy_actor_bound(
-            database.needed.bits(), needed.bits(), *database.visibility.read_scope() == ScopeFilter::Unrestricted, !key_mismatch,
+            database.needed.bits(), needed.bits(), *database.visibility.read_scope() == ScopeFilter::Database, !key_mismatch,
         ) {
             return Err(invalid_grant());
         }
@@ -213,9 +213,6 @@ pub(crate) fn authorize_footprint(
     observation: RoleObservation<'_>, pool: &str, id: [u8; 16], birth_key: &[u8],
 ) -> Result<Authorized<FootprintTarget>> {
     let role = observation.role_session();
-    if role.label_coverage() != &crate::acl::LabelCoverage::All {
-        return Err(invalid_grant());
-    }
     let expires_at = role.expires_at();
     let permit = authorize(observation, pool, id, birth_key, &rtdb_domain::tenant::KeyGrants::NONE,
         RightSet::only(Right::ReadFootprint))?;
@@ -242,11 +239,10 @@ pub(crate) fn authorize(
     ceilings: &rtdb_domain::tenant::KeyGrants, needed: RightSet,
 ) -> Result<Authorized<DatabaseTarget>> {
     let role = observation.role_session();
-    let labels = role.label_coverage();
-    let target = AccessTarget::Database { id, birth_key, labels };
+    let target = AccessTarget::Database { id, birth_key };
     let rights = role.rights_at_birth(ceilings);
     let admits_export = role.access().is_some_and(crate::access::Access::admits_copy_export);
-    if !decision::export_admitted(needed.contains(Right::Export), admits_export, labels == &crate::acl::LabelCoverage::All) {
+    if !decision::export_admitted(needed.contains(Right::Export), admits_export) {
         return Err(invalid_grant());
     }
     if !decision::authorize(
@@ -264,7 +260,7 @@ pub(crate) fn authorize(
             roots: Arc::clone(role.source()),
             positions: observation.versions(),
             fresh_until: observation.fresh_until(),
-            visibility: labels.decision_visibility(rights),
+            visibility: rights.decision_visibility(),
         },
     })
 }

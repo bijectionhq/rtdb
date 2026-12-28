@@ -7,28 +7,16 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use crate::scoped_hold::{HoldFloor, ScopedHold, ScopedHoldCommand};
 #[cfg(test)]
 use crate::scoped_hold::PublicationRow;
-use {rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}};
+use {rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use rtdb_value::id::{EntityId, TableRef};
 
-use {crate::history::DbHead, rtdb_domain::scope::ScopeTagColumn};
+use crate::history::DbHead;
 
 use super::{Addresses, HoldChange, Retention, ScopedHoldEdit};
 use rtdb_format::event::written_basis;
 
-/// The publication's version among `events`, its row's events newest first, as `labels` reads it at system time
-/// `at` under the table's `visibility`.
-pub fn scoped_publication_version<'e, P>(
-    hold: &ScopedHold<P>, events: &'e [StoredEvent], at: Timestamp, visibility: &ScopeTagColumn, labels: &ScopeGrant,
-) -> Option<&'e StoredEvent> {
-    let version = crate::persisted::selected_event(events, hold.valid_at, Some(at))?;
-    let readable = match &version.operation {
-        StoredOperation::Put(cells) => visibility.label(cells).map(|label| labels.read.contains(label)),
-        StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
-    };
-    step::visible(readable).then_some(version)
-}
 
 /// A folded scoped hold, with the history floor when it was decided.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,8 +30,7 @@ fn cut(basis: Basis) -> (u128, u64) {
 }
 
 impl DbHead {
-    /// `publication` is the hold's publication row as the writer's label scope sees it at the hold's basis and valid
-    /// time ([`scoped_publication_version`]).
+    /// The publication row selected at the hold basis and valid time.
     pub fn check_scoped_hold_view(
         &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, basis: Basis, publication: Option<&StoredEvent>,
     ) -> Result<()> {

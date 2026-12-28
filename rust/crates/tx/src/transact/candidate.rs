@@ -94,7 +94,6 @@ pub(super) struct Candidate<'a> {
     own: BTreeMap<TableRef, BTreeMap<EntityId, Own>>,
     touched: BTreeSet<TableRef>,
     declared: BTreeSet<TableRef>,
-    scope: Option<&'a ScopeGrant>,
     affected_labels: BTreeSet<Vec<u8>>,
     single_scope: bool,
     /// The history each tallied row had before its first write since the last fold of the tallies.
@@ -204,11 +203,11 @@ impl rtdb_typed_engine::erase::ErasedUnits for Candidate<'_> {
 
 impl<'a> Candidate<'a> {
     /// `cut` is the decision's: the arm's definitions take effect there.
-    pub(super) fn new(view: &'a View<'a>, cut: Cut, scope: Option<&'a ScopeGrant>) -> Result<Self> {
+    pub(super) fn new(view: &'a View<'a>, cut: Cut) -> Result<Self> {
         Ok(Self {
             view, meta: if cut == view.meta().head() { view.meta().clone() } else { view.meta().advance(cut)? },
             cut, metadata: Metadata::default(), effects: Vec::new(), author: Author::Nobody, own: BTreeMap::new(),
-            touched: BTreeSet::new(), declared: BTreeSet::new(), scope,
+            touched: BTreeSet::new(), declared: BTreeSet::new(),
             affected_labels: BTreeSet::new(), single_scope: false, before: BTreeMap::new(), counts: BTreeMap::new(), raised: BTreeSet::new(),
             census_indexes: BTreeMap::new(), placements: BTreeMap::new(),
             closing: BTreeSet::new(),
@@ -653,13 +652,11 @@ impl<'a> Candidate<'a> {
     fn execute_catalog(&mut self, effect: &CatalogEffect, typed: bool) -> Result<()> {
         match effect {
             CatalogEffect::Declare { table, change: Declaration::Place(class) } => {
-                self.require_unrestricted()?;
                 validate_table(table)?;
                 if typed { class.validate_catalog()?; } else { class.validate()?; }
                 self.place(table, class)
             }
             CatalogEffect::Declare { table, change } => {
-                self.require_unrestricted()?;
                 self.fold_tallies()?;
                 self.declare(table, change)
             }
@@ -755,23 +752,16 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    /// Erases `id`'s row of `table`, keyed already, once its scope labels authorize it. The erase also removes what
-    /// an earlier table of the name stored there, so those labels must admit it too. They do not count as mixed labels.
     fn erase_entity(&mut self, table: &TableRef, id: &EntityId, definition: &BranchTable) -> Result<()> {
         if let Some(visibility) = &definition.visibility {
             let labels = |history: Vec<Version>| history.iter()
                 .filter_map(|version| Some(visibility.label(version.cells.as_ref()?).map(<[u8]>::to_vec)))
                 .collect::<BTreeSet<_>>();
-            let mut unread = false;
             let stored = self.over(table, id, |reads, table, id| {
                 let read = super::db_writer::shown_read(&self.meta, self.view.head.snapshot(), table, reads.entity_iid(table, id)?);
                 let shown = reads.shown(&read)?;
-                unread = shown.lacks.contains(&visibility.column);
                 Ok(super::db_writer::versions(&shown.versions))
             })?;
-            // Only a writer without a scope may erase a row whose label nobody can read.
-            if unread { self.admit_labels(&BTreeSet::from([None]))?; }
-            self.admit_labels(&labels(stored.clone()))?;
             let current = labels(current_generation(&self.meta, table, stored));
             self.affect_labels(definition, current)?;
         }
@@ -798,15 +788,10 @@ impl<'a> Candidate<'a> {
         let history = self.standing(table, id, valid.lower())?;
         let mut present = false;
         for (_, _, version) in visible_segments(&history, valid) {
-            super::decide::require_version(visibility, &self.meta, table, version)?;
+            super::decide::require_version(visibility, version)?;
             present = true;
         }
         Ok(present)
-    }
-
-    fn require_unrestricted(&self) -> Result<()> {
-        if self.scope.is_some() { return Err(write_scope_error()); }
-        Ok(())
     }
 
     fn authorize_write(&mut self, table: &TableRef, id: &EntityId, valid: Interval,
@@ -819,26 +804,7 @@ impl<'a> Candidate<'a> {
         if let Some(cells) = cells {
             labels.insert(Some(visibility.label(cells).ok_or_else(invalid_label)?.to_vec()));
         }
-        self.authorize_labels(definition, labels)
-    }
-
-    fn authorize_labels(&mut self, definition: &BranchTable, labels: BTreeSet<Option<Vec<u8>>>) -> Result<()> {
-        self.admit_labels(&labels)?;
         self.affect_labels(definition, labels)
-    }
-
-    /// Admits a change of rows with `labels`, `None` for a stored row that states none. A scoped writer that changes no row
-    /// gets the refusal of a row that it may not change, so the answer does not tell whether the row is there.
-    fn admit_labels(&self, labels: &BTreeSet<Option<Vec<u8>>>) -> Result<()> {
-        use rtdb_typed_engine::judge::write_gate;
-
-        let every = self.scope.is_none();
-        let admits = |label: &[u8]| self.scope.is_some_and(|scope| scope.write.contains(label));
-        let may_change = |label: &Option<Vec<u8>>| write_gate::may_change(write_gate::Written::Row(label.as_deref()), every, admits);
-        if !candidate_step::scoped_labels_admitted(every, labels.is_empty(), labels.iter().all(may_change)) {
-            return Err(write_scope_error());
-        }
-        Ok(())
     }
 
     /// Counts `labels` as changed by this decision, which a table of a single label per transaction limits to one.
@@ -879,9 +845,6 @@ impl<'a> Candidate<'a> {
     fn erase_definition(&self, table: &TableRef) -> Result<BranchTable> {
         validate_table(table)?;
         let definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
-        if !candidate_step::scoped_table_definition_admitted(self.scope.is_some(), definition.visibility.is_some()) {
-            return Err(write_scope_error());
-        }
         Ok(definition)
     }
 
@@ -901,18 +864,12 @@ impl<'a> Candidate<'a> {
     }
 
     fn write_definition(&self, table: &TableRef) -> Result<BranchTable> {
-        let definition = self.definition(table);
-        let has_vis = definition.as_ref().is_ok_and(|def| def.visibility.is_some());
-        if !candidate_step::scoped_table_definition_admitted(self.scope.is_some(), has_vis) {
-            return Err(write_scope_error());
-        }
-        definition
+        self.definition(table)
     }
 
     /// Installs the backing storage of a typed table or index without applying the document-schema key contract.
     /// Typed keys and user columns are admitted against their registry row.
     fn define_typed_storage(&mut self, table: &TableRef, columns: &StructFields<LogicalType>) -> Result<()> {
-        self.require_unrestricted()?;
         validate_table(table)?;
         self.fold_tallies()?;
         let prior = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
@@ -1145,7 +1102,7 @@ impl<'a> Candidate<'a> {
             })
             .collect::<Vec<_>>();
         for (table, _) in &constrained {
-            require_constraint_clearance(visibility, self.meta.visibility(table).is_some(), None)?;
+            require_constraint_clearance(visibility)?;
         }
         self.check_grouped_clearance(visibility)?;
         for (_, definition) in constrained {
@@ -1159,8 +1116,8 @@ impl<'a> Candidate<'a> {
     }
 }
 
-fn require_constraint_clearance(visibility: &DecisionScope, governed: bool, fixed_label: Option<&[u8]>) -> Result<()> {
-    visibility.require(governed, fixed_label).map_err(|_| constraint_above_writer())
+fn require_constraint_clearance(visibility: &DecisionScope) -> Result<()> {
+    visibility.require_read().map_err(|_| constraint_above_writer())
 }
 
 /// The R45 refusal of a writer whose clearance does not dominate a SQL constraint's domain, identity-free. A typed bound's writer is
@@ -1412,10 +1369,6 @@ fn invalid_label() -> Anomaly {
     Anomaly::from_code(crate::errors::SCOPE_LABEL, "The declared visibility column requires a nonempty binary label")
 }
 
-fn write_scope_error() -> Anomaly {
-    Anomaly::from_code(crate::errors::WRITE_SCOPE, "The row operation is outside the write scope")
-}
-
 fn labelled_time_error() -> Anomaly {
     Anomaly::from_code(crate::errors::LABELLED_TIME, "Labelled rows require explicit valid time and literal cells")
 }
@@ -1488,25 +1441,6 @@ mod registration_tests {
         assert_eq!(refused.code, Value::Binary(vec![1]).entity_id().unwrap_err().code);
     }
 
-    #[test]
-    fn a_scoped_writer_changes_only_rows_whose_every_label_it_may_write() {
-        let head = head();
-        let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
-        let reads = Reads::new(&set, &head);
-        let view = View { head: &head, cut: head.cut(), reads: &reads };
-        let scope = ScopeGrant { read: BTreeSet::new(), write: [b"low".to_vec(), Vec::new()].into() };
-        let labels = |labels: &[Option<&[u8]>]| labels.iter().map(|label| label.map(<[u8]>::to_vec)).collect::<BTreeSet<_>>();
-        let admitted = |scoped: bool, labels: BTreeSet<Option<Vec<u8>>>| {
-            Candidate::new(&view, head.cut(), scoped.then_some(&scope)).unwrap().authorize_labels(&BranchTable::default(), labels).is_ok()
-        };
-        assert!(admitted(true, labels(&[Some(b"low")])));
-        let beyond: [&[Option<&[u8]>]; 6] =
-            [&[], &[None], &[Some(b"")], &[Some(b"high")], &[Some(b"low"), None], &[Some(b"high"), Some(b"low")]];
-        for refused in beyond {
-            assert!(!admitted(true, labels(refused)), "{refused:?}");
-            assert!(admitted(false, labels(refused)), "{refused:?}");
-        }
-    }
 
     #[test]
     fn a_same_arm_closure_masks_a_unit_before_a_marker_is_available() {
@@ -1517,7 +1451,7 @@ mod registration_tests {
         let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
         let reads = Reads::new(&set, &head);
         let view = View { head: &head, cut: head.cut(), reads: &reads };
-        let mut candidate = Candidate::new(&view, head.cut(), None).unwrap();
+        let mut candidate = Candidate::new(&view, head.cut()).unwrap();
         assert!(candidate.is_erased(&unit).is_err());
         candidate.closing.insert(rtdb_storage_encoding::key_id::KeyId::of(&unit).0);
         assert!(candidate.is_erased(&unit).unwrap());

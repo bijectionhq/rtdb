@@ -161,16 +161,3 @@ pub fn owner_time_fallback(version: u64, head_pos: u64) -> OwnerTimeOutcome {
         OwnerTimeOutcome::MissingUnretained
     }
 }
-
-/// Whether `may_have_read` reports potential prior visibility for a label-scoped reader.
-#[cfg_attr(verus_keep_ghost, verus_spec(may =>
-    ensures
-        may == (is_label_reader && (reads || may_read)),
-))]
-pub fn erased_label_reader_may_have_read(
-    is_label_reader: bool,
-    reads: bool,
-    may_read: bool,
-) -> bool {
-    is_label_reader && (reads || may_read)
-}

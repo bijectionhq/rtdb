@@ -101,7 +101,7 @@ impl<'a> PredecessorView<'a> {
             let registry = operand.registry;
             let table = state.tables.get(&registry.table).ok_or_else(|| read::unknown_table(&registry.table))?;
             let dependency = read::membership_dependency(&table.def.def, operand, family, table.generation, cut.system_time)?;
-            let access = scope.for_table(table.visibility.is_some());
+            let access = scope.access();
             let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
             if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
             let rows = registry_rows.entry((registry.table.clone(), registry.partition_key.clone())).or_insert_with(|| {
@@ -120,7 +120,7 @@ impl<'a> PredecessorView<'a> {
     }
 
     fn compare_ranked_answer(
-        &self, answer: &QueryReplay, defined: &Defined, places: BTreeSet<Vec<u8>>, time: Timestamp, access: RowAccess<'_>,
+        &self, answer: &QueryReplay, defined: &Defined, places: BTreeSet<Vec<u8>>, time: Timestamp, access: RowAccess,
     ) -> Result<bool, WitnessError> {
 
         let cut = TimedCut { system_time: time, ..self.db.cut() };
@@ -624,7 +624,7 @@ impl Predecessor for PredecessorView<'_> {
         let before = self.db.retained(at.basis.position()).map_err(invalid)?;
         let Some(table) = self.db.state.tables.get(&query.predicate.table) else { return Ok(Some(Version(self.db.head))); };
         let label = table.visibility.as_ref().map(|v| v.column.as_str());
-        let access = self.scope.for_table(label.is_some());
+        let access = self.scope.access();
         if matches!(query.shape, Shape::InstantSeries { .. }) {
             return self.series_answer_conflict(&answer, before, table, time, access, label);
         }
@@ -684,7 +684,7 @@ impl PredecessorView<'_> {
         before: &State,
         table: &Table,
         time: Timestamp,
-        access: RowAccess<'_>,
+        access: RowAccess,
         label: Option<&str>,
     ) -> Result<Option<Version>, WitnessError> {
         let invalid = |_| WitnessError::Invalid;
@@ -714,7 +714,7 @@ impl PredecessorView<'_> {
         for (&version, entry) in self.db.history.range((std::ops::Bound::Excluded(after), std::ops::Bound::Unbounded)) {
             if entry.feed.iter().any(|change| matches!(&change.change.action,
                 ChangeAction::InstantSeries(edit) if selected.intersects(query, edit, agrees)
-                    && rtdb_typed_model::changes::admits_series_event(edit, self.scope, change.visibility.as_ref())))
+                    && self.scope.access().is_allowed()))
             {
                 return Some(Version(version));
             }
@@ -753,7 +753,7 @@ impl PredecessorView<'_> {
         })
     }
 
-    fn answer_ordered_or_corpus(answer: &QueryReplay, table: &Table, access: RowAccess<'_>, label: Option<&str>) -> bool {
+    fn answer_ordered_or_corpus(answer: &QueryReplay, table: &Table, access: RowAccess, label: Option<&str>) -> bool {
         answer.reads_ordered_candidates(&table.def.def, access, label)
             || matches!(answer.query().shape, Shape::Text { .. } | Shape::Fuse { .. })
     }
@@ -764,7 +764,7 @@ impl PredecessorView<'_> {
         before: &State,
         table: &Table,
         time: Timestamp,
-        access: RowAccess<'_>,
+        access: RowAccess,
         label: Option<&str>,
     ) -> Result<bool, WitnessError> {
         let (witness, query) = (answer.witness(), answer.query());
@@ -802,7 +802,7 @@ impl PredecessorView<'_> {
                     .flat_map(|(_, events)| registry.visible(events, |event| event.erased(self.erased)))
                     .map(|(row, _)| row).collect::<ReplayRows<'_>>()
             });
-            let places = registry_replay.take_members(&registry.def.def, registry.generation, membership, rows.iter(), self.scope.for_table(label.is_some()), label).ok()?;
+            let places = registry_replay.take_members(&registry.def.def, registry.generation, membership, rows.iter(), self.scope.access(), label).ok()?;
             members.extend(places);
         }
         Some(Some(members))
@@ -814,7 +814,7 @@ impl PredecessorView<'_> {
         table: &Table,
         members: Option<BTreeSet<Vec<u8>>>,
         time: Timestamp,
-        access: RowAccess<'_>,
+        access: RowAccess,
         label: Option<&str>,
     ) -> Result<Option<Version>, WitnessError> {
         let query = answer.query();
@@ -838,7 +838,7 @@ impl PredecessorView<'_> {
         table: &Table,
         members: &Option<BTreeSet<Vec<u8>>>,
         time: Timestamp,
-        access: RowAccess<'_>,
+        access: RowAccess,
         label: Option<&str>,
     ) -> Result<Option<Version>, WitnessError> {
         use rtdb_index::section::{EraseMask, IndexRead};
@@ -864,7 +864,7 @@ impl PredecessorView<'_> {
         table: &Table,
         members: Option<BTreeSet<Vec<u8>>>,
         time: Timestamp,
-        access: RowAccess<'_>,
+        access: RowAccess,
         label: Option<&str>,
     ) -> Result<Option<Version>, WitnessError> {
         let invalid = |_| WitnessError::Invalid;
@@ -896,7 +896,7 @@ impl PredecessorView<'_> {
         rows: &ReplayRows<'_>,
         members: &Option<BTreeSet<Vec<u8>>>,
         time: Timestamp,
-        access: RowAccess<'_>,
+        access: RowAccess,
         label: Option<&str>,
     ) -> Result<bool> {
         let query = answer.query();

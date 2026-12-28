@@ -14,7 +14,7 @@ use rtdb_typed_engine::query_witness::QueryReplay;
 use rtdb_token_issuer::{self as tokens, TokenIssuer};
 use rtdb_unit_store::ephemeral::EphemeralCustody;
 use rtdb_reclaim_ledger::held_answers::HeldAnswers;
-use {rtdb_storage_encoding::coord::{Cut as Basis, PageToken}, rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
+use {rtdb_storage_encoding::coord::{Cut as Basis, PageToken, Version}, rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::scope::{ScopeFilter}};
 use uuid::Uuid;
 
 mod custody;
@@ -146,18 +146,14 @@ impl ReadTokens {
         SectionCursor::decode_at(cut, &payload)
     }
 
-    pub async fn seal_scoped_claim(&self, basis: Basis, valid_at: Timestamp, scope: &ScopeGrant) -> Result<Claim> {
-        tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?.seal_scoped_claim(basis, valid_at, scope, self.entropy.as_ref()).await
-    }
-
     pub async fn issuer(&self) -> Result<ReadTokenIssuer> {
         tokens::issuer(self.database_id, Arc::clone(&self.keys)).await.map(ReadTokenIssuer)
     }
 
     pub async fn resume_page_in(
-        &self, token: &[u8], scope: Option<&ScopeGrant>, now: Timestamp,
+        &self, token: &[u8], now: Timestamp,
     ) -> Result<(PageToken, ReadTokenIssuer)> {
-        tokens::resume_page_in(self.database_id, Arc::clone(&self.keys), token, scope, now)
+        tokens::resume_page_in(self.database_id, Arc::clone(&self.keys), token, now)
             .await
             .map(|(page, issuer)| (page, ReadTokenIssuer(issuer)))
     }
@@ -173,9 +169,9 @@ impl ReadTokenIssuer {
     }
 
     pub async fn seal_page_in(
-        &self, page: &PageToken, scope: Option<&ScopeGrant>, expires_at: Timestamp,
+        &self, page: &PageToken, expires_at: Timestamp,
     ) -> Result<Vec<u8>> {
-        self.0.seal_page_in(page, scope, expires_at).await
+        self.0.seal_page_in(page, expires_at).await
     }
 
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {

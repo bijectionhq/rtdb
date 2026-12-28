@@ -7,7 +7,6 @@ use rtdb_typed_model::{
     submit::{EraseScope, Instant, PutRow, SWEEP_PRINCIPAL, Term},
 };
 use rtdb_index::total::TotalFrame;
-use rtdb_domain::scope::ScopeGrant;
 use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
 
 mod decided_submits;
@@ -268,7 +267,7 @@ fn an_advanced_child_cannot_succeed_even_at_the_same_parent_head() {
 #[test]
 fn ordinary_history_is_closed_on_a_successor_even_when_its_image_is_still_held() {
     use super::family::{Families, ForkChild, transition::TerminalRetention};
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition(), put(1, "body", b"unit/one")]);
     let mut families = Families::default();
@@ -340,7 +339,7 @@ fn an_expired_winner_masks_its_predecessor_without_charging_the_page() {
     apply(&mut db, 2, vec![Mutation::Put { table: name, row }]);
     let data = &db.state.tables[&table()];
     let erased = BTreeSet::new();
-    let source = source::MemorySections::new(&db, db.cut(), &ScopeFilter::Unrestricted, &db.state, &db.state.carries, &erased);
+    let source = source::MemorySections::new(&db, db.cut(), &ScopeFilter::Database, &db.state, &db.state.carries, &erased);
     let point = rtdb_typed_model::seek::row_point(&rtdb_storage_encoding::row_key::row_key(b"one", &[1]));
     let mut budget = source::Budget::new(4096);
     let expired = complete(source.rows(&data.def, vec![point.clone()], read::RowTime::At(Timestamp(5)), &mut budget)).unwrap();
@@ -471,7 +470,7 @@ fn a_lost_window_refusal_replays_at_its_original_cut_after_another_commit() {
     assert_eq!(db.head, 1);
     assert_eq!(db.retry_route([5; 32], &request.retry_key, None), RetryRoute::Fresh);
     apply(&mut db, 20, vec![Mutation::SetGlobal { key: b"later".to_vec(), value_digest: [2; 32] }]);
-    let restricted = ScopeFilter::PublicOnly.for_decision();
+    let restricted = ScopeFilter::Denied.for_decision();
     assert_eq!(db.submit(&request, principal, &restricted, Timestamp(30)), Ok(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late))),
         "a retained receipt answers its retry under a narrower grant");
     let fresh = Submit { retry_key: perpetual_key(2), within: None, ..request.clone() };
@@ -649,7 +648,7 @@ fn held_global_generations_follow_the_retained_cut_and_its_incarnation() {
     let reopened = database.named_global_changes(&keys, Some(resume), scope.read_scope()).unwrap();
     assert!(reopened.changes.is_empty());
     assert_eq!(reopened.cursor.position, restored.basis.version());
-    assert!(database.named_global_changes(&keys, None, &ScopeFilter::PublicOnly).is_err());
+    assert!(database.named_global_changes(&keys, None, &ScopeFilter::Denied).is_err());
 
     let read = |cut| database.global_generations_at(cut, &records, scope.read_scope());
     assert_eq!(read(genesis.basis).unwrap().entries, vec![(records[0].clone(), None), (records[1].clone(), None)]);
@@ -662,7 +661,7 @@ fn held_global_generations_follow_the_retained_cut_and_its_incarnation() {
     assert_eq!(restored_read.incarnation.marker, restored.basis.version());
     assert_eq!(restored_read.entries, first_read.entries);
     assert!(read(Cut::new([2; 16], first.basis.position())).is_err());
-    assert!(database.global_generations_at(restored.basis, &records, &ScopeFilter::PublicOnly).is_err());
+    assert!(database.global_generations_at(restored.basis, &records, &ScopeFilter::Denied).is_err());
 }
 
 fn definition() -> Mutation {
@@ -723,7 +722,7 @@ fn a_feed_whose_filter_a_new_definition_cannot_answer_ends_with_a_refusal() {
     };
     let numbered = |value| Some(Filter::Compare { column: Column::Field("n".into()), op: Compare::Eq, value });
     let read = |after, through, filter| {
-        db.changes(ChangeCursor::Commit(Version(after)), through, ChangeLimits::default(), &selection(filter), &ScopeFilter::Unrestricted)
+        db.changes(ChangeCursor::Commit(Version(after)), through, ChangeLimits::default(), &selection(filter), &ScopeFilter::Database)
     };
     assert!(read(0, Some(1), numbered(Value::Int64(1))).is_ok(), "the first definition admits it");
     let refused = read(1, None, numbered(Value::Int64(1))).unwrap_err();
@@ -981,7 +980,7 @@ fn assert_failed_reports_exact_competitor_version_for_unchanged_erasure_and_witn
         staged: Default::default(),
         section_after: None,
     };
-    let witness = complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None))
+    let witness = complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Database, 1 << 20, Timestamp(2), None))
         .unwrap()
         .witnesses[0]
         .clone()
@@ -1106,7 +1105,7 @@ fn a_member_settling_an_ancestor_erase_retires_the_basis_only_at_the_erased_plac
 fn a_write_settles_a_pending_ancestor_erase_before_it_judges_its_guards() {
     use rtdb_typed_model::filter::{Column, Compare, Filter};
 
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut parent, 1, vec![definition()]);
     apply(&mut parent, 2, vec![put(1, "fox", b"unit/ada"), put(2, "fox", b"unit/other"), census_put(b"p2", 3, b"unit/other")]);
@@ -1198,104 +1197,16 @@ fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
 /// An erase leaves no label by which a scoped reader could be shown the row it held, so that reader's feed ends, and its end
 /// says what an expired cursor's says. A reader of another label never could read the row and learns nothing, and a reader from genesis
 /// holds nothing. A reader whose label is the row's place is judged by the place.
-#[test]
-fn a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row() {
-    use rtdb_domain::scope::ScopeGrant;
-
-    let scoped = |label: &[u8]| ScopeFilter::scoped(ScopeGrant { read: [label.to_vec()].into(), ..Default::default() });
-    let follow_from = |db: &MemoryDatabase, after: u64, place: &[u8], scope: &ScopeFilter| {
-        let selection = Selection { table: table(), partition_in: [place.to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None,
-            projection: rtdb_typed_model::interest::ChangeProjection::Full };
-        match db.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, scope).unwrap() {
-            Changes::Page { groups, .. } => Ok(groups.into_iter().flat_map(|group| group.events).map(|event| event.change.action).collect::<Vec<_>>()),
-            Changes::Expired(ended) => Err(ended),
-            Changes::Restored { .. } => panic!("no restore"),
-        }
-    };
-    let follow = |db: &MemoryDatabase, place: &[u8], scope: &ScopeFilter| follow_from(db, 2, place, scope);
-    for column in ["label", rtdb_typed_model::model::KEY_PREFIX] {
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
-        def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
-        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: column.into() } }]);
-        let Mutation::Put { table: written, mut row } = put(1, "fox", b"unit/ada") else { panic!("a put") };
-        row.columns.insert("label".into(), Term::Value(Value::Binary(b"one".to_vec())));
-        apply(&mut db, 2, vec![Mutation::Put { table: written, row }]);
-        apply(&mut db, 3, vec![erase_unit(b"unit/ada")]);
-        assert_eq!(follow(&db, b"one", &ScopeFilter::Unrestricted).unwrap(), [ChangeAction::Erased]);
-        assert_eq!(follow(&db, b"one", &ScopeFilter::PublicOnly).unwrap(), []);
-        assert_eq!(follow(&db, b"two", &scoped(b"one")).unwrap(), [], "the erase is outside the interest");
-        if column == rtdb_typed_model::model::KEY_PREFIX {
-            assert_eq!(follow(&db, b"one", &scoped(b"one")).unwrap(), [ChangeAction::Erased]);
-            assert_eq!(follow(&db, b"one", &scoped(b"other")).unwrap(), []);
-        } else {
-            let ended = follow(&db, b"one", &scoped(b"one")).unwrap_err();
-            assert_eq!(ended, ExpiredFeed { end: FeedEnd::Anew { at: 3 }, time: None, last_restore: None });
-            assert_eq!(follow_from(&db, ended.end.at(), b"one", &scoped(b"one")).unwrap(), [], "the feed goes on from there");
-            assert_eq!(follow(&db, b"one", &scoped(b"other")).unwrap(), [], "a reader of another label learns nothing");
-            assert_eq!(follow_from(&db, 0, b"one", &scoped(b"one")).unwrap(), [ChangeAction::Schema], "a reader from genesis holds nothing");
-            let reopened = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
-            assert_eq!(follow(&reopened, b"one", &scoped(b"one")).unwrap_err(), ended);
-            let mut collected = reopened;
-            collected.reclaim(Version(3)).unwrap();
-            assert_eq!(follow(&collected, b"one", &scoped(b"one")).unwrap_err(), ended, "a lost history says no more than the erase");
-            assert_eq!(follow(&collected, b"one", &ScopeFilter::Unrestricted).unwrap_err().end, FeedEnd::Retired { floor: 3 });
-        }
-    }
-}
 
 /// A put can take a row from one label to another, and an erase can then remove that put. The erase names the second label
 /// alone. A reader of the first one, who comes late, still learns that his row ended, and as a plain delete.
-#[test]
-fn a_reader_learns_that_a_row_left_his_label_by_a_put_that_an_erase_removed() {
-    use rtdb_typed_model::filter::{Column, Compare, Filter};
-    use rtdb_domain::scope::ScopeGrant;
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
-    def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } }]);
-    let labelled = |label: &[u8], unit: &[u8]| {
-        let Mutation::Put { table, mut row } = put(1, "fox", unit) else { panic!("a put") };
-        row.columns.insert("label".into(), Term::Value(Value::Binary(label.to_vec())));
-        Mutation::Put { table, row }
-    };
-    let told_of = |db: &MemoryDatabase, label: &[u8], filter| {
-        let scope = ScopeFilter::scoped(ScopeGrant { read: [label.to_vec()].into(), ..Default::default() });
-        let rows = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter,
-            projection: rtdb_typed_model::interest::ChangeProjection::Full };
-        match db.changes(ChangeCursor::Commit(Version(2)), None, ChangeLimits::default(), &rows, &scope).unwrap() {
-            Changes::Page { groups, .. } => Some(groups.into_iter().flat_map(|group| group.events.into_iter()
-                .map(move |event| (group.at.0, event.change.action, event.change.before.len()))).collect::<Vec<_>>()),
-            Changes::Expired(_) => None,
-            Changes::Restored { .. } => panic!("no restore"),
-        }
-    };
-    let told = |db: &MemoryDatabase, label: &[u8]| told_of(db, label, None);
-    let body = |text: &str| Some(Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8(text.into()) });
-    // The selection of one body takes the image that the put ended, and the other takes none.
-    let selected = |db: &MemoryDatabase| [body("fox"), body("owl")].map(|filter| told_of(db, b"first", filter));
-    apply(&mut db, 2, vec![labelled(b"first", b"unit/one")]);
-    apply(&mut db, 3, vec![labelled(b"second", b"unit/two")]);
-    let left = Some(vec![(3, ChangeAction::Delete, 1)]);
-    assert_eq!(told(&db, b"first"), left);
-    assert_eq!(selected(&db), [left.clone(), Some(Vec::new())]);
-    apply(&mut db, 4, vec![erase_unit(b"unit/two")]);
-    assert_eq!(told(&db, b"first"), left, "the erase changes nothing of what he is told");
-    assert_eq!(selected(&db), [left.clone(), Some(Vec::new())], "nor of what a selection is told");
-    assert_eq!(told(&db, b"second"), None, "his feed ends, because he may hold the erased row");
-    assert_eq!(told(&db, b"third"), Some(Vec::new()));
-    let reopened = MemoryDatabase::from_full_snapshot_bytes([9; 32], &db.export_full_snapshot_bytes().unwrap()).unwrap();
-    assert_eq!(told(&reopened, b"first"), left);
-    assert_eq!(selected(&reopened), [left, Some(Vec::new())]);
-}
 
 #[test]
 fn the_native_feed_catalog_names_retained_drops_and_excludes_private_ledgers() {
     use rtdb_typed_model::changes::assembly::{ASSEMBLY_ITEMS, Refused, Work};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "one", b"unit/one")]);
     db.reclaim(Version(2)).unwrap();
@@ -1326,7 +1237,7 @@ fn whole_feeds_drain_split_commits_in_receipt_order_before_releasing_ranges() {
     let window = Window {
         after: Version(1), through: Version(3), sources: vec![rows(), rows()],
         limits: ChangeLimits { groups: 1, events: 1, ..ChangeLimits::default() }, work: Default::default(),
-        scope: &ScopeFilter::Unrestricted, now: Timestamp(3),
+        scope: &ScopeFilter::Database, now: Timestamp(3),
     };
     let merged = db.merged_changes(window, |source, stamp, event| {
         assert_eq!(stamp.basis, event.receipt.commit);
@@ -1346,7 +1257,6 @@ fn whole_feeds_drain_split_commits_in_receipt_order_before_releasing_ranges() {
 fn an_embedded_feed_tells_each_new_definition_and_goes_on_over_a_drop() {
     use rtdb_domain::cell::KeyHashRange;
     use rtdb_typed_model::interest::ChangeProjection;
-    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(first) = definition() else { panic!("a table definition") };
@@ -1374,29 +1284,25 @@ fn an_embedded_feed_tells_each_new_definition_and_goes_on_over_a_drop() {
     let full = selection(ChangeProjection::Full);
     let schema = |at| (at, true, Vec::new(), 0);
     let row = |at, id: u8| (at, false, vec![id], 0);
-    let (events, cursor) = shown(db.changes(start, None, limits, &full, &ScopeFilter::Unrestricted).unwrap());
+    let (events, cursor) = shown(db.changes(start, None, limits, &full, &ScopeFilter::Database).unwrap());
     assert_eq!(events, [schema(1), schema(2), row(3, 1), schema(4), row(4, 2)], "the same definition again tells nothing");
     assert_eq!(cursor, ChangeCursor::Commit(Version(5)), "the page ends before the drop");
-    let (events, cursor) = shown(db.changes(cursor, None, limits, &full, &ScopeFilter::Unrestricted).unwrap());
+    let (events, cursor) = shown(db.changes(cursor, None, limits, &full, &ScopeFilter::Database).unwrap());
     assert_eq!(events, [schema(6), schema(7), row(8, 1)], "a row of the dropped table is not replaced");
     assert_eq!(cursor, ChangeCursor::Commit(Version(8)));
 
     let narrow = selection(ChangeProjection::Columns(["more".into()].into()));
-    let (events, cursor) = shown(db.changes(start, None, limits, &narrow, &ScopeFilter::Unrestricted).unwrap());
+    let (events, cursor) = shown(db.changes(start, None, limits, &narrow, &ScopeFilter::Database).unwrap());
     assert_eq!(events.len(), 5, "the dropped table had the column");
-    let (events, _) = shown(db.changes(cursor, Some(6), limits, &narrow, &ScopeFilter::Unrestricted).unwrap());
+    let (events, _) = shown(db.changes(cursor, Some(6), limits, &narrow, &ScopeFilter::Database).unwrap());
     assert_eq!(events, [schema(6)]);
-    assert!(db.changes(cursor, None, limits, &narrow, &ScopeFilter::Unrestricted).is_err(), "the new table does not");
-
-    let stranger = ScopeFilter::scoped(ScopeGrant { read: [b"other".to_vec()].into(), ..Default::default() });
-    let (events, _) = shown(db.changes(ChangeCursor::Commit(Version(1)), Some(5), limits, &full, &stranger).unwrap());
-    assert_eq!(events, [schema(2), schema(4)], "the declaration tells the reader that it excludes");
+    assert!(db.changes(cursor, None, limits, &narrow, &ScopeFilter::Database).is_err(), "the new table does not");
 
     let keyed = KeyedSelection::new(table(), b"one".to_vec(), KeyHashRange::new(0, 1 << 32).unwrap(), false).unwrap();
     let one = ChangeLimits { events: 1, ..limits };
     let (mut delivered, mut cursor) = (Vec::new(), start);
     while cursor != ChangeCursor::Commit(Version(8)) {
-        let (events, next) = shown(db.keyed_changes(cursor, None, one, &keyed, &ScopeFilter::Unrestricted).unwrap());
+        let (events, next) = shown(db.keyed_changes(cursor, None, one, &keyed, &ScopeFilter::Database).unwrap());
         assert!(next > cursor);
         delivered.extend(events);
         cursor = next;
@@ -1404,7 +1310,7 @@ fn an_embedded_feed_tells_each_new_definition_and_goes_on_over_a_drop() {
     assert_eq!(delivered, [schema(1), schema(2), row(3, 1), schema(4), row(4, 2), schema(6), schema(7), row(8, 1)]);
 
     let reopened = MemoryDatabase::from_full_snapshot_bytes([9; 32], &db.export_full_snapshot_bytes().unwrap()).unwrap();
-    let (events, _) = shown(reopened.changes(ChangeCursor::Commit(Version(5)), None, limits, &full, &ScopeFilter::Unrestricted).unwrap());
+    let (events, _) = shown(reopened.changes(ChangeCursor::Commit(Version(5)), None, limits, &full, &ScopeFilter::Database).unwrap());
     assert_eq!(events, [schema(6), schema(7), row(8, 1)]);
 }
 
@@ -1431,7 +1337,7 @@ fn a_commit_that_drops_a_table_shows_no_row_that_it_ended_before() {
         apply(&mut db, 3, vec![slice(20, 30, b"unit/two")]);
         apply(&mut db, 4, ops);
         let rows = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection };
-        let page = db.changes(ChangeCursor::Commit(Version(3)), None, ChangeLimits::default(), &rows, &ScopeFilter::Unrestricted).unwrap();
+        let page = db.changes(ChangeCursor::Commit(Version(3)), None, ChangeLimits::default(), &rows, &ScopeFilter::Database).unwrap();
         let Changes::Page { groups, cursor, .. } = page else { panic!("a page") };
         assert_eq!(cursor, ChangeCursor::Commit(Version(4)));
         groups.into_iter().flat_map(|group| group.events).map(|event| {
@@ -1523,71 +1429,6 @@ fn a_placement_outlives_a_drop() {
 
 /// A row is put at 2, erased at 3, and a restore to 2 undoes the batch of the erase and not the erase. The reader at 2
 /// resumes after the marker, where nothing tells of it, so each reader who may hold the row is refused as at the erase.
-#[test]
-fn a_reader_at_the_cap_of_a_restore_rebuilds_over_an_erase_of_a_row_it_may_hold() {
-    use rtdb_domain::scope::ScopeGrant;
-
-    let scoped = |label: &[u8]| ScopeFilter::scoped(ScopeGrant { read: [label.to_vec()].into(), ..Default::default() });
-    let follow = |db: &MemoryDatabase, after: u64, place: &[u8], scope: &ScopeFilter| {
-        let selection = Selection { table: table(), partition_in: [place.to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None,
-            projection: rtdb_typed_model::interest::ChangeProjection::Full };
-        db.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, scope)
-    };
-    let restored = |page: Changes, marker: u64| assert!(
-        matches!(&page, Changes::Restored { cap: Version(2), at, .. } if at.0 == marker), "{page:?}");
-    for erases in [false, true] {
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
-        def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
-        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } }]);
-        let labelled = |id, unit: &[u8]| {
-            let Mutation::Put { table, mut row } = put(id, "fox", unit) else { panic!("a put") };
-            row.columns.insert("label".into(), Term::Value(Value::Binary(b"one".to_vec())));
-            Mutation::Put { table, row }
-        };
-        apply(&mut db, 2, vec![labelled(1, b"unit/ada")]);
-        apply(&mut db, 3, vec![if erases { erase_unit(b"unit/ada") } else { labelled(2, b"unit/bob") }]);
-        // The second restore goes back to the same cap, and its marker is the one that the reader gets.
-        for (time, marker) in [(4, 4), (5, 5)] {
-            db.restore(2, Timestamp(time)).unwrap();
-            for holder in [ScopeFilter::Unrestricted, scoped(b"one")] {
-                let page = follow(&db, 2, b"one", &holder);
-                let witness_only = db.feed_span(Version(2), None, &holder).unwrap();
-                let read = |places: [&[u8]; 2]| {
-                    let sources = places.into_iter().map(|place| feeds::Source::Rows(Selection {
-                        table: table(), partition_in: [place.to_vec()].into(), partition_prefixes: BTreeSet::new(),
-                        filter: None, projection: ChangeProjection::Full,
-                    })).collect();
-                    db.merged_changes(feeds::Window {
-                        after: Version(2), through: Version(marker), limits: ChangeLimits::default(), sources,
-                        scope: &holder, now: Timestamp(time), work: Default::default(),
-                    }, |_, _, _| Ok::<_, ()>(Some(()))).unwrap()
-                };
-                let merged = read([b"two", b"one"]);
-                let reversed = read([b"one", b"two"]);
-                if erases {
-                    let Changes::Expired(ended) = page.unwrap() else { panic!("the reader may hold the erased row") };
-                    assert!(matches!(witness_only, FeedSpan::Expired(reason) if reason == ended));
-                    assert!(matches!(merged, FeedSpan::Expired(reason) if reason == ended));
-                    assert!(matches!(reversed, FeedSpan::Expired(reason) if reason == ended));
-                    let told = if holder == ScopeFilter::Unrestricted { FeedEnd::Cut { head: marker } } else { FeedEnd::Anew { at: marker } };
-                    assert_eq!((ended.end, ended.last_restore.map(|restore| (restore.cap, restore.at))),
-                        (told, Some((Version(2), Version(marker)))));
-                } else {
-                    assert!(matches!(witness_only, FeedSpan::Restored(last) if last.at == Version(marker)));
-                    assert!(matches!(merged, FeedSpan::Restored(last) if last.at == Version(marker)));
-                    assert!(matches!(reversed, FeedSpan::Restored(last) if last.at == Version(marker)));
-                    restored(page.unwrap(), marker);
-                }
-            }
-            restored(follow(&db, 2, b"one", &scoped(b"other")).unwrap(), marker);
-            restored(follow(&db, 2, b"one", &ScopeFilter::PublicOnly).unwrap(), marker);
-            restored(follow(&db, 2, b"two", &ScopeFilter::Unrestricted).unwrap(), marker);
-            restored(follow(&db, 3, b"one", &ScopeFilter::Unrestricted).unwrap(), marker);
-            assert!(matches!(follow(&db, marker, b"one", &ScopeFilter::Unrestricted).unwrap(), Changes::Page { .. }));
-        }
-    }
-}
 
 fn census_guard(db: &mut MemoryDatabase, time: u8, sealed: Vec<u8>) -> Result<Evidence, Refusal> {
     let submit = Submit {
@@ -1660,14 +1501,14 @@ fn a_unit_read_seeks_retained_members_and_masks_only_its_candidate_rows() {
     let mut query = Query { shape: Shape::Count, ..text() };
     query.predicate.partition_in.clear();
     query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) });
-    let read = |at| complete(db.read(std::slice::from_ref(&query), at, &ScopeFilter::Unrestricted, 4096, Timestamp(3), None))
+    let read = |at| complete(db.read(std::slice::from_ref(&query), at, &ScopeFilter::Database, 4096, Timestamp(3), None))
         .unwrap().result.answers.remove(0).answer;
     assert_eq!(read(Some(basis)), Answer::Count(1));
     assert_eq!(read(None), Answer::Count(1));
 
     let state = db.retained(basis).unwrap();
     let erased = BTreeSet::from([KeyId::of(b"unit/subject")]);
-    let source = source::MemorySections::new(&db, db.timed_cut(basis, state), &ScopeFilter::Unrestricted, state, &state.carries, &erased);
+    let source = source::MemorySections::new(&db, db.timed_cut(basis, state), &ScopeFilter::Database, state, &state.carries, &erased);
     let mut budget = source::Budget::new(4096);
     let range = rtdb_typed_engine::seek::unit_entries(b"unit/subject");
     let keys = complete(read::SectionSource::keys(&source, read::KeyIndex::Units, &table(), vec![range], None, &mut budget)).unwrap();
@@ -1699,7 +1540,7 @@ fn a_read_charges_a_row_by_what_it_holds_and_not_by_its_envelope() {
         shape: Shape::Rows { project: Projection::All, order: Vec::new(), limit: 1, after: None },
         staged: Default::default(), section_after: None,
     };
-    let read = |budget| complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted, budget, Timestamp(3), None));
+    let read = |budget| complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Database, budget, Timestamp(3), None));
     let Answer::Rows { rows, .. } = read(1 << 20).unwrap().result.answers.remove(0).answer else { panic!("rows") };
     let (held, envelope) = (rows[0].0.held_bytes(), rows[0].0.charged_bytes());
     assert!(held > 4 * envelope, "{held} held, {envelope} in the envelope");
@@ -1722,7 +1563,7 @@ fn a_unit_read_keeps_its_seek_in_a_mixed_batch_and_when_recording_the_answer() {
     let now = std::time::Instant::now();
     let clock = || now;
     let read = |queries: &[Query], bytes| {
-        complete(db.read(queries, None, &ScopeFilter::Unrestricted, bytes, Timestamp(2), Some(&clock))).unwrap()
+        complete(db.read(queries, None, &ScopeFilter::Database, bytes, Timestamp(2), Some(&clock))).unwrap()
     };
     let single = read(std::slice::from_ref(&named), 4096);
     assert!(single.query_dependencies[0].is_some());
@@ -1750,7 +1591,7 @@ fn an_answer_is_recorded_over_a_place_whose_rows_do_not_fit_the_memory_of_the_re
         def: data.def.def.clone().into(), visibility_column: None, uncovered_fields: BTreeSet::new(), answer: Answer::Count(40),
         section_footprint: None, series_digest: None, row_erasure: None, count_contributors: None, row_system_from: None,
     };
-    let (cut, scope, erased) = (db.cut(), ScopeFilter::Unrestricted, BTreeSet::new());
+    let (cut, scope, erased) = (db.cut(), ScopeFilter::Database, BTreeSet::new());
     let source = source::MemorySections::new(&db, cut, &scope, &db.state, &db.state.carries, &erased);
     let place = || vec![rtdb_typed_model::operators::seek::place_rows(b"one")];
     assert!(complete(source.rows(&data.def, place(), read::RowTime::Cut, &mut source::Budget::new(64 << 10))).unwrap_err().is_memory_exhausted());
@@ -1783,7 +1624,7 @@ fn closing_an_opaque_key_preserves_a_replacement_with_the_same_prefix() {
     let read = |key: Vec<u8>, at| {
         let mut query = Query { shape: Shape::Count, ..text() };
         query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(key) });
-        complete(db.read(&[query], at, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(4), None))
+        complete(db.read(&[query], at, &ScopeFilter::Database, 1 << 20, Timestamp(4), None))
             .unwrap().result.answers.remove(0).answer
     };
     assert_eq!(read(old, Some(2)), Answer::Count(0));
@@ -1809,7 +1650,7 @@ fn a_fusion_sibling_cannot_remove_the_ordinary_pages_byte_limit() {
         rank: FuseRank::Text { index: "body".into(), query: "fox".into() }, weight: F64(1.0), staged: Default::default(),
     };
     fusion.shape = Shape::Fuse { components: vec![leg.clone(), leg], limit: 1, after: None };
-    let read = |queries: &[Query]| complete(db.read_bounded(queries, None, &ScopeFilter::Unrestricted,
+    let read = |queries: &[Query]| complete(db.read_bounded(queries, None, &ScopeFilter::Database,
         1 << 22, Some(14 << 10), db.cut().system_time, None)).unwrap();
     let ordinary = read(&[text()]);
     let mixed = read(&[text(), fusion, text()]);
@@ -1846,7 +1687,7 @@ fn repeated_text_legs_share_the_complete_definition_and_keep_the_corpus() {
         weight: F64(1.0), staged: Default::default(),
     };
     query.shape = Shape::Fuse { components: vec![component.clone(), component], limit: 1, after: None };
-    let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+    let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, db.cut().system_time, None)).unwrap();
     let answer = &read.result.answers[0];
     let Answer::Fused { page, .. } = &answer.answer else { unreachable!() };
     assert_eq!(page.rows[0].0.ranks, [Some(1), Some(1)]);
@@ -1880,7 +1721,7 @@ fn an_embedded_read_proves_no_frame_and_judges_through_the_one_verifier() {
     };
     query.shape = Shape::Fuse { components: vec![component.clone(), component], limit: 4, after: None };
     let count = Query { shape: Shape::Count, ..text() };
-    let read = complete(db.read(&[count, query], None, &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+    let read = complete(db.read(&[count, query], None, &ScopeFilter::Database, 1 << 20, db.cut().system_time, None)).unwrap();
     assert!(matches!(&read.result.answers[1].answer, Answer::Fused { page, .. } if page.rows.len() == 1));
     assert_eq!(read.evidence, CutEvidence::Embedded { cut: read.cut });
     assert_eq!(db.admit_read(&read).unwrap().cut(), read.cut);
@@ -1911,7 +1752,7 @@ fn a_unit_page_resumes_exclusively_at_a_new_cut() {
     let mut query = Query { shape: Shape::UnitRows { project: Projection::All, limit: 1, after: None }, ..text() };
     query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) });
     let read = |db: &MemoryDatabase, query: &Query| {
-        let mut read = complete(db.read(std::slice::from_ref(query), None, &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+        let mut read = complete(db.read(std::slice::from_ref(query), None, &ScopeFilter::Database, 1 << 20, db.cut().system_time, None)).unwrap();
         let Answer::Rows { rows, resume } = read.result.answers.remove(0).answer else { panic!("unit rows") };
         (read.cut.basis.position(), rows.into_iter().map(|(row, _)| row.id).collect::<Vec<_>>(), resume)
     };
@@ -1943,7 +1784,7 @@ fn a_unit_page_passes_the_windows_that_hold_none_of_its_rows() {
         Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) },
         Filter::Compare { column: Column::Field("body".into()), op: rtdb_typed_model::filter::Compare::Eq, value: Value::Utf8("last".into()) },
     ]));
-    let mut read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+    let mut read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, db.cut().system_time, None)).unwrap();
     let Answer::Rows { rows, resume } = read.result.answers.remove(0).answer else { panic!("unit rows") };
     assert_eq!(rows.into_iter().map(|(row, _)| row.id).collect::<Vec<_>>(), vec![vec![5]]);
     assert_eq!(resume, None);
@@ -1973,7 +1814,7 @@ fn a_unit_page_reads_nothing_of_a_place_that_it_does_not_select() {
         query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) });
         let mut found = Vec::<((Vec<u8>, Vec<u8>), Option<Keyset>)>::new();
         loop {
-            let mut read = complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted, budget, db.cut().system_time, None)).ok()?;
+            let mut read = complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Database, budget, db.cut().system_time, None)).ok()?;
             let Answer::Rows { rows, resume } = read.result.answers.remove(0).answer else { panic!("unit rows") };
             let [(row, _)] = rows.as_slice() else { panic!("a page of one row") };
             found.push(((row.place.clone(), row.id.clone()), resume.clone()));
@@ -2005,7 +1846,7 @@ fn analytical_page_requires_one_place_a_bounded_projection_and_the_issuing_cut()
     let at = db.cut().basis;
     apply(&mut db, 2, vec![put(1, "fox", b"unit/subject")]);
     let read = |q: &Query, cut, bytes| complete(db.read_primary_page(
-        q, cut, &ScopeFilter::Unrestricted, 1 << 20, bytes, db.cut().system_time,
+        q, cut, &ScopeFilter::Database, 1 << 20, bytes, db.cut().system_time,
     ));
     let mut query = text();
     assert!(read(&query, at, 4096).is_err());
@@ -2041,7 +1882,7 @@ fn primary_rows_resume_in_storage_order_at_fresh_and_pinned_cuts() {
         query.predicate.partition_in.clear();
         let instant = std::time::Instant::now();
         let clock = || instant;
-        let mut read = complete(db.read(&[query], at, &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, Some(&clock)))
+        let mut read = complete(db.read(&[query], at, &ScopeFilter::Database, 1 << 20, db.cut().system_time, Some(&clock)))
             .unwrap();
         let Answer::Rows { rows, resume } = read.result.answers.remove(0).answer else { panic!("primary rows") };
         assert_eq!(read.result.work[0].access, read::AccessPath::PrimaryKeySeek);
@@ -2071,7 +1912,7 @@ fn primary_rows_seek_past_deleted_prefixes_to_the_first_live_row() {
         table: table(), place: b"one".to_vec(), id: vec![id], units: Default::default(),
     }).collect());
     let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false }, ..text() };
-    let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(3), None)).unwrap();
+    let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(3), None)).unwrap();
     let Answer::Rows { rows, resume } = &read.result.answers[0].answer else { panic!("expected a primary page"); };
     assert_eq!(rows.iter().map(|(row, _)| row.id.as_slice()).collect::<Vec<_>>(), [b"\x04".as_slice()]);
     assert!(resume.is_none());
@@ -2093,7 +1934,7 @@ fn single_place_rows_resume_with_a_primary_key_and_refuse_the_retired_id_cursor(
     ]);
     let read = |shape| {
         let query = Query { shape, ..text() };
-        complete(db.read(&[query], Some(2), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None))
+        complete(db.read(&[query], Some(2), &ScopeFilter::Database, 1 << 20, Timestamp(2), None))
     };
     let rows = |descending, after| Shape::Rows {
         project: Projection::All,
@@ -2138,7 +1979,7 @@ fn primary_row_continuation_does_not_require_a_second_match_in_the_window() {
             op: Compare::Eq,
             value: Value::Utf8("match".into()),
         });
-        complete(db.read(&[query], Some(2), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap()
+        complete(db.read(&[query], Some(2), &ScopeFilter::Database, 1 << 20, Timestamp(2), None)).unwrap()
     };
     let ordered = |after| Shape::Rows {
         project: Projection::All,
@@ -2170,7 +2011,7 @@ fn empty_primary_window_needs_the_end_of_the_sparse_key_range() {
     query.predicate.filter = Some(Filter::Compare {
         column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("match".into()),
     });
-    let read = |db: &MemoryDatabase, at| complete(db.read(std::slice::from_ref(&query), Some(at), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(3), None));
+    let read = |db: &MemoryDatabase, at| complete(db.read(std::slice::from_ref(&query), Some(at), &ScopeFilter::Database, 1 << 20, Timestamp(3), None));
     let drained = read(&db, 2).unwrap();
     assert!(matches!(&drained.result.answers[0].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
     assert!(drained.query_dependencies[0].is_some());
@@ -2211,7 +2052,7 @@ fn a_page_behind_deleted_rows_is_empty_with_a_cursor_that_goes_on() {
                 },
                 ..text()
             };
-            let page = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(1_000), None)).unwrap();
+            let page = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(1_000), None)).unwrap();
             let Answer::Rows { rows, resume } = &page.result.answers[0].answer else { panic!("expected rows") };
             empty += usize::from(rows.is_empty());
             found.extend(rows.iter().map(|(row, _)| row.id.clone()));
@@ -2247,7 +2088,7 @@ fn the_query_witness_of_an_early_page_guards_the_ids_up_to_its_cursor() {
     }
     apply(&mut db, step, vec![write(key(3_000))]);
     let query = Query { shape: Shape::Rows { project: Projection::All, order: vec![], limit: 1, after: None }, ..text() };
-    let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(100), None)).unwrap();
+    let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(100), None)).unwrap();
     let Answer::Rows { rows, resume: Some(cursor) } = &read.result.answers[0].answer else { panic!("expected an early page") };
     assert!(rows.is_empty());
     let (last, _) = read::primary_position(cursor).unwrap();
@@ -2295,7 +2136,7 @@ fn primary_rows_resume_empty_window_and_system_from_on_plain_and_timeline_tables
         query.predicate.filter = Some(Filter::Compare {
             column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("match".into()),
         });
-        let read = complete(db.read(std::slice::from_ref(&query), Some(3), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(3), None)).unwrap();
+        let read = complete(db.read(std::slice::from_ref(&query), Some(3), &ScopeFilter::Database, 1 << 20, Timestamp(3), None)).unwrap();
         pages += 1;
         let answer = &read.result.answers[0];
         let Answer::Rows { rows, resume } = &answer.answer else { panic!("expected rows") };
@@ -2353,7 +2194,7 @@ fn primary_rows_resume_empty_window_and_system_from_on_plain_and_timeline_tables
         query.predicate.filter = Some(Filter::Compare {
             column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("match".into()),
         });
-        let read = complete(tdb.read(std::slice::from_ref(&query), Some(3), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(30), None)).unwrap();
+        let read = complete(tdb.read(std::slice::from_ref(&query), Some(3), &ScopeFilter::Database, 1 << 20, Timestamp(30), None)).unwrap();
         tpages += 1;
         let answer = &read.result.answers[0];
         let Answer::Rows { rows, resume } = &answer.answer else { panic!("expected rows") };
@@ -2368,159 +2209,9 @@ fn primary_rows_resume_empty_window_and_system_from_on_plain_and_timeline_tables
     assert_eq!(ttimes, vec![Some(30)]);
 }
 
-#[test]
-fn hidden_winners_and_staged_rows_cross_only_a_drained_primary_frontier() {
-    use rtdb_typed_model::filter::{Column, Keyset, OrderKey};
-    use rtdb_typed_model::query::Staged;
-    use rtdb_domain::scope::ScopeGrant;
-
-    let scope = ScopeFilter::scoped(ScopeGrant { read: [b"public".to_vec()].into(), ..Default::default() });
-    for descending in [false, true] {
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        let id = |n: u8| if descending { 255 - n } else { n };
-        let Mutation::Define(mut def) = definition() else { unreachable!() };
-        def.indexes.clear();
-        def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
-        let committed = |n, label: &[u8]| {
-            let mut op = put(id(n), "committed", b"fixture/primary");
-            let Mutation::Put { row, .. } = &mut op else { unreachable!() };
-            row.columns.insert("label".into(), Term::Value(Value::Binary(label.to_vec())));
-            op
-        };
-        apply(&mut db, 1, vec![
-            Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } },
-            committed(1, b"public"), committed(2, b"public"), committed(3, b"public"),
-        ]);
-        apply(&mut db, 2, vec![committed(1, b"hidden")]);
-        let staged = |n, label: &[u8]| Row {
-            id: vec![id(n)], place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: None,
-            units: [b"fixture/primary".to_vec()].into(),
-            columns: [("label".into(), Value::Binary(label.to_vec()))].into(),
-        };
-        let mut query = Query {
-            shape: Shape::Rows {
-                project: Projection::All, order: vec![OrderKey { column: Column::Id, descending }], limit: 1, after: None,
-            },
-            staged: Staged::new(vec![staged(2, b"hidden"), staged(3, b"hidden"), staged(250, b"public")], vec![]).unwrap(),
-            ..text()
-        };
-        let read = |db: &MemoryDatabase, query: &Query| complete(db.read(
-            std::slice::from_ref(query), None, &scope, 1 << 20, Timestamp(3), None,
-        ));
-        let page = read(&db, &query).unwrap();
-        let Answer::Rows { rows, resume: None } = &page.result.answers[0].answer else { panic!("terminal staged row") };
-        assert_eq!(rows, &vec![(staged(250, b"public"), AdapterOrigin::Staged)]);
-        apply(&mut db, 3, vec![committed(127, b"public")]);
-        let page = read(&db, &query).unwrap();
-        let Answer::Rows { rows, resume: Some(shown) } = &page.result.answers[0].answer else { panic!("a full page") };
-        assert_eq!(rows[0].0.id, vec![id(127)], "a restricted page reads on past the window that found no row");
-        assert!(page.query_dependencies[0].is_some());
-        assert_eq!(shown, &Keyset(vec![Value::Binary(rtdb_storage_encoding::row_key::row_key(b"one", &[id(127)]))]));
-        query.staged = Staged::new(vec![staged(2, b"hidden"), staged(3, b"public"), staged(250, b"public")], vec![]).unwrap();
-        let page = read(&db, &query).unwrap();
-        let Answer::Rows { rows, resume: Some(bound) } = &page.result.answers[0].answer else { panic!("frontier replacement") };
-        assert_eq!(rows, &vec![(staged(3, b"public"), AdapterOrigin::Staged)]);
-        assert!(page.query_dependencies[0].is_some());
-        let Shape::Rows { after, .. } = &mut query.shape else { unreachable!() };
-        *after = Some(bound.clone());
-        let pinned = read(&db, &query).unwrap();
-        let Answer::Rows { rows, resume: Some(next) } = &pinned.result.answers[0].answer else { panic!("lookahead") };
-        assert_eq!(rows[0].0.id, vec![id(127)]);
-        let mut tail = query.clone();
-        let Shape::Rows { after, .. } = &mut tail.shape else { unreachable!() };
-        *after = Some(next.clone());
-        let last = read(&db, &tail).unwrap();
-        let Answer::Rows { rows, resume: None } = &last.result.answers[0].answer else { panic!("staged suffix") };
-        assert_eq!(rows, &vec![(staged(250, b"public"), AdapterOrigin::Staged)]);
-
-        apply(&mut db, 4, vec![
-            Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![id(127)], units: Default::default() },
-            committed(2, b"public"), committed(42, b"public"),
-        ]);
-        let changed = complete(db.read(
-            std::slice::from_ref(&query), None, &scope, 1 << 20, Timestamp(4), None,
-        )).unwrap();
-        let Answer::Rows { rows, resume: Some(_) } = &changed.result.answers[0].answer else { panic!("changed suffix") };
-        assert_eq!(rows[0].0.id, vec![id(42)]);
-    }
-}
 
 /// Two databases that differ only in rows which the reader may not read give it the same pages, cursors and refusals. The
 /// hidden rows fill more than one window, so a page that ended with its window would name one of them.
-#[test]
-fn hidden_rows_change_no_page_cursor_or_refusal_of_a_restricted_reader() {
-    use rtdb_typed_model::filter::{Column, Keyset, OrderKey};
-    use rtdb_domain::scope::ScopeGrant;
-
-    let scope = ScopeFilter::scoped(ScopeGrant { read: [b"public".to_vec()].into(), ..Default::default() });
-    let id = |n: u16| n.to_be_bytes().to_vec();
-    let world = |hidden: bool| {
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        let Mutation::Define(mut def) = definition() else { unreachable!() };
-        def.indexes.clear();
-        def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
-        let row = |n: u16, label: &[u8]| {
-            let mut op = put(0, "committed", b"fixture/primary");
-            let Mutation::Put { row, .. } = &mut op else { unreachable!() };
-            row.id = id(n);
-            row.columns.insert("label".into(), Term::Value(Value::Binary(label.to_vec())));
-            op
-        };
-        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } }]);
-        apply(&mut db, 2, vec![row(1500, b"public"), row(3000, b"public"), row(4500, b"public")]);
-        // The later commits stand in both databases, so that only the hidden rows tell them apart.
-        for at in 0..24u8 {
-            let first = if at < 12 { 1501 } else { 3001 - 1200 } + u16::from(at) * 100;
-            let secret = (first..first + 100).filter(|_| hidden).map(|n| row(n, b"secret"));
-            apply(&mut db, at + 3, std::iter::once(row(4500, b"public")).chain(secret).collect());
-        }
-        db
-    };
-    let (without, with) = (world(false), world(true));
-    let read = |db: &MemoryDatabase, query: &Query| complete(db.read(
-        std::slice::from_ref(query), None, &scope, 1 << 24, Timestamp(30), None,
-    )).map(|page| page.result.answers[0].answer.clone()).map_err(|refused| refused.reason.code);
-    let pages = |db: &MemoryDatabase, shape: &dyn Fn(Option<Keyset>) -> Shape| {
-        let (mut pages, mut after) = (Vec::new(), None);
-        loop {
-            let answer = read(db, &Query { shape: shape(after.take()), ..text() }).unwrap();
-            let Answer::Rows { rows, resume } = answer else { panic!("a page of rows") };
-            let shown: Vec<_> = rows.iter().map(|(row, _)| row.id.clone()).collect();
-            if let Some(resume) = &resume {
-                let last = rtdb_storage_encoding::row_key::row_key(b"one", shown.last().expect("a page before the last holds a row"));
-                assert_eq!(resume, &Keyset(vec![Value::Binary(last)]), "the cursor is the last row shown");
-            }
-            pages.push((shown, resume.clone()));
-            match resume {
-                Some(resume) => after = Some(resume),
-                None => return pages,
-            }
-        }
-    };
-    for limit in [1, 2, 3] {
-        for descending in [false, true] {
-            let ordered = move |after| Shape::Rows {
-                project: Projection::All, order: vec![OrderKey { column: Column::Id, descending }], limit, after,
-            };
-            let told = pages(&with, &ordered);
-            assert_eq!(told, pages(&without, &ordered));
-            assert_eq!(told.iter().map(|(rows, _)| rows.len()).sum::<usize>(), 3);
-        }
-        let primary = move |after| Shape::PrimaryRows { project: Projection::All, limit, after, include_system_from: false };
-        assert_eq!(pages(&with, &primary), pages(&without, &primary));
-        // An order over places holds what one window holds of the rows that the reader may see, or refuses.
-        let mut across = Query {
-            shape: Shape::Rows {
-                project: Projection::All, order: vec![OrderKey { column: Column::Id, descending: false }], limit, after: None,
-            },
-            ..text()
-        };
-        across.predicate.partition_in.insert(b"two".to_vec());
-        let told = read(&with, &across);
-        assert_eq!(told, read(&without, &across));
-        assert_eq!(told.is_ok(), limit > 1, "{told:?}");
-    }
-}
 
 #[test]
 fn unindexed_rows_refuse_an_order_that_needs_a_full_sort() {
@@ -2535,7 +2226,7 @@ fn unindexed_rows_refuse_an_order_that_needs_a_full_sort() {
         },
         ..text()
     };
-    let refused = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None))
+    let refused = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(2), None))
         .err().expect("unindexed order refuses");
     assert_eq!(refused.reason.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
 }
@@ -2567,7 +2258,7 @@ fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
     assert_eq!(db.cut().basis.position(), 1);
 
     apply(&mut db, 3, vec![put(1, "fox", b"fixture/u1")]);
-    assert_eq!(submit(&mut db, 4, vec![condition.clone()], &ScopeFilter::PublicOnly.for_decision()), Err(Refusal::ConstraintAboveWriter));
+    assert_eq!(submit(&mut db, 4, vec![condition.clone()], &ScopeFilter::Denied.for_decision()), Err(Refusal::ConstraintAboveWriter));
     let remove = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() };
     assert!(matches!(submit(&mut db, 5, vec![condition.clone(), put(2, "fox", b"fixture/u2"), remove], &writer), Ok(Evidence::Applied { .. })));
     assert!(matches!(submit(&mut db, 6, vec![condition, put(3, "fox", b"fixture/u3")], &writer), Err(Refusal::Duplicate { .. })));
@@ -2642,7 +2333,7 @@ fn uniqueness_enforces_covered_live_staged_ordered_index_and_checks_visibility()
 
     // Visibility enforcement applies to staged unique checks just like active indexes.
     assert_eq!(
-        submit(&mut db, 5, vec![unique_of("fox")], &ScopeFilter::PublicOnly.for_decision()),
+        submit(&mut db, 5, vec![unique_of("fox")], &ScopeFilter::Denied.for_decision()),
         Err(Refusal::ConstraintAboveWriter),
     );
     // Duplicate against committed row refuses with Duplicate.
@@ -2686,7 +2377,7 @@ fn describe_reports_stage_coverage_at_the_selected_cut() {
 
     let describe: Query = read::Read::Describe { table: table() }.into();
     let at = |cut| {
-        let answers = complete(db.read(std::slice::from_ref(&describe), cut, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(20), None))
+        let answers = complete(db.read(std::slice::from_ref(&describe), cut, &ScopeFilter::Database, 1 << 20, Timestamp(20), None))
             .unwrap().result.answers;
         let Answer::Described(answer) = answers.into_iter().next().unwrap().answer else { panic!("described") };
         answer
@@ -2696,7 +2387,7 @@ fn describe_reports_stage_coverage_at_the_selected_cut() {
     assert!(historical.added.is_empty());
     assert!(historical.staged.is_empty());
     assert_eq!(at(None).staged, historical.staged);
-    assert!(complete(db.read(&[describe], None, &ScopeFilter::PublicOnly, 1 << 20, Timestamp(20), None)).is_err());
+    assert!(complete(db.read(&[describe], None, &ScopeFilter::Denied, 1 << 20, Timestamp(20), None)).is_err());
 }
 
 fn text() -> Query {
@@ -2709,7 +2400,7 @@ fn text() -> Query {
 }
 
 fn hits(db: &MemoryDatabase, at: Option<u64>) -> Vec<(Vec<u8>, rtdb_typed_model::model::F64)> {
-    let read = complete(db.read(&[text()], at, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
+    let read = complete(db.read(&[text()], at, &ScopeFilter::Database, 1 << 20, Timestamp(20), None)).unwrap();
     let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
     page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect()
 }
@@ -2728,7 +2419,7 @@ fn report_work_changes_no_answers_cuts_cursors_witnesses_or_admission() {
     let at = Some(db.cut().basis.position());
     let tick = std::time::Instant::now();
     let clock = || tick;
-    let read = |budget, clock: Option<read::WorkClock<'_>>| complete(db.read(&queries, at, &ScopeFilter::Unrestricted, budget, Timestamp(20), clock));
+    let read = |budget, clock: Option<read::WorkClock<'_>>| complete(db.read(&queries, at, &ScopeFilter::Database, budget, Timestamp(20), clock));
 
     let plain = read(1 << 20, None).unwrap();
     let profiled = read(1 << 20, Some(&clock)).unwrap();
@@ -2751,80 +2442,6 @@ fn report_work_changes_no_answers_cuts_cursors_witnesses_or_admission() {
     assert_eq!(count.member_roots, 0);
 }
 
-#[test]
-fn report_work_counts_distinct_admitted_key_in_roots_without_matching_rows() {
-    use rtdb_typed_model::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
-    use rtdb_typed_model::submit::Instant;
-    use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
-
-    let mut root = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut data) = definition() else { unreachable!() };
-    data.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } });
-    let registry = TableName::new("app", "registry").unwrap();
-    let def = TableDef {
-        table: registry.clone(),
-        columns: vec![
-            ColumnDef { name: "rank".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
-            ColumnDef { name: "destination".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
-            ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
-        ],
-        indexes: vec![IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "destination".into()] } }],
-        valid_mode: true.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
-    };
-    apply(&mut root, 1, vec![Mutation::Define(data), Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } }]);
-    let grant = |member: &[u8], label: &[u8], unit: &[u8], rank, from| Mutation::Put {
-        table: registry.clone(),
-        row: PutRow {
-            id: format!("grant-{rank}").into_bytes(), place: b"registry".to_vec(), units: BTreeSet::from([unit.to_vec()]),
-            valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(from + 10)), expires: None,
-            columns: BTreeMap::from([
-                ("rank".into(), Term::Value(Value::Int64(rank))),
-                ("destination".into(), Term::Value(Value::Binary(member.to_vec()))),
-                ("label".into(), Term::Value(Value::Binary(label.to_vec()))),
-            ]),
-        },
-    };
-    let Mutation::Put { table: data_table, mut row } = put(1, "fox", b"unit/data") else { unreachable!() };
-    row.place = b"tenant\0data".to_vec();
-    apply(&mut root, 2, vec![
-        Mutation::Put { table: data_table, row },
-        grant(b"tenant\0data", b"clear", b"unit/one", 1, 0),
-        grant(b"tenant\0empty", b"clear", b"unit/two", 2, 0),
-        grant(b"tenant\0hidden", b"private", b"unit/three", 3, 0),
-        grant(b"tenant\0erased", b"clear", b"unit/erase", 4, 0),
-    ]);
-    apply(&mut root, 3, vec![grant(b"tenant\0empty", b"clear", b"unit/two", 5, 10)]);
-    let query = Query {
-        predicate: Predicate {
-            table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
-            valid: ValidSelect::All,
-            filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
-                registry: MembershipRegistry {
-                    table: registry, index: "ordered".into(), partition_key: b"registry".to_vec(),
-                    valid: Some(ValidSelect::All), member_column: "destination".into(),
-                },
-                selector: MembershipSelector::Range { lower: None, upper: None },
-            }), residual: None }),
-        },
-        shape: Shape::Count, staged: Default::default(), section_after: None,
-    };
-    let scope = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([b"clear".to_vec()]), write: BTreeSet::new() });
-    let fork = root.fork([2; 16], root.cut().basis.position(), [8; 32]).unwrap();
-    let at = Some(fork.cut().basis.position());
-    let tick = std::time::Instant::now();
-    let clock = || tick;
-    let read = |scope: &ScopeFilter| {
-        complete(fork.read(std::slice::from_ref(&query), at, scope, 1 << 20, Timestamp(4), Some(&clock)))
-            .unwrap().result
-    };
-    assert_eq!(read(&ScopeFilter::Unrestricted).work[0].member_roots, 4);
-    assert_eq!(read(&scope).work[0].member_roots, 3);
-
-    apply(&mut root, 4, vec![Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([b"unit/erase".to_vec()]) })]);
-    let masked = read(&scope);
-    assert_eq!(masked.answers[0].answer, Answer::Count(1));
-    assert_eq!(masked.work[0].member_roots, 2);
-}
 
 #[test]
 fn disabling_work_leaves_the_report_unallocated_and_does_not_read_the_work_clock() {
@@ -2837,7 +2454,7 @@ fn disabling_work_leaves_the_report_unallocated_and_does_not_read_the_work_clock
     let start = Instant::now();
     let clock = || start + Duration::from_nanos(reads.fetch_add(1, Ordering::Relaxed));
     let query = [text()];
-    let read = |enabled: bool| complete(db.read(&query, None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(20),
+    let read = |enabled: bool| complete(db.read(&query, None, &ScopeFilter::Database, 1 << 20, Timestamp(20),
         enabled.then_some(&clock as read::WorkClock<'_>))).unwrap();
 
     let plain = read(false);
@@ -2871,7 +2488,7 @@ fn a_commit_position_and_ordinal_index_orders_the_requests_of_two_commits() {
     let mut query = text();
     let by = |name: &str| OrderKey { column: Column::Field(name.into()), descending: false };
     query.shape = Shape::Rows { project: Projection::All, order: vec![by("committed"), by("ordinal")], limit: 20, after: None };
-    let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
+    let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(20), None)).unwrap();
     let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
     let ids: Vec<u8> = rows.iter().map(|(row, _)| row.id[0]).collect();
     assert_eq!(ids, vec![2, 1, 4, 3], "the first commit's requests by ordinal, then the second's: (version, ordinal) is the submission order");
@@ -2891,7 +2508,7 @@ fn held_answer_handles_stay_fixed_width_and_lapse_at_the_floor() {
     query.predicate.partition_in.clear();
     query.predicate.filter = Some(Filter::KeyIn { union, residual: None });
     let capture = |db: &MemoryDatabase, query| {
-        complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 24, db.cut().system_time, None))
+        complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 24, db.cut().system_time, None))
             .unwrap().query_dependencies.into_iter().next().flatten().unwrap()
     };
     let narrow = capture(&db, Query { shape: Shape::Count, ..text() });
@@ -2939,7 +2556,7 @@ fn a_wide_read_recipe_round_trips_into_an_ordered_memory_guard() {
     query.predicate.filter = Some(Filter::Compare {
         column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("x".repeat(3 << 20)),
     });
-    let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 24, Timestamp(1), None)).unwrap();
+    let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 24, Timestamp(1), None)).unwrap();
     let answer = read.query_dependencies.into_iter().next().flatten().unwrap();
     assert!(answer.recipe.len() > rtdb_typed_model::submit::SUBMIT_ENVELOPE.max_bytes_per_operation as usize);
     assert!(answer.recipe.len() <= READ_ENVELOPE_BYTES);
@@ -2962,7 +2579,7 @@ fn a_held_answer_lapses_only_when_erasure_reaches_its_admitted_units() {
     apply(&mut db, 2, vec![put(1, "inside", b"selected"), outside]);
 
     let query = Query { shape: Shape::Count, ..text() };
-    let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
+    let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(2), None)).unwrap();
     let guard = read.query_dependencies.into_iter().next().flatten().unwrap().guard();
     let erase = |unit: &[u8]| Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([unit.to_vec()]) });
     let submit = |db: &mut MemoryDatabase, time: u8| {
@@ -2996,7 +2613,7 @@ fn empty_ordered_guards_retain_their_bounds_and_replay_short_projected_pages() {
         row.expires = expires;
         op
     };
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let capture = |db: &MemoryDatabase, lower, expected: &[u8]| {
         let column = Column::Field("n".into());
         let order = vec![OrderKey { column: column.clone(), descending: false }];
@@ -3027,7 +2644,7 @@ fn empty_ordered_guards_retain_their_bounds_and_replay_short_projected_pages() {
     assert!(wide[0].0 < narrow[0].0);
     assert_eq!(wide[0].1, narrow[0].1);
     assert!(db.open_query_replay(&QueryWitness { sealed: ten.sealed.clone(), recipe: eleven.recipe.clone() }, &BTreeSet::new()).is_err());
-    assert_eq!(judge(&mut db, 2, &ten, &ScopeFilter::PublicOnly, Vec::new()), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
+    assert_eq!(judge(&mut db, 2, &ten, &ScopeFilter::Denied, Vec::new()), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
     apply(&mut db, 3, vec![row(2, 12, "outside", None)]);
     assert_eq!(db.match_witness(a.witness(), Use::Unchanged, &scope, Timestamp(3), false, &BTreeSet::new()).unwrap(), None);
     apply(&mut db, 4, vec![row(1, 10, "first", None)]);
@@ -3062,7 +2679,7 @@ fn answer_guard_compares_the_count_after_a_matching_write() {
     apply(&mut db, 1, vec![Mutation::Define(def)]);
     apply(&mut db, 2, vec![put(1, "before", b"unit/subject")]);
     let query = Query { shape: Shape::Count, ..text() };
-    let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
+    let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(2), None)).unwrap();
     let sealed = read.query_dependencies.into_iter().next().flatten().unwrap();
     let check = |db: &mut MemoryDatabase, time, sealed: QueryWitness| {
         let request = Submit {
@@ -3108,7 +2725,7 @@ fn a_spatial_answer_guard_replays_the_scored_page_after_its_logical_cursor() {
         Mutation::Put { table, row }
     };
     apply(&mut db, 2, vec![point(1, 0.0), point(2, 1.0), point(3, 2.0)]);
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let mut query = Query {
         shape: Shape::Spatial {
             index: "by_point".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) },
@@ -3148,7 +2765,7 @@ fn a_live_distance_page_over_shapes_or_points_depends_on_no_leaf_past_its_lookah
     use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
     use rtdb_typed_model::{model::F64, query::SpatialArea};
 
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     for ty in [ColumnType::Geometry, ColumnType::Point] {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -3191,7 +2808,7 @@ fn a_live_spatial_page_wakes_for_its_rows_and_lookahead_and_for_nothing_ranked_p
         Mutation::Put { table, row }
     };
     let delete = |id: u8| Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![id], units: Default::default() };
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     // The page holds 1 and 2, and 3 is its lookahead. Row 4 stands in the same search ring, well past the lookahead.
     let woken = |area: SpatialArea, limit: u32, change: Mutation| {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -3274,7 +2891,7 @@ fn exact_vector_footprints_omit_router_sections_while_approximate_fallback_keeps
             },
             ..text()
         };
-        let read = complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(9), None)).unwrap();
+        let read = complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Database, 1 << 20, Timestamp(9), None)).unwrap();
         let Answer::Nearest { page, .. } = &read.result.answers[0].answer else { panic!("expected nearest answer") };
         page.footprint.derived.clone().expect("vector derived footprint")
     };
@@ -3343,7 +2960,7 @@ fn x13_4_erased_ranked_document_stays_absent_across_erase_restore_and_fork() {
         },
         ..text()
     };
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let ranked_ids = |target: &MemoryDatabase, query: &Query| -> Vec<Vec<u8>> {
         let read = complete(target.read(std::slice::from_ref(query), None, &scope, 1 << 20, Timestamp(20), None)).unwrap();
         match &read.result.answers[0].answer {
@@ -3405,7 +3022,7 @@ fn covered_spatial_reads_match_an_unpruned_scan_across_the_seam_poles_moves_dele
     live.remove(&9);
     apply(&mut db, 3, vec![point(7, [2.29, 48.86]), Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![9], units: Default::default() }]);
 
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let at = db.cut().basis.position();
     let served = |area: SpatialArea| {
         let mut query = Query {
@@ -3493,7 +3110,7 @@ fn a_region_page_merges_its_places_in_one_leaf_order_and_holds_more_than_a_ranki
     let mut expected: Vec<_> = points.iter().map(|&(id, place, at)| (leaf_of(at).raw(), vec![id], place.to_vec())).collect();
     expected.sort_unstable();
 
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let at = db.cut().basis.position();
     let mut query = Query {
         shape: Shape::Spatial {
@@ -3566,7 +3183,7 @@ fn a_region_defers_a_wide_tied_point_until_its_page_needs_it() {
         },
         ..text()
     };
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let mut filtered = query.clone();
     filtered.predicate.filter = Some(rtdb_typed_model::filter::Filter::Compare {
         column: rtdb_typed_model::filter::Column::Field("body".into()),
@@ -3620,7 +3237,7 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
     let empty = Geometry::new(Kind::Polygon, Coords::Empty, wgs84.clone());
     apply(&mut db, 2, vec![shape(1, &holed), shape(2, &seam), shape(3, &point), shape(4, &empty)]);
 
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let region = |geometry: &Geometry, distance_m: Option<f64>, limit: u32| Query {
         shape: Shape::Spatial {
             index: "by_shape".into(),
@@ -3761,7 +3378,7 @@ fn spatial_relations_test_stored_points_and_shapes_against_the_region_including_
     ]);
     let at = db.cut().basis.position();
     let read = |shape| complete(db.read(
-        &[Query { shape, ..text() }], Some(at), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(3), None,
+        &[Query { shape, ..text() }], Some(at), &ScopeFilter::Database, 1 << 20, Timestamp(3), None,
     ));
     let region = |relation| SpatialArea::Intersects { wkb: square.clone(), relation, distance_m: None };
     let ids = |index: &str, area| {
@@ -3824,7 +3441,6 @@ fn spatial_relations_test_stored_points_and_shapes_against_the_region_including_
 fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_inside_dense_matches() {
     use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
     use rtdb_typed_model::{model::F64, query::{JoinCursor, JoinRight, SpatialArea, SpatialRelation}};
-    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -3907,7 +3523,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
         }
     };
     let sorted = |mut pairs: Vec<(u8, u8)>| { pairs.sort_unstable(); pairs };
-    let unrestricted = ScopeFilter::Unrestricted;
+    let unrestricted = ScopeFilter::Database;
     // Each pair appears once, however many cells the two shapes share. The hole excludes the point inside it from
     // the polygon, the line meets the box across the antimeridian, and equal positions are both paired.
     let expected = vec![(1, 11), (1, 14), (1, 16), (2, 13), (3, 12), (3, 14)];
@@ -3930,12 +3546,6 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     let Shape::SpatialJoin { right, .. } = &mut misses.shape else { unreachable!() };
     right.staged = rtdb_typed_model::query::Staged::new(Vec::new(), (11..=16).map(|id| (b"two".to_vec(), vec![id])).collect()).unwrap();
     assert_eq!(pairs(&db, &unrestricted, misses).unwrap(), (Vec::new(), 1));
-
-    // A reader who may not read the right side's place finds no match there, as if the place were empty.
-    let scoped = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), write: BTreeSet::new() });
-    let read = complete(db.read(&[join(None, 100)], None, &scoped, 1 << 20, Timestamp(9), None)).unwrap();
-    let Answer::Joined { right, resume: None, .. } = &read.result.answers[0].answer else { panic!("a complete join page") };
-    assert!(right.iter().all(|page| page.rows.is_empty()));
 
     // A join cursor names its own left page and refuses a skip past it.
     let mut past = join(None, 100);
@@ -4006,7 +3616,6 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
 #[test]
 fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_resumes_only_its_ranking() {
     use rtdb_typed_model::{model::{F32, F64}, query::{JoinRight, Nearness}};
-    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -4080,7 +3689,7 @@ fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_res
         }
     };
     let by_id = |listed: &Listed, id: u8| listed.iter().find(|(left, ..)| *left == id).cloned().expect("every ranked fact is listed");
-    let unrestricted = ScopeFilter::Unrestricted;
+    let unrestricted = ScopeFilter::Database;
     let at = db.cut().basis.position();
 
     let (whole, count) = pages(&db, &unrestricted, at, nearest(5_000.0, 2, 8)).unwrap();
@@ -4164,11 +3773,6 @@ fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_res
     *after = cursor.ranked_left().cloned();
     assert!(pages(&db, &unrestricted, at, own_cursor).is_err());
 
-    // A reader who may not read the right side's place finds no neighbour there, as if the place were empty.
-    let scoped = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), write: BTreeSet::new() });
-    let (hidden, _) = pages(&db, &scoped, at, nearest(5_000.0, 2, 8)).unwrap();
-    assert_eq!(hidden.len(), 3);
-    assert!(hidden.iter().all(|(_, near, more)| near.is_empty() && !more));
     // Staged right retractions leave a located fact with no neighbour, still located.
     let mut staged = nearest(5_000.0, 2, 8);
     let Shape::NearestJoin { right, .. } = &mut staged.shape else { unreachable!() };
@@ -4255,7 +3859,7 @@ fn a_spatial_index_evaluates_any_subset_of_filter_fields_from_postings() {
         let now = Timestamp(9);
         let covered = rows.iter().filter(|row| query.predicate.matches(row)).count() as u64;
         let clock = std::time::Instant::now;
-        let read = complete(db.read(&[query], Some(at), &ScopeFilter::Unrestricted, 1 << 20, now, Some(&clock))).unwrap();
+        let read = complete(db.read(&[query], Some(at), &ScopeFilter::Database, 1 << 20, now, Some(&clock))).unwrap();
         let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("spatial page") };
         assert!(read.result.work[0].rows_examined <= covered);
         let record = read.query_dependencies[0].as_ref().expect("recorded spatial answer");
@@ -4312,7 +3916,7 @@ fn an_embedded_ranked_guard_resumes_between_valid_slices_in_a_family() {
     let place = b"team\0first";
     apply(&mut db, 1, vec![Mutation::Define(def), note(place, 10, 40, "fox")]);
     apply(&mut db, 2, vec![note(place, 20, 30, "owl")]);
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let mut query = text();
     query.predicate.partition_in.clear();
     query.predicate.partition_prefixes.insert(b"team".to_vec());
@@ -4347,16 +3951,14 @@ fn an_embedded_ranked_guard_resumes_between_valid_slices_in_a_family() {
 
 #[test]
 fn an_exact_vector_answer_guard_compares_the_ranked_continuation() {
-    vector_answer_guard(rtdb_typed_model::query::Nearness::Exact, ScopeFilter::Unrestricted);
+    vector_answer_guard(rtdb_typed_model::query::Nearness::Exact, ScopeFilter::Database);
 }
 
 #[test]
 fn a_scoped_flat_vector_answer_guard_compares_an_approximate_continuation() {
-    use rtdb_domain::scope::ScopeGrant;
 
     vector_answer_guard(
         rtdb_typed_model::query::Nearness::Approximate { recall: rtdb_typed_model::model::F64(0.9) },
-        ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), write: BTreeSet::new() }),
     );
 }
 
@@ -4397,7 +3999,7 @@ fn vector_answer_guard(mode: rtdb_typed_model::query::Nearness, scope: ScopeFilt
     assert_eq!((served.examined, served.beyond), (3, 1));
     assert_eq!(served.mode, mode);
     if mode != Nearness::Exact {
-        assert!(complete(db.read(&[query.clone()], Some(at), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None))
+        assert!(complete(db.read(&[query.clone()], Some(at), &ScopeFilter::Database, 1 << 20, Timestamp(2), None))
             .unwrap().query_dependencies[0].is_some());
     }
     assert_eq!((page.rows[0].0).0.id, vec![1]);
@@ -4503,225 +4105,16 @@ fn scoped_vector_pages(
     }
 }
 
-#[test]
-fn an_unreturned_contender_can_replace_the_winner_without_editing_it() {
-    use rtdb_typed_model::query::Staged;
-    use rtdb_domain::scope::ScopeGrant;
 
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![scoped_vector_table(rtdb_typed_model::model::KEY_PREFIX)]);
-    let point = |id, vector| put_scoped_vector(scoped_vector(b"one", id, vector, "keep", b""));
-    apply(&mut db, 2, vec![point(1, (0.0, 1.0)), point(2, (-1.0, 0.0))]);
-    let mut query = scoped_vector_query(&[b"one"], Staged::new(vec![], vec![]).unwrap());
-    let Shape::Vector { limit, .. } = &mut query.shape else { unreachable!() };
-    *limit = 1;
-    let scope = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), write: BTreeSet::new() });
-    let capture = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &scope,
-        1 << 20, db.cut().system_time, None)).unwrap();
-    let first = capture(&db);
-    let Answer::Nearest { page, .. } = &first.result.answers[0].answer else { unreachable!() };
-    assert_eq!(page.rows[0].0.0.id, vec![1]);
-    let guard = first.query_dependencies[0].clone().unwrap().guard();
-    let check = |db: &mut MemoryDatabase, time: u8, visibility: &DecisionScope| db.submit(&Submit {
-        blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-        guards: vec![guard.clone()], ops: Vec::new(), within: None,
-    }, [4; 32], visibility, Timestamp(i64::from(time)));
-    let visibility = scope.clone().for_decision();
-    assert_eq!(check(&mut db, 3, &DecisionScope::unrestricted()), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
-    apply(&mut db, 4, vec![point(2, (-1.0, 1.0))]);
-    assert!(matches!(check(&mut db, 5, &visibility), Ok(Evidence::Validated { .. })));
-    apply(&mut db, 6, vec![point(2, (1.0, 0.0))]);
-    let competitor = db.head;
-    assert_eq!(check(&mut db, 7, &visibility), Err(Refusal::AssertFailed { guard: 0, competitor: Some(competitor) }));
-    let fresh = capture(&db);
-    let Answer::Nearest { page, .. } = &fresh.result.answers[0].answer else { unreachable!() };
-    assert_eq!(page.rows[0].0.0.id, vec![2]);
-}
 
-#[test]
-fn a_delayed_vector_refill_expires_the_staged_winner_without_unmasking_its_base() {
-    use rtdb_typed_model::query::Staged;
-    use rtdb_domain::scope::ScopeGrant;
 
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let mut definition = scoped_vector_table(rtdb_typed_model::model::KEY_PREFIX);
-    let Mutation::DefineGoverned { def, .. } = &mut definition else { unreachable!() };
-    def.expires = true;
-    apply(&mut db, 1, vec![definition]);
-    let mut winner = scoped_vector(b"one", 1, (1.0, 0.0), "keep", b"");
-    apply(&mut db, 2, vec![
-        put_scoped_vector(winner.clone()),
-        put_scoped_vector(scoped_vector(b"one", 2, (0.0, 1.0), "keep", b"")),
-        put_scoped_vector(scoped_vector(b"two", 3, (1.0, 0.0), "keep", b"")),
-    ]);
-    winner.expires = Some(5);
-    let mut query = scoped_vector_query(&[b"one", b"two"], Staged::new(vec![winner], vec![]).unwrap());
-    let Shape::Vector { limit, .. } = &mut query.shape else { unreachable!() };
-    *limit = 1;
-    let scope = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), write: BTreeSet::new() });
-    let capture = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &scope,
-        1 << 20, db.cut().system_time, None)).unwrap();
-    let first = capture(&db);
-    let Answer::Nearest { page, served } = &first.result.answers[0].answer else { unreachable!() };
-    assert_eq!((page.rows[0].0.0.id[0], served.examined), (1, 2));
-    let guard = first.query_dependencies[0].clone().unwrap().guard();
-    let visibility = scope.clone().for_decision();
-    let check = |db: &mut MemoryDatabase, time: u8| db.submit(&Submit {
-        blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-        guards: vec![guard.clone()], ops: Vec::new(), within: None,
-    }, [4; 32], &visibility, Timestamp(i64::from(time)));
-    assert!(matches!(check(&mut db, 4), Ok(Evidence::Validated { .. })));
-    assert!(matches!(check(&mut db, 5), Err(Refusal::AssertFailed { guard: 0, .. })));
-    apply(&mut db, 6, vec![put_scoped_vector(scoped_vector(b"two", 4, (1.0, 0.0), "keep", b""))]);
-    let fresh = capture(&db);
-    let Answer::Nearest { page, served } = &fresh.result.answers[0].answer else { unreachable!() };
-    assert_eq!((page.rows[0].0.0.id[0], served.examined), (2, 1));
-    assert!(page.resume.is_none());
-}
 
-#[test]
-fn a_place_scoped_nearest_read_ranks_only_admitted_places_like_its_exact_reference() {
-    use rtdb_typed_model::query::Staged;
-    use rtdb_domain::scope::ScopeGrant;
 
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![scoped_vector_table(rtdb_typed_model::model::KEY_PREFIX)]);
-    apply(&mut db, 2, [
-        scoped_vector(b"one", 1, (1.0, 0.0), "keep", b""),
-        scoped_vector(b"one", 2, (2.0, 0.0), "keep", b""),
-        scoped_vector(b"one", 3, (1.0, 0.0), "drop", b""),
-        scoped_vector(b"one", 4, (0.0, 1.0), "keep", b""),
-        scoped_vector(b"one", 7, (0.5, 0.5), "keep", b""),
-        scoped_vector(b"two", 5, (1.0, 0.0), "keep", b""),
-        scoped_vector(b"two", 8, (1.0, 0.01), "keep", b""),
-    ].into_iter().map(put_scoped_vector).collect());
-    let staged = |hidden: bool| {
-        let mut additions = vec![scoped_vector(b"one", 4, (1.0, 0.05), "keep", b"")];
-        if hidden { additions.push(scoped_vector(b"two", 6, (1.0, 0.0), "keep", b"")); }
-        Staged::new(additions, vec![(b"one".to_vec(), vec![7])]).unwrap()
-    };
-    let scope = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([b"one".to_vec()]), write: BTreeSet::new() });
-    let at = db.cut().basis.position();
-    let scoped = scoped_vector_pages(&db, scoped_vector_query(&[b"one", b"two"], staged(true)), at, &scope);
-    let reference = scoped_vector_pages(&db, scoped_vector_query(&[b"one"], staged(false)), at, &ScopeFilter::Unrestricted);
-    assert_eq!(scoped, reference);
-    let ids: Vec<_> = scoped.iter().flat_map(|(rows, _)| rows.iter().map(|(id, _)| id[0])).collect();
-    assert_eq!(ids, vec![1, 2, 4]);
-    assert_eq!(scoped[0].0[0].1, scoped[0].0[1].1);
-    assert!(scoped.iter().all(|(_, served)| served.exact && served.examined == 3));
 
-    apply(&mut db, 3, [
-        scoped_vector(b"two", 9, (1.0, 0.0), "keep", b""),
-        scoped_vector(b"two", 10, (0.9, 0.0), "drop", b""),
-    ].into_iter().map(put_scoped_vector).chain([Mutation::Delete { table: table(), place: b"two".to_vec(), id: vec![8], units: Default::default() }]).collect());
-    let later = db.cut().basis.position();
-    assert_eq!(scoped_vector_pages(&db, scoped_vector_query(&[b"one", b"two"], staged(true)), later, &scope), scoped);
-
-    let revoked = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::new(), write: BTreeSet::new() });
-    let pages = scoped_vector_pages(&db, scoped_vector_query(&[b"one", b"two"], staged(true)), later, &revoked);
-    assert_eq!(pages.len(), 1);
-    assert!(pages[0].0.is_empty());
-    assert_eq!(pages[0].1.examined, 0);
-}
-
-#[test]
-fn a_sparse_label_nearest_read_falls_back_to_exact_ranking_with_hidden_rows_unobservable() {
-    use rtdb_domain::scope::ScopeGrant;
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![scoped_vector_table("label")]);
-    apply(&mut db, 2, [
-        scoped_vector(b"one", 1, (1.0, 0.1), "keep", b"seen"),
-        scoped_vector(b"one", 2, (1.0, 0.0), "keep", b"secret"),
-        scoped_vector(b"one", 3, (1.0, 0.1), "keep", b"seen"),
-        scoped_vector(b"one", 4, (1.0, 0.0), "drop", b"seen"),
-        scoped_vector(b"one", 5, (0.0, 1.0), "keep", b"seen"),
-    ].into_iter().map(put_scoped_vector).collect());
-    let scope = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([b"seen".to_vec()]), write: BTreeSet::new() });
-    let query = || scoped_vector_query(&[b"one"], Default::default());
-    let at = db.cut().basis.position();
-    let pages = scoped_vector_pages(&db, query(), at, &scope);
-    use rtdb_typed_model::{query::VectorRoute, read::ExactFallback};
-    assert_eq!(pages.len(), 2);
-    assert!(pages.iter().all(|(_, served)| served.route == VectorRoute::Fallback(ExactFallback::ReaderScope)));
-    let unrestricted = scoped_vector_pages(&db, query(), at, &ScopeFilter::Unrestricted);
-    assert_eq!(unrestricted[0].1.route, VectorRoute::Fallback(ExactFallback::NoActiveRouter));
-    let ids: Vec<_> = pages.iter().flat_map(|(rows, _)| rows.iter().map(|(id, _)| id[0])).collect();
-    assert_eq!(ids, vec![1, 3, 5]);
-    assert!(pages.iter().all(|(_, served)| served.exact && served.examined == 3));
-
-    apply(&mut db, 3, [
-        scoped_vector(b"one", 6, (1.0, 0.0), "keep", b"secret"),
-        scoped_vector(b"one", 7, (1.0, 0.05), "keep", b"secret"),
-        scoped_vector(b"one", 2, (0.0, 1.0), "keep", b"secret"),
-    ].into_iter().map(put_scoped_vector).collect());
-    assert_eq!(scoped_vector_pages(&db, query(), db.cut().basis.position(), &scope), pages);
-
-    apply(&mut db, 4, vec![put_scoped_vector(scoped_vector(b"one", 3, (1.0, 0.1), "keep", b"secret"))]);
-    let revoked = scoped_vector_pages(&db, query(), db.cut().basis.position(), &scope);
-    let ids: Vec<_> = revoked.iter().flat_map(|(rows, _)| rows.iter().map(|(id, _)| id[0])).collect();
-    assert_eq!(ids, vec![1, 5]);
-    assert!(revoked.iter().all(|(_, served)| served.exact && served.examined == 2));
-}
-
-#[test]
-fn a_place_scoped_text_rank_ignores_unadmitted_places_in_its_corpus_and_page() {
-    let body = |id: u8| match id { 1 => "fox", 2 => "fox den", 3 => "owl fox fox", _ => "fox" };
-    place_scoped_rank(definition(), |place, id| {
-        let Mutation::Put { table, mut row } = put(id, body(id), b"unit/subject") else { unreachable!() };
-        row.place = place.to_vec();
-        Mutation::Put { table, row }
-    }, Shape::Text { index: "body".into(), query: "fox".into(), project: Projection::All, limit: 2, after: None });
-}
-
-#[test]
-fn a_place_scoped_vector_rank_ignores_unadmitted_places_in_its_candidates_and_page() {
-    use rtdb_typed_model::{model::F32, query::Nearness};
-
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.columns.push(ColumnDef { name: "vector".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false, backfill: None });
-    def.indexes = vec![IndexDef {
-        name: "by_vector".into(),
-        kind: IndexKind::Vector { column: "vector".into(), filter_fields: Vec::new(), model: None, recall: None, router: Default::default() },
-    }];
-    place_scoped_rank(Mutation::Define(def), |place, id| {
-        let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
-        row.place = place.to_vec();
-        let angle = if place == b"one" { f32::from(id) / 2.0 } else { 0.0 };
-        row.columns.insert("vector".into(), Term::Value(Value::Vector(vec![F32(angle.cos()), F32(angle.sin())])));
-        Mutation::Put { table, row }
-    }, Shape::Vector {
-        index: "by_vector".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact),
-        project: Projection::All, limit: 2, after: None, within: None,
-    });
-}
-
-#[test]
-fn a_place_scoped_spatial_rank_ignores_unadmitted_places_in_its_candidates_and_page() {
-    use rtdb_typed_model::{model::F64, query::SpatialArea};
-
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
-    def.indexes = vec![IndexDef {
-        name: "by_point".into(),
-        kind: IndexKind::Spatial { column: "point".into(), filter_fields: Vec::new() },
-    }];
-    place_scoped_rank(Mutation::Define(def), |place, id| {
-        let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
-        row.place = place.to_vec();
-        let lon = if place == b"one" { f64::from(id) } else { 0.0 };
-        row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(lon), lat: F64(0.0) }));
-        Mutation::Put { table, row }
-    }, Shape::Spatial {
-        index: "by_point".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) },
-        project: Projection::All, limit: 2, after: None,
-    });
-}
 
 #[test]
 fn an_approximate_request_answered_exactly_names_its_own_reason() {
     use rtdb_typed_model::query::Nearness;
-    use rtdb_domain::scope::ScopeGrant;
 
     let world = |visibility: &str, hidden: u8| {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -4741,182 +4134,12 @@ fn an_approximate_request_answered_exactly_names_its_own_reason() {
         assert_eq!((work.access, work.exact), (read::AccessPath::VectorExact, true));
         work.exact_fallback
     };
-    let scoped = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([b"one".to_vec()]), write: BTreeSet::new() });
     for hidden in [1, 24] {
         let (places, labels) = (world(rtdb_typed_model::model::KEY_PREFIX, hidden), world("label", hidden));
-        assert_eq!(reason(&places, approximate(), &ScopeFilter::Unrestricted), Some(read::ExactFallback::NoActiveRouter));
-        assert_eq!(reason(&places, approximate(), &scoped), Some(read::ExactFallback::NoActiveRouter));
-        assert_eq!(reason(&labels, approximate(), &scoped), Some(read::ExactFallback::ReaderScope));
-        assert_eq!(reason(&labels, exact.clone(), &scoped), None);
+        assert_eq!(reason(&places, approximate(), &ScopeFilter::Database), Some(read::ExactFallback::NoActiveRouter));
     }
 }
 
-/// Two worlds differ only in the rows at a place the reader's place label does not admit.
-fn place_scoped_rank(definition: Mutation, row: impl Fn(&[u8], u8) -> Mutation, shape: Shape) {
-    use rtdb_typed_model::{model::F64, query::RankedCursor};
-    use rtdb_domain::scope::ScopeGrant;
-
-    let Mutation::Define(def) = definition else { unreachable!() };
-    let governed = Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } };
-    let world = |hidden: u8| {
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut db, 1, vec![governed.clone(), row(b"one", 1), row(b"one", 2), row(b"one", 3)]);
-        apply(&mut db, 2, (0..hidden).map(|id| row(b"two", 10 + id)).collect());
-        db
-    };
-    let (quiet, loud) = (world(1), world(24));
-    let selected = |places: &[&[u8]]| Query {
-        predicate: Predicate { partition_in: places.iter().map(|place| place.to_vec()).collect(), ..text().predicate },
-        shape: shape.clone(), ..text()
-    };
-    let tick = std::time::Instant::now();
-    let clock = || tick;
-    type Ranked = (Vec<(Vec<u8>, Vec<u8>, F64)>, Option<RankedCursor>);
-    let read = |db: &MemoryDatabase, query: Query, scope: &ScopeFilter| -> (Ranked, read::QueryWork) {
-        let mut read = complete(db.read(&[query], None, scope, 1 << 20, Timestamp(3), Some(&clock))).unwrap();
-        let (Answer::Ranked(page) | Answer::Nearest { page, .. }) = read.result.answers.remove(0).answer else { panic!("ranked page") };
-        let rows = page.rows.into_iter().map(|((row, _), score)| (row.place, row.id, score)).collect();
-        ((rows, page.resume), read.result.work.remove(0))
-    };
-    let scoped = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), write: BTreeSet::new() });
-    let both = selected(&[b"one", b"two"]);
-
-    let (quiet_scoped, quiet_work) = read(&quiet, both.clone(), &scoped);
-    let (loud_scoped, loud_work) = read(&loud, both.clone(), &scoped);
-    assert_eq!(quiet_scoped, loud_scoped);
-    assert_eq!((quiet_work.ranked_candidates, quiet_work.rows_examined, quiet_work.index_entries),
-        (loud_work.ranked_candidates, loud_work.rows_examined, loud_work.index_entries));
-    assert!(quiet_scoped.0.iter().all(|(place, _, _)| place == b"one"));
-    assert_eq!(quiet_scoped.0.len(), 2);
-
-    let resume = |cursor: RankedCursor, scope: &ScopeFilter| {
-        let mut next = both.clone();
-        match &mut next.shape {
-            Shape::Text { after, .. } | Shape::Vector { after, .. } | Shape::Spatial { after, .. } => *after = Some(cursor),
-            _ => unreachable!(),
-        }
-        complete(loud.read(&[next], Some(loud.head), scope, 1 << 20, Timestamp(3), None))
-    };
-    let mut cursor = loud_scoped.1.clone().unwrap();
-    let next = resume(cursor.clone(), &scoped).unwrap();
-    let (Answer::Ranked(page) | Answer::Nearest { page, .. }) = &next.result.answers[0].answer else { unreachable!() };
-    assert_eq!(page.rows.len(), 1);
-    assert!(page.resume.is_none());
-    let wider = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec(), b"absent".to_vec()].into(), write: BTreeSet::new() });
-    assert!(resume(cursor.clone(), &wider).is_err());
-    let absent = ScopeFilter::scoped(ScopeGrant { read: [b"absent".to_vec()].into(), write: BTreeSet::new() });
-    assert!(read(&loud, both.clone(), &absent).0.0.is_empty());
-    assert!(resume(cursor.clone(), &absent).is_err());
-    cursor.position.ordinal ^= 1;
-    assert!(resume(cursor, &scoped).is_err());
-
-    let (admitted, admitted_work) = read(&loud, selected(&[b"one"]), &ScopeFilter::Unrestricted);
-    assert_eq!(loud_scoped.0, admitted.0);
-    assert_eq!((loud_work.ranked_candidates, loud_work.rows_examined), (admitted_work.ranked_candidates, admitted_work.rows_examined));
-
-    let admits = |db: &MemoryDatabase, budget| complete(db.read(std::slice::from_ref(&both), None, &scoped, budget, Timestamp(3), None)).is_ok();
-    let least = (0..=20).rev().fold(1usize << 20, |budget, bit| {
-        let lower = budget - (1 << bit).min(budget);
-        if admits(&quiet, lower) { lower } else { budget }
-    });
-    assert!(admits(&loud, least), "the unadmitted place must not consume the scoped read's admission");
-
-    let (quiet_all, _) = read(&quiet, both.clone(), &ScopeFilter::Unrestricted);
-    let (loud_all, _) = read(&loud, both, &ScopeFilter::Unrestricted);
-    assert_ne!(quiet_all.0, loud_all.0, "the hidden place would change an unrestricted rank");
-}
-
-#[test]
-fn a_place_scoped_text_rank_never_opens_an_unadmitted_place_between_admitted_ones() {
-    between_places_rank(definition(), |place, id| {
-        let Mutation::Put { table, mut row } = put(id, if id % 2 == 0 { "fox fox" } else { "fox den" }, b"unit/subject") else { unreachable!() };
-        row.place = place.to_vec();
-        Mutation::Put { table, row }
-    }, Shape::Text { index: "body".into(), query: "fox".into(), project: Projection::All, limit: 3, after: None });
-}
-
-#[test]
-fn a_place_scoped_vector_rank_never_opens_an_unadmitted_place_between_admitted_ones() {
-    use rtdb_typed_model::{model::F32, query::Nearness};
-
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.columns.push(ColumnDef { name: "vector".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false, backfill: None });
-    def.indexes = vec![IndexDef {
-        name: "by_vector".into(),
-        kind: IndexKind::Vector { column: "vector".into(), filter_fields: Vec::new(), model: None, recall: None, router: Default::default() },
-    }];
-    between_places_rank(Mutation::Define(def), |place, id| {
-        let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
-        row.place = place.to_vec();
-        let angle = f32::from(id) / 4.0;
-        row.columns.insert("vector".into(), Term::Value(Value::Vector(vec![F32(angle.cos()), F32(angle.sin())])));
-        Mutation::Put { table, row }
-    }, Shape::Vector {
-        index: "by_vector".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact),
-        project: Projection::All, limit: 3, after: None, within: None,
-    });
-}
-
-#[test]
-fn a_place_scoped_spatial_rank_never_opens_an_unadmitted_place_between_admitted_ones() {
-    use rtdb_typed_model::{model::F64, query::SpatialArea};
-
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
-    def.indexes = vec![IndexDef {
-        name: "by_point".into(),
-        kind: IndexKind::Spatial { column: "point".into(), filter_fields: Vec::new() },
-    }];
-    between_places_rank(Mutation::Define(def), |place, id| {
-        let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
-        row.place = place.to_vec();
-        row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(f64::from(id) / 8.0), lat: F64(0.0) }));
-        Mutation::Put { table, row }
-    }, Shape::Spatial {
-        index: "by_point".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) },
-        project: Projection::All, limit: 3, after: None,
-    });
-}
-
-/// Two worlds differ only in the rows of a place that sorts between the two places the reader's place label admits.
-fn between_places_rank(definition: Mutation, row: impl Fn(&[u8], u8) -> Mutation, shape: Shape) {
-    use rtdb_typed_model::{model::F64, query::RankedCursor};
-    use rtdb_domain::scope::ScopeGrant;
-
-    let Mutation::Define(def) = definition else { unreachable!() };
-    let governed = Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } };
-    let world = |hidden: u8| {
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut db, 1, vec![governed.clone(), row(b"a", 1), row(b"a", 2), row(b"c", 3), row(b"c", 4)]);
-        apply(&mut db, 2, (0..hidden).map(|id| row(b"b", 10 + id)).collect());
-        db
-    };
-    let (quiet, loud) = (world(1), world(48));
-    let query = Query {
-        predicate: Predicate { partition_in: [b"a".to_vec(), b"b".to_vec(), b"c".to_vec()].into(), ..text().predicate },
-        shape, ..text()
-    };
-    let scoped = ScopeFilter::scoped(ScopeGrant { read: [b"a".to_vec(), b"c".to_vec()].into(), write: BTreeSet::new() });
-    let tick = std::time::Instant::now();
-    let clock = || tick;
-    type Ranked = (Vec<(Vec<u8>, Vec<u8>, F64)>, Option<RankedCursor>);
-    let read = |db: &MemoryDatabase| -> (Ranked, read::QueryWork) {
-        let mut read = complete(db.read(std::slice::from_ref(&query), None, &scoped, 1 << 20, Timestamp(3), Some(&clock))).unwrap();
-        let (Answer::Ranked(page) | Answer::Nearest { page, .. }) = read.result.answers.remove(0).answer else { panic!("ranked page") };
-        let rows = page.rows.into_iter().map(|((row, _), score)| (row.place, row.id, score)).collect();
-        ((rows, page.resume), read.result.work.remove(0))
-    };
-    let ((quiet_page, quiet_work), (loud_page, loud_work)) = (read(&quiet), read(&loud));
-    assert_eq!(quiet_page, loud_page);
-    assert_eq!(quiet_page.0.len(), 3);
-    assert!(quiet_page.0.iter().all(|(place, _, _)| place != b"b"));
-    assert_eq!((quiet_work.ranked_candidates, quiet_work.rows_examined, quiet_work.index_entries),
-        (loud_work.ranked_candidates, loud_work.rows_examined, loud_work.index_entries));
-    assert_eq!(least_budget(&quiet, &query, &scoped), least_budget(&loud, &query, &scoped),
-        "the place between the admitted ones must not consume the scoped read's admission");
-}
-
-/// The least admission budget under which `query` answers at `db`.
 fn least_budget(db: &MemoryDatabase, query: &Query, scope: &ScopeFilter) -> usize {
     least_budget_of(|budget| complete(db.read(std::slice::from_ref(query), None, scope, budget, Timestamp(3), None)).is_ok())
 }
@@ -4933,7 +4156,6 @@ fn least_budget_of(admits: impl Fn(usize) -> bool) -> usize {
 fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
     use rtdb_typed_model::filter::{Column, Compare, Filter};
     use rtdb_typed_model::operators::optimizer::{Estimate, Reason};
-    use rtdb_domain::scope::ScopeGrant;
 
     let text_column = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Utf8, nullable: true, backfill: None };
     let def = TableDef {
@@ -4969,7 +4191,7 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
         let queries = [both("hot", "rare"), both("cold", "common")];
         let read = complete(db.read(&queries, None, scope, 1 << 20, Timestamp(3), Some(&clock))).unwrap();
         read.result.answers.iter().map(|answer| answer.answer.clone()).zip(read.result.work.iter().map(|work| {
-            if matches!(scope, ScopeFilter::Unrestricted) {
+            if matches!(scope, ScopeFilter::Database) {
                 assert_eq!(work.choice.map(|choice| (choice.estimate, choice.reason)), Some((Estimate::Exact(2), Reason::LeastCost)));
             } else {
                 assert_eq!(work.choice, None);
@@ -4977,13 +4199,13 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
             (work.index.clone(), work.rows_examined)
         })).collect::<Vec<_>>()
     };
-    assert_eq!(read(&db, &ScopeFilter::Unrestricted), vec![
+    assert_eq!(read(&db, &ScopeFilter::Database), vec![
         (Answer::Count(2), (Some("by_b".to_owned()), 2)),
         (Answer::Count(2), (Some("by_a".to_owned()), 2)),
     ]);
 
     let choice = |db: &MemoryDatabase, query: Query, at| {
-        let read = complete(db.read(&[query], at, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(3), Some(&clock))).unwrap();
+        let read = complete(db.read(&[query], at, &ScopeFilter::Database, 1 << 20, Timestamp(3), Some(&clock))).unwrap();
         (read.result.answers[0].answer.clone(), read.result.work[0].index.clone().unwrap())
     };
     let mut correlated = both("cold", "rare");
@@ -4996,7 +4218,7 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
     let mut values = vec![Value::Utf8("cold".into())];
     values.extend((0..41).map(|id| Value::Utf8(format!("absent-{id}"))));
     terms[0] = Filter::In { column: Column::Field("a".into()), values };
-    let report = complete(db.read(std::slice::from_ref(&scattered), None, &ScopeFilter::Unrestricted,
+    let report = complete(db.read(std::slice::from_ref(&scattered), None, &ScopeFilter::Database,
         1 << 20, Timestamp(3), Some(&clock))).unwrap();
     assert_eq!(report.result.answers[0].answer, Answer::Count(2));
     assert_eq!(report.result.work[0].index.as_deref(), Some("by_b"));
@@ -5005,7 +4227,7 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
 
     let mut whole = both("cold", "common");
     whole.predicate.partition_in.clear();
-    let report = complete(db.read(&[scattered, whole], None, &ScopeFilter::Unrestricted,
+    let report = complete(db.read(&[scattered, whole], None, &ScopeFilter::Database,
         1 << 20, Timestamp(3), Some(&clock))).unwrap();
     assert!(report.result.answers.iter().all(|answer| answer.answer == Answer::Count(2)));
     assert!(report.result.work.iter().all(|work| work.index.is_none() && work.choice.is_none()));
@@ -5021,7 +4243,7 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
         units: BTreeSet::from([b"unit/draft".to_vec()]),
         columns: BTreeMap::from([("a".into(), Value::Utf8("absent".into())), ("b".into(), Value::Utf8("common".into()))]),
     }], Vec::new()).unwrap();
-    let report = complete(db.read(std::slice::from_ref(&staged), None, &ScopeFilter::Unrestricted,
+    let report = complete(db.read(std::slice::from_ref(&staged), None, &ScopeFilter::Database,
         1 << 20, Timestamp(3), Some(&clock))).unwrap();
     assert_eq!(report.result.work[0].choice.map(|choice| (choice.estimate, choice.reason)), Some((Estimate::Exact(0), Reason::CompleteZero)));
     assert_eq!(choice(&db, staged, None), (Answer::Count(1), "by_a".into()));
@@ -5034,9 +4256,9 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
     // Costing never refuses or changes the answer: at the least admission, a refused alternative is released and the
     // incumbent executes. Both answers equal the unconstrained one.
     let tight = both("cold", "common");
-    let least = least_budget(&db, &tight, &ScopeFilter::Unrestricted);
+    let least = least_budget(&db, &tight, &ScopeFilter::Database);
     for budget in [least, 1 << 22] {
-        let report = complete(db.read(std::slice::from_ref(&tight), None, &ScopeFilter::Unrestricted, budget,
+        let report = complete(db.read(std::slice::from_ref(&tight), None, &ScopeFilter::Database, budget,
             Timestamp(3), Some(&clock))).unwrap();
         assert_eq!(report.result.answers[0].answer, Answer::Count(2));
         let chosen = report.result.work[0].choice.expect("an unrestricted costed seek records its choice");
@@ -5054,81 +4276,10 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
         if let Mutation::Put { row, .. } = op { row.columns.insert("label".into(), Term::Value(Value::Binary(b"y".to_vec()))); }
     }
     apply(&mut governed, 1, rows);
-    let scoped = ScopeFilter::scoped(ScopeGrant { read: [b"x".to_vec()].into(), write: BTreeSet::new() });
-    assert!(read(&governed, &scoped).iter().all(|(answer, (index, _))| *answer == Answer::Count(0) && index.as_deref() == Some("by_a")));
 }
 
 /// A database written before a put needed a label can hold a row without one.
-#[test]
-fn a_row_stored_without_a_label_is_hidden_from_scopes_and_can_be_deleted_and_erased() {
-    use rtdb_domain::scope::ScopeGrant;
 
-    let count = |db: &MemoryDatabase, scope: &ScopeFilter| {
-        let query = Query { shape: Shape::Count, ..text() };
-        complete(db.read(&[query], None, scope, 1 << 20, Timestamp(9), None)).unwrap().result.answers[0].answer.clone()
-    };
-    let scoped = ScopeFilter::scoped(ScopeGrant { read: [b"team".to_vec()].into(), ..Default::default() });
-    let delete = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() };
-    for removal in [delete, erase_unit(b"unit/ada")] {
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
-        def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
-        let Mutation::Put { table: named, mut row } = put(2, "fox", b"unit/bob") else { panic!("a put") };
-        row.columns.insert("label".into(), Term::Value(Value::Binary(b"team".to_vec())));
-        apply(&mut db, 1, vec![Mutation::Define(def), put(1, "fox", b"unit/ada"), Mutation::Put { table: named, row }]);
-        let stored = Arc::make_mut(&mut db.state).tables.get_mut(&table()).unwrap();
-        Arc::make_mut(stored).visibility = Some(ScopeTagColumn { column: "label".into() });
-        let head = db.head;
-        Arc::make_mut(db.history.get_mut(&head).unwrap()).state = Arc::clone(&db.state);
-
-        assert_eq!((count(&db, &ScopeFilter::Unrestricted), count(&db, &scoped)), (Answer::Count(2), Answer::Count(1)));
-        apply(&mut db, 2, vec![removal]);
-        assert_eq!((count(&db, &ScopeFilter::Unrestricted), count(&db, &scoped)), (Answer::Count(1), Answer::Count(1)));
-    }
-}
-
-#[test]
-fn a_column_label_count_holds_only_its_admitted_label_ranges() {
-    use rtdb_domain::scope::ScopeGrant;
-
-    let def = TableDef {
-        table: table(),
-        columns: vec![
-            ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: true, backfill: None },
-            ColumnDef { name: "kind".into(), ty: ColumnType::Utf8, nullable: true, backfill: None },
-        ],
-        indexes: vec![IndexDef { name: "by_label".into(), kind: IndexKind::Ordered { columns: vec!["label".into(), "kind".into()] } }],
-        valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
-    };
-    let governed = Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } };
-    let row = |label: &[u8], id: u8| Mutation::Put { table: table(), row: PutRow {
-        id: vec![id], place: b"one".to_vec(), units: BTreeSet::from([b"unit/subject".to_vec()]),
-        valid_from: None, valid_to: None, expires: None,
-        columns: BTreeMap::from([
-            ("label".into(), Term::Value(Value::Binary(label.to_vec()))),
-            ("kind".into(), Term::Value(Value::Utf8(format!("kind-{id}")))),
-        ]),
-    } };
-    let world = |hidden: u8| {
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut db, 1, vec![governed.clone(), row(b"a", 1), row(b"a", 2), row(b"c", 3)]);
-        apply(&mut db, 2, (0..hidden).map(|id| row(b"b", 10 + id)).collect());
-        db
-    };
-    let (quiet, loud) = (world(1), world(64));
-    let query = Query { shape: Shape::Count, ..text() };
-    let scoped = ScopeFilter::scoped(ScopeGrant { read: [b"a".to_vec(), b"c".to_vec()].into(), write: BTreeSet::new() });
-    let count = |db: &MemoryDatabase| {
-        let read = complete(db.read(std::slice::from_ref(&query), None, &scoped, 1 << 20, Timestamp(3), None)).unwrap();
-        let typed = &read.result.answers[0];
-        assert!(typed.section_footprint.as_ref().is_some_and(|footprint| footprint.derived.is_some()), "an ordered count");
-        typed.answer.clone()
-    };
-    assert_eq!(count(&quiet), Answer::Count(3));
-    assert_eq!(count(&loud), Answer::Count(3));
-    assert_eq!(least_budget(&quiet, &query, &scoped), least_budget(&loud, &query, &scoped),
-        "an unadmitted label between two admitted ones must not consume the scoped count's admission");
-}
 
 #[test]
 fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
@@ -5160,12 +4311,12 @@ fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
     query.predicate.filter = Some(Filter::Compare {
         column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("keep".into()),
     });
-    let drained = complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted,
+    let drained = complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Database,
         1 << 26, Timestamp(79), None)).unwrap();
     assert!(matches!(&drained.result.answers[0].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
     apply(&mut db, 80, vec![indexed(stop, "keep")]);
     let at = db.cut().basis.position();
-    let read = |db: &MemoryDatabase, query| complete(db.read(&[query], Some(at), &ScopeFilter::Unrestricted, 1 << 26, Timestamp(90), None)).unwrap();
+    let read = |db: &MemoryDatabase, query| complete(db.read(&[query], Some(at), &ScopeFilter::Database, 1 << 26, Timestamp(90), None)).unwrap();
     let first = read(&db, query.clone());
     let Answer::SectionRows { rows, resume } = &first.result.answers[0].answer else { panic!("expected a section page") };
     assert!(rows.is_empty());
@@ -5215,7 +4366,7 @@ fn answer_guards_require_a_signed_membership_dependency() {
         def: def.into(), visibility_column: None, uncovered_fields: BTreeSet::new(), answer: Answer::Count(0), section_footprint: None, series_digest: None, row_erasure: None, count_contributors: None, row_system_from: None,
     };
     let db = MemoryDatabase::create([1; 16], [9; 32]);
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let cut = db.cut();
     let erased = BTreeSet::new();
     let source = source::MemorySections::new(&db, cut, &scope, &db.state, &db.state.carries, &erased);
@@ -5236,7 +4387,7 @@ fn a_refused_second_recipe_leaves_no_unissued_first_handle() {
         column: Column::Field("body".into()), op: Compare::Eq,
         value: Value::Utf8("x".repeat(AnswerRecipeToken::MAX_BYTES)),
     });
-    let refusal = complete(db.read(&[count, oversized], None, &ScopeFilter::Unrestricted, 1 << 26, Timestamp(2), None))
+    let refusal = complete(db.read(&[count, oversized], None, &ScopeFilter::Database, 1 << 26, Timestamp(2), None))
         .err().unwrap();
     assert_eq!(refusal.reason.kind, AnswerReadToken::invalid().kind);
     assert!(db.answers.lock().unwrap().is_empty());
@@ -5249,7 +4400,7 @@ fn journaled_observations_require_the_issuing_head_and_an_intact_record() {
     let mut recovered = db.fork_snapshot();
     let count = Query { shape: Shape::Count, ..text() };
     let (page, batch) = complete(db.stage_journal_read(
-        &[count], None, &ScopeFilter::Unrestricted, 1 << 26, ReadOptions::default(), Timestamp(2), None,
+        &[count], None, &ScopeFilter::Database, 1 << 26, ReadOptions::default(), Timestamp(2), None,
     )).unwrap();
     assert!(db.answers.lock().unwrap().is_empty());
     let record = batch.unwrap();
@@ -5272,7 +4423,7 @@ fn exhausted_pages_share_repeated_observations_and_preserve_both_tokens() {
     let page = |after, witness| {
         let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after, include_system_from: false }, ..text() };
         complete(db.read_with_options(
-            &[query], None, &ScopeFilter::Unrestricted, 1 << 20,
+            &[query], None, &ScopeFilter::Database, 1 << 20,
             ReadOptions { witness, ..Default::default() }, Timestamp(2), None,
         )).unwrap()
     };
@@ -5308,7 +4459,7 @@ fn omitting_query_dependencies_skips_custody_and_preserves_rows_and_witnesses() 
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "fox", b"fixture/primary")]);
     let queries = [Query { shape: Shape::Count, ..text() }, text()];
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let omitted = complete(db.read_with_options(
         &queries, None, &scope, 1 << 20, ReadOptions { witness: AnswerWitness::Inline, ..Default::default() }, Timestamp(3), None,
     )).unwrap();
@@ -5335,7 +4486,7 @@ fn an_unwitnessed_read_answers_every_kind_without_a_witness() {
     row.columns.insert("hash".into(), Term::Value(Value::Binary(vec![250])));
     apply(&mut db, 2, vec![Mutation::Put { table, row }]);
     let read = |query: &Query, witness| complete(db.read_with_options(
-        std::slice::from_ref(query), None, &ScopeFilter::Unrestricted, 1 << 20,
+        std::slice::from_ref(query), None, &ScopeFilter::Database, 1 << 20,
         ReadOptions { witness, ..Default::default() }, Timestamp(3), None,
     )).unwrap();
     for query in [
@@ -5358,63 +4509,6 @@ fn an_unwitnessed_read_answers_every_kind_without_a_witness() {
     assert!(db.answers.lock().unwrap().is_empty());
 }
 
-#[test]
-fn held_count_redemption_binds_scope_recipe_and_only_committed_occurrences() {
-    use rtdb_typed_model::count_contributors::Request;
-    use rtdb_typed_model::query::Staged;
-    use rtdb_domain::scope::ScopeGrant;
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(def) = definition() else { unreachable!() };
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]);
-    apply(&mut db, 2, vec![put(1, "release", b"unit/subject"), put(2, "replaced", b"superseded"), census_put(b"other", 3, b"unit/secret")]);
-    let staged = Staged::new(vec![Row {
-        id: vec![2], place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: None,
-        units: BTreeSet::from([b"unit/draft".to_vec()]),
-        columns: BTreeMap::from([("body".into(), Value::Utf8("staged release".into()))]),
-    }], Vec::new()).unwrap();
-    let mut query = Query { shape: Shape::Count, staged, ..text() };
-    query.predicate.partition_in.insert(b"other".to_vec());
-    let scope = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([b"one".to_vec()]), write: BTreeSet::new() });
-    let at = db.cut().basis.position();
-    let read = |db: &MemoryDatabase, query, cut, scope: &ScopeFilter| {
-        complete(db.read(&[query], Some(cut), scope, 1 << 20, Timestamp(4), None))
-    };
-    let observed = read(&db, query.clone(), at, &scope).unwrap();
-    assert_eq!(observed.result.answers[0].answer, Answer::Count(2));
-    assert!(observed.result.answers[0].count_contributors.is_none());
-    let held = observed.query_dependencies.into_iter().next().flatten().unwrap();
-    query.shape = Shape::CountContributors(Request {
-        witness: held, columns: BTreeSet::from(["body".into()]), after: None,
-    });
-    for (batch, cut) in [(vec![query.clone()], None), (vec![query.clone(), text()], Some(at))] {
-        let Err(refusal) = complete(db.read(&batch, cut, &scope, 1 << 20, Timestamp(4), None)) else { panic!() };
-        assert_eq!(refusal.reason, AnswerReadToken::invalid());
-    }
-    let page = read(&db, query.clone(), at, &scope).unwrap().result.answers.remove(0).count_contributors.unwrap();
-    assert_eq!(page.next, None);
-    let [retained, staged] = page.contributors.as_slice() else { panic!("two contributors") };
-    assert_eq!(retained.label.as_deref(), Some(b"one".as_slice()));
-    assert_eq!(retained.units, BTreeSet::from([b"unit/subject".to_vec()]));
-    assert_eq!(retained.columns["body"], Value::Utf8("release".into()));
-    assert_eq!(retained.occurrence.as_ref().unwrap().position, at);
-    assert_eq!(staged.units, BTreeSet::from([b"unit/draft".to_vec()]));
-    assert!(staged.occurrence.is_none());
-    assert!(read(&db, query.clone(), at, &ScopeFilter::Unrestricted).is_err());
-    assert!(read(&db, query.clone(), at - 1, &scope).is_err());
-    let mut tampered = query.clone();
-    let Shape::CountContributors(request) = &mut tampered.shape else { unreachable!() };
-    *request.witness.recipe.last_mut().unwrap() ^= 1;
-    assert!(read(&db, tampered, at, &scope).is_err());
-
-    let erase = |unit: &[u8]| Mutation::Erase(EraseScope { scope_keys: [unit.to_vec()].into() });
-    apply(&mut db, 3, vec![erase(b"unit/secret")]);
-    assert!(read(&db, query.clone(), at, &scope).is_ok());
-    apply(&mut db, 4, vec![erase(b"unit/subject")]);
-    assert!(read(&db, query.clone(), at, &scope).is_err());
-    db.reclaim(db.cut().basis.version()).unwrap();
-    assert!(read(&db, query, at, &scope).is_err());
-}
 
 #[test]
 fn complete_count_combines_section_fragments_and_witnesses_the_last_contributor() {
@@ -5444,7 +4538,7 @@ fn complete_count_combines_section_fragments_and_witnesses_the_last_contributor(
     query.predicate.filter = Some(Filter::Compare {
         column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("selected".into()),
     });
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let read = |db: &MemoryDatabase, query| complete(db.read(&[query], None, &scope, 1 << 26, Timestamp(90), None)).unwrap();
     let redeem = |mut query: Query, held: &QueryWitness, after: Option<Position>| {
         query.shape = Shape::CountContributors(rtdb_typed_model::count_contributors::Request {
@@ -5539,7 +4633,7 @@ fn complete_groups_redeem_a_value_witness_beyond_the_inline_cap() {
         apply(&mut db, u8::try_from(batch + 2).unwrap(), rows.collect());
     }
     let query = Query { shape: Shape::CompleteGroups { group_by: vec!["ordinal".into()], measures: vec![Measure::Count] }, ..text() };
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let read = complete(db.read(&[query], None, &scope, 1 << 26, Timestamp(90), None)).unwrap();
     let Answer::Groups(groups) = &read.result.answers[0].answer else { panic!("expected complete groups") };
     assert_eq!(groups.len(), limit + 1);
@@ -5588,7 +4682,7 @@ fn aggregate_answer_guards_replay_signed_prefix_pages_and_their_continuations() 
         shape: Shape::Aggregate { group_by: vec!["ordinal".into()], measures: vec![Measure::Sum("ordinal".into())] },
         ..text()
     };
-    let at_cut = |query| complete(db.read(&[query], Some(at), &ScopeFilter::Unrestricted, 1 << 26, Timestamp(90), None)).unwrap();
+    let at_cut = |query| complete(db.read(&[query], Some(at), &ScopeFilter::Database, 1 << 26, Timestamp(90), None)).unwrap();
     let first = at_cut(query.clone());
     let Answer::SectionAggregate { fragment: AggregateFragment::Groups(groups), resume: Some(resume) } = &first.result.answers[0].answer
         else { panic!("expected a partial aggregate page"); };
@@ -5649,7 +4743,7 @@ fn an_aggregate_page_depends_on_the_entry_it_leaves_behind_a_bound() {
         shape: Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Count] },
         ..text()
     };
-    let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 26, Timestamp(90), None)).unwrap();
+    let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 26, Timestamp(90), None)).unwrap();
     assert!(matches!(&read.result.answers[0].answer, Answer::SectionAggregate { resume: Some(_), .. }));
     let first = read.query_dependencies.into_iter().next().flatten().unwrap();
     // The row falls below the bound, and nothing is left behind the page.
@@ -5677,7 +4771,7 @@ fn an_off_page_document_displaces_the_shared_fusion_winner() {
     };
     query.shape = Shape::Fuse { components: vec![component.clone(), component], limit: 1, after: None };
     let winner = |db: &MemoryDatabase| {
-        let read = complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted,
+        let read = complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Database,
             1 << 20, db.cut().system_time, None)).unwrap();
         let Answer::Fused { page, .. } = &read.result.answers[0].answer else { unreachable!() };
         assert_eq!(page.rows.len(), 1);
@@ -5708,7 +4802,7 @@ fn an_excluded_document_moves_a_ranked_guard_without_entering_the_page() {
         column: Column::Id, op: Compare::Eq, value: Value::Id(vec![1]),
     });
     let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None,
-        &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+        &ScopeFilter::Database, 1 << 20, db.cut().system_time, None)).unwrap();
     let before = read(&db);
     let held = before.query_dependencies[0].clone().unwrap();
     apply(&mut db, 3, vec![put(2, "owl", b"unit/two")]);
@@ -5741,7 +4835,7 @@ fn a_staged_corpus_input_outside_the_result_filter_still_carries_custody() {
         units: BTreeSet::from([b"unit/draft".to_vec()]),
         columns: BTreeMap::from([("body".into(), Value::Utf8("fox fox".into()))]),
     }], Vec::new()).unwrap();
-    let page = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
+    let page = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(2), None)).unwrap();
     let held = page.query_dependencies[0].as_ref().unwrap();
     let closed = BTreeSet::from([rtdb_storage_encoding::key_id::KeyId::of(b"unit/draft")]);
     assert!(db.open_query_replay(&held, &closed).is_err());
@@ -5766,7 +4860,7 @@ fn answer_guard_replays_the_staged_overlay_and_its_expiry() {
         staged,
         ..text()
     }];
-    let read = |db: &MemoryDatabase, time| complete(db.read(&query, None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(time), None)).unwrap();
+    let read = |db: &MemoryDatabase, time| complete(db.read(&query, None, &ScopeFilter::Database, 1 << 20, Timestamp(time), None)).unwrap();
     let initial = read(&db, 2);
     let Answer::Rows { rows, resume: None } = &initial.result.answers[0].answer else { panic!("a complete row page"); };
     assert_eq!(rows.len(), 1);
@@ -5903,7 +4997,7 @@ fn a_reservation_uses_the_signed_group_of_the_conflicting_answer() {
     query.predicate.filter = Some(Filter::Compare {
         column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("kept".into()),
     });
-    let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
+    let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(2), None)).unwrap();
     assert_eq!(read.result.answers[0].answer, Answer::Count(1));
     let sealed = read.query_dependencies.into_iter().next().flatten().unwrap();
     apply(&mut db, 3, vec![put(2, "kept", b"unit/subject")]);
@@ -5949,7 +5043,7 @@ fn a_retract_preserves_both_outer_slices_and_earlier_system_cuts() {
         let mut query = text();
         query.predicate.valid = ValidSelect::At(at);
         query.shape = Shape::Rows { project: Projection::All, order: Vec::new(), limit: 20, after: None };
-        let read = complete(db.read(&[query], cut, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
+        let read = complete(db.read(&[query], cut, &ScopeFilter::Database, 1 << 20, Timestamp(20), None)).unwrap();
         let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
         rows.len()
     };
@@ -5976,7 +5070,7 @@ fn a_closed_interval_retraction_returns_neither_its_slice_nor_a_later_change_s_a
         let mut query = text();
         query.predicate.valid = ValidSelect::At(at);
         query.shape = Shape::Rows { project: Projection::All, order: Vec::new(), limit: 20, after: None };
-        let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
+        let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(20), None)).unwrap();
         let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
         rows.len()
     };
@@ -5986,7 +5080,7 @@ fn a_closed_interval_retraction_returns_neither_its_slice_nor_a_later_change_s_a
     let markers = |db: &MemoryDatabase, after| {
         let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
         let Changes::Page { groups, .. } = db.changes(
-            ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted,
+            ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, &ScopeFilter::Database,
         ).unwrap() else { panic!("a change page") };
         groups.iter().flat_map(|group| group.events.iter().map(|event| (group.at.0, event.change.action.clone()))).collect::<Vec<_>>()
     };
@@ -6024,7 +5118,7 @@ fn answer_guard_compares_complete_groups_with_or_without_a_section() {
             shape: Shape::Aggregate { group_by: vec!["body".into()], measures: vec![Measure::Count] },
             ..text()
         };
-        let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
+        let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(2), None)).unwrap();
         let sealed = read.query_dependencies.into_iter().next().flatten().unwrap();
         let check = |db: &mut MemoryDatabase, time| {
             let request = Submit {
@@ -6117,7 +5211,7 @@ fn memory_changes_deliver_before_and_after_rows_in_commit_order() {
     let before_delete = db.cut().basis.position();
     apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
     let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
 
     let query = Query {
         predicate: Predicate { table: table(), partition_in: BTreeSet::from([b"one".to_vec()]), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All, filter: None },
@@ -6176,7 +5270,7 @@ fn change_image_limits_apply_after_matching_and_column_selection() {
     apply(&mut db, 3, vec![write("lamp", 16384, None)]);
     apply(&mut db, 4, vec![write("lamp", 16384, Some("desk"))]);
     apply(&mut db, 5, vec![write("chair", 16384, Some("other"))]);
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let mut selection = Selection {
         table: table(), partition_in: [b"one".to_vec()].into(), partition_prefixes: BTreeSet::new(),
         filter: Some(Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("lamp".into()) }),
@@ -6227,7 +5321,7 @@ fn a_masked_prior_cannot_prove_a_projected_insertion_even_after_purge() {
         projection: ChangeProjection::Columns(["body".into()].into()),
     };
     let read = |db: &MemoryDatabase| db.changes(ChangeCursor::Commit(Version(2)), Some(3),
-        ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted);
+        ChangeLimits::default(), &selection, &ScopeFilter::Database);
     let Changes::Page { groups, .. } = read(&db).unwrap() else { panic!("projected update") };
     assert_eq!(groups[0].events[0].change.before.len(), 1);
     apply(&mut db, 4, vec![Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([b"unit/erase".to_vec()]) })]);
@@ -6237,55 +5331,11 @@ fn a_masked_prior_cannot_prove_a_projected_insertion_even_after_purge() {
     assert!(read(&db).unwrap_err().has_detail(missing));
     let full = Selection { projection: ChangeProjection::Full, ..selection };
     let Changes::Page { groups, .. } = db.changes(ChangeCursor::Commit(Version(2)), Some(3),
-        ChangeLimits::default(), &full, &ScopeFilter::Unrestricted).unwrap() else { panic!() };
+        ChangeLimits::default(), &full, &ScopeFilter::Database).unwrap() else { panic!() };
     assert!(groups[0].events[0].change.before.is_empty());
     assert!(groups[0].events[0].transition.is_none());
 }
 
-#[test]
-fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_the_readable_one() {
-    use rtdb_typed_model::submit::Instant;
-    use rtdb_domain::scope::ScopeGrant;
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
-    def.valid_mode = (true).into();
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]);
-    for (time, text, unit, from, to) in [(2, "masked", &b"unit/erase"[..], 1, 20), (3, "kept", &b"unit/keep"[..], 20, 40)] {
-        let Mutation::Put { table: written, mut row } = put(1, text, unit) else { panic!("a put") };
-        row.valid_from = Some(Instant::At(from));
-        row.valid_to = Some(Instant::At(to));
-        apply(&mut db, time, vec![Mutation::Put { table: written, row }]);
-    }
-    apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
-    let scoped = |place: &[u8]| ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([place.to_vec()]), ..ScopeGrant::default() });
-    let removal = |db: &MemoryDatabase, scope: &ScopeFilter| {
-        let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
-        let Changes::Page { groups, .. } = db.changes(
-            ChangeCursor::Commit(Version(3)), Some(4), ChangeLimits::default(), &selection, scope,
-        ).unwrap() else { panic!("a change page") };
-        groups.iter().flat_map(|group| group.events.iter().map(|event| {
-            let bodies = event.change.before.iter().map(|row| row.columns["body"].clone()).collect::<Vec<_>>();
-            (event.change.action.clone(), event.change.id.clone(), bodies)
-        })).collect::<Vec<_>>()
-    };
-    let erase = |unit: &[u8]| Mutation::Erase(EraseScope { scope_keys: [unit.to_vec()].into() });
-
-    apply(&mut db, 5, vec![erase(b"unit/erase")]);
-    for purged in [false, true] {
-        if purged { db.purge(Timestamp(6)).unwrap(); }
-        assert_eq!(removal(&db, &ScopeFilter::Unrestricted), [(ChangeAction::Erased, vec![1], vec![])]);
-        assert_eq!(removal(&db, &scoped(b"one")), [(ChangeAction::Delete, vec![1], vec![Value::Utf8("kept".into())])]);
-        assert!(removal(&db, &scoped(b"two")).is_empty());
-    }
-    apply(&mut db, 7, vec![erase(b"unit/keep")]);
-    for purged in [false, true] {
-        if purged { db.purge(Timestamp(8)).unwrap(); }
-        assert_eq!(removal(&db, &ScopeFilter::Unrestricted), [(ChangeAction::Erased, vec![1], vec![])]);
-        assert_eq!(removal(&db, &scoped(b"one")), [(ChangeAction::Delete, vec![1], vec![])]);
-        assert!(removal(&db, &scoped(b"two")).is_empty());
-    }
-}
 
 /// Every put says what it replaced, on an ordinary and on a keyed page. A reader of one label gets no such statement, so
 /// that its silence does not tell of an erase.
@@ -6293,7 +5343,6 @@ fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_t
 fn an_embedded_put_says_what_it_replaced() {
     use rtdb_domain::cell::KeyHashRange;
     use rtdb_typed_model::changes::Replaced;
-    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(def) = definition() else { panic!("a table definition") };
@@ -6315,16 +5364,13 @@ fn an_embedded_put_says_what_it_replaced() {
         assert_eq!(puts(db.keyed_changes(start, None, ChangeLimits::default(), &keyed, scope).unwrap()), ordinary);
         ordinary
     };
-    let all = ScopeFilter::Unrestricted;
-    let one = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), ..ScopeGrant::default() });
+    let all = ScopeFilter::Database;
     assert_eq!(told(&db, &all), [(2, 0, Replaced::Nothing), (3, 1, Replaced::Shown), (4, 1, Replaced::Shown)]);
-    assert!(told(&db, &one).iter().all(|(.., replaced)| *replaced == Replaced::NotStated));
 
     apply(&mut db, 5, vec![Mutation::Erase(EraseScope { scope_keys: [b"unit/erase".to_vec()].into() })]);
     for purged in [false, true] {
         if purged { db.purge(Timestamp(6)).unwrap(); }
         assert_eq!(told(&db, &all), [(3, 0, Replaced::Masked), (4, 1, Replaced::Shown), (5, 0, Replaced::PutAgain)]);
-        assert!(told(&db, &one).iter().all(|(.., replaced)| *replaced == Replaced::NotStated));
     }
     let reopened = MemoryDatabase::from_full_snapshot_bytes([9; 32], &db.export_full_snapshot_bytes().unwrap()).unwrap();
     assert_eq!(told(&reopened, &all), told(&db, &all));
@@ -6350,7 +5396,7 @@ fn an_embedded_erase_puts_every_surviving_slice_of_a_row_again() {
     let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
     let check = |db: &MemoryDatabase, after: u64| {
         let Changes::Page { groups, .. } = db.changes(
-            ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted,
+            ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, &ScopeFilter::Database,
         ).unwrap() else { panic!("a change page") };
         let mut followed: Vec<Row> = Vec::new();
         for event in groups.into_iter().flat_map(|group| group.events) {
@@ -6365,7 +5411,7 @@ fn an_embedded_erase_puts_every_surviving_slice_of_a_row_again() {
             let mut query = text();
             query.predicate.valid = ValidSelect::At(at);
             query.shape = Shape::Rows { project: Projection::All, order: Vec::new(), limit: 20, after: None };
-            let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
+            let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(20), None)).unwrap();
             let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
             let held = followed.iter().filter(|row| row.valid.contains(at)).count();
             assert_eq!(held, rows.len(), "the follower and the read disagree at {at}");
@@ -6378,78 +5424,6 @@ fn an_embedded_erase_puts_every_surviving_slice_of_a_row_again() {
     check(&fork, birth);
 }
 
-#[test]
-fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge() {
-    use rtdb_domain::scope::ScopeGrant;
-    use rtdb_domain::{cell::KeyHashRange};
-
-    let mut root = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(def) = definition() else { panic!("a table definition") };
-    apply(&mut root, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]);
-    apply(&mut root, 2, vec![put(1, "older", b"unit/keep")]);
-    apply(&mut root, 3, vec![put(1, "last", b"unit/erase")]);
-    let mut db = root.fork([2; 16], 3, [8; 32]).unwrap();
-    apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
-
-    let coordinate = db.row_iids.row_coordinate(&table().table_ref(), &rtdb_storage_encoding::row_key::row_key(b"one", &[1]));
-    let range = KeyHashRange::new(coordinate, u64::from(coordinate) + 1).unwrap();
-    let keyed = KeyedSelection::new(table(), b"one".to_vec(), range, false).unwrap();
-    let start = ChangeCursor::Commit(Version(3));
-    let ordinary = Selection { table: table(), partition_in: BTreeSet::from([b"one".to_vec()]), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
-    let scoped = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([b"one".to_vec()]), ..ScopeGrant::default() });
-    let read = |db: &MemoryDatabase, scope: &ScopeFilter| {
-        let limits = ChangeLimits::default();
-        let through = Some(4);
-        let plain = db.changes(start, through, limits, &ordinary, scope).unwrap();
-        let point = db.keyed_changes(start, through, limits, &keyed, scope).unwrap();
-        let groups = |page| match page {
-            Changes::Page { cursor, groups, .. } => {
-                assert_eq!(cursor, ChangeCursor::Commit(Version(4)));
-                groups
-            }
-            Changes::Restored { .. } | Changes::Expired(_) => panic!("a retained feed page"),
-        };
-        let groups = [groups(plain), groups(point)];
-        assert_eq!(groups[0], groups[1]);
-        groups.into_iter().next().unwrap()
-    };
-    let ids = Selection { projection: rtdb_typed_model::interest::ChangeProjection::Ids, ..ordinary.clone() };
-    let keys = |db: &MemoryDatabase| {
-        let Changes::Page { groups, .. } = db.changes(start, Some(4), ChangeLimits::default(), &ids, &scoped).unwrap() else { panic!("a page of keys") };
-        groups
-    };
-    let ordinary_removal = keys(&db);
-    let visible = read(&db, &scoped);
-    let [deleted] = visible[0].events.as_slice() else { panic!("the delete") };
-    assert_eq!(deleted.change.action, ChangeAction::Delete);
-    assert_eq!(deleted.change.before.len(), 1);
-    assert_eq!(deleted.change.before[0].columns["body"], Value::Utf8("last".into()));
-    assert!(deleted.change.before[0].units.is_empty());
-
-    apply(&mut root, 5, vec![Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([b"unit/erase".to_vec()]) })]);
-    assert_eq!(keys(&db), ordinary_removal, "the event tells a restricted reader of no erase");
-    let restricted = read(&db, &scoped);
-    let [silent] = restricted[0].events.as_slice() else { panic!("the delete without its image") };
-    assert_eq!((&silent.receipt, &silent.change.action), (&deleted.receipt, &ChangeAction::Delete));
-    assert!(silent.change.before.is_empty());
-    let masked = read(&db, &ScopeFilter::Unrestricted);
-    let [erased] = masked[0].events.as_slice() else { panic!("the removal") };
-    assert_eq!(erased.receipt, deleted.receipt);
-    assert_eq!(erased.change.action, ChangeAction::Erased);
-    assert_eq!((erased.change.place.as_slice(), erased.change.id.as_slice()), (&b"one"[..], &[1][..]));
-    assert!(erased.change.before.is_empty());
-
-    db.purge(Timestamp(6)).unwrap();
-    assert_eq!(read(&db, &ScopeFilter::Unrestricted), masked);
-    assert_eq!(read(&db, &scoped), restricted);
-    assert_eq!(keys(&db), ordinary_removal);
-    let storage = &db.state.tables[&table()];
-    let history = &storage.rows[&rtdb_storage_encoding::row_key::row_key(b"one", &[1])];
-    assert!(matches!(history[1].operation, EventOperation::Erased));
-    let mut prefix = history.clone();
-    prefix.truncate(2);
-    assert!(storage.feed_before(&prefix, ValidTime::ALWAYS, &BTreeSet::new()).1);
-}
 
 #[test]
 fn embedded_keyed_postings_keep_their_receipts_after_images_are_purged() {
@@ -6487,7 +5461,7 @@ fn keyed_changes_keep_original_receipts_and_page_only_matching_ids() {
     assert_ne!(matched, coordinate(1));
     let range = KeyHashRange::new(matched, u64::from(matched) + 1).unwrap();
     let keyed = KeyedSelection::new(table(), b"one".to_vec(), range, false).unwrap();
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let window = ChangeLimits { events: 1, ..ChangeLimits::default() };
     let Changes::Page { cursor, groups, range_completeness, .. } =
         db.keyed_changes(ChangeCursor::Commit(Version(1)), None, window, &keyed, &scope).unwrap()
@@ -6522,7 +5496,7 @@ fn only_complete_uncoalesced_groups_bind_the_selected_prior() {
     apply(&mut db, 2, vec![write(1, "chair")]);
     apply(&mut db, 3, vec![write(1, "lamp"), write(2, "lamp")]);
     let family = PrefixRows::new(table(), b"one".to_vec()).unwrap();
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let start = ChangeCursor::Commit(Version(2));
     let whole = ChangeLimits::default();
     let filtered = Selection {
@@ -6554,7 +5528,7 @@ fn latest_family_rows_collapse_only_the_covered_cursor_interval() {
     apply(&mut db, 3, vec![put(1, "replacement", b"fixture/a")]);
     apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
     let rows = PrefixRows::new(table(), b"one".to_vec()).unwrap();
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let limits = ChangeLimits { groups: 2, ..Default::default() };
     let Changes::Page { cursor, groups, .. } = db.latest_rows(ChangeCursor::Commit(Version(1)), None, limits, &rows, &scope).unwrap()
         else { panic!("first page") };
@@ -6583,7 +5557,7 @@ fn archive_range_completeness_resumes_at_whole_commits_in_memory() {
     apply(&mut db, 2, vec![put(1, "first", b"unit/unit"), put(2, "second", b"unit/unit")]);
     let selection = Selection { table: table(), partition_in: [b"one".to_vec(), b"idle".to_vec()].into(),
         partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let limits = ChangeLimits { events: 1, ..Default::default() };
     let read = |cursor| db.changes(cursor, None, limits, &selection, &scope).unwrap();
     let Changes::Page { cursor, range_completeness, .. } = read(ChangeCursor::Commit(Version(1)))
@@ -6605,7 +5579,7 @@ fn memory_changes_resume_inside_a_commit_after_erasure() {
         apply(&mut db, 2, vec![put(1, "first", b"unit/erase"), put(2, "second", b"unit/keep"), put(3, "third", b"unit/keep")])
         else { panic!("applied submit") };
     let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let start = ChangeCursor::Commit(Version(1));
     let one = ChangeLimits { events: 1, ..ChangeLimits::default() };
     let Changes::Page { cursor, through, groups, .. } = db.changes(start, Some(2), one, &selection, &scope).unwrap()
@@ -6650,7 +5624,7 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
     use rtdb_typed_model::filter::{Column, Compare, Filter};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     apply(&mut db, 1, vec![definition()]);
     let mut query = Query { shape: Shape::Count, ..text() };
     query.predicate.filter = Some(Filter::Compare {
@@ -6658,7 +5632,7 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
     });
     let read = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(1), None)).unwrap();
     let answer = read.query_dependencies[0].as_ref().unwrap();
-    assert!(db.register_query_witness(answer, &ScopeFilter::PublicOnly, true)
+    assert!(db.register_query_witness(answer, &ScopeFilter::Denied, true)
         .err().unwrap().is(&AnswerReadToken::invalid().kind));
 
     apply(&mut db, 2, vec![put(1, "match", b"unit/one"), put(2, "excluded", b"unit/two"), put(3, "match", b"unit/three")]);
@@ -6666,7 +5640,7 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
     assert_eq!(db.witness_gap(&watch, Version(1), Version(2), &scope, Timestamp(2)).unwrap(),
         FeedSpan::Covered(Some(Version(2))));
     assert!(db.witness_gap(&watch, Version(0), Version(2), &scope, Timestamp(2)).is_err());
-    assert!(db.witness_gap(&watch, Version(1), Version(2), &ScopeFilter::PublicOnly, Timestamp(2)).is_err());
+    assert!(db.witness_gap(&watch, Version(1), Version(2), &ScopeFilter::Denied, Timestamp(2)).is_err());
     let one = ChangeLimits { events: 1, ..ChangeLimits::default() };
     let page = |cursor| db.positioned_witness_changes(&watch, cursor, one, &scope, Timestamp(2)).unwrap();
     let WitnessChanges::Page(Changes::Page { cursor, groups, .. }) = page(ChangeCursor::Commit(Version(1)))
@@ -6710,48 +5684,6 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
 }
 
 /// The end of a feed says from where it goes on, whatever ended it and wherever the cursor stands in its commit.
-#[test]
-fn an_embedded_feed_that_ends_names_a_commit_after_its_cursor_from_which_it_goes_on() {
-    use rtdb_domain::scope::ScopeGrant;
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
-    def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } }]);
-    let labelled = |id, unit: &[u8]| {
-        let Mutation::Put { table, mut row } = put(id, "fox", unit) else { panic!("a put") };
-        row.columns.insert("label".into(), Term::Value(Value::Binary(b"one".to_vec())));
-        Mutation::Put { table, row }
-    };
-    apply(&mut db, 2, vec![labelled(1, b"unit/ada")]);
-    apply(&mut db, 3, vec![labelled(2, b"unit/bob"), labelled(3, b"unit/bob")]);
-    let selection = Selection { table: table(), partition_in: [b"one".to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None,
-        projection: rtdb_typed_model::interest::ChangeProjection::Full };
-    let reader = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), ..Default::default() });
-    let read = |db: &MemoryDatabase, cursor| db.changes(cursor, None, ChangeLimits::default(), &selection, &reader).unwrap();
-    let inside = |at, ordinal| ChangeCursor::Event { version: Version(at), ordinal: NonZeroU64::new(ordinal).unwrap() };
-    let ends = |db: &MemoryDatabase, cursor: ChangeCursor, head| {
-        let Changes::Expired(ended) = read(db, cursor) else { panic!("the feed ends at {cursor:?}") };
-        assert_eq!(ended.end, FeedEnd::Anew { at: head });
-        let next = ChangeCursor::Commit(Version(head));
-        assert!(next != cursor && next.covers(cursor));
-        assert!(matches!(read(db, next), Changes::Page { .. }));
-    };
-    apply(&mut db, 4, vec![erase_unit(b"unit/ada")]);
-    for cursor in [ChangeCursor::Commit(Version(2)), inside(2, 1), ChangeCursor::Commit(Version(3)), inside(3, 1)] {
-        ends(&db, cursor, 4);
-    }
-    db.reclaim(Version(4)).unwrap();
-    apply(&mut db, 5, vec![labelled(4, b"unit/cid")]);
-    for cursor in [ChangeCursor::Commit(Version(0)), ChangeCursor::Commit(Version(3)), inside(3, 2)] {
-        ends(&db, cursor, 5);
-        let whole = db.changes(cursor, None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted).unwrap();
-        let Changes::Expired(ended) = whole else { panic!("the history before the floor is gone") };
-        assert_eq!(ended.end, FeedEnd::Retired { floor: 4 });
-    }
-    assert!(db.changes(ChangeCursor::Commit(Version(6)), None, ChangeLimits::default(), &selection, &reader).is_err(),
-        "a cursor past the head did not expire");
-}
 
 #[test]
 fn unchanged_reclaim_returns_the_exact_floor_without_copying_retained_roots() {
@@ -6768,7 +5700,7 @@ fn unchanged_reclaim_returns_the_exact_floor_without_copying_retained_roots() {
     apply(&mut db, 3, vec![put(2, "fox", b"unit/two")]);
     let head = db.cut();
     let count = Query { shape: Shape::Count, ..text() };
-    let read = complete(db.read(&[count], Some(pinned.basis.position()), &ScopeFilter::Unrestricted, 1 << 20, head.system_time, None)).unwrap();
+    let read = complete(db.read(&[count], Some(pinned.basis.position()), &ScopeFilter::Database, 1 << 20, head.system_time, None)).unwrap();
     assert_eq!(read.result.answers[0].answer, Answer::Count(1));
     let answers = db.answers.lock().unwrap().clone();
     assert!(!answers.is_empty());
@@ -6800,7 +5732,7 @@ fn reclaim_prunes_only_answers_strictly_below_the_floor() {
     for time in 2..=4 {
         apply(&mut db, time, vec![put(time, "fox", b"unit/one")]);
         let cut = db.cut();
-        let read = complete(db.read(&queries, None, &ScopeFilter::Unrestricted, 1 << 20, cut.system_time, None)).unwrap();
+        let read = complete(db.read(&queries, None, &ScopeFilter::Database, 1 << 20, cut.system_time, None)).unwrap();
         for record in read.query_dependencies {
             observations.push((cut.basis.position(), record.unwrap()));
         }
@@ -6845,7 +5777,7 @@ fn memory_reclaim_stops_at_live_hold_until_release() {
     db.release_feed_pin(7, b"reader", Timestamp(22)).unwrap();
     let latest = db.cut();
     assert_eq!(db.reclaim(Version(latest.basis.position())).unwrap().floor, latest);
-    let retired = complete(db.read(&[text()], Some(held.basis.position()), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(22), None)).err().unwrap();
+    let retired = complete(db.read(&[text()], Some(held.basis.position()), &ScopeFilter::Database, 1 << 20, Timestamp(22), None)).err().unwrap();
     assert_eq!(retired.reason.code.detail, Some(public::CUT_RETIRED));
 }
 
@@ -6970,7 +5902,7 @@ fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement()
     let mut pin = db.enroll_cursor(after, 7, b"reader", Timestamp(3), None).unwrap();
     let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
     let limits = ChangeLimits { events: 1, ..ChangeLimits::default() };
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let read = |answer: Result<HeldFeed>| match answer.unwrap() {
         HeldFeed::Read(page) => page,
         ended => panic!("the pin holds the cursor: {ended:?}"),
@@ -7060,7 +5992,7 @@ fn a_restore_does_not_revive_a_row_at_its_expiry() {
     let kept = db.cut();
     let count = |db: &MemoryDatabase, at| {
         let query = Query { shape: Shape::Count, ..text() };
-        let mut read = complete(db.read(&[query], at, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(5), None)).unwrap();
+        let mut read = complete(db.read(&[query], at, &ScopeFilter::Database, 1 << 20, Timestamp(5), None)).unwrap();
         if at.is_some() { assert_eq!(read.cut, kept); }
         read.result.answers.remove(0).answer
     };
@@ -7135,7 +6067,7 @@ fn memory_fork_can_erase_after_its_last_open_ancestor_ends() {
 
 #[test]
 fn memory_linked_purge_publishes_one_ordered_invalidation() {
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let mut root = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut root, 1, vec![definition()]);
     apply(&mut root, 2, vec![put(1, "fox", b"unit/subject")]);
@@ -7188,7 +6120,7 @@ fn memory_purge_waits_for_each_fork_and_removes_retained_change_images() {
     assert!(matches!(root.erase_status(id).unwrap(), ErasureState::Pending { family_masked: true, .. }));
 
     let selection = Selection { table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full };
-    let Changes::Page { groups, .. } = root.changes(ChangeCursor::Commit(Version(start)), None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted).unwrap()
+    let Changes::Page { groups, .. } = root.changes(ChangeCursor::Commit(Version(start)), None, ChangeLimits::default(), &selection, &ScopeFilter::Database).unwrap()
         else { panic!("retained change page") };
     assert_eq!(groups.iter().map(|group| group.at).collect::<Vec<_>>(), [Version(2), Version(3), Version(4)]);
     assert!(groups.iter().flat_map(|group| &group.events).all(|event| event.change.before.is_empty()));
@@ -7240,7 +6172,7 @@ fn memory_erase_removes_ranked_hits_and_corpus_statistics_at_its_cut() {
 fn total_witness_rechecks_when_only_frame_time_changes() {
     use rtdb_index::total::TotalFrame;
 
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     for moving in [false, true] {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -7290,7 +6222,7 @@ fn total_witness_rechecks_when_only_frame_time_changes() {
 
 #[test]
 fn a_moving_total_witness_and_answer_guard_net_handoffs() {
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
     def.valid_mode = (true).into();
@@ -7385,7 +6317,7 @@ fn one_indexed_key_in_reads_and_watches_more_than_sixty_four_members() {
     use rtdb_typed_model::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let Mutation::Define(mut data) = definition() else { unreachable!() };
     data.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } });
     let grants = TableName::new("app", "grants").unwrap();
@@ -7471,7 +6403,7 @@ fn indexed_key_in_range_uses_one_retained_cut_and_fixed_valid_window() {
     use rtdb_typed_model::submit::Instant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let Mutation::Define(mut data) = definition() else { unreachable!() };
     data.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } });
     let registry = TableName::new("app", "registry").unwrap();
@@ -7590,7 +6522,7 @@ fn a_key_in_deduplicates_before_count_and_witnesses_each_selector() {
     };
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let Mutation::Define(mut data) = definition() else { unreachable!() };
     data.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } });
     let registry = TableName::new("app", "registry").unwrap();
@@ -7858,7 +6790,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
         shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None },
         staged: Default::default(), section_after: None,
     };
-    let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted,
+    let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Database,
         1 << 20, db.cut().system_time, None)).unwrap();
     let initial = read(&db);
     assert_eq!(initial.result.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
@@ -7880,7 +6812,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
 fn complete_summaries_keep_quiet_until_values_or_contributors_change() {
     use rtdb_typed_model::query::Measure;
 
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
     def.columns.push(ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
@@ -7942,7 +6874,7 @@ fn a_group_witness_folds_all_expirations_and_same_time_writes_before_waking() {
     use rtdb_typed_model::query::Measure;
     use rtdb_typed_model::submit::Instant;
 
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
     def.expires = true;
@@ -7993,7 +6925,7 @@ fn answer_guard_compares_a_total_after_replacements_and_elapsed_expiry() {
     let query = Query { shape: Shape::Total {
         index: "total".into(), group: vec![Value::Utf8("group".into())], frame: None,
     }, ..text() };
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let observe = |db: &MemoryDatabase| {
         let answer = complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
         assert_eq!(answer.result.answers[0].answer, Answer::Total { count: 2, sums: vec![5] });
@@ -8038,14 +6970,14 @@ fn a_folding_total_is_constant_through_expiry_sweep_and_retry() {
             }) },
             ..text()
         };
-        let read = complete(db.read(&[query], position, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(now), None)).unwrap();
+        let read = complete(db.read(&[query], position, &ScopeFilter::Database, 1 << 20, Timestamp(now), None)).unwrap();
         read.result.answers.into_iter().next().unwrap().answer
     };
     let expected = Answer::Total { count: 2, sums: Vec::new() };
     assert_eq!(total(&db, Some(basis), 9), expected);
     assert_eq!(total(&db, Some(basis), 10), expected);
     let query = Query { shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None }, ..text() };
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let read = complete(db.read(&[query], Some(basis), &scope, 1 << 20, Timestamp(9), None)).unwrap();
     let witness = db.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
     let sealed = read.query_dependencies[0].as_ref().unwrap().clone();
@@ -8067,7 +6999,7 @@ fn a_folding_total_is_constant_through_expiry_sweep_and_retry() {
     };
     assert!(matches!(db.submit(&submit, [4; 32], &visibility, Timestamp(11)), Ok(Evidence::Validated { .. })));
     let rows = Query { shape: Shape::Count, ..text() };
-    let read = complete(db.read(&[rows], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(11), None)).unwrap();
+    let read = complete(db.read(&[rows], None, &ScopeFilter::Database, 1 << 20, Timestamp(11), None)).unwrap();
     assert_eq!(read.result.answers[0].answer, Answer::Count(0));
     let Mutation::Put { table, mut row } = put(3, "new event", b"unit/subject") else { unreachable!() };
     row.expires = Some(rtdb_typed_model::submit::Instant::At(20));
@@ -8075,78 +7007,7 @@ fn a_folding_total_is_constant_through_expiry_sweep_and_retry() {
     assert_eq!(db.witness_changes(&witness, &scope, Timestamp(12)).unwrap(), Some(db.cut().basis.version()));
 }
 
-#[test]
-fn a_folding_total_reads_and_replays_alike_for_a_reader_of_labels() {
-    use rtdb_typed_model::{model::{OnExpire, KEY_PREFIX}, submit::Instant};
-    use rtdb_domain::scope::ScopeGrant;
 
-    let scope = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), ..Default::default() });
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.expires = true;
-    def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
-        group_by: Vec::new(), sums: Vec::new(), keeps_erased: true, overflow: Default::default(), on_expire: OnExpire::Fold, bound: None,
-    } }];
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: KEY_PREFIX.into() } }]);
-    let event = |id, place: &[u8]| {
-        let Mutation::Put { table, mut row } = put(id, "event", b"unit/subject") else { unreachable!() };
-        row.place = place.to_vec();
-        row.expires = Some(Instant::At(7));
-        Mutation::Put { table, row }
-    };
-    apply(&mut db, 2, vec![event(1, b"one"), event(2, b"one"), event(3, b"two")]);
-    let mut query = Query { shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None }, ..text() };
-    query.predicate.partition_in.insert(b"two".to_vec());
-    let read = |db: &MemoryDatabase, now, count| {
-        let read = complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, Timestamp(now), None)).unwrap();
-        assert_eq!(read.result.answers[0].answer, Answer::Total { count, sums: vec![] }, "at {now}");
-        read.query_dependencies.into_iter().next().flatten().unwrap()
-    };
-    let check = |db: &mut MemoryDatabase, time: u8, sealed: QueryWitness| db.submit(&Submit {
-        blinding: None,
-        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time), ops: Vec::new(),
-        guards: vec![sealed.guard()], within: None,
-    }, [4; 32], &scope.clone().for_decision(), Timestamp(i64::from(time)));
-    let sealed = read(&db, 2, 2);
-    apply(&mut db, 3, vec![event(4, b"two")]);
-    assert!(matches!(check(&mut db, 4, sealed.clone()), Ok(Evidence::Validated { .. })));
-    apply(&mut db, 5, vec![event(5, b"one")]);
-    assert!(matches!(check(&mut db, 6, sealed), Err(Refusal::AssertFailed { guard: 0, .. })));
-    let sealed = read(&db, 8, 3);
-    assert!(matches!(check(&mut db, 9, sealed), Ok(Evidence::Validated { .. })));
-}
-
-#[test]
-fn a_hidden_row_in_a_new_place_of_a_family_does_not_wake_its_reader() {
-    use rtdb_typed_model::model::KEY_PREFIX;
-    use rtdb_domain::scope::ScopeGrant;
-
-    let scope = ScopeFilter::scoped(ScopeGrant { read: [b"team\0a".to_vec(), b"team\0c".to_vec()].into(), ..Default::default() });
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
-        group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None,
-    } }];
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: KEY_PREFIX.into() } }]);
-    let event = |id, place: &[u8]| {
-        let Mutation::Put { table, mut row } = put(id, "event", b"unit/subject") else { unreachable!() };
-        row.place = place.to_vec();
-        Mutation::Put { table, row }
-    };
-    apply(&mut db, 2, vec![event(1, b"team\0a"), event(2, b"team\0b")]);
-    let mut query = Query { shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None }, ..text() };
-    query.predicate.partition_in.clear();
-    query.predicate.partition_prefixes.insert(b"team".to_vec());
-    let read = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
-    assert_eq!(read.result.answers[0].answer, Answer::Total { count: 1, sums: vec![] });
-    let watch = db.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
-    for (time, id, place) in [(3, 3, b"team\0b"), (4, 4, b"team\0d")] {
-        apply(&mut db, time, vec![event(id, place)]);
-        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(i64::from(time))).unwrap(), None, "a hidden row at {place:?}");
-    }
-    apply(&mut db, 5, vec![event(5, b"team\0c")]);
-    assert_eq!(db.witness_changes(&watch, &scope, Timestamp(5)).unwrap(), Some(db.cut().basis.version()));
-}
 
 #[test]
 fn a_new_place_ends_an_answer_over_every_place() {
@@ -8165,13 +7026,13 @@ fn a_new_place_ends_an_answer_over_every_place() {
         if let Some(place) = first { apply(&mut db, 2, vec![event(1, place)]); }
         let mut query = Query { shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None }, ..text() };
         query.predicate.partition_in.clear();
-        let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
+        let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(2), None)).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Total { count: u64::from(first.is_some()), sums: vec![] });
         let sealed = read.witnesses[0].clone().unwrap();
-        let watch = db.register_witness(&sealed, &ScopeFilter::Unrestricted).unwrap();
+        let watch = db.register_witness(&sealed, &ScopeFilter::Database).unwrap();
         assert!(matches!(census_guard(&mut db, 3, sealed.clone()), Ok(Evidence::Validated { .. })));
         apply(&mut db, 4, vec![event(2, b"two")]);
-        assert_eq!(db.witness_changes(&watch, &ScopeFilter::Unrestricted, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
+        assert_eq!(db.witness_changes(&watch, &ScopeFilter::Database, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
         assert!(matches!(census_guard(&mut db, 5, sealed), Err(Refusal::AssertFailed { guard: 0, .. })));
     }
 }
@@ -8197,7 +7058,7 @@ fn each_page_operator_reaches_a_row_at_a_place_that_no_request_names() {
     // The later place holds the row that expires first.
     apply(&mut db, 3, vec![row(2, b"two", 800)]);
     let answer = |query: &Query| {
-        let read = complete(db.read(std::slice::from_ref(query), None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(4), None)).unwrap();
+        let read = complete(db.read(std::slice::from_ref(query), None, &ScopeFilter::Database, 1 << 20, Timestamp(4), None)).unwrap();
         // The footprint of a ranked page names the places in another way, so only its rows are compared.
         match &read.result.answers[0].answer {
             Answer::Ranked(page) => format!("{:?}", page.rows),
@@ -8252,7 +7113,7 @@ fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
         shape: Shape::Total { index: index.into(), group: vec![Value::Utf8("x".into())], frame: None },
         ..text()
     });
-    let totals = |db: &MemoryDatabase, at| complete(db.read(&queries, at, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(20), None))
+    let totals = |db: &MemoryDatabase, at| complete(db.read(&queries, at, &ScopeFilter::Database, 1 << 20, Timestamp(20), None))
         .unwrap().result.answers.into_iter().map(|answer| answer.answer).collect::<Vec<_>>();
     let expected = [
         Answer::Total { count: 1, sums: vec![11] },
@@ -8262,7 +7123,7 @@ fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
     let zero = vec![Answer::Total { count: 0, sums: vec![0] }; 3];
     assert_eq!(totals(&member, None), expected);
     assert_eq!(totals(&member, Some(older)), zero);
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let read = complete(member.read(&queries, None, &scope, 1 << 20, Timestamp(10), None)).unwrap();
     let guard = read.query_dependencies.into_iter().last().flatten().unwrap().guard();
     let request = Submit {
@@ -8309,7 +7170,7 @@ fn an_inherited_mask_does_not_repeat_a_group_already_transferred_by_a_sweep() {
         shape: Shape::Total { index: "events".into(), group: vec![Value::Utf8("x".into())], frame: None },
         ..text()
     };
-    let total = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(13), None))
+    let total = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Database, 1 << 20, Timestamp(13), None))
         .unwrap().result.answers.into_iter().next().unwrap().answer;
     let expected = Answer::Total { count: 1, sums: vec![] };
     assert_eq!(total(&member), expected);
@@ -8343,7 +7204,7 @@ fn grouped_live_erase_keeps_the_uncovered_group_and_sum_once() {
         shape: Shape::Total { index: "kept".into(), group: vec![Value::Utf8(group.into())], frame: None },
         ..text()
     });
-    let read = complete(db.read(&queries, None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(5), None)).unwrap();
+    let read = complete(db.read(&queries, None, &ScopeFilter::Database, 1 << 20, Timestamp(5), None)).unwrap();
     assert_eq!(read.result.answers[0].answer, Answer::Total { count: 1, sums: vec![-3] });
     assert_eq!(read.result.answers[1].answer, Answer::Total { count: 1, sums: vec![50] });
     assert!(!db.state.events().any(|event| event.erased(&[KeyId::of(b"unit/secret")].into())));
@@ -8380,7 +7241,7 @@ fn grouped_expiry_uses_birth_coverage_and_keeps_each_group_through_sweep() {
         Mutation::Put { table, row }
     };
     apply(&mut db, 4, vec![row(1, "one", 21), row(2, "one", -3), row(3, "two", 7)]);
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let queries = ["one", "two"].map(|group| Query {
         shape: Shape::Total { index: "events".into(), group: vec![Value::Utf8(group.into())], frame: None },
         ..text()
@@ -8413,7 +7274,7 @@ fn grouped_expiry_uses_birth_coverage_and_keeps_each_group_through_sweep() {
 #[test]
 fn a_sealed_witness_survives_elapsed_time_until_its_cut_is_retired() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "fox", b"unit/one")]);
     let read = complete(db.read(&[text()], None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
@@ -8433,7 +7294,7 @@ fn a_sealed_witness_survives_elapsed_time_until_its_cut_is_retired() {
 #[test]
 fn a_sealed_text_interest_ignores_score_drift_and_invalidates_on_a_new_hit() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, std::iter::once(put(1, "fox", b"unit/one"))
         .chain((2..=101).map(|id| put(id, "owl", b"unit/one"))).collect());
@@ -8457,7 +7318,7 @@ fn a_sealed_text_interest_ignores_score_drift_and_invalidates_on_a_new_hit() {
 fn a_witness_ends_when_a_row_of_its_answer_expires_without_a_sweep() {
     use rtdb_typed_model::filter::{Column, Compare, Filter, OrderKey};
 
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let body = Column::Field("body".into());
     let shapes = [
         Shape::Rows {
@@ -8502,7 +7363,7 @@ fn a_witness_ends_when_a_row_of_its_answer_expires_without_a_sweep() {
 /// Document 2 is no hit. It is put again with the same text and an expiry, which changes no statistic. Its expiry does.
 #[test]
 fn a_text_guard_sees_the_expiry_of_a_document_put_again_since_the_read() {
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
     def.expires = true;
@@ -8541,7 +7402,7 @@ fn a_text_guard_sees_the_expiry_of_a_document_put_again_since_the_read() {
 fn a_text_score_counts_no_document_expired_at_the_readers_instant() {
     let Mutation::Define(mut def) = definition() else { unreachable!() };
     def.expires = true;
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let mut query = text();
     query.predicate = query.predicate.and(rtdb_typed_model::filter::Filter::live_at(10));
     let read = |db: &MemoryDatabase, query: &Query| {
@@ -8601,7 +7462,7 @@ fn an_expired_row_takes_no_place_in_an_exact_nearest_page() {
         ..text()
     };
     let read = |query: &Query| {
-        let read = complete(db.read(std::slice::from_ref(query), None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(10), None)).unwrap();
+        let read = complete(db.read(std::slice::from_ref(query), None, &ScopeFilter::Database, 1 << 20, Timestamp(10), None)).unwrap();
         let Answer::Nearest { page, served } = &read.result.answers[0].answer else { panic!("nearest page") };
         (page.rows.iter().map(|((row, _), _)| row.id.clone()).collect::<Vec<_>>(), served.examined)
     };
@@ -8634,7 +7495,7 @@ fn ordered_rows_seek_the_minimum_and_half_open_binary_ranges() {
             limit: 1, after: None,
         }, ..text() };
         query.predicate.filter = filter;
-        let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), Some(&std::time::Instant::now))).unwrap();
+        let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(2), Some(&std::time::Instant::now))).unwrap();
         let work = &read.result.work[0];
         assert_eq!((work.access, work.index.as_deref()), (read::AccessPath::OrderedIndexSeek, Some("by_hash")));
         let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("expected rows") };
@@ -8667,7 +7528,7 @@ fn expiry_ordered_rows_page_ties_and_distinguish_stored_from_live() {
         query
     };
     let page = |query| {
-        let mut read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(10), Some(&std::time::Instant::now))).unwrap();
+        let mut read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(10), Some(&std::time::Instant::now))).unwrap();
         let work = &read.result.work[0];
         assert_eq!((work.access, work.index.as_deref()), (read::AccessPath::OrderedIndexSeek, Some("_expires")));
         let Answer::Rows { rows, resume } = read.result.answers.remove(0).answer else { panic!("expected rows") };
@@ -8722,7 +7583,7 @@ fn expiry_is_metadata_at_the_selected_cut_until_swept() {
     let rows = |db: &MemoryDatabase, at, projection| {
         let mut page = query.clone();
         if let Shape::Rows { project, .. } = &mut page.shape { *project = projection; }
-        let mut read = complete(db.read(&[page], Some(at), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(12), None)).unwrap();
+        let mut read = complete(db.read(&[page], Some(at), &ScopeFilter::Database, 1 << 20, Timestamp(12), None)).unwrap();
         let Answer::Rows { rows, resume: None } = read.result.answers.remove(0).answer else { panic!("one point") };
         rows
     };
@@ -8851,7 +7712,7 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
             staged: Default::default(),
         };
         let mut read = complete(db.read(
-            &[query], Some(at), &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, None,
+            &[query], Some(at), &ScopeFilter::Database, 1 << 20, db.cut().system_time, None,
         )).unwrap();
         let Answer::Rows { mut rows, .. } = read.result.answers.remove(0).answer else { panic!("expected rows") };
         rows.pop().and_then(|(row, _)| match row.columns.get("body") {
@@ -9511,7 +8372,7 @@ fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance
     let read = complete(db.read(
         &queries,
         None,
-        &ScopeFilter::Unrestricted,
+        &ScopeFilter::Database,
         1 << 20,
         Timestamp(2_000),
         None,
@@ -9591,7 +8452,7 @@ fn a_long_hourly_timeline_is_read_and_written_by_valid_time() {
             section_after: None,
         }],
         None,
-        &ScopeFilter::Unrestricted,
+        &ScopeFilter::Database,
         1 << 20,
         Timestamp(1_000_000),
         None,
@@ -9687,7 +8548,7 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
     assert!(complete(db.read(
         &[query.clone()],
         None,
-        &ScopeFilter::Unrestricted,
+        &ScopeFilter::Database,
         1 << 20,
         Timestamp(50_000),
         None,
@@ -9698,7 +8559,7 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
     let refused = complete(db.read(
         &[query.clone()],
         None,
-        &ScopeFilter::Unrestricted,
+        &ScopeFilter::Database,
         1 << 20,
         Timestamp(50_000),
         None,
@@ -9737,7 +8598,7 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
     let read = complete(db.read(
         &[all_slices],
         None,
-        &ScopeFilter::Unrestricted,
+        &ScopeFilter::Database,
         1 << 20,
         Timestamp(50_000),
         None,
@@ -9855,7 +8716,7 @@ mod costed_join_plan_stats {
         let cut_before_flip = db.cut().basis.position();
 
         let request = two_step_request("k", "wide_then_small", "k2", "small_then_wide");
-        let plan_before = db.plan_join_order(None, &request, &ScopeFilter::PublicOnly).unwrap().choice;
+        let plan_before = db.plan_join_order(None, &request, &ScopeFilter::Denied).unwrap().choice;
         assert_eq!(plan_before.plan, vec![1, 0]);
         assert_eq!(plan_before.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
         assert_eq!(plan_before.receipt.basis, SelectionBasis::CostEstimated);
@@ -9876,12 +8737,12 @@ mod costed_join_plan_stats {
         }
         apply(&mut db, 3, flip_ops);
 
-        let plan_head = db.plan_join_order(None, &request, &ScopeFilter::PublicOnly).unwrap().choice;
+        let plan_head = db.plan_join_order(None, &request, &ScopeFilter::Denied).unwrap().choice;
         assert_eq!(plan_head.plan, vec![0, 1]);
         assert_eq!(plan_head.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
 
         // Historical read at `cut_before_flip` MUST still observe the old snapshot statistics (`[1, 0]`).
-        let plan_historical = db.plan_join_order(Some(cut_before_flip), &request, &ScopeFilter::PublicOnly).unwrap().choice;
+        let plan_historical = db.plan_join_order(Some(cut_before_flip), &request, &ScopeFilter::Denied).unwrap().choice;
         assert_eq!(plan_historical.plan, vec![1, 0]);
         assert_eq!(plan_historical.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
         use crate::memory::family::{Families, ForkChild, transition::TerminalRetention};
@@ -9890,7 +8751,7 @@ mod costed_join_plan_stats {
         let closing = db.family_cut();
         let child = families.fork(&db, closing.position, ForkChild { id: [13; 16], token_key: [14; 32] }).unwrap();
         families.seal_successor(db.standalone_writer(), closing, child.standalone_writer(), TerminalRetention::NONE).unwrap();
-        assert!(db.plan_join_order(Some(cut_before_flip), &request, &ScopeFilter::PublicOnly).is_err());
+        assert!(db.plan_join_order(Some(cut_before_flip), &request, &ScopeFilter::Denied).is_err());
     }
 
     #[test]
@@ -9921,13 +8782,13 @@ mod costed_join_plan_stats {
         apply(&mut db, 2, ops);
 
         let skew_req = two_step_request("k", "skewed", "k2", "uniform");
-        let skew_plan = db.plan_join_order(None, &skew_req, &ScopeFilter::PublicOnly).unwrap().choice;
+        let skew_plan = db.plan_join_order(None, &skew_req, &ScopeFilter::Denied).unwrap().choice;
         assert_eq!(skew_plan.plan, vec![1, 0], "heavy-hitter skewed table must be ordered after uniform partner");
         assert_eq!(skew_plan.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
 
         // Governed table always withholds stats even if request claims public clear and Unrestricted scope.
         let governed_req = two_step_request("k", "secret", "k2", "uniform");
-        let governed_plan = db.plan_join_order(None, &governed_req, &ScopeFilter::Unrestricted).unwrap().choice;
+        let governed_plan = db.plan_join_order(None, &governed_req, &ScopeFilter::Database).unwrap().choice;
         assert_eq!(governed_plan.plan, vec![0, 1]);
         assert_eq!(governed_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert_eq!(
@@ -9940,7 +8801,7 @@ mod costed_join_plan_stats {
 
         // Valid-time table withholds table-wide counts even if request claims Atemporal.
         let temporal_req = two_step_request("k", "temporal", "k2", "uniform");
-        let temporal_plan = db.plan_join_order(None, &temporal_req, &ScopeFilter::PublicOnly).unwrap().choice;
+        let temporal_plan = db.plan_join_order(None, &temporal_req, &ScopeFilter::Denied).unwrap().choice;
         assert_eq!(temporal_plan.plan, vec![0, 1]);
         assert_eq!(temporal_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert_eq!(
@@ -9964,9 +8825,9 @@ mod costed_join_plan_stats {
         ), SubmitOrder::Settled(Evidence::Applied { .. })));
         // Even a historical plan sees today's mask. The temporal fallback
         // still has exactly the same order and diagnostic receipt.
-        let masked = db.plan_join_order(Some(before_mask), &temporal_req, &ScopeFilter::PublicOnly).unwrap();
+        let masked = db.plan_join_order(Some(before_mask), &temporal_req, &ScopeFilter::Denied).unwrap();
         assert_eq!(masked.choice, temporal_plan);
-        let erased_plan = db.plan_join_order(None, &skew_req, &ScopeFilter::PublicOnly).unwrap().choice;
+        let erased_plan = db.plan_join_order(None, &skew_req, &ScopeFilter::Denied).unwrap().choice;
         assert_eq!(erased_plan.plan, vec![0, 1]);
         assert_eq!(erased_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert_eq!(
@@ -10295,7 +9156,7 @@ fn series_answer_guards(every_place: bool) {
         query.predicate.partition_in.clear();
     }
     let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None,
-        &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+        &ScopeFilter::Database, 1 << 20, db.cut().system_time, None)).unwrap();
     let check = |db: &mut MemoryDatabase, time, held: QueryWitness| {
         let request = Submit {
             blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
@@ -10322,7 +9183,7 @@ fn series_answer_guards(every_place: bool) {
     let selection = Selection { table: table(), partition_in: query.predicate.partition_in.clone(), partition_prefixes: Default::default(),
         filter: None, projection: ChangeProjection::Full };
     let Changes::Page { groups, .. } = db.changes(ChangeCursor::Commit(before), None,
-        ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted).unwrap() else { panic!() };
+        ChangeLimits::default(), &selection, &ScopeFilter::Database).unwrap() else { panic!() };
     assert!(matches!(&groups[0].events[0].change.action,
         ChangeAction::InstantSeries(Edit { op: Op::Span { from: 15, to: Some(21) }, .. })));
 
@@ -10336,7 +9197,7 @@ fn series_answer_guards(every_place: bool) {
     for (time, valid) in [(13, ValidSelect::All), (15, ValidSelect::Overlaps(ValidTime { from: 0, to: Some(23) }))] {
         query.predicate.valid = valid;
         let page = complete(db.read(std::slice::from_ref(&query), None,
-            &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+            &ScopeFilter::Database, 1 << 20, db.cut().system_time, None)).unwrap();
         let held = page.query_dependencies[0].clone().unwrap();
         apply(&mut db, time, vec![put(22)]);
         let replaced = db.cut().basis.position();
@@ -10363,7 +9224,7 @@ fn a_series_answer_for_a_later_instant_commits_on_a_quiet_database() {
     let mut query = text();
     query.shape = Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: Default::default(), prefix: Some(vec![7]), limit: 10, after: None };
     let read = |db: &MemoryDatabase, query: &Query| {
-        let read = complete(db.read(std::slice::from_ref(query), None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(6), None)).unwrap();
+        let read = complete(db.read(std::slice::from_ref(query), None, &ScopeFilter::Database, 1 << 20, Timestamp(6), None)).unwrap();
         let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("series rows") };
         (rows.iter().map(|(row, _)| row.valid.from).collect::<Vec<_>>(), read.query_dependencies[0].clone().unwrap())
     };
@@ -10426,18 +9287,18 @@ fn series_purge_scrubs_retained_cuts_and_a_child_born_before_closure() {
         db.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, scope)
     };
     for database in [&parent, &child] {
-        let Changes::Expired(ended) = follow(database, cap, b"one", &ScopeFilter::Unrestricted).unwrap() else { panic!("the reader may hold the sample") };
+        let Changes::Expired(ended) = follow(database, cap, b"one", &ScopeFilter::Database).unwrap() else { panic!("the reader may hold the sample") };
         assert_eq!(ended.end, FeedEnd::Cut { head: database.head });
         assert!(ended.end.at() > cap);
         // The mark names no place, so the feed of another place of the table ends as well.
-        assert!(matches!(follow(database, cap, b"two", &ScopeFilter::Unrestricted).unwrap(), Changes::Expired(_)));
-        assert!(matches!(follow(database, database.head, b"one", &ScopeFilter::Unrestricted).unwrap(), Changes::Page { .. }));
+        assert!(matches!(follow(database, cap, b"two", &ScopeFilter::Database).unwrap(), Changes::Expired(_)));
+        assert!(matches!(follow(database, database.head, b"one", &ScopeFilter::Database).unwrap(), Changes::Page { .. }));
     }
     let reopened = MemoryDatabase::from_snapshot_bytes([9; 32], &parent.fork_snapshot().export_snapshot_bytes().unwrap()).unwrap();
-    assert!(matches!(follow(&reopened, cap, b"one", &ScopeFilter::Unrestricted).unwrap(), Changes::Expired(_)));
+    assert!(matches!(follow(&reopened, cap, b"one", &ScopeFilter::Database).unwrap(), Changes::Expired(_)));
     parent.restore(cap, Timestamp(5)).unwrap();
-    assert!(matches!(follow(&parent, cap, b"one", &ScopeFilter::Unrestricted).unwrap(), Changes::Expired(_)));
-    assert!(matches!(follow(&parent, cap, b"two", &ScopeFilter::Unrestricted).unwrap(), Changes::Expired(_)));
+    assert!(matches!(follow(&parent, cap, b"one", &ScopeFilter::Database).unwrap(), Changes::Expired(_)));
+    assert!(matches!(follow(&parent, cap, b"two", &ScopeFilter::Database).unwrap(), Changes::Expired(_)));
     for database in [&parent, &child] {
         assert_eq!(database.state.instant_series[&key].keys().copied().collect::<Vec<_>>(), [1]);
         assert!(database.history.values().all(|entry| entry.state.instant_series.values()
@@ -10474,7 +9335,7 @@ fn a_series_feed_names_no_series_of_an_erased_sample() {
         let selection = Selection { table: table(), partition_in: [b"one".to_vec()].into(), partition_prefixes: Default::default(), filter: None,
             projection: ChangeProjection::Full };
         let Changes::Page { groups, .. } = db.changes(cursor, Some(written), ChangeLimits::default(), &selection,
-            &ScopeFilter::Unrestricted).unwrap() else { panic!("the page ends before the erase") };
+            &ScopeFilter::Database).unwrap() else { panic!("the page ends before the erase") };
         groups.into_iter().flat_map(|group| group.events).collect::<Vec<_>>()
     };
     let told = |db: &MemoryDatabase, cursor| {
@@ -10516,7 +9377,7 @@ fn a_series_feed_names_no_series_of_an_erased_sample() {
 #[test]
 fn a_series_feed_ends_at_an_erase_unless_it_follows_from_before_the_first_commit() {
     use rtdb_typed_model::instant::{Edit, Op, Sample};
-    use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
+    use rtdb_domain::scope::{ScopeTagColumn};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -10545,7 +9406,7 @@ fn a_series_feed_ends_at_an_erase_unless_it_follows_from_before_the_first_commit
     let page = |db: &MemoryDatabase, after: u64, scope: &ScopeFilter| {
         db.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, scope).unwrap()
     };
-    let every = ScopeFilter::Unrestricted;
+    let every = ScopeFilter::Database;
     let Changes::Expired(ended) = page(&db, defined, &every) else { panic!("a reader who may hold the erased sample reads again") };
     assert_eq!(ended.end, FeedEnd::Cut { head: erased_at }, "the history stands");
     let Changes::Page { groups, .. } = page(&db, 0, &every) else { panic!("a reader who starts empty holds nothing that was erased") };
@@ -10557,10 +9418,6 @@ fn a_series_feed_ends_at_an_erase_unless_it_follows_from_before_the_first_commit
     assert_eq!(samples, [(7, 1, [b"unit/held".to_vec()].into()), (7, 2, BTreeSet::new())]);
     let [erased] = &told[2..] else { panic!("one edit of the erased sample: {told:?}") };
     assert!(matches!(erased.action, ChangeAction::ErasedAddress) && erased.place.is_empty() && erased.id.is_empty());
-    let labels = ScopeFilter::scoped(ScopeGrant { read: [vec![1]].into(), ..Default::default() });
-    let Changes::Expired(ended) = page(&db, defined, &labels) else { panic!("a reader of labels who may hold the sample reads again") };
-    assert_eq!((ended.end, ended.time), (FeedEnd::Anew { at: erased_at }, None));
-
     // The restore undoes the commit of the erase and not the erase.
     let mut restored = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
     restored.restore(cap, Timestamp(6)).unwrap();
@@ -10652,63 +9509,6 @@ fn a_snapshot_with_an_empty_series_opens_without_its_address() {
     assert!(!names(&MemoryDatabase::from_snapshot_bytes([9; 32], &materialized).unwrap().export_snapshot_bytes().unwrap()));
 }
 
-#[test]
-fn series_label_change_requires_a_removal_visible_to_the_old_subscriber() {
-    use rtdb_typed_model::instant::{Edit, Op, Sample};
-    use rtdb_domain::scope::ScopeGrant;
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.valid_mode = rtdb_typed_model::model::ValidMode::Instant;
-    def.indexes.clear();
-    def.columns = ["value", "label"].map(|name| ColumnDef {
-        name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-    }).into();
-    let governed = |column: &str| Mutation::DefineGoverned {
-        def: def.clone(), visibility: ScopeTagColumn { column: column.into() },
-    };
-    let edit = |label, op| Mutation::InstantSeries(Edit {
-        table: table(), place: b"one".to_vec(), series_id: vec![7], key_payload: vec![7], label: vec![label], op,
-    });
-    let put = |label, at| edit(label, Op::Put(Sample {
-        at_micros: at, value: vec![label], label: vec![label], units: Default::default(),
-        expires_micros: None, accepted_micros: None, expires_after_micros: None,
-    }));
-    assert!(matches!(apply(&mut db, 1, vec![governed("label"), put(1, 2), put(2, 3)]), Evidence::Applied { .. }));
-    let refuse = |db: &mut MemoryDatabase, time, ops| {
-        let request = Submit {
-            blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-            guards: vec![], ops, within: None,
-        };
-        match db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time))) {
-            Err(cause) | Ok(Evidence::Refused(cause)) => cause,
-            _ => panic!("a scoped feed would miss the removal"),
-        }
-    };
-    for (time, ops) in [
-        (2, vec![put(2, 2)]),
-        (3, vec![edit(2, Op::Span { from: 1, to: Some(3) })]),
-        (4, vec![put(1, 5), edit(2, Op::Point(5))]),
-    ] {
-        assert!(matches!(refuse(&mut db, time, ops), Refusal::ProtectedRowUnreadable));
-    }
-    assert!(matches!(refuse(&mut db, 5, vec![governed("_key_prefix")]), Refusal::IncompatibleDefinition { .. }));
-
-    let before = db.cut().basis.version();
-    assert!(matches!(apply(&mut db, 6, vec![edit(1, Op::Span { from: 2, to: Some(3) }), put(2, 2)]), Evidence::Applied { .. }));
-    let selection = Selection { table: table(), partition_in: text().predicate.partition_in, partition_prefixes: Default::default(),
-        filter: None, projection: ChangeProjection::Full };
-    for label in [1, 2] {
-        let scope = ScopeFilter::scoped(ScopeGrant { read: [vec![label]].into(), ..Default::default() });
-        let Changes::Page { groups, .. } = db.changes(ChangeCursor::Commit(before), None,
-            ChangeLimits::default(), &selection, &scope).unwrap() else { panic!() };
-        assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0].events.len(), 1);
-        let ChangeAction::InstantSeries(seen) = &groups[0].events[0].change.action else { panic!() };
-        assert_eq!(seen.label, [label]);
-        assert!(matches!((label, &seen.op), (1, Op::Span { from: 2, to: Some(3) }) | (2, Op::Put(Sample { at_micros: 2, .. }))));
-    }
-}
 
 #[test]
 fn a_spatial_timeline_crosses_the_posting_batch_and_reopens_at_a_new_cut() {
@@ -10746,7 +9546,7 @@ fn a_spatial_timeline_crosses_the_posting_batch_and_reopens_at_a_new_cut() {
             ..text()
         };
         for cut in [after, before, after] {
-            let read = complete(db.read(&[query.clone()], Some(cut), &ScopeFilter::Unrestricted, 1 << 24, Timestamp(131), None)).unwrap();
+            let read = complete(db.read(&[query.clone()], Some(cut), &ScopeFilter::Database, 1 << 24, Timestamp(131), None)).unwrap();
             let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
             let mut expected = (0..128).map(|i| (3 * i, Some(3 * i + 3))).collect::<Vec<_>>();
             if cut == after { expected.extend([(384, Some(385)), (386, Some(387))]); }
@@ -10757,14 +9557,14 @@ fn a_spatial_timeline_crosses_the_posting_batch_and_reopens_at_a_new_cut() {
             let mut paged = query.clone();
             let Shape::Spatial { limit, .. } = &mut paged.shape else { unreachable!() };
             *limit = 129;
-            let first = complete(db.read(&[paged.clone()], Some(cut), &ScopeFilter::Unrestricted, 1 << 24, Timestamp(131), None)).unwrap();
+            let first = complete(db.read(&[paged.clone()], Some(cut), &ScopeFilter::Database, 1 << 24, Timestamp(131), None)).unwrap();
             let Answer::Ranked(first) = &first.result.answers[0].answer else { panic!("ranked page") };
             assert_eq!(first.rows.len(), 129);
             assert_eq!(first.resume.is_some(), cut == after);
             if let Some(cursor) = &first.resume {
                 let Shape::Spatial { after, .. } = &mut paged.shape else { unreachable!() };
                 *after = Some(cursor.clone());
-                let next = complete(db.read(&[paged], Some(cut), &ScopeFilter::Unrestricted, 1 << 24, Timestamp(131), None)).unwrap();
+                let next = complete(db.read(&[paged], Some(cut), &ScopeFilter::Database, 1 << 24, Timestamp(131), None)).unwrap();
                 let Answer::Ranked(next) = &next.result.answers[0].answer else { panic!("ranked page") };
                 assert_eq!(next.rows.len(), 1);
                 assert_eq!(next.rows[0].0.0.valid.from, 386);
@@ -10790,13 +9590,13 @@ fn aligned_page_borrows_the_selected_answer() {
     apply(&mut db, 1, vec![Mutation::Define(def), binary(2, b"unit/bbb"), binary(1, b"unit/aaa")]);
     let query = Query { shape: Shape::Rows { project: Projection::All, order: vec![], limit: 2, after: None }, ..text() };
     let mut builder = AlignedFrameBuilder::default();
-    let before = complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(1), None)).unwrap();
+    let before = complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Database, 1 << 20, Timestamp(1), None)).unwrap();
     let terminal = before.aligned_page(0, "payload", &mut builder).unwrap();
     assert!(matches!(terminal.answer().answer, Answer::Rows { resume: None, .. }));
     assert!(!terminal.answer().row_erasure.as_ref().unwrap().erasure.intersects(|u| *u == KeyId::of(b"unit/lookahead"), |_, _| false));
     let bytes = terminal.frame().as_bytes().to_vec();
     apply(&mut db, 2, vec![binary(3, b"unit/lookahead")]);
-    let mut read = complete(db.read(&[query.clone(), query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(3), None)).unwrap();
+    let mut read = complete(db.read(&[query.clone(), query], None, &ScopeFilter::Database, 1 << 20, Timestamp(3), None)).unwrap();
     {
         let page = read.aligned_page(1, "payload", &mut builder).unwrap();
         assert_eq!(page.frame().as_bytes(), bytes.as_slice());
@@ -10905,7 +9705,7 @@ fn hot_delta_history_matches_serial_balance_and_never_resurrects_a_row() {
     let order = vec![OrderKey { column: Column::Field("n".into()), descending: false }];
     let query = Query { shape: Shape::Rows { project: Projection::All, order, limit: 1, after: None }, ..text() };
     for (cut, balance) in cuts {
-        let read = complete(db.read(std::slice::from_ref(&query), Some(cut), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(72), None)).unwrap();
+        let read = complete(db.read(std::slice::from_ref(&query), Some(cut), &ScopeFilter::Database, 1 << 20, Timestamp(72), None)).unwrap();
         let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
         assert_eq!(rows[0].0.columns["n"], Value::Int64(balance));
     }
@@ -10946,7 +9746,7 @@ fn materialized_snapshot_freezes_indexes_versions_and_retry_outcomes_across_eras
         db.state.tables[&other_name].rows.get(&key).unwrap().last().unwrap().row());
     let scan = |db: &MemoryDatabase| {
         let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 10, after: None, include_system_from: false }, ..text() };
-        let mut read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
+        let mut read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(20), None)).unwrap();
         let Answer::Rows { rows, .. } = read.result.answers.remove(0).answer else { panic!("primary scan") };
         rows
     };
@@ -11099,7 +9899,7 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
             staged: Default::default(),
             section_after: None,
         };
-        let mut read = complete(db.read(&[query], at, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(100), None)).unwrap();
+        let mut read = complete(db.read(&[query], at, &ScopeFilter::Database, 1 << 20, Timestamp(100), None)).unwrap();
         let Answer::Rows { rows, .. } = read.result.answers.remove(0).answer else { panic!("primary rows") };
         rows.into_iter().map(|(row, _)| row).collect()
     };
@@ -11127,7 +9927,7 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
     let Evidence::Applied { erasures: pre_erase_ids, .. } = pre_erase else { panic!("pre-fork erase") };
 
     // Populate held recorded answers before forking so answer holds are also exercised.
-    let _recorded = complete(mem.read(&[text()], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(50), None)).unwrap();
+    let _recorded = complete(mem.read(&[text()], None, &ScopeFilter::Database, 1 << 20, Timestamp(50), None)).unwrap();
     assert!(!mem.answers.lock().unwrap().is_empty());
 
     // Create a logical branch before forking snapshots.
@@ -11242,8 +10042,8 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
         filter: None,
         projection: ChangeProjection::Full,
     };
-    let changes_a = fork_a.changes(ChangeCursor::Commit(Version(3)), None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted).unwrap();
-    let changes_b = fork_b.changes(ChangeCursor::Commit(Version(3)), None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted).unwrap();
+    let changes_a = fork_a.changes(ChangeCursor::Commit(Version(3)), None, ChangeLimits::default(), &selection, &ScopeFilter::Database).unwrap();
+    let changes_b = fork_b.changes(ChangeCursor::Commit(Version(3)), None, ChangeLimits::default(), &selection, &ScopeFilter::Database).unwrap();
     let (Changes::Page { through: through_a, cursor: cursor_a, groups: groups_a, .. },
          Changes::Page { through: through_b, cursor: cursor_b, groups: groups_b, .. }) = (changes_a, changes_b) else {
         panic!("expected change pages");
@@ -11478,7 +10278,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
             staged: Default::default(),
             section_after: None,
         };
-        let mut read = complete(db.read(&[query], at, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(100), None)).unwrap();
+        let mut read = complete(db.read(&[query], at, &ScopeFilter::Database, 1 << 20, Timestamp(100), None)).unwrap();
         let Answer::Rows { rows, .. } = read.result.answers.remove(0).answer else { panic!("primary rows") };
         rows.into_iter().map(|(row, _)| row).collect()
     };
@@ -11548,7 +10348,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
         lapse: Timestamp(500),
     }));
     db.reservations.resume_above(5);
-    let _recorded = complete(db.read(&[text()], Some(2), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(50), None)).unwrap();
+    let _recorded = complete(db.read(&[text()], Some(2), &ScopeFilter::Database, 1 << 20, Timestamp(50), None)).unwrap();
     assert!(!db.answers.lock().unwrap().is_empty());
 
     // Contrast lossy materialized snapshot vs lossless full snapshot on the same standalone DB.
@@ -11586,8 +10386,8 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
     assert_eq!(restored.erase_status(&erasures[0]).unwrap(), forked.erase_status(&erasures[0]).unwrap());
     assert_eq!(restored.answers.lock().unwrap().len(), forked.answers.lock().unwrap().len());
     assert_eq!(
-        restored.named_global_changes(&BTreeSet::from([b"cfg".to_vec()]), None, &ScopeFilter::Unrestricted).unwrap(),
-        forked.named_global_changes(&BTreeSet::from([b"cfg".to_vec()]), None, &ScopeFilter::Unrestricted).unwrap(),
+        restored.named_global_changes(&BTreeSet::from([b"cfg".to_vec()]), None, &ScopeFilter::Database).unwrap(),
+        forked.named_global_changes(&BTreeSet::from([b"cfg".to_vec()]), None, &ScopeFilter::Database).unwrap(),
     );
 
     // Every retained cut (including unpinned cuts 1..=3) has bit-for-bit identical raw EventLists,
@@ -11623,8 +10423,8 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
         }
         let records = [GlobalRef::Named(b"cfg".to_vec()), GlobalRef::Definition(table())];
         assert_eq!(
-            restored.global_generations_at(Cut::new(restored.id, cut), &records, &ScopeFilter::Unrestricted).unwrap(),
-            forked.global_generations_at(Cut::new(forked.id, cut), &records, &ScopeFilter::Unrestricted).unwrap(),
+            restored.global_generations_at(Cut::new(restored.id, cut), &records, &ScopeFilter::Database).unwrap(),
+            forked.global_generations_at(Cut::new(forked.id, cut), &records, &ScopeFilter::Database).unwrap(),
         );
     }
 
@@ -11638,7 +10438,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
     };
     let read_changes = |target: &MemoryDatabase| {
         let Changes::Page { through, cursor, groups, .. } = target.changes(
-            ChangeCursor::Commit(Version(1)), None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted,
+            ChangeCursor::Commit(Version(1)), None, ChangeLimits::default(), &selection, &ScopeFilter::Database,
         ).unwrap() else { panic!("expected page") };
         (through, cursor, groups)
     };

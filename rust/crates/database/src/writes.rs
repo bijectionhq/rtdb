@@ -1,8 +1,8 @@
 use rtdb_tx_contract::receipt::Receipt;
-use {rtdb_domain::scope::{DecisionScope, ScopeGrant, ScopeFilter}, rtdb_storage_encoding::id::Place, rtdb_value::{error::Result, timestamp::Timestamp}};
+use {rtdb_domain::scope::DecisionScope, rtdb_storage_encoding::id::Place, rtdb_value::{error::Result, timestamp::Timestamp}};
 
 use super::DatabaseHandle;
-use super::transaction::{OrderedTransaction, ScopedVisibility, anchor_place, local_admission, scoped_visibility};
+use super::transaction::{OrderedTransaction, anchor_place, local_admission};
 
 impl DatabaseHandle {
     /// `request` as the writer takes it, anchored at the place its client's anchor names in this database's lineage.
@@ -20,16 +20,6 @@ impl DatabaseHandle {
             Some((namespace, visibility)) => self.writes.transact_admitted(request, visibility, namespace).await,
             None => self.writes.transact(request).await,
         }
-    }
-
-    pub async fn transact_scoped(
-        &self, mut request: OrderedTransaction, labels: ScopeGrant, receipt_namespace: [u8; 32],
-    ) -> Result<Receipt> {
-        let visibility = match scoped_visibility(request.take_visibility(), &labels) {
-            ScopedVisibility::Admitted(value) => value,
-            ScopedVisibility::FromScope(scope) => ScopeFilter::scoped(scope.clone()).for_decision(),
-        };
-        self.writes.transact_scoped(self.kernel_request(request), labels, receipt_namespace, visibility).await
     }
 
     pub async fn transact_at_epoch(&self, request: OrderedTransaction, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
@@ -67,9 +57,5 @@ impl DatabaseHandle {
         &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], place: Place, fingerprint: [u8; 32],
     ) -> Result<()> {
         self.writes.anchored_receipt(key, Some(namespace), place, rtdb_tx_contract::receipt::ReceiptMatch::WriteFingerprint(fingerprint)).await.map(drop)
-    }
-
-    pub async fn tx_status_scoped(&self, key: &rtdb_domain::retry_identity::RetryIdentity, labels: &ScopeGrant, receipt_namespace: [u8; 32]) -> Result<Receipt> {
-        self.writes.tx_status_scoped(key, labels, receipt_namespace).await
     }
 }

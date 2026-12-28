@@ -44,7 +44,7 @@ fn main() -> io::Result<()> {
     let db = LocalDatabase::open(Directory::new(&dir), id, key, || Timestamp(3))?;
     let rows = PrefixRows::new(table, b"one".to_vec()).unwrap();
     let page = db.snapshot()?.changes(
-        ChangeCursor::Commit(Version(1)), None, ChangeLimits::default(), rows.selection(), &ScopeFilter::Unrestricted,
+        ChangeCursor::Commit(Version(1)), None, ChangeLimits::default(), rows.selection(), &ScopeFilter::Database,
     ).unwrap();
     let Changes::Page { groups, .. } = page else { panic!("expected retained changes") };
     assert_eq!(groups.len(), 1);

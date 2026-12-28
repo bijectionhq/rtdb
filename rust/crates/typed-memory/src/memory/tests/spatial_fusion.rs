@@ -56,7 +56,7 @@ fn fusion(legs: impl IntoIterator<Item = (FuseRank, f64)>, staged: Staged, limit
 }
 
 fn read(db: &MemoryDatabase, query: &Query) -> MemoryRead {
-    complete(db.read(std::slice::from_ref(query), None, &ScopeFilter::Unrestricted, 1 << 24, db.cut().system_time, None)).unwrap()
+    complete(db.read(std::slice::from_ref(query), None, &ScopeFilter::Database, 1 << 24, db.cut().system_time, None)).unwrap()
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn text_and_near_page_the_staged_union_and_bind_the_radius_even_when_ranks_do_no
             let mut changed = query.clone();
             let Shape::Fuse { components, .. } = &mut changed.shape else { unreachable!() };
             components[1].rank = near(201.0);
-            let refused = complete(db.read(&[changed], None, &ScopeFilter::Unrestricted, 1 << 24, db.cut().system_time, None))
+            let refused = complete(db.read(&[changed], None, &ScopeFilter::Database, 1 << 24, db.cut().system_time, None))
                 .err().unwrap();
             assert!(refused.reason.is(&rtdb_typed_model::errors::INVALID_PREDICATE.kind));
         }
@@ -210,38 +210,3 @@ fn maintained_text_vector_and_spatial_ranks_match_fresh_reads_when_a_point_moves
     }
 }
 
-#[test]
-fn only_visible_spatial_candidates_take_the_128_ranks_and_lookahead() {
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: false, backfill: None });
-    def.indexes.push(IndexDef {
-        name: "geo".into(), kind: IndexKind::Spatial { column: "point".into(), filter_fields: vec![] },
-    });
-    let visibility = ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() };
-    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility }]);
-    let point = |id, place: &[u8]| {
-        let Mutation::Put { table, mut row } = put(id, "oak", b"unit/subject") else { unreachable!() };
-        row.place = place.to_vec();
-        row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(f64::from(id) / 100_000.0), lat: F64(0.0) }));
-        Mutation::Put { table, row }
-    };
-    apply(&mut db, 2, vec![point(0, b"private")]);
-    apply(&mut db, 3, (1..=64).map(|id| point(id, b"one")).collect());
-    apply(&mut db, 4, (65..=129).map(|id| point(id, b"one")).collect());
-    let area = SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) };
-    let mut query = fusion([(words(), 1.0), (spatial(area), 1.0)], Staged::default(), 128);
-    query.predicate.partition_in.insert(b"private".to_vec());
-    let Shape::Fuse { components, .. } = &mut query.shape else { unreachable!() };
-    for leg in components { leg.predicate = query.predicate.clone(); }
-    let scope = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), write: BTreeSet::new() });
-    let result = complete(db.read(&[query], None, &scope, 1 << 24, db.cut().system_time, None)).unwrap();
-    let Answer::Fused { page, truncated, .. } = &result.result.answers[0].answer else { panic!() };
-    assert_eq!(truncated.as_slice(), &[false, true]);
-    assert!(page.resume.is_none());
-    assert_eq!(page.rows.len(), 128);
-    for (index, (hit, _)) in page.rows.iter().enumerate() {
-        assert_eq!(hit.row.0.id, [(index + 1) as u8]);
-        assert_eq!(hit.ranks, [None, Some((index + 1) as u32)]);
-    }
-}

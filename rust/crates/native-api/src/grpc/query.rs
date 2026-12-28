@@ -13,14 +13,14 @@ use rtdb_database::{held_read::HeldRead, read_progress::InflightBasis};
 use rtdb_adapter_feeds::read_tokens::{ReadTokenIssuer, ReadTokens};
 use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
 use rtdb_history::attachment::read_selector::ReadSelector;
-use rtdb_domain::claim::{evidence::{Claim, ClaimEvidence}, footprint::ClaimFootprint};
+use rtdb_domain::claim::{evidence::{ClaimEvidence}, footprint::ClaimFootprint};
 use rtdb_adapter_feeds::read_capture::ReadCut;
 use rtdb_session::{
     Admitted, AdmittedQuery, HeldJudgement, ResultCursor, SharedPlans, StatementAdmission,
     node_runtime::Database,
     restart::{LostFile, Snapshot, loss_judged_by, on_newest_root},
 };
-use {rtdb_storage_encoding::coord::{Cut as Basis, PageToken}, rtdb_value::{error::{Anomaly, Result as ValueResult}, timestamp::Timestamp}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
+use {rtdb_storage_encoding::coord::{Cut as Basis, PageToken}, rtdb_value::{error::{Anomaly, Result as ValueResult}, timestamp::Timestamp}, rtdb_domain::scope::{ScopeFilter}};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use tonic::{Response, Status};
@@ -152,7 +152,6 @@ struct CatalogStatement {
     shared_plans: Option<Arc<SharedPlans>>,
     page: PageToken,
     view_cut: ReadCut,
-    view_claim: Option<Claim>,
     inflight: InflightBasis,
     held: HeldJudgement,
 }
@@ -161,7 +160,6 @@ struct OpenedQuery {
     cursor: ResultCursor,
     target: QueryTarget,
     issuer: Option<ReadTokenIssuer>,
-    labels: Option<ScopeGrant>,
     page: PageToken,
     limit: u64,
     trailer: proto::QueryTrailer,
@@ -250,7 +248,7 @@ impl PageEncoder {
         let offset = query_step::next_offset(opened.page.offset, opened.limit).ok_or_else(|| status::incorrect("Page offset overflow"))?;
         let next = PageToken { offset, sent: self.passed.as_ref().map_or(opened.page.sent, SentRows::digest), ..opened.page };
         let issuer = opened.issuer.as_ref().ok_or_else(|| status::unsupported("query.page"))?;
-        issuer.seal_page_in(&next, opened.labels.as_ref(), service.page_token_expiry()).await.map_err(rtdb_wire::grpc::anomaly)
+        issuer.seal_page_in(&next, service.page_token_expiry()).await.map_err(rtdb_wire::grpc::anomaly)
     }
 }
 
@@ -260,17 +258,6 @@ async fn check_issuer(issuer: Option<&ReadTokenIssuer>) -> Result<(), Status> {
 }
 
 impl NativeService {
-    async fn admit_query(
-        &self,
-        admitted: &Admitted<'_>,
-        at: ReadSelector,
-        request: &rtdb_adapter_api::v1::QueryRequest,
-        now: Timestamp,
-        valid_at: Timestamp,
-    ) -> Result<AdmittedQuery, AttemptError> {
-        admitted.query(at, request.track.then_some(valid_at), now).await.map_err(AttemptError::from)
-    }
-
     pub async fn v1_query(
         &self,
         call: NativeCall,
@@ -411,7 +398,7 @@ impl NativeService {
         let request_hash = fingerprint(&request);
         let (limit, after) = page_window(request.page.as_ref())?;
         let authority = request.page.is_some().then(|| replica.read.read_tokens());
-        let (continuation, issuer) = self.continued_page(authority, after, None, request_hash).await?;
+        let (continuation, issuer) = self.continued_page(authority, after, request_hash).await?;
         let now = self.node().now();
         let exact = query_step::reads_at_cut(continuation.is_some(), matches!(selection, Some(Selector::At(_))));
         let (at, clock, offset) = applied_at(&request, continuation, now)?;
@@ -440,7 +427,6 @@ impl NativeService {
             cursor,
             target: QueryTarget::ExactReplica(replica),
             issuer,
-            labels: None,
             page,
             limit,
             trailer,
@@ -490,7 +476,6 @@ impl NativeService {
         &self,
         authority: Option<ReadTokens>,
         after: &[u8],
-        labels: Option<&ScopeGrant>,
         request: [u8; 32],
     ) -> Result<(Option<PageToken>, Option<ReadTokenIssuer>), AttemptError> {
         let Some(authority) = authority else { return Ok((None, None)) };
@@ -498,7 +483,7 @@ impl NativeService {
             return Ok((None, Some(authority.issuer().await?)));
         }
         let (page, issuer) = authority
-            .resume_page_in(after, labels, self.node().now())
+            .resume_page_in(after, self.node().now())
             .await?;
         if page.request != request {
             return Err(status::incorrect("Continuation belongs to a different query").into());
@@ -525,36 +510,31 @@ impl NativeService {
         let database = self.wire_attachment(call, Right::Read)?;
         let admitted = self.admit_attached(call, &database, Right::Read)?;
         let progress = catalog_access(&admitted, &request, selection, checks)?;
-        let start = self.catalog_start(&database, &admitted, &request, selection).await?;
-        let CatalogStatement { context, shared_plans, page, view_cut, view_claim, inflight, held } =
+        let start = self.catalog_start(&database, &request, selection).await?;
+        let CatalogStatement { context, shared_plans, page, view_cut, inflight, held } =
             self.catalog_statement(call, &database, &admitted, &request, &start).await?;
         let CatalogStart { scope, issuer, limit, .. } = start;
-        let source = query_step::claim_source(request.track, admitted.scope().is_some());
+        let source = query_step::claim_source(request.track);
         let (cursor, footprint) = self.execute_catalog(call, request, context, scope, shared_plans.as_ref()).await?;
-        let claim = catalog_claim(source, page, footprint, view_claim, issuer.as_ref()).await?;
+        let claim = catalog_claim(source, page, footprint, issuer.as_ref()).await?;
         let trailer = catalog_trailer(progress, view_cut, claim);
-        let labels = admitted.scope().map(|scope| scope.labels.clone());
         Ok(OpenedQuery {
-            cursor, target: QueryTarget::Catalog(database), issuer, labels, page, limit, trailer, inflight, held,
+            cursor, target: QueryTarget::Catalog(database), issuer, page, limit, trailer, inflight, held,
         })
     }
 
     async fn catalog_start(
-        &self, database: &Database, admitted: &Admitted<'_>, request: &rtdb_adapter_api::v1::QueryRequest, selection: Option<&Selector>,
+        &self, database: &Database, request: &rtdb_adapter_api::v1::QueryRequest, selection: Option<&Selector>,
     ) -> Result<CatalogStart, AttemptError> {
         let authority = if query_step::needs_tokens(request.track, request.page.is_some()) {
             Some(database.read_tokens())
         } else {
             None
         };
-        let raw_scope = uuid::Uuid::from_bytes(database.database_id());
-        let scope = admitted.scope().map_or(raw_scope, |scope| {
-            uuid::Uuid::from_bytes(scope.labels.main_read_database_id(*raw_scope.as_bytes()))
-        });
+        let scope = uuid::Uuid::from_bytes(database.database_id());
         let request_hash = fingerprint(request);
         let (limit, after) = page_window(request.page.as_ref())?;
-        let labels = admitted.scope().map(|scope| &scope.labels);
-        let (continuation, issuer) = self.continued_page(authority, after, labels, request_hash).await?;
+        let (continuation, issuer) = self.continued_page(authority, after, request_hash).await?;
         let exact = query_step::reads_at_cut(continuation.is_some(), matches!(selection, Some(Selector::At(_))));
         Ok(CatalogStart { scope, request_hash, limit, issuer, continuation, exact })
     }
@@ -566,34 +546,14 @@ impl NativeService {
         let CatalogStart { continuation, exact, request_hash, .. } = *start;
         let now = self.node().now();
         let (at, clock, offset) = applied_at(request, continuation, now)?;
-        let scoped_clock = continuation.map_or(now, |page| page.clock);
-        let AdmittedQuery { read, cut: view_cut, claim: view_claim, reader_scope } =
-            self.admit_query(admitted, at, request, now, scoped_clock).await?;
+        let AdmittedQuery { read, cut: view_cut, .. } = admitted.query(at, now).await?;
         let cut = view_cut.recorded_time.unwrap_or(Timestamp::MIN);
         let erasure = continued_erasure(continuation.as_ref(), &read)?;
         let inflight = InflightBasis::of(&read);
         let held = HeldJudgement::new(self.node().monotonic());
-        let mut shared_plans = None;
-        let (context, clock) = if admitted.scope().is_some() {
-            let context = self.node().admit_cell_statement(
-                &call.database,
-                database.storage(),
-                read,
-                Arc::clone(call.memory()),
-                scoped_clock,
-                &call.caller.principal,
-                reader_scope,
-                None,
-                &call.cancellation,
-            )
-            .await?;
-            (context, scoped_clock)
-        } else {
-            let clock = Timestamp(query_step::statement_clock(exact, cut.0, clock.0));
-            shared_plans = Some(self.node().shared_plans().clone());
-            let context = self.main_statement(call, database, read, clock).await?;
-            (context, clock)
-        };
+        let clock = Timestamp(query_step::statement_clock(exact, cut.0, clock.0));
+        let shared_plans = Some(self.node().shared_plans().clone());
+        let context = self.main_statement(call, database, read, clock).await?;
         let page = PageToken {
             basis: view_cut.basis,
             clock,
@@ -602,7 +562,7 @@ impl NativeService {
             erasure,
             sent: continued_rows(continuation.as_ref()),
         };
-        Ok(CatalogStatement { context, shared_plans, page, view_cut, view_claim, inflight, held })
+        Ok(CatalogStatement { context, shared_plans, page, view_cut, inflight, held })
     }
 
     async fn main_statement(
@@ -646,27 +606,23 @@ fn catalog_access(
     admitted: &Admitted<'_>, request: &rtdb_adapter_api::v1::QueryRequest, selection: Option<&Selector>, checks: RankChecks,
 ) -> Result<query_step::Progress, Status> {
     let progress = query_step::query_progress(
-        *admitted.reader_scope() == ScopeFilter::Unrestricted,
+        *admitted.reader_scope() == ScopeFilter::Database,
         request.track, request.page.is_some(), request.observe_applied_position,
         matches!(selection, Some(Selector::Latest(_))),
     ).ok_or_else(|| status::unsupported(rtdb_trust::principal::ROW_VISIBILITY))?;
     let lacks_input = query_step::lacks_clear_input(
-        checks.clear_input, request.track, matches!(selection, Some(Selector::At(_))), admitted.scope().is_some(),
+        checks.clear_input, request.track, matches!(selection, Some(Selector::At(_))),
     );
     require_rank_proof(query_w29_step::rank_refusal(lacks_input, checks.artefacts, request.ranked_ivf.is_some()))?;
     Ok(progress)
 }
 
 async fn catalog_claim(
-    source: ClaimSource, page: PageToken, footprint: ClaimFootprint, view_claim: Option<Claim>, issuer: Option<&ReadTokenIssuer>,
+    source: ClaimSource, page: PageToken, footprint: ClaimFootprint, issuer: Option<&ReadTokenIssuer>,
 ) -> Result<Option<proto::Claim>, AttemptError> {
     let clock = page.clock;
     Ok(match source {
         ClaimSource::Untracked => None,
-        ClaimSource::View => {
-            let claim = view_claim.ok_or_else(|| status::unsupported("query.track"))?;
-            Some(proto::Claim { value: claim.into_bytes() })
-        }
         ClaimSource::Issuer => {
             let issuer = issuer.ok_or_else(|| status::unsupported("query.track"))?;
             let evidence = ClaimEvidence {

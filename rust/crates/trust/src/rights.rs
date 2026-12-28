@@ -69,7 +69,7 @@ mod tests {
         assert!(!handoff.is_subset_of(write));
         assert!(!write.is_subset_of(handoff));
         assert_eq!(RightSet::from_bits(write.bits()), Some(write));
-        assert_eq!(RightSet::from_bits(0x5f), Some(RightSet::ALL));
+        assert_eq!(RightSet::from_bits(0x4f), Some(RightSet::ALL));
         let wire = serde_json::to_string(&handoff).unwrap();
         assert_eq!(serde_json::from_str::<RightSet>(&wire).unwrap(), handoff);
         assert!(serde_json::from_str::<RightSet>(r#"["read","read"]"#).is_err());
@@ -77,7 +77,7 @@ mod tests {
 
     #[test]
     fn retired_rights_are_rejected_in_masks_and_names() {
-        for mask in [0x020, 0x080, 0x100, 0x17f, 0x800] {
+        for mask in [0x010, 0x020, 0x080, 0x100, 0x17f, 0x800] {
             assert_eq!(RightSet::from_bits(mask), None);
         }
         for names in [r#"["span"]"#, r#"["read-public-roots"]"#, r#"["escrow-hold"]"#, r#"["assert-reader-scope"]"#] {

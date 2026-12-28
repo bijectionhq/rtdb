@@ -48,7 +48,7 @@ fn pages(places: &[&[u8]], reverse: bool, limit: u32, kept: bool) -> Query {
 
 /// Reads every page of `query`, and each one again in steps of each size. Returns the rows, the pages and the fronts taken.
 fn walk(db: &MemoryDatabase, mut query: Query, sizes: &[usize]) -> (usize, usize, usize) {
-    let (scope, erased) = (ScopeFilter::Unrestricted, BTreeSet::new());
+    let (scope, erased) = (ScopeFilter::Database, BTreeSet::new());
     let defined = &db.state.tables[&table()].def;
     let (mut found, mut read, mut taken) = (0, 0, 0);
     loop {

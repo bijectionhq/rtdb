@@ -1,7 +1,6 @@
 use rtdb_adapter_feeds::feeds::{ChangePage, Changes};
-use std::{collections::BTreeSet, sync::Arc};
+use std::{sync::Arc};
 
-use rtdb_budget::memory::MemoryBudget;
 use rtdb_history::attachment::read_selector::ReadSelector;
 use bijection_effects::WallTime;
 use rtdb_tx_contract::transaction_api::{NativeReceipt, request};
@@ -9,26 +8,24 @@ use rtdb_value::{error::{Anomaly, Key, Result, WriteEnd}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_trust::principal::Principal;
-use rtdb_trust::acl::LabelCoverage;
 use rtdb_trust::{
     authorization::{Authorized, DatabaseTarget},
-    rights::{Right, RightSet, WritePath, WriteUse}
+    rights::{Right, RightSet, WritePath, WriteUse},
 };
 use rtdb_history::attachment::access::AttachmentAccess;
-use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
+use rtdb_domain::scope::{ScopeFilter};
 use rtdb_domain::{names::{CellName, PoolName}};
 use crate::{
-    AdmittedQuery, NativeWrite, ServingScope, StatementRead, TransactionWriter,
+    AdmittedQuery, NativeWrite, TransactionWriter,
     connection::Caller,
     node_runtime::{Database, Node},
-    serving::{HeldQueryDelivery, ScopedChangePage},
     statement_read::MaterializedDelivery,
 };
 
 pub struct Admitted<'a> {
     ports: Ports<'a>,
     authority: DatabaseAdmission,
-    coordinates: ReadCoordinates,
+    receipt_namespace: [u8; 32],
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -80,24 +77,6 @@ struct Ports<'a> {
     cancellation: &'a CancellationToken,
 }
 
-enum ReadCoordinates {
-    Main { receipt_namespace: [u8; 32] },
-    Projected(ServingScope),
-}
-
-impl ReadCoordinates {
-    fn of(coverage: &LabelCoverage, reader: &ScopeFilter, receipt_namespace: [u8; 32]) -> Self {
-        match coverage {
-            LabelCoverage::All => Self::Main { receipt_namespace },
-            LabelCoverage::Only(labels) => {
-                let ScopeGrant { read, write } = labels.clone();
-                let read = admission_step::visible_reads(*reader == ScopeFilter::PublicOnly, read, BTreeSet::new());
-                Self::Projected(ServingScope { labels: ScopeGrant { read, write }, receipt_namespace, hold: None })
-            }
-        }
-    }
-}
-
 /// Passive admission gate installed once across gRPC services (Pass N §2, §3.3).
 /// Maps `(principal, right, database)` to an admitted database attachment using live access checks.
 #[derive(Clone)]
@@ -133,10 +112,8 @@ impl ServiceAdmission {
         let node = &self.node;
         let principal = &caller.principal;
         let authority = authorize_principal(principal, database, right, node.now())?;
-        let coverage = principal.labels_on(database.name());
         let receipt_namespace = principal.receipt_owner().into_bytes();
-        let coordinates = ReadCoordinates::of(coverage, authority.reader_scope(), receipt_namespace);
-        let admitted = Admitted { ports: Ports { database, node, principal, cancellation }, authority, coordinates };
+        let admitted = Admitted { ports: Ports { database, node, principal, cancellation }, authority, receipt_namespace };
         admitted.check_still_attached()?;
         Ok(admitted)
     }
@@ -246,13 +223,6 @@ impl Admitted<'_> {
         self.authority.reader_scope()
     }
 
-    pub fn scope(&self) -> Option<&ServingScope> {
-        match &self.coordinates {
-            ReadCoordinates::Projected(scope) => Some(scope),
-            ReadCoordinates::Main { .. } => None,
-        }
-    }
-
     pub fn check_still_attached(&self) -> Result<()> {
         self.current_authority()?;
         Ok(())
@@ -280,68 +250,25 @@ impl Admitted<'_> {
         self.current_authority()?.release_page(ports.principal, ports.database, ports.node)
     }
 
-    /// The read `at` admits for statements: at the database's own cut, routed across shards by their bound scans; label
-    /// scoped, at the raw cut its projected selection names. Its statements each open the tables they scan.
-    /// `track_labels` is the current valid time of a tracked statement, which the claim of a label-scoped read carries.
-    pub async fn query(&self, at: ReadSelector, track_labels: Option<Timestamp>, now: Timestamp) -> Result<AdmittedQuery> {
+    pub async fn query(&self, at: ReadSelector, now: Timestamp) -> Result<AdmittedQuery> {
         let ports = &self.ports;
         self.check_still_attached()?;
-        let query = ports.database.serving().query();
-        match &self.coordinates {
-            ReadCoordinates::Main { .. } => {
-                let read = query.admit(at, now, ports.cancellation).await?;
-                Ok(AdmittedQuery { cut: read.cut(), read, claim: None, reader_scope: self.reader_scope().clone() })
-            }
-            ReadCoordinates::Projected(scope) => query.query_scoped(at, track_labels, now, scope, ports.cancellation).await,
-        }
+        let read = ports.database.serving().query().admit(at, now, ports.cancellation).await?;
+        Ok(AdmittedQuery { cut: read.cut(), read, reader_scope: *self.reader_scope() })
     }
 
-    pub async fn changes(&self, change: Changes, memory: &Arc<MemoryBudget>) -> Result<(ChangePage, MaterializedDelivery)> {
+    pub async fn changes(&self, change: Changes) -> Result<(ChangePage, MaterializedDelivery)> {
         let ports = &self.ports;
         self.check_still_attached()?;
-        let database = ports.database;
-        let feed = database.serving().feed();
         let cancellation = ports.cancellation;
-        let (page, delivery) = match &self.coordinates {
-            ReadCoordinates::Main { .. } => {
-                let context = cancellation
-                    .run_until_cancelled(ports.node.wire_query_context(
-                        database.name(),
-                        ports.principal,
-                        false,
-                        cancellation,
-                    ))
-                    .await
-                    .ok_or_else(interrupted)??;
-                self.check_still_attached()?;
-                feed.changes_with_delivery(change, context, self.reader_scope(), cancellation).await?
-            }
-            ReadCoordinates::Projected(scope) => {
-                let current = cancellation.run_until_cancelled(ports.principal.revalidate(ports.node.now())).await;
-                admission_step::uncancelled(current).map_err(|refused| refused.unwrap_or_else(interrupted))?;
-                self.check_still_attached()?;
-                let now = ports.node.now();
-                let ScopedChangePage { page, inflight } = feed.changes_scoped(change, scope, cancellation).await?;
-                // The page leaves over many frames, so each one is judged against the erases that followed its read.
-                let guard = Arc::new(HeldQueryDelivery::new(
-                    ports.node.monotonic(), Arc::clone(ports.node.catalog()), database, inflight,
-                ));
-                let read = StatementRead::without_partitions(
-                    database.name(),
-                    database.storage(),
-                    Arc::clone(memory),
-                    now,
-                    self.reader_scope().clone(),
-                    guard,
-                    ports.node.wire_observation(None),
-                    cancellation,
-                )?;
-                read.materialize(async { Ok(page) }).await?
-            }
-        };
-        let snapshot = ports.node.monotonic().now();
-        self.check_delivery_after_read(snapshot).await?;
-        Ok((page, delivery))
+        let context = cancellation.run_until_cancelled(ports.node.wire_query_context(
+            ports.database.name(), ports.principal, false, cancellation,
+        )).await.ok_or_else(interrupted)??;
+        self.check_still_attached()?;
+        let answer = ports.database.serving().feed()
+            .changes_with_delivery(change, context, self.reader_scope(), cancellation).await?;
+        self.check_delivery_after_read(ports.node.monotonic().now()).await?;
+        Ok(answer)
     }
 
     async fn check_delivery_after_read(&self, snapshot: bijection_effects::Tick) -> Result<()> {
@@ -413,10 +340,7 @@ impl Admitted<'_> {
 
     fn transaction_writer(&self) -> TransactionWriter<'_> {
         let writer = self.ports.database.serving().write();
-        match &self.coordinates {
-            ReadCoordinates::Main { receipt_namespace } => TransactionWriter::Unscoped { writer, namespace: *receipt_namespace },
-            ReadCoordinates::Projected(scope) => TransactionWriter::Scoped { writer, scope: scope.clone() },
-        }
+        TransactionWriter { writer, namespace: self.receipt_namespace }
     }
 }
 

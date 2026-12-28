@@ -15,7 +15,7 @@ use {
 };
 use bijection_effects::Entropy;
 use {
-    rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::coord::{Cut as Basis, PageToken}, rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::coord::{Cut as Basis, PageToken}, rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp},
     rtdb_domain::claim::evidence::{Claim, ClaimBinding, ClaimEvidence, ClaimVerifier, MAX_CLAIM_PAYLOAD_BYTES},
     rtdb_storage_encoding::coord::SpaceId,
 };
@@ -192,7 +192,6 @@ pub struct DeploymentErasureEvidence {
 
 const EXPORT_BYTES: usize = tokens_step::export_width(Basis::WIDTH);
 const ERASURE_EVIDENCE_BYTES: usize = tokens_step::erasure_width(Basis::WIDTH);
-const SCOPED_CLAIM_DOMAIN: &[u8; 8] = b"scoped\0\x01";
 
 macro_rules! token_payload {
     ($payload:ty, $purpose:literal, $width:expr, $invalid:expr) => {
@@ -267,47 +266,24 @@ pub async fn verify_claims_in<'a>(
     database_id: Uuid,
     keys: &dyn TokenKeyRing,
     claims: impl IntoIterator<Item = &'a Claim>,
-    scope: Option<&ScopeGrant>,
 ) -> VerifiedClaims {
     let mut verified = Vec::new();
     for claim in claims {
         if !verified.iter().any(|(known, _)| known == claim) {
-            let evidence = match scope {
-                Some(scope) => open_scoped_claim(database_id, keys, claim, scope).await,
-                None => open_claim(database_id, keys, claim).await,
-            };
+            let evidence = open_claim(database_id, keys, claim).await;
             verified.push((claim.clone(), evidence));
         }
     }
     VerifiedClaims(verified)
 }
 
-pub(crate) async fn open_scoped_claim(
-    database_id: Uuid,
-    keys: &dyn TokenKeyRing,
-    claim: &Claim,
-    scope: &ScopeGrant,
-) -> Result<ClaimEvidence> {
-    let (payload, _) = open_token::<QueryClaim>(database_id, keys, claim.as_bytes()).await?;
-    let payload = tokens_step::behind(SCOPED_CLAIM_DOMAIN, &payload).ok_or_else(|| QueryClaim::invalid())?;
-    let stored::ScopedClaim { basis, valid_at, namespace, nonce: _ } = read_image(payload).map_err(|_| QueryClaim::invalid())?;
-    let basis = Basis::from_bytes(&basis).map_err(|_| QueryClaim::invalid())?;
-    if !of_reader(&basis.database_id(), database_id.as_bytes())
-        || !of_reader(&namespace, &scope.main_read_database_id(*database_id.as_bytes()))
-    { return Err(QueryClaim::invalid()); }
-    Ok(ClaimEvidence {
-        basis, footprint: Default::default(), binding: ClaimBinding::Unbound, live_at: None,
-        valid_at: Some(Timestamp(valid_at)),
-    })
-}
-
 #[cfg(test)]
 async fn seal_page(database_id: Uuid, keys: Arc<dyn TokenKeyRing>, page: &PageToken, expires_at: Timestamp) -> Result<Vec<u8>> {
-    issuer(database_id, keys).await?.seal_page(page, expires_at).await
+    issuer(database_id, keys).await?.seal_page_in(page, expires_at).await
 }
 
 pub async fn open_page(database_id: Uuid, keys: Arc<dyn TokenKeyRing>, token: &[u8], now: Timestamp) -> Result<PageToken> {
-    open_page_in(database_id, keys.as_ref(), token, None, now).await
+    open_page_in(database_id, keys.as_ref(), token, now).await
 }
 
 /// The page that `token` names, and the issuer of the next one. The issuer seals under the newest generation, whichever one the
@@ -316,16 +292,15 @@ pub async fn resume_page_in(
     database_id: Uuid,
     keys: Arc<dyn TokenKeyRing>,
     token: &[u8],
-    scope: Option<&ScopeGrant>,
     now: Timestamp,
 ) -> Result<(PageToken, TokenIssuer)> {
-    let page = open_page_in(database_id, keys.as_ref(), token, scope, now).await?;
+    let page = open_page_in(database_id, keys.as_ref(), token, now).await?;
     Ok((page, issuer(database_id, keys).await?))
 }
 
 /// Refuses a token at or past its sealed expiry before any of its contents are compared.
 async fn open_page_in(
-    database_id: Uuid, keys: &dyn TokenKeyRing, token: &[u8], scope: Option<&ScopeGrant>, now: Timestamp,
+    database_id: Uuid, keys: &dyn TokenKeyRing, token: &[u8], now: Timestamp,
 ) -> Result<PageToken> {
     let (bytes, _) = open_token::<QueryPage>(database_id, keys, token).await?;
     let invalid = || QueryPage::invalid();
@@ -336,7 +311,7 @@ async fn open_page_in(
     }
     let basis = Basis::from_bytes(&basis).map_err(|_| invalid())?;
     let db = *database_id.as_bytes();
-    if !of_reader(&basis.database_id(), &scope.map_or(db, |scope| scope.main_read_database_id(db))) {
+    if !of_reader(&basis.database_id(), &db) {
         return Err(invalid());
     }
     Ok(PageToken { basis, clock: Timestamp(clock), offset, request, erasure, sent })
@@ -385,28 +360,9 @@ impl TokenIssuer {
         Ok(Claim::from_bytes(seal_token::<QueryClaim>(self.database_id, &self.key, &bytes)?))
     }
 
-    #[cfg(test)]
-    pub(crate) async fn seal_page(&self, page: &PageToken, expires_at: Timestamp) -> Result<Vec<u8>> {
-        self.seal_page_in(page, None, expires_at).await
-    }
-
-    /// The claim of a label-scoped query over all it could read at the raw `basis`, with `valid_at` as its current valid time.
-    pub async fn seal_scoped_claim(&self, basis: Basis, valid_at: Timestamp, scope: &ScopeGrant, entropy: &dyn Entropy) -> Result<Claim> {
+    pub async fn seal_page_in(&self, page: &PageToken, expires_at: Timestamp) -> Result<Vec<u8>> {
         let database_id = *self.database_id.as_bytes();
-        if !of_reader(&basis.database_id(), &database_id) { return Err(QueryClaim::invalid()); }
-        let mut nonce = [0; 16];
-        entropy.fill_bytes(&mut nonce).map_err(|_| rtdb_value::errors::entropy_failed())?;
-        let claim = Zeroizing::new(image(&stored::ScopedClaim {
-            basis: basis.to_bytes(), valid_at: valid_at.0, namespace: scope.main_read_database_id(database_id), nonce,
-        }));
-        let bytes = Zeroizing::new(tokens_step::joined(SCOPED_CLAIM_DOMAIN, &claim));
-        Ok(Claim::from_bytes(seal_token::<QueryClaim>(self.database_id, &self.key, &bytes)?))
-    }
-
-    pub async fn seal_page_in(&self, page: &PageToken, scope: Option<&ScopeGrant>, expires_at: Timestamp) -> Result<Vec<u8>> {
-        let database_id = *self.database_id.as_bytes();
-        let reader = tokens_step::reading_identity(database_id, scope.map(|scope| scope.main_read_database_id(database_id)));
-        if !of_reader(&page.basis.database_id(), &reader) {
+        if !of_reader(&page.basis.database_id(), &database_id) {
             return Err(QueryPage::invalid());
         }
         let bytes = image(&stored::Page {
@@ -485,8 +441,6 @@ mod tests {
             &[1_u8; 24][..], &(-2_i64).to_be_bytes(), &3_u64.to_be_bytes(), &[4; 32], &[5; 32], &[6; 32], &7_i64.to_be_bytes(),
         ].concat();
         assert_eq!(image(&page), bytes);
-        let claim = stored::ScopedClaim { basis: [1; 24], valid_at: 2, namespace: [3; 16], nonce: [4; 16] };
-        assert_eq!(image(&claim), [&[1_u8; 24][..], &2_i64.to_be_bytes(), &[3; 16], &[4; 16]].concat());
     }
 
     #[test]
@@ -582,7 +536,7 @@ mod tests {
         let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
         let ranges = (0..440).map(|member| prefix_range(ordered_component(format!("member{member:04}").as_bytes()))).collect();
         let summary = TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse, ContributorDigest::default());
-        let witness = WitnessEvidence::new(cut, 0, &ScopeFilter::Unrestricted, (),
+        let witness = WitnessEvidence::new(cut, 0, &ScopeFilter::Database, (),
             DerivedFootprint::summary(section, ranges, summary), Timestamp(13));
         let proof = issuer(database, Arc::clone(&ring)).await.unwrap()
             .seal_derived_read(&witness.encode().unwrap().unwrap()).unwrap().encode();
@@ -621,33 +575,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn scoped_tokens_bind_the_read_set_without_exposing_raw_cut_equality() {
-        let database = Uuid::from_u128(42);
-        let database_id = *database.as_bytes();
-        let kms = service().await;
-        let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
-        let ring: Arc<dyn TokenKeyRing> = Arc::new(StoredTokenKeyRing::new(kms, DOMAIN, Arc::new(Keys(vec![metadata]))));
-        let read = ScopeGrant { read: [vec![1]].into(), ..Default::default() };
-        let other = ScopeGrant { read: [vec![2]].into(), ..Default::default() };
-        let token_issuer = issuer(database, Arc::clone(&ring)).await.unwrap();
-        let source = Basis::new(database_id, 129);
-        let first = token_issuer.seal_scoped_claim(source, Timestamp(13), &read, rtdb_effects::system::entropy().as_ref()).await.unwrap();
-        let second = token_issuer.seal_scoped_claim(source, Timestamp(13), &read, rtdb_effects::system::entropy().as_ref()).await.unwrap();
-        assert_eq!(first.as_bytes().len(), second.as_bytes().len());
-        assert_ne!(first, second);
-        let opened = open_scoped_claim(database, ring.as_ref(), &first, &read).await.unwrap();
-        assert_eq!((opened.basis, opened.live_at, opened.valid_at), (source, None, Some(Timestamp(13))));
-        assert!(open_scoped_claim(database, ring.as_ref(), &first, &other).await.is_err());
-        assert!(open_claim(database, ring.as_ref(), &first).await.is_err());
-
-        let page = PageToken { basis: Basis::new(read.main_read_database_id(database_id), 1),
-            clock: Timestamp(13), offset: 2, request: [4; 32], erasure: [5; 32], sent: [6; 32] };
-        let token = token_issuer.seal_page_in(&page, Some(&read), Timestamp(100)).await.unwrap();
-        assert_eq!(resume_page_in(database, Arc::clone(&ring), &token, Some(&read), Timestamp(99)).await.unwrap().0, page);
-        assert!(resume_page_in(database, Arc::clone(&ring), &token, Some(&other), Timestamp(99)).await.is_err());
-        assert!(open_page(database, Arc::clone(&ring), &token, Timestamp(99)).await.is_err());
-    }
 
     #[tokio::test]
     async fn page_tokens_resume_until_their_sealed_expiry() {
@@ -682,9 +609,9 @@ mod tests {
         let token = seal_page(database, ring(&stored[..1]), &page, Timestamp(1_000)).await.unwrap();
         let sealed_under = |token: &[u8]| TokenSealer::new(*database.as_bytes()).generation::<QueryPage>(token).unwrap();
         assert_eq!(sealed_under(&token), 0);
-        let (opened, issuer) = resume_page_in(database, ring(&stored), &token, None, Timestamp(0)).await.unwrap();
+        let (opened, issuer) = resume_page_in(database, ring(&stored), &token, Timestamp(0)).await.unwrap();
         assert_eq!(opened, page);
-        assert_eq!(sealed_under(&issuer.seal_page(&page, Timestamp(1_000)).await.unwrap()), 1);
+        assert_eq!(sealed_under(&issuer.seal_page_in(&page, Timestamp(1_000)).await.unwrap()), 1);
     }
 
     #[tokio::test]

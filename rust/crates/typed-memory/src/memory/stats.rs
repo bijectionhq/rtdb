@@ -150,7 +150,7 @@ pub(super) struct TableStats {
 
 impl TableStats {
     pub(super) fn is_eligible(def: &TableDef, visibility: &Option<ScopeTagColumn>) -> bool {
-        stats_step::tracked(def.valid_time(), def.expires, visibility.is_some())
+        stats_step::tracked(def.valid_time(), def.expires)
     }
 
     pub(super) fn mark_erased(&mut self) {
@@ -534,7 +534,7 @@ impl SnapshotStatsSource for MemorySnapshotStats<'_> {
         self.cut
     }
 
-    fn relation_stats(&self, probe: &RelationStatsProbe<'_>, access: RowAccess<'_>) -> RelationStats {
+    fn relation_stats(&self, probe: &RelationStatsProbe<'_>, access: RowAccess) -> RelationStats {
         // A reader without access to every row does not learn whether the table is there.
         if access != RowAccess::All {
             return RelationStats::withheld_by_scope();
@@ -545,7 +545,7 @@ impl SnapshotStatsSource for MemorySnapshotStats<'_> {
         if !self.discloses(table, access) {
             return RelationStats::withheld_by_scope();
         }
-        if !stats_step::tracked(table.def.def.valid_time(), table.def.def.expires, false) {
+        if !stats_step::tracked(table.def.def.valid_time(), table.def.def.expires) {
             return RelationStats::withheld_for_temporal_versions();
         }
         self.snapshot_of(table, probe, access)
@@ -555,7 +555,7 @@ impl SnapshotStatsSource for MemorySnapshotStats<'_> {
         &self,
         table_name: &TableName,
         column: &str,
-        access: RowAccess<'_>,
+        access: RowAccess,
     ) -> Option<u64> {
         let table = self.state.tables.get(table_name)?;
         let tracked = TableStats::is_eligible(&table.def.def, &table.visibility);
@@ -571,9 +571,8 @@ impl SnapshotStatsSource for MemorySnapshotStats<'_> {
 
 impl MemorySnapshotStats<'_> {
     /// Whether this scope may learn of the table as a whole.
-    fn discloses(&self, table: &Table, access: RowAccess<'_>) -> bool {
-        let governed = table.visibility.is_some();
-        stats_step::disclosed(access == RowAccess::All, governed, self.scope.for_table(governed) == RowAccess::All)
+    fn discloses(&self, table: &Table, access: RowAccess) -> bool {
+        stats_step::disclosed(access == RowAccess::All, self.scope.access() == RowAccess::All)
     }
 
     /// Whether an erasure left the kept statistics behind the rows, now or at an earlier cut.
@@ -583,7 +582,7 @@ impl MemorySnapshotStats<'_> {
     }
 
     /// The statistics of a table that this scope reads whole. An erasure leaves none of them.
-    fn snapshot_of(&self, table: &Table, probe: &RelationStatsProbe<'_>, access: RowAccess<'_>) -> RelationStats {
+    fn snapshot_of(&self, table: &Table, probe: &RelationStatsProbe<'_>, access: RowAccess) -> RelationStats {
         if self.erasure_hides(table) {
             return RelationStats::from_exact_snapshot(self.cut, 0, None, None, probe.index_shape, None, None, true);
         }

@@ -152,10 +152,10 @@ fn candidate<'a, S: Seek>(
     Ok(staged)
 }
 
-fn visible(sample: &Sample, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
+fn visible(sample: &Sample, time: Timestamp, access: RowAccess, visibility: Option<&str>,
     place: &[u8], closed: impl Fn(&KeyId) -> bool) -> bool {
     let label = visibility.map(|column| series_step::label(column == KEY_PREFIX, place, sample.label.as_slice()));
-    let admitted = access.admits(label);
+    let admitted = access.is_allowed();
     verdict::sees(verdict::Held {
         admitted,
         // The units of a withheld sample do not matter.
@@ -209,7 +209,7 @@ pub fn resident<T>(scan: impl Future<Output = Result<T>>) -> Result<T> {
 
 pub fn select<S: Seek, A: Admission>(
     query: &Query, lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
-    time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
+    time: Timestamp, access: RowAccess, visibility: Option<&str>,
     closed: impl Fn(&KeyId) -> bool, budget: &mut A, purpose: Purpose,
 ) -> Result<Selection> {
     resident(select_with(&Local, query, lower_bound, time, access, visibility, closed, budget, purpose))
@@ -249,7 +249,7 @@ impl<A: Admission> Drop for Pending<'_, A> {
 pub async fn select_with<S: Seek, A: Admission>(
     values: &impl Values,
     query: &Query, lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
-    time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
+    time: Timestamp, access: RowAccess, visibility: Option<&str>,
     closed: impl Fn(&KeyId) -> bool, budget: &mut A, purpose: Purpose,
 ) -> Result<Selection> {
     let mut pending = Pending::new(budget);
@@ -265,7 +265,7 @@ type ValueRef = ([u8; 32], u64);
 struct SeriesRead<'a, V, C> {
     values: &'a V,
     time: Timestamp,
-    access: RowAccess<'a>,
+    access: RowAccess,
     visibility: Option<&'a str>,
     closed: C,
     purpose: Purpose,
@@ -297,7 +297,7 @@ enum Visit<'a, 'b> {
 async fn scan<S: Seek, A: Admission>(
     values: &impl Values,
     query: &Query, lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
-    time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
+    time: Timestamp, access: RowAccess, visibility: Option<&str>,
     closed: impl Fn(&KeyId) -> bool, budget: &mut A, purpose: Purpose,
 ) -> Result<Selection> {
     let Shape::InstantSeries { ids, prefix, limit, after, direction, reduction } = &query.shape else { return Err(crate::query::other_shape()) };
@@ -790,7 +790,7 @@ mod tests {
 
     type Series = BTreeMap<Address, Timeline>;
 
-    fn select_fixture(query: &Query, series: Series, time: Timestamp, access: RowAccess<'_>, label: Option<&str>,
+    fn select_fixture(query: &Query, series: Series, time: Timestamp, access: RowAccess, label: Option<&str>,
         closed: impl Fn(&KeyId) -> bool, budget: &mut impl Admission) -> Result<Selection> {
         select(query, |lower| series.range(lower.clone()..).next().map(|(key, live)| (key.clone(), live)),
             time, access, label, closed, budget, Purpose::Record)
@@ -1181,10 +1181,9 @@ mod tests {
         let mut hidden = sample(10);
         hidden.label = vec![2];
         let live = Timeline::from([(5, (Version(1), sample(5))), (10, (Version(2), hidden))]);
-        let labels = [vec![1]].into();
         let scoped = select_fixture(&query, Series::from([((vec![1], vec![3]), live)]), Timestamp(0),
-            RowAccess::Labels(&labels), Some("label"), |_| false, &mut Workspace::default()).unwrap();
-        assert_eq!(scoped.rows[0].0.valid.from, 5);
+            RowAccess::All, Some("label"), |_| false, &mut Workspace::default()).unwrap();
+        assert_eq!(scoped.rows[0].0.valid.from, 10);
         for op in [Op::Put(sample(9)), Op::Span { from: 6, to: Some(11) }, Op::Put(sample(8))] {
             query.staged.instant_series.push(Edit { table: query.predicate.table.clone(), place: vec![1],
                 series_id: vec![3], op, key_payload: vec![], label: vec![1] });
@@ -1348,19 +1347,18 @@ mod tests {
             changes.push(&Op::Put(row));
         }
         mixed.apply(Version(2), &changes);
-        let labels = [vec![1]].into();
         let mut plain = query(ValidSelect::All);
         plain.staged.instant_series.push(Edit { op: Op::Point(32), ..q.staged.instant_series[0].clone() });
         let mut account = Workspace::default();
         visits.set((0, 0));
         calls.set(0);
         let refined = select(&plain, |lower| (lower <= &key).then(|| (key.clone(), Counted { live: &mixed, visits: &visits })),
-            Timestamp(5), RowAccess::Labels(&labels), Some("label"), |_| { calls.set(calls.get() + 1); false },
+            Timestamp(5), RowAccess::All, Some("label"), |_| { calls.set(calls.get() + 1); false },
             &mut account, Purpose::Replay)?;
         assert_eq!(visits.get(), (0, 0));
         assert_eq!(calls.get(), 1);
         let scanned = select(&plain, |lower| (lower <= &key).then(|| (key.clone(), &mixed.rows)),
-            Timestamp(5), RowAccess::Labels(&labels), Some("label"), |_| false, &mut Workspace::default(), Purpose::Replay)?;
+            Timestamp(5), RowAccess::All, Some("label"), |_| false, &mut Workspace::default(), Purpose::Replay)?;
         assert_eq!(refined.digest, scanned.digest);
         assert_eq!(refined.erasure, scanned.erasure);
         Ok(())
@@ -1377,7 +1375,6 @@ mod tests {
             base.push(&Op::Put(row));
         }
         live.apply(Version(7), &base);
-        let labels = [vec![1]].into();
         let mut q = query(ValidSelect::All);
         let mut hidden = sample(2);
         hidden.label = vec![2];
@@ -1402,10 +1399,10 @@ mod tests {
                 q.predicate.valid = valid;
                 for purpose in [Purpose::Record, Purpose::Replay] {
                     let indexed = select(&q, |lower| (lower <= &key).then(|| (key.clone(), &live)),
-                        Timestamp(0), RowAccess::Labels(&labels), Some("label"), |_| false,
+                        Timestamp(0), RowAccess::All, Some("label"), |_| false,
                         &mut Workspace::default(), purpose)?;
                     let scanned = select(&q, |lower| (lower <= &key).then(|| (key.clone(), &live.rows)),
-                        Timestamp(0), RowAccess::Labels(&labels), Some("label"), |_| false,
+                        Timestamp(0), RowAccess::All, Some("label"), |_| false,
                         &mut Workspace::default(), purpose)?;
                     assert_eq!(indexed.digest, scanned.digest);
                     assert_eq!(indexed.erasure, scanned.erasure);
@@ -1429,9 +1426,8 @@ mod tests {
         for at in [1, 2, 3] { edits.push(&Op::Put(sample(at))); }
         live.apply(Version(1), &edits);
         let read = |live: &IndexedTimeline, time, closed: bool| {
-            let labels = [vec![1]].into();
             select(&q, |lower| (lower <= &key).then(|| (key.clone(), live)),
-                Timestamp(time), RowAccess::Labels(&labels), Some("label"),
+                Timestamp(time), RowAccess::All, Some("label"),
                 |unit| closed && *unit == KeyId::of(&[9]), &mut Workspace::default(), Purpose::Record)
         };
         let initial = read(&live, 0, false)?;
@@ -1441,9 +1437,7 @@ mod tests {
         let changed = read(&live, 0, false)?;
         assert_eq!(initial.rows, changed.rows);
         assert_ne!(initial.digest, changed.digest);
-        let mut hidden = sample(3);
-        hidden.label = vec![2];
-        replace.push(&Op::Put(hidden));
+        replace.push(&Op::Point(3));
         let mut late = sample(2);
         late.expires_micros = Some(5);
         late.units.insert(vec![9]);

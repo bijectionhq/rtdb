@@ -112,15 +112,8 @@ impl DatabaseSession {
         self.role_rights().at_birth(extended.erase, extended.export)
     }
 
-    pub fn label_coverage(&self) -> &crate::acl::LabelCoverage {
-        match self.coverage() {
-            Coverage::Database { labels, .. } => labels,
-            Coverage::Cell | Coverage::KeyRanges { .. } => &crate::acl::LabelCoverage::All,
-        }
-    }
-
     pub fn reader_scope(&self) -> rtdb_domain::scope::ScopeFilter {
-        self.label_coverage().reader_scope(self.rights())
+        self.rights().reader_scope()
     }
 
     /// The access field of an assigned role.
@@ -151,7 +144,7 @@ impl DatabaseSession {
         Ok(floor::raises_floor(
             self.admits_lifecycle(AccessVerb::RaiseFloor, now)?,
             self.may_cover_database(database),
-            self.reader_scope() == rtdb_domain::scope::ScopeFilter::Unrestricted,
+            self.reader_scope() == rtdb_domain::scope::ScopeFilter::Database,
             rights.contains(Right::Read),
             rights.contains(Right::Write),
         ))
@@ -165,7 +158,7 @@ impl DatabaseSession {
     /// Whether the role covers the whole database `id` that was born with `birth_key`. The name of a database is never
     /// compared, since a later database can take it.
     pub fn covers_database(&self, id: [u8; 16], birth_key: &[u8]) -> bool {
-        self.role.coverage.admits(AccessTarget::Database { id, birth_key, labels: &crate::acl::LabelCoverage::All })
+        self.role.coverage.admits(AccessTarget::Database { id, birth_key })
     }
 
     /// The pools that this role covers.
@@ -238,13 +231,13 @@ impl DatabaseSession {
         &self, pool: &str, id: [u8; 16], birth_key: &[u8], ceilings: &rtdb_domain::tenant::KeyGrants,
         actor: rtdb_domain::tenant::PrincipalIdentity, now: WallTime,
     ) -> Result<Authorized<authorization::CopyExportTarget>> {
-        use crate::{acl::LabelCoverage, rights::Right};
+        use crate::{rights::Right};
 
         let current = self.observation(now)?;
-        if !self.access().is_some_and(Access::admits_copy_export) || self.label_coverage() != &LabelCoverage::All {
+        if !self.access().is_some_and(Access::admits_copy_export) {
             return Err(invalid_grant());
         }
-        let needed = RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);
+        let needed = RightSet::only(Right::Read).with(Right::Export);
         authorization::authorize(current, pool, id, birth_key, ceilings, needed)?
             .bind_copy_actor(actor, self.subject_key())
     }

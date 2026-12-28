@@ -250,7 +250,7 @@ mod tests {
         let pool = Pool::new(CellLogs::scope().pool.name.as_str());
         let views = CutViews::new(pool, cell.logs().observer_pool(), cell.storage().clone(), memory, 2 << 20, 1);
         let BasisRead { source, inflight, permit: _permit, .. } =
-            views.open_at_basis(DatabaseId::from(id), None, ScopeFilter::Unrestricted).await.unwrap();
+            views.open_at_basis(DatabaseId::from(id), None, ScopeFilter::Database).await.unwrap();
         for _ in 0..3 {
             source.check_erased_since(&inflight).await.expect("each delivery of a parked database is served");
         }
@@ -335,7 +335,7 @@ mod tests {
         drop((hosted, view));
 
         let BasisRead { reader, permit, .. } = views
-            .open_at_basis(db_id, Some(cut.basis), ScopeFilter::Unrestricted)
+            .open_at_basis(db_id, Some(cut.basis), ScopeFilter::Database)
             .await
             .unwrap();
         let (held, _) = views.open_cut_view(db_id, HeadSelector::Latest).await.unwrap().into_hosted(Arc::clone(&analytical_memory));
@@ -347,15 +347,15 @@ mod tests {
         assert!(reader.head().contains_table(&TableRef::new("public", "analytics_t")));
 
         let BasisRead { reader: basis_reader, read: basis_read, .. } = views
-            .open_at_basis(db_id, Some(committed.basis), ScopeFilter::PublicOnly)
+            .open_at_basis(db_id, Some(committed.basis), ScopeFilter::Denied)
             .await
             .unwrap();
         assert_eq!(basis_reader.cut().basis, committed.basis);
         assert_eq!(basis_read.cut().basis, committed.basis);
-        assert_eq!(basis_reader.reader_scope(), &ScopeFilter::PublicOnly);
+        assert_eq!(basis_reader.reader_scope(), &ScopeFilter::Denied);
 
         let BasisRead { reader: latest_reader, read: latest_read, source, inflight, .. } = views
-            .open_at_basis(db_id, None, ScopeFilter::Unrestricted)
+            .open_at_basis(db_id, None, ScopeFilter::Database)
             .await
             .unwrap();
         assert_eq!(latest_reader.database_id(), db_id.0);
@@ -378,7 +378,7 @@ mod tests {
 
         let foreign_cut = rtdb_storage_encoding::coord::Cut::new([0xff; 16], committed.basis.position());
         let foreign_err = views
-            .open_at_basis(db_id, Some(foreign_cut), ScopeFilter::Unrestricted)
+            .open_at_basis(db_id, Some(foreign_cut), ScopeFilter::Database)
             .await
             .err()
             .expect("foreign database id must be refused");

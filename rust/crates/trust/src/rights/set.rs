@@ -68,8 +68,7 @@ pub enum Right {
     Write = 1,
     HandoffWriter = 2,
     ReadFootprint = 3,
-    ReadProtected = 4,
-    // Ordinal 5 is reserved.
+    // Ordinals 4 and 5 are reserved.
     RetirePool = 6,
     // Ordinals 7 and 8 are reserved.
     Erase = 9,
@@ -78,12 +77,11 @@ pub enum Right {
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl Right {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
         Self::Read,
         Self::Write,
         Self::HandoffWriter,
         Self::ReadFootprint,
-        Self::ReadProtected,
         Self::RetirePool,
         Self::Erase,
         Self::Export,
@@ -98,13 +96,13 @@ pub struct RightSet(u16);
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl RightSet {
     pub const NONE: Self = Self(0);
-    pub const ALL: Self = Self(0x5f);
-    pub const DATABASE_ALL: Self = Self(0x1b);
+    pub const ALL: Self = Self(0x4f);
+    pub const DATABASE_ALL: Self = Self(0x0b);
 }
 
-/// The bits of all rights that there are: ordinals 0 to 4, 6, 9 and 10.
+/// The bits of all rights that there are: ordinals 0 to 3, 6, 9 and 10.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-const KNOWN_BITS: u16 = 0x65f;
+const KNOWN_BITS: u16 = 0x64f;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 const _: () = {
     assert!(KNOWN_BITS == RightSet::ALL.with(Right::Erase).with(Right::Export).bits());
@@ -113,7 +111,6 @@ const _: () = {
             == RightSet::only(Right::Read)
                 .with(Right::Write)
                 .with(Right::ReadFootprint)
-                .with(Right::ReadProtected)
                 .bits()
     );
 };
@@ -128,7 +125,6 @@ impl Right {
             Self::Write => 1,
             Self::HandoffWriter => 2,
             Self::ReadFootprint => 3,
-            Self::ReadProtected => 4,
             Self::RetirePool => 6,
             Self::Erase => 9,
             Self::Export => 10,
@@ -212,7 +208,6 @@ impl Right {
             Self::Write => 1,
             Self::HandoffWriter => 2,
             Self::ReadFootprint => 3,
-            Self::ReadProtected => 4,
             Self::RetirePool => 6,
             Self::Erase => 9,
             Self::Export => 10,
@@ -310,7 +305,7 @@ impl RightSet {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out matches Some(set) ==> set.mask() == bits,
-            out is Some <==> bits & !0x65fu16 == 0,
+            out is Some <==> bits & !0x64fu16 == 0,
     ))]
     pub const fn from_bits(bits: u16) -> Option<Self> {
         if bits & !KNOWN_BITS == 0 { Some(Self(bits)) } else { None }

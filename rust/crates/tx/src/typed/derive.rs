@@ -1453,16 +1453,16 @@ fn check_witness_committed_positions(events: &[&StoredEvent], after: TimedCut) -
     Ok(())
 }
 
-fn witness_admitted_versions(events: &[&StoredEvent], access: RowAccess<'_>, label_column: Option<&str>) -> BTreeSet<VersionId> {
+fn witness_admitted_versions(events: &[&StoredEvent], access: RowAccess, label_column: Option<&str>) -> BTreeSet<VersionId> {
     events.iter().filter_map(|event| {
         let StoredOperation::Put(stored) = &event.operation else { return None };
-        access.admits_cell(label_column.and_then(|column| stored.get(column))).then(|| version_of(event))
+        access.is_allowed().then(|| version_of(event))
     }).collect()
 }
 
 pub fn witness_commits(
     defined: &Defined, generation: u64, events: Vec<impl std::borrow::Borrow<StoredEvent>>, after: TimedCut,
-    valid: Option<rtdb_typed_model::filter::ValidSelect>, access: RowAccess<'_>, label_column: Option<&str>, footprint: &rtdb_index_witness::witness::DerivedFootprint<SummaryWitness>,
+    valid: Option<rtdb_typed_model::filter::ValidSelect>, access: RowAccess, label_column: Option<&str>, footprint: &rtdb_index_witness::witness::DerivedFootprint<SummaryWitness>,
 ) -> Result<BTreeMap<u64, IndexDelta>> {
     let events = events.iter().map(std::borrow::Borrow::borrow).collect::<Vec<_>>();
     let time = footprint.total_time();
@@ -2566,7 +2566,6 @@ mod tests {
         let boundary = |part: &[u8]| ordered_prefix(b"home", &[Value::Binary(part.to_vec())]).unwrap().0;
         let footprint = DerivedFootprint::ranges(section, vec![(boundary(b"a"), boundary(b"c"))]);
         let at = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
-        let labels = BTreeSet::from([b"open".to_vec()]);
         let image = |version, part: &[u8], label: &[u8]| {
             let mut item = row(b"same", part);
             item.columns.insert("label".into(), Value::Binary(label.to_vec()));
@@ -2575,7 +2574,7 @@ mod tests {
         for (part, label) in [(b"c", b"open"), (b"b", b"shut")] {
             let changes = witness_commits(
                 &defined, 0, vec![image(3, part, label), image(2, b"b", b"open"), image(1, part, label)],
-                at, None, RowAccess::Labels(&labels), Some("label"), &footprint,
+                at, None, RowAccess::All, Some("label"), &footprint,
             ).unwrap();
             let mut matcher = footprint.matcher(Use::Live);
             assert_eq!(matcher.commit(&changes[&2], |_, _| true), Effect::Recheck);

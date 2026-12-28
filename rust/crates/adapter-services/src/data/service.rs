@@ -602,7 +602,7 @@ fn authorize(admitted: &Admitted, name: &str, needed: Right, whole: bool, pool: 
         capability.is_some(),
         pool.is_some_and(|p| capability.is_some_and(|c| c.pool().as_str() == p)),
     );
-    let every_row = principal.reader_scope(name) == ScopeFilter::Unrestricted;
+    let every_row = principal.reader_scope(name) == ScopeFilter::Database;
     match enter(holds, whole, every_row, pool.map(|_| !name.is_empty()), of_pool) {
         Entry::Admitted => Ok(()),
         Entry::HidesRows => Err(pre(rtdb_trust::principal::hides_rows())),
@@ -1275,11 +1275,6 @@ impl RtdbService {
         let admitted = Admitted::of(&request)?;
         let controls = self.admit_controls(&admitted, request.metadata(), true)?;
         let deadline = controls.deadline;
-        let scope = admitted.principal().reader_scope(&request.get_ref().database);
-        if !admitted.principal().requires_table_check(&request.get_ref().database)
-            && !rtdb_adapter_api::typed::place_reader::reader_may_ask(&scope, request.get_ref()) {
-            return Err(unsupported_status(rtdb_trust::principal::ROW_VISIBILITY, "A reader with restricted row visibility reads one place, without evidence"));
-        }
         let (request_metadata, _, mut body) = request.into_parts();
         let continues = rtdb_adapter_api::typed::continues(&body.queries);
         body.check_bytes(body.encoded_len())?;
@@ -2773,7 +2768,7 @@ mod tests {
         let overtaken = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
             .with_attachment_access(AttachmentAccess::Open)
             .adapter_read_columnar(
-                Vec::new(), None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted,
+                Vec::new(), None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Database,
                 &CancellationToken::new(), false,
             ).await.unwrap();
         assert_eq!(overtaken.rows.cut.basis.position(), answered);
@@ -3042,7 +3037,7 @@ mod tests {
             vec![real_query.clone()],
             None,
             rtdb_adapter_feeds::feeds::AdapterReadEvidence::None,
-            &rtdb_domain::scope::ScopeFilter::Unrestricted,
+            &rtdb_domain::scope::ScopeFilter::Database,
             &CancellationToken::new(),
             mismatch_report.clone(),
             None,

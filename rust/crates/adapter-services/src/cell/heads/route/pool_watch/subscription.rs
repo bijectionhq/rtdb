@@ -67,15 +67,15 @@ impl PoolWatch {
     pub(in crate::cell::heads::route) async fn confirm_interval(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
     ) -> Result<(AdmittedDatabase, FeedInterval)> {
-        self.confirm_database(node, principal, db, &LabelCoverage::All).await
+        self.confirm_database(node, principal, db).await
     }
 
     pub(in crate::cell::heads::route) async fn confirm_database(
-        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage,
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
     ) -> Result<(AdmittedDatabase, FeedInterval)> {
         let (admitted, key) = self.member_birth_key(node, principal, db).await?
             .ok_or_else(|| denied("The capability does not admit this database"))?;
-        Ok((admitted, self.confirm_key(node, principal, db, labels, key)?))
+        Ok((admitted, self.confirm_key(node, principal, db, key)?))
     }
 
     /// The birth key of `db`, read only for the caller's proved tenant member.
@@ -114,25 +114,24 @@ impl PoolWatch {
     /// pool feed follows by id all take this one decision. It does not say whether the database serves in this pool.
     pub(super) async fn covered_birth(&self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid) -> Result<Option<Vec<u8>>> {
         let Some((_, key)) = self.member_birth_key(node, principal, db).await? else { return Ok(None) };
-        Ok(self.covered_key(node, principal, db, &LabelCoverage::All, key)?.map(|interval| interval.start))
+        Ok(self.covered_key(node, principal, db, key)?.map(|interval| interval.start))
     }
 
     fn confirm_key(
-        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage, key: Vec<u8>,
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, key: Vec<u8>,
     ) -> Result<FeedInterval> {
-        self.covered_key(node, principal, db, labels, key)?
+        self.covered_key(node, principal, db, key)?
             .ok_or_else(|| denied("The capability does not admit this database"))
     }
 
     fn covered_key(
-        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage, key: Vec<u8>,
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, key: Vec<u8>,
     ) -> Result<Option<FeedInterval>> {
         let Some(capability) = principal.role_session() else { return Ok(None) };
         let interval = database_interval(key);
         let target = AccessTarget::Database {
             id: *db.as_bytes(),
             birth_key: &interval.start,
-            labels,
         };
         let reads = capability.rights_on(target, self.wall.now()).map(|rights| rights.contains(Right::Read));
         match pool_reach(true, Some(self.held(node, capability, reads.as_ref().ok().copied()))) {
@@ -193,7 +192,6 @@ impl Subscriber {
             let target = AccessTarget::Database {
                 id: *self.database.as_bytes(),
                 birth_key: &self.interval.start,
-                labels: &LabelCoverage::All,
             };
             if !capability.rights_on(target, watch.wall.now()).map_err(|error| watch_subscription_refusal(&error))?.contains(Right::Read) {
                 return Err(Reason::Forbidden(Empty {}));

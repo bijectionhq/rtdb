@@ -57,13 +57,6 @@ pub(super) fn enabled(flag: Option<bool>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> bytes > 0,
-))]
-pub(super) fn valid_label(bytes: usize) -> bool {
-    bytes != 0
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if held { Some(right) } else { None },
 ))]
 pub(super) fn held_right<T>(held: bool, right: T) -> Option<T> {

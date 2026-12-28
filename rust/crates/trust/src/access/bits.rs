@@ -50,7 +50,7 @@ impl Access {
 /// The access bit without which an assigned role does not keep `right` on a database. A right that is none on a database has no bit.
 pub open spec fn bit_of(right: Right) -> u16 {
     match right {
-        Right::Read | Right::ReadFootprint | Right::ReadProtected => 1,
+        Right::Read | Right::ReadFootprint => 1,
         Right::Write | Right::HandoffWriter => 2,
         Right::Erase => 0x10,
         Right::Export => 0x20,
@@ -128,7 +128,7 @@ impl Access {
     pub const fn database_rights(self, rights: RightSet) -> RightSet {
         let mut kept = RightSet::empty();
         if self.0 & access_step::READ != 0 {
-            kept = kept.with(Right::Read).with(Right::ReadFootprint).with(Right::ReadProtected);
+            kept = kept.with(Right::Read).with(Right::ReadFootprint);
         }
         if self.0 & access_step::WRITE != 0 {
             kept = kept.with(Right::Write).with(Right::HandoffWriter);

@@ -7,10 +7,6 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const MAX_SCOPE_ENTRIES: usize = 256;
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const MAX_SCOPE_LABEL_BYTES: usize = 256;
-#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const CUT_DB_HEX_LEN: usize = 32;
 
 /// Pure decoded bulk-ingest table definition mode.
@@ -153,78 +149,35 @@ pub(crate) fn ticket_has_announced_columns(kind: TicketKind) -> bool {
     matches!(kind, TicketKind::Run | TicketKind::PartitionRun | TicketKind::Transaction)
 }
 
-/// Validates the mutual-exclusion and reader-scope invariants of a Flight SQL `Run`/`PartitionRun` ticket basis.
+/// Validates the mutual-exclusion invariants of a Flight SQL `Run`/`PartitionRun` ticket basis.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (!(has_valid_at && has_valid_range)
-        && (!has_valid_at || valid_at_ok)
-        && (!has_read_filter || (read_filter_ok && has_reader_scope_digest))),
+        && (!has_valid_at || valid_at_ok)),
 ))]
 pub(crate) fn run_basis_valid(
     has_valid_at: bool,
     valid_at_ok: bool,
     has_valid_range: bool,
-    has_read_filter: bool,
-    read_filter_ok: bool,
-    has_reader_scope_digest: bool,
 ) -> bool {
     !(has_valid_at && has_valid_range)
         && (!has_valid_at || valid_at_ok)
-        && (!has_read_filter || (read_filter_ok && has_reader_scope_digest))
 }
 
-/// Validates the valid-time and read-filter invariants of a session-bound transaction ticket.
+/// Validates the valid-time invariants of a session-bound transaction ticket.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> ((!has_valid_at || valid_at_ok) && (!has_read_filter || read_filter_ok)),
+    out <==> ((!has_valid_at || valid_at_ok)),
 ))]
 pub(crate) fn transaction_query_valid(
     has_valid_at: bool,
     valid_at_ok: bool,
-    has_read_filter: bool,
-    read_filter_ok: bool,
 ) -> bool {
-    (!has_valid_at || valid_at_ok) && (!has_read_filter || read_filter_ok)
+    (!has_valid_at || valid_at_ok)
 }
 
 /// Whether a `PartitionRun` ticket carries both a partition slice and an exact log cut.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (has_partition && has_exact_cut)))]
 pub(crate) fn partition_run_admitted(has_partition: bool, has_exact_cut: bool) -> bool {
     has_partition && has_exact_cut
-}
-
-/// Whether one read-filter physical label byte length lies in `1..=256`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (1 <= byte_len && byte_len <= MAX_SCOPE_LABEL_BYTES),
-))]
-pub(crate) fn read_filter_label_valid(byte_len: usize) -> bool {
-    byte_len != 0 && byte_len <= MAX_SCOPE_LABEL_BYTES
-}
-
-/// Whether a read-filter label set is non-empty, bounded by `MAX_SCOPE_ENTRIES`, and has all valid labels.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (1 <= len && len <= MAX_SCOPE_ENTRIES && all_labels_valid),
-))]
-pub(crate) fn read_filter_set_valid(len: usize, all_labels_valid: bool) -> bool {
-    len != 0 && len <= MAX_SCOPE_ENTRIES && all_labels_valid
-}
-
-/// Whether a comma-separated `x-rtdb-read-filter` hex segment is within entry and byte limits and lowercase hex.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (entry_count <= MAX_SCOPE_ENTRIES
-        && hex_len != 0
-        && hex_len <= MAX_SCOPE_LABEL_BYTES * 2
-        && hex_len % 2 == 0
-        && all_lower_hex),
-))]
-pub(crate) fn read_filter_hex_segment_valid(
-    entry_count: usize,
-    hex_len: usize,
-    all_lower_hex: bool,
-) -> bool {
-    entry_count <= MAX_SCOPE_ENTRIES
-        && hex_len != 0
-        && hex_len <= MAX_SCOPE_LABEL_BYTES * 2
-        && hex_len % 2 == 0
-        && all_lower_hex
 }
 
 /// Whether an `x-rtdb-cut` header has a 32-char database id hex prefix and a non-empty ASCII digit position.

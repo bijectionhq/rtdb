@@ -307,7 +307,7 @@ fn execute_writes(
     let (request, position, submit, visibility) = (input.request, input.position, &adapter.submit, &adapter.visibility);
     // The tables the head places by their keys' places; a table this batch defines placed is placed from its define on.
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
-    let mut then = Candidate::new(view, cut, None)?;
+    let mut then = Candidate::new(view, cut)?;
 
     let closed = closed_units(submit.ops.as_slice());
     match then.execute_adapter(lower(writes, &closed, position, cut.system_time, &placed)?, Author::typed(&admitted)) {

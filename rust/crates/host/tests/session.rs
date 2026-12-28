@@ -47,7 +47,7 @@ async fn opened() -> (Placed, Session) {
 async fn session_principal(placed: &Placed) -> Arc<rtdb_auth::Principal> {
     use rtdb_auth::{PolicyGrant, Right, RightSet};
 
-    let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
+    let rights = RightSet::only(Right::Read).with(Right::Write);
     authz::configured_principal("rtdb", [("*".into(), PolicyGrant::rights(rights))].into(), placed.node.memory()).await
 }
 
@@ -61,7 +61,7 @@ async fn unsupported_role_catalogs_are_independent_of_system_database_access() {
 
     let node = Placed::start(local()).await;
     node.attach("tenant").await;
-    let read = RightSet::only(Right::Read).with(Right::ReadProtected);
+    let read = RightSet::only(Right::Read);
     let mut grants = BTreeMap::from([("tenant".into(), PolicyGrant::rights(read))]);
     for system_read in [false, true] {
         if system_read {
@@ -159,7 +159,7 @@ async fn a_statement_sent_to_a_database_that_its_user_only_writes_may_not_read_r
     let placed = Placed::start(local()).await;
     placed.attach("other").await;
     let write = RightSet::only(Right::Write);
-    let grants = [("rtdb".into(), PolicyGrant::rights(write.with(Right::Read).with(Right::ReadProtected))), ("other".into(), PolicyGrant::rights(write))].into();
+    let grants = [("rtdb".into(), PolicyGrant::rights(write.with(Right::Read))), ("other".into(), PolicyGrant::rights(write))].into();
     let principal = authz::configured_principal("writer", grants, placed.node.memory()).await;
     let mut session = placed.node.session("rtdb", principal).unwrap();
     let to_other = || AutonomousTxOptions { database: Some("other".into()), ..Default::default() };
@@ -724,7 +724,7 @@ async fn while_control_is_silent_a_keyed_commit_gets_only_the_receipt_of_its_own
     assert!(again.committed());
     assert_eq!(again.tx_key(), first.tx_key());
 
-    let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
+    let rights = RightSet::only(Right::Read).with(Right::Write);
     let stranger = authz::configured_principal("other", [("*".into(), PolicyGrant::rights(rights))].into(), placed.node.memory()).await;
     let second = || TxOp::sql("INSERT INTO docs (_id, value) VALUES (2, 2)".into(), None);
     for (principal, name, operation) in [(&owner, b"order-9".as_slice(), second()), (&owner, b"order-10".as_slice(), second()), (&stranger, b"order-9".as_slice(), insert())] {

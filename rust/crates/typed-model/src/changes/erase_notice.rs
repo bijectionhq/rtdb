@@ -32,7 +32,7 @@ pub enum EraseNotice {
 pub struct ErasedRow {
     /// The reader reads every row of the table, or a slice or an address of this row it can still be shown to read.
     pub reads: bool,
-    /// Something still held names a label the reader reads, or nothing held can rule that out.
+    /// The reader may already hold a previous version.
     pub may_read: bool,
     /// The reader cannot hold what the erase took: it follows from before the first commit, or its feed opened, holding
     /// nothing, at a head that had the erase already. No page or snapshot gave it the row.
@@ -41,43 +41,8 @@ pub struct ErasedRow {
     pub named: bool,
 }
 
-/// The rows of a table that a reader reads.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum Reader {
-    Every,
-    Nothing,
-    /// The rows under its labels.
-    Labels,
-}
-
-/// What the store still says of the label that an erased row carried.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum Remains {
-    /// The label is the place of the row. The reader reads that label or not.
-    Place(bool),
-    /// The commit of the erase recorded the labels that it took from readers. The reader reads one of them or none.
-    Recorded(bool),
-    Unknown,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn surely_reads(reader: Reader, remains: Remains) -> bool {
-    match reader {
-        Reader::Every => true,
-        Reader::Nothing => false,
-        Reader::Labels => remains == Remains::Place(true),
-    }
-}
-
-pub open spec fn perhaps_read(reader: Reader, remains: Remains) -> bool {
-    reader is Labels && (remains == Remains::Recorded(true) || remains is Unknown)
-}
-
 /// The feed can show the reader the erase.
 // lean-link: erase_notice = RTDB.Read.EraseNotice.shows
 pub open spec fn shows(reads: bool, named: bool) -> bool { reads && named }
@@ -91,22 +56,6 @@ pub open spec fn may_hold(reads: bool, may_read: bool, starts_empty: bool) -> bo
 /// An erase that closed its units before it named its rows can have taken a row of the table.
 // lean-link: erase_notice = RTDB.Read.EraseNotice.mayReach
 pub open spec fn may_reach(resolved: bool, names: bool) -> bool { !resolved || names }
-}
-
-/// Whether the reader reads an erased row, and whether it may have read it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out.0 == surely_reads(reader, remains), out.1 == perhaps_read(reader, remains),
-))]
-pub fn read_erased(reader: Reader, remains: Remains) -> (bool, bool) {
-    match reader {
-        Reader::Every => (true, false),
-        Reader::Nothing => (false, false),
-        Reader::Labels => match remains {
-            Remains::Place(reads) => (reads, false),
-            Remains::Recorded(names) => (false, names),
-            Remains::Unknown => (false, true),
-        },
-    }
 }
 
 /// Whether an erase can have taken a row of a table, where it closed its units at its own record and left its rows to later

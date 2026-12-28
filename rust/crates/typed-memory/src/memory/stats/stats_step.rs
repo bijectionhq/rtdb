@@ -76,15 +76,15 @@ pub(super) fn sketch_word(key: u128) -> u32 {
 }
 
 /// Whether statistics are kept of a table: each of its rows is there for every reader and at every time.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (valid_time || expires || governed)))]
-pub(super) fn tracked(valid_time: bool, expires: bool, governed: bool) -> bool {
-    !valid_time && !expires && !governed
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (valid_time || expires)))]
+pub(super) fn tracked(valid_time: bool, expires: bool) -> bool {
+    !valid_time && !expires
 }
 
 /// Whether a reader may learn of a table as a whole.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (!admitted || governed || !in_scope)))]
-pub(super) fn disclosed(admitted: bool, governed: bool, in_scope: bool) -> bool {
-    admitted && !governed && in_scope
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (!admitted || !in_scope)))]
+pub(super) fn disclosed(admitted: bool, in_scope: bool) -> bool {
+    admitted && in_scope
 }
 
 /// The bits that stand for a float among keys: one form for each value that is no number, and one for both zeros.

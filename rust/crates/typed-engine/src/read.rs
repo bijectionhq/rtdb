@@ -133,8 +133,7 @@ pub use expiry_rows::ExpiryWindow;
 use first_rows::{Offered, no_rows, offer};
 use held::{Held, Reads, Sought};
 pub(crate) use held::Reach;
-use rtdb_typed_model::read::reader_reach::{Opens, opens};
-use rtdb_typed_model::operators::seek::{self as index, ReadSeek, ordered_rows_admitted, point_ids_for, scope_reach};
+use rtdb_typed_model::operators::seek::{self as index, ReadSeek, point_ids_for, scope_reach};
 
 /// The caller's managed writer scope, when the request names an epoch.
 pub struct ReadIndexScope {
@@ -256,7 +255,7 @@ pub trait SectionSource: OwnerSectionSource {
     /// without a published corpus serves the exact admitted section summary. So does a source that holds a document
     /// expired by `live_at`.
     fn text_statistics(
-        &self, _key: &SectionKey, _place: &[u8], _terms: &[&[u8]], _access: RowAccess<'_>, _live_at: Timestamp, _limit: usize,
+        &self, _key: &SectionKey, _place: &[u8], _terms: &[&[u8]], _access: RowAccess, _live_at: Timestamp, _limit: usize,
     ) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit> { Ok(None) }
 
     /// The same private label identity used by the captured published axes.
@@ -327,7 +326,7 @@ pub trait RankedPageSource: Sync {
     fn generation(&self, table: &TableRef) -> u64;
     fn visibility_column(&self, table: &TableRef) -> Option<&str>;
     fn text_statistics(
-        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, live_at: Timestamp, limit: usize,
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess, live_at: Timestamp, limit: usize,
     ) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit>;
     fn text_statistics_label(&self, label: &[u8]) -> Result<[u8; 32]>;
     /// One group in request order per point, including an empty group for a resolved miss.
@@ -354,7 +353,7 @@ impl<S: SectionSource> RankedPageSource for ServingRanked<'_, S> {
     fn generation(&self, table: &TableRef) -> u64 { self.0.generation(table) }
     fn visibility_column(&self, table: &TableRef) -> Option<&str> { self.0.visibility_column(table) }
     fn text_statistics(
-        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, live_at: Timestamp, limit: usize,
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess, live_at: Timestamp, limit: usize,
     ) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit> {
         self.0.text_statistics(key, place, terms, access, live_at, limit)
     }
@@ -556,7 +555,7 @@ async fn indexed_members<S: SectionSource>(
 ) -> Result<(BTreeSet<Vec<u8>>, MembershipRange)> {
     let table = defined.def.table.table_ref();
     let dependency = membership_dependency(&defined.def, membership, family, captured.generation(&table), cut.system_time)?;
-    let access = scope.for_table(captured.visibility_column(&table).is_some());
+    let access = scope.access();
     if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
     let sections = captured.sections(&dependency.section, &KeyRanges::from(&dependency.range), &[], budget).await?;
     let read = sections.read();
@@ -720,7 +719,7 @@ impl RegistryReplay {
     /// Returns only contributions not already handed to this union.
     pub fn take_members<'a>(
         &mut self, def: &TableDef, generation: u64, membership: &MembershipRange, rows: impl Iterator<Item = &'a Row>,
-        access: RowAccess<'_>, visibility: Option<&str>,
+        access: RowAccess, visibility: Option<&str>,
     ) -> Result<BTreeSet<Vec<u8>>> {
         if generation != membership.section.generation {
             return Err(invalid_predicate("No retained membership section"));
@@ -757,12 +756,12 @@ fn registry_columns<'a>(def: &'a TableDef, generation: u64, membership: &Members
     }).ok_or_else(|| invalid_predicate("No retained membership section"))
 }
 
-fn registry_row(row: &Row, membership: &MembershipRange, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
+fn registry_row(row: &Row, membership: &MembershipRange, access: RowAccess, visibility: Option<&str>) -> bool {
     row.place == membership.place
         && membership.valid.is_none_or(|window| rtdb_typed_model::filter::instants::overlaps(
             row.valid.from, row.valid.to, window.from, Some(window.to),
         ))
-        && access.admits(visibility.and_then(|column| row.scope_label(column)))
+        && access.is_allowed()
 }
 
 fn index_projection(projected: &mut ProjectedKeys, keys: impl Iterator<Item = Vec<u8>>, column: usize) {
@@ -1514,7 +1513,7 @@ async fn answer_at<S: SectionSource>(
     let expiry_at = captured.expiry_at().max(cut.system_time);
     // Keep the recorded cut for the reply and the captured expiry floor for row selection.
     let evaluation = Cut { system_time: expiry_at, ..cut };
-    if !read_step::admits_describe_scope(queries.iter().any(Query::is_describe), scope == &ScopeFilter::Unrestricted) {
+    if !read_step::admits_describe_scope(queries.iter().any(Query::is_describe), scope == &ScopeFilter::Database) {
         let kind = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
         return Err(Anomaly::from_code(kind.code(), "Describing a table requires unrestricted visibility"));
     }
@@ -1556,7 +1555,7 @@ async fn answer_at<S: SectionSource>(
             if query.staged.is_empty() {
                 staged_additions.push(Vec::new());
             } else {
-                let access = scope.for_table(visibility.is_some());
+                let access = scope.access();
                 staged_additions.push(admitted_staged_rows(&query.staged, expiry_at, access, visibility).collect::<Vec<_>>());
             }
         }
@@ -1568,7 +1567,7 @@ async fn answer_at<S: SectionSource>(
             let selection = if query.predicate.has_membership() {
                 let (members, dependencies) = resolve_key_in(captured_ref, definitions, &query.predicate, evaluation, scope, admission, None).await?;
                 if let Some(report) = work.get_mut(number)
-                    && scope.for_table(cached_vis(&query.predicate.table).is_some()) != RowAccess::Hidden
+                    && scope.access() != RowAccess::Hidden
                 {
                     report.member_roots = members.len() as u64;
                 }
@@ -1581,7 +1580,7 @@ async fn answer_at<S: SectionSource>(
         let operators = queries.iter().enumerate().map(|(number, query)| {
             let def = &defined_per_query[number].def;
             let visibility = cached_vis(&query.predicate.table);
-            let access = scope.for_table(visibility.is_some());
+            let access = scope.access();
             PageOperator::select(query, def, visibility, access, units.get(&number))
         }).collect::<Result<Vec<_>>>()?;
         for (query, operator) in queries.iter().zip(&operators) {
@@ -1593,7 +1592,7 @@ async fn answer_at<S: SectionSource>(
                 return Err(invalid_predicate("No ordered plan serves this section cursor"));
             }
         }
-        let visible_table = |name: &TableName| scope.for_table(cached_vis(name).is_some()) != RowAccess::Hidden;
+        let visible_table = |name: &TableName| scope.access() != RowAccess::Hidden;
         let remaining = queries.iter().enumerate().filter(|(number, query)| {
             page_policy::considers_seek(
                 matches!(operators[*number], PageOperator::Scalar), query.predicate.has_membership(),
@@ -1629,7 +1628,7 @@ async fn answer_at<S: SectionSource>(
             scope: scope_key, erasures, incarnation,
         };
         let visibility = table_vis[table_idx];
-        let access = scope.for_table(visibility.is_some());
+        let access = scope.access();
         let selected: Vec<_> = queries.iter().enumerate().filter(|(_, query)| !query.is_describe() && query.predicate.table == *name).collect();
         if defined.def.instant_series() {
             for &(number, query) in &selected {
@@ -1760,9 +1759,8 @@ async fn answer_at<S: SectionSource>(
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
                     let allow_cost = table_allow_cost_alternatives(
                         &defined.def,
-                        visibility.is_some(),
                         access,
-                    ) && scope == &ScopeFilter::Unrestricted;
+                    ) && scope == &ScopeFilter::Database;
                     let props = table_scan_properties(&defined.def, access, false);
                     let scan = plan_scan(ScanPlanInputs {
                         properties: &props,
@@ -1797,9 +1795,8 @@ async fn answer_at<S: SectionSource>(
                     if let Some(work) = &mut telemetry {
                         let allow_cost = table_allow_cost_alternatives(
                             &defined.def,
-                            visibility.is_some(),
                             access,
-                        ) && scope == &ScopeFilter::Unrestricted;
+                        ) && scope == &ScopeFilter::Database;
                         let props = table_scan_properties(&defined.def, access, false);
                         let scan = plan_scan(ScanPlanInputs {
                             properties: &props,
@@ -1838,9 +1835,8 @@ async fn answer_at<S: SectionSource>(
                 if let Some(telemetry) = work.get_mut(number) {
                     let allow_cost = table_allow_cost_alternatives(
                         &defined.def,
-                        visibility.is_some(),
                         access,
-                    ) && scope == &ScopeFilter::Unrestricted;
+                    ) && scope == &ScopeFilter::Database;
                     let props = table_scan_properties(&defined.def, access, false);
                     let scan = plan_scan(ScanPlanInputs {
                         properties: &props,
@@ -1897,9 +1893,8 @@ async fn answer_at<S: SectionSource>(
                             if let Some(report) = telemetry.as_deref_mut() {
                                 let allow_cost = table_allow_cost_alternatives(
                                     &defined.def,
-                                    visibility.is_some(),
                                     access,
-                                ) && scope == &ScopeFilter::Unrestricted;
+                                ) && scope == &ScopeFilter::Database;
                                 let props = table_scan_properties(&defined.def, access, false);
                                 let scan = plan_scan(ScanPlanInputs {
                                     properties: &props,
@@ -1931,9 +1926,8 @@ async fn answer_at<S: SectionSource>(
                             if let Some(report) = telemetry.as_deref_mut() {
                                 let allow_cost = table_allow_cost_alternatives(
                                     &defined.def,
-                                    visibility.is_some(),
                                     access,
-                                ) && scope == &ScopeFilter::Unrestricted;
+                                ) && scope == &ScopeFilter::Database;
                                 let props = table_scan_properties(&defined.def, access, false);
                                 let scan = plan_scan(ScanPlanInputs {
                                     properties: &props,
@@ -2027,10 +2021,9 @@ async fn answer_at<S: SectionSource>(
                         let access_predicate = table_admission(&defined.def, access);
                         let allow_cost = table_allow_cost_alternatives(
                             &defined.def,
-                            visibility.is_some(),
                             access,
-                        ) && scope == &ScopeFilter::Unrestricted;
-                        if scope == &ScopeFilter::Unrestricted {
+                        ) && scope == &ScopeFilter::Database;
+                        if scope == &ScopeFilter::Database {
                             report.choice = Some(choice);
                         }
                         report.set_plan(scan_receipt_from_choice(&choice, &access_predicate, allow_cost, false));
@@ -2087,9 +2080,8 @@ async fn answer_at<S: SectionSource>(
                 work[number].path(access_path, index);
                 let allow_cost = table_allow_cost_alternatives(
                     &defined.def,
-                    visibility.is_some(),
                     access,
-                ) && scope == &ScopeFilter::Unrestricted;
+                ) && scope == &ScopeFilter::Database;
                 if every && has_seek {
                     let access_predicate = table_admission(&defined.def, access);
                     work[number].set_plan(scan_receipt_from_choice(&Choice::uncosted(1), &access_predicate, allow_cost, true));
@@ -2211,11 +2203,11 @@ fn section_places(
         .filter(|place| predicate.plans_place(place, members.contains(*place))).cloned().collect()
 }
 
-fn table_allow_cost_alternatives(def: &TableDef, has_visibility: bool, access: RowAccess<'_>) -> bool {
-    access == RowAccess::All && !has_visibility && def.partition_by.is_none() && !def.expires
+fn table_allow_cost_alternatives(def: &TableDef, access: RowAccess) -> bool {
+    access == RowAccess::All && def.partition_by.is_none() && !def.expires
 }
 
-fn table_admission(def: &TableDef, access: RowAccess<'_>) -> rtdb_typed_model::algebra::AccessPredicate {
+fn table_admission(def: &TableDef, access: RowAccess) -> rtdb_typed_model::algebra::AccessPredicate {
     let (row_filtered, clear_fields_only) = read_w42_step::access_flags(scope_reach(access));
     rtdb_typed_model::algebra::AccessPredicate {
         row_filtered,
@@ -2225,7 +2217,7 @@ fn table_admission(def: &TableDef, access: RowAccess<'_>) -> rtdb_typed_model::a
     }
 }
 
-fn table_scan_properties(def: &TableDef, access: RowAccess<'_>, paged: bool) -> rtdb_typed_model::algebra::Properties {
+fn table_scan_properties(def: &TableDef, access: RowAccess, paged: bool) -> rtdb_typed_model::algebra::Properties {
     rtdb_typed_model::algebra::Properties::index_scan(
         Vec::new(),
         false,
@@ -2254,7 +2246,7 @@ enum PageOperator<'a> {
 
 impl<'a> PageOperator<'a> {
     fn select(
-        query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess<'_>, unit: Option<&'a Posting>,
+        query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess, unit: Option<&'a Posting>,
     ) -> Result<Self> {
         let spatial_shape = matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. });
         let reads_expiry = query.reads_expiry();
@@ -2276,12 +2268,12 @@ impl<'a> PageOperator<'a> {
 
     /// The lifetime index omits rows without a deadline. A comparison on _expires excludes them.
     fn expiry_order(
-        query: &Query, def: &TableDef, visibility: Option<&str>, access: RowAccess<'_>, unit: Option<&Posting>,
+        query: &Query, def: &TableDef, visibility: Option<&str>, access: RowAccess, unit: Option<&Posting>,
     ) -> Option<OrderedQuery<'a>> {
         if !read_w43_step::may_order_expiry(
             def.expires, query.orders_by_expiry(), query.staged.is_empty(), unit.is_some(),
             query.predicate.has_membership(), query.section_after.is_some(),
-        ) || !ordered_rows_admitted(&query.predicate, visibility, access) {
+        ) || !access.is_allowed() {
             return None;
         }
         let (from, to) = query.predicate.row_filter().and_then(rtdb_typed_model::seek::expiry_range)?;
@@ -2315,17 +2307,13 @@ impl<'a> PageOperator<'a> {
         }
     }
 
-    fn ordered(query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess<'_>) -> Option<OrderedQuery<'a>> {
+    fn ordered(query: &Query, def: &'a TableDef, visibility: Option<&str>, access: RowAccess) -> Option<OrderedQuery<'a>> {
         match &query.shape {
-            Shape::Rows { order, after, .. } if ordered_rows_admitted(&query.predicate, visibility, access) =>
+            Shape::Rows { order, after, .. } if access.is_allowed() =>
                 ordered_row_plan(def, query, order, after.as_ref()).map(OrderedQuery::Rows),
             Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } => {
-                let labels = match access {
-                    RowAccess::All => None,
-                    RowAccess::Hidden => return None,
-                    RowAccess::Labels(labels) => Some((visibility?, labels)),
-                };
-                index::aggregate_index(def, query, labels).map(OrderedQuery::Aggregate)
+                if !access.is_allowed() { return None; }
+                index::aggregate_index(def, query).map(OrderedQuery::Aggregate)
             }
             _ => None,
         }
@@ -2351,45 +2339,24 @@ impl OrderedRowWork {
     }
 }
 
-/// How a ranked page reads the places it opens.
-///
-/// A learned router, its calibration and its cell bounds, and a text corpus's statistics, derive from every row of their
-/// place, so ranking from them is noninterferent only where the reader sees that whole population. A scope on the
-/// structural place label admits each selected place whole or not at all: the read opens only the admitted places and
-/// reads them with full row access, so an unadmitted place contributes no posting, statistic, candidate, router or
-/// footprint range. A scope on any other label column can hide rows inside an opened place, so its versions are admitted
-/// by their stored labels before statistics and scoring.
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RankedAccess<'a> {
-    /// The reader sees every version at every selected place.
+pub(crate) enum RankedAccess {
     Unrestricted,
-    /// A scope on the structural place label, opened only at the selected places it admits.
-    AdmittedPlaces,
-    /// Stored row labels admit versions inside each opened place.
-    Versions(&'a BTreeSet<Vec<u8>>),
-    /// The reader sees no row of the table.
     Hidden,
 }
 
-impl<'a> RankedAccess<'a> {
-    /// The places a ranked read at `places` opens, and how it reads them.
-    pub(crate) fn scope(
-        places: BTreeSet<Vec<u8>>, visibility: Option<&str>, access: RowAccess<'a>,
-    ) -> (BTreeSet<Vec<u8>>, Self) {
-        match (opens(scope_reach(access), visibility == Some(rtdb_typed_model::model::KEY_PREFIX)), access) {
-            (Opens::Every, _) => (places, Self::Unrestricted),
-            (Opens::AdmittedPlaces, _) =>
-                (places.into_iter().filter(|place| access.admits(Some(place))).collect(), Self::AdmittedPlaces),
-            (Opens::AdmittedVersions, RowAccess::Labels(labels)) => (places, Self::Versions(labels)),
-            (Opens::AdmittedVersions | Opens::Nothing, _) => (places, Self::Hidden),
+impl RankedAccess {
+    pub(crate) fn scope(places: BTreeSet<Vec<u8>>, _visibility: Option<&str>, access: RowAccess) -> (BTreeSet<Vec<u8>>, Self) {
+        match access {
+            RowAccess::All => (places, Self::Unrestricted),
+            RowAccess::Hidden => (BTreeSet::new(), Self::Hidden),
         }
     }
 
-    /// The row access inside each opened place.
-    pub(crate) fn rows(self) -> RowAccess<'a> {
+    pub(crate) fn rows(self) -> RowAccess {
         match self {
-            Self::Unrestricted | Self::AdmittedPlaces => RowAccess::All,
-            Self::Versions(labels) => RowAccess::Labels(labels),
+            Self::Unrestricted => RowAccess::All,
             Self::Hidden => RowAccess::Hidden,
         }
     }
@@ -2753,17 +2720,10 @@ pub struct AggregateReplay<'a> {
 impl<'a> AggregateReplay<'a> {
     pub fn new(
         def: &'a TableDef, query: &'a Query, generation: u64, places: &BTreeSet<Vec<u8>>,
-        access: RowAccess<'a>, visibility: Option<&str>, charge: impl FnMut(u64) -> Result<()>,
+        access: RowAccess, visibility: Option<&str>, charge: impl FnMut(u64) -> Result<()>,
     ) -> Result<Option<Self>> {
-        let labels = match access {
-            RowAccess::All => None,
-            RowAccess::Hidden => return Ok(None),
-            RowAccess::Labels(labels) => {
-                let Some(column) = visibility else { return Ok(None); };
-                Some((column, labels))
-            }
-        };
-        let Some(plan) = index::aggregate_index(def, query, labels) else { return Ok(None); };
+        if !access.is_allowed() { return Ok(None); }
+        let Some(plan) = index::aggregate_index(def, query) else { return Ok(None); };
         let key = section_key(def, plan.name, generation).ok_or_else(|| invalid_predicate("No ordered aggregate projection"))?;
         let ranges = aggregate_ranges(query, &plan, places, charge)?;
         Ok(Some(Self { def, query, plan, key, ranges }))
@@ -2833,7 +2793,7 @@ async fn spatial_rows<S: RankedPageSource>(
 #[allow(clippy::too_many_arguments)]
 async fn spatial_answer<S: RankedPageSource>(
     captured: &S, boundary: RankBoundary<'_>, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
-    budget: &mut S::Budget, access: RowAccess<'_>,
+    budget: &mut S::Budget, access: RowAccess,
     additions: &[&Row], mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
     let Shape::Spatial { index, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
@@ -2849,7 +2809,7 @@ async fn spatial_answer<S: RankedPageSource>(
     let mut window = spatial_window_at(boundary, query, &defined.def, &key)?.with_max_page_bytes(max_page_bytes);
     let mut probe = SpatialProbe::new(&defined.def, query).map_err(invalid_predicate)?;
     if let Some(work) = &mut work {
-        spatial_plan(work, defined, captured.visibility_column(&table).is_some(), access, probe.is_region(), places.is_empty());
+        spatial_plan(work, defined, access, probe.is_region(), places.is_empty());
     }
     probe.cover();
     let spans = spatial_ranges(places.iter().flat_map(|place| probe.span(place)), budget)?;
@@ -2897,8 +2857,8 @@ fn spatial_window_at<'q>(
     }
 }
 
-fn spatial_plan(work: &mut QueryWork, defined: &Defined, governed: bool, access: RankedAccess<'_>, region: bool, empty_places: bool) {
-    let allow_cost = table_allow_cost_alternatives(&defined.def, governed, access.rows());
+fn spatial_plan(work: &mut QueryWork, defined: &Defined, access: RankedAccess, region: bool, empty_places: bool) {
+    let allow_cost = table_allow_cost_alternatives(&defined.def, access.rows());
     let props = table_scan_properties(&defined.def, access.rows(), false);
     let rank_plan = plan_rank(RankPlanInputs {
         kind: if region { RankKind::SpatialRegion } else { RankKind::SpatialDistance },
@@ -3019,7 +2979,7 @@ fn rank_ring(
 }
 
 fn spatial_meta(
-    defined: &Defined, query: &Query, key: &SectionKey, access: RankedAccess<'_>, ungoverned: bool,
+    defined: &Defined, query: &Query, key: &SectionKey, access: RankedAccess, ungoverned: bool,
 ) -> Option<RankedPageMeta> {
     if read_step::ranked_meta_admitted(
         access == RankedAccess::Unrestricted,
@@ -3443,7 +3403,7 @@ impl OrderedOutput {
 #[allow(clippy::too_many_arguments)]
 async fn vector_page<S: RankedPageSource>(
     captured: &S, boundary: RankBoundary<'_>, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
-    budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], work: Option<&mut QueryWork>,
+    budget: &mut S::Budget, access: RowAccess, additions: &[&Row], work: Option<&mut QueryWork>,
     max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
     let Shape::Vector { index: name, near, after, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
@@ -3464,7 +3424,6 @@ async fn vector_page<S: RankedPageSource>(
     let active = active_routers(captured, boundary, &key, &table, places, access, mode, budget).await?;
     let allow_cost = table_allow_cost_alternatives(
         &defined.def,
-        captured.visibility_column(&table).is_some(),
         access.rows(),
     );
     let rank_props = table_scan_properties(&defined.def, access.rows(), after.is_some());
@@ -3485,7 +3444,7 @@ struct VectorScan<'a> {
     name: &'a str,
     key: SectionKey,
     places: &'a BTreeSet<Vec<u8>>,
-    access: RankedAccess<'a>,
+    access: RankedAccess,
     mode: Nearness,
     ranges: Vec<KeyRange>,
     active: BTreeMap<Vec<u8>, CommittedRouter>,
@@ -3494,7 +3453,7 @@ struct VectorScan<'a> {
 
 async fn active_routers<S: RankedPageSource>(
     captured: &S, boundary: RankBoundary<'_>, key: &SectionKey, table: &TableRef, places: &BTreeSet<Vec<u8>>,
-    access: RankedAccess<'_>, mode: Nearness, budget: &mut S::Budget,
+    access: RankedAccess, mode: Nearness, budget: &mut S::Budget,
 ) -> Result<BTreeMap<Vec<u8>, CommittedRouter>> {
     let mut active = BTreeMap::<Vec<u8>, CommittedRouter>::new();
     if page_policy::loads_routers(access.rows() == RowAccess::All, places.len(), mode.requires_exact()) {
@@ -3583,7 +3542,7 @@ fn add_vectors(
 }
 
 async fn flat_vector_scores<S: RankedPageSource>(
-    captured: &S, defined: &Defined, key: &SectionKey, ranges: &[KeyRange], places: &BTreeSet<Vec<u8>>, access: RankedAccess<'_>,
+    captured: &S, defined: &Defined, key: &SectionKey, ranges: &[KeyRange], places: &BTreeSet<Vec<u8>>, access: RankedAccess,
     plan: &VectorCandidates<'_>, ranking: &mut VectorRanking<'_, AdapterOrigin>, valid: ValidSelect,
     work: Option<&mut QueryWork>, budget: &mut S::Budget,
 ) -> Result<()> {
@@ -3592,20 +3551,6 @@ async fn flat_vector_scores<S: RankedPageSource>(
     let sections = captured.sections(key, &sought, &[], budget).await?;
     let held = Sought::new(sought, sections)?;
     let mut sources = held.at(places);
-    let admitted = if let RankedAccess::Versions(_) = access {
-        let keys = sources.iter().flat_map(|source| plan.score(source)).map(|candidate| candidate.map(|candidate| candidate.key))
-            .collect::<Result<BTreeSet<_>>>()?;
-        let rows = ranked_points(captured, defined, &keys, budget).await?;
-        Some(rows.into_iter().flatten().map(|(version, _)| version).collect())
-    } else {
-        None
-    };
-    if let Some(admitted) = &admitted {
-        sources = sources.into_iter().map(|source| RankedSectionsAtPlace {
-            place: source.place,
-            sections: source.sections.with_admitted_versions(Some(admitted)),
-        }).collect();
-    }
     plan.retain_scoring_sources(&mut sources)?;
     let candidates = sources.iter().flat_map(|source| plan.score(source));
     score_vector_candidates(captured, defined, candidates, ranking, work, budget, valid, None).await?;
@@ -3613,7 +3558,7 @@ async fn flat_vector_scores<S: RankedPageSource>(
 }
 
 fn vector_meta<S: RankedPageSource>(
-    captured: &S, defined: &Defined, query: &Query, key: &SectionKey, mode: Nearness, access: RankedAccess<'_>,
+    captured: &S, defined: &Defined, query: &Query, key: &SectionKey, mode: Nearness, access: RankedAccess,
 ) -> Option<RankedPageMeta> {
     let table = defined.def.table.table_ref();
     if mode.requires_exact() && read_step::ranked_meta_admitted(
@@ -3638,7 +3583,7 @@ fn vector_meta<S: RankedPageSource>(
 }
 
 fn vector_footprint(
-    query: &Query, key: SectionKey, ranges: Vec<KeyRange>, mode: Nearness, access: RankedAccess<'_>,
+    query: &Query, key: SectionKey, ranges: Vec<KeyRange>, mode: Nearness, access: RankedAccess,
 ) -> ReadFootprint {
     // Explicitly exact requests and label-scoped reads never consult a learned router,
     // so router lifecycle transitions and calibrations cannot change their answer.
@@ -3871,7 +3816,7 @@ fn vector_column(def: &TableDef, index: &str) -> Option<String> {
 
 /// Replay the original logical cursor against the assigned clock and the predecessor's signed rank sources.
 pub(crate) async fn replay_ranked<S: RankedPageSource>(
-    source: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget, access: RowAccess<'_>,
+    source: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget, access: RowAccess,
 ) -> Result<Answer<AdapterRow>> {
     let visibility = source.visibility_column(&defined.def.table.table_ref());
     let additions: Vec<_> = admitted_staged_rows(&query.staged, cut.system_time, access, visibility).collect();
@@ -3888,7 +3833,7 @@ pub(crate) async fn replay_ranked<S: RankedPageSource>(
 
 async fn replay_fusion<S: RankedPageSource>(
     source: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
-    (access, visibility): (RowAccess<'_>, Option<&str>),
+    (access, visibility): (RowAccess, Option<&str>),
 ) -> Result<Answer<AdapterRow>> {
     let boundary = RankBoundary::Recorded(cut);
     let mut answers = Vec::new();
@@ -3932,7 +3877,7 @@ impl RankBoundary<'_> {
 #[allow(clippy::too_many_arguments)]
 async fn text_page<S: RankedPageSource>(
     captured: &S, boundary: RankBoundary<'_>, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
-    budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], mut work: Option<&mut QueryWork>,
+    budget: &mut S::Budget, access: RowAccess, additions: &[&Row], mut work: Option<&mut QueryWork>,
     max_page_bytes: Option<u64>,
 ) -> Result<Answer<AdapterRow>> {
     let cut = boundary.cut();
@@ -3972,11 +3917,10 @@ fn text_times<'r>(
 }
 
 fn report_text_plan<S: RankedPageSource>(
-    captured: &S, defined: &Defined, name: &str, places: &BTreeSet<Vec<u8>>, access: RowAccess<'_>, work: &mut QueryWork,
+    captured: &S, defined: &Defined, name: &str, places: &BTreeSet<Vec<u8>>, access: RowAccess, work: &mut QueryWork,
 ) {
     let allow_cost = table_allow_cost_alternatives(
         &defined.def,
-        captured.visibility_column(&defined.def.table.table_ref()).is_some(),
         access,
     );
     let props = table_scan_properties(&defined.def, access, false);
@@ -3999,7 +3943,7 @@ struct TextScan<'a> {
     column: &'a str,
     valid: ValidSelect,
     live_at: Timestamp,
-    access: RowAccess<'a>,
+    access: RowAccess,
     unrestricted: bool,
     key: SectionKey,
 }
@@ -4023,14 +3967,7 @@ async fn read_text<S: RankedPageSource>(
         let sections = captured.sections(&scan.key, &sought, &[], budget).await.map_err(corpus_error)?;
         Some(Sought::new(sought, sections)?)
     };
-    let mut sources = held.as_ref().map_or_else(Vec::new, |held| held.at(places));
-    let admitted = text_versions(captured, scan, &text, &sources, budget).await?;
-    if let Some(admitted) = &admitted {
-        sources = sources.into_iter().map(|source| RankedSectionsAtPlace {
-            place: source.place,
-            sections: source.sections.with_admitted_versions(Some(admitted)),
-        }).collect();
-    }
+    let sources = held.as_ref().map_or_else(Vec::new, |held| held.at(places));
     text.expand(sources.iter(), &query.staged, additions.iter().copied(), column, |bytes| budget.charge(bytes)).map_err(corpus_error)?;
     // The opening envelope includes the dictionary. Exact posting ranges
     // must follow the expanded scorer's term order, including literal ties.
@@ -4042,27 +3979,6 @@ async fn read_text<S: RankedPageSource>(
     finish_text(captured, scan, &text, ranked, window, ranges, evidence, max_page_bytes)
 }
 
-async fn text_versions<S: RankedPageSource>(
-    captured: &S, scan: &TextScan<'_>, text: &TextRead<'_>, sources: &[RankedSectionsAtPlace<'_>], budget: &mut S::Budget,
-) -> Result<Option<BTreeSet<VersionId>>> {
-    let (defined, access) = (scan.defined, scan.access);
-    let corpus_error = |error| rtdb_text_epochs::text_corpus_admission_error(access, error);
-    if matches!(access, RowAccess::Labels(_)) {
-        let mut documents = BTreeSet::new();
-        for source in sources {
-            text.collect_document_rows(source, &mut documents, |bytes| budget.charge(bytes)).map_err(corpus_error)?;
-        }
-        let rows = ranked_points(captured, defined, &documents, budget).await.map_err(corpus_error)?;
-        let mut versions = BTreeSet::new();
-        for (version, _) in rows.into_iter().flatten() {
-            budget.charge(96).map_err(corpus_error)?;
-            versions.insert(version);
-        }
-        Ok(Some(versions))
-    } else {
-        Ok(None)
-    }
-}
 
 fn published_text<'a, S: RankedPageSource>(
     captured: &S, scan: &TextScan<'_>, sources: &[RankedSectionsAtPlace<'a>], terms: &[&[u8]], may_be_sampled: bool,
@@ -4318,10 +4234,10 @@ fn sooner(one: Option<Timestamp>, other: Option<Timestamp>) -> Option<Timestamp>
 }
 
 fn report_total_plan(
-    defined: &Defined, name: &str, access: RowAccess<'_>, label_column: Option<&str>, work: &mut QueryWork,
+    defined: &Defined, name: &str, access: RowAccess, label_column: Option<&str>, work: &mut QueryWork,
 ) {
     let access_predicate = table_admission(&defined.def, access);
-    let allow_cost = table_allow_cost_alternatives(&defined.def, label_column.is_some(), access);
+    let allow_cost = table_allow_cost_alternatives(&defined.def, access);
     work.path(AccessPath::Total, Some(name));
     work.set_plan(
         PlanReceipt::new(
@@ -4447,7 +4363,7 @@ fn total_partials<'a>(
 async fn total_answer<S: SectionSource>(
     captured: &S, frame: TotalFrame, defined: &Defined, predicate: &rtdb_typed_model::filter::Predicate,
     name: &str, group: &[TypedValue], members: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
-    access: RowAccess<'_>, label_column: Option<&str>, mut work: Option<&mut QueryWork>,
+    access: RowAccess, label_column: Option<&str>, mut work: Option<&mut QueryWork>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     if let Some(work) = &mut work { report_total_plan(defined, name, access, label_column, work); }
     let Some(kind @ IndexKind::Total { group_by, sums, overflow, .. }) = defined.def.index(name).map(|index| &index.kind) else {
@@ -4460,14 +4376,14 @@ async fn total_answer<S: SectionSource>(
     let members = predicate.has_membership().then_some(members);
     let basis = TotalBasis::new(kind, predicate, members, Some(frame), frame.live_at, access, label_column)
         .ok_or_else(|| invalid_predicate("No total projection"))?;
-    let inputs = total_inputs(captured, &key, &basis, frame, places, group, sums, grouped_label.map(|label| access.admits(label)), budget)?;
-    let filter = bound_step::filters_versions(basis.folds_expiry(), matches!(access, RowAccess::Labels(_)), grouped_label.is_some());
+    let inputs = total_inputs(captured, &key, &basis, frame, places, group, sums, grouped_label.map(|label| access.is_allowed()), budget)?;
+    let filter = basis.folds_expiry();
     read_total(captured, defined, predicate, frame, &basis, key, inputs, group.len(), sums, overflow, access, filter, budget, work).await
 }
 
 async fn read_total<S: SectionSource>(
     captured: &S, defined: &Defined, predicate: &Predicate, frame: TotalFrame, basis: &TotalBasis<'_>, key: SectionKey,
-    inputs: TotalInputs, arity: usize, sums: &[String], overflow: &rtdb_index::total::Overflow, access: RowAccess<'_>,
+    inputs: TotalInputs, arity: usize, sums: &[String], overflow: &rtdb_index::total::Overflow, access: RowAccess,
     filter: bool, budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     let TotalInputs { ranges, grouped, kept, mut recheck_at } = inputs;
@@ -4744,9 +4660,9 @@ fn ordered_seeks<'q, S: SectionSource>(
 }
 
 pub(crate) fn admitted_staged_rows<'row, 'scope>(
-    staged: &'row rtdb_typed_model::query::Staged, time: Timestamp, access: RowAccess<'scope>, visibility: Option<&'scope str>,
+    staged: &'row rtdb_typed_model::query::Staged, time: Timestamp, access: RowAccess, visibility: Option<&'scope str>,
 ) -> impl Iterator<Item = &'row Row> + use<'row, 'scope> {
-    staged.additions(time.0).filter(move |row| access.admits(visibility.and_then(|column| row.scope_label(column))))
+    staged.additions(time.0).filter(move |row| access.is_allowed())
 }
 
 pub(crate) fn row_answer_with_staged<'r, R: Clone + 'r>(
@@ -5046,20 +4962,6 @@ mod ranked_access_tests {
     use super::*;
     use rtdb_typed_model::{filter::Column, read::AdapterOrigin};
 
-    #[test]
-    fn a_place_label_scope_opens_only_the_places_it_admits_whole() {
-        let places: BTreeSet<Vec<u8>> = [b"one".to_vec(), b"two".to_vec(), Vec::new()].into();
-        let labels: BTreeSet<Vec<u8>> = [b"one".to_vec(), b"three".to_vec(), Vec::new()].into();
-        let scope = |access, visibility| RankedAccess::scope(places.clone(), visibility, access);
-        assert_eq!(scope(RowAccess::All, None), (places.clone(), RankedAccess::Unrestricted));
-        assert_eq!(scope(RowAccess::Labels(&labels), Some(rtdb_typed_model::model::KEY_PREFIX)), ([b"one".to_vec()].into(), RankedAccess::AdmittedPlaces));
-        let revoked = BTreeSet::new();
-        assert_eq!(scope(RowAccess::Labels(&revoked), Some(rtdb_typed_model::model::KEY_PREFIX)), (BTreeSet::new(), RankedAccess::AdmittedPlaces));
-        assert_eq!(scope(RowAccess::Labels(&labels), Some("label")), (places.clone(), RankedAccess::Versions(&labels)));
-        assert_eq!(scope(RowAccess::Hidden, Some(rtdb_typed_model::model::KEY_PREFIX)), (places.clone(), RankedAccess::Hidden));
-        assert_eq!(RankedAccess::AdmittedPlaces.rows(), RowAccess::All);
-        assert_eq!(RankedAccess::Versions(&labels).rows(), RowAccess::Labels(&labels));
-    }
 
     #[test]
     fn primary_replay_masks_the_committed_key_before_visibility_and_projects_after_filtering() {
@@ -5077,7 +4979,6 @@ mod ranked_access_tests {
             columns: [("label".into(), TypedValue::Binary(vec![label]))].into(),
         };
         let old = row(1);
-        let labels = [vec![1]].into();
         let origin = AdapterOrigin::Committed { database: None, position: 7 };
         let mut query = Query {
             predicate: Predicate {
@@ -5091,19 +4992,15 @@ mod ranked_access_tests {
         };
         for label in [2, 1] {
             query.staged = rtdb_typed_model::query::Staged::new(vec![row(label)], vec![]).unwrap();
-            assert!(PrimaryColumnarPlan::try_new(&query, &Defined::fresh(def.clone()), false, None, RowAccess::Labels(&labels)).is_none());
-            let additions = admitted_staged_rows(&query.staged, Timestamp(5), RowAccess::Labels(&labels), Some("label"));
+            assert!(PrimaryColumnarPlan::try_new(&query, &Defined::fresh(def.clone()), false, None, RowAccess::Hidden).is_none());
+            let additions = admitted_staged_rows(&query.staged, Timestamp(5), RowAccess::All, Some("label"));
             let answer = row_answer_with_staged(
                 &query, &def, std::iter::once((&old, &origin)), additions, &AdapterOrigin::Staged, false,
                 &mut rtdb_typed_model::workspace::Account::new(1 << 20),
             ).unwrap();
             let Answer::Rows { rows, resume } = answer else { panic!() };
             assert!(resume.is_none());
-            if label == 2 {
-                assert!(rows.is_empty());
-            } else {
-                assert_eq!(rows, vec![(Row { columns: Default::default(), ..old.clone() }, AdapterOrigin::Staged)]);
-            }
+            assert_eq!(rows, vec![(Row { columns: Default::default(), ..old.clone() }, AdapterOrigin::Staged)]);
         }
     }
 

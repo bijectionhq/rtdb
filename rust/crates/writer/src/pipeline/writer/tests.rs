@@ -1709,64 +1709,6 @@ async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
     assert_eq!(changed_answer.await.unwrap().unwrap_err().code.name, "rtdb/idempotency-key");
 }
 
-#[tokio::test]
-async fn retained_and_joined_conflicts_expose_only_the_callers_projected_receipt_position() {
-    use crate::test_support::{Cell, DATABASE};
-    use super::super::tests::{put, request, table};
-    use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, RowEffect};
-    use {rtdb_domain::scope::{ScopeFilter, ScopeTagColumn}, rtdb_value::value::Value};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let declaration = request(1, CatalogEffect::Declare {
-        table: table(), change: Declaration::Visibility(ScopeTagColumn { column: "label".into() }),
-    });
-    writer.apply_transaction(&declaration).await.unwrap();
-    let labelled = |key, id, label, value| {
-        let mut write = put(key, id, value);
-        let RowEffect::Put { rows, .. } = &mut write.then.rows[0] else { unreachable!() };
-        rows[0].cells.insert("label".into(), TxCell::Value(Value::Binary(vec![label])));
-        write
-    };
-    writer.apply_transaction(&labelled(2, 1, 2, "hidden before")).await.unwrap();
-    let scope = || {
-        let labels = ScopeGrant { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) };
-        let visibility = ScopeFilter::scoped(labels.clone()).for_decision();
-        Scope { labels, namespace: [7; 32], visibility }
-    };
-    let work = |request| {
-        let (reply, answer) = oneshot::channel();
-        (Work { request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope(), reply), prefetched: None, timing: None, preparation: Preparation::Pinned }, answer)
-    };
-    let visible = labelled(3, 2, 1, "visible");
-    let different = labelled(3, 2, 1, "different");
-    let (original, original_answer) = work(visible.clone());
-    let (joined_retry, joined_answer) = work(different.clone());
-    let mut staged = VecDeque::new();
-    let mut joined = JoinedRetries::default();
-    stage_batch(&mut writer, &mut staged, &mut joined, vec![original, joined_retry], &mut submission::SideRefresh::default()).await;
-    let Staged { work, write, .. } = staged.pop_front().unwrap();
-    let mut authority = writer.write_view().append_authority(write.entry.epoch).unwrap();
-    let Appended { accepted, .. } = authority.append(vec![write]).await.ok().unwrap();
-    let [receipt]: [Receipt; 1] = writer.writes().publish_staged(authority.writer_epoch, accepted)
-        .await.unwrap().receipts().try_into().unwrap();
-    let raw = receipt.basis.position();
-    joined.answer(&writer, work, Ok(receipt)).await;
-    let projected = original_answer.await.unwrap().unwrap().basis.position();
-    let conflict = joined_answer.await.unwrap().unwrap_err();
-    let position = |error: &Anomaly| error.context.get("receipt-position").and_then(|value| value.as_u64());
-    assert!(projected < raw);
-    assert_eq!(position(&conflict), Some(projected));
-
-    writer.apply_transaction(&labelled(4, 3, 2, "hidden after")).await.unwrap();
-    let pipeline = WriterHandle::new(writer);
-    let replay = pipeline.transact_scoped(visible, scope().labels, [7; 32], scope().visibility).await.unwrap();
-    let conflict = pipeline.transact_scoped(different, scope().labels, [7; 32], scope().visibility).await.unwrap_err();
-    assert!(replay.replayed);
-    assert_eq!(replay.basis.position(), projected);
-    assert_eq!(position(&conflict), Some(projected));
-}
 
 fn record(inputs: u64, absorbs_erase: Option<Version>) -> Box<PublishRecord> {
     let publication = Publication {

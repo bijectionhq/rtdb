@@ -36,7 +36,7 @@ pub struct Page {
 }
 
 pub fn require_scope(scope: &ScopeFilter) -> Result<()> {
-    if *scope != ScopeFilter::Unrestricted {
+    if *scope != ScopeFilter::Database {
         return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
             "Named global changes require unrestricted database read authority"));
     }

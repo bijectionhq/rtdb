@@ -104,7 +104,7 @@ impl Capture for ObservationCapture<'_> {
 
     async fn describe(&self, table: &TableName, position: u64) -> Observed<TableDef> {
         let request = Read::Describe { table: table.clone() };
-        let answer = self.page(position, request.into(), &ScopeFilter::Unrestricted).await?;
+        let answer = self.page(position, request.into(), &ScopeFilter::Database).await?;
         if !matches!(answer.answer, Answer::Described(_)) { return Err(Refusal::InvalidHistory); }
         Ok((*answer.def).clone())
     }
@@ -148,7 +148,7 @@ impl HostedDatabase {
         let denied = || Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
             "Transition export requires an unrestricted database birth");
         let bound = self.capability_scope();
-        if !observations_step::may_export(*scope == ScopeFilter::Unrestricted, bound.map(|(_, key)| key.len())) {
+        if !observations_step::may_export(*scope == ScopeFilter::Database, bound.map(|(_, key)| key.len())) {
             return Err(denied());
         }
         let (pool, birth) = bound.ok_or_else(denied)?;

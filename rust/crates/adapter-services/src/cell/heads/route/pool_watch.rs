@@ -23,7 +23,7 @@ use rtdb_pool_feed::{
 use bijection_effects::{Monotonic, WallClock};
 use rtdb_log::{feed_key::FeedInterval, scoped_head::HeadProjection};
 use rtdb_frame_evidence::{frame_header::FrameCoordinates, writer_evidence::VerifiedSeal};
-use rtdb_trust::acl::{AccessTarget, LabelCoverage};
+use rtdb_trust::acl::{AccessTarget};
 use rtdb_trust::session::DatabaseSession;
 use rtdb_auth::policy_cache::PolicyCache;
 use rtdb_trust::{

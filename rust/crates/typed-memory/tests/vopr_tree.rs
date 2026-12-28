@@ -924,7 +924,7 @@ impl Universe {
         let read = complete(db.read_with_options(
             &queries,
             at,
-            &ScopeFilter::Unrestricted,
+            &ScopeFilter::Database,
             1 << 20,
             options,
             now,

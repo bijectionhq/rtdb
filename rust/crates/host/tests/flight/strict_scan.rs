@@ -36,7 +36,7 @@ pub(super) struct ScanFixture {
 
 impl ScanFixture {
     async fn start(shards: u32) -> Self {
-        Self::with_rights(shards, RightSet::only(Right::Read).with(Right::ReadProtected)).await
+        Self::with_rights(shards, RightSet::only(Right::Read)).await
     }
 
     pub(super) async fn with_rights(shards: u32, rights: RightSet) -> Self {

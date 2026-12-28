@@ -1,68 +1,21 @@
 //! Database and table policy values. No credential decoding or issuer selection.
-use rtdb_domain::{names::{CellName, PoolName}, scope::{DecisionScope, ScopeGrant, ScopeFilter, RowAnswers, RowWrites, WriteLabels}};
+use rtdb_domain::{names::{CellName, PoolName}, scope::{DecisionScope, ScopeFilter, RowWrites}};
 use rtdb_value::{error::{Anomaly, Result}, key_range::{KeyRange, MAX_KEY_RANGE_BYTES}, timestamp::Timestamp};
 use rtdb_crypto::KeyDigest;
 use serde::{Deserialize, Serialize};
 use crate::{access::{Access, RoleRights}, rights::{Right, RightSet}};
 
-/// The coverage of labels that a cell-wide or a range grant has.
-static EVERY_LABEL: LabelCoverage = LabelCoverage::All;
 pub const MAX_TOKEN_BYTES: usize = 2048;
 pub const MAX_COVERAGE_RANGES: usize = 16;
-const MAX_LABELS: usize = 256;
-const MAX_LABEL_BYTES: usize = 1024;
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum LabelCoverage {
-    #[default]
-    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
-    All,
-    Only(ScopeGrant),
-}
-
-impl LabelCoverage {
-    /// Effective visibility on an admitted database. Label coverage cannot substitute for ReadProtected.
-    pub fn reader_scope(&self, rights: RightSet) -> ScopeFilter {
-        if !rights.contains(Right::ReadProtected) {
-            return ScopeFilter::PublicOnly;
-        }
-        match self {
-            Self::All => ScopeFilter::Unrestricted,
-            Self::Only(labels) => ScopeFilter::scoped(labels.clone()),
-        }
+impl RightSet {
+    pub fn reader_scope(self) -> ScopeFilter {
+        if self.contains(Right::Read) { ScopeFilter::Database } else { ScopeFilter::Denied }
     }
 
-    pub fn decision_visibility(&self, rights: RightSet) -> DecisionScope {
-        let write = rights.contains(Right::Write);
-        let writes = match (write, self) {
-            (true, Self::All) => WriteLabels::All,
-            (true, Self::Only(labels)) => WriteLabels::Only(labels.write.clone()),
-            (false, _) => WriteLabels::Only(Default::default()),
-        };
-        self.reader_scope(rights).for_decision().with_write_labels(writes)
-            .with_row_writes(if write { RowWrites::Given } else { RowWrites::Refused })
-            .with_row_answers(if rights.contains(Right::Read) { RowAnswers::Given } else { RowAnswers::Refused })
-    }
-
-    pub fn valid(&self) -> bool {
-        self.scope().is_none_or(|scope| [&scope.read, &scope.write].iter().all(|set|
-            set.len() <= MAX_LABELS && set.iter().all(|name| !name.is_empty() && name.len() <= MAX_LABEL_BYTES)))
-    }
-
-    pub fn contains(&self, requested: &Self) -> bool {
-        match (self, requested) {
-            (Self::All, _) => true,
-            (Self::Only(a), Self::Only(b)) => b.read.is_subset(&a.read) && b.write.is_subset(&a.write),
-            (Self::Only(_), Self::All) => false,
-        }
-    }
-
-    pub fn scope(&self) -> Option<&ScopeGrant> {
-        match self {
-            Self::All => None,
-            Self::Only(scope) => Some(scope),
-        }
+    pub fn decision_visibility(self) -> DecisionScope {
+        self.reader_scope().for_decision()
+            .with_row_writes(if self.contains(Right::Write) { RowWrites::Given } else { RowWrites::Refused })
     }
 }
 
@@ -73,7 +26,7 @@ pub enum Coverage {
     #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Cell,
     KeyRanges { ranges: Vec<KeyRange> },
-    Database { id: [u8; 16], birth_key: Vec<u8>, labels: LabelCoverage },
+    Database { id: [u8; 16], birth_key: Vec<u8> },
 }
 
 impl Coverage {
@@ -81,15 +34,8 @@ impl Coverage {
         match self {
             Self::Cell => true,
             Self::KeyRanges { ranges } => !ranges.is_empty() && ranges.len() <= MAX_COVERAGE_RANGES,
-            Self::Database { id, birth_key, labels } => *id != [0; 16] && !birth_key.is_empty()
-                && birth_key.len() <= MAX_KEY_RANGE_BYTES && labels.valid(),
-        }
-    }
-
-    fn labels(&self) -> &LabelCoverage {
-        match self {
-            Self::Cell | Self::KeyRanges { .. } => &EVERY_LABEL,
-            Self::Database { labels, .. } => labels,
+            Self::Database { id, birth_key } => *id != [0; 16] && !birth_key.is_empty()
+                && birth_key.len() <= MAX_KEY_RANGE_BYTES,
         }
     }
 
@@ -110,7 +56,7 @@ impl Coverage {
                 ranges.iter().any(|range| range.contains(birth_key)),
             (Self::Database { id, birth_key, .. }, AccessTarget::Database { id: asked, birth_key: key, .. }
                 | AccessTarget::FeedOf { id: asked, birth_key: key }) =>
-                *id == asked && birth_key == key && self.labels().contains(target.labels()),
+                *id == asked && birth_key == key,
             _ => false,
         }
     }
@@ -124,18 +70,9 @@ pub enum AccessTarget<'a> {
     /// database of the cell. Only whole-cell coverage admits it.
     Cell,
     Feed(&'a [KeyRange]),
-    Database { id: [u8; 16], birth_key: &'a [u8], labels: &'a LabelCoverage },
+    Database { id: [u8; 16], birth_key: &'a [u8] },
     /// One database's changes delivered by a pool feed: covered as the database is, admitted to feed rights.
     FeedOf { id: [u8; 16], birth_key: &'a [u8] },
-}
-
-impl AccessTarget<'_> {
-    fn labels(&self) -> &LabelCoverage {
-        match self {
-            Self::Pool | Self::Cell | Self::Feed(_) | Self::FeedOf { .. } => &EVERY_LABEL,
-            Self::Database { labels, .. } => labels,
-        }
-    }
 }
 
 /// A separate ceiling on logical serving pools, independent of database and feed coverage.

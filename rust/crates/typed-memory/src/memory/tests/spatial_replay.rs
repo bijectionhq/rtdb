@@ -50,7 +50,7 @@ fn agrees(db: &MemoryDatabase, answer: &QueryReplay) -> bool {
 fn page(db: &MemoryDatabase, query: &Query) -> (RankedPage<AdapterRow>, QueryReplay, Guard) {
     let cut = db.cut();
     let read = complete(db.read(
-        std::slice::from_ref(query), Some(cut.basis.position()), &ScopeFilter::Unrestricted, 1 << 22, cut.system_time, None,
+        std::slice::from_ref(query), Some(cut.basis.position()), &ScopeFilter::Database, 1 << 22, cut.system_time, None,
     )).unwrap();
     let sealed = read.query_dependencies.into_iter().next().flatten().expect("recorded spatial page");
     let held = db.open_query_replay(&sealed, &BTreeSet::new()).unwrap();

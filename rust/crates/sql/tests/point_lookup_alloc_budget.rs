@@ -94,7 +94,7 @@ async fn sql_point_lookup_stays_within_allocation_budgets() {
         Arc::clone(&memory),
         Timestamp(2000),
         "UTC",
-        ScopeFilter::Unrestricted,
+        ScopeFilter::Database,
         QueryOptions::default(),
         &cancel,
     )

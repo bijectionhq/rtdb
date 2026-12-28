@@ -16,7 +16,7 @@ mod distinct;
 mod restored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window_step;
-use {asked::{Asked, asked, concerns}, counted::CountedBatches, distinct::distinct, super::file_choice::{current_may_need, kept}, window_step as step};
+use {asked::{Asked, asked}, distinct::distinct, super::file_choice::{current_may_need, kept}, window_step as step};
 
 /// One range of entity ids a seek walks in their order, ascending, or descending with `reverse`, until `wanted` of its
 /// entries count, or to its end without.
@@ -504,85 +504,6 @@ pub(super) fn batch_labels(cell: Option<&Value>) -> Vec<Vec<u8>> {
         Some(Value::Set(labels)) => labels.iter().map(label).collect(),
         Some(_) => vec![time_map::UNKNOWN_LABEL.to_vec()],
     }
-}
-
-/// The labels that a scope reads, as batches name them.
-#[derive(Clone, Debug)]
-pub struct BatchScope(BTreeSet<Vec<u8>>);
-
-impl BatchScope {
-    pub fn reading(keys: &LineageKeys, read: &BTreeSet<Vec<u8>>) -> Self {
-        Self(read.iter().map(|label| batch_label(keys, label)).collect())
-    }
-
-    /// Whether the scope could read a row that a batch naming `named` changed.
-    fn meets(&self, named: &[u8]) -> bool {
-        concerns(named == time_map::UNKNOWN_LABEL, !self.0.is_empty(), self.0.contains(named))
-    }
-
-    pub(super) fn meets_any(&self, named: Option<&Value>) -> bool {
-        batch_labels(named).iter().any(|label| self.meets(label))
-    }
-}
-
-/// The projected basis of `cut` under `scope`: how many batches wrote, ended or erased a row under a label the scope reads,
-/// from the newest restore record at or below the cut, whose position the count starts at ([`rtdb_typed_model::changes::scoped_number`]).
-pub async fn projected_basis(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, scope: &ScopeGrant,
-) -> Result<u64> {
-    let through = cut.basis.position();
-    let restored = head.restored_by(through);
-    let seen = match step::first_counted(restored, through) {
-        Some(first) => counted_batches(head, storage, memory, cut, first..=through, scope).await?.meeting,
-        None => 0,
-    };
-    Ok(rtdb_typed_model::changes::scoped_number(restored, seen))
-}
-
-/// Whether the batch at `position` names a label that `scope` reads, or none where its row is not held.
-pub async fn batch_names(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, position: u64, scope: &ScopeGrant,
-) -> Result<Option<bool>> {
-    let counted = counted_batches(head, storage, memory, head.cut(), position..=position, scope).await?;
-    Ok(step::any_named(counted.held, counted.meeting))
-}
-
-/// Whether a batch that the live index holds names a label of `scope`.
-pub fn live_batch_names(batch: &crate::live::LiveBatch, scope: &BatchScope) -> bool {
-    batch.labels.iter().any(|label| scope.meets(label))
-}
-
-/// Whether the stored row of a batch names a label of `scope`, or none for an event that holds no row.
-pub fn batch_row_names(event: &StoredEvent, scope: &BatchScope) -> Option<bool> {
-    let StoredOperation::Put(cells) = &event.operation else { return None };
-    Some(scope.meets_any(cells.get(time_map::BATCH_LABELS)))
-}
-
-async fn counted_batches(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut,
-    positions: std::ops::RangeInclusive<u64>, scope: &ScopeGrant,
-) -> Result<CountedBatches> {
-    let table = batches_table();
-    let head = head.make_resident(std::slice::from_ref(&table)).await?;
-    let reader = Reader::new(&head, storage, cut, Arc::clone(memory))?;
-    let scope = BatchScope::reading(reader.snapshot.lineage_keys(), &scope.read);
-    let live = reader.snapshot.live().batches();
-    let mut counted = CountedBatches::default();
-    for (&position, batch) in live.range(positions.clone()) {
-        if step::stands_by(batch.t.0, cut.system_time.0) && reader.snapshot.admits_index_version(position, batch.t) {
-            counted.add(live_batch_names(batch, &scope));
-        }
-    }
-    reader.visit(&table, (batch_iid(*positions.start()), batch_iid(*positions.end())), &mut |event| {
-        // The batch times are in their file from the first record of a flush group and live until the last.
-        if batch_pos(event.iid).is_some_and(|position| !live.contains_key(&position))
-            && let StoredOperation::Put(cells) = &event.operation
-        {
-            counted.add(scope.meets_any(cells.get(time_map::BATCH_LABELS)));
-        }
-        Ok(())
-    }).await?;
-    Ok(counted)
 }
 
 #[test]

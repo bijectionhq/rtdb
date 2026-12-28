@@ -115,25 +115,9 @@ fn unchanged_guards_distinguish_disjoint_writes_from_conflicts() {
     engine_equivalence::unchanged_guards_distinguish_disjoint_writes_from_conflicts::<Embedded>();
 }
 
-#[test]
-fn callers_limited_to_labels_get_one_decision() {
-    engine_equivalence::callers_limited_to_labels_get_one_decision::<Embedded>();
-}
 
-#[test]
-fn a_folding_total_tells_a_reader_of_labels_nothing_of_another_place() {
-    engine_equivalence::a_folding_total_tells_a_reader_of_labels_nothing_of_another_place::<Embedded>();
-}
 
-#[test]
-fn a_guard_tells_a_reader_of_labels_nothing_of_a_hidden_row() {
-    engine_equivalence::a_guard_tells_a_reader_of_labels_nothing_of_a_hidden_row::<Embedded>();
-}
 
-#[test]
-fn a_feed_follows_a_row_through_a_change_of_its_label() {
-    engine_equivalence::a_feed_follows_a_row_through_a_change_of_its_label::<Embedded>();
-}
 
 #[test]
 fn a_follower_keeps_an_exact_copy_through_changes_of_labels() {
@@ -160,40 +144,16 @@ fn a_follower_keeps_an_exact_copy_of_a_series_through_an_erase() {
     engine_equivalence::a_follower_keeps_an_exact_copy_of_a_series_through_an_erase::<Embedded>();
 }
 
-#[test]
-fn a_unique_claim_tells_nothing_of_a_hidden_holder() {
-    engine_equivalence::a_unique_claim_tells_nothing_of_a_hidden_holder::<Embedded>();
-}
 
-#[test]
-fn a_watched_answer_tells_nothing_of_a_hidden_row() {
-    engine_equivalence::a_watched_answer_tells_nothing_of_a_hidden_row::<Embedded>();
-}
 
-#[test]
-fn a_watched_family_tells_nothing_of_a_hidden_place() {
-    engine_equivalence::a_watched_family_tells_nothing_of_a_hidden_place::<Embedded>();
-}
 
-#[test]
-fn an_erase_tells_nothing_of_a_hidden_place() {
-    engine_equivalence::an_erase_tells_nothing_of_a_hidden_place::<Embedded>();
-}
 
 #[test]
 fn a_new_place_outside_the_valid_time_ends_nothing() {
     engine_equivalence::a_new_place_outside_the_valid_time_ends_nothing::<Embedded>();
 }
 
-#[test]
-fn an_erase_tells_nothing_of_a_hidden_label() {
-    engine_equivalence::an_erase_tells_nothing_of_a_hidden_label::<Embedded>();
-}
 
-#[test]
-fn a_ranked_page_tells_nothing_of_a_hidden_row() {
-    engine_equivalence::a_ranked_page_tells_nothing_of_a_hidden_row::<Embedded>();
-}
 
 #[test]
 fn ordered_pages_over_rewritten_rows() {
@@ -210,10 +170,6 @@ fn hot_delta_ordered_cuts() {
     engine_equivalence::hot_delta_ordered_cuts::<Embedded>();
 }
 
-#[test]
-fn a_text_answer_ends_with_a_document_put_again_since_the_read() {
-    engine_equivalence::a_text_answer_ends_with_a_document_put_again_since_the_read::<Embedded>();
-}
 
 #[test]
 fn a_membership_read_past_an_expiry_is_not_ended_by_it_again() {

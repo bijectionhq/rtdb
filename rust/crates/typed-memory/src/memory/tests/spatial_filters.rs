@@ -51,42 +51,6 @@ fn read(db: &MemoryDatabase, query: Query, scope: &ScopeFilter) -> MemoryRead {
     complete(db.read(&[query], None, scope, 1 << 24, Timestamp(20), Some(&std::time::Instant::now))).unwrap()
 }
 
-#[test]
-fn spatial_count_narrows_by_cover_and_inline_fields_and_applies_the_visible_overlay() {
-    for indexed in [false, true] {
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut db, 1, vec![Mutation::DefineGoverned {
-            def: definition_with_locations(indexed), visibility: ScopeTagColumn { column: "label".into() },
-        }]);
-        apply(&mut db, 2, vec![
-            location(1, 0.1, "open", 10, b"a"),
-            location(2, 0.1, "closed", 20, b"a"),
-            location(3, 110.0, "open", 30, b"a"),
-            location(4, -1.0, "open", 40, b"b"),
-        ].into_iter().map(put_scoped_vector).collect());
-        let open = Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("open".into()) };
-        let mut count = query(Filter::And(vec![Filter::And(vec![inside(), open])]), Shape::Count);
-        let all = read(&db, count.clone(), &ScopeFilter::Unrestricted);
-        assert_eq!(all.result.answers[0].answer, Answer::Count(2));
-        let work = &all.result.work[0];
-        if indexed {
-            assert_eq!((work.access, work.index.as_deref(), work.rows_examined), (AccessPath::Spatial, Some("geo"), 2));
-            assert!(all.result.answers[0].read_footprint().unwrap().derived.is_some());
-        } else {
-            assert_eq!((work.access, work.rows_examined), (AccessPath::PartitionSeek, 4));
-        }
-        let scope = ScopeFilter::scoped(ScopeGrant { read: [b"a".to_vec()].into(), ..Default::default() });
-        assert_eq!(read(&db, count.clone(), &scope).result.answers[0].answer, Answer::Count(1));
-        count.staged = Staged::new(vec![
-            location(1, 90.0, "open", 10, b"a"),
-            location(3, 0.0, "open", 30, b"a"),
-            location(5, 0.0, "open", 50, b"b"),
-            location(6, 1.0, "open", 60, b"a"),
-        ], vec![(b"one".to_vec(), vec![4])]).unwrap();
-        assert_eq!(read(&db, count.clone(), &scope).result.answers[0].answer, Answer::Count(2));
-        assert_eq!(read(&db, count, &ScopeFilter::Unrestricted).result.answers[0].answer, Answer::Count(3));
-    }
-}
 
 #[test]
 fn same_leaf_neighbours_still_need_exact_distance_and_erased_hits_disappear() {
@@ -101,18 +65,18 @@ fn same_leaf_neighbours_still_need_exact_distance_and_erased_hits_disappear() {
     let count = query(Filter::Spatial {
         column: "location".into(), area: SpatialArea::Near { lon: F64(lon), lat: F64(0.0), radius_m: F64(0.0) },
     }, Shape::Count);
-    let result = read(&db, count.clone(), &ScopeFilter::Unrestricted);
+    let result = read(&db, count.clone(), &ScopeFilter::Database);
     assert_eq!(result.result.work[0].rows_examined, 2);
     assert_eq!(result.result.answers[0].answer, Answer::Count(1));
     apply(&mut db, 3, vec![erase_unit(b"unit/subject")]);
-    assert_eq!(read(&db, count, &ScopeFilter::Unrestricted).result.answers[0].answer, Answer::Count(0));
+    assert_eq!(read(&db, count, &ScopeFilter::Database).result.answers[0].answer, Answer::Count(0));
 }
 
 #[test]
 fn an_empty_spatial_count_watches_the_sought_ranges_for_the_first_hit() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![Mutation::Define(definition_with_locations(true))]);
-    let scope = ScopeFilter::Unrestricted;
+    let scope = ScopeFilter::Database;
     let empty = read(&db, query(inside(), Shape::Count), &scope);
     assert_eq!(empty.result.answers[0].answer, Answer::Count(0));
     let watch = db.register_witness(empty.witnesses[0].as_deref().unwrap(), &scope).unwrap();
@@ -133,7 +97,7 @@ fn spatial_groups_and_keyset_pages_use_the_whole_region_and_the_requested_order(
             location(3, -0.5, "a", 30, b"a"),
             location(4, 75.0, "a", 90, b"a"),
         ].into_iter().map(put_scoped_vector).collect());
-        let run = |shape| read(&db, query(inside(), shape), &ScopeFilter::Unrestricted);
+        let run = |shape| read(&db, query(inside(), shape), &ScopeFilter::Database);
         let groups = run(Shape::Aggregate {
             group_by: vec!["body".into()], measures: vec![Measure::Count, Measure::Sum("amount".into())],
         });
@@ -178,7 +142,7 @@ fn spatial_count_preserves_split_valid_slices_and_does_not_seek_under_or_or_not(
     let run = |filter, valid| {
         let mut count = query(filter, Shape::Count);
         count.predicate.valid = valid;
-        read(&db, count, &ScopeFilter::Unrestricted)
+        read(&db, count, &ScopeFilter::Database)
     };
     for (valid, expected) in [(ValidSelect::All, 2), (ValidSelect::At(10), 0), (ValidSelect::At(20), 1)] {
         let result = run(near.clone(), valid);
@@ -209,7 +173,7 @@ fn spatial_geometry_count_meets_a_crossing_line_once_and_excludes_empty_shapes()
         line(2, Coords::Points(vec![[-20.0, 5.0], [20.0, 5.0]])),
         line(3, Coords::Empty),
     ]);
-    let result = read(&db, query(inside(), Shape::Count), &ScopeFilter::Unrestricted);
+    let result = read(&db, query(inside(), Shape::Count), &ScopeFilter::Database);
     assert_eq!(result.result.answers[0].answer, Answer::Count(1));
     assert_eq!(result.result.work[0].access, AccessPath::Spatial);
 }
@@ -233,7 +197,7 @@ fn geofenced_interest_delivers_entry_update_and_exit_before_projecting() {
         apply(&mut db, at, vec![put_scoped_vector(row)]);
     }
     let Changes::Page { groups, .. } = db.changes(
-        ChangeCursor::Commit(Version(1)), None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted,
+        ChangeCursor::Commit(Version(1)), None, ChangeLimits::default(), &selection, &ScopeFilter::Database,
     ).unwrap() else { panic!("change page") };
     assert_eq!(groups.iter().map(|g| g.at.0).collect::<Vec<_>>(), [3, 4, 5]);
     let entry = &groups[0].events[0].change;
@@ -249,34 +213,6 @@ fn geofenced_interest_delivers_entry_update_and_exit_before_projecting() {
     assert_eq!(exit.action, ChangeAction::Delete);
 }
 
-#[test]
-fn mixed_label_postings_cannot_spend_the_readers_budget() {
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![Mutation::DefineGoverned {
-        def: definition_with_locations(true), visibility: ScopeTagColumn { column: "label".into() },
-    }]);
-    let scope = ScopeFilter::scoped(ScopeGrant { read: [b"visible".to_vec()].into(), ..Default::default() });
-    let count = query(inside(), Shape::Count);
-    let check = |db: &MemoryDatabase| {
-        let read = complete(db.read(std::slice::from_ref(&count), None, &scope, 1 << 16, Timestamp(20), Some(&std::time::Instant::now))).unwrap();
-        assert_eq!(read.result.answers[0].answer, Answer::Count(1));
-        assert_eq!(read.result.work[0].rows_examined, 1);
-    };
-    apply(&mut db, 2, vec![put_scoped_vector(location(1, 0.0, "fox", 1, b"visible"))]);
-    check(&db);
-    for batch in 0..4u8 {
-        let hidden = (0..128).map(|id| {
-            let mut row = location(id, 0.0, "fox", 1, b"hidden");
-            row.id = vec![batch, id];
-            put_scoped_vector(row)
-        }).collect();
-        apply(&mut db, batch + 3, hidden);
-    }
-    check(&db);
-    let all = read(&db, count, &ScopeFilter::Unrestricted);
-    assert_eq!(all.result.answers[0].answer, Answer::Count(513));
-    assert_eq!(all.result.work[0].access, AccessPath::Spatial);
-}
 
 fn damage_location(db: &mut MemoryDatabase, row: &Row) {
     let stored = Arc::make_mut(&mut db.state).tables.get_mut(&table()).unwrap();
@@ -308,7 +244,7 @@ fn covered_rejection_precedes_corrupt_geometry_on_index_scan_and_replay() {
         damage_location(&mut db, &row);
         let open = Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("open".into()) };
         let count = query(Filter::And(vec![Filter::And(vec![inside()]), open]), Shape::Count);
-        let empty = read(&db, count, &ScopeFilter::Unrestricted);
+        let empty = read(&db, count, &ScopeFilter::Database);
         assert_eq!(empty.result.answers[0].answer, Answer::Count(0));
         let sealed = empty.query_dependencies.into_iter().next().flatten().unwrap();
         let held = db.open_query_replay(&sealed, &BTreeSet::new()).unwrap();
@@ -365,7 +301,7 @@ fn every_row_and_ranked_residual_reports_the_unreadable_stored_row() {
     apply(&mut db, 2, vec![put_scoped_vector(row.clone())]);
     let mut count = query(inside(), Shape::Count);
     let at = db.cut().basis.position();
-    let observed = complete(db.read(std::slice::from_ref(&count), Some(at), &ScopeFilter::Unrestricted, 1 << 24, Timestamp(20), None)).unwrap();
+    let observed = complete(db.read(std::slice::from_ref(&count), Some(at), &ScopeFilter::Database, 1 << 24, Timestamp(20), None)).unwrap();
     let held = observed.query_dependencies.into_iter().next().flatten().unwrap();
     count.shape = Shape::CountContributors(rtdb_typed_model::count_contributors::Request {
         witness: held, columns: ["body".into()].into(), after: None,
@@ -388,7 +324,7 @@ fn every_row_and_ranked_residual_reports_the_unreadable_stored_row() {
         query(Filter::Not(Box::new(inside())), Shape::Count),
         count,
     ] {
-        let result = complete(db.read(std::slice::from_ref(&request), Some(at), &ScopeFilter::Unrestricted, 1 << 24, Timestamp(20), None));
+        let result = complete(db.read(std::slice::from_ref(&request), Some(at), &ScopeFilter::Database, 1 << 24, Timestamp(20), None));
         let Err(refusal) = result else { panic!("missed corrupt row for {:?}", request.shape) };
         assert!(refusal.reason.code.is(&rtdb_typed_model::errors::STORED_GEOMETRY), "{:?}: {refusal}", request.shape);
         assert_eq!(refusal.reason.context["row-id"], "01");
@@ -417,7 +353,7 @@ fn both_joins_share_one_ceiling_across_the_left_and_two_right_pages() {
     ] {
         let request = Query { shape, ..text() };
         let bounded = |cap| complete(db.read_bounded(
-            std::slice::from_ref(&request), None, &ScopeFilter::Unrestricted, 1 << 24, Some(cap), Timestamp(20), Some(&std::time::Instant::now),
+            std::slice::from_ref(&request), None, &ScopeFilter::Database, 1 << 24, Some(cap), Timestamp(20), Some(&std::time::Instant::now),
         ));
         let Err(zero) = bounded(0) else { panic!("zero ceiling") };
         assert!(zero.reason.code.is(&rtdb_typed_model::errors::INVALID_PREDICATE));
@@ -471,7 +407,7 @@ fn an_oversized_empty_nearest_join_stops_the_batch_before_the_next_read() {
     nearest.predicate.partition_in = [b"absent".to_vec()].into();
     let queries = [nearest, Query { shape: Shape::Count, ..text() }];
     let bounded = |cap| complete(db.read_bounded(
-        &queries, None, &ScopeFilter::Unrestricted, 1 << 24, Some(cap), Timestamp(20), Some(&std::time::Instant::now),
+        &queries, None, &ScopeFilter::Database, 1 << 24, Some(cap), Timestamp(20), Some(&std::time::Instant::now),
     ));
     let wide = bounded(1 << 23).unwrap();
     let answer = &wide.result.answers[0].answer;
@@ -505,7 +441,7 @@ fn a_nearest_join_keeps_left_work_when_the_origin_is_empty_or_corrupt() {
     apply(&mut db, 2, vec![put_scoped_vector(row.clone())]);
     let request = nearest_location();
     let bounded = |db: &MemoryDatabase, cap| complete(db.read_bounded(
-        std::slice::from_ref(&request), None, &ScopeFilter::Unrestricted, 1 << 24, Some(cap), Timestamp(20), Some(&std::time::Instant::now),
+        std::slice::from_ref(&request), None, &ScopeFilter::Database, 1 << 24, Some(cap), Timestamp(20), Some(&std::time::Instant::now),
     ));
     let wide = bounded(&db, 1 << 23).unwrap();
     let answer = &wide.result.answers[0].answer;
@@ -539,7 +475,7 @@ fn joins_charge_only_emitted_left_projections_even_when_resuming_with_a_skip() {
     let at = db.cut().basis.position();
     let exact = |query: &Query| {
         let read = |cap| complete(db.read_bounded(
-            std::slice::from_ref(query), Some(at), &ScopeFilter::Unrestricted, 1 << 24, cap, Timestamp(20), None,
+            std::slice::from_ref(query), Some(at), &ScopeFilter::Database, 1 << 24, cap, Timestamp(20), None,
         ));
         let expected = read(None).unwrap().result.answers.remove(0).answer;
         let mut charge = AnswerCharge::new(Some(u64::MAX));
@@ -601,7 +537,7 @@ fn narrowed_dense_probe_resumes_at_the_expiring_tables_later_evaluation_time() {
             },
             ..text()
         };
-        let mut read = complete(db.read(&[request], Some(cut.basis.position()), &ScopeFilter::Unrestricted, 1 << 24, Timestamp(20), None)).unwrap();
+        let mut read = complete(db.read(&[request], Some(cut.basis.position()), &ScopeFilter::Database, 1 << 24, Timestamp(20), None)).unwrap();
         let Answer::Joined { left, right, resume, .. } = read.result.answers.remove(0).answer else { panic!("joined page") };
         let pairs = left.rows.iter().zip(right).flat_map(|(((row, _), _), page)| {
             page.rows.into_iter().map(move |((other, _), _)| (row.id[0], other.id[0]))
@@ -654,7 +590,7 @@ fn ordered_nearest_pages_filtered_rows_without_a_left_spatial_index_and_charges_
     ]);
     let at = db.cut().basis.position();
     let run = |request: &Query, cap| complete(db.read_bounded(
-        std::slice::from_ref(request), Some(at), &ScopeFilter::Unrestricted, 1 << 24, cap, Timestamp(20), Some(&std::time::Instant::now),
+        std::slice::from_ref(request), Some(at), &ScopeFilter::Database, 1 << 24, cap, Timestamp(20), Some(&std::time::Instant::now),
     ));
     let mut request = ordered_nearest(2);
     let first = run(&request, None).unwrap();
@@ -708,44 +644,3 @@ fn ordered_nearest_pages_filtered_rows_without_a_left_spatial_index_and_charges_
     assert_eq!(result.result.work[0].join.unwrap().right_probes, 0);
 }
 
-#[test]
-fn ordered_nearest_applies_scope_staging_valid_time_and_erasure_before_probing() {
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let mut orders = definition_with_locations(false);
-    orders.valid_mode = true.into();
-    orders.columns.iter_mut().find(|c| c.name == "location").unwrap().ty = ColumnType::Geometry;
-    let mut drivers = definition_with_locations(true);
-    drivers.table = TableName::new("app", "drivers").unwrap();
-    apply(&mut db, 1, vec![
-        Mutation::DefineGoverned { def: orders, visibility: ScopeTagColumn { column: "label".into() } },
-        Mutation::Define(drivers),
-    ]);
-    let order = |id, from, label: &[u8]| {
-        let mut order = geometry_row();
-        order.id = vec![id];
-        order.units = [vec![id]].into();
-        order.columns.insert("body".into(), Value::Utf8("open".into()));
-        order.columns.insert("label".into(), Value::Binary(label.to_vec()));
-        let Mutation::Put { table, mut row } = put_scoped_vector(order) else { unreachable!() };
-        row.valid_from = Some(Instant::At(from));
-        Mutation::Put { table, row }
-    };
-    apply(&mut db, 2, vec![order(1, 0, b"a"), order(2, 0, b"b"), order(3, 12, b"a"), order(4, 0, b"a")]);
-    apply(&mut db, 3, vec![erase_unit(&[1])]);
-    let mut request = ordered_nearest(8);
-    request.predicate.valid = ValidSelect::At(5);
-    let mut staged = geometry_row();
-    staged.id = vec![5];
-    staged.columns.insert("body".into(), Value::Utf8("open".into()));
-    staged.columns.insert("label".into(), Value::Binary(b"a".to_vec()));
-    let empty = Geometry::new(Kind::Point, Coords::Empty, GeometrySpace::wgs84_xy());
-    staged.columns.insert("location".into(), Value::Geometry(empty.wkb()));
-    request.staged = Staged::new(vec![staged], vec![(b"one".to_vec(), vec![4])]).unwrap();
-    let scope = ScopeFilter::scoped(ScopeGrant { read: [b"a".to_vec()].into(), ..Default::default() });
-    let result = read(&db, request, &scope);
-    let Answer::Joined { left, right, resume: None, .. } = &result.result.answers[0].answer else { panic!("visible orders") };
-    assert_eq!(left.rows.len(), 1);
-    assert_eq!(left.rows[0].0.0.id, [5]);
-    assert!(right[0].rows.is_empty() && right[0].resume.is_none());
-    assert_eq!(result.result.work[0].join.unwrap().right_probes, 0);
-}

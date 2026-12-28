@@ -18,7 +18,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::{
-    changes::{change_before_images, erase_notice, feed_end, feed_window, may_hold_erased, names_series, page::{change_bytes, NativeBudget}, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, ExpiredFeed, FeedWindow, KeyedSelection, LastRestore, PriorImage, PutOrigin, RangeCompleteness, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, WhyEnded},
+    changes::{change_before_images, erase_notice, feed_end, feed_window, names_series, page::{change_bytes, NativeBudget}, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, ExpiredFeed, FeedWindow, KeyedSelection, LastRestore, PriorImage, PutOrigin, RangeCompleteness, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, WhyEnded},
     filter::{PartitionSelection, Predicate, ValidSelect, WitnessSelection},
     index_projection::{index_targets, maintained_keys, staged_projections, Image},
     interest::{IndexedSelection, Selection}, judge::{judge_step::{retry_route, RetryRoute}, BatchOutcome},
@@ -877,8 +877,8 @@ impl Table {
     }
 
     /// Whether a reader with `access` to the table reads `row`.
-    fn admits(&self, access: RowAccess<'_>, row: &Row) -> bool {
-        access.admits(self.visibility.as_ref().and_then(|label| row.scope_label(&label.column)))
+    fn admits(&self, access: RowAccess, row: &Row) -> bool {
+        access.is_allowed()
     }
 
     fn event_by_version(&self, version: &VersionId) -> Option<&Event> {
@@ -938,7 +938,7 @@ impl<'a> WitnessCase<'a> {
     fn wakes_reader(&self, at: u64, entry: &Entry) -> bool {
         let selection = self.witness.selection();
         let label = entry.state.tables.get(&selection.table).and_then(|table| table.visibility.as_ref());
-        let access = self.scope.for_table(label.is_some());
+        let access = self.scope.access();
         let footprint = self.witness.footprint();
         // The entries of an index are judged at `valid`, so a new place is too.
         let taken = if footprint.is_place_selection() { self.predicate.valid } else { self.valid };
@@ -948,7 +948,7 @@ impl<'a> WitnessCase<'a> {
                 timed: self.predicate.valid.admits(&row.valid), grows: self.predicate.grows(),
             };
             // A row that the reader may not see ends no answer: the end would tell of that row.
-            let read = access.admits(label.and_then(|label| row.scope_label(&label.column)));
+            let read = access.is_allowed();
             woken::Image { at, asked: touches(&footprint.parts_at(&row.place), asked), read }
         }).collect();
         first_woken(&images, self.since).is_some()
@@ -970,12 +970,12 @@ impl<'a> WitnessCase<'a> {
             (entry.state.tables.get(&self.witness.selection().table), self.valid, live_at)
         };
         let label = table.and_then(|table| table.visibility.as_ref());
-        let access = self.scope.for_table(label.is_some());
+        let access = self.scope.access();
         table
             .and_then(|table| table.event_by_version(&signed.version))
             .and_then(Event::row)
             .is_some_and(|row| valid.admits(&row.valid) && live_at.is_none_or(|time| row.live_at(time.0))
-                && access.admits(label.and_then(|label| row.scope_label(&label.column))))
+                && access.is_allowed())
     }
 }
 
@@ -1041,8 +1041,6 @@ impl Entry {
 #[derive(Clone, Default)]
 struct ErasedAddresses {
     by_table: BTreeMap<TableName, Vec<(Vec<u8>, ValidTime)>>,
-    /// The labels of the removed versions, by table. They tell whose feed the erase ends, and name no row.
-    labels: BTreeMap<TableName, BTreeSet<Vec<u8>>>,
     /// Whether the entry settles erases another family member issued: they are not ordered on this history, so a
     /// guard whose places they touch has no evidence of when, as `inherited_erase_since` in the persisted host.
     inherited: bool,
@@ -1064,7 +1062,7 @@ impl ErasedAddresses {
             .filter(move |table| rows.is_none_or(|rows| rows.table == **table))
             .map(move |table| {
                 let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
-                let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(scope, visibility);
+                let (reads, may_read) = (scope.access().is_allowed(), false);
                 IntervalErase { at, reads, may_read }
             })
     }
@@ -1090,19 +1088,12 @@ impl ErasedAddresses {
     fn record<'e>(&mut self, table: &TableName, key: &[u8], visibility: &Option<ScopeTagColumn>, removed: impl Iterator<Item = &'e Event>) {
         for event in removed {
             self.by_table.entry(table.clone()).or_default().push((key.to_vec(), event.valid));
-            let label = visibility.as_ref().and_then(|label| event.row()?.scope_label(&label.column));
-            if let Some(label) = label { self.labels.entry(table.clone()).or_default().insert(label.to_vec()); }
         }
     }
 
     /// Whether the reader reads an erased row of `table` at `place`, and whether it may have read it.
     fn reads_row(&self, table: &TableName, visibility: Option<&ScopeTagColumn>, place: &[u8], scope: &ScopeFilter) -> (bool, bool) {
-        rtdb_typed_model::changes::reads_erased_row(scope, visibility, place, Some(self.names(table, scope)))
-    }
-
-    /// Whether a label of the removed versions of `table` is one that the reader reads.
-    fn names(&self, table: &TableName, scope: &ScopeFilter) -> bool {
-        matches!(scope, ScopeFilter::Scoped { labels } if self.labels.get(table).is_some_and(|erased| !erased.is_disjoint(&labels.read)))
+        (scope.access().is_allowed(), false)
     }
 
     /// Whether an erase hid a row that the witness read and that its reader may have seen. It leaves no signed entry. It
@@ -1129,7 +1120,7 @@ impl ErasedAddresses {
     fn hid_row(&self, table: &TableName, state: &State, scope: &ScopeFilter, reads: impl Fn(&[u8]) -> bool) -> bool {
         let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
         self.of(table).any(|(key, _)| rtdb_storage_encoding::row_key::split_key(key)
-            .is_none_or(|(place, _)| reads(&place) && may_hold_erased(scope, visibility, &place, Some(self.names(table, scope)))))
+            .is_none_or(|(place, _)| reads(&place) && scope.access().is_allowed()))
     }
 }
 
@@ -1410,7 +1401,7 @@ impl MemoryDatabase {
     ) -> Result<rtdb_typed_model::submit::GlobalGenerationsAt> {
         use rtdb_typed_model::{submit::DatabaseIncarnation, submit::GlobalGenerationsAt};
         self.require_ordinary_history()?;
-        match memory_step::gate_global_generations(*scope == ScopeFilter::Unrestricted, cut.database_id() == self.id) {
+        match memory_step::gate_global_generations(*scope == ScopeFilter::Database, cut.database_id() == self.id) {
             memory_step::GlobalGenGate::Allowed => {}
             memory_step::GlobalGenGate::Forbidden => {
                 let kind = Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
@@ -1838,7 +1829,7 @@ impl MemoryDatabase {
 
     /// The end of a feed at `cursor` for the reader of `scope`.
     fn expired_feed(&self, cursor: ChangeCursor, scope: &ScopeFilter, why: WhyEnded) -> ExpiredFeed {
-        let whole = *scope == ScopeFilter::Unrestricted;
+        let whole = *scope == ScopeFilter::Database;
         let end = feed_end(whole, cursor.version().0, cursor.ordinal().is_some(), self.head, why);
         let time = |at: u64| self.history.get(&at).and_then(|entry| entry.state.time);
         let last_restore = self.restore_history().rev().find(|link| link.marker.0 <= end.at())
@@ -1875,10 +1866,10 @@ impl MemoryDatabase {
         let RowChange { table, place, id, .. } = &stored.change;
         let Some((held, events)) = self.history[&at].held_past_erase(table, &rtdb_storage_encoding::row_key::row_key(place, id)) else { return Ok(Vec::new()) };
         let visibility = stored.visibility.as_ref();
-        let access = scope.for_table(visibility.is_some());
+        let access = scope.access();
         let origin = if access == RowAccess::All { PutOrigin::Again } else { PutOrigin::Unstated };
         held.surviving(events, |event| event.erased(erased)).into_iter()
-            .filter(|row| access.admits(visibility.and_then(|label| row.scope_label(&label.column))))
+            .filter(|row| access.is_allowed())
             .filter_map(|row| {
                 let put = RowChange {
                     table: table.clone(), place: place.clone(), id: id.clone(), before: Vec::new(), action: ChangeAction::Put(row),
@@ -2239,7 +2230,7 @@ impl MemoryDatabase {
         // An edit that lost its place can be of any place, so a reader of the table is told of it or ends. An earlier page
         // can have given a reader of labels the sample that the edit replaced.
         if let ChangeAction::InstantSeries(edit) = &stored.change.action && edit.names_no_series() {
-            let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(scope, stored.visibility.as_ref());
+            let (reads, may_read) = (scope.access().is_allowed(), false);
             return erase_notice(ErasedRow { reads, may_read, starts_empty, named: true });
         }
         EraseNotice::Show
@@ -2260,7 +2251,7 @@ impl MemoryDatabase {
         let transition = if memory_step::admits_feed_transition(
             matches!(selection, FeedSelection::Ordinary(_)),
             at == after && cursor.ordinal().is_some(),
-            scope.for_table(stored.visibility.is_some()) == RowAccess::All,
+            scope.access() == RowAccess::All,
             stored.removal.masks_image,
             stored.removal.masked,
             stored.removal.units.is_empty(),
@@ -2445,7 +2436,7 @@ impl MemoryDatabase {
         let mut clock = if use_as == Use::Live { self.summary_clock(witness, basis, scope, erased) } else { None };
         let total = basis.tables.get(&selection.table).and_then(|table| {
             let label = table.visibility.as_ref().map(|label| label.column.as_str());
-            TotalBasis::of_witness(witness, &predicate, &table.def.def, table.generation, scope.for_table(label.is_some()), label)
+            TotalBasis::of_witness(witness, &predicate, &table.def.def, table.generation, scope.access(), label)
         });
         let case = WitnessCase::judged_case(witness, &predicate, scope, aggregate_page, clock.is_some());
         for (&at, entry) in self.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Included(self.head))) {
@@ -2534,7 +2525,7 @@ impl MemoryDatabase {
         let predicate = selection.predicate();
         // A member of a registry can lie outside the named places. The footprint holds the ranges of its place.
         let members = witness.footprint().memberships().next().is_some();
-        let access = scope.for_table(table.visibility.is_some());
+        let access = scope.access();
         let from = (witness.cut().system_time.0.saturating_add(1), Vec::new());
         self.state.expiries_by_table.get(&selection.table)?.by_time.range(from..)
             .take_while(|(expiry, _)| engine_step::within_walk(*expiry, until.map(|until| until.0)))
@@ -2558,7 +2549,7 @@ impl MemoryDatabase {
         let selection = witness.selection();
         let table = basis.tables.get(&selection.table)?;
         let target = index_targets(&table.def, table.generation, witness.cut().system_time.0).find(|target| target.key == *section)?;
-        let access = scope.for_table(table.visibility.is_some());
+        let access = scope.access();
         let cut = witness.cut();
         let start = footprint.summary_frame(section, cut).live_at;
         let moving = footprint.total_time().is_some_and(|time| time.frame.moving_valid_time);
@@ -2570,7 +2561,7 @@ impl MemoryDatabase {
     /// The entries of the rows at `keys` that live at `start` and that no closed unit hides.
     fn clock_slices(
         witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, table: &Table,
-        target: &rtdb_index::derive::IndexTarget<'_, rtdb_typed_model::model::ColumnDef>, access: RowAccess<'_>,
+        target: &rtdb_index::derive::IndexTarget<'_, rtdb_typed_model::model::ColumnDef>, access: RowAccess,
         (start, erased): (Timestamp, &BTreeSet<KeyId>), keys: BTreeSet<&Vec<u8>>,
     ) -> Vec<rtdb_index::section::SignedEntry> {
         let mut slices = Vec::new();
@@ -2602,7 +2593,7 @@ impl MemoryDatabase {
 
     /// The counts that the ended rows of the witnessed places left up to its cut.
     fn kept_counts(
-        witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, basis: &State, table: &Table, access: RowAccess<'_>,
+        witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, basis: &State, table: &Table, access: RowAccess,
     ) -> Vec<KeptCount> {
         let footprint = witness.footprint();
         let predicate = witness.selection().predicate();
@@ -2861,7 +2852,7 @@ impl StoredChange {
         time: Timestamp, def: Option<&rtdb_typed_model::model::TableDef>, commit: (&Entry, u64), named: bool,
     ) -> Result<Option<Selected>> {
         let visibility = self.visibility.as_ref();
-        let access = scope.for_table(visibility.is_some());
+        let access = scope.access();
         let admitted = |row: &Row| self.admits(access, row);
         let (mut change, ended) = self.masked(erased, access == RowAccess::All, admitted);
         let visible = self.is_visible(&change, ended, scope, erased);
@@ -2879,9 +2870,9 @@ impl StoredChange {
     /// masked removal to a reader of an image that it ended.
     fn is_visible(&self, change: &RowChange<&Row>, ended: bool, scope: &ScopeFilter, erased: &BTreeSet<KeyId>) -> bool {
         let visibility = self.visibility.as_ref();
-        let access = scope.for_table(visibility.is_some());
+        let access = scope.access();
         let kind = match &change.action {
-            ChangeAction::InstantSeries(edit) => return rtdb_typed_model::changes::admits_series_event(edit, scope, visibility),
+            ChangeAction::InstantSeries(edit) => return scope.access().is_allowed(),
             ChangeAction::Put(row) => return self.admits(access, row),
             ChangeAction::Delete | ChangeAction::Erased => memory_step::ChangeVisKind::DeleteOrErased,
             ChangeAction::Touched | ChangeAction::ErasedAddress => memory_step::ChangeVisKind::TouchedOrErasedAddress,
@@ -2894,14 +2885,14 @@ impl StoredChange {
         )
     }
 
-    fn admits(&self, access: RowAccess<'_>, row: &Row) -> bool {
-        access.admits(self.visibility.as_ref().and_then(|label| row.scope_label(&label.column)))
+    fn admits(&self, access: RowAccess, row: &Row) -> bool {
+        access.is_allowed()
     }
 
     /// Whether the label of the rows is their place, and the reader reads this one.
-    fn admits_place(&self, access: RowAccess<'_>) -> bool {
+    fn admits_place(&self, access: RowAccess) -> bool {
         self.visibility.as_ref()
-            .is_some_and(|label| label.column == rtdb_typed_model::model::KEY_PREFIX && access.admits(Some(&self.change.place)))
+            .is_some_and(|label| label.column == rtdb_typed_model::model::KEY_PREFIX && access.is_allowed())
     }
 
     /// Whether this is a put that an erase hides. It is told by the images that it ended alone, as a put of a label that the

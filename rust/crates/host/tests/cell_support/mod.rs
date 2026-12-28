@@ -1256,7 +1256,7 @@ impl Node {
         let database = self.server.node().catalog().database(&name)?;
         let adapter = database.serving().placed();
         adapter.adapter_scope(writer_epoch, Some(self.pool.as_str())).await?;
-        let (read, _) = adapter.adapter_read(Vec::new(), None, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, &self.cancellation, false).await?;
+        let (read, _) = adapter.adapter_read(Vec::new(), None, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Database, &self.cancellation, false).await?;
         adapter.adapter_scope(writer_epoch, Some(self.pool.as_str())).await?;
         Ok(read.cut.basis.position())
     }
@@ -1273,7 +1273,7 @@ impl Node {
         let database = self.attached(db)?;
         let adapter = database.serving().placed();
         adapter.adapter_scope(writer_epoch, Some(self.pool.as_str())).await?;
-        let (read, _) = adapter.adapter_read(Vec::new(), Some(at), evidence, &rtdb_domain::scope::ScopeFilter::Unrestricted, &self.cancellation, false).await?;
+        let (read, _) = adapter.adapter_read(Vec::new(), Some(at), evidence, &rtdb_domain::scope::ScopeFilter::Database, &self.cancellation, false).await?;
         Ok(read)
     }
 

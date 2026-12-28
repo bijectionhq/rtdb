@@ -22,7 +22,7 @@ pub(super) fn reaches_born(
 ) -> bool {
     let member = capability.and_then(|capability| actor.and_then(|actor| actor.member_in(capability.cell())));
     let born = binding.map(|binding| Born {
-        admits: member.is_some_and(|member| binding.access.admits(Some(member))),
+        admits: member.is_some_and(|member| binding.access.is_allowed()),
         covers: capability.is_some_and(|capability| capability.covers_database(database.0.into_bytes(), &binding.birth.feed_key)),
         attached: attached(binding),
     });

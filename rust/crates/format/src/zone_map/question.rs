@@ -38,8 +38,6 @@ pub enum ScopeDomain {
     Any,
     /// Matches only summaries built over `_key_prefix` (`FLAG_PLACE_LABELS` set); others conservatively match.
     Place,
-    /// Matches only summaries built over a declared visibility column (`FLAG_PLACE_LABELS` clear); others conservatively match.
-    ScopeColumn,
 }
 
 /// Salt-independent zone-map pruning query constructed from a read's place or label scope,
@@ -78,7 +76,6 @@ pub open spec fn speaks_of(domain: ScopeDomain, places: bool) -> bool {
     match domain {
         ScopeDomain::Any => true,
         ScopeDomain::Place => places,
-        ScopeDomain::ScopeColumn => !places,
     }
 }
 
@@ -285,7 +282,6 @@ impl ScopeDomain {
         match self {
             Self::Any => true,
             Self::Place => (flags & FLAG_PLACE_LABELS) != 0,
-            Self::ScopeColumn => (flags & FLAG_PLACE_LABELS) == 0,
         }
     }
 
@@ -294,7 +290,6 @@ impl ScopeDomain {
         match self {
             Self::Any => matches!(other, Self::Any),
             Self::Place => matches!(other, Self::Place),
-            Self::ScopeColumn => matches!(other, Self::ScopeColumn),
         }
     }
 }
@@ -316,7 +311,7 @@ impl ZoneMapQuery {
     /// - Retains `ScopeDomain::Place` (an entity's `_key_prefix` is immutable across all its versions).
     /// - Drops `valid_range`: a newer version outside the range covers no instant of it, but still ends or starts the
     ///   slice an older version shows there, and that slice is answered with its whole extent.
-    /// - Drops `ScopeDomain::ScopeColumn`, `closed_unit_digests` and `erasure_epoch` so newer higher-label, unit-redacted or
+    /// - Drops `closed_unit_digests` and `erasure_epoch` so newer higher-label, unit-redacted or
     ///   erased puts still cover older puts.
     ///
     /// So it keeps every version of an entity of which this question keeps one.

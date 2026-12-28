@@ -94,16 +94,16 @@ A configured account has no rights on a database unless its grants name that dat
 The decoder reads an optional erase flag beside access on each database grant.
 It defaults to false and enters the policy digest through its own right bit.
 `control: true` does not imply Erase. Beside an `access` that reads it adds the footprint read, because the kernel asks for the retained and restorable floors of its own database on the route of its account.
-`config/stated_grant.rs` decides the rights of a grant and refuses one that contradicts itself, such as `erase: true` without all labels.
+The ADMIN role grants read, write, footprint and control authority.
+ERASE grants only erasure authority.
+The configuration rejects the labels field.
 A `TRUST` rule gives a name without a proof the rights of that account, except what asks for a proved one: Erase, lifecycle orders, a raise of the history floor and the place in a tenant audience. The rule must state its `remoteAddress`, and `!OpenIdConnect` refuses it, because its grants belong to proved subjects.
 On a cell node every configured decision holds only at the grant-root stream position that recorded the node's policy digest as the cell's latest revision (`PoolRoots::configured_position`).
 A node whose digest differs is refused `rtdb.authz/configuration-drift` (`ForbiddenKind::ConfigurationDrift`, `ERROR_KIND_FORBIDDEN_CONFIGURATION_DRIFT`, Data `Refusal.configuration_drift`), a definite refusal clients alert on and do not retry; a stream with no recorded revision is `rtdb.multi/grant-roots`, unavailable.
 The deployment makes drift impossible by construction: `rtdb-cell` renders its one `configured_access` input into Control's `configuredAccess` and into the contract that it passes to its pools, which every node, home or member, takes as its engine `authn` (the launcher appends it after any engine secret, so a secret cannot replace it).
 UserList membership SQL is compiled at configuration load and contributes its expanded grants to the recorded policy digest.
 Client SQL `GRANT` and `REVOKE` refuse before binding and leave those grants untouched.
-An operation without a row filter requires unrestricted reader scope after checking the required right, of a capability as of a configured account.
-Public-only grants and selected label grants receive the same typed `Unsupported(row-visibility)` refusal at that boundary.
-Session admission, exact replicas, owner feeds and sealed reads use the admitted scope to enforce the grant's visibility.
+Session admission, exact replicas, owner feeds and sealed reads use the current database role.
 Client admission also checks the database attachment's tenant policy.
 The immutable birth or ordered first publication owns the tenant audience.
 An attachment holds the resolved tenant fact as an immutable value for its lifetime.
@@ -315,42 +315,6 @@ Revocation follows the name across key changes and certificate renewals.
 
 The operator interface has no principal revocation or issuer management calls.
 The internal policy snapshot still carries terminal principal records used by the writer.
-## Opaque scope isolation
-
-RTDB knows no information-flow policy.
-Labels as a policy, clearances, families of readers and what may be told to whom belong to the kernel of the caller, which decides them before it calls RTDB.
-RTDB holds two mechanical invariants over bytes that the caller chose, and it compares those bytes for equality and nothing else.
-
-**Rows by scope.**
-A table can declare a tag column (`ScopeTagColumn`), and the cell of a row in it is the row's `ScopeTag`.
-Every read takes a `ScopeFilter`, and there is no read without one: `Scoped` admits the rows whose tag is in its `ScopeSet`, `PublicOnly` admits only tables without a tag column, and `Unrestricted` admits every row.
-A row without a tag, or with an empty one, in a table with a tag column is admitted by `Unrestricted` alone.
-`RowAccess::admits` is the one membership test, and `scope::reach` proves it.
-A filter can only be narrowed (`ScopeFilter::narrow_to_read_labels`), and narrowing admits no row that the wider filter did not.
-
-A row outside the filter is not returned, and the reply does not depend on it.
-The operators of a request charge their `Workspace` only for admitted rows, so neither its refusal nor `Workspace::peak` tells of another row.
-Statistics, routers and counts that follow from every row of a place are opened only where the filter admits the whole place (`reader_reach`), and `AccessPredicate` withholds from a plan receipt what follows from data in any other read.
-A write to state that has no tag, such as a fence or a global, needs every scope (`scope_ceiling`).
-A decision that would rest on rows outside its `DecisionScope` refuses before it reads one ([Protected row authority](#protected-row-authority)).
-
-**Keys by identity.**
-A row can carry erasure units, and `KeyId` is the opaque identity of one: the digest of the bytes that the caller chose.
-An erase closes `KeyId`s, and a single-compartment cold object seals under a keyring that is derived from its `KeyId` (`rtdb_keys::compartment`).
-RTDB does not ask what or whom a unit stands for.
-
-| Type in `rtdb-value` | Meaning |
-| --- | --- |
-| `scope::ScopeTag`, `scope::ScopeSet` | The bytes that a row carries, and a set of them |
-| `scope::ScopeGrant` | The scopes that a caller may read, and those that it may write |
-| `scope::ScopeFilter` | What a read admits |
-| `scope::DecisionScope` | What a transaction decision reads and writes under |
-| `scope::ScopeTagColumn` | The column of a table that holds the tag |
-| `key_id::KeyId` | The identity that an erase closes |
-
-`ScopeTag` and `ScopeSet` are aliases of byte vectors and their sets, so the compiler does not keep a tag apart from other bytes.
-The wire and the stored formats still say `visibility` for the tag column, `label` for a tag and `DISALLOWED_BY_DISCLOSURE` for a plan that the filter refuses.
-
 ## Database roles
 
 A configured role grants database access or names the tables readable by typed requests.
@@ -359,7 +323,7 @@ Table grants require explicit predicates for all referenced tables and confer no
 
 The pool node rechecks the principal's tenant admission and write authority against the original birth.
 A fresh quorum round must cover the first claim in that log.
-The recorded slot fixes the lookup coordinates while current visibility governs projection.
+The recorded slot fixes the lookup coordinates and the original decision position.
 Control reclaims the actor's binding and the node rechecks disclosure before returning the result.
 
 ## Text in logs

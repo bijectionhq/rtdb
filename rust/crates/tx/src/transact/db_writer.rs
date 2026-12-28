@@ -553,16 +553,6 @@ impl<'a> Reads<'a> {
         self.set.batch_time(position)
     }
 
-    /// Whether the batch at `position` names a label of `read`, or none where no row of it is held.
-    pub(crate) fn batch_names(&self, position: u64, read: &BTreeSet<Vec<u8>>) -> Result<Option<bool>> {
-        use rtdb_fold_core::temporal::time_map::{batch_iid, batches_table};
-        use rtdb_fold_persisted::persisted::{BatchScope, batch_row_names, live_batch_names};
-
-        let scope = BatchScope::reading(self.head.snapshot().lineage_keys(), read);
-        if let Some(batch) = self.head.live().batches().get(&position) { return Ok(Some(live_batch_names(batch, &scope))); }
-        Ok(self.point(&batches_table(), batch_iid(position))?.iter().find_map(|event| batch_row_names(event, &scope)))
-    }
-
     /// What the signed sections of `table` say of the index of projection `identity` under `generation`
     /// ([`ReadKey::Coverage`]).
     pub(crate) fn coverage(&self, table: &TableRef, identity: [u8; 32], generation: u64) -> Result<rtdb_fold_persisted::index::SectionCoverage> {

@@ -24,7 +24,7 @@ async fn page_from_the_cap(until: u64) -> rtdb_adapter_feeds::feeds::ChangePage 
         after: Some(Basis::new([1; 16], 2)), until: Some(Basis::new([1; 16], until)),
         order: ChangeOrder::Ascending, images: ChangeImages::None, limit: 1, wait: std::time::Duration::ZERO,
     };
-    change_page(source, &request, &rtdb_domain::scope::ScopeFilter::Unrestricted).await.unwrap()
+    change_page(source, &request, &rtdb_domain::scope::ScopeFilter::Database).await.unwrap()
 }
 
 #[tokio::test]
@@ -38,44 +38,7 @@ async fn a_change_page_from_the_cap_reports_the_marker_with_no_selected_batch_an
         "a page that would end inside the undone interval carries the marker and stays at the cap");
 }
 
-#[tokio::test]
-async fn a_scoped_change_page_from_the_cap_with_the_record_past_the_head_advances_to_the_cap_with_the_marker() {
-    use rtdb_session::ServingScope;
-    let database = FlushedDocs::without_the_later_file().await;
-    let (head, storage) = (database.restored(None), database.storage());
-    let memory = MemoryBudget::new(1 << 20);
-    let labels = rtdb_domain::scope::ScopeGrant::default();
-    let database_id = head.cut().basis.database_id();
-    let cap = storage.projected(&head, &memory, &labels,
-        Cut { basis: Basis::new(database_id, 2), system_time: Timestamp(20) }).await.unwrap();
-    let scope = ServingScope { labels, receipt_namespace: [0; 32], hold: None };
-    let source = ChangeSource { head: &head, storage, memory: &memory, floor: 0 };
-    let request = Changes {
-        tables: BTreeSet::new(), after: Some(cap), until: None,
-        order: ChangeOrder::Ascending, images: ChangeImages::None, limit: 1, wait: std::time::Duration::ZERO,
-    };
-    let page = scope.changes(source, &request).await.unwrap();
-    assert!(page.groups.is_empty(), "the head lies below the record, so no batch past it is read");
-    assert_eq!(page.restored, Some(rtdb_history::lineage::RestoreMark { position: 2, cap: Timestamp(20), at: 10 }));
-    assert_eq!(page.through, cap, "the reader stands at the cap with the marker, never inside the undone interval");
-}
 
-#[tokio::test]
-async fn a_projected_cursor_resolves_to_the_last_raw_position_it_names() {
-    let database = FlushedDocs::without_the_later_file().await;
-    let (head, storage) = (database.restored(None), database.storage());
-    let memory = MemoryBudget::new(1 << 20);
-    let labels = rtdb_domain::scope::ScopeGrant::default();
-    let tip = head.cut();
-    let cap = storage.projected(&head, &memory, &labels,
-        Cut { basis: Basis::new(tip.basis.database_id(), 2), system_time: Timestamp(20) }).await.unwrap();
-    assert_eq!(storage.projected(&head, &memory, &labels, tip).await.unwrap(), cap, "the scope sees no undone batch");
-    let raw = storage.source_cut(&head, &memory, &labels, cap).await.unwrap();
-    assert_eq!(raw.basis.position(), 2, "the cursor stands at the cap, and not inside what the restore undid");
-    let unrestored = database.head();
-    let raw = storage.source_cut(&unrestored, &memory, &labels, cap).await.unwrap();
-    assert_eq!(raw.basis, unrestored.cut().basis, "without a restore it stands past every batch it cannot see");
-}
 
 /// The docs head restored to batch 2 by the record at 10, which has two later commits, read over a table no batch wrote.
 async fn page_over_the_restore(after: u64, until: Option<u64>, order: ChangeOrder) -> rtdb_value::error::Result<rtdb_adapter_feeds::feeds::ChangePage> {
@@ -88,7 +51,7 @@ async fn page_over_the_restore(after: u64, until: Option<u64>, order: ChangeOrde
         after: Some(Basis::new([1; 16], after)), until: until.map(|until| Basis::new([1; 16], until)),
         order, images: ChangeImages::None, limit: 1, wait: std::time::Duration::ZERO,
     };
-    change_page(source, &request, &rtdb_domain::scope::ScopeFilter::Unrestricted).await
+    change_page(source, &request, &rtdb_domain::scope::ScopeFilter::Database).await
 }
 
 #[tokio::test]
@@ -122,34 +85,6 @@ async fn a_descending_page_over_a_restore_is_refused_and_each_side_of_it_is_read
 
 /// Negative control: were the number a count of the batches that the scope sees now, the head would again have the number
 /// of the cap, and a cursor from before the restore would pass over each new batch until the count came back to it.
-#[tokio::test]
-async fn a_scoped_cursor_that_a_restore_undid_is_refused_and_no_number_is_given_twice() {
-    use rtdb_adapter_feeds::feeds::Reach;
-    use rtdb_session::ServingScope;
-    let database = FlushedDocs::without_the_later_file().await;
-    let head = database.restored(Some(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) }));
-    let (storage, memory) = (database.storage(), MemoryBudget::new(1 << 20));
-    let labels = rtdb_domain::scope::ScopeGrant::default();
-    let number = |position| Basis::new([1; 16], position);
-    assert_eq!(storage.projected(&head, &memory, &labels, head.cut()).await.unwrap(), number(10));
-    let refused = storage.source_cut(&head, &memory, &labels, number(1)).await.err().unwrap();
-    assert_eq!(refused.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::CutUndone));
-
-    let scope = ServingScope { labels, receipt_namespace: [0; 32], hold: None };
-    let page = async |after: u64, order| scope.changes(
-        ChangeSource { head: &head, storage, memory: &memory, floor: 0 },
-        &Changes {
-            tables: BTreeSet::from([TableRef::new("public", "untouched")]), after: Some(number(after)), until: None,
-            order, images: ChangeImages::None, limit: 1, wait: std::time::Duration::ZERO,
-        },
-    ).await;
-    assert_eq!(page(1, ChangeOrder::Ascending).await.err().unwrap().code.name, "rtdb/feed-restored");
-    let kept = page(0, ChangeOrder::Ascending).await.unwrap();
-    assert!(kept.restored.is_some(), "a cursor at the cap reads the marker");
-    assert_eq!((kept.through, kept.coverage.reach()), (number(10), Reach::Whole));
-    let after = page(10, ChangeOrder::Ascending).await.unwrap();
-    assert!(after.restored.is_none(), "and never again");
-}
 
 #[tokio::test]
 async fn applied_batches_are_read_without_opening_files_that_start_after_the_upper_bound() {

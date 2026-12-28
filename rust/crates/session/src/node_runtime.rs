@@ -410,7 +410,7 @@ impl Node {
         let mut host = self.query_host();
         host.side_indexes = Arc::new(host.side_indexes.without_acceleration());
         // A fragment is part of a statement its origin node observes.
-        let context = QueryContext::hosted(catalog, host, Observation::unobserved(), ReadSettings::at(self.query_instant(), fragment.timezone.clone(), rtdb_query::Asker::nobody(), ScopeFilter::Unrestricted, DeliveryGuard::Unguarded(Unguarded::Fragment)), Arc::clone(&self.factory.memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
+        let context = QueryContext::hosted(catalog, host, Observation::unobserved(), ReadSettings::at(self.query_instant(), fragment.timezone.clone(), rtdb_query::Asker::nobody(), ScopeFilter::Database, DeliveryGuard::Unguarded(Unguarded::Fragment)), Arc::clone(&self.factory.memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
         rtdb_query::evaluate_fragment(context, fragment).await
     }
 
@@ -595,7 +595,6 @@ mod query_owner_tests {
                 _: &str,
                 _: &Principal,
                 _: Option<rtdb_storage_encoding::coord::Cut>,
-                _: Option<&std::collections::BTreeSet<Vec<u8>>>,
                 _: &CancellationToken,
             ) -> Result<crate::OpenedStatelessRead> {
                 Err(crate::catalog_not_admitted())

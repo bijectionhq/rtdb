@@ -29,15 +29,15 @@ pub mod errors;
 
 pub use config::{
     AnalyticalEndpointRouter, CUT_HEADER, FORWARDED_PEER_HEADER,
-    FlightPeerVerifier, FlightPorts, FlightTransport, READ_FILTER_HEADER, StaticAnalyticalRouter,
+    FlightPeerVerifier, FlightPorts, FlightTransport, StaticAnalyticalRouter,
     VALID_AT_HEADER, VALID_FROM_HEADER, VALID_TO_HEADER,
 };
 pub use ingest::IngestMode;
 pub use server::{ServerDriver, ServerHandle};
 pub use sessions::FlightSessionKeyring;
 pub use ticket::{
-    IidRange, MAX_READ_FILTER_ENTRIES, PartitionSlice, parse_cut_header,
-    parse_read_filter_header, parse_valid_at_header, parse_valid_from_header,
+    IidRange, PartitionSlice, parse_cut_header,
+    parse_valid_at_header, parse_valid_from_header,
     parse_valid_to_header,
 };
 
