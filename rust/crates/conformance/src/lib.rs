@@ -553,7 +553,7 @@ impl Observations {
         let page = read.count_contributors.expect("the answer has a count contributor page");
         assert!(checks::contributor_page(page.more, page.rows.len(), rows.len()));
         for ((contributor, position), row) in page.rows.iter().zip(rows) {
-            assert_eq!((&contributor.place, &contributor.id), (&row.key.prefix, &row.key.suffix));
+            assert_eq!(contributor.key, row.key);
             assert_eq!(contributor.units, row.units);
             assert_eq!(contributor.valid, row.valid);
             assert_eq!(contributor.columns, row.columns);
