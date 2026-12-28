@@ -1348,7 +1348,7 @@ rust/crates/cow-tree/src/cow_tree_step.rs	rust/crates/cow-tree	kernel	18	15	0	0	
 rust/crates/cow-tree/src/lib.rs	rust/crates/cow-tree	kernel+test	95	0	0	7	0	0	0	60	23	5	0	0	-
 rust/crates/cow-tree/src/split_step.rs	rust/crates/cow-tree	kernel	10	5	2	0	0	0	0	0	0	3	7	0	cow_split
 rust/crates/crypto/src/cbor.rs	rust/crates/crypto	kernel+test	55	38	0	0	0	0	0	1	15	1	38	0	cbor_items;signed_envelope
-rust/crates/crypto/src/der_step.rs	rust/crates/crypto	kernel	12	11	0	0	0	0	0	0	0	1	11	0	der_form
+rust/crates/crypto/src/der_step.rs	rust/crates/crypto	kernel	15	14	0	0	0	0	0	0	0	1	14	0	der_form
 rust/crates/crypto/src/envelope_step.rs	rust/crates/crypto	kernel	6	6	0	0	0	0	0	0	0	0	6	0	signed_envelope
 rust/crates/crypto/src/keyed_hmac.rs	rust/crates/crypto	kernel	7	0	0	0	0	0	0	7	0	0	0	0	-
 rust/crates/crypto/src/keyed_message.rs	rust/crates/crypto	kernel+test	12	9	0	0	0	0	0	0	3	0	9	0	keyed_message
@@ -1357,7 +1357,7 @@ rust/crates/crypto/src/local.rs	rust/crates/crypto	kernel	4	0	0	0	0	0	0	4	0	0	0	
 rust/crates/crypto/src/local/local_step.rs	rust/crates/crypto	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	w33_c10_steps
 rust/crates/crypto/src/row_iid.rs	rust/crates/crypto	kernel	12	0	0	0	0	0	0	12	0	0	0	0	-
 rust/crates/crypto/src/row_iid_step.rs	rust/crates/crypto	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w29_c08_steps
-rust/crates/crypto/src/sign.rs	rust/crates/crypto	kernel+test	25	0	0	2	0	0	0	16	7	0	0	0	-
+rust/crates/crypto/src/sign.rs	rust/crates/crypto	kernel+test	25	0	0	3	0	0	0	15	7	0	0	0	-
 rust/crates/crypto/src/sign_step.rs	rust/crates/crypto	kernel+test	12	9	0	0	0	0	0	0	2	1	9	0	small_crates_rules
 rust/crates/crypto/src/signed.rs	rust/crates/crypto	kernel+test	34	0	0	4	0	0	0	16	14	0	0	0	-
 rust/crates/crypto/src/signing_domain.rs	rust/crates/crypto	kernel	4	0	0	0	0	0	0	3	0	1	0	0	-
