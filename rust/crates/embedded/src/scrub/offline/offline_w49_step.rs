@@ -12,6 +12,8 @@ pub(super) enum Layout { Log, Journal, Invalid, Unknown }
 #[derive(Clone, Copy)]
 pub(super) enum ImageEntry { Root, Image, Staged, Unexpected }
 
+pub(super) enum RootCheck { InvalidHeader, Birth, VerifyDigest }
+
 #[derive(Clone, Copy)]
 pub(super) enum Envelope { Key, Manifest, Object }
 
@@ -44,6 +46,23 @@ pub(super) open spec fn envelope_fits(kind: Envelope, len: u64, overhead: u64) -
     }
 }
 
+}
+
+/// Even one unfinished publication prevents a clean report.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> findings@.len() == 0))]
+pub(super) fn report_clean<T>(findings: &[T]) -> bool {
+    findings.is_empty()
+}
+
+/// Birth has no digest in its name but still requires the payload header.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is InvalidHeader) <==> !header,
+    (out is Birth) <==> header && birth,
+    (out is VerifyDigest) <==> header && !birth,
+))]
+pub(super) fn root_check(header: bool, birth: bool) -> RootCheck {
+    if !header { return RootCheck::InvalidHeader; }
+    if birth { RootCheck::Birth } else { RootCheck::VerifyDigest }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> has_local_markers(next, primary, secondary, keeper, register)))]

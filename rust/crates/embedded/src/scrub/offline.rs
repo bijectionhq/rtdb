@@ -11,7 +11,7 @@ use sha2::{Digest as _, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod offline_w49_step;
-use offline_w49_step::{self as step, Envelope, ImageEntry, Layout, OpaqueEntry};
+use offline_w49_step::{self as step, Envelope, ImageEntry, Layout, OpaqueEntry, RootCheck};
 
 const OBJECT_HEADER: &[u8; 9] = b"LKLOBJT\x01\x01";
 // Public header, directory generation, salt and tag.
@@ -19,6 +19,8 @@ const OBJECT_OVERHEAD: u64 = 9 + 8 + 48;
 const PAYLOAD: &[u8; 9] = b"LKLPAYL\x01\x01";
 // Logkeeper payload header, id, salt and tag.
 const PAYLOAD_OVERHEAD: usize = 9 + 16 + 48;
+// A sealed RTDB root carries the fixed 68-byte manifest.
+const ROOT_SIZE: usize = PAYLOAD_OVERHEAD + 68;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScrubSeverity {
@@ -70,7 +72,7 @@ pub struct ScrubReport {
 
 impl ScrubReport {
     /// Recoverable findings also need attention.
-    pub fn is_ok(&self) -> bool { self.findings.is_empty() }
+    pub fn is_ok(&self) -> bool { step::report_clean(&self.findings) }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -345,13 +347,15 @@ impl Scan<'_> {
     }
 
     fn checkpoint(&mut self, dir: &Path, file: &Path, id: &str, names: &BTreeSet<String>) -> bool {
-        // A sealed RTDB root carries the fixed 68-byte manifest.
-        const ROOT: usize = PAYLOAD_OVERHEAD + 68;
-        let Some(bytes) = self.file::<ROOT>(file, |len| len == ROOT as u64) else { return false };
-        if !bytes.starts_with(PAYLOAD) {
-            self.record(file, ScrubIssue::InvalidHeader);
-        } else if id != "birth" && hex_bytes(&Sha256::digest(bytes)) != id {
-            self.record(file, ScrubIssue::RootDigestMismatch);
+        let Some(bytes) = self.file::<ROOT_SIZE>(file, |len| len == ROOT_SIZE as u64) else { return false };
+        match step::root_check(bytes.starts_with(PAYLOAD), id == "birth") {
+            RootCheck::InvalidHeader => self.record(file, ScrubIssue::InvalidHeader),
+            RootCheck::Birth => {}
+            RootCheck::VerifyDigest => {
+                if hex_bytes(&Sha256::digest(bytes)) != id {
+                    self.record(file, ScrubIssue::RootDigestMismatch);
+                }
+            }
         }
         let image = format!("{id}.image");
         if names.contains(&image) { return true; }
@@ -461,6 +465,19 @@ mod tests {
         assert_eq!(report.findings.iter().filter(|f| f.issue == ScrubIssue::WrongLength).count(), 2);
         assert!(report.findings.iter().any(|f| f.file == Path::new("session.lock")
             && f.issue == ScrubIssue::Io(io::ErrorKind::NotFound) && f.severity() == ScrubSeverity::Error));
+        Ok(())
+    }
+
+    #[test]
+    fn a_birth_root_still_requires_a_valid_header() -> io::Result<()> {
+        let home = tempfile::tempdir()?;
+        let path = home.path().join("db");
+        drop(Standalone::open_local(&path, EmbeddedConfig::new([1; 16], [2; 32])).map_err(io::Error::other)?);
+        fs::write(path.join("images/birth.root"), [0; super::ROOT_SIZE])?;
+        let report = inspect(&path)?;
+        assert!(!report.is_ok());
+        assert_eq!(report.findings.len(), 1);
+        assert_eq!(report.findings[0].issue, ScrubIssue::InvalidHeader);
         Ok(())
     }
 

@@ -11000,7 +11000,7 @@ rust/crates/embedded/src/replica.rs	table	shell	names the table of the position
 rust/crates/embedded/src/scrub.rs	copy_tree	shell	Copies regular files and directories through the filesystem and rejects links and special files before replay.
 rust/crates/embedded/src/scrub.rs	inspect	shell	Runs the check on a private temporary copy and propagates cleanup errors before returning its result.
 rust/crates/embedded/src/scrub.rs	scrub	shell	Opens the isolated copy through the standalone, registered or linked reader and returns the requested observation.
-rust/crates/embedded/src/scrub/offline.rs	checkpoint	shell	Reads the fixed root, reports header or digest damage and checks for its companion image.
+rust/crates/embedded/src/scrub/offline.rs	checkpoint	shell	Reads the fixed root, follows root_check to report header or digest damage and checks for its companion image.
 rust/crates/embedded/src/scrub/offline.rs	directory	shell	Reads relative entries and records the I/O error on failure.
 rust/crates/embedded/src/scrub/offline.rs	empty	shell	Checks a zero-length marker without opening its contents.
 rust/crates/embedded/src/scrub/offline.rs	entries	shell	Reads immediate UTF-8 entry names after checking the directory without following links.
@@ -11011,6 +11011,7 @@ rust/crates/embedded/src/scrub/offline.rs	identify	shell	Reads publication marke
 rust/crates/embedded/src/scrub/offline.rs	image	shell	Checks the image header and reports an absent companion root.
 rust/crates/embedded/src/scrub/offline.rs	image_entry	shell	Splits the staging suffix, checks non-birth IDs with digest_name and dispatches through classify_image.
 rust/crates/embedded/src/scrub/offline.rs	images	shell	Visits every classified entry and reports a missing checkpoint when no root has a companion.
+rust/crates/embedded/src/scrub/offline.rs	is_ok	shell	Passes every finding, including recoverable work, to report_clean.
 rust/crates/embedded/src/scrub/offline.rs	is_store_directory	shell	Reports whether the immediate names identify a store or an interrupted layout.
 rust/crates/embedded/src/scrub/offline.rs	journal	shell	Checks the generation, passes manifest IDs to digest_name and visits each remaining journal object.
 rust/crates/embedded/src/scrub/offline.rs	journal_object	shell	Routes journal file names to their envelope or fixed size checks.

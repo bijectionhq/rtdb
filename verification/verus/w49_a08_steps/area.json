@@ -25,7 +25,9 @@
     "proof::laws::key_has_manifest_room": "verification/verus/w49_a08_steps/laws.rs",
     "proof::laws::a_conflicting_retry_cannot_reuse_a_plan": "verification/verus/w49_a08_steps/laws.rs",
     "proof::offline_w49_step::digest_digit": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
-    "proof::offline_w49_step::digest_name": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs"
+    "proof::offline_w49_step::digest_name": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::offline_w49_step::report_clean": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::offline_w49_step::root_check": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs"
   },
   "controls": {
     "w49-a08-admission-reuse-plan": {
@@ -194,6 +196,40 @@
         {
           "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
           "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w49-a08-offline-report-clean": {
+      "defect": "Reports a single outstanding finding as a clean scrub.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "    findings.is_empty()",
+          "replace": "    findings.len() <= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "report_clean",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w49-a08-offline-root-check": {
+      "defect": "Lets a birth root bypass the public payload header check.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "    if !header { return RootCheck::InvalidHeader; }",
+          "replace": "    if !header && !birth { return RootCheck::InvalidHeader; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "root_check",
           "category": "postcondition not satisfied"
         }
       ]
