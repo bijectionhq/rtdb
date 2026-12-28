@@ -179,6 +179,15 @@ pub(super) struct OpenedRoot {
     pub(super) resolved: bool,
 }
 
+/// An unresolved head proves nothing. A resolved birth with no publications has no older roots of its own.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (resolved && published),
+))]
+// lean-link: erase_review = RTDB.Erase.ForkScope.NeedsListing
+pub(super) fn needs_listing(resolved: bool, published: bool) -> bool {
+    resolved && published
+}
+
 /// One root the listing of a walk returned.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
@@ -276,11 +285,14 @@ pub(super) fn collect(opened: &OpenedRoot, listed: &[ListedRoot]) -> Option<Coll
     Some(Collected { newest: Some(opened.at), held })
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-impl From<Collected> for crate::progress::Walk {
-    fn from(walk: Collected) -> Self {
-        Self { newest: walk.newest, held: walk.held.into_iter().collect(), ..Self::default() }
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Collected {
+    /// Hand off the publication boundary together with every position and digest the walk proved.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.0 == self.newest_root(), out.1@ == self.proven(),
+    ))]
+    pub(super) fn into_roots(self) -> (Option<u64>, Vec<(u64, [u8; 32])>) {
+        (self.newest, self.held)
     }
 }
 
@@ -316,16 +328,26 @@ mod tests {
         let good = ListedRoot { at: 4, digest: [4; 32], own: true, settled: true, resolved: true };
         let listed = [
             good,
+            good,
+            ListedRoot { at: 9, digest: [8; 32], ..good },
             ListedRoot { at: 5, digest: [5; 32], own: false, ..good },
             ListedRoot { at: 6, digest: [6; 32], settled: false, ..good },
             ListedRoot { at: 7, digest: [7; 32], resolved: false, ..good },
             ListedRoot { at: 10, digest: [10; 32], ..good },
         ];
         let walk = Walk::from(collect(&opened, &listed).unwrap());
-        assert_eq!(walk, Walk { newest: Some(9), held: [(9, [9; 32]), (4, [4; 32])].into(), ..Walk::default() });
+        assert_eq!(walk, Walk { newest: Some(9), held: [(9, [9; 32]), (9, [8; 32]), (4, [4; 32])].into(), ..Walk::default() });
         assert!(collect(&OpenedRoot { resolved: false, ..opened }, &listed).is_none(), "its history can still publish a covered root");
         let unpublished = Walk::from(collect(&OpenedRoot { published: false, ..opened }, &listed).unwrap());
         assert_eq!(unpublished, Walk::default(), "every root of its own is still to come");
+    }
+
+    #[test]
+    fn only_a_resolved_published_head_needs_the_retained_roots() {
+        assert!(!needs_listing(false, false));
+        assert!(!needs_listing(false, true));
+        assert!(!needs_listing(true, false));
+        assert!(needs_listing(true, true));
     }
 
     #[test]

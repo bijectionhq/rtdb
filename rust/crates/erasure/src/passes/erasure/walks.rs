@@ -25,7 +25,8 @@ use rtdb_value::{coord::Lsn, error::Result, timestamp::Timestamp, key_id::KeyId}
 use uuid::Uuid;
 
 use super::{
-    audit::AuditedRoots, images, joins::{Inspection, ListedRoot, OpenedRoot, OwedRoot, collect, inspect_image, proves_birth},
+    audit::AuditedRoots, images,
+    joins::{Collected, Inspection, ListedRoot, OpenedRoot, OwedRoot, collect, inspect_image, needs_listing, proves_birth},
     plan::{ErasePlan, Erased, Member},
 };
 use crate::{ErasureStorage, passes::{collection::current_roots_unbounded, collector::Collector}, progress::{EraseEvidence, EraseProgress, EraseProgressRecords, Walk}};
@@ -34,6 +35,13 @@ use crate::{ErasureStorage, passes::{collection::current_roots_unbounded, collec
 mod walk_step;
 
 type Roots = BTreeSet<(u64, [u8; 32])>;
+
+impl From<Collected> for Walk {
+    fn from(walk: Collected) -> Self {
+        let (newest, held) = walk.into_roots();
+        Self { newest, held: held.into_iter().collect(), ..Self::default() }
+    }
+}
 
 /// The rows that `child` was born with, as its register says once the birth is admitted. The register takes one birth and never
 /// another, and it outlives the birth object and the parent.
@@ -279,7 +287,7 @@ impl Collector {
             at: member.through.0, digest: member.root_digest(), published: member.published,
             resolved: !member.owing && self.resolves(&member.catalog, &resolutions, &closed).await?,
         };
-        if !opened.resolved || !opened.published { return Ok(collect(&opened, &[]).map(Walk::from)); }
+        if !needs_listing(opened.resolved, opened.published) { return Ok(collect(&opened, &[]).map(Walk::from)); }
 
         let store = self.storage.store();
         let database = member.database;

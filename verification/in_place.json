@@ -30483,12 +30483,14 @@
         "rtdb_erasure::passes::erasure::images::images_w34_step::history_left": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
         "rtdb_erasure::passes::erasure::images::images_w34_step::holds_upload": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
         "rtdb_erasure::passes::erasure::images::images_w34_step::newest_root_answers": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
+        "rtdb_erasure::passes::erasure::joins::Collected::into_roots": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::ListedRoot::is_readable": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::StagingCheck::finish": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::all_judged": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::audit_judged": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::collect": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::inspect_image": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "rtdb_erasure::passes::erasure::joins::needs_listing": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::pass_due": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::proves_birth": "rust/crates/erasure/src/passes/erasure/joins.rs",
         "rtdb_erasure::passes::erasure::joins::starts_clean": "rust/crates/erasure/src/passes/erasure/joins.rs",
@@ -30865,6 +30867,18 @@
           "file": "rust/crates/erasure/src/overlooked.rs",
           "find": "Some(earliest) => earliest <= t_e ||",
           "replace": "Some(earliest) => earliest < t_e ||"
+        },
+        "a_walk_forgets_its_proven_roots": {
+          "function": "rtdb_erasure::passes::erasure::joins::Collected::into_roots",
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "find": "(self.newest, self.held)",
+          "replace": "(self.newest, Vec::new())"
+        },
+        "a_walk_lists_unresolved_roots": {
+          "function": "rtdb_erasure::passes::erasure::joins::needs_listing",
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "find": "    resolved && published\n}",
+          "replace": "    published\n}"
         },
         "accept_a_retirement_at_the_bound": {
           "function": "rtdb_erasure::passes::erasure::retained::retired_after",

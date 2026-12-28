@@ -168,6 +168,13 @@
     "theorem": "link_is_settled"
   },
   {
+    "name": "a_resolved_birth_requires_a_listing",
+    "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "find": "ensures out == (resolved && published),",
+    "replace": "ensures out == resolved,",
+    "theorem": "link_needs_listing"
+  },
+  {
     "name": "another_digest_uses_the_opened_image",
     "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
     "find": "    at == opened && same_digest\n",

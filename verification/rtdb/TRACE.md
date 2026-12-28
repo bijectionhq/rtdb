@@ -1087,7 +1087,7 @@ The table says what is registered. A run record says what passed.
 | [`erase_deadline`](../verus/erase_deadline/area.json) | 7 | 4 | `rust/crates/erasure/src/passes/erasure/deadline.rs` |
 | [`erase_due`](../verus/erase_due/area.json) | 8 | 7 | `rust/crates/writer/src/pipeline/erasure/finish_run.rs`, `rust/crates/writer/src/pipeline/writer/commit_run.rs` |
 | [`erase_fences`](../verus/erase_fences/area.json) | 3 | 2 | `rust/crates/erase-ledger/src/mark_step.rs` |
-| [`erase_joins`](../verus/erase_joins/area.json) | 23 | 23 | `rust/crates/erasure/src/passes/erasure/answers/retirement.rs`, `rust/crates/erasure/src/passes/erasure/joins.rs` |
+| [`erase_joins`](../verus/erase_joins/area.json) | 26 | 26 | `rust/crates/erasure/src/passes/erasure/answers/retirement.rs`, `rust/crates/erasure/src/passes/erasure/joins.rs` |
 | [`erase_last_word`](../verus/erase_last_word/area.json) | 28 | 24 | `rust/crates/erase-ledger/src/purge_archive/receipt_step.rs`, `rust/crates/gc/src/last_word.rs` |
 | [`erase_limits`](../verus/erase_limits/area.json) | 15 | 15 | `rust/crates/erase-ledger/src/erase_ledger/limits.rs` |
 | [`erase_mark`](../verus/erase_mark/area.json) | 29 | 32 | `rust/crates/erase-ledger/src/masking_mark/decision.rs` |

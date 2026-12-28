@@ -136,6 +136,24 @@ def startsClean (walked : Bool) (newest : Option Nat) (held : Bool) (at_ : Nat) 
 def provesBirth (newest : Option Nat) (held : Bool) (at_ : Nat) (knew : Bool) : Bool :=
   startsClean (held || knew) newest held at_
 
+def NeedsListing (resolved published : Bool) : Prop :=
+  resolved = true ∧ published = true
+
+/-- A resolved walk that skipped the listing had no publications.
+It can cover a birth by position exactly when it knew the debts through that position. -/
+theorem skipped_listing_requires_debt_coverage {resolved published : Bool}
+    (clean : resolved = true) (skipped : ¬ NeedsListing resolved published)
+    (top pos : Nat) (knew : Bool) :
+    provesBirth (if published then some top else none) false pos knew = knew := by
+  have unpublished : published = false := by
+    cases published
+    · rfl
+    · exact (skipped ⟨clean, rfl⟩).elim
+  rw [unpublished]
+  cases knew <;> rfl
+
+#print axioms skipped_listing_requires_debt_coverage
+
 inductive Evidence where
   | unknown
   | empty

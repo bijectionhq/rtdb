@@ -54,6 +54,10 @@ theorem link_is_settled (owed : Nat) :
     is_settled owed ↔ ForkScope.Settled owed := by
   simp [is_settled, ForkScope.Settled]
 
+theorem link_needs_listing (resolved published : Bool) :
+    needs_listing resolved published ↔ ForkScope.NeedsListing resolved published := by
+  cases resolved <;> cases published <;> simp [needs_listing, ForkScope.NeedsListing]
+
 theorem link_opens_listed (pos opened : Nat) (same readable : Bool) :
     opens_listed pos opened same readable ↔ ForkScope.Reopen pos opened same readable := by
   cases same <;> cases readable <;> simp [opens_listed, is_opened, ForkScope.Reopen]
@@ -67,6 +71,8 @@ theorem link_debt_spec {T R E : Type} [Nonempty T] [Nonempty R] [Nonempty E]
 
 #print axioms link_is_masked
 #print axioms link_is_settled
+#print axioms link_needs_listing
+#print axioms ForkScope.skipped_listing_requires_debt_coverage
 #print axioms link_opens_listed
 #print axioms link_debt_spec
 #print axioms ForkScope.omission_requires_a_mask_or_receipt

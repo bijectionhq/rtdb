@@ -60,8 +60,21 @@ fn a_collected_walk_proves_clean_births(
         opened.resolved ==> forall|root: (u64, [u8; 32])| (opened.published ==> opened.at < root.0) ==> !#[trigger] covered(root),
 {
     if let Some(walk) = production::collect(&opened, listed) {
-        assert(walk.proven().contains(birth) ==> !covered(birth));
-        assert((walk.newest_root() matches Some(newest) ==> newest < birth.0) ==> !covered(birth));
+        let (newest, held) = walk.into_roots();
+        assert(held@.contains(birth) ==> !covered(birth));
+        assert((newest matches Some(top) ==> top < birth.0) ==> !covered(birth));
+    }
+}
+
+/// When the caller skips the listing, no published root can gain credit from an empty list.
+fn skipping_the_listing_names_no_root(opened: production::OpenedRoot) {
+    if !production::needs_listing(opened.resolved, opened.published) {
+        let result = production::collect(&opened, &[]);
+        assert(result.is_some() == opened.resolved);
+        if let Some(walk) = result {
+            let (newest, held) = walk.into_roots();
+            assert(!opened.published && newest is None && held@.len() == 0);
+        }
     }
 }
 

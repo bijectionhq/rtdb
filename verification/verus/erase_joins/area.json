@@ -27,12 +27,39 @@
     "proof::a_pass_that_is_not_due_judged_every_root": "verification/verus/erase_joins/proof.rs",
     "proof::a_walk_that_tells_knew_the_first_owed_root": "verification/verus/erase_joins/proof.rs",
     "proof::production::collect": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::production::needs_listing": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::production::Collected::into_roots": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::skipping_the_listing_names_no_root": "verification/verus/erase_joins/proof.rs",
     "proof::production::ListedRoot::is_readable": "rust/crates/erasure/src/passes/erasure/joins.rs",
     "proof::a_collected_walk_proves_clean_births": "verification/verus/erase_joins/proof.rs",
     "proof::an_accepted_birth_is_clean": "verification/verus/erase_joins/proof.rs",
     "proof::an_unwalked_owner_proves_nothing": "verification/verus/erase_joins/proof.rs"
   },
   "controls": {
+    "skip_the_listing_of_a_published_database": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "find": "    resolved && published\n}",
+        "replace": "    resolved && !published\n}"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "needs_listing", "category": "postcondition not satisfied"}]
+    },
+    "forget_the_publication_boundary": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "find": "(self.newest, self.held)",
+        "replace": "(None, self.held)"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "into_roots", "category": "postcondition not satisfied"}]
+    },
+    "forget_the_proven_digests": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "find": "(self.newest, self.held)",
+        "replace": "(self.newest, Vec::new())"
+      }],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "into_roots", "category": "postcondition not satisfied"}]
+    },
     "a_missing_image_is_clean": {
       "mutate": [{
         "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
