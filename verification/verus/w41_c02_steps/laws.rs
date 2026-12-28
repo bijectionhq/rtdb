@@ -1,7 +1,7 @@
 //! Composition laws for the steps of births, IAM sections, submissions, parked heads, data pages, names and duties.
 
 use crate::{
-    iam_w41_step, keyed_page_w41_step, operator_w41_step, root_objects_w41_step, submit_w41_step, trust_roots_w41_step,
+    iam_w41_step, keyed_page_w41_step, operator_w41_step, root_objects_w41_step, submit_step, trust_roots_w41_step,
 };
 use vstd::prelude::*;
 
@@ -32,10 +32,10 @@ proof fn sections_have_slots_of_their_own(section: iam_w41_step::CellSection, ot
 {
 }
 
-/// No fence is dropped on the way to the wire, and only a submission of the routed log is carried.
-proof fn a_fence_is_never_carried(same_log: bool, fenced: bool)
-    ensures submit_w41_step::bound_as(same_log, fenced) is Carried ==> same_log && !fenced,
+fn a_submission_binds_one_log(bound: &[u8; 32], first: &[u8; 32], second: &[u8; 32]) -> (both: bool)
+    ensures both <==> (bound@ == first@ && first@ == second@),
 {
+    submit_step::same_log(bound, first) && submit_step::same_log(bound, second)
 }
 
 /// A birth that a published root replaces is never ranked as a published root itself. Only the birth of an empty database reads none.

@@ -1,4 +1,4 @@
-use crate::{db_writer_w50_step, index_derive_w50_step, judgment_w50_step, record_w50_step, replay_w50_step, witness_w50_step};
+use crate::{db_writer_w50_step, index_derive_w50_step, judgment_step, record_w50_step, replay_w50_step, witness_w50_step};
 use vstd::prelude::*;
 
 verus! {
@@ -12,11 +12,11 @@ proof fn unrooted_opening_starts_at_birth(floor: u64)
 {
 }
 
-proof fn publication_requires_a_record(changed: bool, claims: bool, receipt: bool)
-    ensures
-        !judgment_w50_step::answers_noop_spec(changed, true, !claims, true),
-        record_w50_step::requires_frame_spec(receipt, true, false, false, false, false, false),
+fn publication_requires_a_record(receipt: bool, settlement: bool) -> (record: bool)
+    ensures record == (receipt || settlement),
 {
+    let validation = judgment_step::answer_validation(settlement);
+    record_w50_step::requires_frame(receipt, !validation, false, false, false)
 }
 
 proof fn correction_requires_erase_and_complete_evidence(shared: bool, rows: bool, erased: bool, remaining: usize, signed: usize)

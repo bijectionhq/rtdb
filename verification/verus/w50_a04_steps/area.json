@@ -21,7 +21,7 @@
     "proof::replay_w50_step::unwritten_birth": "rust/crates/tx/src/replay/replay_w50_step.rs",
     "proof::replay_w50_step::keep_opening": "rust/crates/tx/src/replay/replay_w50_step.rs",
     "proof::index_derive_w50_step::joins_correction": "rust/crates/tx/src/index_derive/index_derive_w50_step.rs",
-    "proof::judgment_w50_step::answers_noop": "rust/crates/tx/src/transact/adapter_resolve/judgment/judgment_w50_step.rs",
+    "proof::judgment_step::answer_validation": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
     "proof::record_w50_step::requires_frame": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs",
     "proof::record_w50_step::ordinals_complete": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs",
     "proof::witness_w50_step::reads_images": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs",
@@ -119,18 +119,18 @@
       ]
     },
     "w50-a04-answers-noop": {
-      "defect": "Return a committed answer for an unsettled publication.",
+      "defect": "Answers a validation even when publication needs settlement.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/judgment/judgment_w50_step.rs",
-          "find": "no_claims && !publication",
-          "replace": "no_claims || !publication"
+          "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
+          "find": "    !settlement\n}",
+          "replace": "    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/judgment/judgment_w50_step.rs",
-          "function": "answers_noop",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
+          "function": "answer_validation",
           "category": "postcondition not satisfied"
         }
       ]
@@ -216,6 +216,23 @@
         {
           "file": "rust/crates/tx/src/transact/db_writer/db_writer_w50_step.rs",
           "function": "missing_signature",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_requires_a_record_broken": {
+      "defect": "Treats an unreleased settlement as released and loses its frame.",
+      "mutate": [
+        {
+          "file": "verification/verus/w50_a04_steps/laws.rs",
+          "find": "requires_frame(receipt, !validation, false, false, false)",
+          "replace": "requires_frame(receipt, !validation, true, false, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w50_a04_steps/laws.rs",
+          "function": "publication_requires_a_record",
           "category": "postcondition not satisfied"
         }
       ]

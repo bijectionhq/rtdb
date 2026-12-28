@@ -374,7 +374,6 @@
         "rtdb_adapter_api::typed::submit::submit_step::units_fit": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
         "rtdb_adapter_api::typed::submit::submit_step::valid_start": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
         "rtdb_adapter_api::typed::submit::submit_step::vector_dims": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
-        "rtdb_adapter_api::typed::submit::submit_w41_step::binding": "rust/crates/adapter-api/src/typed/submit/submit_w41_step.rs",
         "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::named": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
         "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::ordinal": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
         "rtdb_adapter_api::typed::submit_refusal::submit_refusal_step::report": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
@@ -3602,10 +3601,10 @@
           "defect": "Tells a retired basis without its floor."
         },
         "w41-c02-submit-binding": {
-          "function": "rtdb_adapter_api::typed::submit::submit_w41_step::binding",
-          "file": "rust/crates/adapter-api/src/typed/submit/submit_w41_step.rs",
-          "find": "    if fenced { Binding::Fenced } else",
-          "replace": "    if fenced { Binding::Carried } else"
+          "function": "rtdb_adapter_api::typed::submit::submit_step::same_log",
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "find": "            return false;",
+          "replace": "            return true;"
         },
         "w41-c09-lineage-claim-of": {
           "function": "rtdb_adapter_api::evidence::lineage::lineage_w41_step::claim_of",
@@ -103525,7 +103524,6 @@
         "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::read_through": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
         "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::record_debt": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
         "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::valid_epoch": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
-        "rtdb_tx::transact::adapter_resolve::judgment::judgment_w50_step::answers_noop": "rust/crates/tx/src/transact/adapter_resolve/judgment/judgment_w50_step.rs",
         "rtdb_tx::transact::adapter_resolve::licence::licensed": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
         "rtdb_tx::transact::adapter_resolve::licence::names": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
         "rtdb_tx::transact::adapter_resolve::licence::ruling": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
@@ -108276,10 +108274,10 @@
           "replace": "units_agree.is_some()"
         },
         "w50-a04-answers-noop": {
-          "function": "rtdb_tx::transact::adapter_resolve::judgment::judgment_w50_step::answers_noop",
-          "file": "rust/crates/tx/src/transact/adapter_resolve/judgment/judgment_w50_step.rs",
-          "find": "no_claims && !publication",
-          "replace": "no_claims || !publication"
+          "function": "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::answer_validation",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
+          "find": "    !settlement\n}",
+          "replace": "    true\n}"
         },
         "w50-a04-joins-correction": {
           "function": "rtdb_tx::index_derive::index_derive_w50_step::joins_correction",

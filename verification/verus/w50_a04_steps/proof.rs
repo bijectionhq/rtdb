@@ -5,8 +5,8 @@
 mod replay_w50_step;
 #[path = "../../../rust/crates/tx/src/index_derive/index_derive_w50_step.rs"]
 mod index_derive_w50_step;
-#[path = "../../../rust/crates/tx/src/transact/adapter_resolve/judgment/judgment_w50_step.rs"]
-mod judgment_w50_step;
+#[path = "../../../rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs"]
+mod judgment_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/replay/replay_w50_step.rs"]
 mod record_w50_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/witness/witness_w50_step.rs"]

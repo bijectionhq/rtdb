@@ -6,8 +6,8 @@ mod operator_w41_step;
 mod feed_w41_step;
 #[path = "../../../rust/crates/iam/src/iam_w41_step.rs"]
 mod iam_w41_step;
-#[path = "../../../rust/crates/adapter-api/src/typed/submit/submit_w41_step.rs"]
-mod submit_w41_step;
+#[path = "../../../rust/crates/adapter-api/src/typed/submit/submit_step.rs"]
+mod submit_step;
 #[path = "../../../rust/crates/gc/src/root_objects_w41_step.rs"]
 mod root_objects_w41_step;
 #[path = "../../../rust/crates/format/src/keyed_page/keyed_page_w41_step.rs"]

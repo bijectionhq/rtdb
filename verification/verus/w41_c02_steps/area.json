@@ -24,7 +24,7 @@
     "proof::iam_w41_step::cell_section": "rust/crates/iam/src/iam_w41_step.rs",
     "proof::iam_w41_step::takes_control": "rust/crates/iam/src/iam_w41_step.rs",
     "proof::iam_w41_step::resource_key": "rust/crates/iam/src/iam_w41_step.rs",
-    "proof::submit_w41_step::binding": "rust/crates/adapter-api/src/typed/submit/submit_w41_step.rs",
+    "proof::submit_step::same_log": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::root_objects_w41_step::is_birth_root": "rust/crates/gc/src/root_objects_w41_step.rs",
     "proof::root_objects_w41_step::inherits": "rust/crates/gc/src/root_objects_w41_step.rs",
     "proof::keyed_page_w41_step::sole": "rust/crates/format/src/keyed_page/keyed_page_w41_step.rs",
@@ -38,7 +38,7 @@
     "proof::disposal_step::disposal_time": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",
     "proof::laws::only_a_signed_birth_answers_signed": "verification/verus/w41_c02_steps/laws.rs",
     "proof::laws::sections_have_slots_of_their_own": "verification/verus/w41_c02_steps/laws.rs",
-    "proof::laws::a_fence_is_never_carried": "verification/verus/w41_c02_steps/laws.rs",
+    "proof::laws::a_submission_binds_one_log": "verification/verus/w41_c02_steps/laws.rs",
     "proof::laws::an_inherited_birth_is_ranked_as_a_birth": "verification/verus/w41_c02_steps/laws.rs",
     "proof::laws::a_longer_key_takes_no_less": "verification/verus/w41_c02_steps/laws.rs",
     "proof::laws::a_leaf_over_ranges_binds_no_name": "verification/verus/w41_c02_steps/laws.rs"
@@ -130,18 +130,18 @@
       ]
     },
     "w41-c02-submit-binding": {
-      "defect": "Drops the fence of a submission on the way to the wire.",
+      "defect": "Accepts a submission routed to another log.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/typed/submit/submit_w41_step.rs",
-          "find": "    if fenced { Binding::Fenced } else",
-          "replace": "    if fenced { Binding::Carried } else"
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "find": "            return false;",
+          "replace": "            return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/typed/submit/submit_w41_step.rs",
-          "function": "binding",
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "function": "same_log",
           "category": "postcondition not satisfied"
         }
       ]
@@ -227,6 +227,23 @@
         {
           "file": "rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs",
           "function": "binds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_submission_binds_one_log_broken": {
+      "defect": "Checks the first destination twice and accepts a different second log.",
+      "mutate": [
+        {
+          "file": "verification/verus/w41_c02_steps/laws.rs",
+          "find": "submit_step::same_log(bound, second)",
+          "replace": "submit_step::same_log(bound, first)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w41_c02_steps/laws.rs",
+          "function": "a_submission_binds_one_log",
           "category": "postcondition not satisfied"
         }
       ]
