@@ -40,6 +40,7 @@
     "proof::laws::position_round_trip": "verification/verus/wire_rules/laws.rs",
     "proof::laws::position_reencodes": "verification/verus/wire_rules/laws.rs",
     "proof::laws::permit_frames_preserve_distinct_identities": "verification/verus/wire_rules/laws.rs",
+    "proof::pool_rule::pool_field_step": "rust/crates/wire/src/pool_rule.rs",
     "proof::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
     "proof::pool_rule::selector_fields": "rust/crates/wire/src/pool_rule.rs",
     "proof::pool_rule::read_selector": "rust/crates/wire/src/pool_rule.rs",
@@ -82,6 +83,23 @@
     "proof::admission_rule::route_identifier": "rust/crates/wire/src/admission_rule.rs"
   },
   "controls": {
+    "database_pool_trailing_bytes": {
+      "defect": "Permit extra bytes after the declared pool name.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/pool_rule.rs",
+          "find": "if width as usize != remaining",
+          "replace": "if width as usize > remaining"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/pool_rule.rs",
+          "function": "pool_field_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "source_as_sequence": {
       "defect": "The Cell source identifier replaces its sequence.",
       "mutate": [

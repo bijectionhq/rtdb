@@ -66,6 +66,14 @@ pub fn take_database_target(metadata: &mut MetadataMap) -> Result<Option<Databas
         return Err(Status::invalid_argument("The request names both its target database and a target pool"));
     }
     let bytes = value.to_bytes().map_err(|_| invalid())?;
+    let selection = database_selection(&bytes)?;
+    metadata.remove_bin(DATABASE_TARGET_HEADER);
+    Ok(Some(selection))
+}
+
+fn database_selection(bytes: &[u8]) -> Result<DatabaseSelection, Status> {
+    use pool_rule::PoolField;
+    let invalid = || Status::invalid_argument("Invalid target database metadata");
     let (id, rest) = bytes.split_first_chunk::<16>().ok_or_else(invalid)?;
     let ([has_generation, width], rest) = rest.split_first_chunk::<2>().ok_or_else(invalid)?;
     let (told, pool) = match *has_generation {
@@ -76,12 +84,12 @@ pub fn take_database_target(metadata: &mut MetadataMap) -> Result<Option<Databas
         }
         _ => return Err(invalid()),
     };
-    if usize::from(*width) != pool.len() { return Err(invalid()); }
-    let granted_pool = if pool.is_empty() { None } else {
-        Some(PoolName::try_from(std::str::from_utf8(pool).map_err(|_| invalid())?.to_owned()).map_err(|_| invalid())?)
+    let granted_pool = match pool_rule::pool_field_step(*width, pool.len()) {
+        PoolField::WrongLength => return Err(invalid()),
+        PoolField::Absent => None,
+        PoolField::Named => Some(PoolName::try_from(std::str::from_utf8(pool).map_err(|_| invalid())?.to_owned()).map_err(|_| invalid())?),
     };
-    metadata.remove_bin(DATABASE_TARGET_HEADER);
-    Ok(Some(DatabaseSelection { target: DatabaseTarget { database: DatabaseId(*id), told }, granted_pool }))
+    Ok(DatabaseSelection { target: DatabaseTarget { database: DatabaseId(*id), told }, granted_pool })
 }
 
 fn set_target<T>(request: &mut Request<T>, selector: Selector<&PoolName>) {

@@ -117972,6 +117972,7 @@
         "rtdb_wire::fields_rule::nested_frame": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::pool_relay::pool_relay_step::same_path": "rust/crates/wire/src/pool_relay_step.rs",
         "rtdb_wire::pool_relay::pool_relay_w44_step::in_directory": "rust/crates/wire/src/pool_relay/pool_relay_w44_step.rs",
+        "rtdb_wire::pool_rule::pool_field_step": "rust/crates/wire/src/pool_rule.rs",
         "rtdb_wire::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
         "rtdb_wire::pool_rule::read_selector": "rust/crates/wire/src/pool_rule.rs",
         "rtdb_wire::pool_rule::selector_fields": "rust/crates/wire/src/pool_rule.rs",
@@ -117993,6 +117994,13 @@
         "rtdb_wire::whole_stream::step::request_step": "rust/crates/wire/src/whole_stream/step.rs"
       },
       "controls": {
+        "database_pool_trailing_bytes": {
+          "function": "rtdb_wire::pool_rule::pool_field_step",
+          "file": "rust/crates/wire/src/pool_rule.rs",
+          "find": "if width as usize != remaining",
+          "replace": "if width as usize > remaining",
+          "defect": "Permit extra bytes after the declared pool name."
+        },
         "wire_unknown_receipt": {
           "function": "rtdb_wire::error_codec::table::decode_step",
           "file": "rust/crates/wire/src/error_codec/table.rs",

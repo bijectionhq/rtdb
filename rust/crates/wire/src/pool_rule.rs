@@ -15,6 +15,21 @@ pub enum SoleHeaderFault {
     Duplicate,
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum PoolField { Absent, Named, WrongLength }
+
+/// The pool name consumes the entire tail of a database target.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is WrongLength <==> width as int != remaining as int,
+    out is Absent <==> (width == 0 && remaining == 0),
+    out is Named <==> (width as int == remaining as int && remaining > 0),
+))]
+pub(crate) fn pool_field_step(width: u8, remaining: usize) -> PoolField {
+    if width as usize != remaining { return PoolField::WrongLength; }
+    if remaining == 0 { PoolField::Absent } else { PoolField::Named }
+}
+
 /// Only a sole selector reaches the decoder, unchanged.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match out {

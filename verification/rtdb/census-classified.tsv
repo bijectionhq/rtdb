@@ -42098,8 +42098,9 @@ rust/crates/wire/src/grpc.rs	detail	shell	passes the anomaly to encode_anomaly
 rust/crates/wire/src/grpc.rs	foreign_anomaly	shell	passes the number of the status to foreign_kind and keeps the message
 rust/crates/wire/src/grpc.rs	grpc_code	shell	passes Kind to verified error_codec::table::grpc_code_number and tonic::Code::from_i32
 rust/crates/wire/src/grpc.rs	with_error_detail	shell	writes the encoded detail into one metadata entry
+rust/crates/wire/src/grpc/pool.rs	database_selection	shell	reads the database and optional generation and parses only the exact pool tail admitted by pool_field_step
 rust/crates/wire/src/grpc/pool.rs	set_target	shell	projects selector_fields into the protobuf and inserts its bytes into the request
-rust/crates/wire/src/grpc/pool.rs	take_database_target	shell	check_sole_header supplies the value; its 16 or 24 bytes are the id and the told generation
+rust/crates/wire/src/grpc/pool.rs	take_database_target	shell	checks the sole database header and excludes simultaneous pool targeting before removing valid metadata
 rust/crates/wire/src/grpc/pool.rs	take_target	shell	check_sole_header supplies the value and read_selector admits the parsed names before metadata removal
 rust/crates/wire/src/grpc/pool.rs	target	shell	passes the direct selector to set_target
 rust/crates/wire/src/grpc/pool.rs	target_database	shell	encodes the id and the told generation into the request metadata
