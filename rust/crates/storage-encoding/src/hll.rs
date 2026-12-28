@@ -11,6 +11,8 @@ pub(crate) mod register_step;
 pub(crate) mod registers;
 
 use hll_step::Estimator;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 pub const DEFAULT_REGISTER_COUNT: usize = 1024;
 
@@ -18,6 +20,7 @@ pub const DEFAULT_REGISTER_COUNT: usize = 1024;
 const HASHES: f64 = 4_294_967_296.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub struct Hll { bytes: Vec<u8> }
 
 pub fn invalid(message: impl std::fmt::Display) -> Anomaly {
@@ -35,10 +38,25 @@ impl Hll {
         registers::check(&bytes).map_err(|why| Anomaly::from_code(rtdb_value::errors::CORRUPT_HLL, why.reason()))?;
         Ok(Self { bytes })
     }
+}
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl Hll {
+        pub closed spec fn register_bytes(&self) -> Seq<u8> { self.bytes@ }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Hll {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.register_bytes()))]
     pub fn as_bytes(&self) -> &[u8] { &self.bytes }
-    pub fn into_bytes(self) -> Vec<u8> { self.bytes }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.register_bytes()))]
+    pub fn into_bytes(self) -> Vec<u8> { self.bytes }
+}
+
+impl Hll {
     pub fn insert_hash(&mut self, hash: i32) {
         let count = hll_step::register_count(self.bytes.len());
         let bits = count.trailing_zeros();

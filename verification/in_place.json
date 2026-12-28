@@ -97490,7 +97490,10 @@
         "rust/crates/storage-encoding/src/order.rs",
         "rust/crates/storage-encoding/src/coord.rs",
         "rust/crates/storage-encoding/src/object.rs",
-        "rust/crates/storage-encoding/src/exact_sum/coefficient.rs"
+        "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+        "rust/crates/storage-encoding/src/aligned.rs",
+        "rust/crates/storage-encoding/src/hll.rs",
+        "rust/crates/storage-encoding/src/page_layout.rs"
       ],
       "left_out": {
         "rust/crates/storage-encoding/src/keyed.rs": 2
@@ -98087,7 +98090,14 @@
         "rtdb_storage_encoding::page_merge::Part::default": "rust/crates/storage-encoding/src/page_merge.rs",
         "rtdb_storage_encoding::exact_sum::state::ExactSum::default": "rust/crates/storage-encoding/src/exact_sum.rs",
         "rtdb_storage_encoding::exact_sum::state::LinearSum::default": "rust/crates/storage-encoding/src/exact_sum.rs",
-        "rtdb_storage_encoding::exact_sum::DecimalSum::default": "rust/crates/storage-encoding/src/exact_sum.rs"
+        "rtdb_storage_encoding::exact_sum::DecimalSum::default": "rust/crates/storage-encoding/src/exact_sum.rs",
+        "rtdb_storage_encoding::aligned::AlignedFrameRef::as_bytes": "rust/crates/storage-encoding/src/aligned.rs",
+        "rtdb_storage_encoding::aligned::AlignedFrameRef::len": "rust/crates/storage-encoding/src/aligned.rs",
+        "rtdb_storage_encoding::aligned::AlignedFrameRef::is_empty": "rust/crates/storage-encoding/src/aligned.rs",
+        "rtdb_storage_encoding::hll::Hll::as_bytes": "rust/crates/storage-encoding/src/hll.rs",
+        "rtdb_storage_encoding::hll::Hll::into_bytes": "rust/crates/storage-encoding/src/hll.rs",
+        "rtdb_storage_encoding::page_layout::PageLayout::pages": "rust/crates/storage-encoding/src/page_layout.rs",
+        "rtdb_storage_encoding::page_layout::PageLayout::page_count": "rust/crates/storage-encoding/src/page_layout.rs"
       },
       "controls": {
         "sketch_shape_blames_rank": {
@@ -99682,6 +99692,48 @@
           "file": "rust/crates/storage-encoding/src/exact_sum.rs",
           "find": "fn default() -> Self { DecimalSum::empty() }",
           "replace": "fn default() -> Self { let mut value = DecimalSum::empty(); value.contributors = 1; value }"
+        },
+        "frame_discards_payload": {
+          "function": "rtdb_storage_encoding::aligned::AlignedFrameRef::as_bytes",
+          "file": "rust/crates/storage-encoding/src/aligned.rs",
+          "find": "        self.bytes\n    }",
+          "replace": "        &[]\n    }"
+        },
+        "frame_reports_zero_rows": {
+          "function": "rtdb_storage_encoding::aligned::AlignedFrameRef::len",
+          "file": "rust/crates/storage-encoding/src/aligned.rs",
+          "find": "        self.count\n    }",
+          "replace": "        0\n    }"
+        },
+        "singleton_frame_empty": {
+          "function": "rtdb_storage_encoding::aligned::AlignedFrameRef::is_empty",
+          "file": "rust/crates/storage-encoding/src/aligned.rs",
+          "find": "self.count == 0",
+          "replace": "self.count <= 1"
+        },
+        "hll_borrows_empty_bytes": {
+          "function": "rtdb_storage_encoding::hll::Hll::as_bytes",
+          "file": "rust/crates/storage-encoding/src/hll.rs",
+          "find": "&[u8] { &self.bytes }",
+          "replace": "&[u8] { &[] }"
+        },
+        "hll_loses_registers": {
+          "function": "rtdb_storage_encoding::hll::Hll::into_bytes",
+          "file": "rust/crates/storage-encoding/src/hll.rs",
+          "find": "Vec<u8> { self.bytes }",
+          "replace": "Vec<u8> { Vec::new() }"
+        },
+        "layout_hides_pages": {
+          "function": "rtdb_storage_encoding::page_layout::PageLayout::pages",
+          "file": "rust/crates/storage-encoding/src/page_layout.rs",
+          "find": "{ &self.pages }",
+          "replace": "{ &[] }"
+        },
+        "layout_counts_zero_pages": {
+          "function": "rtdb_storage_encoding::page_layout::PageLayout::page_count",
+          "file": "rust/crates/storage-encoding/src/page_layout.rs",
+          "find": "{ self.pages.len() }",
+          "replace": "{ 0 }"
         }
       }
     },

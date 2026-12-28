@@ -32003,7 +32003,6 @@ rust/crates/sql/src/window.rs	window_arguments	shell	Projects call syntax throug
 rust/crates/sql/src/window.rs	window_refusal	shell	Renders each typed call refusal as the existing SQL anomaly
 rust/crates/storage-encoding/src/aligned.rs	build	shell	aligned-directory checks that the adapter lifts infallible rows into the checked builder
 rust/crates/storage-encoding/src/aligned.rs	fmt	shell	aligned-directory checks that the adapter formats the typed frame error
-rust/crates/storage-encoding/src/aligned.rs	is_empty	shell	aligned-directory checks that the adapter reports whether the stored directory count is zero
 rust/crates/storage-encoding/src/aligned.rs	parse	shell	aligned-directory binds the base alignment and magic to header_count and returns the original borrow only after check_directory consumes the frame
 rust/crates/storage-encoding/src/aligned.rs	reserve	shell	growth and relocation decide the sizes; moves the frame to the aligned base
 rust/crates/storage-encoding/src/aligned.rs	row	shell	aligned-directory checks that borrow_row receives the frame, count and index and that the epoch slice alone becomes a fixed-size reference
