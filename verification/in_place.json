@@ -41395,7 +41395,6 @@
         "rtdb_erasure::joins::tells_later": "rust/crates/erasure/src/joins.rs",
         "rtdb_erasure::overlooked::reaches_back": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::overlooked::sweep_begun": "rust/crates/erasure/src/overlooked.rs",
-        "rtdb_erasure::overlooked::took_an_erase": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::overlooked::unread_entry": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::claim_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::log_complete": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
@@ -64559,7 +64558,6 @@
         "rtdb_gc::owed_erase_step::flagged_family": "rust/crates/gc/src/owed_erase_step.rs",
         "rtdb_gc::owed_erase_step::holds_pending": "rust/crates/gc/src/owed_erase_step.rs",
         "rtdb_gc::owed_erase_step::ledger_floor": "rust/crates/gc/src/owed_erase_step.rs",
-        "rtdb_gc::owed_erase_step::lost_start": "rust/crates/gc/src/owed_erase_step.rs",
         "rtdb_gc::owed_erase_step::named_loss": "rust/crates/gc/src/owed_erase_step.rs",
         "rtdb_gc::owed_erase_step::unpublished": "rust/crates/gc/src/owed_erase_step.rs",
         "rtdb_gc::owed_erase_w34_step::masked_above": "rust/crates/gc/src/owed_erase_w34_step.rs",
@@ -65254,12 +65252,6 @@
           "file": "rust/crates/gc/src/owed_erase_step.rs",
           "find": "fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 0 }\n}",
           "replace": "fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 1 }\n}"
-        },
-        "w19_c16_owed_erase_lost_start": {
-          "function": "rtdb_gc::owed_erase_step::lost_start",
-          "file": "rust/crates/gc/src/owed_erase_step.rs",
-          "find": "fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused || certificate\n}",
-          "replace": "fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused\n}"
         },
         "w19_c16_owed_erase_named_loss": {
           "function": "rtdb_gc::owed_erase_step::named_loss",
@@ -151983,7 +151975,6 @@
       ],
       "required": {
         "rtdb_writer_retention::parked_floor::parked_floor_step::cold_image": "rust/crates/writer-retention/src/parked_floor_step.rs",
-        "rtdb_writer_retention::parked_floor::parked_floor_step::end_refusal": "rust/crates/writer-retention/src/parked_floor_step.rs",
         "rtdb_writer_retention::parked_floor::parked_floor_step::floor": "rust/crates/writer-retention/src/parked_floor_step.rs",
         "rtdb_writer_retention::parked_floor::parked_floor_step::projection_witness": "rust/crates/writer-retention/src/parked_floor_step.rs",
         "rtdb_writer_retention::reclaim::reclaim_step::record": "rust/crates/writer-retention/src/reclaim_step.rs",
@@ -152038,12 +152029,6 @@
           "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
           "find": "    match image { None => Err(Refusal::NoWriter),",
           "replace": "    match image { None => Err(Refusal::Gone),"
-        },
-        "w25_c15_parked_floor_end_refusal": {
-          "function": "rtdb_writer_retention::parked_floor::parked_floor_step::end_refusal",
-          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
-          "find": "    if split { Refusal::Ended }",
-          "replace": "    if split { Refusal::Gone }"
         },
         "w25_c15_parked_floor_floor": {
           "function": "rtdb_writer_retention::parked_floor::parked_floor_step::floor",

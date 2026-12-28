@@ -1,9 +1,9 @@
 //! Retiring superseded root objects, `db/<db>/roots/<through>`, one database at a time, as part of its collection pass.
 //!
-//! - The floor it retires below is bounded by the committed head annex, live pins, scoped holds and the published reader lease floor.
-//!   While the head is open, only the time that the log itself folded ends a pin, and every folded hold counts
+//! - The floor it retires below is bounded by the floor that the cell records, live pins, scoped holds and the published reader lease floor.
+//!   While the log is open, only the time that the log itself folded ends a pin, and every folded hold counts
 //!   ([`rtdb_fold_persisted::history::DbHead::live_pins`], `live_scoped_hold_floor`): a paused writer can still send a renewal
-//!   that it admitted before the end, and no clock refuses it. Once the log is sealed and the newest root covers its whole end,
+//!   that it admitted before the end, and no clock refuses it. Once the log is parked and the newest root covers its whole end,
 //!   no such record can come, and a keeper witness the collector fetched itself judges them. So nothing need be written to let
 //!   a parked database's expired pin or hold go.
 //! - A root object is ranked by [`rtdb_reclaim::rank_root_objects`]: never the newest published root's nor the one before it, never
@@ -61,11 +61,11 @@ pub(super) async fn resume_closed(
 pub(super) async fn retire_root_objects(
     store: &Arc<UnitStore>, retirement: &rtdb_unit_store::retirement::ObjectRetirement,
     domain: &str, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid,
-    witnessed: Option<rtdb_domain::lapse::WitnessedLower>, head: &Versioned<Head>, facts: &dyn rtdb_frame_evidence::frame_facts::FrameFacts,
-    codec: &'static dyn rtdb_fold_persisted::HeadExtension, replication: rtdb_log::physical::Replication,
+    witnessed: Option<rtdb_domain::lapse::WitnessedLower>, seen: &SeenDatabase, log: &dyn RtdbLog,
+    codec: &'static dyn rtdb_fold_persisted::HeadExtension,
     before: Option<u64>,
 ) -> Result<usize> {
-    let restorable = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
+    let restorable = seen.floor();
     let records = CollectionRecords::new(store.as_ref());
     let Some(registry) = records.read_root_register(db).await? else { return Ok(0) };
     let cut = retained_cut(db, Some(&registry));
@@ -78,18 +78,18 @@ pub(super) async fn retire_root_objects(
     }
     // Root objects are kept while any generation the database still stores is uncertified (Pass D law 5).
     let rooted = super::newest_rooted(store.as_ref(), db).await?;
-    if StoredGenerations::read(store.as_ref(), domain, db, rooted).await?.stored() != Coverage::Known {
+    if StoredGenerations::read(store.as_ref(), domain, db, log, rooted).await?.stored() != Coverage::Known {
         return Ok(0);
     }
-    let ranking = rank_inventory(store, domain, names, cache, db, witnessed, head, facts, codec, replication,
+    let ranking = rank_inventory(store, domain, names, cache, db, witnessed, seen, log, codec,
         restorable, &records, newest, objects, cut).await?;
     retire_ranked(store, retirement, db, before, &records, registry, &inventory, ranking).await
 }
 
 async fn rank_inventory(
     store: &Arc<UnitStore>, domain: &str, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid,
-    witnessed: Option<rtdb_domain::lapse::WitnessedLower>, head: &Versioned<Head>, facts: &dyn rtdb_frame_evidence::frame_facts::FrameFacts,
-    codec: &'static dyn rtdb_fold_persisted::HeadExtension, replication: rtdb_log::physical::Replication,
+    witnessed: Option<rtdb_domain::lapse::WitnessedLower>, seen: &SeenDatabase, log: &dyn RtdbLog,
+    codec: &'static dyn rtdb_fold_persisted::HeadExtension,
     restorable: RestorableFloor, records: &CollectionRecords<'_>, newest: &durable_roots::RootRef,
     objects: &[(ObjectKey, ColdRoot)], cut: RootSet,
 ) -> Result<RootRankingInput> {
@@ -99,15 +99,19 @@ async fn rank_inventory(
         restorable.time_micros, catalog.fold().read_floor().0, newest.root_publish.t_through.0,
         meta.as_ref().map(|meta| meta.readable_window().as_micros()), newest.root_publish.reader_lease_floor.0,
     )));
+    let parked_through = match seen.state {
+        State::Writing(_) => None,
+        State::Parked { through, .. } | State::Closed { through } | State::Lost { through } => Some(through),
+    };
     let witnessed = witnessed.filter(|_| root_objects_w50_step::is_fenced(
-        matches!(head.value, Head::Open { .. }), head.value.recorded().0, newest.through.0,
+        parked_through.is_none(), parked_through.map_or(0, |through| through.0), newest.through.0,
     ));
     let scoped_hold_floor = meta.as_ref().and_then(|meta| meta.live_scoped_hold_floor(witnessed));
     let pin_floor = meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min());
     let tagged: BTreeSet<ObjectKey> = records.claims(db).await?.into_keys().collect();
     let (fork_edge_roots, birth_roots) = lineage_protected_roots(store.as_ref(), db).await?.into_value();
     let listed: Vec<RootObjectInfo> = objects.iter().map(|(key, root)| listed_root(key, root)).collect();
-    let replacement = retained_replacement(store, domain, db, head, facts, replication, newest, &catalog, meta.as_ref(),
+    let replacement = retained_replacement(store, domain, db, seen, log, newest, &catalog, meta.as_ref(),
         restorable, pin_floor, scoped_hold_floor, objects).await?;
     Ok(RootRankingInput {
         database: db,
@@ -125,8 +129,7 @@ async fn rank_inventory(
 }
 
 async fn retained_replacement(
-    store: &Arc<UnitStore>, domain: &str, db: Uuid, head: &Versioned<Head>,
-    facts: &dyn rtdb_frame_evidence::frame_facts::FrameFacts, replication: rtdb_log::physical::Replication,
+    store: &Arc<UnitStore>, domain: &str, db: Uuid, seen: &SeenDatabase, log: &dyn RtdbLog,
     newest: &durable_roots::RootRef, catalog: &BoundedCatalog, meta: Option<&rtdb_fold_persisted::history::DbHead>,
     restorable: RestorableFloor, pin_floor: Option<Timestamp>, scoped_hold_floor: Option<Timestamp>,
     objects: &[(ObjectKey, ColdRoot)],
@@ -137,10 +140,10 @@ async fn retained_replacement(
         raised.position, raised.time.0, meta.placed(), restorable.position, restorable.time_micros,
         pin_floor.map(|pin| pin.0), scoped_hold_floor.map(|held| held.0),
     ) else { return Ok(None) };
-    if !present_recovery_basis(head, newest)? { return Ok(None); }
+    if !present_recovery_basis(seen, newest)? { return Ok(None); }
     if !root_serves_pruned_floor(newest, catalog, required, raised.time).await? { return Ok(None); }
-    if rtdb_reclaim_ledger::seal_archive::Archive::new(store.as_ref(), domain, db, replication)
-        .signed_floor(Version(required), newest.through, facts).await?.is_none() {
+    if rtdb_reclaim_ledger::seal_archive::Archive::new(store.as_ref(), domain, db, log)
+        .home(Version(required), newest.through).await?.is_none() {
         return Ok(None);
     }
     let materialized_birth = materialized_birth(objects, meta.fork_edge().is_some());
@@ -228,22 +231,9 @@ fn listed_root(key: &ObjectKey, root: &ColdRoot) -> RootObjectInfo {
 }
 
 /// The pruned root must have become a checked recovery basis before it can replace an older one.
-fn present_recovery_basis(head: &Versioned<Head>, newest: &durable_roots::RootRef) -> Result<bool> {
-    match &head.value {
-        Head::Open { genesis, .. } => follows_checkpoint_of(&genesis.predecessor, newest),
-        Head::Sealed { cut, .. } => names_image(cut.through, &cut.opaque_root_digest, newest),
-        Head::Ended { .. } => Ok(false),
-    }
-}
-
-/// Whether the open segment follows a checkpoint of `newest`.
-fn follows_checkpoint_of(predecessor: &rtdb_log::physical::Predecessor, newest: &durable_roots::RootRef) -> Result<bool> {
-    let checkpoint = match predecessor {
-        rtdb_log::physical::Predecessor::Checkpoint(checkpoint)
-        | rtdb_log::physical::Predecessor::Segment { checkpoint: Some(checkpoint), .. } => checkpoint,
-        _ => return Ok(false),
-    };
-    names_image(checkpoint.through, &checkpoint.opaque_root_digest, newest)
+fn present_recovery_basis(seen: &SeenDatabase, newest: &durable_roots::RootRef) -> Result<bool> {
+    let Some(root) = seen.root.as_ref().filter(|_| !seen.ended()) else { return Ok(false) };
+    names_image(root.cursor().through(), &root.digest(), newest)
 }
 
 /// Whether a cut at `through` that states `digest` is the one of `newest`.

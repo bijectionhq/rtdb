@@ -1,5 +1,5 @@
 {
-  "summary": "A ledger gap requires a spent id or an admitted disposal with the lineage closed and free. A file is passed over only if no version in it can be one that the erase ended, up to its time or by name. A declared loss is recorded without an alert only if the ledger names no erase past the mark and the mark or the surviving point reaches the last masking record.",
+  "summary": "A ledger gap requires a spent id or an admitted disposal with the lineage closed and free. A file is passed over only if no version in it can be one that the erase ended, up to its time or by name.",
   "caller_sources": [
     "rust/crates/erase-ledger/src/failed_read.rs",
     "rust/crates/erasure/src/storage.rs",
@@ -16,10 +16,8 @@
     "proof::laws::only_a_final_read_can_omit_names": "verification/verus/overlooked_erase/laws.rs",
     "proof::overlooked::sweep_begun": "rust/crates/erasure/src/overlooked.rs",
     "proof::overlooked::reaches_back": "rust/crates/erasure/src/overlooked.rs",
-    "proof::overlooked::took_an_erase": "rust/crates/erasure/src/overlooked.rs",
     "proof::laws::a_file_with_an_ended_version_is_visited": "verification/verus/overlooked_erase/laws.rs",
-    "proof::laws::a_file_passed_over_holds_nothing_erased": "verification/verus/overlooked_erase/laws.rs",
-    "proof::laws::a_lost_masking_record_is_told": "verification/verus/overlooked_erase/laws.rs"
+    "proof::laws::a_file_passed_over_holds_nothing_erased": "verification/verus/overlooked_erase/laws.rs"
   },
   "controls": {
     "a_repairable_read_ends_the_search": {
@@ -159,40 +157,6 @@
         {
           "file": "rust/crates/erasure/src/overlooked.rs",
           "function": "reaches_back",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_mark_alone_silences_a_loss": {
-      "defect": "An erase past the surviving point is lost in silence, or one below it raises a false alert.",
-      "mutate": [
-        {
-          "file": "rust/crates/erasure/src/overlooked.rs",
-          "find": "(last_masking > marked && last_masking > survived)",
-          "replace": "(last_masking > marked)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erasure/src/overlooked.rs",
-          "function": "took_an_erase",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_named_erase_is_silent": {
-      "defect": "The ledger names an erase that nobody got, and no alert says so.",
-      "mutate": [
-        {
-          "file": "rust/crates/erasure/src/overlooked.rs",
-          "find": "    named || (last_masking",
-          "replace": "    (last_masking"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erasure/src/overlooked.rs",
-          "function": "took_an_erase",
           "category": "postcondition not satisfied"
         }
       ]

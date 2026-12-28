@@ -37,7 +37,6 @@
     "proof::claim_step::bad_range": "rust/crates/domain/src/claim/claim_step.rs",
     "proof::claim_step::oversized": "rust/crates/domain/src/claim/claim_step.rs",
     "proof::parked_floor_step::cold_image": "rust/crates/writer-retention/src/parked_floor_step.rs",
-    "proof::parked_floor_step::end_refusal": "rust/crates/writer-retention/src/parked_floor_step.rs",
     "proof::parked_floor_step::floor": "rust/crates/writer-retention/src/parked_floor_step.rs",
     "proof::parked_floor_step::projection_witness": "rust/crates/writer-retention/src/parked_floor_step.rs",
     "proof::laws::raw_overflow_wins_even_with_two_bounds": "verification/verus/w25_c15_steps/laws.rs",
@@ -366,23 +365,6 @@
         {
           "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
           "function": "cold_image",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_parked_floor_end_refusal": {
-      "defect": "Loses the split-specific refusal.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
-          "find": "    if split { Refusal::Ended }",
-          "replace": "    if split { Refusal::Gone }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
-          "function": "end_refusal",
           "category": "postcondition not satisfied"
         }
       ]

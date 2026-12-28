@@ -43,7 +43,6 @@
     "proof::physical_step::correlated_mark": "rust/crates/plan/src/physical_step.rs",
     "proof::laws::replay_uses_no_computed_bound_or_predicate": "verification/verus/w19_c16_steps/laws.rs",
     "proof::owed_erase_step::unpublished": "rust/crates/gc/src/owed_erase_step.rs",
-    "proof::owed_erase_step::lost_start": "rust/crates/gc/src/owed_erase_step.rs",
     "proof::owed_erase_step::flagged_family": "rust/crates/gc/src/owed_erase_step.rs",
     "proof::owed_erase_step::first_lost": "rust/crates/gc/src/owed_erase_step.rs",
     "proof::owed_erase_step::ledger_floor": "rust/crates/gc/src/owed_erase_step.rs",
@@ -453,23 +452,6 @@
         {
           "file": "rust/crates/gc/src/owed_erase_step.rs",
           "function": "unpublished",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c16_owed_erase_lost_start": {
-      "defect": "Ignores an unreadable fence certificate.",
-      "mutate": [
-        {
-          "file": "rust/crates/gc/src/owed_erase_step.rs",
-          "find": "pub fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused || certificate\n}",
-          "replace": "pub fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/gc/src/owed_erase_step.rs",
-          "function": "lost_start",
           "category": "postcondition not satisfied"
         }
       ]

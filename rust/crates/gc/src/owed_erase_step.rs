@@ -32,13 +32,6 @@ pub fn unpublished(position: u64, published: u64) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (permanent || refused || certificate),
-))]
-pub fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {
-    permanent || refused || certificate
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> coverage == Some(true),
 ))]
 pub fn flagged_family(coverage: Option<bool>) -> bool {

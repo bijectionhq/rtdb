@@ -1,7 +1,7 @@
 //! Standalone parked-database retention-floor reader independent of the writer pipeline and opener.
 //!
-//! Collection and erasure passes need to inspect a parked (`Head::Sealed`) database's retention floor
-//! and domain metadata without constructing a writer or calling back into the database opener.
+//! Collection and erasure passes need to inspect a parked database's retention floor and domain metadata without
+//! constructing a writer or calling back into the database opener.
 
 #[path = "parked_floor_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -10,7 +10,6 @@ use parked_floor_step as step;
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_log::physical::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use bijection_effects::{Monotonic, WallClock};
 use rtdb_erase_ledger::erase_ledger::{ErasureReader, MaskingMarks};
@@ -18,20 +17,23 @@ use rtdb_fold_persisted::{
     catalog::{PageCache, roots::{Catalogs, ColdHead, SuccessorSource, open_cold_head}},
     domain_reclaim::DomainFloor,
     durable_roots::{ColdImage, StoredRoots},
+    restorable_floor::RestorableFloor,
     meta::HeadLimits,
 };
 use rtdb_frame_evidence::frame_facts::FrameFacts;
 use rtdb_keys::{KeyService, lineage::LineageSecrets, names::LineageId};
 use rtdb_domain::storage_domain::StorageDomain;
+use rtdb_domain::lapse::WitnessedLower;
+use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_unit_store::birth_records;
-use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor};
+use uuid::Uuid;
+use rtdb_log::{DurableRoot, RtdbLog, StorageRefusal};
 use rtdb_observe::IncidentSink;
 use rtdb_unit_store::cache_budget::CacheBudget;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
-use crate::retention::RetentionSnapshot;
+use crate::{retention::RetentionSnapshot, standing::{Phase, RaisedFloor, Standings}};
 use rtdb_value::{
     error::{Anomaly, Result},
-    timestamp::Timestamp,
 };
 
 /// Inputs required to construct a standalone [`ParkedFloor`] reader without a writer or opener.
@@ -55,6 +57,7 @@ pub struct ParkedFloorParts {
     pub due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
     pub frame_facts: &'static dyn FrameFacts,
     pub head_codec: &'static dyn rtdb_fold_persisted::HeadExtension,
+    pub standings: Arc<dyn Standings>,
 }
 
 /// Passive reader of a parked database's retention floor and storage-domain metadata,
@@ -80,6 +83,7 @@ pub struct ParkedFloor {
     due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
     frame_facts: &'static dyn FrameFacts,
     head_codec: &'static dyn rtdb_fold_persisted::HeadExtension,
+    standings: Arc<dyn Standings>,
 }
 
 impl ParkedFloor {
@@ -104,6 +108,7 @@ impl ParkedFloor {
             due_reporter,
             frame_facts,
             head_codec,
+            standings,
         } = parts;
         Self {
             domain,
@@ -125,6 +130,7 @@ impl ParkedFloor {
             due_reporter,
             frame_facts,
             head_codec,
+            standings,
         }
     }
 
@@ -176,40 +182,40 @@ impl ParkedFloor {
         self.masking_marks.as_ref()
     }
 
-    /// Computes the retention floor a keeper witness permits a parked collector to publish
-    /// from the checked parked head and its root object alone, without opening a writer or seat.
-    /// A moving head takes no floor until its move is finished, so its floor in force is the answer.
+    /// Computes the retention floor that a witness permits a parked collector to publish, from `root` and the standing alone,
+    /// without opening a writer or seat. `root` is the image that `database` parked on.
+    /// A moving database takes no floor until its move is finished, so its floor in force is the answer.
     pub async fn retention_floor(
         &self,
-        log: &DatabaseLog,
-        head: &Versioned<Head>,
-        witnessed: rtdb_domain::lapse::WitnessedLower,
+        database: Uuid,
+        root: &DurableRoot,
+        witnessed: WitnessedLower,
     ) -> Result<RestorableFloor> {
-        let (state, buffers) = self.committed(log, head).await?;
-        let moving = log.move_control(head).await.map_err(log_error)?.is_some();
-        let witnessed = match step::floor(moving, witnessed) {
-            step::Floor::InForce => return RestorableFloor::from_head(head).map_err(log_error),
+        let standing = self.standings.read(database).await.map_err(StorageRefusal::anomaly)?
+            .ok_or_else(|| StorageRefusal::NotFound.anomaly())?;
+        let Phase::Live { suspended_at: fence, moving } = standing.phase else { return Err(refused(step::Refusal::Gone)) };
+        let witnessed = match step::floor(moving.is_some(), witnessed) {
+            step::Floor::InForce => return Ok(standing.floor.map(in_force).unwrap_or_default()),
             step::Floor::Project(lower) => step::projection_witness(lower),
         };
-        let fence = log.suspension_fence(head).await.map_err(log_error)?;
+        let (state, buffers) = self.committed(database, root).await?;
         let (through, window) = (state.head.cut().system_time, state.head.meta.readable_window());
         let snapshot = RetentionSnapshot { head: state.head, buffers, stream: state.stream, end: state.end, fence };
         let lane = snapshot.lane(snapshot.held_lane(through, window).await?).await?;
         snapshot.project(through, window, witnessed, lane).await
     }
 
-    /// The history window that the root of the checked parked `head` declares.
-    pub async fn readable_window(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Duration> {
-        let (state, _) = self.committed(log, head).await?;
+    /// The history window that `root` declares.
+    pub async fn readable_window(&self, database: Uuid, root: &DurableRoot) -> Result<Duration> {
+        let (state, _) = self.committed(database, root).await?;
         Ok(state.head.meta.readable_window())
     }
 
-    /// The state that the root of the checked parked `head` holds, and the pool that reads its files.
-    async fn committed(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<(ColdHead, Arc<BufferPool>)> {
-        rtdb_log::checked_head(log, &head.value)?;
-        let image = parked_image(&StoredRoots(self.store.as_ref()), log, head).await?;
+    /// The state that `root` holds, and the pool that reads its files.
+    async fn committed(&self, db_id: Uuid, root: &DurableRoot) -> Result<(ColdHead, Arc<BufferPool>)> {
+        if root.cursor().database() != DatabaseId::from(db_id) { return Err(StorageRefusal::IntegrityFault.anomaly()); }
+        let image = parked_image(&StoredRoots(self.store.as_ref()), db_id, root).await?;
         let root = image.opened()?;
-        let db_id = log.database();
         let founder = birth_records::lineage_of(self.store.as_ref(), db_id).await?;
         let confined = self.units.clone().confined_to(LineageId(founder.into_bytes()));
         let store = confined.store();
@@ -242,9 +248,9 @@ impl ParkedFloor {
 #[async_trait::async_trait]
 impl DomainFloor for ParkedFloor {
     async fn retention_floor(
-        &self, log: &DatabaseLog, head: &Versioned<Head>, witnessed: rtdb_domain::lapse::WitnessedLower,
+        &self, _: &dyn RtdbLog, database: Uuid, root: &DurableRoot, witnessed: WitnessedLower,
     ) -> Result<RestorableFloor> {
-        ParkedFloor::retention_floor(self, log, head, witnessed).await
+        ParkedFloor::retention_floor(self, database, root, witnessed).await
     }
 
     fn due_reporter(&self) -> Option<&Arc<dyn rtdb_fold_persisted::obligations::DueReporter>> { self.due_reporter.as_ref() }
@@ -256,14 +262,17 @@ impl DomainFloor for ParkedFloor {
     fn head_codec(&self) -> &'static dyn rtdb_fold_persisted::HeadExtension { self.head_codec }
 }
 
-async fn parked_image(roots: &StoredRoots<'_>, log: &DatabaseLog, head: &Versioned<Head>) -> Result<ColdImage> {
-    let image = match rtdb_log::ended::head_end(head).map_err(log_error)? {
-        Some(_) => Err(step::end_refusal(false)),
-        None => step::cold_image(roots.image_of_head(&log.db, head).await?),
-    };
-    image.map_err(|reason| match reason {
+fn in_force(floor: RaisedFloor) -> RestorableFloor {
+    RestorableFloor { position: floor.position.0, time_micros: floor.time_micros }
+}
+
+async fn parked_image(roots: &StoredRoots<'_>, database: Uuid, root: &DurableRoot) -> Result<ColdImage> {
+    step::cold_image(roots.image_of_root(database, root).await?).map_err(refused)
+}
+
+fn refused(reason: step::Refusal) -> Anomaly {
+    match reason {
         step::Refusal::NoWriter => rtdb_log::errors::no_writer(),
-        step::Refusal::Ended => Anomaly::ended(),
         step::Refusal::Gone => Anomaly::gone("The database has ended"),
-    })
+    }
 }

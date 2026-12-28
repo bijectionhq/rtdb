@@ -4,7 +4,7 @@
 //! edit follows the acknowledgement of its frame, and a repeat of an edit that stands changes nothing.
 
 use rtdb_domain::time::TimeWindow;
-use rtdb_log::{MutationError, StorageRefusal};
+use rtdb_log::{CommitProof, MutationError, StorageRefusal};
 use rtdb_storage_encoding::coord::{Lsn, SuspensionFence, TerminalCut, Version};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
@@ -40,7 +40,7 @@ pub struct LastRestore {
     pub given_up: Option<[u8; 32]>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Phase {
     Live {
         /// The fence of a suspension that stands over the database and has stopped it.
@@ -48,11 +48,21 @@ pub enum Phase {
         /// The move that holds the database. Its history stays as it is until the move is finished.
         moving: Option<Uuid>,
     },
-    Ended,
+    Ended(End),
+}
+
+/// Why a log ended. The log itself tells only a close from a loss.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum End {
+    Dropped,
+    /// A decision ended it in favour of a successor. It stays readable until its own drop.
+    Decided,
+    /// `proof` is what the log gave for the declaration, and names the cut up to which `successor` continues the history.
+    Lost { successor: Uuid, proof: CommitProof },
 }
 
 /// One read of the record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DatabaseStanding {
     pub revision: StandingRevision,
     pub phase: Phase,

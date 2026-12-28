@@ -1973,7 +1973,7 @@ impl Collector {
                 result?;
             }
         } else if let Some(&member) = missing.first() {
-            self.review_member_images(member, None, issuer, position).await?;
+            self.review_images(member, issuer, position).await?;
         }
         Ok((lost, members))
     }

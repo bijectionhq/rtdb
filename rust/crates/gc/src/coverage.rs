@@ -58,8 +58,10 @@ async fn admitted_end(records: &CollectionRecords<'_>, database: Uuid) -> Result
 
 /// Coverage of what a database admitted to disposal still stores. A drop admitted with a durable unread incident has
 /// nothing left to certify: its ending, and not its coverage, released its objects.
-pub async fn disposing(store: &UnitStore, domain: &str, database: Uuid, rooted: Option<u64>) -> Result<Coverage> {
-    let stored = StoredGenerations::read(store, domain, database, rooted).await?.stored();
+pub async fn disposing(
+    store: &UnitStore, domain: &str, database: Uuid, log: &dyn rtdb_log::RtdbLog, rooted: Option<u64>,
+) -> Result<Coverage> {
+    let stored = StoredGenerations::read(store, domain, database, log, rooted).await?.stored();
     if !step::needs_ending(stored == Coverage::Known) { return Ok(stored); }
     let records = CollectionRecords::new(store);
     let Some(end) = admitted_end(&records, database).await? else { return Ok(stored) };
@@ -74,8 +76,10 @@ pub struct StoredGenerations(certified::Certified);
 impl StoredGenerations {
     /// Reads `database`'s seal archive manifest and joins it with `rooted`, the newest readable stored root position
     /// supplied by the caller (`Some(0)` when a birth root or unreadable root object is stored).
-    pub async fn read(store: &UnitStore, domain: &str, database: Uuid, rooted: Option<u64>) -> Result<Self> {
-        let (retired_through, packs) = Archive::new(store, domain, database, rtdb_log::physical::Replication::Standard).certified_ranges().await?;
+    pub async fn read(
+        store: &UnitStore, domain: &str, database: Uuid, log: &dyn rtdb_log::RtdbLog, rooted: Option<u64>,
+    ) -> Result<Self> {
+        let (retired_through, packs) = Archive::new(store, domain, database, log).certified_ranges().await?;
         let generations = packs.into_iter().map(|(first, last)| (first.0, last.0)).collect::<Vec<_>>();
         Ok(Self::from_evidence(rooted, retired_through.0, &generations))
     }

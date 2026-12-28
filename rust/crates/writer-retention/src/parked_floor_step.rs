@@ -10,7 +10,6 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Refusal {
     NoWriter,
-    Ended,
     Gone,
 }
 
@@ -32,13 +31,6 @@ pub(crate) open spec fn permitted<W>(moving: bool, witnessed: W) -> Floor<W> {
 ))]
 pub(crate) fn cold_image<T>(image: Option<T>) -> Result<T, Refusal> {
     match image { None => Err(Refusal::NoWriter), Some(value) => Ok(value) }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if split { Refusal::Ended } else { Refusal::Gone },
-))]
-pub(crate) fn end_refusal(split: bool) -> Refusal {
-    if split { Refusal::Ended } else { Refusal::Gone }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

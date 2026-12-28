@@ -1,6 +1,6 @@
 //! The uploads of a writer that no published root covers yet.
 //!
-//! A log can lose its tail while its head still names a writer, long before somebody declares the loss. Until then an upload
+//! A log can lose its tail while a writer still leads it, long before somebody declares the loss. Until then an upload
 //! that ended can be the only copy of commits that a legal hold covers. So the fence of its writer epoch frees it only once a
 //! published root holds everything that it can hold. The keepers are not asked: a quorum that answers now can be lost before
 //! the deletion.
@@ -42,10 +42,10 @@ impl RootCover {
         upload_covered_step(UploadStep { epoch: epoch.0, content, expires }, self.newest, self.ended)
     }
 
-    /// What the head of the log says of the writer epochs that can append no more. None where it was not read.
+    /// What the log says of the writer epochs that can append no more. None where it was not read.
     pub(super) fn fence(&self) -> Option<WriterFence> { self.fence }
 
-    /// Whether only the head of the log can tell that the writer of `claim` is fenced. A later registered writer tells it too.
+    /// Whether only the log can tell that the writer of `claim` is fenced. A later registered writer tells it too.
     fn asks_fence(&self, claim: &Claim) -> bool {
         matches!(claim.claimant, Claimant::WriterEpoch { epoch, .. } if unrooted_uploads_w50_step::asks_fence(epoch.0, self.registered_epoch))
     }
@@ -60,13 +60,12 @@ impl RootCover {
 }
 
 impl Reclamation<'_> {
-    async fn read_tenures(&self, db: Uuid, log: Option<&DatabaseLog>, tags: &ClaimsAfter, cover: &mut RootCover) {
-        // Both parts come from one reading of the head.
-        if let Some(log) = log
-            && tags.values().flatten().any(|claim| {
+    async fn read_tenures(&self, db: Uuid, tags: &ClaimsAfter, cover: &mut RootCover) {
+        // Both parts come from one reading of the log.
+        if tags.values().flatten().any(|claim| {
                 unrooted_uploads_w50_step::needs_tenure(cover.asks_fence(claim), cover.waits(claim, tags.lower()).is_some())
             })
-            && let Some((fence, ended)) = read_cover(db, "tenure", tenures_ended(log).await)
+            && let Some((fence, ended)) = read_cover(db, "tenure", tenures_ended(self.time.as_ref(), db, cover.registered_epoch).await)
         {
             (cover.fence, cover.ended) = (Some(fence), Some(ended));
         }
@@ -75,10 +74,10 @@ impl Reclamation<'_> {
     /// Reads which writers are fenced and what the newest published root of `roots` covers, only as far as an upload among
     /// `tags` needs it. A reading that fails leaves the upload where it is, and the rest of the pass goes on.
     pub(super) async fn root_cover(
-        &self, db: Uuid, log: Option<&DatabaseLog>, roots: &RootSet, tags: &ClaimsAfter,
+        &self, db: Uuid, roots: &RootSet, tags: &ClaimsAfter,
     ) -> RootCover {
         let mut cover = RootCover { registered_epoch: roots.registered_epoch, newest: None, ended: None, fence: None };
-        self.read_tenures(db, log, tags, &mut cover).await;
+        self.read_tenures(db, tags, &mut cover).await;
         let Some(&(at, digest)) = roots.published.last() else { return cover };
         let mut reach = RootReach { at, version: None, witnessed: None };
         cover.newest = Some(reach);
@@ -140,16 +139,18 @@ fn read_cover<T>(db: Uuid, what: &str, read: Result<Option<T>>) -> Option<T> {
     })
 }
 
-/// Which writer epochs of the log can append no more, and where their last record can lie. The segment that a head names
-/// begins after every record of an earlier epoch, and a parked head covers its own epoch too. An old answer stays true.
-/// A register that records no epoch answers nothing: a roll moves its version within one tenure.
-async fn tenures_ended(log: &DatabaseLog) -> Result<Option<(WriterFence, TenuresEnded)>> {
-    if log.scoped_heads().is_none() { return Ok(None); }
-    let seen = log.observe_head().await.map_err(rtdb_log::log_error)?;
-    let fence = match &seen.head.value {
-        Head::Open { .. } => WriterFence::installed(seen.writer_epoch.0),
-        Head::Sealed { .. } => WriterFence::parked(seen.writer_epoch.0),
-        Head::Ended { .. } => return Ok(None),
+/// Which writer epochs of the log can append no more, and where their last record can lie. An old answer stays true.
+///
+/// The log does not say where the writer that leads it began. Its end, read after the state named that writer, lies past every
+/// record of an earlier one. A parked log no longer names the writer that parked it. But `registered` had opened before the caller
+/// read its epoch, and a park ends every writer before it, so that epoch and the earlier ones are over.
+async fn tenures_ended(log: &dyn RtdbLog, db: Uuid, registered: u64) -> Result<Option<(WriterFence, TenuresEnded)>> {
+    let id = DatabaseId::from(db);
+    let (fence, through) = match log.state(id).await.map_err(StorageRefusal::anomaly)? {
+        Some(State::Writing(generation)) =>
+            (WriterFence::installed(generation.epoch().0), log.tip(id).await.map_err(StorageRefusal::anomaly)?),
+        Some(State::Parked { through, .. }) => (WriterFence::parked(registered), through),
+        Some(State::Closed { .. } | State::Lost { .. }) | None => return Ok(None),
     };
-    Ok(Some((fence, TenuresEnded { below: fence.below(), through: seen.head.value.recorded().0 })))
+    Ok(Some((fence, TenuresEnded { below: fence.below(), through: through.0 })))
 }

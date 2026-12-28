@@ -9,7 +9,6 @@ use rtdb_reclaim_ledger::deadline::RetirementClock;
 use std::collections::BTreeSet;
 
 use rtdb_erase_ledger::{failed_read::FailedRead, purge_archive::GaveUp};
-use rtdb_log::DatabaseLog;
 use rtdb_reclaim_ledger::deadline::Verdict;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd};
 use rtdb_erase_ledger::purge::MissingLine;
@@ -95,7 +94,7 @@ struct Remains {
 impl Reclamation<'_> {
     /// Gives each erase of the ended `issuer` its last word where it has none, and answers whether one still waits, so that the
     /// ledger and the progress have to stay. `read` says that a relative can still read the ledger.
-    pub(super) async fn erases_wait(&self, issuer: Uuid, log: Option<&DatabaseLog>, read: bool) -> Result<bool> {
+    pub(super) async fn erases_wait(&self, issuer: Uuid, read: bool) -> Result<bool> {
         // Without masking marks a store keeps no receipts, and nobody is answered from one.
         let Some(marks) = self.storage.masking_marks() else { return Ok(false) };
         let store = self.storage.store().as_ref();
@@ -107,7 +106,7 @@ impl Reclamation<'_> {
         let (owing, mut words) = self.all_owing(&records, issuer).await?;
         if owing.is_empty() { return Ok(waits(&words)); }
         // Read once for all of them, after the last receipt that could be published was.
-        let (held, gone) = self.remains(issuer, log).await?;
+        let (held, gone) = self.remains(issuer).await?;
         for committed in &owing {
             words.push(match self.last_word(&records, issuer, committed, held, gone, read).await {
                 Ok(said) => said,
@@ -118,13 +117,13 @@ impl Reclamation<'_> {
     }
 
     /// Whether what `issuer` left is held, and whether all of it is gone.
-    async fn remains(&self, issuer: Uuid, log: Option<&DatabaseLog>) -> Result<(bool, bool)> {
+    async fn remains(&self, issuer: Uuid) -> Result<(bool, bool)> {
         let store = self.storage.store().as_ref();
         let held = match CollectionRecords::new(store).stored_ending(issuer).await? {
             Some(ended) => CollectionRecords::new(store).awaits_lost_cut(&ended).await?,
             None => true,
         };
-        let gone = !held && self.nothing_left_to_read(issuer, log).await?;
+        let gone = !held && self.nothing_left_to_read(issuer).await?;
         Ok((held, gone))
     }
 
@@ -198,7 +197,7 @@ impl Reclamation<'_> {
 
     /// Whether nothing of `issuer` can be read any more but the records of its erases: no object or claim is stored, and every key
     /// of its log is destroyed with the last lease on one past.
-    async fn nothing_left_to_read(&self, issuer: Uuid, log: Option<&DatabaseLog>) -> Result<bool> {
+    async fn nothing_left_to_read(&self, issuer: Uuid) -> Result<bool> {
         let store = self.storage.store().as_ref();
         if !disposal_evidence::inventory(store, self.storage.domain_name(), issuer).await?.objects_and_claims.is_empty() { return Ok(false); }
         let ledger = CollectionRecords::new(store);
@@ -208,7 +207,7 @@ impl Reclamation<'_> {
             DisposalEnd::Unborn => return Ok(true),
             DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } =>
                 ledger.log_retirement(issuer).await?.unreadable_from(rtdb_storage_encoding::coord::Lsn(end)),
-            DisposalEnd::DeclaredLoss => self.lost_log_settled(issuer, log).await?.map(|(_, deadline)| deadline),
+            DisposalEnd::DeclaredLoss => self.lost_log_settled(issuer).await?.map(|(_, deadline)| deadline),
         };
         let Some(leased_until) = leased_until else { return Ok(false) };
         Ok(leased_until.judge(self.time.observe().await?) == Verdict::Past)
@@ -217,17 +216,9 @@ impl Reclamation<'_> {
     /// The end of the lost log of `database` and the last lease on a key of it, once nothing of it can be read. Takes the log
     /// further first.
     pub(super) async fn lost_log_settled(
-        &self, database: Uuid, log: Option<&DatabaseLog>,
+        &self, database: Uuid,
     ) -> Result<Option<(u64, rtdb_reclaim_ledger::deadline::Deadline)>> {
-        let Some(log) = log else { return self.lost_log_unreadable(database).await };
-        let read = log.head().await;
-        let absent = matches!(&read, Err(rtdb_log::physical::Cause::NotFound));
-        let Some(head) = step::unless_absent(read, absent).map_err(rtdb_log::log_error)? else {
-            return self.lost_log_unreadable(database).await;
-        };
-        let lost = rtdb_log::lost_end::LostEnd::checked(database, &head)?;
-        let lost = self.read_loss(database, log.surviving(&head, lost).await)?;
-        self.lost_retirement_pending(log, lost).await?;
+        if let Some(lost) = self.read_loss(database).await? { self.lost_retirement_pending(lost).await?; }
         self.lost_log_unreadable(database).await
     }
 

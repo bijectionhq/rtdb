@@ -3,38 +3,38 @@
 //! A writer that stops between the commit of an erase and its mark leaves the erase owed. The next writer publishes it, but a
 //! drop can end the log first. The disposal is then the last one that can: once the mark is closed, the erase reaches nobody.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use futures::future::BoxFuture;
 use rtdb_erase_ledger::{erase_ledger::{self, MaskingMarks}, failed_read::FailedRead, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_gc::{coverage::StoredGenerations, owed_erase_step, owed_erase_w34_step};
-use rtdb_frame_evidence::frame_header::FrameCoordinates;
+use rtdb_fold_persisted::domain_reclaim::EndedDatabase;
 use rtdb_unit_store::birth_records;
 use rtdb_unit_store::lineage::{self, fork_fence::ForkFence, unconfirmed_holds::UnconfirmedHolds, owed_erase::{NamedErase, OwedErase}, unread::{UnreadableProof, UnreadableRange}};
-use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked}};
+use rtdb_log::RtdbLog;
 use rtdb_reclaim::{FamilyReaders, MarkCloseAdmission, OwedFacts, OwedVerdict, owed_verdict};
-use rtdb_reclaim_ledger::collection::CollectionRecords;
+use rtdb_reclaim_ledger::collection::{CollectionRecords, ContinuedLoss, DisposalEnd};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_storage_encoding::coord::Version;
 use {rtdb_value::{error::{Anomaly, Result}, outcome::Turn}, rtdb_storage_encoding::ordered_hex::hex_bytes};
 use uuid::Uuid;
 
 use super::{
-    collection::{disposal_evidence::{Relatives, UnreadWait, readers, relatives, unreadable}},
+    collection::{disposal_evidence::{Relatives, UnreadWait, readers, relatives, uncertified::{self, Accounting, Asked}}},
     collector::{Collector, DropOrder}, erasure::ErasureIncident,
 };
 
 /// Replays an ended log and publishes the erase it still owes, as its next writer would have.
 pub trait OwedErases: Send + Sync {
-    /// `Ok` means that `log`, replayed to its End, owes no erase any more.
-    fn publish<'a>(&'a self, log: &'a DatabaseLog, ended: LogEnded) -> BoxFuture<'a, Result<()>>;
+    /// `Ok` means that the log of `ended`, replayed to its end, owes no erase any more.
+    fn publish<'a>(&'a self, log: &'a Arc<dyn RtdbLog>, ended: EndedDatabase) -> BoxFuture<'a, Result<()>>;
 }
 
 /// A caller that can open no database. An erase that is still owed keeps the disposal waiting for one that can.
 pub struct NoPublisher;
 
 impl OwedErases for NoPublisher {
-    fn publish<'a>(&'a self, _: &'a DatabaseLog, _: LogEnded) -> BoxFuture<'a, Result<()>> {
+    fn publish<'a>(&'a self, _: &'a Arc<dyn RtdbLog>, _: EndedDatabase) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Err(kept("This disposal cannot open the database to publish an erase it owes")) })
     }
 }
@@ -101,14 +101,6 @@ fn raise_unread(storage: &crate::ErasureStorage, database: Uuid, position: u64, 
 /// Whether no later read of a ledger entry can end otherwise.
 fn lost_for_good(error: &Anomaly) -> bool { FailedRead::of(error).is_final() }
 
-/// Whether the record of a declared loss was read and does not say where the successor starts. Its End was checked before, so a
-/// CA that is missing here is not the cause. The relatives are then flagged from position zero, which is more than was lost.
-pub(super) fn start_is_lost(error: &Anomaly) -> bool {
-    owed_erase_step::lost_start(
-        lost_for_good(error), error.code.is(&rtdb_log::errors::REFUSED_FAULT), error.code.is(&rtdb_log::errors::FENCE_CERTIFICATE),
-    )
-}
-
 /// What of a damaged entry still opens: nothing, once it is lost for good.
 fn still_opens<T>(read: Result<Option<T>>) -> Result<Option<T>> {
     match read {
@@ -130,23 +122,15 @@ fn known(relatives: &Relatives) -> FamilyReaders {
     }
 }
 
-/// The log position of the erase that the mark stands at. A mark names a version, and the End of a lost log counts log
-/// positions, which stand lower in a database that was imported from another region. `None` where the version `line` is not
-/// known, so the mark then excuses no lost record.
-fn marked_at(line: Option<FrameCoordinates>, erased_through: Option<u64>) -> Option<u64> {
-    line?.lsn(Version(erased_through?)).map(|at| at.0)
-}
-
 /// Puts on record what a declared loss may have taken from the relatives of the lost database: the erases that its ledger
 /// still describes and its mark never covered, and everything past the point that survived, which nobody can name.
 /// Every living relative is flagged, a fork that is older than the loss as well as the successor. Answers false while
 /// somebody may still be born of the lost database.
 ///
 /// The record is stored for every loss, because nobody can say what stood past the surviving point. The alert is raised only
-/// where an erase is known to be lost: the ledger names one above the mark, or the End knew of a masking record above both the
-/// mark and that point.
-pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: LostEnd) -> Result<bool> {
-    let (store, database) = (storage.store().as_ref(), lost.db());
+/// where an erase is known to be lost: the ledger names one above the mark. The proof of the loss tells of no record past its cut.
+pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: ContinuedLoss) -> Result<bool> {
+    let (store, database) = (storage.store().as_ref(), lost.database());
     lineage::close_to_readers(store, database).await?;
     let relatives = match relatives(store, &CollectionRecords::new(store), database).await? {
         Relatives::Named(relatives) => relatives,
@@ -159,11 +143,10 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Lo
     };
     let marks = storage.masking_marks().ok_or_else(|| kept(UnreadWait::MaskingMark))?;
     let erased_through = marks.read(database).await?.erase;
-    let line = loss_coordinates(store, database).await?;
     let incident = OwedErase {
-        database, end: lost.end(), erased_through, last_masking: lost.last_masking(),
+        database, end: lost.end().0, erased_through, last_masking: lost.end().0,
         unreadable: vec![UnreadableRange {
-            from: owed_erase_step::first_lost(lost.durable()), through: u64::MAX,
+            from: owed_erase_step::first_lost(Some(lost.end().0)), through: u64::MAX,
             proof: UnreadableProof::DeclaredLost { successor: lost.successor() },
         }],
         named: named_erases(storage, database, owed_erase_step::ledger_floor(erased_through)).await?,
@@ -172,20 +155,13 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Lo
     let same = OwedErase::of(store, database).await?.map(|stored| stored == incident);
     if owed_erase_step::already_recorded(same) { return Ok(true); }
     // The alert goes first. A stored record ends this review, so a pass that stops between the two repeats the alert.
-    if crate::overlooked::took_an_erase(owed_erase_step::named_loss(incident.named.len()), lost.last_masking(), marked_at(line, erased_through), lost.durable()) {
+    if owed_erase_step::named_loss(incident.named.len()) {
         ErasureIncident::OwedErase { incident: incident.clone() }.raise(storage.incidents());
     } else {
         tracing::info!(%database, relatives = ?incident.relatives, "A declared loss is recorded on the relatives, and no erase is known to be lost");
     }
     incident.record(store).await?;
     Ok(true)
-}
-
-async fn loss_coordinates(store: &UnitStore, database: Uuid) -> Result<Option<FrameCoordinates>> {
-    Ok(match rtdb_fold_persisted::durable_roots::newest_readable(store, database).await? {
-        Some(Ok(root)) => Some(root.version_line()?),
-        Some(Err(_)) | None => None,
-    })
 }
 
 /// Takes the instances of the dropped database, whose mark is `closed`, out of the fence slot of `family`, and tells an operator
@@ -219,13 +195,13 @@ async fn tell_standing_instance(storage: &crate::ErasureStorage, database: Uuid,
 /// ([`CollectionRecords::release_lost_pins`]).
 ///
 /// The End in `lost` comes first. Then every living relative is flagged with what the lost database never published. Then it is
-/// stored whether a commit above the end can have been answered, so whether somebody may have been told of a hold. Then the
-/// masking mark is closed, and only then the instances go. Each step is stored, so a pass that stops is taken up by the next.
+/// stored that a commit above the end can have been answered, so somebody may have been told of a hold: the proof of a loss
+/// never says that nothing was acknowledged past its cut. Then the masking mark is closed, and only then the instances go. Each step is stored, so a pass that stops is taken up by the next.
 /// The settlement closes the slot for the lost database, so a delayed writer of it adds nothing later. While a fork is under
 /// way nobody can be flagged for certain, and the slot stays. So it does without a mark: then its descendants cannot read the
 /// ledger either.
-pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: LostEnd) -> Result<()> {
-    let (store, database) = (storage.store().as_ref(), lost.db());
+pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: ContinuedLoss) -> Result<()> {
+    let (store, database) = (storage.store().as_ref(), lost.database());
     let records = CollectionRecords::new(store);
     let born = birth_records::has_birth(store, database).await?;
     // Its disposal closed the mark before it forgot the family.
@@ -235,12 +211,12 @@ pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: Lo
         MarkStanding::Closed(closed) => closed,
         MarkStanding::Open(_) => {
             if !record_lost_erases(storage, lost).await? { return Ok(()); }
-            UnconfirmedHolds::open(store, database, !lost.sealed_at_end()).await?;
+            UnconfirmedHolds::open(store, database, true).await?;
             marks.close(store, lost).await?
         }
         MarkStanding::Lost => {
             // Its holds have a record too. Otherwise a loss that left none looks like one whose record was lost.
-            UnconfirmedHolds::open(store, database, !lost.sealed_at_end()).await?;
+            UnconfirmedHolds::open(store, database, true).await?;
             tell_standing_instance(storage, database, born).await?;
             return Ok(());
         }
@@ -267,9 +243,8 @@ async fn settle_lost_instances(store: &UnitStore, database: Uuid, closed: Closed
 /// the mark on its way here, so this meets only one that forgot to. A lost mark cannot be closed, and its end flagged the
 /// relatives. A database that was never born has none.
 pub(super) async fn require_ended_mark(
-    storage: &crate::ErasureStorage, database: Uuid, ending: rtdb_reclaim_ledger::collection::DisposalEnd,
+    storage: &crate::ErasureStorage, database: Uuid, ending: DisposalEnd,
 ) -> Result<()> {
-    use rtdb_reclaim_ledger::collection::DisposalEnd;
     match ending {
         DisposalEnd::Unborn => return Ok(()),
         DisposalEnd::Dropped { .. } | DisposalEnd::UnsealedFork { .. } | DisposalEnd::DeclaredLoss => {}
@@ -279,9 +254,9 @@ pub(super) async fn require_ended_mark(
     Err(kept(UnreadWait::MaskingMark))
 }
 
-/// The code of the refusal to publish the erase that `log` may owe, or `None` once it owes none. A lost mark leaves nothing to raise.
-async fn publication_refused(log: &DatabaseLog, ended: LogEnded, order: &DropOrder<'_>, lost_mark: bool) -> Option<String> {
-    let database = ended.db();
+/// The code of the refusal to publish the erase that the log may owe, or `None` once it owes none. A lost mark leaves nothing to raise.
+async fn publication_refused(log: &Arc<dyn RtdbLog>, ended: EndedDatabase, order: &DropOrder<'_>, lost_mark: bool) -> Option<String> {
+    let database = ended.database();
     if lost_mark {
         Some(rtdb_erase_ledger::errors::MASKING_MARK_MISSING.name.to_string())
     } else {
@@ -292,11 +267,18 @@ async fn publication_refused(log: &DatabaseLog, ended: LogEnded, order: &DropOrd
     }
 }
 
+/// The last position of the log. A database that was never born has none.
+fn end_of(ended: EndedDatabase) -> u64 {
+    match ended.ending() {
+        DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } => end,
+        DisposalEnd::Unborn | DisposalEnd::DeclaredLoss => 0,
+    }
+}
+
 /// What the judgement of a close goes on from once the publication was refused.
 struct Unpublished<'a> {
     marks: &'a MaskingMarks,
-    log: &'a DatabaseLog,
-    ended: LogEnded,
+    ended: EndedDatabase,
     order: &'a DropOrder<'a>,
     erased_through: Option<u64>,
     lost_mark: bool,
@@ -323,16 +305,16 @@ impl Collector {
     /// Only the loss of the mark or of a part of the log is for good. Any refusal of the publication can pass, whatever its
     /// kind says about a retry by the caller, so over a whole log it only makes the disposal wait.
     pub(super) async fn admit_close(
-        &self, marks: &MaskingMarks, log: &DatabaseLog, ended: LogEnded, order: &DropOrder<'_>,
+        &self, marks: &MaskingMarks, ended: EndedDatabase, order: &DropOrder<'_>,
         erased_through: Option<u64>, lost_mark: bool,
     ) -> Result<MarkCloseAdmission> {
-        let (store, database) = (self.storage.store().as_ref(), ended.db());
+        let (store, database) = (self.storage.store().as_ref(), ended.database());
         let rooted = super::collection::newest_rooted(store, database).await?;
-        let rooted = StoredGenerations::read(store, self.storage.domain_name(), database, rooted).await?.newest_root();
+        let rooted = StoredGenerations::read(store, self.storage.domain_name(), database, self.time.as_ref(), rooted).await?.newest_root();
         let rooted = owed_erase_step::ledger_floor(rooted);
         let mut facts = OwedFacts {
             readers: FamilyReaders::Unknown,
-            masked: owed_erase_w34_step::masked_above(ended.kind() == EndKind::Dropped, ended.last_masking().0, rooted),
+            masked: owed_erase_w34_step::masked_above(matches!(ended.ending(), DisposalEnd::Dropped { .. }), ended.last_masking().0, rooted),
             published: false, opened_clear: false, impossible: false, recorded: false,
         };
         if let OwedVerdict::Close(admission) = owed_verdict(database, &facts) { return Ok(admission); }
@@ -341,29 +323,29 @@ impl Collector {
         facts.readers = known(&relatives(store, &records, database).await?);
         if let OwedVerdict::Close(admission) = owed_verdict(database, &facts) { return Ok(admission); }
 
-        let refused = publication_refused(log, ended, order, lost_mark).await;
+        let refused = publication_refused(&self.time, ended, order, lost_mark).await;
         facts.published = refused.is_none();
         if let OwedVerdict::Close(admission) = owed_verdict(database, &facts) { return Ok(admission); }
-        let owed = Unpublished { marks, log, ended, order, erased_through, lost_mark, rooted, refusal: refused.unwrap_or_default() };
+        let owed = Unpublished { marks, ended, order, erased_through, lost_mark, rooted, refusal: refused.unwrap_or_default() };
         self.judge_unpublished(owed, facts).await
     }
 
     /// Judges the close where the owed erase was not published, by what still opens of the log above the newest root.
     async fn judge_unpublished(&self, owed: Unpublished<'_>, mut facts: OwedFacts) -> Result<MarkCloseAdmission> {
-        let Unpublished { marks, log, ended, order, erased_through, lost_mark, rooted, refusal } = owed;
-        let (store, database, end) = (self.storage.store().as_ref(), ended.db(), ended.end().0);
+        let Unpublished { marks, ended, order, erased_through, lost_mark, rooted, refusal } = owed;
+        let (store, database, end) = (self.storage.store().as_ref(), ended.database(), end_of(ended));
         let above_root = [(rooted + 1, end)];
-        let history = match log.account_uncovered(ended, &above_root, Asked::Every, erased_through).await? {
+        let history = match uncertified::account(self.time.as_ref(), ended, end, &above_root, Asked::Every, erased_through).await? {
             Accounting::Whole(history) => history,
-            Accounting::Undecided(segment) => return Err(self.keeps_open(database, UnreadWait::Segment(segment))),
+            Accounting::Undecided(records) => return Err(self.keeps_open(database, UnreadWait::Records(records))),
         };
         // Another pass can have closed the mark and retired the keys. Then neither the refusal nor a lost range says anything
         // about the erase. The accounting is over here, so under a mark that is still open no disposal retired what it read.
         if matches!(marks.standing(store, ended).await?, MarkStanding::Closed(_)) {
             return Err(kept("Another disposal pass closed its masking mark meanwhile, and the next pass goes on from there"));
         }
-        let lost = unreadable(&history);
-        facts.opened_clear = lost.is_empty() && !history.owes_erase();
+        let lost = history.unreadable;
+        facts.opened_clear = lost.is_empty() && !history.owes_erase;
         facts.impossible = lost_mark || !lost.is_empty();
         self.record_or_keep(ended, (erased_through, rooted), lost, refusal, facts).await
     }
@@ -371,10 +353,10 @@ impl Collector {
     /// Flags every living relative with an erase that can never be published, and admits the close if that settles it. Otherwise
     /// the disposal waits.
     async fn record_or_keep(
-        &self, ended: LogEnded, (erased_through, rooted): (Option<u64>, u64), lost: Vec<UnreadableRange>, refusal: String,
+        &self, ended: EndedDatabase, (erased_through, rooted): (Option<u64>, u64), lost: Vec<UnreadableRange>, refusal: String,
         mut facts: OwedFacts,
     ) -> Result<MarkCloseAdmission> {
-        let (store, database, end) = (self.storage.store().as_ref(), ended.db(), ended.end().0);
+        let (store, database, end) = (self.storage.store().as_ref(), ended.database(), end_of(ended));
         let records = CollectionRecords::new(store);
         // The attempt can have taken long, and a fork taken meanwhile needs a flag too. So the family is read again, and once
         // more after the flags are stored.
@@ -417,22 +399,6 @@ fn an_owed_erase_is_recorded_without_its_names_only_if_they_are_lost_for_good() 
         rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY, rtdb_blob::error::PERMISSION_DENIED,
     ] {
         assert_eq!(still_opens(refused(passes.clone())).unwrap_err().code, passes);
-        assert!(!start_is_lost(&Anomaly::from_code(passes, "refused")));
     }
-    assert!(start_is_lost(&Anomaly::from_code(rtdb_log::errors::REFUSED_FAULT, "the control record does not decode")));
     assert_eq!(still_opens(Ok(Some(5))).unwrap(), Some(5));
-}
-
-/// The versions of an imported database stand above its log positions, here by 100.
-#[cfg(test)]
-#[test]
-fn a_mark_of_an_imported_database_excuses_no_erase_that_was_lost_after_it() {
-    use crate::overlooked::took_an_erase;
-
-    let line = Some(FrameCoordinates::aligned(100));
-    assert_eq!(marked_at(line, Some(105)), Some(5));
-    assert!(!took_an_erase(false, 5, marked_at(line, Some(105)), Some(3)), "the mark reached the last erase");
-    assert!(took_an_erase(false, 7, marked_at(line, Some(105)), Some(3)), "an erase after the mark is lost");
-    assert!(took_an_erase(false, 5, marked_at(None, Some(105)), Some(3)), "without a line the mark says nothing");
-    assert_eq!(marked_at(line, None), None);
 }

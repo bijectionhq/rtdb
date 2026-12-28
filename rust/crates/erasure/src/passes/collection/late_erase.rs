@@ -51,16 +51,16 @@ impl Reclamation<'_> {
     /// Lets the erases go that are inside the margin of their deadline and wait only for superseded objects, after a pass
     /// found the newest point incomplete, where the custodian of the holds released them. `incomplete` is its refusal, which
     /// names the damaged objects. An operator is told for as long as the recovery history holds no complete point.
-    pub(super) fn let_late_erases_go<'a>(&'a self, log: &'a DatabaseLog, head: &'a Versioned<Head>, incomplete: &'a Anomaly) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
+    pub(super) fn let_late_erases_go<'a>(&'a self, seen: &'a SeenDatabase, incomplete: &'a Anomaly) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async move {
-            let db = log.database();
+            let db = seen.database;
             let store = self.storage.store();
             let Some(register) = CollectionRecords::new(store.as_ref()).read_root_register(db).await? else { return Ok(()) };
             let Some(newest) = register.root_published().reduce(|held, next| {
                 late_erase_step::newest_root(held, next, next.1 >= held.1)
             }) else { return Ok(()) };
             let inventory = RootInventory::read(store.as_ref(), db, &register).await?;
-            let taken = self.take_for_late_erases(log, head, &inventory, newest).await;
+            let taken = self.take_for_late_erases(seen, &inventory, newest).await;
             let damaged = taken.as_ref().is_err_and(is_damaged);
             if let Some(error) = late_erase_step::take_result(taken, damaged)? {
                 tracing::warn!(database = %db, code = %error.code.name,
@@ -76,9 +76,9 @@ impl Reclamation<'_> {
     }
 
     async fn take_for_late_erases(
-        &self, log: &DatabaseLog, head: &Versioned<Head>, inventory: &RootInventory, newest: RegisteredRoot,
+        &self, seen: &SeenDatabase, inventory: &RootInventory, newest: RegisteredRoot,
     ) -> Result<()> {
-        let db = log.database();
+        let db = seen.database;
         let store = self.storage.store();
         let records = CollectionRecords::new(store.as_ref());
         if records.has_final_retirement(db).await? { return Ok(()); }
@@ -94,7 +94,7 @@ impl Reclamation<'_> {
             self.withdraw_points(db, &roots).await?;
             next = step(late, !going.is_empty(), released, self.point_needs(db, &roots, &going).await?);
         }
-        if next == Step::Collect { self.collect_superseded(log, head, oldest).await?; }
+        if next == Step::Collect { self.collect_superseded(seen, oldest).await?; }
         if collection_w50_step::warn_custody(late, !going.is_empty(), released) { warn_held(db); }
         Ok(())
     }
@@ -137,21 +137,20 @@ impl Reclamation<'_> {
     }
 
     /// Deletes what only a root before `oldest` names, and the ended uploads that no root names. A later retirement stays.
-    async fn collect_superseded(&self, log: &DatabaseLog, head: &Versioned<Head>, oldest: u64) -> Result<()> {
-        let db = log.database();
+    async fn collect_superseded(&self, seen: &SeenDatabase, oldest: u64) -> Result<()> {
+        let db = seen.database;
         let records = CollectionRecords::new(self.storage.store().as_ref());
-        let replication = log.verifier.now().replication();
         self.delete_late_roots(db).await?;
         root_objects::retire_root_objects(
             self.storage.store(), self.storage.object_retirement(), self.storage.domain_name(), self.storage.object_names(db).await?,
-            crate::storage::page_cache(self.storage.options()), db, self.witnessed_lower(db).await, head, self.storage.frame_facts(),
-            self.storage.head_codec(), replication, Some(oldest),
+            crate::storage::page_cache(self.storage.options()), db, self.witnessed_lower(db).await, seen, self.time.as_ref(),
+            self.storage.head_codec(), Some(oldest),
         ).await?;
         let mut due = records.retirements(db).await?;
         due.retain(|(_, record)| falls_under(record.at, oldest));
         let mut family = Reachability::of(self, db).await?;
         self.settle_records(&mut family, db, due).await?;
-        self.collect_orphans(&mut family, db, Some(head), Some(log), replication).await?;
+        self.collect_orphans(&mut family, db, Some(seen)).await?;
         Ok(())
     }
 }

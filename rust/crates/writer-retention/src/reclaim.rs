@@ -6,7 +6,8 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_blob::{Dated, Listing, key::ObjectKey};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::{domain_reclaim::DisposalProgress, history::DbHead};
+use rtdb_fold_persisted::{domain_reclaim::{DisposalProgress, EndedDatabase}, history::DbHead};
+use rtdb_log::RtdbLog;
 use rtdb_reclaim::{
     CatalogRoot, Claims, ColdManifestInventory, Coverage, KeepReason, MissingColdEvidence, ReachEvidence, ReachReaders,
     RemovalDecision, RootSet, Unneeded, decide_cold_object_removal, reach_with_cold,
@@ -28,14 +29,12 @@ pub trait WriterReclaim: Send + Sync {
 
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows>;
 
-    /// Deletes what the roots of `log`'s database retired that nothing current in its lineage still reaches, as of
-    /// `head`, the head the writer's floor raise returned.
-    async fn collect(
-        &self, log: &rtdb_log::DatabaseLog, head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
-    ) -> Result<()>;
+    /// Deletes what the roots of `database` retired that nothing current in its lineage still reaches. The pass reads the state of
+    /// `log` and the record of the cell itself.
+    async fn collect(&self, log: &Arc<dyn RtdbLog>, database: Uuid) -> Result<()>;
 
     /// Runs the erase jobs `issuer`'s erase ledger owes, judged on `time`.
-    async fn run_erasures(&self, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, issuer: Uuid) -> Result<()>;
+    async fn run_erasures(&self, time: &Arc<dyn RtdbLog>, issuer: Uuid) -> Result<()>;
 
     /// Records, for each erase of `issuer` past `masked` that has no receipt, that `database` is about to publish `root` over
     /// files written under masks that can lack it, with the erase's job only armed. Until an audit judged the root, each
@@ -45,17 +44,17 @@ pub trait WriterReclaim: Send + Sync {
     /// Raises an incident where the suspended `database` keeps its records through `end` within the margin of `erase_by`, the
     /// earliest deadline of the erases it holds open.
     async fn page_kept_suspension(
-        &self, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, database: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp,
+        &self, time: &Arc<dyn RtdbLog>, database: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp,
     );
 
     /// `database`'s physical removal against its deadlines (SHARD-v2 §5.1 K11), which its writer's admission reads and its
     /// removal job writes: the database's own, so a throttle never reaches another database.
     fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_catalog::ErasureBehind>;
 
-    /// Drives the disposal of `ended`, a database of `pool` whose log ended by a drop, through the one path every ended
-    /// database takes: each segment dropped through the drop-intent journal, cleanup finished and the receipt published.
+    /// Drives the disposal of `ended`, whose log ended by a drop, through the one path every ended database takes: its log
+    /// retired, cleanup finished and the receipt published.
     /// Every step resumes after a crash, so the call is repeated until it answers [`DisposalProgress::Gone`].
-    async fn dispose_ended(&self, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded) -> Result<DisposalProgress>;
+    async fn dispose_ended(&self, log: &Arc<dyn RtdbLog>, ended: EndedDatabase) -> Result<DisposalProgress>;
 }
 
 /// Partitioned removal decisions for one cold-aware garbage-collection pass.

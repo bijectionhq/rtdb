@@ -41,6 +41,7 @@ verus = [
     "rtdb-unit-store/verus",
     "rtdb-catalog/verus",
     "rtdb-observe/verus",
+    "rtdb-writer-retention/verus",
 ]
 
 [dependencies]
@@ -80,6 +81,7 @@ rtdb-catalog.workspace = true
 rtdb-fold-persisted = { workspace = true, features = ["parquet"] }
 rtdb-log.workspace = true
 rtdb-observe.workspace = true
+rtdb-writer-retention = { workspace = true, features = ["standing"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

@@ -9,12 +9,13 @@ pub(crate) mod storage_step;
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_log::physical::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::{BoundedCatalog, PageCache}, domain_reclaim::PassResources, history::DbHead};
 use rtdb_erase_ledger::erase_ledger::{self, MaskingMarks};
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
-use rtdb_log::{DatabaseLog, restorable_floor::RestorableFloor};
+use rtdb_fold_persisted::restorable_floor::RestorableFloor;
+use rtdb_log::{DurableRoot, RtdbLog};
+use rtdb_writer_retention::standing::Standings;
 use rtdb_observe::IncidentSink;
 use rtdb_store::register::Db;
 use rtdb_keys::KeyService;
@@ -39,8 +40,9 @@ pub enum DisposalStep {
 pub trait ParkedFloorReader: Send + Sync {
     async fn retention_floor(
         &self,
-        log: &DatabaseLog,
-        head: &Versioned<Head>,
+        log: &dyn RtdbLog,
+        database: Uuid,
+        root: &DurableRoot,
         witnessed: WitnessedLower,
     ) -> Result<RestorableFloor>;
 
@@ -86,6 +88,7 @@ pub struct ErasureStorage {
     incidents: Arc<dyn IncidentSink>,
     parked_floor: Arc<dyn ParkedFloorReader>,
     object_retirement: ObjectRetirement,
+    standings: Arc<dyn Standings>,
 }
 
 impl ErasureStorage {
@@ -101,6 +104,7 @@ impl ErasureStorage {
         incidents: Arc<dyn IncidentSink>,
         parked_floor: Arc<dyn ParkedFloorReader>,
         object_retirement: ObjectRetirement,
+        standings: Arc<dyn Standings>,
     ) -> Self {
         let pending_retirements = Arc::new(PendingRetirements::new(Arc::clone(&options.wall)));
         Self {
@@ -119,6 +123,7 @@ impl ErasureStorage {
             incidents,
             parked_floor,
             object_retirement,
+            standings,
         }
     }
 
@@ -188,6 +193,9 @@ impl ErasureStorage {
         }
     }
 
+    /// What the cell records of each database of the domain.
+    pub(crate) fn standings(&self) -> &dyn Standings { self.standings.as_ref() }
+
     pub fn object_retirement(&self) -> &ObjectRetirement {
         &self.object_retirement
     }
@@ -251,11 +259,12 @@ impl ErasureStorage {
 
     pub(crate) async fn parked_retention_floor(
         &self,
-        log: &DatabaseLog,
-        head: &Versioned<Head>,
+        log: &dyn RtdbLog,
+        database: Uuid,
+        root: &DurableRoot,
         witnessed: WitnessedLower,
     ) -> Result<RestorableFloor> {
-        self.parked_floor.retention_floor(log, head, witnessed).await
+        self.parked_floor.retention_floor(log, database, root, witnessed).await
     }
 }
 

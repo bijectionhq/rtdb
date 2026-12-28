@@ -4,13 +4,12 @@ mod collector_w50_step;
 use rtdb_reclaim_ledger::deadline::RetirementClock;
 use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_keys::KeyRetirement;
-use rtdb_log::physical::Cause;
-use rtdb_log::DatabaseLog;
+use rtdb_fold_persisted::domain_reclaim::EndedDatabase;
 use rtdb_reclaim_ledger::deadline::Observation;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, DisposalSettled, LateWrites};
 use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, MarkCloseAdmission, Witness, retention_hold_active};
 use rtdb_unit_store::{lineage::{self, unconfirmed_holds::{HoldRelease, UnconfirmedHolds}, owed_erase::OwedErase}, birth_records};
-use rtdb_log::{ended::{EndKind, LogEnded}};
+use rtdb_log::RtdbLog;
 use rtdb_value::{error::{Anomaly, Result}, outcome::Turn, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -40,13 +39,13 @@ impl DropOrder<'_> {
 #[derive(Clone)]
 pub struct Collector {
     pub(super) storage: crate::ErasureStorage,
-    pub(super) time: std::sync::Arc<dyn rtdb_log::RtdbLog>,
+    pub(super) time: std::sync::Arc<dyn RtdbLog>,
     pub(super) follow_ups: Option<std::sync::Arc<dyn crate::EraseFollowUpDues>>,
 }
 
 impl Collector {
     /// The disposal and erase passes over `storage`'s domain, judging deadlines on `time`.
-    pub fn over(storage: &crate::ErasureStorage, time: std::sync::Arc<dyn rtdb_log::RtdbLog>) -> Self {
+    pub fn over(storage: &crate::ErasureStorage, time: std::sync::Arc<dyn RtdbLog>) -> Self {
         Self { storage: storage.clone(), time, follow_ups: None }
     }
 
@@ -60,10 +59,11 @@ impl Collector {
     /// `kernel_step::retention_hold_step`), the same call `disposal_verdict` makes on the evidence `drive_disposal`
     /// passes it: this executor only gathers the tombstone, destroy and keeper-witness evidence and never compares
     /// times itself.
-    pub(super) async fn retained_disposal_until(&self, ended: LogEnded) -> Option<Timestamp> {
+    pub(super) async fn retained_disposal_until(&self, ended: EndedDatabase) -> Option<Timestamp> {
         let until = ended.retain_until()?;
-        let ending = CheckedEnding::dropped(ended.db(), ended.end().0, Some(until));
-        let tombstone_present = matches!(self.storage.disposed(ended.db()).await, Ok(true));
+        let DisposalEnd::Dropped { end } = ended.ending() else { return None };
+        let ending = CheckedEnding::dropped(ended.database(), end, Some(until));
+        let tombstone_present = matches!(self.storage.disposed(ended.database()).await, Ok(true));
         let (lineage_destroyed, witness) = self.hold_evidence(ended, tombstone_present).await;
         retention_hold_active(&ending, tombstone_present, lineage_destroyed, witness)
     }
@@ -71,11 +71,11 @@ impl Collector {
     /// What a drop's retention hold is judged on besides its tombstone: whether the whole database's keys are destroyed
     /// and, while neither released it, a keeper-witnessed bound on now (never a local clock). Read only for an ending
     /// that carries a hold.
-    async fn hold_evidence(&self, ended: LogEnded, tombstone_present: bool) -> (bool, Option<Witness>) {
+    async fn hold_evidence(&self, ended: EndedDatabase, tombstone_present: bool) -> (bool, Option<Witness>) {
         if ended.retain_until().is_none() {
             return (false, None);
         }
-        let lineage_destroyed = matches!(birth_records::database_destroyed(self.storage.store(), self.storage.families(), ended.db()).await, Ok(true));
+        let lineage_destroyed = matches!(birth_records::database_destroyed(self.storage.store(), self.storage.families(), ended.database()).await, Ok(true));
         let witness = if collector_step::hold_released(tombstone_present, lineage_destroyed) {
             None
         } else {
@@ -93,32 +93,28 @@ impl Collector {
     /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
     /// `dispose` item's later passes do ([`Reclamation::collect_disposed`]).
     /// It knows no order, so a drop whose generations are not all certified is kept.
-    pub async fn dispose(&self, retirement: &KeyRetirement, log: &DatabaseLog, ended: LogEnded) -> Result<()> {
-        self.dispose_ordered(retirement, log, ended, DropOrder::unknown()).await
+    pub async fn dispose(&self, retirement: &KeyRetirement, ended: EndedDatabase) -> Result<()> {
+        self.dispose_ordered(retirement, ended, DropOrder::unknown()).await
     }
 
     /// [`Self::dispose`] on what `order` decided about legal holds.
     pub async fn dispose_ordered(
-        &self, retirement: &KeyRetirement, log: &DatabaseLog, ended: LogEnded, order: DropOrder<'_>,
+        &self, retirement: &KeyRetirement, ended: EndedDatabase, order: DropOrder<'_>,
     ) -> Result<()> {
         if self.retained_disposal_until(ended).await.is_some() {
             return Err(Anomaly::from_code(crate::errors::DISPOSAL_RETAINED,
                 "The database's terminal retention hold has not expired"));
         }
-        self.drive_disposal(log, ended, order, retirement).await.map(drop)
+        self.drive_disposal(ended, order, retirement).await.map(drop)
     }
 
     pub(super) async fn drive_disposal(
         &self,
-        log: &DatabaseLog,
-        ended: LogEnded,
+        ended: EndedDatabase,
         order: DropOrder<'_>,
         retirement: &KeyRetirement,
     ) -> Result<DisposalProgress> {
-        let database = ended.db();
-        if log.database() != database {
-            return Err(Anomaly::from_code(rtdb_log::errors::NOT_ENDED, "The disposal witness names another database"));
-        }
+        let database = ended.database();
         let records = CollectionRecords::new(self.storage.store().as_ref());
         let reclamation = Reclamation::over(&self.storage, self.time.clone()).with_retirement(retirement);
         // A Dispose timer can be the only remaining visitor of the parent.
@@ -132,8 +128,8 @@ impl Collector {
         // Nobody new may come to read through the database. Only after this can anything name who does.
         lineage::close_to_readers(self.storage.store().as_ref(), database).await?;
         // The mark closes before anything is judged. Read open, it could still rise for an erase under way at the End.
-        let mark = self.settle_issuer(log, ended, &order).await?;
-        let inquiry = UnreadInquiry { log, ended, expected_version: order.expected_version, over_restore: order.over_restore, mark };
+        let mark = self.settle_issuer(ended, &order).await?;
+        let inquiry = UnreadInquiry { ended, expected_version: order.expected_version, over_restore: order.over_restore, mark };
         let (verdict, finding) = self.admitted_verdict(&reclamation, &inquiry).await?;
         let destroys = Self::destroys(&verdict);
         // A certified log comes here without any decision about legal holds, so the holds that the database left are asked for.
@@ -151,9 +147,9 @@ impl Collector {
     }
 
     async fn admitted_verdict(
-        &self, reclamation: &Reclamation<'_>, inquiry: &UnreadInquiry<'_>,
+        &self, reclamation: &Reclamation<'_>, inquiry: &UnreadInquiry,
     ) -> Result<(DisposalVerdict, Option<Finding>)> {
-        let database = inquiry.ended.db();
+        let database = inquiry.ended.database();
         let (mut verdict, mut finding) = disposal_evidence::ordered_verdict(reclamation, inquiry).await?;
         if let DisposalVerdict::RecordUnread(admission) = verdict {
             let Some(Finding::Incident(incident)) = finding.filter(|finding| {
@@ -171,40 +167,31 @@ impl Collector {
     }
 
     async fn apply_disposal(
-        &self, reclamation: &Reclamation<'_>, inquiry: &UnreadInquiry<'_>, verdict: DisposalVerdict, finding: Option<Finding>,
+        &self, reclamation: &Reclamation<'_>, inquiry: &UnreadInquiry, verdict: DisposalVerdict, finding: Option<Finding>,
     ) -> Result<DisposalProgress> {
-        let (ended, log) = (inquiry.ended, inquiry.log);
-        let database = ended.db();
+        let database = inquiry.ended.database();
         let records = CollectionRecords::new(self.storage.store().as_ref());
         match verdict {
             DisposalVerdict::RecordUnread(_) => Err(self.keeps_uncertified(database, wait_of(finding, false))),
             DisposalVerdict::Await(reason) => self.await_disposal(reclamation, inquiry, finding, reason).await,
             DisposalVerdict::Retire(plan) => {
-                let log_end = Self::disposal_end(ended);
+                let log_end = inquiry.ended.ending();
                 reclamation.record_disposal(plan.database, log_end, plan.include_root_objects).await?;
                 if let Some(parent) = plan.parent_for_tombstone {
                     records.write_tombstone(plan.database, parent, log_end).await?;
-                    reclamation.collect_disposed(log).await
+                    reclamation.collect_disposed(database).await
                 } else {
                     reclamation.disposal_progress(database).await
                 }
             }
-            DisposalVerdict::Gone(_) | DisposalVerdict::Sweep => reclamation.collect_disposed(log).await,
-        }
-    }
-
-    fn disposal_end(ended: LogEnded) -> DisposalEnd {
-        match ended.kind() {
-            EndKind::Unborn => DisposalEnd::Unborn,
-            EndKind::Dropped => DisposalEnd::Dropped { end: ended.end().0 },
-            EndKind::UnsealedFork => DisposalEnd::UnsealedFork { end: ended.end().0 },
+            DisposalVerdict::Gone(_) | DisposalVerdict::Sweep => reclamation.collect_disposed(database).await,
         }
     }
 
     async fn await_disposal(
-        &self, reclamation: &Reclamation<'_>, inquiry: &UnreadInquiry<'_>, finding: Option<Finding>, reason: AwaitReason,
+        &self, reclamation: &Reclamation<'_>, inquiry: &UnreadInquiry, finding: Option<Finding>, reason: AwaitReason,
     ) -> Result<DisposalProgress> {
-        let database = inquiry.ended.db();
+        let database = inquiry.ended.database();
         match reason {
             AwaitReason::RetentionHeld { .. } => {
                 Err(Anomaly::from_code(
@@ -221,8 +208,8 @@ impl Collector {
         }
     }
 
-    async fn settle_hold_instances(&self, inquiry: &UnreadInquiry<'_>) -> Result<()> {
-        let database = inquiry.ended.db();
+    async fn settle_hold_instances(&self, inquiry: &UnreadInquiry) -> Result<()> {
+        let database = inquiry.ended.database();
         // Without a closed mark nothing ever settles the instance. With one, the record of the
         // database's legal holds failed, and then only the custodian's decision writes that anew. This verdict says nothing about that decision, so it is asked here, also for a
         // hold that was handed over just now.
@@ -250,8 +237,8 @@ impl Collector {
 
     /// Releases the legal holds that the ended database left, if the custodian's decision covers them. False where one waits without
     /// such a decision, which an operator is told of, or where the record changed meanwhile. The next pass asks again.
-    async fn release_holds(&self, inquiry: &UnreadInquiry<'_>) -> Result<bool> {
-        let (store, database) = (self.storage.store().as_ref(), inquiry.ended.db());
+    async fn release_holds(&self, inquiry: &UnreadInquiry) -> Result<bool> {
+        let (store, database) = (self.storage.store().as_ref(), inquiry.ended.database());
         let seen = UnconfirmedHolds::seen(store, database).await?;
         if seen.is_final() { return Ok(true); }
         let ruling = disposal_evidence::hold_ruling(store, inquiry).await?;
@@ -296,72 +283,71 @@ impl Collector {
     /// `None` where the
     /// ledger shows that the mark was lost, or for an ending that never wrote: then an instance, if any, keeps the database, and so does an uncertified range.
     pub(super) async fn settle_issuer(
-        &self, log: &DatabaseLog, ended: LogEnded, order: &DropOrder<'_>,
+        &self, ended: EndedDatabase, order: &DropOrder<'_>,
     ) -> Result<Option<ClosedMark>> {
-        if ended.kind() == EndKind::Unborn { return Ok(None); }
-        let Some(marks) = self.storage.masking_marks() else { return Err(self.keeps_open(ended.db(), UnreadWait::MaskingMark)) };
+        if ended.ending() == DisposalEnd::Unborn { return Ok(None); }
+        let Some(marks) = self.storage.masking_marks() else { return Err(self.keeps_open(ended.database(), UnreadWait::MaskingMark)) };
         let store = self.storage.store().as_ref();
 
-        let mark = self.closed_mark(marks, log, ended, order).await?;
-        if !birth_records::has_birth(store, ended.db()).await? {
+        let mark = self.closed_mark(marks, ended, order).await?;
+        if !birth_records::has_birth(store, ended.database()).await? {
             self.require_birth_admission(ended).await?;
         } else if let Some(mark) = &mark {
-            super::owed_erase::settle_slot(&self.storage, ended.db(), mark, birth_records::lineage_of(store, ended.db()).await?).await?;
+            super::owed_erase::settle_slot(&self.storage, ended.database(), mark, birth_records::lineage_of(store, ended.database()).await?).await?;
         }
         Ok(mark)
     }
 
-    async fn require_birth_admission(&self, ended: LogEnded) -> Result<()> {
+    async fn require_birth_admission(&self, ended: EndedDatabase) -> Result<()> {
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
-        let fork = if ended.kind() == EndKind::Dropped {
+        let fork = if matches!(ended.ending(), DisposalEnd::Dropped { .. }) {
             None
         } else {
-            Some(lineage::lineage(store, ended.db()).await?.birth_admitted())
+            Some(lineage::lineage(store, ended.database()).await?.birth_admitted())
         };
         let disposal = if collector_step::needs_admission(fork) {
-            Some(records.disposal_admitted(ended.db()).await?)
+            Some(records.disposal_admitted(ended.database()).await?)
         } else {
             None
         };
         if !collector_step::may_lack_birth(fork, disposal) {
-            return Err(self.keeps_open(ended.db(), UnreadWait::Birth));
+            return Err(self.keeps_open(ended.database(), UnreadWait::Birth));
         }
         Ok(())
     }
 
     /// The closed mark of the ended database, which an open one becomes here. `None` where it was lost.
     async fn closed_mark(
-        &self, marks: &MaskingMarks, log: &DatabaseLog, ended: LogEnded, order: &DropOrder<'_>,
+        &self, marks: &MaskingMarks, ended: EndedDatabase, order: &DropOrder<'_>,
     ) -> Result<Option<ClosedMark>> {
         let store = self.storage.store().as_ref();
-        Ok(match self.storage.told_of_ledger(ended.db(), marks.standing(store, ended).await)? {
+        Ok(match self.storage.told_of_ledger(ended.database(), marks.standing(store, ended).await)? {
             MarkStanding::Closed(mark) => Some(mark),
             MarkStanding::Open(mark) => {
-                let admission = self.admit_close(marks, log, ended, order, mark.erase, false).await?;
+                let admission = self.admit_close(marks, ended, order, mark.erase, false).await?;
                 Some(self.close_mark(marks, ended, admission).await?)
             }
             MarkStanding::Lost => {
                 // An admitted disposal was judged before its admission, and its sweep may have taken the evidence.
-                if !CollectionRecords::new(store).disposal_admitted(ended.db()).await? {
-                    self.admit_close(marks, log, ended, order, None, true).await?;
+                if !CollectionRecords::new(store).disposal_admitted(ended.database()).await? {
+                    self.admit_close(marks, ended, order, None, true).await?;
                 }
                 None
             }
         })
     }
 
-    async fn close_mark(&self, marks: &MaskingMarks, ended: LogEnded, admission: MarkCloseAdmission) -> Result<ClosedMark> {
-        if !collector_step::same_database(admission.database().as_u128(), ended.db().as_u128()) {
+    async fn close_mark(&self, marks: &MaskingMarks, ended: EndedDatabase, admission: MarkCloseAdmission) -> Result<ClosedMark> {
+        if !collector_step::same_database(admission.database().as_u128(), ended.database().as_u128()) {
             return Err(Anomaly::from_code(rtdb_log::errors::NOT_ENDED, "The admitted close names another database"));
         }
         // The End of a drop is a commit of its own log, so every hold that somebody was told of stands in it, and the drop's order
-        // decides about them. For a quarantined log that rests on the clause `heldBound` of Logkeeper's contract: the held end
-        // is at or after every acknowledged one. Only where a part of the log is lost for good nobody can say so.
+        // decides about them. Only where a part of the log is lost for good nobody can say so.
         let store = self.storage.store().as_ref();
-        let told = OwedErase::of(store, ended.db()).await?.is_some_and(|record| !record.unreadable.is_empty());
-        UnconfirmedHolds::open(store, ended.db(), told).await?;
-        self.storage.told_of_ledger(ended.db(), marks.close(store, ended).await)
+        let told = OwedErase::of(store, ended.database()).await?.is_some_and(|record| !record.unreadable.is_empty());
+        UnconfirmedHolds::open(store, ended.database(), told).await?;
+        self.storage.told_of_ledger(ended.database(), marks.close(store, ended).await)
     }
 
     /// Raises [`ErasureIncident::LostRegionHeld`](super::erasure::ErasureIncident::LostRegionHeld) for the dropped
@@ -392,7 +378,7 @@ impl Collector {
 
     #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
-    pub async fn retained_disposal_until_for_test(&self, ended: LogEnded) -> Option<Timestamp> {
+    pub async fn retained_disposal_until_for_test(&self, ended: EndedDatabase) -> Option<Timestamp> {
         self.retained_disposal_until(ended).await
     }
 }

@@ -99,6 +99,18 @@ pub fn owes_erase(read: bool, flagged: bool, holds: bool) -> bool {
     read && !flagged && holds
 }
 
+/// Whether the record at `position` can be an erase that was never published. `published` is the version of the last
+/// erase that was. Without one every masking record can be.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> position <= last_masking && (published matches Some(mark) ==> mark < version),
+))]
+pub fn may_owe_erase(position: u64, last_masking: u64, version: u64, published: Option<u64>) -> bool {
+    position <= last_masking && match published {
+        Some(mark) => mark < version,
+        None => true,
+    }
+}
+
 /// Whether the database was declared lost, by its ending or by the record of its admitted disposal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (!ending && !admitted)))]
 pub fn declared_lost(ending: bool, admitted: bool) -> bool {

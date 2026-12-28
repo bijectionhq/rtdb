@@ -2,37 +2,39 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disposal_evidence_w50_step;
+pub(in crate::passes) mod uncertified;
 
 use rtdb_reclaim_ledger::deadline::RetirementClock;
 use super::{Reclamation, lineage};
 use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::masking_mark::ClosedMark;
-use rtdb_unit_store::{lineage::{fork_fence::{self, ForkFence}, owed_erase::OwedErase, unread::{DisposedUnread, UnreadableProof, UnreadableRange}}, birth_records};
-use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked, UncoveredHistory, Undecided, UndecidedOn}};
+use rtdb_unit_store::{lineage::{fork_fence::{self, ForkFence}, owed_erase::OwedErase, unread::DisposedUnread}, birth_records};
+use rtdb_fold_persisted::domain_reclaim::EndedDatabase;
 use rtdb_reclaim::{
     CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalObservation, DisposalRead,
     Coverage, DisposalVerdict, FamilyReaders, LineageEvidence, RecordedEnding,
     UnreadEvidence, Witness, disposal_verdict,
 };
 use std::{collections::BTreeSet, sync::Mutex};
-use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::{DisposalEnd, FinalRetirement, Tombstone}};
+use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::{ContinuedLoss, DisposalEnd, FinalRetirement, Tombstone}};
 use rtdb_unit_store::{collection_kind::{CollectionKind, OnDisposal}, scoped_path::ScopedObjectPath, unit_name::KeyFamily, unit_store::UnitStore};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
+
+use uncertified::{Accounting, Asked, Undecided, UnreadHistory};
 
 use rtdb_gc::{coverage::StoredGenerations, disposal_evidence_step::{self as step, Fork, Import}, disposal_evidence_w29_step as records_step};
 
 #[derive(Clone, Copy)]
 pub(in crate::passes) enum Ending {
-    Terminal(LogEnded),
-    Loss { lost: LostEnd, successor_ended: Option<LogEnded> },
+    Terminal(EndedDatabase),
+    Loss { lost: ContinuedLoss, successor_ended: Option<EndedDatabase> },
     Recorded,
 }
 
-/// What the order of a drop, its closed masking mark and its log can say about generations that nothing certifies.
-pub(in crate::passes) struct UnreadInquiry<'a> {
-    pub(in crate::passes) log: &'a DatabaseLog,
-    pub(in crate::passes) ended: LogEnded,
+/// What the order of a drop and its closed masking mark can say about generations that nothing certifies.
+pub(in crate::passes) struct UnreadInquiry {
+    pub(in crate::passes) ended: EndedDatabase,
     pub(in crate::passes) expected_version: Option<u64>,
     pub(in crate::passes) over_restore: bool,
     pub(in crate::passes) mark: Option<ClosedMark>,
@@ -59,9 +61,9 @@ pub enum UnreadWait {
     OwedErase { code: String },
     /// The database lost its masking mark, and a fence instance it issued still stands. Only a closed mark settles it.
     HoldInstance,
-    /// The last segment opens, so what kept this pass from certifying it has passed.
-    LastSegment,
-    Segment(Undecided),
+    /// The last records open, so what kept this pass from certifying them has passed.
+    Tail,
+    Records(Undecided),
     /// The dropped database left `holds` retention holds on `units` units, and somebody may have been told that they were placed.
     UnconfirmedHolds { holds: usize, units: usize },
     /// The record of the retention holds that the dropped database left can not be read, or takes no more, with `code`.
@@ -90,8 +92,8 @@ impl UnreadWait {
             Self::StillForkable => "The drop retains the database, and until that hold ends it can still be forked. It continues then.",
             Self::OwedErase { .. } => "The log may hold an erase that the living relatives never got, and publishing it was refused",
             Self::HoldInstance => "A fence instance that the database issued still stands, and the database has no masking mark that could be closed to settle it.",
-            Self::LastSegment => "The last segment opens, but this pass could not certify it.",
-            Self::Segment(..) => "The records from position",
+            Self::Tail => "The last records open, but this pass could not certify them.",
+            Self::Records(..) => "The records from position",
             Self::UnconfirmedHolds { .. } => "The dropped database left",
             Self::UnconfirmedHoldsUnread { .. } => "The record `lineage/<database>/unconfirmed-holds` of the retention holds that the dropped database left failed",
             Self::HoldRelease => "The selected End could not be confirmed for release.",
@@ -112,12 +114,12 @@ impl UnreadWait {
                         and find out what deleted it and what else is missing. If a bucket version or a backup still has that object, put back \
                         exactly those bytes under the same name, and the next pass goes on. No other order ends this wait: do not write the \
                         record by hand, and do not repeat the drop."),
-            Self::LastSegment => write!(f, " An outage explains one such pass. \
-                        If this message repeats, the cause lasts and more passes do not end the wait: the warning \"A dropped database's last \
-                        segment did not open\" carries its error code, and a person must act on it."),
+            Self::Tail => write!(f, " An outage explains one such pass. \
+                        If this message repeats, the cause lasts and more passes do not end the wait: the warning \"The last records of a \
+                        dropped database did not open\" carries its error code, and a person must act on it."),
             Self::HoldRelease => write!(f, " The database and the units of its holds are kept. \
                         A person puts a failed record back from a version of the bucket, or the custodian of the legal holds decides."),
-            Self::PendingBirth | Self::StillForkable | Self::OwedErase { .. } | Self::Segment(..)
+            Self::PendingBirth | Self::StillForkable | Self::OwedErase { .. } | Self::Records(..)
             | Self::UnconfirmedHolds { .. } | Self::UnconfirmedHoldsUnread { .. } | Self::LossStart { .. }
             | Self::Uploads { .. } | Self::Unavailable { .. } => Ok(()),
         }
@@ -129,7 +131,9 @@ impl std::fmt::Display for UnreadWait {
         let reason = self.reason();
         match self {
             Self::OwedErase { code } | Self::Unavailable { code } => write!(f, "{reason} ({code}). The next pass tries again."),
-            Self::Segment(segment) => fmt_segment(f, reason, segment),
+            Self::Records(Undecided { from, through, code }) => write!(f, "{reason} {from} through {through} can not be read ({code}), and the \
+                        log does not say that they are gone for good. The next pass reads them again. If this message repeats, the cause \
+                        lasts, and a person must act on it. {CERTIFICATION}"),
             Self::LossStart { code } => fmt_loss_start(f, reason, code.as_deref()),
             Self::UnconfirmedHolds { holds, units } => write!(f, "{reason} {holds} retention holds on {units} units, and a caller may have been told \
                         that they were placed. Until somebody decides, every fork of it refuses each write to one of these \
@@ -146,22 +150,10 @@ impl std::fmt::Display for UnreadWait {
                         15 minutes after a drop, with an answer from the provider or without one. If this message repeats for longer, \
                         a person must find out why the pass keeps this upload."),
             Self::MissingOrder | Self::MaskingMark | Self::StoredPastEnd | Self::Birth
-            | Self::Family | Self::PendingBirth | Self::StillForkable | Self::HoldInstance | Self::LastSegment
+            | Self::Family | Self::PendingBirth | Self::StillForkable | Self::HoldInstance | Self::Tail
             | Self::HoldRelease => f.write_str(reason),
         }?;
         self.fmt_remedy(f)
-    }
-}
-
-fn fmt_segment(f: &mut std::fmt::Formatter<'_>, reason: &str, segment: &Undecided) -> std::fmt::Result {
-    let Undecided { from, through, waits } = segment;
-    match waits {
-        UndecidedOn::Silence => write!(f, "{reason} {from} through {through} neither open nor are proven lost, because a keeper \
-            that was chosen for them does not answer. It must come back, or, only if its exact store no longer exists, \
-            an operator records that with `rtdb destroyed-keeper-store`. {CERTIFICATION}"),
-        UndecidedOn::Copy => write!(f, "{reason} {from} through {through} did not open, and a keeper still has a copy and its key. \
-            The next pass reads them again. If the copy is damaged on every keeper, nothing in RTDB ends this wait, \
-            and a person must decide about the database. {CERTIFICATION}"),
     }
 }
 
@@ -173,9 +165,9 @@ fn fmt_loss_start(f: &mut std::fmt::Formatter<'_>, reason: &str, code: Option<&s
         None => write!(f, "none is kept. ")?,
     }
     write!(f, "Everything that is left of the lost database is kept, nothing says which pins it lost, and erases \
-        that its log may contain are not proven complete. Passes go on once the End and the control record that it names \
-        can be read again: put their exact bytes back, from a version of the bucket or a copy. Without such a copy nothing \
-        ends this wait, also no order, and the last segment of the lost log, its key and its files stay for good. The \
+        that its log may contain are not proven complete. Passes go on once the log verifies the proof that the cell \
+        recorded with the declaration. If that record is damaged, put its exact bytes back from a copy. Without such a copy nothing \
+        ends this wait, also no order, and the lost log and its files stay for good. The \
         successor serves all the same.")
 }
 
@@ -190,7 +182,7 @@ pub(in crate::passes) enum Finding {
 struct Reader<'a, 'storage> {
     reclamation: &'a Reclamation<'storage>,
     ending: Ending,
-    inquiry: Option<&'a UnreadInquiry<'a>>,
+    inquiry: Option<&'a UnreadInquiry>,
     finding: Mutex<Option<Finding>>,
 }
 
@@ -204,10 +196,10 @@ pub(in crate::passes) async fn verdict(
 /// The verdict on a checked end whose order is at hand, with the incident that [`DisposalVerdict::RecordUnread`] asks for
 /// or the reason why an uncertified range waits.
 pub(in crate::passes) async fn ordered_verdict(
-    reclamation: &Reclamation<'_>, inquiry: &UnreadInquiry<'_>,
+    reclamation: &Reclamation<'_>, inquiry: &UnreadInquiry,
 ) -> Result<(DisposalVerdict, Option<Finding>)> {
     let reader = Reader { reclamation, ending: Ending::Terminal(inquiry.ended), inquiry: Some(inquiry), finding: Mutex::new(None) };
-    let verdict = disposal_verdict(&DisposalEvidence::read(inquiry.ended.db(), &reader).await?);
+    let verdict = disposal_verdict(&DisposalEvidence::read(inquiry.ended.database(), &reader).await?);
     Ok((verdict, reader.finding.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)))
 }
 
@@ -387,21 +379,21 @@ impl Uncertified {
     }
 
     /// The incident of this range, whose log was read as far as `history` says.
-    fn incident(self, history: &UncoveredHistory, last_masking: u64) -> DisposedUnread {
+    fn incident(self, history: UnreadHistory, last_masking: u64) -> DisposedUnread {
         DisposedUnread {
-            database: self.database, end: self.end, uncertified: self.ranges, not_asked: history.not_asked().to_vec(),
-            unreadable: unreadable(history), expected_version: self.expected_version, erased_through: self.mark.erase(),
+            database: self.database, end: self.end, uncertified: self.ranges, not_asked: history.not_asked,
+            unreadable: history.unreadable, expected_version: self.expected_version, erased_through: self.mark.erase(),
             last_masking, relatives: self.relatives,
         }
     }
 }
 
 /// A selected terminal record governs only its own database.
-pub(in crate::passes) async fn hold_ruling(store: &UnitStore, inquiry: &UnreadInquiry<'_>) -> Result<fork_fence::HoldRuling> {
-    let database = inquiry.ended.db();
-    if inquiry.ended.kind() != EndKind::Dropped { return Ok(fork_fence::HoldRuling::NeverOpened); }
+pub(in crate::passes) async fn hold_ruling(store: &UnitStore, inquiry: &UnreadInquiry) -> Result<fork_fence::HoldRuling> {
+    let database = inquiry.ended.database();
+    let DisposalEnd::Dropped { end } = inquiry.ended.ending() else { return Ok(fork_fence::HoldRuling::NeverOpened) };
     if CollectionRecords::new(store).disposal_admitted(database).await?
-        && step::of_end(DisposedUnread::of(store, database).await?.map(|record| record.end), inquiry.ended.end().0)
+        && step::of_end(DisposedUnread::of(store, database).await?.map(|record| record.end), end)
     {
         return Ok(fork_fence::HoldRuling::Decided { current: true });
     }
@@ -409,15 +401,6 @@ pub(in crate::passes) async fn hold_ruling(store: &UnitStore, inquiry: &UnreadIn
         Some(_) => fork_fence::HoldRuling::Decided { current: true },
         None => fork_fence::HoldRuling::Unknown,
     })
-}
-
-pub(in crate::passes) fn unreadable(history: &UncoveredHistory) -> Vec<UnreadableRange> {
-    history.unreadable().iter().map(|range| UnreadableRange {
-        from: range.from, through: range.through,
-        // Logkeeper signs the proof once every copy or key is gone for good, and a statement about a destroyed store bars that
-        // store from the log for ever. So no keeper that comes back can contradict it.
-        proof: UnreadableProof::Attested { at_ms: range.evidence.at_ms() },
-    }).collect()
 }
 
 impl Reader<'_, '_> {
@@ -432,28 +415,34 @@ impl Reader<'_, '_> {
     }
 
     /// Judges an uncovered range of a drop. Whatever cannot be read is unknown, which keeps the database.
-    async fn unread(&self, database: Uuid, admission: &DisposalAdmission, generations: &StoredGenerations) -> Result<UnreadEvidence> {
+    async fn unread(
+        &self, database: Uuid, admission: &DisposalAdmission, generations: &StoredGenerations, held_from: Option<u64>,
+    ) -> Result<UnreadEvidence> {
         let stored = DisposedUnread::of(self.reclamation.storage.store().as_ref(), database).await?;
-        match (admission, self.inquiry.filter(|inquiry| inquiry.ended.kind() == EndKind::Dropped)) {
+        let uncovered = |inquiry: &UnreadInquiry, end: u64| {
+            // A restore appends exactly one record after its parked base, and may have stored it before the Drop.
+            generations.uncovered(end, end.saturating_add(u64::from(inquiry.over_restore)), held_from)
+        };
+        match (admission, self.inquiry.and_then(|inquiry| match inquiry.ended.ending() {
+            DisposalEnd::Dropped { end } => Some((inquiry, end)),
+            _ => None,
+        })) {
             (DisposalAdmission::Retired(ending) | DisposalAdmission::Tombstoned(ending), _) => Ok(admitted_unread(stored, ending)),
-            (DisposalAdmission::Pending(_), Some(inquiry)) => self.ordered_unread(database, inquiry, stored, generations).await,
+            (DisposalAdmission::Pending(_), Some((inquiry, end))) =>
+                self.ordered_unread(database, inquiry, stored, uncovered(inquiry, end), end).await,
             (DisposalAdmission::Pending(_), None) => Ok(UnreadEvidence::unknown()),
         }
     }
 
     /// Judges the range under the order of the drop, once this order and the closed mark let anybody judge it.
     async fn ordered_unread(
-        &self, database: Uuid, inquiry: &UnreadInquiry<'_>, stored: Option<DisposedUnread>, generations: &StoredGenerations,
+        &self, database: Uuid, inquiry: &UnreadInquiry, stored: Option<DisposedUnread>,
+        uncovered: Option<Vec<(u64, u64)>>, end: u64,
     ) -> Result<UnreadEvidence> {
         let store = self.reclamation.storage.store().as_ref();
         let Some(expected_version) = inquiry.expected_version else { return Ok(self.waits(UnreadWait::MissingOrder)) };
         let Some(mark) = inquiry.mark else { return Ok(self.waits(UnreadWait::MaskingMark)) };
-        let end = inquiry.ended.end().0;
-        // A restore appends exactly one record after its parked base, and may have stored it before the Drop.
-        let stored_through = end.saturating_add(u64::from(inquiry.over_restore));
-        let Some(uncovered) = generations.uncovered(end, stored_through, inquiry.ended.certified_from().map(|first| first.0)) else {
-            return Ok(self.waits(UnreadWait::StoredPastEnd));
-        };
+        let Some(uncovered) = uncovered else { return Ok(self.waits(UnreadWait::StoredPastEnd)) };
         match named_relatives(store, database).await {
             Ok(relatives) =>
                 self.judged_unread(inquiry, Uncertified { database, end, ranges: uncovered, expected_version, mark, relatives }, stored).await,
@@ -463,7 +452,7 @@ impl Reader<'_, '_> {
 
     /// The evidence of the range, from the stored incident where this still accounts for it and else from the log.
     async fn judged_unread(
-        &self, inquiry: &UnreadInquiry<'_>, range: Uncertified, stored: Option<DisposedUnread>,
+        &self, inquiry: &UnreadInquiry, range: Uncertified, stored: Option<DisposedUnread>,
     ) -> Result<UnreadEvidence> {
         let mut evidence = UnreadEvidence {
             recorded: stored.as_ref().is_some_and(|record| range.is_recorded(record)), selected: true,
@@ -474,21 +463,23 @@ impl Reader<'_, '_> {
     }
 
     /// Whether the log accounts for the whole range now. It leaves the incident to record, or the reason to wait.
-    async fn accounted_by_log(&self, inquiry: &UnreadInquiry<'_>, range: Uncertified) -> Result<bool> {
+    async fn accounted_by_log(&self, inquiry: &UnreadInquiry, range: Uncertified) -> Result<bool> {
         // An erase that was never published reaches nobody where nobody else reads.
         // One that the mark closed over is on record with every relative it still concerns.
-        let (asked, owed) = if range.relatives.is_empty() { (Asked::LastSegment, false) } else { (Asked::Every, true) };
+        let (asked, owed) = if range.relatives.is_empty() { (Asked::Tail, false) } else { (Asked::Every, true) };
         let flagged = range.erase_is_flagged(self.reclamation.storage.store().as_ref()).await?;
-        let accounting = inquiry.log.account_uncovered(inquiry.ended, &range.ranges, asked, range.mark.erase()).await;
+        let accounting = uncertified::account(
+            self.reclamation.time.as_ref(), inquiry.ended, range.end, &range.ranges, asked, range.mark.erase(),
+        ).await;
         let wait = match accounting {
-            Ok(Accounting::Whole(history)) if history.last_segment_opens() => UnreadWait::LastSegment,
-            Ok(Accounting::Whole(history)) if step::owes_erase(owed, flagged, history.owes_erase()) =>
+            Ok(Accounting::Whole(history)) if history.tail_opens => UnreadWait::Tail,
+            Ok(Accounting::Whole(history)) if step::owes_erase(owed, flagged, history.owes_erase) =>
                 UnreadWait::OwedErase { code: rtdb_erase_ledger::errors::MASKING_MARK_CLOSED.name.to_string() },
             Ok(Accounting::Whole(history)) => {
-                self.found(Finding::Incident(range.incident(&history, inquiry.ended.last_masking().0)));
+                self.found(Finding::Incident(range.incident(history, inquiry.ended.last_masking().0)));
                 return Ok(true);
             }
-            Ok(Accounting::Undecided(segment)) => UnreadWait::Segment(segment),
+            Ok(Accounting::Undecided(records)) => UnreadWait::Records(records),
             Err(error) => UnreadWait::Unavailable { code: error.code.name.to_string() },
         };
         self.found(Finding::Waits(wait));
@@ -519,26 +510,17 @@ fn recorded(end: DisposalEnd) -> RecordedEnding {
     }
 }
 
-fn terminal(ended: LogEnded, manifest: &lineage::Lineage) -> Result<CheckedEnding> {
-    let db = ended.db();
-    let end = ended.end().0;
-    match ended.kind() {
-        EndKind::Dropped => Ok(CheckedEnding::dropped(db, end, ended.retain_until())),
-        EndKind::Unborn => Ok(CheckedEnding::unborn(db)),
-        EndKind::UnsealedFork => manifest.born_of
+fn terminal(ended: EndedDatabase, manifest: &lineage::Lineage) -> Result<CheckedEnding> {
+    let db = ended.database();
+    let not_ended = |told| Anomaly::from_code(rtdb_log::errors::NOT_ENDED, told);
+    match ended.ending() {
+        DisposalEnd::Dropped { end } => Ok(CheckedEnding::dropped(db, end, ended.retain_until())),
+        DisposalEnd::Unborn => Ok(CheckedEnding::unborn(db)),
+        DisposalEnd::DeclaredLoss => Err(not_ended("A declared loss is no drop")),
+        DisposalEnd::UnsealedFork { end } => manifest.born_of
             .filter(|parent| matches!(parent.birth, rtdb_lineage::Birth::Fork { .. } | rtdb_lineage::Birth::BitemporalFork { .. }))
             .and_then(|_| CheckedEnding::unsealed_fork(db, end))
-            .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::NOT_ENDED,
-                "An unsealed fork ends at its birth, which its lineage records")),
-    }
-}
-
-/// The ending that the stored records of a checked end have to name.
-fn stored_end(ended: LogEnded) -> DisposalEnd {
-    match ended.kind() {
-        EndKind::Dropped => DisposalEnd::Dropped { end: ended.end().0 },
-        EndKind::UnsealedFork => DisposalEnd::UnsealedFork { end: ended.end().0 },
-        EndKind::Unborn => DisposalEnd::Unborn,
+            .ok_or_else(|| not_ended("An unsealed fork ends at its birth, which its lineage records")),
     }
 }
 
@@ -559,8 +541,8 @@ impl Reader<'_, '_> {
     /// Refuses records of an admission that is of another ending than the checked one that was selected.
     fn check_ending(&self, database: Uuid, retirement: Option<&FinalRetirement>, tombstones: &[Tombstone]) -> Result<()> {
         let Ending::Terminal(ended) = self.ending else { return Ok(()) };
-        let expected = stored_end(ended);
-        if step::ending_differs(ended.db() != database,
+        let expected = ended.ending();
+        if step::ending_differs(ended.database() != database,
             records_step::retirement_agrees(retirement.map(|record| record.ending == expected)),
             tombstones.iter().all(|tombstone| tombstone.ending() == expected))
         {
@@ -592,46 +574,52 @@ impl Reader<'_, '_> {
     /// The checked ending that was selected, which must be of `database`.
     fn checked_ending(&self, database: Uuid, manifest: &lineage::Lineage) -> Result<CheckedEnding> {
         match self.ending {
-            Ending::Terminal(ended) if ended.db() == database => terminal(ended, manifest),
-            Ending::Loss { lost, .. } if lost.db() == database => {
-                CheckedEnding::lost(database, lost.end(), Some(lost.successor()))
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::LOST_ENDING, "LostEnd must name a successor"))
+            Ending::Terminal(ended) if ended.database() == database => terminal(ended, manifest),
+            Ending::Loss { lost, .. } if lost.database() == database => {
+                CheckedEnding::lost(database, lost.end().0, Some(lost.successor()))
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::LOST_ENDING, "A declared loss must name a successor"))
             }
             _ => Err(Anomaly::from_code(crate::errors::NOT_DISPOSED, "The database has no checked disposal ending")),
         }
     }
 
-    /// What is stored of the generations, and whether that covers the whole history through the ending.
-    async fn covered(&self, database: Uuid, admission: &DisposalAdmission) -> Result<(StoredGenerations, Coverage)> {
+    /// What is stored of the generations, and whether that covers the whole history through the ending. The position is the first
+    /// of the records that the log still holds through a checked end, where the stored generations needed them.
+    async fn covered(&self, database: Uuid, admission: &DisposalAdmission) -> Result<(StoredGenerations, Coverage, Option<u64>)> {
         let storage = self.reclamation.storage;
         let store = storage.store().as_ref();
         let rooted = super::newest_rooted(store, database).await?;
-        let generations = StoredGenerations::read(store, storage.domain_name(), database, rooted).await?;
+        let generations = StoredGenerations::read(store, storage.domain_name(), database, self.reclamation.time.as_ref(), rooted).await?;
+        let mut held_from = None;
         let coverage = match (&admission, self.ending) {
             (DisposalAdmission::Pending(_), Ending::Loss { lost, .. }) => {
-                let loss = generations.through_loss(lost.durable(), lost.end());
+                let loss = generations.through_loss(Some(lost.end().0), lost.end().0);
                 if let Some(leftover) = loss.leftover {
-                    tracing::warn!(%database, leftover, end = lost.end(), "A lost database left a root past its end, which goes with its other objects");
+                    tracing::warn!(%database, leftover, end = lost.end().0, "A lost database left a root past its end, which goes with its other objects");
                 }
                 loss.coverage
             }
-            (DisposalAdmission::Pending(ending), Ending::Terminal(ended)) => match ended.certified_from() {
-                Some(first) => generations.through_held_end(first.0, ending.end_position()),
-                None => generations.through_end(ending.end_position()),
-            },
+            (DisposalAdmission::Pending(ending), Ending::Terminal(ended)) => {
+                let end = ending.end_position();
+                let stored = generations.through_end(end);
+                if stored != Coverage::Known {
+                    held_from = uncertified::held_from(self.reclamation.time.as_ref(), ended, end, &generations).await?;
+                }
+                held_from.map_or(stored, |first| generations.through_held_end(first, end))
+            }
             (DisposalAdmission::Pending(_), Ending::Recorded) => return Err(Anomaly::from_code(
                 crate::errors::NOT_DISPOSED, "The database has no recorded ending",
             )),
             (DisposalAdmission::Retired(_) | DisposalAdmission::Tombstoned(_), _) => generations.stored(),
         };
-        Ok((generations, coverage))
+        Ok((generations, coverage, held_from))
     }
 
     /// Whether the successor of a declared loss has a root of its own or has ended. Any other ending has no successor.
     async fn successor_stands(&self, records: &CollectionRecords<'_>) -> Result<bool> {
         Ok(match self.ending {
             Ending::Loss { lost, successor_ended } => {
-                successor_ended.is_some_and(|ended| ended.db() == lost.successor())
+                successor_ended.is_some_and(|ended| ended.database() == lost.successor())
                     || records.has_published_root(lost.successor()).await?
                     || records.disposal_admitted(lost.successor()).await?
             }
@@ -659,9 +647,9 @@ impl Reader<'_, '_> {
         let storage = self.reclamation.storage;
         let store = storage.store().as_ref();
         let records = CollectionRecords::new(store);
-        let (generations, coverage) = self.covered(database, &admission).await?;
+        let (generations, coverage, held_from) = self.covered(database, &admission).await?;
         let unread = if coverage == Coverage::Known { UnreadEvidence::unknown() } else {
-            self.unread(database, &admission, &generations).await?
+            self.unread(database, &admission, &generations, held_from).await?
         };
         let issued_instance = self.issued_instance(database, &admission).await?;
         let successor_rooted_or_ended = self.successor_stands(&records).await?;
@@ -784,7 +772,8 @@ async fn list(store: &UnitStore, directories: impl IntoIterator<Item = ScopedObj
 mod tests {
     use super::*;
     use bytes::Bytes;
-    use {logkeeper_proto::{DurablePoint, EndCause, Head, SealedCut, Versioned}, logkeeper_contract::HeadVersion};
+    use rtdb_log::State;
+    use rtdb_storage_encoding::coord::Lsn;
 
     #[test]
     fn each_residual_class_independently_blocks_a_grant() {
@@ -909,16 +898,8 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let parent = Uuid::from_u128(1);
         let fork = Uuid::from_u128(2);
-        let head = Versioned {
-            value: Head::Ended {
-                cut: SealedCut::empty([1; 32]),
-                cause: EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo: Bytes::new() },
-            },
-            version: HeadVersion(5),
-            annex: rtdb_log::head_annex::HeadAnnex::default().encode().unwrap(),
-            owner: rtdb_log::log_address::group_id(&rtdb_log::memory::named("cell", "pool").pool),
-        };
-        let ended = LogEnded::unsealed_fork(fork, &head).unwrap();
+        let closed = State::Closed { through: Lsn(1) };
+        let ended = EndedDatabase::checked(fork, Some(&closed), DisposalEnd::UnsealedFork { end: 1 }, Lsn(0), None).unwrap();
         assert!(terminal(ended, &lineage::lineage(&store, fork).await.unwrap()).is_err());
         lineage::record_child(&store, parent, fork, rtdb_lineage::Birth::Fork { at: 7, as_of: None }, None, rtdb_lineage::BornOn::default())
             .await.unwrap();

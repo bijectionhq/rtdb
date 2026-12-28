@@ -17,6 +17,8 @@ verus = [
     "rtdb-dr-recovery/verus",
     "rtdb-erase-ledger/verus",
     "rtdb-fold-persisted/verus",
+    "rtdb-frame-evidence/verus",
+    "rtdb-history/verus",
     "rtdb-log/verus",
     "rtdb-observe/verus",
     "rtdb-recovery-proof/verus",
@@ -32,6 +34,8 @@ rtdb-catalog.workspace = true
 rtdb-dr-recovery.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-fold-persisted.workspace = true
+rtdb-frame-evidence.workspace = true
+rtdb-history.workspace = true
 rtdb-log.workspace = true
 rtdb-observe.workspace = true
 rtdb-recovery-proof.workspace = true

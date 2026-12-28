@@ -10,7 +10,6 @@
 use rtdb_reclaim_ledger::deadline::RetirementClock;
 use rtdb_erase_ledger::settled::{self, NoOlderUploads, ReadRoots};
 use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
-use rtdb_log::DatabaseLog;
 use rtdb_reclaim_ledger::deadline::Observation;
 use sha2::{Digest, Sha256};
 use rtdb_catalog::page_names::{database_id, page_directory, root_ref};
@@ -179,7 +178,6 @@ struct Asked {
 #[derive(Clone, Copy)]
 struct ImageReview<'a> {
     asked: Asked,
-    log: Option<&'a DatabaseLog>,
     entry: &'a erase_ledger::Entry,
     evidence: &'a EraseEvidence,
     due: MemberDue,
@@ -410,15 +408,9 @@ impl Collector {
         Ok(held)
     }
 
-    /// Records that `log`'s database stores no catalog image, census page or unrooted upload the erase at `position` of
+    /// Records that `member` stores no catalog image, census page or unrooted upload the erase at `position` of
     /// `issuer` covers once its collection records prove it, and otherwise says what holds one. Wakes no database.
-    pub async fn review_images(&self, log: &DatabaseLog, issuer: Uuid, position: u64) -> Result<ImageStanding> {
-        self.review_member_images(log.database(), Some(log), issuer, position).await
-    }
-
-    pub(super) async fn review_member_images(
-        &self, member: Uuid, log: Option<&DatabaseLog>, issuer: Uuid, position: u64,
-    ) -> Result<ImageStanding> {
+    pub async fn review_images(&self, member: Uuid, issuer: Uuid, position: u64) -> Result<ImageStanding> {
         let Some((entry, evidence)) = self.reviewed(issuer, position).await? else { return Ok(Standing::Settled) };
         if evidence.images_retired(member) {
             return Ok(Standing::Settled);
@@ -431,7 +423,7 @@ impl Collector {
         if !evidence.reader_leases_expired(now.lower().0) {
             return Ok(Standing::owed(ImagesHeld::KeyLease, due, now));
         }
-        let review = ImageReview { asked: Asked { member, issuer, position, now }, log, entry: &entry, evidence: &evidence, due };
+        let review = ImageReview { asked: Asked { member, issuer, position, now }, entry: &entry, evidence: &evidence, due };
         match self.images_through(member, issuer, position, now, &entry.units).await? {
             Ok(images) => self.settle_images(review, &images).await,
             Err(held) => Ok(Standing::owed(held, due, now)),
