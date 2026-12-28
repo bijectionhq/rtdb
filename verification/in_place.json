@@ -60826,6 +60826,12 @@
           "find": "-> bool { owners > 0 && missing == 0 }",
           "replace": "-> bool { missing == 0 }"
         },
+        "coverage_fabricates_an_owner": {
+          "function": "rtdb_index::lifecycle::SectionCoverage::complete",
+          "file": "rust/crates/index/src/lifecycle.rs",
+          "find": "activation_step::covered(self.owners, self.missing)",
+          "replace": "activation_step::covered(1, self.missing)"
+        },
         "coverage_ignores_missing_sections": {
           "function": "rtdb_index::lifecycle::SectionCoverage::complete",
           "file": "rust/crates/index/src/lifecycle.rs",

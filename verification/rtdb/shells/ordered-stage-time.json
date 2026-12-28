@@ -24,7 +24,6 @@
     },
     {
       "paths": ["rust/crates/*/src/**/*.rs"],
-      "exclude": ["rust/crates/index/src/lifecycle.rs"],
       "forbid": {
         "raw index stage deadline comparison": "\\bexpires_at_micros\\s*(?:[<>]|==|!=)|(?:[<>]=?|==|!=)\\s*(?:[A-Za-z_]\\w*\\s*\\.\\s*)*expires_at_micros\\b"
       }

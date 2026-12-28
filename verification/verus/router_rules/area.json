@@ -2,7 +2,6 @@
   "summary": "When a staged index and a learned router may be asked, and how much of a router a page opens. A stage ends at its deadline. A router is activated only after its stage and with every row of its place covered, and one that lost a row which trained it never serves again. A page opens the fewest cells in which each measured probe found the part of its nearest rows that the page asks for.",
   "caller_sources": [
     "rust/crates/index/src/generation.rs",
-    "rust/crates/index/src/lifecycle.rs",
     "rust/crates/index/src/router.rs"
   ],
   "flags": [

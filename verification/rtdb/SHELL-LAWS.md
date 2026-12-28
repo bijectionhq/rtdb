@@ -2377,7 +2377,7 @@ Each retired shell's inventory row is marked `retired`.
 | `sql-stage-shares` · SQL activation matches the exact staged definition at the deciding time | MOVED. | `section-coverage.json`, same law name, `tx/src/transact/decide/sql_indexes.rs`. |
 | `sql-stage-shares` · covered placed SQL declarations activate through the same decision as home (wave 46 I5/I9) | MOVED. This forbid was the shell's only law with no copy elsewhere. | Added unchanged to the `sql_indexes.rs` check of `section-coverage.json`. The `placed_activation` mutant in `test_sql_activation_uses_guarded_coverage_and_preparation` now targets `section-coverage`. |
 | `sql-stage-shares` · a refused record carries no metadata, and write effects only beside its typed frame | MOVED. | `section-coverage.json`, same law name, `tx/src/transact/state.rs`. |
-| `sql-stage-shares` · the shared activation rule checks coverage and the dialect's preparation requirement | MOVED. | `section-coverage.json`, same law name, `index/src/lifecycle.rs`. |
+| `sql-stage-shares` · the shared activation rule checks coverage and the dialect's preparation requirement | The preparation API was retired. | `section_activation` checks `SectionCoverage::complete` in `index/src/lifecycle.rs`. The `section-coverage` shell checks that router activation passes the observed coverage to `router_rules::activated`. |
 
 `edep-mask-hit` binds the same expression as the `read-reply-edep` law "R103 owner archives emit the observed maximum even when it is zero", but it is kept because `PROOF-TASKS.md` maps PO-1 to it by name.
 The 57 other laws that another shell's identical expression over the same or fewer paths already implies sit inside shells that keep laws of their own, so they stay where their owning feature reads them.

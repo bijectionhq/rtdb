@@ -2,7 +2,6 @@
   "summary": "Pure decisions for the page charges of nested Arrow cells and the shipped step of the due director.",
   "caller_sources": [
     "rust/crates/format/src/page_limit.rs",
-    "rust/crates/index/src/lifecycle.rs",
     "rust/crates/cell/src/maintenance/due_runner.rs"
   ],
   "flags": [
