@@ -7764,8 +7764,6 @@ rust/crates/client/src/answers.rs	asked_at	shell	maps each way to name a cut
 rust/crates/client/src/answers.rs	decision	shell	hands each outcome of a reply to its reader
 rust/crates/client/src/answers.rs	expired	shell	reads where a feed ended and the last restore
 rust/crates/client/src/answers.rs	failed	shell	reads the details of a status and hands one without details to undetailed
-rust/crates/client/src/answers.rs	invalid	shell	gives the refusal of a query that is not sent
-rust/crates/client/src/answers.rs	joined	shell	answers_step::{is_whole,fits} decide; decodes the join and hands the page to the evidence
 rust/crates/client/src/answers.rs	logical	shell	Passes a decoded status without a wire retirement to logical_refusal.
 rust/crates/client/src/answers.rs	logical_refusal	shell	Projects writer kinds and notices to retry_writer and renders the resulting anomaly.
 rust/crates/client/src/answers.rs	observed_versions	shell	answers_w40_step::{versions,is_unchanged} decide; decodes the versions
@@ -7848,7 +7846,6 @@ rust/crates/client/src/database.rs	only	shell	reads one reply and the end of its
 rust/crates/client/src/database.rs	open	shell	assembles a shared feed over the connections of the database
 rust/crates/client/src/database.rs	open_feed	shell	hears a new feed until it is registered or ends
 rust/crates/client/src/database.rs	page_evidence	shell	judge decides; hands out the authority or names the refusal
-rust/crates/client/src/database.rs	query_join	shell	assembles the message of a join; answers::joined judges its page
 rust/crates/client/src/database.rs	raise_floor	shell	one repeated call; verify_raise and raised judge its floor
 rust/crates/client/src/database.rs	raised	shell	admit_raise judges the floor; converts its fields
 rust/crates/client/src/database.rs	read	shell	assembles the message of a read; answers::page judges its page
