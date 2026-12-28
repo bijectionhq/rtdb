@@ -3,7 +3,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
-use crate::{ConnectionProof, KeyDigest, der_step::{self, KeyForm}};
+use crate::{ConnectionProof, KeyDigest, SignatureAlgorithm, der_step};
 
 impl ConnectionProof {
     pub fn from_x509_der(cert_der: &[u8]) -> Result<Self> {
@@ -11,38 +11,8 @@ impl ConnectionProof {
     }
 }
 
-const P256_SPKI: &[u8] = &[
-    0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
-    0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
-];
-const ED25519_SPKI: &[u8] = &[
-    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
-];
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum SignatureAlgorithm {
-    EcdsaP256Sha256,
-    Ed25519,
-}
-
 impl SignatureAlgorithm {
     pub(crate) const ALL: [Self; 2] = [Self::EcdsaP256Sha256, Self::Ed25519];
-
-    /// A P-256 key is a point that is not compressed, which its first byte says.
-    fn key_form(self) -> KeyForm<'static> {
-        match self {
-            Self::EcdsaP256Sha256 => KeyForm { prefix: P256_SPKI, mark: Some(4), width: 64 },
-            Self::Ed25519 => KeyForm { prefix: ED25519_SPKI, mark: None, width: 32 },
-        }
-    }
-
-    fn der_prefix(self) -> &'static [u8] {
-        match self {
-            Self::EcdsaP256Sha256 => P256_SPKI,
-            Self::Ed25519 => ED25519_SPKI,
-        }
-    }
 
     fn der_signature(self) -> &'static dyn VerificationAlgorithm {
         match self {
@@ -72,8 +42,9 @@ impl PublicKey {
         if !crate::sign_step::raw_key_fits(raw.len()) {
             return Err(refused("The public key is too long"));
         }
-        let mut spki = Vec::with_capacity(algorithm.der_prefix().len() + raw.len());
-        spki.extend_from_slice(algorithm.der_prefix());
+        let prefix = algorithm.key_form().prefix;
+        let mut spki = Vec::with_capacity(prefix.len() + raw.len());
+        spki.extend_from_slice(prefix);
         spki.extend_from_slice(raw);
         Self::from_spki(&spki)
     }
@@ -94,7 +65,7 @@ impl PublicKey {
 
     #[allow(clippy::indexing_slicing, reason = "`from_spki` keeps only an SPKI that begins with the prefix of its algorithm.")]
     pub fn raw(&self) -> &[u8] {
-        &self.spki[self.algorithm.der_prefix().len()..]
+        &self.spki[self.algorithm.key_form().prefix.len()..]
     }
 
     pub fn digest(&self) -> KeyDigest {
@@ -177,6 +148,26 @@ mod tests {
     use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 
     #[test]
+    fn key_forms_require_their_own_prefix_width_and_point_marker() {
+        let p256 = SignatureAlgorithm::EcdsaP256Sha256.key_form();
+        let ed = SignatureAlgorithm::Ed25519.key_form();
+        let mut point = der_step::P256_SPKI.to_vec();
+        point.push(4);
+        point.extend_from_slice(&[0; 64]);
+        assert!(der_step::is_key(&point, p256));
+        assert!(!der_step::is_key(&point, ed));
+        point[der_step::P256_SPKI.len()] = 2;
+        assert!(!der_step::is_key(&point, p256));
+
+        let mut key = der_step::ED25519_SPKI.to_vec();
+        key.extend_from_slice(&[0; 32]);
+        assert!(der_step::is_key(&key, ed));
+        assert!(!der_step::is_key(&key, p256));
+        key.push(0);
+        assert!(!der_step::is_key(&key, ed));
+    }
+
+    #[test]
     fn ed25519_spki_has_one_encoding_for_a_key() {
         let pair = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
         let key = PublicKey::from_raw(SignatureAlgorithm::Ed25519, pair.public_key().as_ref()).unwrap();
@@ -201,7 +192,7 @@ mod tests {
 
     #[test]
     fn p256_spki_refuses_an_invalid_point() {
-        let mut invalid_point = P256_SPKI.to_vec();
+        let mut invalid_point = der_step::P256_SPKI.to_vec();
         invalid_point.push(4);
         invalid_point.extend_from_slice(&[0; 64]);
         assert!(PublicKey::from_spki(&invalid_point).is_err());

@@ -25,7 +25,8 @@ mod signing_domain;
 mod signing_key;
 pub mod symmetric;
 
-pub use sign::{PublicKey, SignatureAlgorithm, Signer};
+pub use der_step::SignatureAlgorithm;
+pub use sign::{PublicKey, Signer};
 pub use sign_step::{ConnectionProof, KeyDigest};
 pub use signing_key::SigningKey;
 

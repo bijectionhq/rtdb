@@ -24837,6 +24837,7 @@
         "rtdb_crypto::cbor::put_head": "rust/crates/crypto/src/cbor.rs",
         "rtdb_crypto::cbor::put_part": "rust/crates/crypto/src/cbor.rs",
         "rtdb_crypto::cbor::put_whole": "rust/crates/crypto/src/cbor.rs",
+        "rtdb_crypto::der_step::SignatureAlgorithm::key_form": "rust/crates/crypto/src/der_step.rs",
         "rtdb_crypto::der_step::a_length_shows_itself": "rust/crates/crypto/src/der_step.rs",
         "rtdb_crypto::der_step::behind_the_tag": "rust/crates/crypto/src/der_step.rs",
         "rtdb_crypto::der_step::behind_version": "rust/crates/crypto/src/der_step.rs",
@@ -24899,6 +24900,13 @@
           "file": "rust/crates/crypto/src/cbor.rs",
           "find": "byte == 0xf5",
           "replace": "byte == 0xf4"
+        },
+        "p256_wrong_point_marker": {
+          "function": "rtdb_crypto::der_step::SignatureAlgorithm::key_form",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "KeyForm { prefix: P256_SPKI, mark: Some(4), width: 64 }",
+          "replace": "KeyForm { prefix: P256_SPKI, mark: Some(2), width: 64 }",
+          "defect": "Requires a compressed point marker on an uncompressed P-256 point."
         },
         "der_is_key_ignores_mark": {
           "function": "rtdb_crypto::der_step::is_key",

@@ -23,6 +23,7 @@
     "proof::der_step::raw_signature": "rust/crates/crypto/src/der_step.rs",
     "proof::der_step::behind_version": "rust/crates/crypto/src/der_step.rs",
     "proof::der_step::certified_key": "rust/crates/crypto/src/der_step.rs",
+    "proof::der_step::SignatureAlgorithm::key_form": "rust/crates/crypto/src/der_step.rs",
     "proof::der_step::is_key": "rust/crates/crypto/src/der_step.rs",
     "proof::laws::one_number": "verification/verus/der_form/laws.rs",
     "proof::laws::a_signature_has_one_form": "verification/verus/der_form/laws.rs",
@@ -198,6 +199,23 @@
         {
           "file": "rust/crates/crypto/src/der_step.rs",
           "function": "certified_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "p256_wrong_point_marker": {
+      "defect": "Requires a compressed point marker on an uncompressed P-256 point.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "KeyForm { prefix: P256_SPKI, mark: Some(4), width: 64 }",
+          "replace": "KeyForm { prefix: P256_SPKI, mark: Some(2), width: 64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "function": "key_form",
           "category": "postcondition not satisfied"
         }
       ]

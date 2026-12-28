@@ -43,6 +43,46 @@ pub struct KeyForm<'a> {
     pub width: usize,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const P256_SPKI: &[u8; 26] = &[
+    0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+    0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+];
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const ED25519_SPKI: &[u8; 12] = &[
+    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+];
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub enum SignatureAlgorithm {
+    EcdsaP256Sha256,
+    Ed25519,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl SignatureAlgorithm {
+    /// P-256 has an uncompressed point marker before its two coordinates.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.prefix@.len() <= 64,
+        out.width <= 64,
+        match self {
+            SignatureAlgorithm::EcdsaP256Sha256 =>
+                out.prefix@ == P256_SPKI@ && out.mark == Some(4u8) && out.width == 64,
+            SignatureAlgorithm::Ed25519 =>
+                out.prefix@ == ED25519_SPKI@ && out.mark is None && out.width == 32,
+        },
+    ))]
+    pub(crate) fn key_form(self) -> KeyForm<'static> {
+        match self {
+            Self::EcdsaP256Sha256 => KeyForm { prefix: P256_SPKI, mark: Some(4), width: 64 },
+            Self::Ed25519 => KeyForm { prefix: ED25519_SPKI, mark: None, width: 32 },
+        }
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
