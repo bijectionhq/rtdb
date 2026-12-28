@@ -192,15 +192,22 @@ pub fn join_answer(asked: &JoinQuery, told: &proto::JoinRows) -> Result<JoinAnsw
         .collect::<Result<_, Status>>()?;
     if let JoinOutput::Window(JoinWindow { op: WindowOp::Rank { per_partition_limit }, .. }) = &asked.output {
         for row in &rows {
-            let Some(rtdb_typed_model::model::Value::Int64(rank)) = row.last() else {
-                return Err(invalid("a ranked join ends each row with its Int64 rank"));
-            };
-            if *rank < 1 || per_partition_limit.is_some_and(|k| *rank > i64::from(k)) {
-                return Err(invalid("a ranked join returned a rank outside the requested window"));
-            }
+            check_rank(row, *per_partition_limit)?;
         }
     }
     Ok(JoinAnswer { rows, more: told.more })
+}
+
+fn check_rank(row: &[rtdb_typed_model::model::Value], limit: Option<u32>) -> Result<(), Status> {
+    use join_step::RankFault;
+    let rank = match row.last() {
+        Some(rtdb_typed_model::model::Value::Int64(value)) => Some(*value),
+        _ => None,
+    };
+    join_step::rank_step(rank, limit).map_err(|fault| match fault {
+        RankFault::MissingInt64 => invalid("a ranked join ends each row with its Int64 rank"),
+        RankFault::OutsideWindow => invalid("a ranked join returned a rank outside the requested window"),
+    })
 }
 
 #[cfg(test)]
@@ -272,9 +279,15 @@ mod tests {
         }));
         let sent = |rank| join_answer_to_wire(&JoinAnswer { rows: vec![vec![Value::Null, rank]], more: false });
         assert!(join_answer(&query, &sent(Value::Int64(2))).is_ok());
-        for rank in [Value::Null, Value::Int64(0), Value::Int64(3)] {
-            assert!(join_answer(&query, &sent(rank)).is_err());
+        assert_eq!(join_answer(&query, &sent(Value::Null)).unwrap_err().message(),
+            "a ranked join ends each row with its Int64 rank");
+        for rank in [i64::MIN, 0, 3, i64::MAX] {
+            assert_eq!(join_answer(&query, &sent(Value::Int64(rank))).unwrap_err().message(),
+                "a ranked join returned a rank outside the requested window");
         }
+        assert!(check_rank(&[Value::Int64(1)], Some(1)).is_ok());
+        assert!(check_rank(&[Value::Int64(i64::MAX)], None).is_ok());
+        assert!(check_rank(&[Value::Int64(i64::from(u32::MAX) + 1)], Some(u32::MAX)).is_err());
     }
 
     #[test]

@@ -68,3 +68,29 @@ pub(super) fn judged(rows: usize, limit: u32, wide: bool, more: bool) -> Judged 
     }
     if more && rows == 0 { Judged::Stalled } else { Judged::Taken }
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RankFault {
+    MissingInt64,
+    OutsideWindow,
+}
+
+/// Ranks are one-based. An absent partition limit leaves the upper end unbounded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match rank {
+        None => out == Err(RankFault::MissingInt64),
+        Some(value) => {
+            let inside = value >= 1 && (limit matches Some(k) ==> value <= k);
+            &&& (out is Ok <==> inside)
+            &&& (out == Err(RankFault::OutsideWindow) <==> !inside)
+        },
+    },
+))]
+pub(super) fn rank_step(rank: Option<i64>, limit: Option<u32>) -> Result<(), RankFault> {
+    let Some(value) = rank else { return Err(RankFault::MissingInt64) };
+    if value < 1 { return Err(RankFault::OutsideWindow); }
+    match limit {
+        Some(k) if value > k as i64 => Err(RankFault::OutsideWindow),
+        _ => Ok(()),
+    }
+}

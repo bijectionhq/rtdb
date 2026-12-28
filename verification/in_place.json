@@ -330,6 +330,7 @@
         "rtdb_adapter_api::typed::join::join_step::is_wide": "rust/crates/adapter-api/src/typed/join/join_step.rs",
         "rtdb_adapter_api::typed::join::join_step::judged": "rust/crates/adapter-api/src/typed/join/join_step.rs",
         "rtdb_adapter_api::typed::join::join_step::place_of": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+        "rtdb_adapter_api::typed::join::join_step::rank_step": "rust/crates/adapter-api/src/typed/join/join_step.rs",
         "rtdb_adapter_api::typed::join::join_step::word": "rust/crates/adapter-api/src/typed/join/join_step.rs",
         "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::is_as_sent": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
         "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::is_committed": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
@@ -3448,6 +3449,27 @@
           "find": "        None => None,\n",
           "replace": "        None => Some(0),\n",
           "defect": "Reads a place that is left out as the first one."
+        },
+        "join_rank_excludes_limit": {
+          "function": "rtdb_adapter_api::typed::join::join_step::rank_step",
+          "file": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+          "find": "Some(k) if value > k as i64 =>",
+          "replace": "Some(k) if value >= k as i64 =>",
+          "defect": "Reject a rank equal to the inclusive partition limit."
+        },
+        "join_rank_accepts_zero": {
+          "function": "rtdb_adapter_api::typed::join::join_step::rank_step",
+          "file": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+          "find": "if value < 1 { return Err(RankFault::OutsideWindow); }",
+          "replace": "if value < 0 { return Err(RankFault::OutsideWindow); }",
+          "defect": "Accept a zero rank even when the partition is unbounded."
+        },
+        "join_rank_missing_is_outside": {
+          "function": "rtdb_adapter_api::typed::join::join_step::rank_step",
+          "file": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+          "find": "let Some(value) = rank else { return Err(RankFault::MissingInt64) };",
+          "replace": "let Some(value) = rank else { return Err(RankFault::OutsideWindow) };",
+          "defect": "Report a missing integer as a numeric range failure."
         },
         "w39_c09_join_word": {
           "function": "rtdb_adapter_api::typed::join::join_step::word",

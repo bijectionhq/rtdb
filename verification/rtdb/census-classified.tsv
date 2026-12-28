@@ -730,12 +730,13 @@ rust/crates/adapter-api/src/typed/encode.rs	spatial_relation_to_wire	shell	one w
 rust/crates/adapter-api/src/typed/encode.rs	staged_to_wire	shell	staged_form decides; builds the message of that form
 rust/crates/adapter-api/src/typed/encode.rs	summary_shape	shell	Projects counts, ranges, live minima, contributor handles and expiry bounds.
 rust/crates/adapter-api/src/typed/encode.rs	valid_select_to_wire	shell	packs each valid time selector into the corresponding oneof with explicit range start
+rust/crates/adapter-api/src/typed/join.rs	check_rank	shell	Projects the trailing Int64 and renders the fault selected by rank_step.
 rust/crates/adapter-api/src/typed/join.rs	column	shell	takes the relation and the field of a column from the wire
 rust/crates/adapter-api/src/typed/join.rs	column_to_wire	shell	puts the relation and the field of a column on the wire
 rust/crates/adapter-api/src/typed/join.rs	columns	shell	takes each column from the wire in order
 rust/crates/adapter-api/src/typed/join.rs	columns_to_wire	shell	puts each column on the wire in order
 rust/crates/adapter-api/src/typed/join.rs	join	shell	takes each field of a join request and passes the whole to its check
-rust/crates/adapter-api/src/typed/join.rs	join_answer	shell	measures each row with is_wide and refuses what judged does not take
+rust/crates/adapter-api/src/typed/join.rs	join_answer	shell	Checks width and page progress with is_wide and judged before decoding rows and checking each requested rank.
 rust/crates/adapter-api/src/typed/join.rs	join_answer_to_wire	shell	puts the rows of an answer on the wire
 rust/crates/adapter-api/src/typed/join.rs	join_to_wire	shell	puts each field of a join request on the wire
 rust/crates/adapter-api/src/typed/join.rs	key	shell	takes both columns of a join key and refuses one without a left column
