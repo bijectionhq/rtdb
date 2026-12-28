@@ -46,7 +46,7 @@
         "rust/crates/query/src/scan.rs"
       ],
       "require": {
-        "every SQL partition read clears its table before any row is read": "let visibility = context\\.visibility\\(\\)\\.clone\\(\\);\\s*visibility\\.admit_table\\(snapshot\\.label_column\\(&scan\\.table\\.name\\.table\\)\\.is_some\\(\\)\\)\\?;"
+        "every SQL partition read clears its table before any row is read": "(?s)let visibility = context\\.visibility\\(\\)\\.clone\\(\\);\\s*visibility\\.admit_table\\(\\)\\?;\\s*let confined = context\\.scan_iid_range;\\s*Ok\\(PartitionRead \\{.*?visibility, confined,"
       }
     },
     {

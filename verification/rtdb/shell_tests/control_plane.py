@@ -4777,6 +4777,8 @@ class ControlPlaneShellTests(ShellCase):
             ("the exact corpus counts all admitted places and each requested term in order",
              "corpus_entries(section, source, TEXT_TERM, Some(term))", ("corpus_entries(section, source, TEXT_TERM, None)",)),
             ("each corpus scan uses every place with its own prefix and optional term",
+             "let mut prefix = ordered_component(place);", ("let mut prefix = Vec::new();",)),
+            ("each corpus scan uses every place with its own prefix and optional term",
              "source.places().iter().flat_map(move |place|", ("source.places().iter().take(1).flat_map(move |place|",)),
             ("each corpus scan uses every place with its own prefix and optional term",
              "source.bounds, now)", ("source.owner.read().bounds(), now)",)),
