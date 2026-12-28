@@ -64,6 +64,22 @@ class ProductionFeatures(unittest.TestCase):
             "rtdb-client-api links rtdb-columnar by default",
         ])
 
+    def test_only_evaluators_request_execution_and_protocols(self):
+        packages = clean()
+        packages["rtdb-sql"] = ([dep("rtdb-lang"), dep("arrow-schema", kind="dev")], {})
+        packages["rtdb-lang"] = ([dep("regex", optional=True)], {"eval": ["dep:regex"]})
+        packages["rtdb-deploy"] = ([dep("rtdb-host")], {})
+        packages["rtdb-history"] = ([dep("prost", kind="dev")], {})
+        packages["rtdb-cli"][0].append(dep("rtdb-lang", ["eval"]))
+        self.assertEqual(production_features.problems(meta(**packages)), [])
+        packages["rtdb-sql"][0][0]["features"].append("eval")
+        packages["rtdb-host"][1].update(servers=[], default=["servers"])
+        packages["rtdb-history"][0].append(dep("prost"))
+        self.assertCountEqual(production_features.problems(meta(**packages)), [
+            "rtdb-sql links regex by default", "rtdb-host has nonempty default features",
+            "rtdb-deploy enables rtdb-host/servers", "rtdb-history links prost by default",
+        ])
+
     def test_weak_features_follow_only_the_declaring_crates_active_edge(self):
         packages = {
             "root": {"dependencies": [dep("reader"), dep("transport")]},

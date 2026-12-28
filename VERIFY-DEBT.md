@@ -12526,3 +12526,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] refactor(plan): move arrow access and literal pages into query execution (unverified)
   - [ ] Run `cargo test --locked -p rtdb-plan`, `cargo test --locked -p rtdb-query scan_admission`, `cargo test --locked -p rtdb-query --test operators literal`, `cargo test --locked -p rtdb-sql bind` and `cargo test --locked -p rtdb-xtql bind`. Check isolated default builds of all three planner crates and the candidate and access proofs.
+
+- [ ] test(graph): guard lightweight default dependency closures (unverified)
+  - [ ] Run `dev/check-static.sh` and confirm resolved normal and build graphs with the final lockfile. Only manifest-based Python checks were authorized in Pass 12A.

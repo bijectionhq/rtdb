@@ -12,7 +12,7 @@ Refused in that closure:
 - a package in TEST_PACKAGES;
 - for a root in EMBEDDING_FREE, the memory-media features in EMBEDDING_ONLY and the packages in EMBEDDED_ENGINE.
 
-The default client interface and typed model must also stay free of Arrow, including transitive dependencies.
+Lightweight libraries must keep execution, transport and wire codecs out of their default normal closures.
 
 A bare `cargo build` at the root unifies the features of everything it selects, so `default-members` has to name each
 workspace crate except those of HARNESSES, whose dependencies turn simulation features on.
@@ -37,7 +37,20 @@ REPO = Path(__file__).resolve().parents[2]
 # Every artifact RTDB ships: the `rtdb` and certificate issuer binaries, the embedding library, and the embedded database
 # that other repositories link.
 PRODUCTION_ROOTS = ("rtdb-cli", "rtdb-ffi", "rtdb-ffi-ephemeral", "rtdb-ffi-sql", "rtdb-embedded", "rtdb-identity-issuer")
-ARROW_OPT_IN = ("rtdb-typed-model", "rtdb-client-api")
+PLANNING = ("rtdb-lang", "rtdb-plan", "rtdb-sql", "rtdb-xtql")
+CLIENT_TYPES = ("rtdb-typed-model", "rtdb-client-api")
+ARROW_OPT_IN = CLIENT_TYPES + PLANNING
+CODECS = {"lz4_flex", "zstd", "zstd-sys"}
+DEFAULT_EXCLUSIONS = {
+    **{root: CODECS | {"regex", "regex-syntax"} for root in PLANNING},
+    **{root: {"prost", "prost-derive"} for root in (*CLIENT_TYPES, "rtdb-history")},
+    "rtdb-arrow-ipc": CODECS,
+    "rtdb-columnar": CODECS,
+    "rtdb-scratch": {"tokio", "libc"},
+    "rtdb-pgwire": {"rtdb-outbound", "logkeeper-net", "hyper", "hyper-util", "rustls", "tokio-rustls"},
+    "rtdb-auth": {"rtdb-outbound"},
+    "rtdb-deploy": {"rtdb-flight-sql", "rtdb-native-api", "rtdb-pgwire"},
+}
 LIBRARY_ROOTS = frozenset({"rtdb-embedded"})
 SIM_FEATURES = frozenset({
     "sim", "sim-wire", "buggify", "faults", "deterministic", "dst", "dst-fast-crypto", "sancov",
@@ -128,12 +141,18 @@ def closure(packages, root, *, extra_dependencies=(), root_features=None):
 def problems(meta):
     packages = workspace_packages(meta)
     found = []
-    for root in ARROW_OPT_IN:
-        if root in packages:
-            links = closure(packages, root, root_features=())
-            for package in sorted(links.reached):
-                if package.startswith("arrow-") or package == "rtdb-columnar":
-                    found.append(f"{root} links {package} by default")
+    for root, excluded in DEFAULT_EXCLUSIONS.items():
+        if root not in packages:
+            continue
+        links = closure(packages, root, root_features=())
+        for package in sorted(links.reached):
+            if package in excluded or (root in ARROW_OPT_IN and (package.startswith("arrow-") or package == "rtdb-columnar")):
+                found.append(f"{root} links {package} by default")
+        if root == "rtdb-deploy" and ("rtdb-host", "servers") in links.requests:
+            found.append("rtdb-deploy enables rtdb-host/servers")
+    for package in ("rtdb-host", "rtdb-arrow-ipc"):
+        if packages.get(package, {}).get("features", {}).get("default"):
+            found.append(f"{package} has nonempty default features")
     for root in PRODUCTION_ROOTS:
         if root not in packages:
             found.append(f"production root {root} is not a workspace package")
