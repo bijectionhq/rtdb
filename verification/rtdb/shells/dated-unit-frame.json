@@ -15,7 +15,7 @@
         "rust/crates/tx/src/transact/entry.rs"
       ],
       "require": {
-        "transaction batches refuse a restore marker before opening the batch": "(?s)let Some\\(batch\\) = entry\\.decode_section::<TxBatch>\\(\\)\\? else.*?if entry\\.section\\(rtdb_history::lineage::Restored::NAME\\)\\.is_some\\(\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*if has_trust_authority\\(&batch\\)"
+        "transaction batches refuse a restore marker before opening the batch": "let Some\\(batch\\) = entry\\.decode_section::<TxBatch>\\(\\)\\? else \\{\\s*Self::check_no_orphan_qualifiers\\(entry\\)\\?;\\s*return Ok\\(None\\);\\s*\\};\\s*let restored = entry\\.section\\(rtdb_history::lineage::Restored::NAME\\)\\.is_some\\(\\);\\s*match entry_step::batch_route\\(restored, has_trust_authority\\(&batch\\)\\) \\{\\s*entry_step::BatchRoute::InvalidRestore => Err\\(invalid_record\\(\\)\\),"
       }
     },
     {

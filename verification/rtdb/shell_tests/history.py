@@ -3407,9 +3407,11 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "fold-meta", order,
-            "if edit.tenure.owner != HOME_OWNER { return Err(invalid_record()); }\n            head = head.with_owner_counter_edit(edit)?;",
-            ("head = head.with_owner_counter_edit(edit)?;",
-             "if edit.tenure.owner != HOME_OWNER { return Err(invalid_record()); }"),
+            "entry_step::home_counter(counter, HOME_OWNER).map_err(|()| invalid_record())?",
+            ("entry_step::home_counter(counter, HOME_OWNER + 1).map_err(|()| invalid_record())?",),
+        )
+        self.check_rejected_replacements(
+            "fold-meta", order, "head = head.with_owner_counter_edit(edit)?;", ("",),
         )
 
     def test_fold_meta_an_effect_cannot_step_an_extra_subfold(self):

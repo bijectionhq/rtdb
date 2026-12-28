@@ -36,6 +36,29 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_recorded_submission_checks_the_kept_arm_and_exact_encoding(self):
+        self.check_rejected_replacements(
+            "recorded-request", "a record that keeps no arm has no blinding",
+            "step::arm_fields(kept, submission.primary.is_some(), submission.blinding.is_some())",
+            ("step::arm_fields(kept, submission.primary.is_some(), false)",),
+        )
+        self.check_rejected_replacements(
+            "recorded-request", "a recorded request that says more than its message has fields for does not open",
+            "recorded.encode().as_bytes() != bytes", ("false",),
+        )
+
+    def test_batch_routing_and_release_use_the_recorded_evidence(self):
+        self.check_rejected_replacements(
+            "dated-unit-frame", "transaction batches refuse a restore marker before opening the batch",
+            "entry_step::batch_route(restored, has_trust_authority(&batch))",
+            ("entry_step::batch_route(false, has_trust_authority(&batch))",),
+        )
+        self.check_rejected_replacements(
+            "staged-publication", "an erase settlement must close a unit and advance the release ledger while decreasing stock",
+            "edit.predecessor.charged_bytes(), edit.next.charged_bytes()",
+            ("edit.next.charged_bytes(), edit.predecessor.charged_bytes()",),
+        )
+
     def test_receipt_binding_survives_the_entry_and_the_selected_row(self):
         for law, original, mutant in (
             ("disclosure joins the original outcome and exact adapter evidence",
@@ -43,7 +66,7 @@ class TransactionShellTests(ShellCase):
             ("disclosure joins the original outcome and exact adapter evidence",
              "self.erasure == other.erasure,", "true,"),
             ("a receipt binding requires a recorded typed outcome",
-             "self.receipt.decision.is_some() && self.decision_outcome().is_none()", "false"),
+             "self.receipt.decision.is_some(), self.decision_outcome().is_some()", "false, true"),
             ("an entry carries the checked receipt binding in its owner section",
              "entry.push(Framed::encode(&DecisionBinding(binding.to_bytes()))?);", ""),
             ("opening an application batch restores the receipt binding before checking the owner sections",
@@ -5773,11 +5796,11 @@ class TransactionShellTests(ShellCase):
             ("the register backstop bounds both settlement outcomes",
              "held.of_class(*class), limits.pins.of(*class)", "0, limits.pins.of(*class)"),
             ("every affected constraint is cleared before a fit or full result",
-             "require_constraint_clearance(visibility, self.meta.visibility(table).is_some(), None)?;", ""),
+             "require_constraint_clearance(visibility)?;", ""),
             ("every affected constraint is cleared before a fit or full result",
              "self.check_grouped_clearance(visibility)?;", ""),
-            ("a grouped constraint can narrow its domain only by equality on the governed label",
-             "rule.equals.get(&label.column)", "rule.equals.values().next()"),
+            ("grouped constraints require read clearance whenever a group is affected",
+             "self.constrained_groups().next().is_some()", "false"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

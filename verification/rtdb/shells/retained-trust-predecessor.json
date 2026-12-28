@@ -25,7 +25,7 @@
         "rust/crates/tx/src/transact/entry.rs"
       ],
       "require": {
-        "the admitted trust arm is decoded only after predecessor validation": "if has_trust_authority\\(&batch\\) \\{\\s*admit_trust\\(\\)\\?;\\s*return Ok\\(Some\\(Self::Trust\\(open_trust_batch\\(entry, &batch\\)\\?\\)\\)\\);\\s*\\}"
+        "the admitted trust arm is decoded only after predecessor validation": "match entry_step::batch_route\\(restored, has_trust_authority\\(&batch\\)\\) \\{\\s*entry_step::BatchRoute::InvalidRestore => Err\\(invalid_record\\(\\)\\),\\s*entry_step::BatchRoute::Trust => \\{\\s*admit_trust\\(\\)\\?;\\s*Ok\\(Some\\(Self::Trust\\(open_trust_batch\\(entry, &batch\\)\\?\\)\\)\\)\\s*\\}"
       }
     },
     {
