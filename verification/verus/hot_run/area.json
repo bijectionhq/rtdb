@@ -25,6 +25,23 @@
     "proof::laws::a_seal_in_doubt_stays_in_doubt": "verification/verus/hot_run/laws.rs"
   },
   "controls": {
+    "hot_run_repeats_without_progress": {
+      "defect": "The hot seal plan rereads the head without spending a retry or advancing its stage.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Look, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_takeover_begins_with_a_read": {
       "defect": "The takeover reads the head before it sent anything.",
       "mutate": [

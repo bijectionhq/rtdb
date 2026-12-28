@@ -26,6 +26,23 @@
     "proof::laws::a_lasting_refusal_is_not_repeated": "verification/verus/park_run/laws.rs"
   },
   "controls": {
+    "park_run_repeats_without_progress": {
+      "defect": "The park plan requests another roll without advancing after the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Roll, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_park_begins_without_the_roll": {
       "defect": "The park reads the head first and never rolls a segment that is due.",
       "mutate": [

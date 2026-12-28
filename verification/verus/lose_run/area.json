@@ -26,6 +26,23 @@
     "proof::drain_step::gates": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs"
   },
   "controls": {
+    "lose_run_repeats_without_progress": {
+      "defect": "The loss plan requests another segment hold with the same work outstanding.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Hold, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_loss_is_told_before_its_collection_is_armed": {
       "defect": "The caller is told the loss while nothing will hand the legal holds of the database over.",
       "mutate": [

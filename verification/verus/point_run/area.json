@@ -22,6 +22,23 @@
     "proof::laws::a_segment_without_an_end_is_not_given_up": "verification/verus/point_run/laws.rs"
   },
   "controls": {
+    "point_run_repeats_without_progress": {
+      "defect": "The point lookup rereads the newest point without advancing the plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Read, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/point_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_search_begins_at_the_recovery": {
       "defect": "The keepers are asked before the store is read, so the run waits for an answer about a point that nobody read.",
       "mutate": [

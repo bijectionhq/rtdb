@@ -24,6 +24,23 @@
     "proof::laws::a_born_head_settles_its_edge": "verification/verus/bear_run/laws.rs"
   },
   "controls": {
+    "bear_run_repeats_without_progress": {
+      "defect": "The birth plan reopens the edge without advancing its stage.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Open, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_edge_never_opens": {
       "defect": "A birth ends before opening its edge.",
       "mutate": [

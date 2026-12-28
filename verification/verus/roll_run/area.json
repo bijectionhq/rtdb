@@ -26,6 +26,23 @@
     "proof::laws::a_refused_seal_reopens": "verification/verus/roll_run/laws.rs"
   },
   "controls": {
+    "roll_run_repeats_without_progress": {
+      "defect": "The segment roll keeps checking quarantine with no change of stage.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/roll_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Mark, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/roll_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_roll_begins_without_the_mark": {
       "defect": "The roll asks the writer first and never reads whether the head is under quarantine.",
       "mutate": [

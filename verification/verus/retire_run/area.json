@@ -21,6 +21,23 @@
     "proof::retire_run::RetireRun::step": "rust/crates/cell/src/lifecycle/seats/retire_run.rs"
   },
   "controls": {
+    "retire_run_repeats_without_progress": {
+      "defect": "The source keeps reading the destination head without advancing retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
+          "find": "        self.on(answer)\n",
+          "replace": "        Next::Ask(Act::Read, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "copies_go_before_the_adoption": {
       "defect": "The source removes its dues while the destination has not adopted the head, so nobody fires them.",
       "mutate": [

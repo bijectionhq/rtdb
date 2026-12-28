@@ -25,6 +25,40 @@
     "proof::laws::a_mark_without_an_answer_is_read_for": "verification/verus/move_order/laws.rs"
   },
   "controls": {
+    "move_order_carry_repeats_without_progress": {
+      "defect": "The move fences the source again without advancing to adoption or refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "    fn step(self, answer: CarryTold<R, F>) -> CarryTurn<R, F> {\n        self.on(answer)\n",
+          "replace": "    fn step(self, answer: CarryTold<R, F>) -> CarryTurn<R, F> {\n        Next::Ask(CarryAct::Fence, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "move_order_route_repeats_without_progress": {
+      "defect": "The route check repeats without advancing toward release or abort.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "find": "    fn step(self, answer: RouteTold<S, F>) -> RouteTurn<S, F> {\n        self.on(answer)\n",
+          "replace": "    fn step(self, answer: RouteTold<S, F>) -> RouteTurn<S, F> {\n        Next::Ask(RouteAct::Ask, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_move_begins_with_the_adoption": {
       "defect": "The destination is asked to adopt a head that nobody fenced, while the source writes.",
       "mutate": [
