@@ -1,5 +1,6 @@
 use crate::policy::PolicyVersions;
-use crate::production::{allows, copy_actor_bound, covers};
+use crate::production::{CopyActor, allows, copy_actor_bound, copy_export_rights, covers};
+use crate::rights::{Right, RightSet};
 use vstd::prelude::*;
 
 verus! {
@@ -38,13 +39,19 @@ verus! {
         ensures !covers(false, admitted, observed),
     {}
 
-    fn copy_export_requires_exact_rights_unrestricted_scope_and_member_key(rights: u16, other: u16)
-        requires rights != other,
+    fn copy_export_requires_exact_rights_unrestricted_scope_and_member_key(
+        other: RightSet, verified: &[u8; 32], foreign: [u8; 32],
+    )
+        requires
+            other.mask() != ((1u16 << Right::Read.place()) | (1u16 << Right::Export.place())),
+            foreign@ != verified@,
     {
-        let wrong_rights = copy_actor_bound(other, rights, true, true);
-        let restricted = copy_actor_bound(rights, rights, false, true);
-        let foreign_key = copy_actor_bound(rights, rights, true, false);
-        let admitted = copy_actor_bound(rights, rights, true, true);
+        let rights = copy_export_rights();
+        let actor = CopyActor::Key(*verified);
+        let wrong_rights = copy_actor_bound(other, true, &actor, verified);
+        let restricted = copy_actor_bound(rights, false, &actor, verified);
+        let foreign_key = copy_actor_bound(rights, true, &CopyActor::Key(foreign), verified);
+        let admitted = copy_actor_bound(rights, true, &actor, verified);
         assert(!wrong_rights && !restricted && !foreign_key && admitted);
     }
 }

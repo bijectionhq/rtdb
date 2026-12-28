@@ -33088,7 +33088,7 @@ rust/crates/trust/src/authorization.rs	authorize	shell	Passes pool, birth, cover
 rust/crates/trust/src/authorization.rs	authorize_directory_page	shell	passes the cell and page facts to decision::directory_admitted and wraps the observation and expiry
 rust/crates/trust/src/authorization.rs	authorize_footprint	shell	Delegates ReadFootprint to authorize and carries the resulting deadline and role expiry.
 rust/crates/trust/src/authorization.rs	authorize_member_page	shell	delegates member id and expiry check to verified decision::member_page_admitted
-rust/crates/trust/src/authorization.rs	bind_copy_actor	shell	Projects the realm-checked member for CopyActor::matches_member and passes its result, the rights and read scope to copy_actor_bound.
+rust/crates/trust/src/authorization.rs	bind_copy_actor	shell	Passes the admitted demand, scope, realm-checked actor and verified subject to copy_actor_bound.
 rust/crates/trust/src/authorization.rs	check_freshness	shell	Projects the monotonic deadline and wall times for authorization_w46_step::page_fresh and maps refusal to invalid_grant.
 rust/crates/trust/src/authorization.rs	check_page	shell	Checks the database token and Read bit with read_bound where applicable and delegates page deadlines to check_freshness.
 rust/crates/trust/src/authorization.rs	facts	shell	Projects feed, route or journal rights and coverage for decision::directory_admitted.
@@ -33188,7 +33188,7 @@ rust/crates/trust/src/rights.rs	serialize	shell	collects RightSet::iter into Vec
 rust/crates/trust/src/session.rs	admits_floor_request	shell	Supplies lifecycle, coverage, scope and rights facts to raises_floor.
 rust/crates/trust/src/session.rs	admits_lifecycle	shell	Checks the current lease before calling orders_lifecycle.
 rust/crates/trust/src/session.rs	authenticated	shell	Hashes the supplied signed token and stores the authenticated role and lease deadlines.
-rust/crates/trust/src/session.rs	authorize_copy_export	shell	Checks assigned copy access, requests Read and Export through authorize and binds the authenticated actor.
+rust/crates/trust/src/session.rs	authorize_copy_export	shell	Checks assigned copy access, submits copy_export_rights to authorize and binds the authenticated actor.
 rust/crates/trust/src/session.rs	authorize_database	shell	Supplies one lease observation and the requested birth, ceilings and rights to authorize.
 rust/crates/trust/src/session.rs	authorize_directory_page	shell	Forwards the lease observation and page coordinates to authorize_directory_page.
 rust/crates/trust/src/session.rs	authorize_footprint	shell	Forwards the lease observation and exact birth to authorize_footprint.

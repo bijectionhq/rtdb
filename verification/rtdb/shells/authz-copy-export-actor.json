@@ -6,7 +6,7 @@
       ],
       "require": {
         "the export permit binds a realm-checked actor and the verified member key": "let member = actor\\.member_in\\(&database\\.cell\\)\\.ok_or_else\\(invalid_grant\\)\\?;\\s*let binding = match member \\{\\s*TenantMember::CapabilityKey \\{ key_digest, \\.\\. \\} => decision::CopyActor::Key\\(key_digest\\),\\s*TenantMember::Local \\{ \\.\\. \\} \\| TenantMember::Oidc \\{ \\.\\. \\} => decision::CopyActor::Account,\\s*\\};",
-        "copy binding requires exactly Read and Export with unrestricted scope": "(?s)fn bind_copy_actor\\(.*?let database = self\\.target;\\s*let needed = RightSet::only\\(Right::Read\\)\\.with\\(Right::Export\\);.*?if !decision::copy_actor_bound\\(\\s*database\\.needed\\.bits\\(\\), needed\\.bits\\(\\), \\*database\\.visibility\\.read_scope\\(\\) == ScopeFilter::Database,\\s*binding\\.matches_member\\(&verified_member\\),\\s*\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}",
+        "copy binding requires exactly Read and Export with unrestricted scope": "(?s)fn bind_copy_actor\\(.*?let database = self\\.target;.*?if !decision::copy_actor_bound\\(\\s*database\\.needed, \\*database\\.visibility\\.read_scope\\(\\) == ScopeFilter::Database, &binding, &verified_member,\\s*\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}",
         "the export retains the admitted database and actor and uses its observation deadline": "Ok\\(Authorized \\{ target: CopyExportTarget \\{ database, actor \\} \\}\\)\\s*\\}\\s*\\}\\s*impl Authorized<CopyExportTarget> \\{\\s*pub fn fresh_until\\(&self\\) -> Tick \\{ self\\.target\\.database\\.fresh_until\\.tick\\(\\) \\}"
       }
     },

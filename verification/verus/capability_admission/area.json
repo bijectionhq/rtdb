@@ -2,7 +2,8 @@
   "summary": "Exact database capability admission and stream-local root advancement, with strict leaf expiry.",
   "caller_sources": [
     "rust/crates/trust/src/authorization.rs",
-    "rust/crates/trust/src/policy.rs"
+    "rust/crates/trust/src/policy.rs",
+    "rust/crates/trust/src/session.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -13,7 +14,9 @@
     "--verify-module",
     "policy",
     "--verify-module",
-    "lex"
+    "lex",
+    "--verify-module",
+    "set"
   ],
   "required_functions": {
     "proof::production::CopyActor::matches_member": "rust/crates/trust/src/authorization/decision.rs",
@@ -44,7 +47,8 @@
     "proof::policy::PolicyVersions::reach": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::PolicyRevision::version": "rust/crates/trust/src/policy/decision.rs",
     "proof::policy::PolicyRevision::digest": "rust/crates/trust/src/policy/decision.rs",
-    "proof::policy::next_revision": "rust/crates/trust/src/policy/decision.rs"
+    "proof::policy::next_revision": "rust/crates/trust/src/policy/decision.rs",
+    "proof::production::copy_export_rights": "rust/crates/trust/src/authorization/decision.rs"
   },
   "controls": {
     "trust_copy_key_ignores_last_byte": {
@@ -269,12 +273,12 @@
       ]
     },
     "copy_actor_bound_with_mismatched_key": {
-      "defect": "A copy export binds an actor whose key does not match the verified member.",
+      "defect": "Binds a foreign key to an export.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    needed_bits == expected_bits && unrestricted && key_matches\n}",
-          "replace": "    needed_bits == expected_bits && unrestricted\n}"
+          "find": "needed.bits() == copy_export_rights().bits() && unrestricted && actor.matches_member(verified)",
+          "replace": "needed.bits() == copy_export_rights().bits() && unrestricted"
         }
       ],
       "expect": [
@@ -303,12 +307,12 @@
       ]
     },
     "copy_actor_ignores_rights": {
-      "defect": "A copy export binds a permit with different rights.",
+      "defect": "Binds a permit for a different demand.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    needed_bits == expected_bits && unrestricted && key_matches\n}",
-          "replace": "    unrestricted && key_matches\n}"
+          "find": "needed.bits() == copy_export_rights().bits() && unrestricted && actor.matches_member(verified)",
+          "replace": "unrestricted && actor.matches_member(verified)"
         }
       ],
       "expect": [
@@ -320,12 +324,12 @@
       ]
     },
     "copy_actor_ignores_scope": {
-      "defect": "A restricted reader can act for a copy export.",
+      "defect": "Binds a restricted permit to an export.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "    needed_bits == expected_bits && unrestricted && key_matches\n}",
-          "replace": "    needed_bits == expected_bits && key_matches\n}"
+          "find": "needed.bits() == copy_export_rights().bits() && unrestricted && actor.matches_member(verified)",
+          "replace": "needed.bits() == copy_export_rights().bits() && actor.matches_member(verified)"
         }
       ],
       "expect": [
@@ -655,6 +659,57 @@
         {
           "file": "rust/crates/trust/src/policy/decision.rs",
           "function": "agreement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "copy_demand_omits_read": {
+      "defect": "An export omits the right to read the source.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "RightSet::only(Right::Read).with(Right::Export)",
+          "replace": "RightSet::only(Right::Export)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "copy_export_rights",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "copy_demand_includes_write": {
+      "defect": "An export also asks for Write.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "RightSet::only(Right::Read).with(Right::Export)",
+          "replace": "RightSet::only(Right::Read).with(Right::Export).with(Right::Write)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "copy_export_rights",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "copy_actor_admits_wider_permit": {
+      "defect": "Binds a permit that also grants additional rights.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "needed.bits() == copy_export_rights().bits() && unrestricted && actor.matches_member(verified)",
+          "replace": "copy_export_rights().is_subset_of(needed) && unrestricted && actor.matches_member(verified)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "copy_actor_bound",
           "category": "postcondition not satisfied"
         }
       ]

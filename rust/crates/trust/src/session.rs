@@ -226,7 +226,7 @@ impl DatabaseSession {
         if !self.access().is_some_and(Access::admits_copy_export) {
             return Err(invalid_grant());
         }
-        let needed = RightSet::only(Right::Read).with(Right::Export);
+        let needed = authorization::decision::copy_export_rights();
         authorization::authorize(current, pool, id, birth_key, ceilings, needed)?
             .bind_copy_actor(actor, self.subject_key())
     }

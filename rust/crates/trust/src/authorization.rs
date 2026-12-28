@@ -155,15 +155,13 @@ impl Authorized<DatabaseTarget> {
 
     pub(crate) fn bind_copy_actor(self, actor: PrincipalIdentity, verified_member: [u8; 32]) -> Result<Authorized<CopyExportTarget>> {
         let database = self.target;
-        let needed = RightSet::only(Right::Read).with(Right::Export);
         let member = actor.member_in(&database.cell).ok_or_else(invalid_grant)?;
         let binding = match member {
             TenantMember::CapabilityKey { key_digest, .. } => decision::CopyActor::Key(key_digest),
             TenantMember::Local { .. } | TenantMember::Oidc { .. } => decision::CopyActor::Account,
         };
         if !decision::copy_actor_bound(
-            database.needed.bits(), needed.bits(), *database.visibility.read_scope() == ScopeFilter::Database,
-            binding.matches_member(&verified_member),
+            database.needed, *database.visibility.read_scope() == ScopeFilter::Database, &binding, &verified_member,
         ) {
             return Err(invalid_grant());
         }

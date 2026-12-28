@@ -22,7 +22,7 @@
       ],
       "require": {
         "Export requires current role observation and signed access": "(?s)fn authorize_copy_export\\(.*?let current = self\\.observation\\(now\\)\\?;\\s*if !self\\.access\\(\\)\\.is_some_and\\(Access::admits_copy_export\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);",
-        "Export binds the actor to an exact birth with Read and Export": "(?s)fn authorize_copy_export\\(.*?let needed = RightSet::only\\(Right::Read\\)\\.with\\(Right::Export\\);\\s*authorization::authorize\\(current, pool, id, birth_key, ceilings, needed\\)\\?\\s*\\.bind_copy_actor\\(actor, self\\.subject_key\\(\\)\\)"
+        "Export binds the actor to an exact birth with Read and Export": "(?s)fn authorize_copy_export\\(.*?let needed = authorization::decision::copy_export_rights\\(\\);\\s*authorization::authorize\\(current, pool, id, birth_key, ceilings, needed\\)\\?\\s*\\.bind_copy_actor\\(actor, self\\.subject_key\\(\\)\\)"
       }
     }
   ]

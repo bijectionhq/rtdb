@@ -1,7 +1,7 @@
 #![allow(unexpected_cfgs)]
 #![allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 
-use crate::policy::PolicyVersions;
+use crate::{policy::PolicyVersions, rights::{Right, RightSet}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -119,14 +119,28 @@ impl CopyActor {
     }
 }
 
-/// Whether a copy-export permit binds the required rights, unrestricted reader scope, and matching member key.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (needed_bits == expected_bits && unrestricted && key_matches),
+/// The entire demand for a copy, shared by admission and actor binding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.mask() == ((1u16 << Right::Read.place()) | (1u16 << Right::Export.place())),
+    forall|right: Right| #[trigger] out.holds(right) <==> right == Right::Read || right == Right::Export,
+))]
+pub(crate) fn copy_export_rights() -> RightSet {
+    RightSet::only(Right::Read).with(Right::Export)
+}
+
+/// An account has passed the realm check. A key must match the verified subject of this permit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> unrestricted
+        && needed.mask() == ((1u16 << Right::Read.place()) | (1u16 << Right::Export.place()))
+        && match *actor {
+            CopyActor::Account => true,
+            CopyActor::Key(key) => key@ =~= verified@,
+        },
 ))]
 pub(crate) fn copy_actor_bound(
-    needed_bits: u16, expected_bits: u16, unrestricted: bool, key_matches: bool,
+    needed: RightSet, unrestricted: bool, actor: &CopyActor, verified: &[u8; 32],
 ) -> bool {
-    needed_bits == expected_bits && unrestricted && key_matches
+    needed.bits() == copy_export_rights().bits() && unrestricted && actor.matches_member(verified)
 }
 
 /// Whether a family member page is admitted: nonzero member id and strictly before role expiry.
@@ -172,6 +186,22 @@ mod tests {
             let mut other = verified;
             other[i] ^= 1;
             assert!(!CopyActor::Key(other).matches_member(&verified));
+        }
+    }
+
+    #[test]
+    fn only_the_exact_export_permit_binds_an_actor() {
+        use super::{Right, RightSet, copy_actor_bound, copy_export_rights};
+
+        let verified = [1; 32];
+        let key = CopyActor::Key(verified);
+        let rights = copy_export_rights();
+        assert!(copy_actor_bound(rights, true, &key, &verified));
+        assert!(copy_actor_bound(rights, true, &CopyActor::Account, &verified));
+        assert!(!copy_actor_bound(rights, false, &key, &verified));
+        assert!(!copy_actor_bound(rights, true, &key, &[2; 32]));
+        for other in [RightSet::only(Right::Read), RightSet::only(Right::Export), rights.with(Right::Write)] {
+            assert!(!copy_actor_bound(other, true, &key, &verified));
         }
     }
 

@@ -112439,7 +112439,8 @@
         "rtdb_trust::principal::principal_w46_step::table_read_rights": "rust/crates/trust/src/principal/principal_w46_step.rs",
         "rtdb_trust::policy::decision::PolicyRevision::version": "rust/crates/trust/src/policy/decision.rs",
         "rtdb_trust::policy::decision::PolicyRevision::digest": "rust/crates/trust/src/policy/decision.rs",
-        "rtdb_trust::policy::decision::next_revision": "rust/crates/trust/src/policy/decision.rs"
+        "rtdb_trust::policy::decision::next_revision": "rust/crates/trust/src/policy/decision.rs",
+        "rtdb_trust::authorization::decision::copy_export_rights": "rust/crates/trust/src/authorization/decision.rs"
       },
       "controls": {
         "trust_table_reader_claims_control": {
@@ -112956,6 +112957,48 @@
           "find": "Self(self.0 & other.0)",
           "replace": "Self((self.0 & other.0) | 0x8000)",
           "defect": "Narrowing adds an unnamed bit absent from both inputs."
+        },
+        "copy_demand_omits_read": {
+          "function": "rtdb_trust::authorization::decision::copy_export_rights",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "RightSet::only(Right::Read).with(Right::Export)",
+          "replace": "RightSet::only(Right::Export)",
+          "defect": "An export omits the right to read the source."
+        },
+        "copy_demand_includes_write": {
+          "function": "rtdb_trust::authorization::decision::copy_export_rights",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "RightSet::only(Right::Read).with(Right::Export)",
+          "replace": "RightSet::only(Right::Read).with(Right::Export).with(Right::Write)",
+          "defect": "An export also asks for Write."
+        },
+        "copy_actor_bound_with_mismatched_key": {
+          "function": "rtdb_trust::authorization::decision::copy_actor_bound",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "needed.bits() == copy_export_rights().bits() && unrestricted && actor.matches_member(verified)",
+          "replace": "needed.bits() == copy_export_rights().bits() && unrestricted",
+          "defect": "Binds a foreign key to an export."
+        },
+        "copy_actor_ignores_scope": {
+          "function": "rtdb_trust::authorization::decision::copy_actor_bound",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "needed.bits() == copy_export_rights().bits() && unrestricted && actor.matches_member(verified)",
+          "replace": "needed.bits() == copy_export_rights().bits() && actor.matches_member(verified)",
+          "defect": "Binds a restricted permit to an export."
+        },
+        "copy_actor_ignores_rights": {
+          "function": "rtdb_trust::authorization::decision::copy_actor_bound",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "needed.bits() == copy_export_rights().bits() && unrestricted && actor.matches_member(verified)",
+          "replace": "unrestricted && actor.matches_member(verified)",
+          "defect": "Binds a permit for a different demand."
+        },
+        "copy_actor_admits_wider_permit": {
+          "function": "rtdb_trust::authorization::decision::copy_actor_bound",
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "needed.bits() == copy_export_rights().bits() && unrestricted && actor.matches_member(verified)",
+          "replace": "copy_export_rights().is_subset_of(needed) && unrestricted && actor.matches_member(verified)",
+          "defect": "Binds a permit that also grants additional rights."
         }
       },
       "areas_only": [
