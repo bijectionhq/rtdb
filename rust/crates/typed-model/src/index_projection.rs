@@ -226,12 +226,12 @@ pub fn folds_expired(projection: &Projection) -> bool {
 
 /// Whether the record of an erase at `ended_at` carries a row with this expiry for `projection`.
 pub fn counts_erased(projection: &Projection, expires: Option<i64>, ended_at: i64) -> bool {
-    crate::total_rule::counts_erased(keeps_on_erase(projection), expires, ended_at)
+    rtdb_index::total_rule::counts_erased(keeps_on_erase(projection), expires, ended_at)
 }
 
 /// Whether `projection` goes on counting a row with this expiry after an erase at `ended_at`.
 pub fn counts_ended(projection: &Projection, expires: Option<i64>, ended_at: i64) -> bool {
-    crate::total_rule::counts_ended(folds_expired(projection), keeps_on_erase(projection), expires, ended_at)
+    rtdb_index::total_rule::counts_ended(folds_expired(projection), keeps_on_erase(projection), expires, ended_at)
 }
 
 pub fn groups_kept_erasures(projection: &Projection) -> bool {

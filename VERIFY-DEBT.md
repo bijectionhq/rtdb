@@ -13077,3 +13077,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - `refactor(storage-encoding): move request_limit and shown_sum out of typed-model` (unverified — implementation-only session):
   `cargo test --locked -p rtdb-storage-encoding -p rtdb-typed-model -p rtdb-query -p rtdb-adapter-api -p rtdb-adapter-services`
   and Verus areas `request_limit` and `shown_sum`, plus `python3 tools/crate-graph/check.py`.
+
+- `refactor(index): move total_rule out of typed-model` (unverified — implementation-only session):
+  `cargo test --locked -p rtdb-index -p rtdb-typed-model` and Verus area `total_rule`.

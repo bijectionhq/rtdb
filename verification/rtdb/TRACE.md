@@ -1812,7 +1812,7 @@ The table says what is registered. A run record says what passed.
 | [`told_word`](../verus/told_word/area.json) | 4 | 7 | `rust/crates/log/src/refusal/word.rs` |
 | [`top_rows`](../verus/top_rows/area.json) | 11 | 12 | `rust/crates/query-operators/src/sort/top_rows.rs` |
 | [`topology_matrix`](../verus/topology_matrix/area.json) | 33 | 28 | `rust/crates/geometry/src/topology/matrix.rs` |
-| [`total_rule`](../verus/total_rule/area.json) | 6 | 8 | `rust/crates/query/src/sections/total_rule.rs`, `rust/crates/typed-model/src/total_rule.rs` |
+| [`total_rule`](../verus/total_rule/area.json) | 6 | 8 | `rust/crates/query/src/sections/total_rule.rs`, `rust/crates/index/src/total_rule.rs` |
 | [`traffic_lanes`](../verus/traffic_lanes/area.json) | 25 | 22 | `rust/crates/budget/src/traffic_lane/lanes.rs`, `rust/crates/storage-encoding/src/budget/limits.rs` |
 | [`trajectory_split`](../verus/trajectory_split/area.json) | 18 | 12 | `rust/crates/geometry/src/trajectory/simplify_step.rs`, `rust/crates/geometry/src/trajectory_step.rs` |
 | [`transaction_basis`](../verus/transaction_basis/area.json) | 38 | 28 | `rust/crates/session/src/key_births/settle_step.rs`, `rust/crates/session/src/txn/basis.rs`, `rust/crates/session/src/txn/undecided.rs`, `rust/crates/storage-encoding/src/algebra/join.rs` |

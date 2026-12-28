@@ -12,8 +12,8 @@
     "proof::production::reaches": "rust/crates/query/src/sections/total_rule.rs",
     "proof::production::counts": "rust/crates/query/src/sections/total_rule.rs",
     "proof::production::moved": "rust/crates/query/src/sections/total_rule.rs",
-    "proof::ending::counts_ended": "rust/crates/typed-model/src/total_rule.rs",
-    "proof::ending::counts_erased": "rust/crates/typed-model/src/total_rule.rs"
+    "proof::ending::counts_ended": "rust/crates/index/src/total_rule.rs",
+    "proof::ending::counts_erased": "rust/crates/index/src/total_rule.rs"
   },
   "controls": {
     "a_hidden_carry_is_counted": {
@@ -105,14 +105,14 @@
       "defect": "An erase puts a row that had expired into a total that keeps erased rows, which did not count it any more.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/total_rule.rs",
+          "file": "rust/crates/index/src/total_rule.rs",
           "find": "        Some(end) if end <= ended_at => folds,",
           "replace": "        Some(end) if end <= ended_at && keeps_erased && !folds => true,\n        Some(end) if end <= ended_at => folds,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/total_rule.rs",
+          "file": "rust/crates/index/src/total_rule.rs",
           "function": "counts_ended",
           "category": "postcondition not satisfied"
         }
@@ -122,14 +122,14 @@
       "defect": "A fork and the database that issued the erase judge a row at its expiry differently.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/total_rule.rs",
+          "file": "rust/crates/index/src/total_rule.rs",
           "find": "Some(end) if end <= ended_at => folds",
           "replace": "Some(end) if end < ended_at => folds"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/total_rule.rs",
+          "file": "rust/crates/index/src/total_rule.rs",
           "function": "counts_ended",
           "category": "postcondition not satisfied"
         }
@@ -139,14 +139,14 @@
       "defect": "The record of an erase carries a row that had expired, and the issuer's fold of expired rows counts it again.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/total_rule.rs",
+          "file": "rust/crates/index/src/total_rule.rs",
           "find": "Some(end) => keeps_erased && ended_at < end",
           "replace": "Some(end) => keeps_erased && ended_at <= end"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/total_rule.rs",
+          "file": "rust/crates/index/src/total_rule.rs",
           "function": "counts_erased",
           "category": "postcondition not satisfied"
         }

@@ -8,7 +8,7 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (keeps_erased && (expires is None || ended_at < expires->0)),
 ))]
-pub(crate) fn counts_erased(keeps_erased: bool, expires: Option<i64>, ended_at: i64) -> bool {
+pub fn counts_erased(keeps_erased: bool, expires: Option<i64>, ended_at: i64) -> bool {
     match expires {
         Some(end) => keeps_erased && ended_at < end,
         None => keeps_erased,
@@ -23,7 +23,7 @@ pub(crate) fn counts_erased(keeps_erased: bool, expires: Option<i64>, ended_at: 
         expires is None || ended_at < expires->0 ==> out == keeps_erased,
         expires is Some && expires->0 <= ended_at ==> out == folds,
 ))]
-pub(crate) fn counts_ended(folds: bool, keeps_erased: bool, expires: Option<i64>, ended_at: i64) -> bool {
+pub fn counts_ended(folds: bool, keeps_erased: bool, expires: Option<i64>, ended_at: i64) -> bool {
     match expires {
         Some(end) if end <= ended_at => folds,
         _ => counts_erased(keeps_erased, expires, ended_at),

@@ -48,6 +48,8 @@ pub mod spatial;
 pub mod ranked_sections;
 pub mod read_token;
 pub mod total;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod total_rule;
 pub mod zone_map;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod zone_rules;
