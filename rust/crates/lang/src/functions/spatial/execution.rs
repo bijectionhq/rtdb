@@ -897,10 +897,7 @@ impl StreamingExtent {
             .map(|state| state.bounds(work).map_err(geometry_error))
             .transpose()?
             .flatten()
-            .map(|[west, south, east, north]| {
-                let east = if east > 180.0 { arcs::add_up(east, -360.0).min(180.0) } else { east };
-                [west, south, east, north]
-            });
+            .map(|[west, south, east, north]| [west, south, extent::wrapped_east(east), north]);
         let (kind, coords) = finish_extent_bounds(bounds, &self.samples, self.samples_overflowed, work)?;
         work.release(std::mem::take(&mut self.samples_bytes));
         drop(self);

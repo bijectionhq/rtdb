@@ -184,12 +184,7 @@ impl State {
         let Some([west, south, east, north]) = self.bounds(work)? else {
             return Ok(None);
         };
-        let box_east = if east > 180.0 {
-            arcs::add_up(east, -360.0).min(180.0)
-        } else {
-            east
-        };
-        let region = BoxRegion { west, south, east: box_east, north };
+        let region = BoxRegion { west, south, east: wrapped_east(east), north };
         let geom = with_space(region.geometry(), &self.space);
         work.allocate(geom.retained_bytes())?;
         Ok(Some(geom))
@@ -370,6 +365,11 @@ impl State {
         }
         Ok(())
     }
+}
+
+/// The longitude of an east side, which `State::bounds` counts on past the antimeridian.
+pub fn wrapped_east(east: f64) -> f64 {
+    if east > 180.0 { arcs::add_up(east, -360.0).min(180.0) } else { east }
 }
 
 /// Convenience reducer mirroring `union::reduce`.
