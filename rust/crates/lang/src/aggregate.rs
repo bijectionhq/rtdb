@@ -6,6 +6,10 @@
 #[path = "aggregate_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod aggregate_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod spatial;
+pub use spatial::SpatialAggregate;
+
 use aggregate_step::{Average, Extremum};
 
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::logical::{LogicalType, ScalarType}};
@@ -157,27 +161,6 @@ pub fn require_boolean_input(input: &LogicalType) -> Result<()> {
     }
 }
 
-/// Spatial reductions share the scalar geometry input domain and always
-/// answer a nullable tagged binary, including over a nonempty group.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SpatialAggregate { Extent, Collect }
-
-impl SpatialAggregate {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Extent => "st_extent",
-            Self::Collect => "st_collect",
-        }
-    }
-
-    pub fn id(self) -> AggregateId {
-        match self {
-            Self::Extent => AggregateId::StExtent,
-            Self::Collect => AggregateId::StCollect,
-        }
-    }
-}
-
 fn spatial_output(input: &LogicalType) -> Result<LogicalType> {
     if !input.all_legs_match(|leg| crate::catalog::TypePattern::Binary.matches(leg)) {
         return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH,
@@ -265,6 +248,14 @@ mod tests {
         let error = output_type_for(AggregateId::Max, &scalar(ScalarType::Bool), true, false).unwrap_err();
         assert_eq!(error.code.name, "rtdb.query-operators/unsupported-min-max-type");
         assert_eq!(output_type_for(AggregateId::Max, &scalar(ScalarType::I32), true, false).unwrap(), scalar(ScalarType::I32).maybe());
+    }
+
+    #[test]
+    fn spatial_catalog_names_resolve_to_their_own_reductions() {
+        let catalog = crate::FunctionCatalog::shared_builtins();
+        for (name, id) in [("st_extent", AggregateId::StExtent), ("st_collect", AggregateId::StCollect)] {
+            assert_eq!(catalog.resolve(name), Some(crate::catalog::Resolved::Aggregate(id)));
+        }
     }
 
     #[test]

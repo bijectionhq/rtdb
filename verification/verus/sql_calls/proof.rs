@@ -10,6 +10,8 @@ pub use scalar_id::{ExtensionFnId, ScalarId};
 #[path = "../../../rust/crates/lang/src/call_id.rs"]
 mod call_id;
 pub use call_id::{AggregateId, Resolved, TableFnId, WindowId};
+#[path = "../../../rust/crates/lang/src/aggregate/spatial.rs"]
+mod spatial;
 #[path = "../../../rust/crates/plan/src/relation/aggregate_op.rs"]
 mod aggregate_op;
 pub use aggregate_op::{AggregateOp, PercentileKind};

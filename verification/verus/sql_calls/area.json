@@ -2,6 +2,7 @@
   "summary": "SQL syntax selects the designated aggregate or percentile operator. Its catalog identity determines the displayed symbol and DISTINCT support. Each built-in window spelling has one identity and signature. Session values, period predicates, SQL overrides, bitwise operators and session-sensitive comparisons bind by scalar identity.",
   "caller_sources": [
     "rust/crates/plan/src/relation.rs",
+    "rust/crates/lang/src/aggregate.rs",
     "rust/crates/lang/src/catalog.rs",
     "rust/crates/lang/src/functions/mod.rs",
     "rust/crates/sql/src/expression.rs"
@@ -12,9 +13,12 @@
     "--verify-module", "aggregate_op",
     "--verify-module", "scalar_id",
     "--verify-module", "call_id",
+    "--verify-module", "spatial",
     "--verify-module", "call_step"
   ],
   "required_functions": {
+    "proof::spatial::SpatialAggregate::name": "rust/crates/lang/src/aggregate/spatial.rs",
+    "proof::spatial::SpatialAggregate::id": "rust/crates/lang/src/aggregate/spatial.rs",
     "proof::call_id::window_signatures": "rust/crates/lang/src/call_id.rs",
     "proof::call_step::user_column": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::builtin_form": "rust/crates/sql/src/expression/call_step.rs",
@@ -43,6 +47,16 @@
     "proof::call_step::overlay_arguments_step": "rust/crates/sql/src/expression/call_step.rs"
   },
   "controls": {
+    "spatial_extent_named_collect": {
+      "defect": "Registers the extent under the collection spelling.",
+      "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "Self::Extent => \"st_extent\",", "replace": "Self::Extent => \"st_collect\","}],
+      "expect": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "function": "name", "category": "postcondition not satisfied"}]
+    },
+    "spatial_collect_uses_extent": {
+      "defect": "Binds a collection to the extent operator.",
+      "mutate": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "find": "Self::Collect => AggregateId::StCollect,", "replace": "Self::Collect => AggregateId::StExtent,"}],
+      "expect": [{"file": "rust/crates/lang/src/aggregate/spatial.rs", "function": "id", "category": "postcondition not satisfied"}]
+    },
     "user_ignores_matching_column": {
       "defect": "The session value hides a bound USER column or a resolution refusal.",
       "mutate": [{"file":"rust/crates/sql/src/expression/call_step.rs","find":"if matches!(n, N::User) { resolve() } else { Ok(None) }","replace":"Ok(None)"}],

@@ -65568,6 +65568,8 @@
         "rtdb_lang::aggregate::aggregate_step::observe": "rust/crates/lang/src/aggregate_step.rs",
         "rtdb_lang::aggregate::aggregate_step::ordered_input": "rust/crates/lang/src/aggregate_step.rs",
         "rtdb_lang::aggregate::aggregate_step::ordered_scalar": "rust/crates/lang/src/aggregate_step.rs",
+        "rtdb_lang::aggregate::spatial::SpatialAggregate::name": "rust/crates/lang/src/aggregate/spatial.rs",
+        "rtdb_lang::aggregate::spatial::SpatialAggregate::id": "rust/crates/lang/src/aggregate/spatial.rs",
         "rtdb_lang::aggregate_absence::may_be_null": "rust/crates/lang/src/aggregate_absence.rs",
         "rtdb_lang::aggregate_inputs::mixes_clocks": "rust/crates/lang/src/aggregate_inputs.rs",
         "rtdb_lang::aggregate_inputs::sum_digits": "rust/crates/lang/src/aggregate_inputs.rs",
@@ -67096,6 +67098,20 @@
           "file": "rust/crates/lang/src/series_args_step.rs",
           "find": " | (_, _, _, Argument::Null) => Argument::Null,",
           "replace": " => Argument::Null,"
+        },
+        "spatial_extent_named_collect": {
+          "function": "rtdb_lang::aggregate::spatial::SpatialAggregate::name",
+          "file": "rust/crates/lang/src/aggregate/spatial.rs",
+          "find": "Self::Extent => \"st_extent\",",
+          "replace": "Self::Extent => \"st_collect\",",
+          "defect": "Registers the extent under the collection spelling."
+        },
+        "spatial_collect_uses_extent": {
+          "function": "rtdb_lang::aggregate::spatial::SpatialAggregate::id",
+          "file": "rust/crates/lang/src/aggregate/spatial.rs",
+          "find": "Self::Collect => AggregateId::StCollect,",
+          "replace": "Self::Collect => AggregateId::StExtent,",
+          "defect": "Binds a collection to the extent operator."
         },
         "sql_calls_window_dense_spelling": {
           "function": "rtdb_lang::call_id::window_signatures",

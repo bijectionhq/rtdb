@@ -21846,11 +21846,9 @@ rust/crates/lang/src/aggregate.rs	builtin_aggregates	shell	registers catalog nam
 rust/crates/lang/src/aggregate.rs	common_leg	shell	unwraps the nullable result of least_upper_bound
 rust/crates/lang/src/aggregate.rs	count_output	shell	constructs the fixed signed count type
 rust/crates/lang/src/aggregate.rs	empty_input	shell	projects Nothing and Null for no_values
-rust/crates/lang/src/aggregate.rs	id	shell	maps spatial reductions to their aggregate catalog identities
 rust/crates/lang/src/aggregate.rs	incomparable	shell	formats the incomparable input type with its EDN context
 rust/crates/lang/src/aggregate.rs	min_max_output	shell	maps extremum to the promoted type or the selected refusal
 rust/crates/lang/src/aggregate.rs	mixes_clocks	shell	folds projected legs with observe and asks aggregate_inputs about the clocks
-rust/crates/lang/src/aggregate.rs	name	shell	Maps each spatial reduction to its SQL spelling.
 rust/crates/lang/src/aggregate.rs	ordered_input	shell	projects numeric, temporal and lexical scalar families for ordered_input
 rust/crates/lang/src/aggregate.rs	output_type_for	shell	looks up the catalog rule and applies may_be_null to its answer
 rust/crates/lang/src/aggregate.rs	require_boolean_input	shell	applies boolean_leg to every leg and wraps a refusal
