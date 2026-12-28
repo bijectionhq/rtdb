@@ -92294,7 +92294,8 @@
         "rtdb_schema_vocab::system_column::system_column_step::period_name": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::period_named": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::requires_resolution": "rust/crates/schema-vocab/src/system_column_step.rs",
-        "rtdb_schema_vocab::system_column::system_column_step::reserved": "rust/crates/schema-vocab/src/system_column_step.rs"
+        "rtdb_schema_vocab::system_column::system_column_step::reserved": "rust/crates/schema-vocab/src/system_column_step.rs",
+        "rtdb_schema_vocab::system_column::system_column_step::with_nullability": "rust/crates/schema-vocab/src/system_column_step.rs"
       },
       "controls": {
         "a_kind_excludes_hyphens_instead_of_dots": {
@@ -92410,6 +92411,12 @@
           "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "find": "    match class {\n        SystemColumnClass::Temporal { bound: Bound::To, .. } | SystemColumnClass::Event(_) => true,\n        SystemColumnClass::Identity(_) | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Temporal { bound: Bound::From, .. } => false,\n    }\n}\n",
           "replace": "    matches!(class, SystemColumnClass::Event(_))\n}\n"
+        },
+        "w20_c12_system_column_with_nullability": {
+          "function": "rtdb_schema_vocab::system_column::system_column_step::with_nullability",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "if nullable(class(column)) { widen(ty) } else { ty }",
+          "replace": "if nullable(class(column)) && !matches!(column, SystemColumn::RangeEventPosition) { widen(ty) } else { ty }"
         },
         "w20_c12_system_column_period": {
           "function": "rtdb_schema_vocab::system_column::system_column_step::period",

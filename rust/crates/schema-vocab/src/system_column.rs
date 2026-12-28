@@ -102,7 +102,7 @@ impl SystemColumn {
     /// Fixed logical type of this system column, or `None` for `_id` (whose type is per-table).
     pub fn logical_type(self) -> Option<LogicalType> {
         let ty = LogicalType::Scalar(step::fixed_scalar(self)?);
-        Some(if step::nullable(self.class()) { ty.maybe() } else { ty })
+        Some(step::with_nullability(self, ty, LogicalType::maybe))
     }
 }
 
@@ -163,9 +163,12 @@ mod tests {
                 timezone: Some("UTC".into()),
             });
             assert_eq!(from.logical_type(), Some(timestamp.clone()));
-            assert_eq!(to.logical_type(), Some(timestamp.maybe()));
+            assert_eq!(to.logical_type(), Some(LogicalType::Maybe(Box::new(timestamp))));
         }
-        assert_eq!(SystemColumn::RangeEventPosition.logical_type(), Some(LogicalType::Scalar(ScalarType::Binary).maybe()));
+        assert_eq!(
+            SystemColumn::RangeEventPosition.logical_type(),
+            Some(LogicalType::Maybe(Box::new(LogicalType::Scalar(ScalarType::Binary)))),
+        );
         assert_eq!(SystemColumn::ValidFrom.dml_admissibility(), DmlAdmissibility::ValidTimeBound);
         assert_eq!(SystemColumn::ValidTo.dml_admissibility(), DmlAdmissibility::ValidTimeBound);
         assert_eq!(SystemColumn::SystemFrom.dml_admissibility(), DmlAdmissibility::Forbidden);

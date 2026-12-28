@@ -29991,7 +29991,7 @@ rust/crates/schema-vocab/src/relation_types.rs	add_declarations	shell	reads and 
 rust/crates/schema-vocab/src/relation_types.rs	declare_column_types	shell	joins each declared type into a copy of the row types
 rust/crates/schema-vocab/src/relation_types.rs	merge_column_types	shell	joins the types that both sides give for each name of either side
 rust/crates/schema-vocab/src/relation_types.rs	stands_for	shell	reads the cell; relation_types_step decides whether the backfill shows
-rust/crates/schema-vocab/src/system_column.rs	logical_type	shell	wraps the scalar selected by fixed_scalar and applies the nullability from nullable
+rust/crates/schema-vocab/src/system_column.rs	logical_type	shell	wraps the scalar from fixed_scalar and passes LogicalType::maybe to with_nullability
 rust/crates/scratch/src/lib.rs	build	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/scratch/src/lib.rs	check_capacity	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step
 rust/crates/scratch/src/lib.rs	check_extent	shell	thin IO/atomic scratch shell delegating framing, quota, seek, and sweep rules to verified scratch_step

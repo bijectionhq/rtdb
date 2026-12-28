@@ -169,6 +169,10 @@ pub open spec fn axis_of(input: SystemColumnClass) -> Option<Period> {
     }
 }
 
+pub open spec fn allows_null(column: SystemColumn) -> bool {
+    column is ValidTo || column is SystemTo || column is RangeEventPosition
+}
+
 pub open spec fn writable(input: SystemColumnClass) -> DmlAdmissibility {
     match input {
         SystemColumnClass::Identity(IdentityKind::Id) => DmlAdmissibility::KeyField,
@@ -357,4 +361,15 @@ pub(crate) fn nullable(class: SystemColumnClass) -> bool {
         SystemColumnClass::Identity(_) | SystemColumnClass::Protected(_)
         | SystemColumnClass::Temporal { bound: Bound::From, .. } => false,
     }
+}
+
+/// Only open upper bounds and the optional range event position widen the fixed type.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires allows_null(column) ==> call_requires(widen, (ty,)),
+    ensures
+        allows_null(column) ==> call_ensures(widen, (ty,), out),
+        !allows_null(column) ==> out == ty,
+))]
+pub(super) fn with_nullability<T, F: FnOnce(T) -> T>(column: SystemColumn, ty: T, widen: F) -> T {
+    if nullable(class(column)) { widen(ty) } else { ty }
 }

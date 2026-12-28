@@ -47,6 +47,7 @@
     "proof::system_column_step::reserved": "rust/crates/schema-vocab/src/system_column_step.rs",
     "proof::system_column_step::fixed_scalar": "rust/crates/schema-vocab/src/system_column_step.rs",
     "proof::system_column_step::nullable": "rust/crates/schema-vocab/src/system_column_step.rs",
+    "proof::system_column_step::with_nullability": "rust/crates/schema-vocab/src/system_column_step.rs",
     "proof::standardize_step::reverse_line": "rust/crates/geometry/src/standardize_step.rs",
     "proof::standardize_step::reverse_ring": "rust/crates/geometry/src/standardize_step.rs",
     "proof::standardize_step::orient": "rust/crates/geometry/src/standardize_step.rs",
@@ -487,6 +488,23 @@
         {
           "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "function": "nullable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_system_column_with_nullability": {
+      "defect": "Leaves the range event position required even though it can be absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "if nullable(class(column)) { widen(ty) } else { ty }",
+          "replace": "if nullable(class(column)) && !matches!(column, SystemColumn::RangeEventPosition) { widen(ty) } else { ty }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "function": "with_nullability",
           "category": "postcondition not satisfied"
         }
       ]

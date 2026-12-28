@@ -4486,7 +4486,7 @@ rust/crates/schema-vocab/src/primary_key.rs	rust/crates/schema-vocab	kernel+test
 rust/crates/schema-vocab/src/relation_types.rs	rust/crates/schema-vocab	kernel+test	7	0	0	0	0	0	0	5	2	0	0	0	-
 rust/crates/schema-vocab/src/relation_types_step.rs	rust/crates/schema-vocab	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w24_c09_steps
 rust/crates/schema-vocab/src/system_column.rs	rust/crates/schema-vocab	kernel+test	16	0	0	12	0	0	0	1	3	0	0	0	-
-rust/crates/schema-vocab/src/system_column_step.rs	rust/crates/schema-vocab	kernel	22	13	0	0	0	0	0	0	0	9	13	0	w20_c12_steps
+rust/crates/schema-vocab/src/system_column_step.rs	rust/crates/schema-vocab	kernel	23	14	0	0	0	0	0	0	0	9	14	0	w20_c12_steps
 rust/crates/scratch/src/lib.rs	rust/crates/scratch	kernel+test	58	0	0	9	0	0	2	37	9	1	0	0	-
 rust/crates/scratch/src/local.rs	rust/crates/scratch	kernel+test	13	0	0	1	0	0	0	8	4	0	0	0	-
 rust/crates/scratch/src/scratch_step.rs	rust/crates/scratch	kernel	12	12	0	0	0	0	0	0	0	0	12	0	infra_small_crates
