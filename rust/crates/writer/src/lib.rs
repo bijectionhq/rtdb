@@ -8,10 +8,14 @@
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod acknowledged;
+mod applied_watch;
 pub mod erasure_time;
 pub mod errors;
 pub mod exact_mirror;
+mod home_log;
 pub mod incidents;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod log_end;
 #[cfg(test)]
 mod image_export_tests;
 pub mod opener;
@@ -26,19 +30,20 @@ mod submitted;
 mod pipeline;
 pub mod speculation;
 pub mod token_keys;
+mod witnessed_time;
 
 pub use opener::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts};
 pub use policy::{RestoreTimeFenceReader, ReservationLimitsReader, ReservationPolicy};
 pub use pipeline::{
-    Drained, EquivocationRecorder, EquivocationReport, FollowerSeed, Narrowing, SeatGrant, WriterAdmission, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_LEGAL_ERASURE_BOUND, EraseSite, WriterOptions, retired_suspension, Parked, PlannedPublisher, RegionExposure, Role, WriterHandle, WriterStatus,
+    Drained, FollowerSeed, Narrowing, SeatGrant, WriterAdmission, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_LEGAL_ERASURE_BOUND, EraseSite, WriterOptions, retired_suspension, Parked, PlannedPublisher, RegionExposure, Role, WriterHandle, WriterStatus,
 };
 pub use pipeline::page_cache;
 pub use pipeline::ReadIndex;
 pub use pipeline::fork::{ChildBasis, PinnedRoot};
 pub use pipeline::seat::{SeatOccupancy, SeatStatus};
 pub use pipeline::PrincipalRevocationReader;
-pub use pipeline::{CertifyPark, ColdParked, FencedForMove, MoveBasis, MoveCut, ParkControl, ParkImage, Roll};
-pub use pipeline::{AppendAuthority, WriterCore};
+pub use pipeline::{ColdParked, Opened, WriterCore};
+pub use {applied_watch::AppliedWatch, home_log::{AppendAuthority, HomeLog}};
 pub use pipeline::{adapter_submit, cut_evidence, erasure, expiry, flush, read_pins, turns, writer};
 #[cfg(test)]
 use pipeline::test_support;
@@ -46,7 +51,7 @@ use pipeline::test_support;
 extern crate self as rtdb_writer;
 #[cfg(test)]
 use pipeline::test_support::cell_logs;
-pub use pipeline::restore::{BIRTH_EVIDENCE_MISSING, HiddenReceipt, JudgedStanding, RecordedRestore, Restored};
+pub use pipeline::restore::{BIRTH_EVIDENCE_MISSING, RecordedRestore, Restored};
 
 pub mod record_protection;
 pub use record_protection::DomainRecordKeys;

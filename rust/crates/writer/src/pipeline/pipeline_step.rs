@@ -8,18 +8,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Resolution of `WriterCore::keeper_time_source` in strict priority order.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum KeeperTimeSourceKind {
-    Writer,
-    SeatUninstalled,
-    SeatInstalled,
-    Fresh,
-    None,
-}
-
 /// Resolution of `WriterCore::require_prefix` over loaded prefix and sticky regression state.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -84,36 +72,6 @@ pub fn durable_uses_writer(has_writer: bool, same_cut: bool) -> bool {
     has_writer && same_cut
 }
 
-/// Selects the time source in strict priority: writer, seated log, fresh probe, or none.
-#[cfg_attr(verus_keep_ghost, verus_spec(kind =>
-    ensures
-        has_writer ==> (kind is Writer),
-        (!has_writer && has_seat && !has_installed_head) ==> (kind is SeatUninstalled),
-        (!has_writer && has_seat && has_installed_head) ==> (kind is SeatInstalled),
-        (!has_writer && !has_seat && has_fresh) ==> (kind is Fresh),
-        (!has_writer && !has_seat && !has_fresh) ==> (kind is None),
-))]
-pub fn keeper_time_source_kind(
-    has_writer: bool,
-    has_seat: bool,
-    has_installed_head: bool,
-    has_fresh: bool,
-) -> KeeperTimeSourceKind {
-    if has_writer {
-        KeeperTimeSourceKind::Writer
-    } else if has_seat {
-        if !has_installed_head {
-            KeeperTimeSourceKind::SeatUninstalled
-        } else {
-            KeeperTimeSourceKind::SeatInstalled
-        }
-    } else if has_fresh {
-        KeeperTimeSourceKind::Fresh
-    } else {
-        KeeperTimeSourceKind::None
-    }
-}
-
 /// Whether `publish_exact_mirror` may expose a new exact state (ready seat with no unread erase).
 #[cfg_attr(verus_keep_ghost, verus_spec(eligible =>
     ensures
@@ -121,15 +79,6 @@ pub fn keeper_time_source_kind(
 ))]
 pub fn exact_mirror_eligible(is_ready: bool, has_unread_erase: bool) -> bool {
     is_ready && !has_unread_erase
-}
-
-/// Whether a newly opened replica follower must catch up to `target_head`.
-#[cfg_attr(verus_keep_ghost, verus_spec(needs =>
-    ensures
-        needs == (has_seat && target_head > follower_pos),
-))]
-pub fn follower_needs_catch_up(has_seat: bool, target_head: u64, follower_pos: u64) -> bool {
-    has_seat && target_head > follower_pos
 }
 
 /// Classifies `require_prefix` into `Ready`, `Regressed`, or `Missing`.

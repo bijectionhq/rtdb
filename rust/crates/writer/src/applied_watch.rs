@@ -1,0 +1,41 @@
+//! A watch of the position that one database has applied.
+
+use bijection_effects::Monotonic;
+use rtdb_storage_encoding::coord::Lsn;
+use rtdb_value::error::{Anomaly, Result};
+use std::sync::Arc;
+use tokio::sync::watch;
+
+/// Wakes for what this handle of the database applied. It asks the log nothing, so on a handle that only reads it wakes when
+/// that handle refreshes.
+#[derive(Clone)]
+pub struct AppliedWatch {
+    clock: Arc<dyn Monotonic>,
+    applied: watch::Receiver<Lsn>,
+}
+
+fn closed(_: watch::error::RecvError) -> Anomaly { Anomaly::from_code(rtdb_log::errors::DATABASE_CLOSED, "The database closed") }
+
+impl AppliedWatch {
+    pub(crate) fn new(clock: Arc<dyn Monotonic>, applied: watch::Receiver<Lsn>) -> Self { Self { clock, applied } }
+
+    pub fn position(&self) -> Lsn { *self.applied.borrow() }
+
+    pub fn mark_seen(&mut self) { drop(self.applied.borrow_and_update()); }
+
+    /// Returns at `until`, or once the database applied a position that was not marked seen.
+    pub async fn changed(&mut self, until: tokio::time::Instant) -> Result<()> {
+        tokio::select! {
+            biased;
+            changed = self.applied.changed() => changed.map_err(closed),
+            () = self.clock.sleep_until(bijection_effects::Tick::from_std(until.into_std())) => Ok(()),
+        }
+    }
+
+    pub async fn local_changed(&mut self) -> Result<()> { self.applied.changed().await.map_err(closed) }
+
+    /// Waits until the database has applied `target`.
+    pub async fn reaches(&mut self, target: Lsn) -> Result<()> {
+        self.applied.wait_for(|applied| *applied >= target).await.map(drop).map_err(closed)
+    }
+}

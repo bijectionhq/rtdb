@@ -71,7 +71,7 @@ impl super::WriterCore {
         use rtdb_fold_persisted::history::RedemptionState;
         use rtdb_value::error::Anomaly;
 
-        self.refresh_for_write().await?;
+        self.refresh().await?;
         self.write_view().require_adapter_epoch(epoch)?;
         self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         self.require_dedicated_turn()?;

@@ -18,9 +18,9 @@ pub enum SeatOccupancy {
     /// A writer at this epoch holds the seat: serving, or recovering an interrupted write, which it retries in the
     /// background while it holds the seat.
     Occupied(WriterEpoch),
-    /// An adapter handoff or a quarantine withdrew the writer: requests follow the successor the head names.
+    /// An adapter handoff withdrew the writer: requests follow the successor the head names.
     HandedOff,
-    /// No writer will append on this seat again without a fresh open: a fence, a failed roll or recovery, a park, a
+    /// No writer will append on this seat again without a fresh open: a fence, a failed recovery, a park, a
     /// shutdown or an unseat withdrew it, or none was started.
     Vacated,
 }
@@ -65,47 +65,6 @@ impl SeatOccupancy {
             Self::Vacated => true,
         }
     }
-}
-
-/// How far the fence of a move got that a writer sends to its own segment.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-// lean-link: seat_machine
-pub enum FenceSent {
-    NotSent,
-    /// Sent or seen, and not confirmed. It can close the segment at any later time.
-    Unconfirmed,
-    Confirmed,
-}
-
-/// Whether the writer keeps its seat after an attempt to fence it for a move. `held` says that it still held the seat
-/// then. A writer never stays on a segment that a fence may close, and an attempt that sent none costs the database
-/// nothing (Lean `SuccessorCut.a_fence_that_may_land_leaves_no_writer`, `a_move_without_a_fence_keeps_its_writer`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match sent {
-        FenceSent::NotSent => held,
-        FenceSent::Unconfirmed => false,
-        FenceSent::Confirmed => false,
-    },
-))]
-// lean-link: seat_machine = RTDB.System.SuccessorCut.moveKeepsWriter
-pub fn move_keeps_writer(sent: FenceSent, held: bool) -> bool {
-    match sent {
-        FenceSent::NotSent => held,
-        FenceSent::Unconfirmed | FenceSent::Confirmed => false,
-    }
-}
-
-/// Whether the end that a fence recovered can follow what the writer applied. A fence closes the segment at or above every
-/// acknowledged record, so an end below `applied`, or one at `applied` that the applied history does not name, is of
-/// another history. An end above it holds records whose outcome the writer never learned, which the successor replays.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (applied < fenced || applied == fenced && named),
-))]
-// lean-link: seat_machine = RTDB.System.SuccessorCut.fenceFollows
-pub fn fence_follows(applied: u64, fenced: u64, named: bool) -> bool {
-    applied < fenced || applied == fenced && named
 }
 
 /// The highest writer epoch this database's seat started serving. A writer starts only above it, so each epoch occupies

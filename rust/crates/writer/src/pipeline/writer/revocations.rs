@@ -127,7 +127,7 @@ impl WriterCore {
 
     /// The actor calls this only between append groups, with the original epoch.
     pub(in crate::pipeline) async fn ingest_principal_revocations(&mut self, epoch: AppendAuthority, observed: &PrincipalRevocations) -> Result<()> {
-        self.refresh_for_write().await?;
+        self.refresh().await?;
         let observed = step::for_epoch(epoch.epoch.0, self.authority()?.epoch.0, observed).ok_or_else(no_writer)?;
         if let Some(edit) = self.durable_transactions()?.head().meta.principal_revocations().delta(observed)? {
             self.writes().append_trust_only(epoch, &edit).await?;

@@ -7,7 +7,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_erase_ledger::erase_ledger::MaskingMarks;
-use rtdb_log::{PoolLog, segment_log::SegmentLog};
+use rtdb_log::RtdbLog;
 use rtdb_fold_persisted::{catalog::roots::SuccessorSource, domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim, PassResources}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::{KeyService, database_keys::DatabaseKeys};
@@ -20,8 +20,9 @@ use uuid::Uuid;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod opener_step;
 
-use rtdb_writer_retention::parked_floor::{ParkedFloor, ParkedFloorParts};
-use crate::pipeline::{WriterCore, seat::TerminalRead};
+use rtdb_writer_retention::{parked_floor::{ParkedFloor, ParkedFloorParts}, standing::Standings};
+use crate::home_log::HomeLog;
+use crate::pipeline::{WriterCore, seat::{ReadHead, TerminalRead}};
 use crate::{WriterOptions, WriterHandle};
 pub use crate::policy::{RestoreTimeFenceReader, ReservationLimitsReader, ReservationPolicy};
 
@@ -108,9 +109,6 @@ pub struct PoolPorts {
     /// Control's live reservation charging limits, read when the writer admits a new grant.
     pub reservation_policy: ReservationPolicy,
     pub principal_revocations: Option<Arc<dyn crate::PrincipalRevocationReader>>,
-    /// Whether the roots that a write was admitted under still stand. A writer of no cell has none.
-    /// Where a writer records an equivocation, and the quarantine it causes, before it answers the refused writes.
-    pub equivocations: Option<Arc<dyn crate::EquivocationRecorder>>,
 }
 
 impl PoolPorts {
@@ -122,12 +120,10 @@ impl PoolPorts {
             restore_time_fence_reader: None,
             reservation_policy: ReservationPolicy::Fixed(None),
             principal_revocations: None,
-            equivocations: None,
         }
     }
 }
 
-/// What an opener is built from: each field is the assembly's.
 /// The interpreters chosen by the process that assembles the opener.
 #[derive(Clone, Copy)]
 pub struct OpenerInterpreters {
@@ -146,9 +142,20 @@ impl OpenerInterpreters {
     }
 }
 
+/// The cell and the pool of the node that opens databases.
+#[derive(Clone, Debug)]
+pub struct PoolPlace {
+    pub cell: rtdb_domain::names::CellName,
+    pub pool: rtdb_domain::placement::PoolId,
+}
+
+/// What an opener is built from: each field is the assembly's.
 pub struct OpenerParts {
-    /// The pool verifier's profile, including before a reader has a seat.
-    pub replication: rtdb_log::physical::Replication,
+    /// The log that the databases of the domain are on.
+    pub log: Arc<dyn RtdbLog>,
+    pub place: PoolPlace,
+    /// What the cell records about each database.
+    pub standings: Arc<dyn Standings>,
     pub interpreters: OpenerInterpreters,
     pub domain: StorageDomain,
     /// The domain's units as stored, read through the node's disk cache when it has one.
@@ -185,7 +192,9 @@ pub struct DatabaseOpener {
     root_sizes: Arc<crate::root_sizes::RootSizes>,
     reclaim: Arc<dyn DomainReclaim>,
     ports: PoolPorts,
-    replication: rtdb_log::physical::Replication,
+    log: Arc<dyn RtdbLog>,
+    place: PoolPlace,
+    standings: Arc<dyn Standings>,
 }
 
 impl DatabaseOpener {
@@ -206,13 +215,13 @@ impl DatabaseOpener {
     }
 
     pub fn new(parts: OpenerParts) -> Result<Self> {
-        let OpenerParts { replication, interpreters, domain, units, keys, settings, parent_roots, incidents, reclaim, ports } = parts;
+        let OpenerParts { log, place, standings, interpreters, domain, units, keys, settings, parent_roots, incidents, reclaim, ports } = parts;
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), settings.buffer_bytes, Arc::clone(&settings.monotonic)));
         let page_cache = crate::page_cache(settings.cache_bytes, &settings.memory, &settings.monotonic);
         let fair_memory = rtdb_budget::fair::FairMemoryPool::new(Arc::clone(&settings.memory));
         parent_roots.read_objects(Arc::clone(&store))?;
-        Ok(Self { reports: Arc::default(), interpreters, domain, units, store, keys, settings, fair_memory, buffers, page_cache, parent_roots, incidents, root_sizes: Arc::default(), reclaim, ports, replication })
+        Ok(Self { reports: Arc::default(), interpreters, domain, units, store, keys, settings, fair_memory, buffers, page_cache, parent_roots, incidents, root_sizes: Arc::default(), reclaim, ports, log, place, standings })
     }
 
     /// The multi-tenant fair-share memory pool backing every database opened by this opener.
@@ -373,6 +382,8 @@ impl DatabaseOpener {
         let options = WriterOptions {
             head_extension: self.head_codec(),
             database: db_id,
+            place: rtdb_domain::placement::DbRef { cell: self.place.cell.clone(), pool: self.place.pool.clone(), db: db_id },
+            standings: Arc::clone(&self.standings),
             reports: Arc::clone(&self.reports),
             monotonic: Arc::clone(&self.settings.monotonic),
             wall: Arc::clone(&self.settings.wall),
@@ -392,7 +403,6 @@ impl DatabaseOpener {
             masking_marks: self.ports.masking_marks.clone(),
             restore_time_fence_reader: self.ports.restore_time_fence_reader.clone(),
             principal_revocations: self.ports.principal_revocations.clone(),
-            equivocations: self.ports.equivocations.clone(),
             incidents: Arc::clone(&self.incidents),
             root_sizes: Arc::new(self.root_sizes.enter()),
             parent_roots: Arc::clone(&self.parent_roots),
@@ -408,17 +418,17 @@ impl DatabaseOpener {
             erase_inflight: self.settings.erase_inflight,
         };
         let protection = options.record_keys.protection(db_id, founder);
-        let db_log = SegmentLog::new(db_id, self.replication, self.frame_facts(), self.interpreters.records);
-        WriterCore::open(options, db_log, protection)
+        let codec = rtdb_tx::record_codec::RecordCodec::new(db_id, self.frame_facts(), self.interpreters.records)
+            .with_record_protection(Arc::new(protection));
+        WriterCore::open(options, HomeLog::new(Arc::clone(&self.log), codec))
     }
 
-    /// A database of `db_id` that writes once [`WriterHandle::open_writer`] installs it on an open head this node's CAS
-    /// won: the head's version is its fencing token, and the writer capability in `Won` is the only way it appends.
-    pub async fn writer_database(&self, db_id: Uuid) -> Result<WriterHandle> {
-        self.writer_state(db_id).await.map(WriterHandle::new)
-    }
+    /// The log that the databases of the domain are on.
+    pub fn log(&self) -> &Arc<dyn RtdbLog> { &self.log }
 
-    pub(crate) async fn writer_state(&self, db_id: Uuid) -> Result<WriterCore> {
+    /// A database of `db_id` that writes once [`crate::pipeline::seat::SeatLifecycle::open_writer_with_grant`] seats it on the
+    /// hold of a takeover.
+    pub async fn writer_core(&self, db_id: Uuid) -> Result<WriterCore> {
         birth_records::require_recovery_bucket(&self.units, db_id).await?;
         let database = self.open(db_id).await?;
         database.create_keys().await?;
@@ -449,7 +459,7 @@ impl DatabaseOpener {
     pub fn due_reporter(&self) -> Option<&Arc<dyn rtdb_fold_persisted::obligations::DueReporter>> { self.ports.due_reporter.as_ref() }
 
     /// A reader of `db_id` that never appends or creates keys, over what storage holds: it restores, forks and closes
-    /// fork edges from parked images, and has no segment to read from.
+    /// fork edges from parked images, and has opened no prefix.
     pub async fn reader_database(&self, db_id: Uuid) -> Result<WriterHandle> {
         self.reader_state(db_id).await.map(WriterHandle::new)
     }
@@ -458,85 +468,43 @@ impl DatabaseOpener {
         self.open(db_id).await
     }
 
-    /// The reader has applied the round's position and refreshed its erasure ledgers before any lookup.
-    pub async fn receipt_directory(&self, log: rtdb_log::DatabaseLog) -> Result<ReceiptDirectory> {
-        let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
-        let mut reader = self.reader_state_at_head(log, head, self.units()).await?;
+    /// The reader has applied the end of the log and refreshed its erasure ledgers before any lookup.
+    pub async fn receipt_directory(&self, db_id: Uuid) -> Result<ReceiptDirectory> {
+        let mut reader = self.opened_reader(db_id, ReadHead::Latest).await?;
         let (position, current) = reader.seat_lifecycle().confirm_fresh_read().await?;
         Ok(ReceiptDirectory { reader, position: position.0, current, ended: false })
     }
 
     /// The receipts of a database whose log has ended, up to its last record, or `None` while its log can still grow.
     /// A database that is admitted for disposal, or whose last records cannot be read, is refused.
-    pub async fn ended_receipt_directory(&self, log: rtdb_log::DatabaseLog) -> Result<Option<ReceiptDirectory>> {
-        use rtdb_log::physical::{EndCause, Head};
-        use opener_step::{Ended, Standing};
+    pub async fn ended_receipt_directory(&self, db_id: Uuid) -> Result<Option<ReceiptDirectory>> {
+        use rtdb_log::State;
 
-        let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
-        let standing = match &head.value {
-            Head::Ended { cut, cause: EndCause::Closed { held: None, .. } } => Standing::Whole(cut.through.0),
-            Head::Ended { .. } => Standing::Cut,
-            Head::Sealed { .. } | Head::Open { .. } => Standing::Open,
+        let state = self.log.state(db_id.into()).await.map_err(rtdb_log::StorageRefusal::anomaly)?;
+        let position = match state {
+            Some(State::Closed { through }) => through.0,
+            Some(State::Writing(_) | State::Parked { .. }) => return Ok(None),
+            Some(State::Lost { .. }) | None => return Err(rtdb_log::errors::no_writer()),
         };
-        let position = match opener_step::ended_receipts(standing, log.holds_pool(&head)) {
-            Ended::Through(end) => end,
-            Ended::NotYet => return Ok(None),
-            Ended::Refused => return Err(rtdb_log::errors::no_writer()),
-        };
-        let reader = self.terminal_core(log, head, TerminalRead::EndedMember).await?;
+        let reader = self.terminal_core(db_id, TerminalRead::EndedMember).await?;
         let current = reader.current_receipts().await?;
         Ok(Some(ReceiptDirectory { reader, position, current, ended: true }))
     }
 
-    /// Opens a database for reads from the supplied head and its selected replay base.
-    pub async fn reader_at_head(
-        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
-        root_store: &UnitStore,
-    ) -> Result<WriterHandle> {
-        self.reader_state_at_head(log, head, root_store).await.map(WriterHandle::new)
+    /// Opens a database for reads that hold every commit acknowledged before this call.
+    pub async fn latest_reader(&self, db_id: Uuid) -> Result<WriterHandle> {
+        self.opened_reader(db_id, ReadHead::Latest).await.map(WriterHandle::new)
     }
 
-    pub(crate) async fn reader_state_at_head(
-        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
-        root_store: &UnitStore,
-    ) -> Result<WriterCore> {
-        rtdb_log::checked_head(&log, &head.value)?;
-        let mut database = self.reader_state(log.database()).await?;
-        database.seat_lifecycle().open_reader(log, head, root_store, crate::pipeline::seat::ReadHead::Latest).await?;
+    /// Opens a read-only database exactly at the installed root, which a parked log ends at.
+    pub async fn recorded_reader(&self, db_id: Uuid) -> Result<WriterHandle> {
+        self.opened_reader(db_id, ReadHead::Recorded).await.map(WriterHandle::new)
+    }
+
+    pub(crate) async fn opened_reader(&self, db_id: Uuid, head: ReadHead) -> Result<WriterCore> {
+        let mut database = self.reader_state(db_id).await?;
+        database.seat_lifecycle().open_reader(head).await?;
         Ok(database)
-    }
-
-    /// Opens a read-only database at a head register's cut, including the fenced prefix of an awake head.
-    pub async fn recorded_reader_at_head(
-        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
-    ) -> Result<WriterHandle> {
-        self.recorded_reader_state_at_head(log, head).await.map(WriterHandle::new)
-    }
-
-    pub(crate) async fn recorded_reader_state_at_head(
-        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
-    ) -> Result<WriterCore> {
-        rtdb_log::checked_head(&log, &head.value)?;
-        let mut database = self.reader_state(log.database()).await?;
-        database.seat_lifecycle().open_reader(log, head, self.store.as_ref(), crate::pipeline::seat::ReadHead::Recorded).await?;
-        Ok(database)
-    }
-
-    /// Derives and publishes the writerless boundary root of the awake `head`, whose hot segment lost its quorum
-    /// (Logkeeper SPEC §4 WB1–WB4): the checkpoint through the end of the segment a quorum sealed below it, built from
-    /// that segment's live keepers alone and published under `epoch`, the writer epoch `head` was observed at. A
-    /// declared loss then rests on it. Its files hold no version an erase the lineage chain acknowledged before its
-    /// object was written hides, and the chain's erase jobs reach it for a later one. Refuses
-    /// [`crate::errors::LOSS_BOUNDARY_AMBIGUOUS`], [`crate::errors::LOSS_BOUNDARY_PENDING`] and
-    /// [`crate::errors::ROOT_OVERTAKEN`], the refusal of a store an owed erase's publication needs, or, when the open itself cannot
-    /// read or verify the sealed segment, the reader's own refusal (`crate::errors::PREDECESSOR_UNSIGNED`,
-    /// `GENESIS_MISSING` or the log's). A failed read of the register winner after publication leaves a
-    /// retryable published point. Only a verified winner is returned.
-    pub async fn writerless_boundary(
-        &self, log: rtdb_log::DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation,
-    ) -> Result<rtdb_log::physical::Checkpoint> {
-        let mut reader = self.recorded_reader_state_at_head(log.clone(), observed.head.clone()).await?;
-        reader.writerless_boundary(&log, observed).await
     }
 
     /// Arms the erase job of every issuer of `child`'s lineage chain through `descent` that has erased anything, once
@@ -556,49 +524,31 @@ impl DatabaseOpener {
         Ok(())
     }
 
-    /// Opens a read-only database at a checked `Head::Ended` with a retained root, refreshing all lineage
-    /// erase and custody revocation masks before returning. Refuses databases already admitted for disposal (F13-9).
-    pub async fn sealed_reader_at_head(
-        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
-    ) -> Result<WriterHandle> {
-        self.terminal_reader(log, head, TerminalRead::RetainedOnly).await
+    /// Opens a read-only database whose log has ended, from its closing root, refreshing all lineage erase and custody
+    /// revocation masks before returning. Refuses databases already admitted for disposal (F13-9).
+    pub async fn sealed_reader(&self, db_id: Uuid) -> Result<WriterHandle> {
+        self.terminal_core(db_id, TerminalRead::RetainedOnly).await.map(WriterHandle::new)
     }
 
-    /// Replays an ended member's checked final prefix into a read-only attachment. Refuses databases already
-    /// admitted for disposal (F13-9).
-    pub async fn ended_member_reader(
-        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
-    ) -> Result<WriterHandle> {
-        self.terminal_reader(log, head, TerminalRead::EndedMember).await
+    /// Replays the final prefix of an ended member into a read-only attachment. Refuses databases already admitted for
+    /// disposal (F13-9).
+    pub async fn ended_member_reader(&self, db_id: Uuid) -> Result<WriterHandle> {
+        self.terminal_core(db_id, TerminalRead::EndedMember).await.map(WriterHandle::new)
     }
 
-    /// Replays an ended log to its checked End and publishes the erase it still owes its fork family. It publishes nothing
+    /// Replays an ended log to its end and publishes the erase it still owes its fork family. It publishes nothing
     /// once the database's masking mark is closed.
-    pub async fn finish_ended_erasure(
-        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
-    ) -> Result<()> {
-        let epoch = rtdb_log::AppendAuthority::succeeding(&head).ok_or_else(rtdb_log::errors::no_writer)?;
-        let mut database = self.terminal_core(log.clone(), head, TerminalRead::EndedMember).await?;
-        database.erasure_work().finish_ended_erasure(&log.log, epoch).await
+    pub async fn finish_ended_erasure(&self, db_id: Uuid) -> Result<()> {
+        let mut database = self.terminal_core(db_id, TerminalRead::EndedMember).await?;
+        database.erasure_work().finish_ended_erasure().await
     }
 
-    async fn terminal_reader(
-        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
-        read: TerminalRead,
-    ) -> Result<WriterHandle> {
-        self.terminal_core(log, head, read).await.map(WriterHandle::new)
-    }
-
-    async fn terminal_core(
-        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
-        read: TerminalRead,
-    ) -> Result<WriterCore> {
-        rtdb_log::checked_head(&log, &head.value)?;
-        if rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).disposal_admitted(log.database()).await? {
+    async fn terminal_core(&self, db_id: Uuid, read: TerminalRead) -> Result<WriterCore> {
+        if rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).disposal_admitted(db_id).await? {
             return Err(Anomaly::gone("The database has been admitted for disposal"));
         }
-        let mut database = self.reader_state(log.database()).await?;
-        database.seat_lifecycle().open_terminal_reader(log, head, read).await?;
+        let mut database = self.reader_state(db_id).await?;
+        database.seat_lifecycle().open_terminal_reader(read).await?;
         Ok(database)
     }
 
@@ -634,6 +584,7 @@ impl DatabaseOpener {
             successors: Arc::clone(&self.reclaim) as Arc<dyn SuccessorSource>,
             masking_marks: self.ports.masking_marks.clone(),
             due_reporter: self.ports.due_reporter.clone(),
+            standings: Arc::clone(&self.standings),
             frame_facts: self.frame_facts(),
             head_codec: self.head_codec(),
         })
@@ -666,12 +617,9 @@ impl rtdb_writer_retention::reclaim::WriterReclaim for DatabaseOpener {
         self.reclaim.erase_retirement_windows()
     }
 
-    async fn collect(
-        &self, log: &rtdb_log::DatabaseLog, head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
-    ) -> Result<()> {
-        self.reclaim.collect(&self.domain_floor(), log, head).await
+    async fn collect(&self, log: &Arc<dyn RtdbLog>, database: Uuid) -> Result<()> {
+        self.reclaim.collect(&self.domain_floor(), log, database).await
     }
-
 
     async fn run_erasures(&self, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, issuer: Uuid) -> Result<()> {
         self.reclaim.run_erasures(&self.domain_floor(), time, issuer).await
@@ -692,11 +640,10 @@ impl rtdb_writer_retention::reclaim::WriterReclaim for DatabaseOpener {
     }
 
     async fn dispose_ended(
-        &self, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
+        &self, log: &Arc<dyn RtdbLog>, ended: rtdb_reclaim_ledger::ended::EndedDatabase,
     ) -> Result<DisposalProgress> {
-        self.reclaim.dispose_ended(&self.domain_floor(), pool, ended).await
+        self.reclaim.dispose_ended(&self.domain_floor(), log, ended).await
     }
-
 }
 
 /// An immutable original-birth directory at a quorum-confirmed position.

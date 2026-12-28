@@ -154,7 +154,7 @@ impl WriteView<'_> {
         let Some(erase_by) = self.database.erasure().earliest_owed_deadline().await? else {
             return Ok(());
         };
-        let time = self.database.keeper_time_source().ok_or_else(rtdb_log::errors::no_writer)?;
+        let time = Arc::clone(self.database.log());
         self.database.options.reclaim.page_kept_suspension(&time, self.database.options.database, end.0, erase_by).await;
         Ok(())
     }

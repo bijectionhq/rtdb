@@ -10,7 +10,7 @@ use std::cmp::Ordering;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Miss { NoProbe, NoHead, Database, Incomparable, Behind }
+pub(crate) enum Miss { NoHead, Database, Incomparable, Behind }
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -25,13 +25,6 @@ pub(crate) open spec fn available<T>(value: Option<T>, miss: Miss) -> Result<T, 
 pub(crate) open spec fn scope(asked: u128, installed: u128) -> Result<(), Miss> {
     if asked == installed { Ok(()) } else { Err(Miss::Database) }
 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == available(probe, Miss::NoProbe),
-))]
-pub(crate) fn fresh_probe<T>(probe: Option<T>) -> Result<T, Miss> {
-    match probe { Some(p) => Ok(p), None => Err(Miss::NoProbe) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

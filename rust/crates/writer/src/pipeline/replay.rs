@@ -8,16 +8,15 @@
 use rtdb_value::error::public;
 use std::sync::Arc;
 
-use rtdb_log::physical::{Head, Versioned, Lsn};
-use rtdb_log::{DatabaseLog, ends::FreshEnd, segment_log::SegmentLog};
 use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError, refused_at};
-use evidence_step::{Judged, Witness};
+use evidence_step::Judged;
 use kept::{Keeps, Stopped, kept};
-use rtdb_storage_encoding::coord::DatabaseId;
-use rtdb_value::error::{Anomaly, ConflictKind, InterruptedKind, Kind, Result};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
+use rtdb_value::error::{Anomaly, Result};
 
-use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evidence::{ReceiptsNow, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::{Health, Occupant}};
+use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evidence::{ReceiptsNow, Prefix, Recorded}, seat::{Health, Occupant}};
+use crate::log_end::LogEnd;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kept;
@@ -29,7 +28,7 @@ mod replay_w34_step;
 /// Whether `error` says that the log holds another history than the applied one.
 fn contradicts(error: &Anomaly) -> bool {
     replay_w34_step::tells_other_history(
-        error.has_detail(public::REGRESSED), matches!(error.kind, Kind::Interrupted(InterruptedKind::Equivocated)),
+        error.has_detail(public::REGRESSED), error.code == rtdb_log::errors::LOG_CORRUPTED,
     )
 }
 
@@ -48,134 +47,75 @@ impl WriterCore {
 
     fn prefix_at(&self, head: Lsn) -> Prefix { Prefix::of(DatabaseId::from_uuid(self.options.database), head) }
 
-    pub async fn refresh(&mut self) -> Result<()> {
-        self.refresh_as(Refresh::Read).await.map(drop)
-    }
+    /// Applies the log to its end.
+    pub async fn refresh(&mut self) -> Result<()> { self.refresh_log().await.map(drop) }
 
-    /// A current refresh is evidence by itself: it read the whole log and no successor holds it.
+    /// A current refresh is evidence by itself: it read the whole log.
     pub(super) async fn refresh_receipts(&mut self) -> Result<ReceiptsNow> {
-        let current = self.refresh_as(Refresh::Current).await.map_err(Anomaly::with_prior_use_unknown)?;
-        current.ok_or_else(|| rtdb_log::errors::no_writer().with_prior_use_unknown())
+        self.refresh_settled().await.map_err(Anomaly::with_prior_use_unknown)
     }
 
-    /// Neither a receipt lookup nor held delivery can use a prefix left behind by a fence, or a settled root the
-    /// register has moved past.
-    pub(super) async fn refresh_current(&mut self) -> Result<()> {
-        self.refresh_as(Refresh::Current).await.map(drop)
+    /// Neither a receipt lookup nor a held delivery can use the prefix that a failed write left behind.
+    pub(super) async fn refresh_current(&mut self) -> Result<()> { self.refresh_settled().await.map(drop) }
+
+    async fn refresh_settled(&mut self) -> Result<ReceiptsNow> {
+        if self.seat.phase.recovering() { return Err(rtdb_log::errors::no_writer()); }
+        self.refresh_log().await
     }
 
-    /// Refreshes before a mutating serial transaction ([`Refresh::Write`]).
-    pub(crate) async fn refresh_for_write(&mut self) -> Result<()> {
-        self.refresh_as(Refresh::Write).await.map(drop)
-    }
-
-    /// The same refresh, with its evidence for a receipt recorded before the write. `None` once the writer was fenced.
-    pub(super) async fn refresh_write_receipts(&mut self) -> Result<Option<ReceiptsNow>> {
-        self.refresh_as(Refresh::Write).await
-    }
-
-    /// Refreshes the prefix, and answers the evidence the refresh gives for a receipt in it: a log read to its end, a
-    /// register that settles this root, or a register that still names the serving writer's own empty segment.
-    async fn refresh_as(&mut self, purpose: Refresh) -> Result<Option<ReceiptsNow>> {
+    /// Applies the log to its end, and answers the evidence that this gives for a receipt in the prefix.
+    pub(super) async fn refresh_log(&mut self) -> Result<ReceiptsNow> {
         Box::pin(async move {
-            let Some(purpose) = purpose.start(self.seat.phase.serving().is_some(), self.seat.phase.recovering()) else {
-                return Err(rtdb_log::errors::no_writer());
-            };
-            // Opened from a sealed head with no seat: its root is its whole state, and there is no tail to ask the log for.
-            if evidence_step::settled_root(self.db_log.seat().is_some(), self.seat.phase.ready().is_some()) {
-                let current = match purpose {
-                    Refresh::Current => Some(self.opened_root_receipts().await?),
-                    Refresh::Read | Refresh::Write => None,
-                };
-                self.erasure_work().refresh_ledgers().await?;
-                return Ok(current);
-            }
-            let current = match self.replay(None).await {
-                Ok(end) => {
-                    let prefix = self.prefix_at(self.require_prefix()?.head);
-                    end.and_then(|end| ReceiptsNow::of_log(&end, prefix))
-                }
-                Err(error) => self.failed_refresh(purpose, error).await?,
-            };
+            let end = self.replay(None).await?;
             self.erasure_work().refresh_ledgers().await?;
-            let epoch = self.require_prefix()?.epoch;
-            if evidence_step::is_deposed(epoch.0, self.seat.phase.writer().map(|writer| writer.writer_epoch.epoch.0)) {
-                self.writes().withdraw_writer();
-            }
-            Ok(current)
+            let state = self.require_prefix()?;
+            let (epoch, prefix) = (state.epoch, self.prefix_at(state.head));
+            // The records of a writer carry the epoch of its generation, which a roll moves past the one of its tenure.
+            let own = self.seat.phase.writer().and(self.db_log.seat()).map(|seat| seat.generation().epoch().0);
+            if evidence_step::is_deposed(epoch.0, own) { self.writes().withdraw_writer(); }
+            end.and_then(|end| ReceiptsNow::of_log(&end, prefix)).ok_or_else(rtdb_log::errors::no_writer)
         }).await
     }
 
-    async fn failed_refresh(&mut self, purpose: Refresh, error: Anomaly) -> Result<Option<ReceiptsNow>> {
-        let fenced = error.is(&Kind::Conflict(ConflictKind::Fenced));
-        let applied = self.seat.phase.prefix().map(|state| state.head.0);
-        let active = self.seat.phase.serving().and(self.db_log.seat()).map(|seat| {
-            let stand = seat.stand();
-            (rtdb_storage_encoding::coord::Lsn(stand.segment.genesis.base.0), (seat, stand.segment.id))
-        });
-        let kept = match purpose.failed(error, fenced, applied, active) {
-            AfterFailure::Stop(error) => return Err(error),
-            AfterFailure::Withdraw(result) => Err(result),
-            AfterFailure::Probe((seat, expected)) => seat.holds_segment(expected).await.ok().flatten().ok_or(Ok(())),
-        };
-        Ok(match kept {
-            Err(result) => {
-                self.writes().withdraw_writer();
-                result?;
-                None
-            }
-            // The register names this serving writer's own segment.
-            Ok(head) => applied.and_then(|applied| ReceiptsNow::of_owner(
-                &head, self.seat.phase.serves_now().as_ref(), None, self.prefix_at(Lsn(applied)),
-            )),
-        })
-    }
-
-    /// The evidence a retained receipt needs to answer. A seated writer can be deposed without knowing it, so without its
-    /// head lease it reads the register. A miss needs no such read: it must append. The refusal says nothing of what the
-    /// key decided.
+    /// The evidence a retained receipt needs to answer. A seated writer can be deposed without knowing it, so without the lease
+    /// of its hold it asks the log. A miss needs no such round: it must append. The refusal says nothing of what the key
+    /// decided.
     ///
     /// Taken after the request arrived. The writer applies nothing while it holds the prefix, so the lookup may come
     /// before or after.
     ///
-    /// A recovering or withdrawn writer can owe an erase or a restore its last append stored, and a reader follows a
-    /// segment another writer extends. So a writer that does not serve also needs its seat's word that it owes no row above
-    /// the prefix, or a log that still ends where the prefix does.
+    /// A recovering or withdrawn writer can owe an erase or a restore that its last append stored, and a reader follows a log
+    /// that another writer extends. So what does not serve needs a log that still ends where the prefix does.
     ///
     /// The rows a serving writer has not applied are those of its open burst. A burst admits no erase and no restore
     /// (`Work::batchable`), so they neither redact nor undo a recorded receipt. They can raise the retry floor past the
     /// key's horizon: the answer is then the one the log gave before that row, and a later retry gets an unknown.
-    ///
-    /// A seat that owes only a control row could answer too. It does not: the seat sees sealed frames, the kind it counts
-    /// (`AppendKind::Other`) also covers erases and restores, and a control row can raise the retry floor.
     pub(crate) async fn current_receipts(&self) -> Result<ReceiptsNow> {
         async {
-            let state = self.require_prefix()?;
-            let prefix = self.prefix_at(state.head);
-            let writes = self.seat.phase.writer().is_some();
-            let Some(seat) = self.db_log.seat() else {
-                return if writes { Err(rtdb_log::errors::no_writer()) } else { self.opened_root_receipts().await };
-            };
-            let serves = self.seat.phase.serves_now();
-            let owed = if serves.is_some() { None } else { seat.writer.owes_no_row_above(state.head) };
-            let ends_here = if evidence_step::asks_log_end(serves.is_some(), owed.is_some()) { state.verify_unchanged_head(&self.db_log).await? } else { None };
-            let head = if writes {
-                seat.owned_head().await.map_err(rtdb_log::log_error)?.ok_or_else(rtdb_log::errors::no_writer)?
-            } else {
-                self.unsucceeded_head(seat).await?
-            };
-            let current = match ends_here {
-                Some(end) => ReceiptsNow::of_log(&end, prefix),
-                None => ReceiptsNow::of_owner(&head, serves.as_ref(), owed.as_ref(), prefix),
+            let prefix = self.prefix_at(self.require_prefix()?.head);
+            let current = match self.seat.phase.serves_now() {
+                Some(serves) => ReceiptsNow::of_owner(&self.db_log.led_now().await?, Some(&serves), prefix),
+                None => self.end_at_prefix().await?.and_then(|end| ReceiptsNow::of_log(&end, prefix)),
             };
             current.ok_or_else(rtdb_log::errors::no_writer)
         }.await.map_err(Anomaly::with_prior_use_unknown)
     }
 
-    /// The evidence a serving writer holds under its head lease, with no round.
+    /// The end of the log, where it is the end of the prefix as well.
+    async fn end_at_prefix(&self) -> Result<Option<LogEnd>> {
+        let state = self.require_prefix()?;
+        if let Some(end) = state.verify_unchanged_head(self.db_log.log().as_ref(), self.db_log.codec()).await? {
+            return Ok(Some(LogEnd::answered(self.db_log.database_id(), end)));
+        }
+        // A prefix that applied no record stands on the installed root itself, so its position is enough.
+        let tip = self.db_log.tip().await?;
+        Ok((tip == state.head).then(|| LogEnd::answered(self.db_log.database_id(), tip)))
+    }
+
+    /// The evidence a serving writer holds under the lease of its hold, with no round.
     pub(super) fn leased_receipts(&self) -> Option<ReceiptsNow> {
         let serves = self.seat.phase.serves_now()?;
-        ReceiptsNow::of_owner(&self.db_log.seat()?.leased_head()?, Some(&serves), None, self.applied_prefix().ok()?)
+        ReceiptsNow::of_owner(&self.db_log.seat()?.led()?, Some(&serves), self.applied_prefix().ok()?)
     }
 
     /// A refusal of a write whose key was missed in the prefix `missed`. It says that the write was not applied, which is
@@ -209,73 +149,36 @@ impl WriterCore {
         }
     }
 
-    /// A withdrawn seat keeps the prefix its fence left behind, and a write retry may still read a retained receipt there.
-    /// Once the register names another segment, a successor can have undone, redacted or lapsed that receipt unseen.
+    /// A withdrawn seat keeps its prefix, and a write retry may still read a retained receipt there. Once the log goes on above
+    /// it, a later row can have undone, redacted or lapsed that receipt unseen. A writer needs no evidence: its append is the
+    /// check.
     pub(super) async fn require_unsucceeded_prefix(&self) -> Result<()> {
-        match evidence_step::witness_of(self.seat.phase.writer().is_some(), self.db_log.seat()) {
-            Witness::Writer => Ok(()),
-            Witness::Settled => self.opened_root_receipts().await.map(drop),
-            Witness::Segment(seat) => self.unsucceeded_head(seat).await.map(drop),
-        }
-    }
-
-    async fn unsucceeded_head(&self, seat: &rtdb_log::segment_log::SeatedLog) -> Result<rtdb_log::seat::HeadOwnedNow> {
-        seat.holds_segment(seat.stand().segment.id).await.map_err(rtdb_log::log_anomaly)?.ok_or_else(rtdb_log::errors::no_writer)
-    }
-
-    /// A prefix opened from a settled head with no seat has no log to follow. It is current only while the register still
-    /// settles the database at that prefix's position: a wake, or a park past it, can hold decisions it never applied.
-    ///
-    /// The position is enough. A settled head leaves its position only through a wake, whose segment starts right above
-    /// it: a move keeps the image and an end keeps the root and the position. A wake that appended nothing and parked
-    /// again can name another image at the same position, and that image folds the same log. A receipt changes only by a
-    /// row above the position.
-    async fn opened_root_receipts(&self) -> Result<ReceiptsNow> { self.receipts_of_settled(&self.settled_head().await?) }
-
-    /// The register as it stands now, for a prefix opened with no seat. Every opener of such a prefix installs the register it
-    /// was opened at (`open_reader`, `open_terminal_reader`), so only a database that nothing opened has none.
-    async fn settled_head(&self) -> Result<Versioned<Head>> {
-        let register = self.seat.register.as_ref().ok_or_else(rtdb_log::errors::no_writer)?;
-        register.head().await.map_err(rtdb_log::log_anomaly)
-    }
-
-    fn receipts_of_settled(&self, head: &Versioned<Head>) -> Result<ReceiptsNow> {
-        let state = self.seat.phase.prefix().ok_or_else(rtdb_log::errors::no_writer)?;
-        let through = head.value.cut().ok_or_else(rtdb_log::errors::no_writer)?.through;
-        ReceiptsNow::of_settled(through, self.prefix_at(state.head)).ok_or_else(rtdb_log::errors::no_writer)
+        if self.seat.phase.writer().is_some() { return Ok(()); }
+        self.end_at_prefix().await?.map(drop).ok_or_else(rtdb_log::errors::no_writer)
     }
 
     /// [`Self::refresh_current`] before an answer leaves, which also refuses a database that has ended. A drop destroys the
-    /// keys of the database, and rows that a reader already opened would outlive them.
-    ///
-    /// Behind a segment the refresh itself finds the log fenced by the end. A reader of a parked database has no segment, and
-    /// the end keeps the root and the position it reads at. The one read of the register tells both.
+    /// keys of the database, and rows that a reader already opened would outlive them. The end keeps the position of the log,
+    /// so only its state tells. A writer that has the log knows that it has not ended.
     pub(super) async fn refresh_for_delivery(&mut self) -> Result<()> {
-        if evidence_step::follows_log(self.db_log.seat().is_some(), self.seat.phase.ready().is_some(), self.seat.phase.recovering()) {
-            return self.refresh_current().await;
-        }
-        let head = self.settled_head().await?;
-        if rtdb_log::ended::head_end(&head).map_err(rtdb_log::log_anomaly)?.is_some() {
-            return Err(Anomaly::gone("The database has ended"));
-        }
-        self.receipts_of_settled(&head)?;
-        self.erasure_work().refresh_ledgers().await.map(drop)
+        if self.db_log.seat().and_then(|seat| seat.led()).is_none() { self.db_log.fresh_end().await?; }
+        self.refresh_current().await
     }
 
     pub(super) async fn catch_up(&mut self, end: Lsn) -> Result<()> {
         self.replay(Some(end)).await.map(drop)
     }
 
-    /// Applies the log through `end`, or through the end that a fresh round answers, and then gives the answer of that round.
-    async fn replay(&mut self, end: Option<Lsn>) -> Result<Option<FreshEnd>> {
+    /// Applies the log through `end`, or through the end that the log answers now, which it then gives as well.
+    async fn replay(&mut self, end: Option<Lsn>) -> Result<Option<LogEnd>> {
         Box::pin(async move {
-        self.require_quarantine_clear().await?;
+        self.require_locally_clear()?;
         if end.is_none()
             && self.seat.phase.serving().is_some()
             && let Some(state) = self.seat.phase.prefix()
         {
-            match state.verify_unchanged_head(&self.db_log).await {
-                Ok(Some(end)) => return Ok(Some(end)),
+            match state.verify_unchanged_head(self.db_log.log().as_ref(), self.db_log.codec()).await {
+                Ok(Some(end)) => return Ok(Some(LogEnd::answered(self.db_log.database_id(), end))),
                 Ok(None) => (),
                 Err(error) => return Err(self.refused_tip(error)),
             }
@@ -297,13 +200,12 @@ impl WriterCore {
     /// Goes on from the prefix that was taken out, and puts its writer back beside what the replay leaves.
     async fn replay_from(
         &mut self, end: Option<Lsn>, previous: Option<Committed>, occupant: Option<Occupant>,
-    ) -> Result<Option<FreshEnd>> {
+    ) -> Result<Option<LogEnd>> {
         let class = if evidence_step::is_foreground(occupant.as_ref().map(|occupant| occupant.serves())) {
             IoClass::Foreground
         } else {
             IoClass::Replay
         };
-        let observed = self.db_log.observe();
         let (replayed, end) = match self.read_log(end, previous, class).await {
             Ok(replayed) => replayed,
             Err(error) => {
@@ -312,26 +214,24 @@ impl WriterCore {
                 return Err(error);
             }
         };
-        if let Err(error) = self.require_quarantine_clear().await {
-            self.seat.phase.reoccupy(occupant);
-            return Err(error);
-        }
-        self.install_committed(replayed, observed).await?;
+        self.install_committed(replayed);
         self.seat.phase.reoccupy(occupant);
         self.rebase_writer()?;
         Ok(end)
     }
 
-    /// Reads the log through `end`, or through the end that a fresh round answers, which it then gives as well.
+    /// Reads the log through `end`, or through the end that the log answers now, which it then gives as well.
     async fn read_log(
         &self, end: Option<Lsn>, previous: Option<Committed>, class: IoClass,
-    ) -> std::result::Result<(Committed, Option<FreshEnd>), ReplayError> {
+    ) -> std::result::Result<(Committed, Option<LogEnd>), ReplayError> {
         let mut catalogs = self.catalogs.clone();
         catalogs.roots.store = Arc::new(catalogs.store.with_read_context(&ReadContext::new(class)));
         let retention = self.options.adapter_receipt_retention;
+        let (log, codec) = (self.db_log.log().as_ref(), self.db_log.codec());
         match end {
-            Some(end) => Committed::read_through(&self.db_log, &catalogs, retention, end, previous).await.map(|replayed| (replayed, None)),
-            None => Committed::read_head(&self.db_log, &catalogs, retention, previous).await.map(|(replayed, end)| (replayed, Some(end))),
+            Some(end) => Committed::read_through(log, codec, &catalogs, retention, end, previous).await.map(|replayed| (replayed, None)),
+            None => Committed::read_head(log, codec, &catalogs, retention, previous).await
+                .map(|(replayed, end)| (replayed, Some(LogEnd::answered(codec.database_id(), end)))),
         }
     }
 
@@ -368,7 +268,7 @@ impl WriterCore {
 
     /// Records that the log moved backwards, withdraws the writer and
     /// returns the fault. The fault is sticky.
-    fn fail_regressed(&mut self, error: Anomaly) -> Anomaly {
+    pub(super) fn fail_regressed(&mut self, error: Anomaly) -> Anomaly {
         tracing::error!(database = %self.options.database, code = %error.code.name,
             "The log no longer continues what this writer applied; the writer is withdrawn");
         self.seat.phase.fail(|prefix| Health::Regressed { error: error.clone(), prefix });

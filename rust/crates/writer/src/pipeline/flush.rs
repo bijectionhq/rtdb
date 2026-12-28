@@ -2183,7 +2183,7 @@ impl FlushWriter<'_> {
 
     async fn give_up_covered(&mut self, writer_epoch: AppendAuthority, carried: Option<PublishedCheckpoint>) -> Result<()> {
         self.database.flush_read().require_settled_root(writer_epoch)?;
-        let log = self.database.keeper_time_source().ok_or_else(no_writer)?;
+        let log = Arc::clone(self.database.log());
         let options = &self.database.options;
         let id = rtdb_storage_encoding::coord::DatabaseId::from(options.database);
         let Some(root) = log.durable_root(id).await.map_err(rtdb_log::StorageRefusal::anomaly)? else { return Ok(()) };
@@ -2637,19 +2637,11 @@ impl FlushRead<'_> {
 
     /// [`Self::upload_lease_expires`], with the answer of the keepers that it counts from.
     async fn upload_lease(&self) -> Result<(rtdb_domain::time::TimeWindow, u64)> {
-        let now = self.upload_time()?.time_window().await?;
+        let now = self.database.log().time_window().await?;
         let deadline = rtdb_reclaim_ledger::deadline::Deadline::after(now.into(), WRITER_UPLOAD_LEASE)?.as_micros();
         let expires = u64::try_from(deadline).ok().filter(|expires| *expires > 0).ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH,
             "Keeper time gives an upload no positive deadline"))?;
         Ok((now, expires))
-    }
-
-    /// Keeper time for an upload's claim. A restore or a boundary root is written with no writer seated, and asks the
-    /// head register the database was opened at.
-    fn upload_time(&self) -> Result<Arc<dyn rtdb_log::RtdbLog>> {
-        self.database.keeper_time_source()
-            .or_else(|| self.database.seat.register.as_ref().map(|pool| Arc::clone(&pool.log)))
-            .ok_or_else(no_writer)
     }
 
     /// Pre-append lease fence: answers whether `expires` still retains at least `UPLOAD_COMMIT_MARGIN`
@@ -2667,7 +2659,7 @@ impl FlushRead<'_> {
     /// `UPLOAD_COMMIT_MARGIN` past a fresh keeper ceiling. A claim without a deadline needs no keeper.
     async fn commit_margin(&self, expires: u64) -> Result<i64> {
         if expires == 0 { return Ok(0); }
-        let now = self.upload_time()?.time_window().await?;
+        let now = self.database.log().time_window().await?;
         Ok(rtdb_reclaim_ledger::deadline::Deadline::after(now.into(), UPLOAD_COMMIT_MARGIN)?.as_micros())
     }
 

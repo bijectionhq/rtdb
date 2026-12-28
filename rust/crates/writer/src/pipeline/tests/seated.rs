@@ -5472,7 +5472,7 @@ async fn a_successor_owes_the_erase_jobs_over_files_its_predecessor_published_an
         let holding = written_holding_subject(&cell, &before).await;
         assert!(!holding.is_empty(), "the flush wrote the row");
         cell.erase(&mut first, &erase_subject(3)).await.unwrap();
-        let time = first.keeper_time_source().unwrap();
+        let time = Arc::clone(first.log());
         first.options.reclaim.run_erasures(&time, DATABASE).await.unwrap();
         assert_eq!(still_holding_subject(&cell, &holding).await.is_empty(), rooted, "a job reaches only files a root names");
         let Head::Open { writer: failed, .. } = handle.head().await.unwrap().value else { panic!("an awake head") };
@@ -5497,13 +5497,13 @@ async fn a_successor_owes_the_erase_jobs_over_files_its_predecessor_published_an
         second.options.reclaim = jobs;
         if armable {
             // What the due item runs. An earlier pass covered the erase through the root before this one.
-            let time = second.keeper_time_source().unwrap();
+            let time = Arc::clone(second.log());
             second.options.reclaim.run_erasures(&time, DATABASE).await.unwrap();
             assert!(!progress.evidence(DATABASE, position).await.unwrap().owes_a_root(), "its audit judged the root");
         }
         second.erasure_work().reclaim_keys().await.unwrap();
         assert!(second.withheld_root().is_none());
-        let time = second.keeper_time_source().unwrap();
+        let time = Arc::clone(second.log());
         second.options.reclaim.run_erasures(&time, DATABASE).await.unwrap();
         assert!(!progress.evidence(DATABASE, position).await.unwrap().owes_a_root(), "nor does a root that was never published hold the erase open");
         assert_eq!(still_holding_subject(&cell, &holding).await, Vec::<String>::new());

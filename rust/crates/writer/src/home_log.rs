@@ -15,7 +15,7 @@ use rtdb_tx::record_codec::RecordCodec;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Notify, oneshot};
 
-use crate::witnessed_time::WitnessedTime;
+use crate::{log_end::LedNow, witnessed_time::WitnessedTime};
 
 /// The authority of one tenure of a writer: the epoch of the generation that its takeover won. It stands until the writer
 /// leaves the seat. A roll moves the generation, whose epoch its records carry, and never the authority.
@@ -60,12 +60,34 @@ impl HomeLog {
     }
 
     pub(crate) async fn tip(&self) -> Result<Lsn> { self.log.tip(self.database_id()).await.map_err(StorageRefusal::anomaly) }
+
+    /// The end of the log, asked for now. Refuses a database whose log has ended: its keys can be gone, and rows that a reader
+    /// already opened would outlive them.
+    pub(crate) async fn fresh_end(&self) -> Result<Lsn> {
+        let (state, tip) = bijection_effects::join2(self.state(), self.tip()).await;
+        match state? {
+            State::Writing(_) | State::Parked { .. } => tip,
+            State::Closed { .. } | State::Lost { .. } => Err(Anomaly::gone("The database has ended")),
+        }
+    }
+
+    /// Whether this process has the log now, by the lease of its hold or by a round of its own. Refuses where it has not.
+    pub(crate) async fn led_now(&self) -> Result<LedNow> {
+        let seat = self.seat().ok_or_else(rtdb_log::errors::no_writer)?;
+        if let Some(led) = seat.led() { return Ok(led); }
+        match seat.require_current().await {
+            Ok(()) => Ok(LedNow::shown(self.database_id())),
+            Err(refused) if ends_writer(refused) => Err(rtdb_log::errors::no_writer()),
+            Err(refused) => Err(refused.anomaly()),
+        }
+    }
 }
 
 /// The present hold of this process on the log, with what it does not know yet of its own appends.
 pub struct LogSeat {
     writer: Writer,
-    tenure: AppendAuthority,
+    /// The generation that the takeover won.
+    won: Generation,
     log: Arc<dyn RtdbLog>,
     pub(crate) witnessed: Arc<WitnessedTime>,
     held: Mutex<Held>,
@@ -136,7 +158,7 @@ impl LogSeat {
     pub(crate) fn new(log: Arc<dyn RtdbLog>, writer: Writer, witnessed: Arc<WitnessedTime>) -> Self {
         let generation = writer.generation();
         let held = Mutex::new(Held { generation, sending: 0, unsettled: Vec::new(), closed: false });
-        Self { writer, tenure: AppendAuthority::won(generation), log, witnessed, held, answered: Notify::new() }
+        Self { writer, won: generation, log, witnessed, held, answered: Notify::new() }
     }
 
     fn held(&self) -> MutexGuard<'_, Held> { self.held.lock().unwrap_or_else(PoisonError::into_inner) }
@@ -144,13 +166,20 @@ impl LogSeat {
     pub(crate) fn database(&self) -> DatabaseId { self.writer.database() }
     pub(crate) fn log(&self) -> &Arc<dyn RtdbLog> { &self.log }
     pub(crate) fn generation(&self) -> Generation { self.held().generation }
-    pub(crate) fn authority(&self) -> AppendAuthority { self.tenure }
+    pub(crate) fn authority(&self) -> AppendAuthority { AppendAuthority::won(self.won) }
+    pub(crate) fn won(&self) -> Generation { self.won }
 
-    /// Whether the backend rolled past the generation that the writer seals under.
-    pub(crate) fn rolled(&self) -> bool { self.writer.generation() != self.generation() }
+    /// Whether the backend rolled past the generation that the writer seals under. A roll takes a new segment, and an edit
+    /// beside the log can give the same hold another generation.
+    pub(crate) fn rolled(&self) -> bool { self.writer.generation().segment() != self.generation().segment() }
 
-    /// Whether this seat surely has the log now. `false` proves nothing.
-    pub(crate) fn leads(&self) -> bool { !self.held().closed && !self.rolled() && self.writer.leads() }
+    /// The word that this process has the log now, while the lease of its hold stands. `None` proves nothing.
+    pub(crate) fn led(&self) -> Option<LedNow> {
+        (!self.closed() && self.writer.leads()).then(|| LedNow::shown(self.database()))
+    }
+
+    /// Whether [`Self::led`] gives its word.
+    pub(crate) fn leads(&self) -> bool { self.led().is_some() }
 
     /// Whether this seat sent what `append` names and still takes appends.
     pub(crate) fn owns(&self, append: &VerifiedAppend) -> bool {
@@ -240,11 +269,13 @@ impl LogSeat {
         generation
     }
 
-    /// Refuses where the log names another writer than the generation that this seat seals under.
-    pub(crate) async fn require_current(&self) -> std::result::Result<Generation, StorageRefusal> {
-        let generation = self.generation();
+    /// Refuses where the log names another hold than the one of this seat. A roll can land while the log answers, so the hold
+    /// is compared as it was before the question and as it is after it.
+    pub(crate) async fn require_current(&self) -> std::result::Result<(), StorageRefusal> {
+        let before = self.writer.generation().segment();
         match self.log.state(self.database()).await? {
-            Some(State::Writing(current)) if current == generation && !self.closed() => Ok(generation),
+            Some(State::Writing(current)) if !self.closed()
+                && (current.segment() == before || current.segment() == self.writer.generation().segment()) => Ok(()),
             _ => Err(StorageRefusal::Fenced),
         }
     }

@@ -3,17 +3,17 @@
 //! The evidence a recorded receipt answers with, and the receipt that waits for it.
 //!
 //! A receipt read from the applied prefix is the log's receipt only while no other row can undo, redact or lapse it
-//! unseen. [`ReceiptsNow`] says so for one applied position, on one of three grounds, and [`Recorded`] opens only with
+//! unseen. [`ReceiptsNow`] says so for one applied position, on one of two grounds, and [`Recorded`] opens only with
 //! the evidence of the position it was read at. The numbers are read at an async boundary, in `replay.rs` and `fresh.rs`,
 //! which say what each of them is. Verus area `receipt_evidence` proves the contracts here. Link area
-//! `receipt_evidence` binds the three guards to Lean `RTDB.System.Multi.SuccessionTokens`, whose `evidence_answer` says
+//! `receipt_evidence` binds the two guards to Lean `RTDB.System.Multi.SuccessionTokens`, whose `evidence_answer` says
 //! what the evidence gives.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 use rtdb_storage_encoding::coord::Lsn;
-use rtdb_log::{ends::FreshEnd, seat::{HeadOwnedNow, NoneOwedNow}};
+use crate::log_end::{LedNow, LogEnd};
 use rtdb_storage_encoding::coord::DatabaseId;
 
 use super::{fresh::ReadThrough, seat::ServesNow};
@@ -23,16 +23,11 @@ use super::{fresh::ReadThrough, seat::ServesNow};
 // lean-link: receipt_evidence = RTDB.System.Multi.SuccessionTokens.readsLog
 fn reads_log(end: u64, applied: u64) -> bool { end <= applied }
 
-/// Whether a register that settles the database at `through` settles this prefix: Lean `SuccessionTokens.readsSettled`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (through == applied)))]
-// lean-link: receipt_evidence = RTDB.System.Multi.SuccessionTokens.readsSettled
-fn reads_settled(through: u64, applied: u64) -> bool { through == applied }
-
-/// Whether the owner of the head may answer: it `serves`, so what it has not applied is its open burst, or its seat owes
-/// no row above the prefix (`covered`). Lean `SuccessionTokens.readsOwned`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (owner && (serves || covered))))]
+/// Whether the writer of the log may answer: it has the log and it serves, so what it has not applied is its open burst. Lean
+/// `SuccessionTokens.readsOwned`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (owner && serves)))]
 // lean-link: receipt_evidence = RTDB.System.Multi.SuccessionTokens.readsOwned
-fn reads_owned(owner: bool, serves: bool, covered: bool) -> bool { owner && (serves || covered) }
+fn reads_owned(owner: bool, serves: bool) -> bool { owner && serves }
 
 /// One database's log applied through one position: what a receipt was read from, and what the evidence is about.
 #[derive(Clone, Copy)]
@@ -46,7 +41,7 @@ pub(crate) struct Prefix {
 /// Evidence that a receipt in its prefix is the one the log gives. Only this file forms it. It is perishable
 /// (`dev/architecture/evidence.md`).
 ///
-/// It is true at the moment it was taken: when the lease was judged, or when the register or the log's end was read. It
+/// It is true at the moment it was taken: when the lease was judged, or when the log answered. It
 /// is not a lease, and nothing extends it. A request takes it after it arrived, so an answer it opens was the log's answer
 /// at a moment between the request and its reply, which is all a retry asks. No request may use the evidence another one
 /// took: it is not `Clone`, and its holders ([`crate::opener::ReceiptDirectory`], the retries that joined one group) live
@@ -85,13 +80,13 @@ impl Prefix {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReceiptsNow {
-    /// A round answered `end` on a segment no successor had fenced, and the prefix holds that log to its end.
+    /// The log answered that it ends at `end`, and the prefix holds it to there. This also holds for a parked database.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.is_some() == (end.owner() == prefix.database && end.at() <= prefix.applied.0),
             out matches Some(current) ==> current.prefix() == prefix,
     ))]
-    pub(super) fn of_log(end: &FreshEnd, prefix: Prefix) -> Option<Self> {
+    pub(super) fn of_log(end: &LogEnd, prefix: Prefix) -> Option<Self> {
         if end.database().same(prefix.database) && reads_log(end.head(), prefix.applied.0) { Some(Self { prefix }) } else { None }
     }
 
@@ -105,42 +100,22 @@ impl ReceiptsNow {
         if read.held_by(prefix.database, prefix.applied.0) { Some(Self { prefix }) } else { None }
     }
 
-    /// The register settles the database at `through`, and the prefix is the one it settles.
+    /// This process had the log of the prefix's database (`led`), and a writer serves that database now (`serves`, lent by the
+    /// seat's mode).
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == (through == prefix.applied),
-            out matches Some(current) ==> current.prefix() == prefix,
-    ))]
-    pub(super) fn of_settled(through: Lsn, prefix: Prefix) -> Option<Self> {
-        if reads_settled(through.0, prefix.applied.0) { Some(Self { prefix }) } else { None }
-    }
-
-    /// The lease or the register showed that the prefix's database is this seat's (`head`), and a writer serves that
-    /// database now (`serves`, lent by the seat's mode) or the seat gave its word that it owes no row above the prefix
-    /// (`owed`). No segment is compared: the writer's token names the one its round answered on, and the seat can roll off it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            out.is_some() == (head.owner_of() == prefix.database && ((match serves {
+            out.is_some() == (led.owner_of() == prefix.database && (match serves {
                 Some(now) => now.owner() == prefix.database,
                 None => false,
-            }) || (match owed {
-                Some(word) => word.owner() == prefix.database && word.above() <= prefix.applied.0,
-                None => false,
-            }))),
+            })),
             out matches Some(current) ==> current.prefix() == prefix,
     ))]
-    pub(super) fn of_owner(
-        head: &HeadOwnedNow, serves: Option<&ServesNow<'_>>, owed: Option<&NoneOwedNow>, prefix: Prefix,
-    ) -> Option<Self> {
+    pub(super) fn of_owner(led: &LedNow, serves: Option<&ServesNow<'_>>, prefix: Prefix) -> Option<Self> {
         let serves = match serves {
             Some(now) => now.is_of(prefix.database),
             None => false,
         };
-        let covered = match owed {
-            Some(word) => word.within(prefix.database, prefix.applied.0),
-            None => false,
-        };
-        if reads_owned(head.is_of(prefix.database), serves, covered) { Some(Self { prefix }) } else { None }
+        if reads_owned(led.is_of(prefix.database), serves) { Some(Self { prefix }) } else { None }
     }
 }
 
@@ -168,10 +143,11 @@ impl<T> Recorded<T> {
 fn a_receipt_opens_only_with_the_evidence_of_its_own_prefix() {
     let prefix = |database, applied| Prefix::of(DatabaseId([database; 16]), Lsn(applied));
     let at = prefix(1, 7);
-    assert!(ReceiptsNow::of_settled(Lsn(8), at).is_none());
-    let current = ReceiptsNow::of_settled(Lsn(7), at).unwrap();
-    let later = ReceiptsNow::of_settled(Lsn(8), prefix(1, 8)).unwrap();
-    let other = ReceiptsNow::of_settled(Lsn(7), prefix(2, 7)).unwrap();
+    let ends = |database, head| LogEnd::answered(DatabaseId([database; 16]), Lsn(head));
+    assert!(ReceiptsNow::of_log(&ends(1, 8), at).is_none(), "the log goes on above the prefix");
+    let current = ReceiptsNow::of_log(&ends(1, 7), at).unwrap();
+    let later = ReceiptsNow::of_log(&ends(1, 8), prefix(1, 8)).unwrap();
+    let other = ReceiptsNow::of_log(&ends(2, 7), prefix(2, 7)).unwrap();
     assert_eq!(Recorded::at(at, "receipt").open(&current), Some("receipt"));
     assert_eq!(Recorded::at(at, "receipt").open(&later), None);
     assert_eq!(Recorded::at(at, "receipt").open(&other), None, "another database at the same position");

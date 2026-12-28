@@ -294,7 +294,7 @@ impl ErasureWork<'_> {
     }
 
     async fn run_here(&self, issuer: Uuid) -> Result<()> {
-        let time = self.database.keeper_time_source().ok_or_else(rtdb_log::errors::no_writer)?;
+        let time = Arc::clone(self.database.log());
         self.database.options.reclaim.run_erasures(&time, issuer).await
     }
 
@@ -1128,7 +1128,7 @@ impl ErasureView<'_> {
         let Some(entry) = rtdb_erase_ledger::erase_ledger::written_entry(store, domain, database, position).await? else {
             return Ok(());
         };
-        let time = self.database.keeper_time_source().ok_or_else(rtdb_log::errors::no_writer)?;
+        let time = Arc::clone(self.database.log());
         let now = time.time_window().await?;
         let inflight = entry.inflight()?;
         Ok(inflight.require_acknowledged(entry.t_e, rtdb_domain::lapse::WitnessedUpper::from_widened(now.upper())).map_err(|refused| {

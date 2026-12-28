@@ -1,5 +1,5 @@
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_log::AppliedWatch;
+use crate::{applied_watch::AppliedWatch, home_log::HomeLog};
 use rtdb_log::errors::no_writer;
 use crate::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
 use std::{sync::Arc, time::Duration};
@@ -9,17 +9,15 @@ use {rtdb_keys::database_keys::DatabaseKeys, rtdb_token_issuer::StoredTokenKeyRi
 use rtdb_format_keys::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_catalog::{Limits, UnpublishedBudget};
-use rtdb_log::physical::{Lsn, Cause};
 use rtdb_tx::transact::{TransactState, TransactionRecord};
 use crate::speculation::SpeculativeHead;
-use {rtdb_storage_encoding::coord::Version, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_storage_encoding::coord::{Lsn, Version}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
 use uuid::Uuid;
 
-use {rtdb_storage_encoding::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, segment_log_error}};
+use rtdb_storage_encoding::coord::WriterEpoch;
 
 use rtdb_fold_persisted::catalog::roots::Catalogs;
 
-use rtdb_log::segment_log::Entry;
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_tx::replay::Committed;
 
@@ -37,8 +35,7 @@ mod pipeline_step;
 pub mod flush;
 pub mod floor_raise;
 mod grant;
-pub(crate) use grant::ReportedEquivocation;
-pub use grant::{Drained, EquivocationRecorder, EquivocationReport, Narrowing, SeatGrant, WriterAdmission, retired_suspension};
+pub use grant::{Drained, Narrowing, SeatGrant, WriterAdmission, retired_suspension};
 mod lineage_masks;
 pub mod erasure;
 mod bound_reclaim;
@@ -55,9 +52,9 @@ mod outgrown_text;
 pub mod backup;
 pub mod restore;
 pub(crate) mod seat;
-pub use seat::Roll;
+pub use seat::Opened;
 mod park;
-pub use park::{CertifyPark, ColdParked, FencedForMove, MoveBasis, MoveCut, ParkControl, ParkImage};
+pub use park::ColdParked;
 mod fresh;
 pub use fresh::ReadIndex;
 #[cfg(test)]
@@ -69,11 +66,8 @@ pub mod turns;
 pub mod read_pins;
 use sequencer::{Grant, Sequencer};
 pub mod suspension;
-mod quarantine;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod receipt_evidence;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod refresh;
 mod replay;
 pub use flush::Parked;
 use flush::FlushCut;
@@ -108,6 +102,10 @@ pub struct WriterOptions {
     pub monotonic: Arc<dyn bijection_effects::Monotonic>,
     pub wall: Arc<dyn bijection_effects::WallClock>,
     pub database: Uuid,
+    /// Where the database is placed, which its refusals name.
+    pub place: rtdb_domain::placement::DbRef,
+    /// What the cell records about the database.
+    pub standings: Arc<dyn rtdb_writer_retention::standing::Standings>,
     /// The bounds of this database's writer memory (bounded-writer-cutover §1).
     pub limits: Limits,
     /// Durable bytes of open staged publications allowed for this database.
@@ -159,10 +157,6 @@ pub struct WriterOptions {
     /// The database's restore time fence, which the writer honours when attached.
     pub restore_time_fence_reader: Option<Arc<dyn crate::RestoreTimeFenceReader>>,
     pub principal_revocations: Option<Arc<dyn PrincipalRevocationReader>>,
-    /// Whether the roots that a write was admitted under still stand. A writer of no cell has none.
-    /// Where the writer makes an equivocation durable before it answers. Without it the report waits for the acting cell.
-    pub equivocations: Option<Arc<dyn EquivocationRecorder>>,
-    /// The hosted resolver used to construct the owner database runtime.
     /// The node's reclaim incident counters.
     pub incidents: Arc<dyn rtdb_observe::IncidentSink>,
     /// Where the writer tells the sizes of each root it writes.
@@ -186,7 +180,7 @@ pub enum Role {
     Writer(WriterEpoch),
 }
 
-pub use rtdb_log::AppendAuthority;
+pub use crate::home_log::AppendAuthority;
 
 impl LogBudget {
     /// The budget once a group of these `charges` is appended. The caller keeps it only when the group was prepared.
@@ -263,12 +257,11 @@ fn full_evidence_refuses_new_client_work_and_nothing_owed() {
 struct Speculation {
     writer_epoch: AppendAuthority,
     pipeline: SpeculativeHead,
-    log: Arc<dyn rtdb_log::RtdbLog>,
     /// The time that a census of the parked database promised, as the open read it. No batch of this writer is timed below.
     restore_time_fence: Timestamp,
     /// Paces owner-read Beacons after seating, committing a batch or appending a Beacon.
     idle_since: bijection_effects::Tick,
-    /// When the keepers last answered an append of this writer, or when it was seated.
+    /// When the log last answered an append of this writer, or when it was seated.
     answered: bijection_effects::Tick,
     hold_gate: Option<Arc<rtdb_unit_store::lineage::fork_fence::FenceGate>>,
     /// Every record the writer appends reserves its `Lsn` here.
@@ -309,10 +302,10 @@ impl Speculation {
     /// Grants a transaction its version and time from the Home writer's next log position
     /// and speculative predecessor. Nothing is taken until the decision stages an append.
     fn grant_witnessed(
-        &self, stream: FrameCoordinates, witnessed: &rtdb_log::Witnessed, census_moment: Timestamp,
+        &self, stream: FrameCoordinates, witnessed: &rtdb_domain::time::TimeWindow, census_moment: Timestamp,
         window: rtdb_tx::time_window::TimeWindow,
     ) -> Result<Grant> {
-        self.grant_at_floor(stream, census_moment.max(witnessed.upper()).max(witnessed.lower()), window)
+        self.grant_at_floor(stream, census_moment.max(witnessed.upper()).max(witnessed.lower().timestamp()), window)
     }
 
     fn grant_at_floor(
@@ -350,8 +343,7 @@ impl Speculation {
 pub struct WriterCore {
     reservation_floor: std::sync::atomic::AtomicI64,
     options: WriterOptions,
-    db_log: SegmentLog,
-    base_protection: Arc<crate::record_protection::LogRecordProtection>,
+    db_log: HomeLog,
     /// `options.units`, as an object store.
     store: Arc<UnitStore>,
     /// The pool prefetch, queries and serving read the database's files through, over `store`.
@@ -365,7 +357,7 @@ pub struct WriterCore {
     space_watch: writer::SpaceWatch,
     catalogs: rtdb_tx::replay::ReplayCatalogs,
     flush_cut: FlushCut,
-    /// Where the newest root was published, once the head could not name its checkpoint. A new root is due.
+    /// Where the newest root was published, while the log goes on from an older one. A new root is due.
     unnamed_root: Option<Lsn>,
     /// The published root whose object a collection found damaged. While it is the newest one, a new root is due.
     damaged_root: Option<rtdb_reclaim_ledger::collection::RegisteredRoot>,
@@ -413,7 +405,10 @@ pub(in crate::pipeline) struct StoredBirthCensus {
 impl WriterCore {
     pub fn options(&self) -> &WriterOptions { &self.options }
 
-    pub fn segment_log(&self) -> &SegmentLog { &self.db_log }
+    pub fn home_log(&self) -> &HomeLog { &self.db_log }
+
+    /// The log that this database is on.
+    pub fn log(&self) -> &Arc<dyn rtdb_log::RtdbLog> { self.db_log.log() }
 
     pub fn unit_store(&self) -> &Arc<UnitStore> { &self.store }
 
@@ -425,11 +420,7 @@ impl WriterCore {
 
 
     /// A database over `db_log`, built from `options`' separate ports. It only reads until [`crate::SeatLifecycle::open_writer`] seats it.
-    pub(crate) fn open(
-        options: WriterOptions,
-        db_log: SegmentLog,
-        protection: crate::record_protection::LogRecordProtection,
-    ) -> Result<Self> {
+    pub(crate) fn open(options: WriterOptions, db_log: HomeLog) -> Result<Self> {
         let store = options.units.store();
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));
         let token_keys = Arc::new(StoredTokenKeys::new(
@@ -460,11 +451,9 @@ impl WriterCore {
         let unpublished = UnpublishedBudget::behind(options.limits, options.reclaim.erasure_behind(options.database))?;
         let write_state = writer::WriteState::new(unpublished, &options.memory);
         let seat = seat::WriterState::unseated();
-        let base_protection = Arc::new(protection);
         Ok(Self {
-            db_log: db_log.with_record_protection(base_protection.clone()),
+            db_log,
             reservation_floor: std::sync::atomic::AtomicI64::new(i64::MIN),
-            base_protection,
             options,
             store,
             buffers,
@@ -649,9 +638,8 @@ impl WriterCore {
     /// before the sections of the record, so a control record that depends on time is judged over this head.
     fn head_under_next_witness(&self) -> Result<rtdb_fold_persisted::history::DbHead> {
         let meta = self.applied_head()?.meta.as_ref().clone();
-        // The folded and the pending bound are both widened once already. The policy floor counts in, since a stricter clock
-        // policy can be installed before the record is sealed.
-        let pending = self.db_log.seat().and_then(|seat| seat.witnessed.pending_lower_under(seat.log.policy_floor()));
+        // The folded and the pending bound are both widened once already.
+        let pending = self.db_log.seat().and_then(|seat| seat.witnessed.pending_lower());
         Ok(match pending { Some(lo) => meta.witnessed(Timestamp(lo.as_micros())), None => meta })
     }
 
@@ -677,26 +665,6 @@ impl WriterCore {
     #[track_caller]
     pub(crate) fn head(&self) -> HeadState { self.applied_head().expect("the test opened this database") }
 
-    async fn publish_scoped_birth_if_missing(&self, at: Lsn) -> Result<()> {
-        let seat = self.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?;
-        let Some(registers) = seat.log.scoped_heads() else { return Ok(()); };
-        if registers.birth(&seat.log.db).await.map_err(rtdb_log::log_anomaly)?.is_some() { return Ok(()); }
-        let (segment, segment_end) = seat.log.segment_holding(at).await.map_err(rtdb_log::log_anomaly)?
-            .into_segment_or_loss()?
-            .ok_or_else(rtdb_log::seal_pack::malformed)?;
-        let frame = seat.log.acknowledged_frame(&segment, at, segment_end).await?
-            .into_option_or_loss()?
-            .ok_or_else(|| rtdb_log::log_anomaly(Cause::Unreachable))?;
-        let birth = rtdb_log::sealed_frame::SealedBirth::from_frame(frame)?;
-        registers.publish_birth(&birth).await.map_err(rtdb_log::log_anomaly)
-    }
-
-    async fn settle_seated_start(&mut self) -> Result<()> {
-        if let Some(seat) = self.db_log.seat() {
-        }
-        Ok(())
-    }
-
     async fn admit_and_reclaim_start(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         if rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).any_writer_claim_before(self.options.database, writer_epoch.epoch.0).await? {
             self.flush_read().collect_or_warn().await;
@@ -712,26 +680,12 @@ impl WriterCore {
     /// unpublished (IDEAL §5), when one has left a tag.
     async fn start_writer(
         &mut self, writer_epoch: AppendAuthority, serving: writer::Serving, restore_time_fence: Timestamp,
-        first: Option<seat::FirstRecord>, birth_at: Option<Lsn>,
+        first: Option<rtdb_tx::log_entry::GenesisAppend>,
     ) -> Result<()> {
         self.writes().install_writer(writer_epoch, serving, restore_time_fence)?;
         let started = async {
-            // Nothing precedes the first record on the segment.
-            let cut_boundary = match first {
-                Some(seat::FirstRecord::Genesis(genesis)) => {
-                    self.writes().append_genesis(writer_epoch, genesis).await?;
-                    false
-                }
-                Some(seat::FirstRecord::Boundary { end }) => {
-                    self.flush_writer().cut_boundary(writer_epoch, end).await?;
-                    true
-                }
-                None => false,
-            };
-            if let Some(at) = birth_at {
-                self.publish_scoped_birth_if_missing(at).await?;
-            }
-            self.settle_seated_start().await?;
+            // Nothing precedes the genesis in the log.
+            if let Some(genesis) = first { self.writes().append_genesis(writer_epoch, genesis).await?; }
             // No root of this writer may cover, and so let go, a restore the head does not name yet.
             self.settle_last_restore(writer_epoch).await?;
             self.flush_read().register_roots(writer_epoch, None).await?;
@@ -739,11 +693,7 @@ impl WriterCore {
             // H.19 G4: a stopped writer's hold is first made the publication its committed erase owes, or removed; only then
             // does the owed entry publish, through that one instance.
             self.settle_previous_family_hold(writer_epoch).await?;
-            self.erasure_work().finish_owed_erasure().await?;
-            if cut_boundary {
-                self.flush_writer().complete_empty_boundary(writer_epoch).await;
-            }
-            Ok(())
+            self.erasure_work().finish_owed_erasure().await
         }.await;
         if started.is_err() {
             self.writes().withdraw_writer();
@@ -753,7 +703,7 @@ impl WriterCore {
 
     /// A mirror of the committed head for reads that need not confirm the writer's epoch.
     pub fn exact_mirror(&self) -> ExactQuorumMirror {
-        ExactQuorumMirror::new(self.seat.fresh.clone(), Arc::clone(&self.exact_mirror))
+        ExactQuorumMirror::new(Arc::clone(self.log()), Arc::clone(&self.exact_mirror))
     }
 
     pub(crate) fn clear_exact_mirror(&self) {
@@ -793,36 +743,35 @@ impl WriterCore {
         self.assign_follower(owner).await?;
         let state = self.follower_state(owner)?;
         let target_head = state.head;
-        let recorded_cut = state.recorded_cut();
         let mut catalogs = self.catalogs.clone();
         catalogs.roots.store = Arc::new(catalogs.store.with_read_context(&rtdb_unit_store::ReadContext::new(rtdb_unit_store::IoClass::Replay)));
-        let observed = self.db_log.observe();
+        let (log, codec) = (Arc::clone(self.log()), self.db_log.codec().clone());
         let mut follower = match &self.seat.opening_root {
             Some(opening) => rtdb_tx::follower::Follower::from_cold(
                 &opening.root,
-                self.db_log.clone(),
+                log,
+                codec,
                 catalogs,
                 self.options.adapter_receipt_retention,
             )
             .await?,
             None => rtdb_tx::follower::Follower::new(
-                self.db_log.clone(),
+                log,
+                codec,
                 catalogs,
                 self.options.adapter_receipt_retention,
             ),
         };
-        if pipeline_step::follower_needs_catch_up(self.db_log.seat().is_some(), target_head.0, follower.position().0) {
+        if follower.position() < target_head {
             follower.catch_up_to(target_head).await?;
         }
-        follower.set_recorded_cut(recorded_cut);
         Ok(FollowerSeed {
             follower,
-            observed,
             services: Arc::new(FollowedServices {
                 archive: crate::cut_evidence::ArchiveSource {
                     store: self.store.clone(), domain: self.options.domain.clone(), units: self.options.units.clone(),
                 },
-                protection: self.base_protection.clone(),
+                codec: self.db_log.codec().clone(),
                 monotonic: self.monotonic(),
                 buffers: self.buffers(),
                 memory: self.options.memory.clone(),
@@ -903,27 +852,24 @@ impl WriterCore {
         self.seat.phase.prefix().ok_or_else(follower_unavailable)
     }
 
-    /// Watches the log position this database has applied, and the log past it.
+    /// Watches the log position this database has applied.
     pub fn watch_applied(&self) -> AppliedWatch {
-        self.db_log.watch_applied(self.monotonic(), self.applied.subscribe())
+        AppliedWatch::new(self.monotonic(), self.applied.subscribe())
     }
 
-    /// Watches the restorable floor position this writer raised its head to: it changes on every raise, never on a
-    /// head that kept its floor.
+    /// Watches the restorable floor position that this writer put in force. It changes on every raise.
     pub fn watch_restorable_floor(&self) -> tokio::sync::watch::Receiver<u64> {
         self.restorable_floor.subscribe()
     }
 
-    /// Records the floor `head` carries after this writer raised it.
-    pub(crate) fn raised_restorable_floor(&self, head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>) {
-        self.kept_evidence.floor_raised(head);
-        if let Ok(floor) = rtdb_log::restorable_floor::RestorableFloor::from_head(head) {
-            self.restorable_floor.send_if_modified(|seen| {
-                let raised = pipeline_step::restorable_floor_advances(floor.position, *seen);
-                if raised { *seen = floor.position; }
-                raised
-            });
-        }
+    /// Records the floor that the cell put in force after this writer raised it.
+    pub(crate) fn raised_restorable_floor(&self, floor: &rtdb_writer_retention::standing::RaisedFloor) {
+        self.kept_evidence.floor_raised(floor.frame);
+        self.restorable_floor.send_if_modified(|seen| {
+            let raised = pipeline_step::restorable_floor_advances(floor.position.0, *seen);
+            if raised { *seen = floor.position.0; }
+            raised
+        });
     }
 
     /// Lets the placement schedule its writer visit on apply or flush pressure without a watch task.
@@ -937,22 +883,14 @@ impl WriterCore {
         if let Some(notify) = notify { notify(); }
     }
 
-    /// Installs `state`, whose head `observed` produced. What a quorum acknowledged before the segment's end is recorded
-    /// is served from an unended tail: its claim, on the segment `observed` names, is in a served log before any reader can
-    /// see the position, or the position is not installed. A read-only seat of a process that writes nothing asks a pool
-    /// node for it here on each refresh; what it reads at one refresh is one read's, so only a replica watches the lapse.
-    async fn install_committed(&mut self, state: Committed, observed: rtdb_log::segment_log::Observed) -> Result<()> {
-        let state = state.with_log_shape(&self.db_log);
+    /// Installs `state` as the prefix that this database reads and decides over.
+    fn install_committed(&mut self, state: Committed) {
         let head = state.head;
-        observed.serve(head).await?;
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());
         self.seat.phase.install(state);
         self.publish_exact_mirror();
         let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
-        if advanced {
-            self.notify_progress();
-        }
-        Ok(())
+        if advanced { self.notify_progress(); }
     }
 
     pub fn retained_floor(&self) -> Option<Lsn> {
@@ -963,6 +901,11 @@ impl WriterCore {
     #[cfg(test)]
     #[track_caller]
     pub(crate) fn state(&self) -> &Committed { self.require_prefix().expect("the test opened this database") }
+
+    /// Refuses once the log contradicted what this database applied. The fault is sticky.
+    pub(super) fn require_locally_clear(&self) -> Result<()> {
+        self.seat.phase.regressed().map_or(Ok(()), |fault| Err(fault.clone()))
+    }
 
     /// Returns the applied prefix, or `no_writer` / the sticky regression fault when none is loaded. A failed or
     /// cancelled apply and a failed replay leave none until the next replay, so every request can meet its absence.
@@ -1003,10 +946,9 @@ impl WriterCore {
         Err(no_writer())
     }
 
-    /// Recovery may still need a revoked capability to fence its suffix. Publication
-    /// and client answers additionally require the local opening to remain live.
+    /// Publication and client answers require that this writer still takes appends.
     fn require_live_seat(&self) -> Result<()> {
-        self.db_log.seat().ok_or_else(no_writer)?.require_current().map_err(segment_log_error)
+        if self.db_log.seat().ok_or_else(no_writer)?.closed() { Err(no_writer()) } else { Ok(()) }
     }
 
     fn require_live_append(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
@@ -1026,22 +968,12 @@ impl WriterCore {
         Ok(())
     }
 
-    pub(super) fn keeper_time_source(&self) -> Option<Arc<dyn rtdb_log::RtdbLog>> {
-        self.seat.phase.writer().map(|writer| Arc::clone(&writer.log))
-            .or_else(|| self.db_log.seat().map(|seat| Arc::clone(&seat.log)))
-            .or_else(|| self.seat.fresh.as_ref().map(|fresh| Arc::clone(fresh.log())))
-    }
-
     async fn stored_now(&self) -> Result<Timestamp> {
-        let wall = Timestamp(self.options.wall.now().as_micros());
-        let Some(log) = self.keeper_time_source() else { return Ok(wall) };
-        let window = log.time_window().await?;
-        Ok(wall.clamp(window.lower().timestamp(), window.upper()))
+        let window = self.keeper_time().await?;
+        Ok(Timestamp(self.options.wall.now().as_micros()).clamp(window.lower().timestamp(), window.upper()))
     }
 
-    pub async fn keeper_time(&self) -> Result<rtdb_domain::time::TimeWindow> {
-        self.keeper_time_source().ok_or_else(no_writer)?.time_window().await
-    }
+    pub async fn keeper_time(&self) -> Result<rtdb_domain::time::TimeWindow> { self.log().time_window().await }
 
     /// The database followed by its lineage chain through the ancestors of `descent`, nearest first, declared losses
     /// included, read from the domain's objects.
@@ -1086,7 +1018,7 @@ fn follower_unavailable() -> Anomaly {
 /// Read-only services for the same database as the replica's prefix.
 pub struct FollowedServices {
     pub archive: crate::cut_evidence::ArchiveSource,
-    pub protection: Arc<crate::record_protection::LogRecordProtection>,
+    pub codec: rtdb_tx::record_codec::RecordCodec,
     pub monotonic: Arc<dyn bijection_effects::Monotonic>,
     pub buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
@@ -1117,8 +1049,6 @@ impl FollowedServices {
 /// Passive follower fold and read services handed to the replica.
 pub struct FollowerSeed {
     pub follower: rtdb_tx::follower::Follower,
-    /// What the seed's fold observed, captured before it read: the replica serves the seed's position under it.
-    pub observed: rtdb_log::segment_log::Observed,
     pub services: Arc<FollowedServices>,
 }
 

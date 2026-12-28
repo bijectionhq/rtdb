@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_erase_ledger::erase_ledger::{EraseLedger, ErasureReader, ExactMasking};
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
-use rtdb_log::FreshProbe;
+use rtdb_log::RtdbLog;
 use rtdb_storage_encoding::coord::Cut as Basis;
 use rtdb_value::error::Result;
 
@@ -63,7 +63,8 @@ impl MirrorHead {
 pub struct ExactMirrorView {
     pub head: HeadState,
     pub committed_lsn: Lsn,
-    pub probe: FreshProbe,
+    /// The log that confirms the head.
+    pub probe: Arc<dyn RtdbLog>,
     masking: Arc<dyn ExactMasking>,
 }
 
@@ -77,19 +78,18 @@ impl ExactMirrorView {
 /// Passive reader of the latest verified head, shared with the writer that installs it.
 #[derive(Clone)]
 pub struct ExactQuorumMirror {
-    fresh: Option<FreshProbe>,
+    log: Arc<dyn RtdbLog>,
     snapshot: Arc<RwLock<Option<VerifiedExactState>>>,
 }
 
 impl ExactQuorumMirror {
-    pub fn new(fresh: Option<FreshProbe>, snapshot: Arc<RwLock<Option<VerifiedExactState>>>) -> Self {
-        Self { fresh, snapshot }
+    pub fn new(log: Arc<dyn RtdbLog>, snapshot: Arc<RwLock<Option<VerifiedExactState>>>) -> Self {
+        Self { log, snapshot }
     }
 
-    /// The mirrored head, when it covers `basis` and a fresh probe can confirm it.
+    /// The mirrored head, when it covers `basis`. The caller confirms it against the log.
     /// Its cuts read as the confirmed path's do only while the log holds no masking record past `committed_lsn`.
     pub fn probe(&self, basis: Basis) -> Option<ExactMirrorView> {
-        let fresh = step::fresh_probe(self.fresh.clone()).ok()?;
         let guard = self.snapshot.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         let state = step::installed_head(guard.as_ref()).ok()?;
         if step::check_database(u128::from_be_bytes(basis.database_id()), u128::from_be_bytes(state.database_id)).is_err()
@@ -103,7 +103,7 @@ impl ExactQuorumMirror {
         Some(ExactMirrorView {
             head: head.projected().clone(),
             committed_lsn,
-            probe: fresh,
+            probe: Arc::clone(&self.log),
             masking: Arc::clone(&head.masks.evidence),
         })
     }

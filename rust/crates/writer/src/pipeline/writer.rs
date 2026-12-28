@@ -3405,7 +3405,7 @@ impl Writes<'_> {
     async fn retire_erased_routers(
         &mut self, erased_at: Version, models: BTreeSet<rtdb_storage_encoding::id::Iid>,
     ) -> Result<BTreeSet<RouterRetirement>> {
-        self.database.refresh_for_write().await?;
+        self.database.refresh().await?;
         let authority = self.database.settled_prefix()?.authority;
         self.database.flush_writer().log_punctures(authority).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
@@ -3487,7 +3487,7 @@ impl Writes<'_> {
     async fn apply_router_once(
         &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, kernel: Request, looked_up: Option<&Arc<OwnAnswers>>,
     ) -> Result<Receipt> {
-        self.database.refresh_for_write().await?;
+        self.database.refresh().await?;
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
         self.database.erasure_work().hold_family_closure().await?;
         let view = self.database.write_view();
@@ -3779,7 +3779,7 @@ impl Writes<'_> {
     }
 
     async fn advance_idle_owner_time(&mut self, after: Version, through: Version) -> Result<Option<IdleMark>> {
-        self.database.refresh_for_write().await?;
+        self.database.refresh().await?;
         let epoch = self.database.settled_prefix()?.authority;
         if !self.asks_owner_time(after, through)? { return Ok(None); }
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
@@ -3801,7 +3801,7 @@ impl Writes<'_> {
     }
 
     async fn advance_receipt_witness(&mut self, horizon: Timestamp) -> Result<ReceiptWitness> {
-        self.database.refresh_for_write().await?;
+        self.database.refresh().await?;
         let epoch = self.database.settled_prefix()?.authority;
         if let Some(outcome) = self.ensure_horizon_published(epoch, horizon).await? {
             return Ok(outcome);

@@ -54,7 +54,7 @@ impl WriterCore {
     pub(in crate::pipeline) async fn retire_staged_payload_keys(&self) -> Result<()> {
         let authority = self.flush_read().settled_authority()?.ok_or_else(no_writer)?;
         let _ = self.flush_read().policy_head(authority).await?;
-        let time = self.keeper_time_source().ok_or_else(no_writer)?;
+        let time = Arc::clone(self.log());
         let root = self.require_prefix()?.transactions.head().meta.staging_root().clone();
         retire_unheld_payloads(&self.store, self.options.database, authority.epoch.0, self.options.units.lineage(), &root, &time).await
     }
@@ -628,8 +628,8 @@ impl WriterCore {
 
     async fn refresh_publication(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
-    ) -> Result<Option<ReceiptsNow>> {
-        let current = self.refresh_write_receipts().await?;
+    ) -> Result<ReceiptsNow> {
+        let current = self.refresh_receipts().await?;
         if !publication_flow_step::publication_key_len_valid(id.key.as_bytes().len()) {
             return Err(Anomaly::from_code(rtdb_domain::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
         }

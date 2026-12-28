@@ -436,7 +436,7 @@ impl Writes<'_> {
     /// Withdraws the writer where the log names another one.
     async fn require_current(&mut self, seat: &LogSeat) -> Result<()> {
         match seat.require_current().await {
-            Ok(_) => Ok(()),
+            Ok(()) => Ok(()),
             Err(refused) if ends_writer(refused) => {
                 self.withdraw_writer();
                 Err(no_writer())

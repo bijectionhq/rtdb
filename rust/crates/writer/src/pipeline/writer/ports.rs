@@ -367,7 +367,7 @@ impl WriterControl {
 
     async fn exec_erase_inflight(
         db: &mut WriterCore, held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
-    ) -> Result<(Arc<DbHead>, Option<Timestamp>, Option<Arc<dyn rtdb_log::RtdbLog>>)> {
+    ) -> Result<(Arc<DbHead>, Option<Timestamp>, Arc<dyn rtdb_log::RtdbLog>)> {
         db.refresh_for_delivery().await?;
         let head = db.applied_head()?;
         let own = head.erases_since(held, restore)?;
@@ -377,7 +377,7 @@ impl WriterControl {
             let deadline = erasure.recorded_deadline(position, admitted).await?;
             earliest = Some(earliest.map_or(deadline, |held| held.min(deadline)));
         }
-        Ok((Arc::clone(&head.meta), earliest, db.keeper_time_source()))
+        Ok((Arc::clone(&head.meta), earliest, Arc::clone(db.log())))
     }
 
     async fn exec_follower_and_erase(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
@@ -395,7 +395,7 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::TimeSource(reply) => {
-                let result = db.keeper_time_source().ok_or_else(rtdb_log::errors::no_writer);
+                let result = Ok(Arc::clone(db.log()));
                 finish(db, status, reply, result);
             }
             Self::AdapterWriter(reply) => {
@@ -988,7 +988,7 @@ impl WriterHandle {
 
     pub async fn erase_inflight(
         &self, held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
-    ) -> Result<(Arc<DbHead>, Option<Timestamp>, Option<Arc<dyn rtdb_log::RtdbLog>>)> {
+    ) -> Result<(Arc<DbHead>, Option<Timestamp>, Arc<dyn rtdb_log::RtdbLog>)> {
         self.call_control(|reply| WriterControl::EraseInflight { held, restore, reply }).await
     }
 
