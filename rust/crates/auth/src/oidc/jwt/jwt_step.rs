@@ -59,9 +59,14 @@ pub(crate) fn extended(said: Extensions) -> bool {
     said.critical || said.key_url || said.certificate_url || said.own_key || said.encrypted || said.compressed
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (names_key(id) && plain(said))))]
-pub(crate) fn header_admitted(id: Option<usize>, said: Extensions) -> bool {
-    key_named(id) && !extended(said)
+/// Only RS256 access tokens in either spelling of the access-token media type qualify.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (rs256 && (short_type || full_type) && names_key(id) && plain(said)),
+))]
+pub(crate) fn header_admitted(
+    rs256: bool, short_type: bool, full_type: bool, id: Option<usize>, said: Extensions,
+) -> bool {
+    rs256 && (short_type || full_type) && key_named(id) && !extended(said)
 }
 
 /// Whether a field that a key may leave out does not speak against it.

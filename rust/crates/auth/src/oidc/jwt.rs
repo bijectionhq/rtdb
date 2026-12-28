@@ -24,19 +24,20 @@ fn starts_with_object(access_token: &str) -> Option<bool> {
 }
 
 fn admits_header(header: &Header) -> bool {
-    if header.alg != Algorithm::RS256
-        || !matches!(header.typ.as_deref(), Some("at+jwt" | "application/at+jwt"))
-    {
-        return false;
-    }
-    jwt_step::header_admitted(header.kid.as_ref().map(String::len), Extensions {
-        critical: header.crit.is_some(),
-        key_url: header.jku.is_some(),
-        certificate_url: header.x5u.is_some(),
-        own_key: header.jwk.is_some(),
-        encrypted: header.enc.is_some(),
-        compressed: header.zip.is_some(),
-    })
+    jwt_step::header_admitted(
+        header.alg == Algorithm::RS256,
+        header.typ.as_deref() == Some("at+jwt"),
+        header.typ.as_deref() == Some("application/at+jwt"),
+        header.kid.as_ref().map(String::len),
+        Extensions {
+            critical: header.crit.is_some(),
+            key_url: header.jku.is_some(),
+            certificate_url: header.x5u.is_some(),
+            own_key: header.jwk.is_some(),
+            encrypted: header.enc.is_some(),
+            compressed: header.zip.is_some(),
+        },
+    )
 }
 
 /// The one key with the name `id` that the issuer published for RS256 signatures.
@@ -71,4 +72,21 @@ pub(super) fn verified_claims(access_token: &str, header: &Header, jwks: &Value)
     validation.validate_exp = false;
     validation.validate_aud = false;
     decode::<Value>(access_token, &key, &validation).map(|token| token.claims).map_err(|_| proof_refused())
+}
+
+#[test]
+fn access_headers_require_rs256_and_an_access_media_type() {
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = Some("issuer".into());
+    for (typ, admitted) in [
+        (None, false),
+        (Some("JWT"), false),
+        (Some("at+jwt"), true),
+        (Some("application/at+jwt"), true),
+    ] {
+        header.typ = typ.map(str::to_owned);
+        assert_eq!(admits_header(&header), admitted);
+    }
+    header.alg = Algorithm::RS384;
+    assert!(!admits_header(&header));
 }

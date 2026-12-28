@@ -14,7 +14,7 @@
     {
       "paths": ["rust/crates/auth/src/oidc/jwt.rs"],
       "require": {
-        "an access JWT is signed by the matching issuer RSA key": "header\\.alg != Algorithm::RS256\\s*\\|\\| !matches!\\(header\\.typ\\.as_deref\\(\\), Some\\(\"at\\+jwt\" \\| \"application/at\\+jwt\"\\)\\)[\\s\\S]+?let key = DecodingKey::from_rsa_components\\(string\\(material, \"n\"\\)\\?, string\\(material, \"e\"\\)\\?\\)[\\s\\S]+?decode::<Value>\\(access_token, &key, &validation\\)"
+        "an access JWT is signed by the matching issuer RSA key": "jwt_step::header_admitted\\(\\s*header\\.alg == Algorithm::RS256,\\s*header\\.typ\\.as_deref\\(\\) == Some\\(\"at\\+jwt\"\\),\\s*header\\.typ\\.as_deref\\(\\) == Some\\(\"application/at\\+jwt\"\\),\\s*header\\.kid\\.as_ref\\(\\)\\.map\\(String::len\\),[\\s\\S]+?let material = signing_key\\(jwks, id\\)\\?;\\s*let key = DecodingKey::from_rsa_components\\(string\\(material, \"n\"\\)\\?, string\\(material, \"e\"\\)\\?\\)[\\s\\S]+?let mut validation = Validation::new\\(Algorithm::RS256\\);[\\s\\S]+?decode::<Value>\\(access_token, &key, &validation\\)"
       }
     }
   ]

@@ -406,13 +406,47 @@
         }
       ]
     },
+    "jwt_wrong_algorithm": {
+      "defect": "Allows an access token signed with a different algorithm.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "find": "    rs256 && (short_type || full_type) && key_named(id)",
+          "replace": "    (short_type || full_type) && key_named(id)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "function": "header_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "jwt_wrong_media_type": {
+      "defect": "Allows a generic JWT in place of an access token.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "find": "    rs256 && (short_type || full_type) && key_named(id)",
+          "replace": "    rs256 && key_named(id)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "function": "header_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w27_c02_jwt_header_admitted": {
       "defect": "Admits a header without a key name.",
       "mutate": [
         {
           "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
-          "find": "    key_named(id) && !extended(said)",
-          "replace": "    !extended(said)"
+          "find": "key_named(id) && !extended(said)",
+          "replace": "!extended(said)"
         }
       ],
       "expect": [

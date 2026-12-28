@@ -123,7 +123,7 @@ class TrustShellTests(ShellCase):
             ("an access JWT is signed by the matching issuer RSA key",
              "decode::<Value>(access_token, &key, &validation)", "decode_unverified::<Value>(access_token)"),
             ("an access JWT is signed by the matching issuer RSA key",
-             '|| !matches!(header.typ.as_deref(), Some("at+jwt" | "application/at+jwt"))', ""),
+             'header.typ.as_deref() == Some("at+jwt")', "true"),
         ):
             self.check_rejected_replacements("oidc-active-proof", law, original, (mutant,))
 

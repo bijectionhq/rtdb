@@ -3020,7 +3020,7 @@ rust/crates/auth/src/oidc.rs	userinfo	shell	HTTP/TLS OIDC transport and discover
 rust/crates/auth/src/oidc.rs	validate_open_config	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc.rs	verify_userinfo	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc.rs	wait_for_poll	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
-rust/crates/auth/src/oidc/jwt.rs	admits_header	shell	compares the algorithm and the type with those of an access token; jwt_step::header_admitted judges the other fields
+rust/crates/auth/src/oidc/jwt.rs	admits_header	shell	Projects the algorithm, both access media types, key name length and extension flags for jwt_step::header_admitted.
 rust/crates/auth/src/oidc/jwt.rs	key_use	shell	compares what a key says of its use with RS256 signatures; jwt_step::verifies judges the answers
 rust/crates/auth/src/oidc/jwt.rs	read_header	shell	decodes the header; jwt_step::unreadable_refused and header_admitted decide about it
 rust/crates/auth/src/oidc/jwt.rs	signing_key	shell	finds the published keys with the name of the header; jwt_step::key_admitted judges the first one

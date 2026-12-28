@@ -7530,6 +7530,9 @@
       }
     },
     "rust/crates/auth": {
+      "features": [
+        "oidc"
+      ],
       "required": {
         "rtdb_auth::auth_step::address_block_family_match": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::cidr_prefix_max": "rust/crates/auth/src/auth_step.rs",
@@ -8047,11 +8050,25 @@
           "find": "said.certificate_url || said.own_key || said.encrypted",
           "replace": "said.certificate_url || said.encrypted"
         },
+        "jwt_wrong_algorithm": {
+          "function": "rtdb_auth::oidc::jwt::jwt_step::header_admitted",
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "find": "    rs256 && (short_type || full_type) && key_named(id)",
+          "replace": "    (short_type || full_type) && key_named(id)",
+          "defect": "Allows an access token signed with a different algorithm."
+        },
+        "jwt_wrong_media_type": {
+          "function": "rtdb_auth::oidc::jwt::jwt_step::header_admitted",
+          "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
+          "find": "    rs256 && (short_type || full_type) && key_named(id)",
+          "replace": "    rs256 && key_named(id)",
+          "defect": "Allows a generic JWT in place of an access token."
+        },
         "w27_c02_jwt_header_admitted": {
           "function": "rtdb_auth::oidc::jwt::jwt_step::header_admitted",
           "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
-          "find": "    key_named(id) && !extended(said)",
-          "replace": "    !extended(said)"
+          "find": "key_named(id) && !extended(said)",
+          "replace": "!extended(said)"
         },
         "w27_c02_jwt_key_admitted": {
           "function": "rtdb_auth::oidc::jwt::jwt_step::key_admitted",
