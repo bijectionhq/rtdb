@@ -106873,6 +106873,181 @@
         "rust/crates/read/src/read/point_ids.rs"
       ],
       "controls": {
+        "read_filter_requires_both_lifetime_sources": {
+          "function": "rtdb_read::filter::filter_step::column_check_verdict",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
+          "find": "if has_expires || instant_series {",
+          "replace": "if has_expires && instant_series {",
+          "defect": "Refuses the expiry column of an instant series without an explicit lifetime."
+        },
+        "read_filter_reuses_term_budget": {
+          "function": "rtdb_read::filter::filter_step::term_budget_step",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
+          "find": "Some(current + 1)",
+          "replace": "Some(current)",
+          "defect": "Admits another term without charging it."
+        },
+        "read_filter_excludes_full_value_list": {
+          "function": "rtdb_read::filter::filter_step::in_values_len_valid",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
+          "find": "    len >= 1 && len <= max_terms\n}",
+          "replace": "    len >= 1 && len < max_terms\n}",
+          "defect": "Rejects a membership list that exactly fills the term budget."
+        },
+        "read_filter_allows_surplus_key_parts": {
+          "function": "rtdb_read::filter::filter_step::keyset_len_matches",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
+          "find": "    key_len > 0 && key_len - 1 == order_len\n}",
+          "replace": "    key_len > 0 && key_len - 1 >= order_len\n}",
+          "defect": "Accepts a key with extra components after the ordering columns and tie breaker."
+        },
+        "read_filter_requires_two_terms": {
+          "function": "rtdb_read::filter::filter_step::compound_terms_valid",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
+          "find": "    len > 0\n}",
+          "replace": "    len > 1\n}",
+          "defect": "Rejects a compound predicate with one term."
+        },
+        "read_filter_excludes_full_place": {
+          "function": "rtdb_read::filter::filter_step::place_len_valid",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
+          "find": "    len >= 1 && len <= max_key_bytes\n}",
+          "replace": "    len >= 1 && len < max_key_bytes\n}",
+          "defect": "Rejects a place whose length equals the byte limit."
+        },
+        "read_filter_accepts_empty_lower_bound": {
+          "function": "rtdb_read::filter::filter_step::interval_bounds_valid",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
+          "find": "if l == 0 {\n            return false;",
+          "replace": "if l == 0 {\n            return true;",
+          "defect": "Admits an interval with an explicitly empty lower bound."
+        },
+        "read_filter_loses_duplicate_priority": {
+          "function": "rtdb_read::filter::filter_step::order_column_admitted",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
+          "find": "if duplicate {",
+          "replace": "if duplicate && is_ordered_type {",
+          "defect": "Reports a repeated unordered column as unorderable instead of duplicate."
+        },
+        "read_filter_excludes_full_family": {
+          "function": "rtdb_read::filter::filter_step::membership_target_valid",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
+          "find": "    family_len <= max_key_bytes && !same_table\n}",
+          "replace": "    family_len < max_key_bytes && !same_table\n}",
+          "defect": "Rejects a family in another table at the exact byte limit."
+        },
+        "read_filter_waives_table_check_for_all_time": {
+          "function": "rtdb_read::filter::filter_step::check_filter_precheck",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
+          "find": "if !same_table {",
+          "replace": "if !same_table && !valid_is_all {",
+          "defect": "Lets an all-time filter pass the table check on a foreign table."
+        },
+        "read_filter_treats_no_places_as_one": {
+          "function": "rtdb_read::filter::filter_step::predicate_spans_places",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
+          "find": "    places_len != 1 || families_len > 0\n}",
+          "replace": "    places_len > 1 || families_len > 0\n}",
+          "defect": "Treats a predicate with no place or family constraint as confined to one place."
+        },
+        "read_filter_uses_earlier_expiry_instant": {
+          "function": "rtdb_read::filter::filter_step::expiry_instant_at",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
+          "find": "if inst > cut {",
+          "replace": "if inst < cut {",
+          "defect": "Checks expiry at the earlier of the live instant and the cut."
+        },
+        "read_filter_ignores_place": {
+          "function": "rtdb_read::filter::filter_step::row_matches_predicate",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
+          "find": "    place_admitted && valid_admitted && filter_matched\n}",
+          "replace": "    valid_admitted && filter_matched\n}",
+          "defect": "Returns a matching row outside the admitted places."
+        },
+        "read_filter_keys_pinned_addresses": {
+          "function": "rtdb_read::filter::filter_step::erased_address_keyed",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
+          "find": "    !pinned_any && closed_partitions\n}",
+          "replace": "    closed_partitions\n}",
+          "defect": "Treats closed partitions as sufficient to key an erased address even when pinned."
+        },
+        "read_filter_excludes_equal_position_lengths": {
+          "function": "rtdb_read::filter::filter_step::precedes_position_len_ok",
+          "file": "rust/crates/read/src/filter/filter_step.rs",
+          "find": "    has_ties && self_len <= other_len\n}",
+          "replace": "    has_ties && self_len < other_len\n}",
+          "defect": "Refuses equal position lengths when tie breakers are present."
+        },
+        "read_bytes_accept_lexicographic_predecessor": {
+          "function": "rtdb_read::filter::byte_match::same_bytes",
+          "file": "rust/crates/read/src/filter/byte_match.rs",
+          "find": "matches!(lex_native::compare(left, right), Ordering::Equal)",
+          "replace": "matches!(lex_native::compare(left, right), Ordering::Less | Ordering::Equal)",
+          "defect": "Treats a smaller byte string of equal length as equal."
+        },
+        "read_bytes_require_whole_match": {
+          "function": "rtdb_read::filter::byte_match::bytes_begin",
+          "file": "rust/crates/read/src/filter/byte_match.rs",
+          "find": "same_bytes(head, prefix)",
+          "replace": "same_bytes(bytes, prefix)",
+          "defect": "Rejects a proper prefix by comparing it to the entire value."
+        },
+        "read_group_accepts_key_past_end": {
+          "function": "rtdb_read::query::group_limits::first_invalid",
+          "file": "rust/crates/read/src/query/group_limits.rs",
+          "find": "GroupTerm::Key(column) => column >= keys,",
+          "replace": "GroupTerm::Key(column) => column > keys,",
+          "defect": "Overlooks the first invalid key index when it equals the key count."
+        },
+        "read_group_ignores_key_width": {
+          "function": "rtdb_read::query::group_limits::matches_width",
+          "file": "rust/crates/read/src/query/group_limits.rs",
+          "find": "    keys == width.0 && measures == width.1\n}",
+          "replace": "    measures == width.1\n}",
+          "defect": "Accepts a group with the wrong number of keys when its measure count matches."
+        },
+        "read_group_resets_exhausted_count": {
+          "function": "rtdb_read::query::group_limits::next_distinct",
+          "file": "rust/crates/read/src/query/group_limits.rs",
+          "find": "if distinct < limit { Some(distinct + 1) } else { None }",
+          "replace": "if distinct < limit { Some(distinct + 1) } else { Some(0) }",
+          "defect": "Restarts the distinct count when the limit is exhausted."
+        },
+        "read_group_releases_before_replacement": {
+          "function": "rtdb_read::query::group_limits::released",
+          "file": "rust/crates/read/src/query/group_limits.rs",
+          "find": "pending.saturating_add(replaced).saturating_sub(added)",
+          "replace": "pending.saturating_sub(added).saturating_add(replaced)",
+          "defect": "Clamps the pending balance before crediting replaced bytes and overstates the release."
+        },
+        "read_staged_excludes_full_edit_budget": {
+          "function": "rtdb_read::query::staged::admission::edits_fit",
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "find": "added <= limit && removed <= limit - added",
+          "replace": "added <= limit && removed < limit - added",
+          "defect": "Rejects edits whose additions and removals exactly exhaust the budget."
+        },
+        "read_staged_accepts_zero_id": {
+          "function": "rtdb_read::query::staged::admission::valid_address",
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "find": "place > 0 && id > 0 && place <= most && id <= most",
+          "replace": "place > 0 && place <= most && id <= most",
+          "defect": "Accepts a zero identifier at a valid place."
+        },
+        "read_staged_excludes_full_series": {
+          "function": "rtdb_read::query::staged::admission::storage_fits",
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "find": "if instant { rows == 0 && series <= limit }",
+          "replace": "if instant { rows == 0 && series < limit }",
+          "defect": "Rejects an instant series at the storage limit."
+        },
+        "read_staged_requires_both_expiry_forms": {
+          "function": "rtdb_read::query::staged::admission::sample_fits",
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "find": "!(accepted || !expires && (absolute || relative))",
+          "replace": "!(accepted || !expires && (absolute && relative))",
+          "defect": "Allows either expiry form alone when the sample cannot expire."
+        },
         "stage_blocker_loses_permanent_failure": {
           "function": "rtdb_read::read::read_step::stage_blocker_step",
           "file": "rust/crates/read/src/read/read_step.rs",
