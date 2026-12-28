@@ -138,8 +138,10 @@ impl PageLimit {
         let mut rows = 1usize;
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal_with_fuel(weighed, 2);
             assert(weights@.take(1).drop_last() =~= Seq::<usize>::empty());
-            assert(weighed(Seq::<usize>::empty()) == 0);
+            assert(weights@.take(1).last() == weights@[0]);
+            assert(weighed(weights@.take(1)) == bytes);
         }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
@@ -294,9 +296,10 @@ fn cut_between(
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(cuts@.take(kept) =~= before);
+            reveal_with_fuel(reached, 2);
             assert(cuts@.skip(kept).drop_last() =~= Seq::<Cut>::empty());
             assert(cuts@.skip(kept).last() == Cut::Page(from, to));
-            assert(reached(ids@, weights@, limit, Seq::<Cut>::empty(), from as int) == from);
+            assert(reached(ids@, weights@, limit, cuts@.skip(kept), from as int) == to);
         }
         return Some(cuts.len() - 1);
     }
