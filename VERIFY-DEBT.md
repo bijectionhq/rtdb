@@ -12617,6 +12617,12 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run lint, code generation, graph, census and shell checks, Verus served_watch and head_objects controls and related Lean and TLA+ checks.
     The host supplies generation operations on the shared key service until the Band 2 log provides that capability.
 
+- [ ] refactor(frame-evidence): bind commitment evidence to a cut and signed header (Wave 37 Lane 4, unverified)
+  - [ ] Build and typecheck frame-evidence, adapter-api and client-api with locked dependencies and check consumers of the removed Lsn export.
+    Run the binding and path decoder tests, receipt and erasure checks, single-log recovery, adapter seal evidence and embedded and hosted integration tests.
+  - [ ] Run lint, code generation, crate graph, census and shell checks, Verus certificate and proof controls and the related Lean and TLA+ checks.
+    Moving the offline verifier into Band 2 requires changes to the log and writer consumers of physical frame and commit evidence.
+
 - [ ] refactor(head-look): inspect a durable root through the reader port (Wave 37 Lane 4, unverified)
   - [ ] Build and typecheck rtdb-head-look, rtdb-deploy and adapter test callers with locked dependencies.
     Run head-look and the adapter end and birth tests, including malformed and foreign records, retirement, signed birth and mismatched positions.

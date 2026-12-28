@@ -1,6 +1,10 @@
 //! The wire form of what shows a batch committed.
 
-use rtdb_frame_evidence::{certificate::Invalid, commit_proof::CommitProof};
+use rtdb_frame_evidence::{
+    certificate::Invalid, commit::{self, CommitEnvelope, ProofVerifier}, commit_proof::CommitProof,
+    writer_evidence::CommitEvidence,
+};
+use rtdb_storage_encoding::{coord::Cut, hash::Digest};
 
 use rtdb_history::proof;
 use crate::v1::tables as proto;
@@ -16,9 +20,17 @@ pub fn to_wire(proof: &CommitProof) -> Option<proto::CommitProof> {
 
 /// Decoding verifies nothing: [`CommitProof::verify`] does.
 pub fn from_wire(wire: Option<&proto::CommitProof>) -> Result<CommitProof, Invalid> {
-    let Some(wire) = wire else { return Ok(CommitProof::default()) };
-    let path = proof::path(wire.kind, &wire.bytes, rtdb_frame_evidence::commit_proof::MAX_LINKS).ok_or(Invalid::Malformed)?;
-    CommitProof::decode(&path.links, path.successor, path.seal, path.votes)
+    CommitProof::from_envelope(envelope(wire))
+}
+
+fn envelope(wire: Option<&proto::CommitProof>) -> Option<CommitEnvelope<'_>> {
+    wire.map(|wire| CommitEnvelope { kind: wire.kind, bytes: &wire.bytes })
+}
+
+pub(super) fn verify_at(
+    verifier: &dyn ProofVerifier, wire: Option<&proto::CommitProof>, database: [u8; 16], version: u64, header_digest: Digest,
+) -> Result<CommitEvidence, Invalid> {
+    commit::verify_at(verifier, envelope(wire), Cut::new(database, version), header_digest)
 }
 
 #[cfg(test)]

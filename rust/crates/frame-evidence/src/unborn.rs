@@ -3,10 +3,9 @@
 //! The object stands where Logkeeper keeps the head of a born database, and carries a tag of RTDB, so no reader takes it for
 //! one. The client verifies the same bytes in a discard receipt.
 
-use logkeeper_contract::Digest32;
 use rtdb_domain::placement::{DbRef, PoolId};
 use rtdb_domain::birth::FeedKey;
-use rtdb_storage_encoding::field;
+use rtdb_storage_encoding::{field, hash::Digest};
 use uuid::Uuid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -20,8 +19,8 @@ const TAG: &[u8] = b"rtdb/unborn-head/v1\0";
 pub struct UnbornFenceReceipt {
     pub child: DbRef,
     pub feed_key: FeedKey,
-    pub reservation: Digest32,
-    pub decision: Digest32,
+    pub reservation: Digest,
+    pub decision: Digest,
 }
 
 impl UnbornFenceReceipt {

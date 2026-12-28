@@ -19,6 +19,7 @@ use commit_proof_step as step;
 use {logkeeper_contract::{BatchSeal, EvidenceVerifier, Lsn}, logkeeper_proto::{HeldVotes, Predecessor, SegmentGenesis, SegmentRef}};
 
 use crate::certificate::{Invalid, MAX_GENESIS_BYTES, verify_writer};
+use crate::commit::CommitEnvelope;
 use crate::writer_evidence::{BatchEnd, CommitEvidence, Continuation, VerifiedSeal, shown};
 
 /// The proof a caller requires for this attempt. Never part of the durable decision or retry identity.
@@ -61,6 +62,13 @@ pub struct CommitProof {
 }
 
 impl CommitProof {
+    /// Decode the optional path without granting it any evidentiary weight.
+    pub fn from_envelope(proof: Option<CommitEnvelope<'_>>) -> Result<Self, Invalid> {
+        let Some(proof) = proof else { return Ok(Self::default()) };
+        let path = rtdb_history::proof::path(proof.kind, proof.bytes, MAX_LINKS).ok_or(Invalid::Malformed)?;
+        Self::decode(&path.links, path.successor, path.seal, path.votes)
+    }
+
     /// The proof of the wire evidence's fields: the links, then the successor's genesis and seal, both empty without one,
     /// then the votes, empty without any.
     /// Decoding verifies nothing: [`Self::verify`] does.

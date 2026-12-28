@@ -36,6 +36,7 @@ use vstd::prelude::*;
 
 use crate::frame_header::{FrameCoordinates, FrameHeader, FrameOpening, is_local_cell};
 use crate::writer_evidence::authenticate_frame;
+use crate::commit::{CommitEnvelope, ProofVerifier, VerifiedCommit};
 
 /// The most bytes of a segment genesis a verifier decodes from a reply. A genesis holds its members, one certified writer
 /// key and at most one predecessor fence, so a real one is a small fraction of this.
@@ -92,6 +93,26 @@ pub struct SealedFrame {
     pub seal: BatchSeal,
     pub opening: FrameOpening,
     pub path: PlainCommitmentPath,
+}
+
+struct FrameVerifier<'a> {
+    frame: &'a SealedFrame,
+    trust: &'a dyn EvidenceVerifier,
+}
+
+impl ProofVerifier for FrameVerifier<'_> {
+    fn verify(&self, proof: Option<CommitEnvelope<'_>>) -> Result<VerifiedCommit, Invalid> {
+        let proof = crate::commit_proof::CommitProof::from_envelope(proof)?;
+        let frame = self.frame;
+        let header = &frame.opening.header;
+        let at = frame.position()?;
+        let version = header.coordinates().and_then(|line| line.version(at)).map_err(|_| Invalid::Malformed)?;
+        Ok(VerifiedCommit {
+            cut: rtdb_storage_encoding::coord::Cut::new(frame.genesis.log_ref.log.0.to_be_bytes(), version.0),
+            header_digest: header.digest(),
+            evidence: proof.verify(&frame.genesis, &frame.seal, at, self.trust)?,
+        })
+    }
 }
 
 /// What a verified [`SealedFrame`] establishes.
@@ -262,6 +283,11 @@ impl SealedFrame {
         let replication = crate::writer_evidence::segment_replication(&self.genesis)?;
         authenticate_frame(&self.genesis, &self.seal, &self.opening, &self.path, at, replication)?;
         Ok(at)
+    }
+
+    /// Scope additional proof checks to this frame after authenticating the opening and admitting its writer.
+    pub fn commit_verifier<'a>(&'a self, trust: &'a dyn EvidenceVerifier) -> impl ProofVerifier + 'a {
+        FrameVerifier { frame: self, trust }
     }
 
     /// The strongest evidence for this frame's commit. The caller has authenticated the frame and its writer.

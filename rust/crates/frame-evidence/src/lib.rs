@@ -14,6 +14,7 @@ pub mod certificate;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod chain_page;
+pub mod commit;
 pub mod commit_proof;
 pub mod decision_log;
 pub mod ended;
@@ -27,6 +28,3 @@ pub mod retained;
 mod retained_step;
 pub mod unborn;
 pub mod writer_evidence;
-
-/// The position of an entry in a log, so that a caller of this crate names no Logkeeper crate.
-pub use logkeeper_contract::Lsn;

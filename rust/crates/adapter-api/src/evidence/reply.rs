@@ -220,8 +220,9 @@ impl<'a> ReplyVerifier<'a> {
             ErasedForm::Open(sealed, frame) => {
                 let (frame, at) = exact_frame_at(sealed, frame, cut, self.database)?;
                 self.admit_writer(&frame)?;
-                let proof = super::commit::from_wire(answer.commit.as_ref()).map_err(Invalid::anomaly)?;
-                let evidence = frame.committed(&proof, self.writers).map_err(Invalid::anomaly)?;
+                let evidence = super::commit::verify_at(
+                    &frame.commit_verifier(self.writers), answer.commit.as_ref(), self.database, at.version, at.header_digest,
+                ).map_err(Invalid::anomaly)?;
                 attests(at.decision, evidence.is_committed()).ok_or_else(|| Invalid::Ack.anomaly())?;
                 Some(SomeDecision { at, evidence })
             }
@@ -289,10 +290,9 @@ impl<'a> ReplyVerifier<'a> {
                 let key = rtdb_typed_model::submit::receipt_key(principal, request.key());
                 commitment(&Binding { salt, request: request.digest() }, &key, outcome).ok_or_else(|| Invalid::Malformed.anomaly())
             },
-            |(frame, _): &Opened| {
-                let proof = super::commit::from_wire(commit).map_err(Invalid::anomaly)?;
-                frame.committed(&proof, self.writers).map_err(Invalid::anomaly)
-            },
+            |(frame, opened): &Opened| super::commit::verify_at(
+                &frame.commit_verifier(self.writers), commit, self.database, opened.version, opened.header_digest,
+            ).map_err(Invalid::anomaly),
             replayed, Invalid::Ack.anomaly(), Invalid::Downgrade.anomaly(),
         )?;
         let strict = request.requirement == rtdb_frame_evidence::commit_proof::CommitRequirement::KeeperQuorum;

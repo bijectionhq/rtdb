@@ -174,8 +174,10 @@ fn verify_single_log(
     let opened = frame.open().map_err(Invalid::anomaly)?;
     // The commit is read only for a frame that shows a version.
     let committed = opened.header.witnesses_version().then(|| -> Result<bool> {
-        let commit = commit::from_wire(proof.commit.as_ref()).map_err(Invalid::anomaly)?;
-        Ok(frame.committed(&commit, writers).map_err(Invalid::anomaly)?.is_committed())
+        let evidence = commit::verify_at(
+            &frame.commit_verifier(writers), proof.commit.as_ref(), *database.as_bytes(), opened.version, opened.header.digest(),
+        ).map_err(Invalid::anomaly)?;
+        Ok(evidence.is_committed())
     }).transpose()?;
     match recovery_envelope_step::log_standing(committed) {
         LogStanding::Recoverable => {}
