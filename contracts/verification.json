@@ -5936,10 +5936,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/failed_pairs",
-      "status": "unproved"
-    },
-    {
       "id": "verus/failure_step",
       "status": "unproved"
     },
@@ -6440,10 +6436,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/join_change",
-      "status": "unproved"
-    },
-    {
       "id": "verus/join_frontier",
       "status": "unproved"
     },
@@ -6465,10 +6457,6 @@
     },
     {
       "id": "verus/join_sides",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/joined_page",
       "status": "unproved"
     },
     {
@@ -6557,10 +6545,6 @@
     },
     {
       "id": "verus/key_waits",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/keyed_bags",
       "status": "unproved"
     },
     {
@@ -7521,10 +7505,6 @@
     },
     {
       "id": "verus/ranked_plan",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/ranked_prior",
       "status": "unproved"
     },
     {
