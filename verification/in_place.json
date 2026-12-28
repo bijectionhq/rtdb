@@ -58906,6 +58906,8 @@
         "rtdb_host::read_demand::read_demand_step::minute_target": "rust/crates/host/src/read_demand_step.rs",
         "rtdb_host::read_demand::read_demand_step::needs_room": "rust/crates/host/src/read_demand_step.rs",
         "rtdb_host::read_demand::read_demand_step::next_ticket": "rust/crates/host/src/read_demand_step.rs",
+        "rtdb_host::read_demand::read_demand_step::ReadMinute::starting": "rust/crates/host/src/read_demand_step.rs",
+        "rtdb_host::read_demand::read_demand_step::ReadMinute::record": "rust/crates/host/src/read_demand_step.rs",
         "rtdb_host::read_demand::read_demand_step::roll": "rust/crates/host/src/read_demand_step.rs",
         "rtdb_host::read_demand::read_demand_step::tracked": "rust/crates/host/src/read_demand_step.rs",
         "rtdb_host::resources::resources_step::capacity": "rust/crates/host/src/resources_step.rs",
@@ -59669,6 +59671,20 @@
           "file": "rust/crates/host/src/read_demand_step.rs",
           "find": "    if ticket == u64::MAX { 0 } else { ticket + 1 }\n",
           "replace": "    if ticket == u64::MAX { u64::MAX } else { ticket + 1 }\n"
+        },
+        "certified_demand_starts_charged": {
+          "function": "rtdb_host::read_demand::read_demand_step::ReadMinute::starting",
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "find": "Self { minute, count: 0, previous: 0, ticket: 0 }",
+          "replace": "Self { minute, count: 1, previous: 0, ticket: 0 }",
+          "defect": "Counts a read before the first ticket is issued."
+        },
+        "certified_demand_repeats_ticket": {
+          "function": "rtdb_host::read_demand::read_demand_step::ReadMinute::record",
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "find": "count: counted(count), ticket: next_ticket(ticket)",
+          "replace": "count: counted(count), ticket",
+          "defect": "Keeps the issued ticket for the next certified read."
         },
         "w23_c06_demand_roll": {
           "function": "rtdb_host::read_demand::read_demand_step::roll",

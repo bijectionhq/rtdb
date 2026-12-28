@@ -14,6 +14,7 @@
 #[path = "read_demand_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_demand_step;
+use read_demand_step::ReadMinute;
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
@@ -54,27 +55,7 @@ pub(crate) struct PoolReadDemand {
     placement: Mutex<RecentCounts<DatabaseId>>,
 }
 
-#[derive(Debug)]
-struct ReadMinute {
-    minute: u64,
-    count: u64,
-    previous: u64,
-    ticket: u64,
-}
-
 impl ReadMinute {
-    fn starting(minute: u64) -> Self { Self { minute, count: 0, previous: 0, ticket: 0 } }
-
-    /// Counts one read in `minute`, and says its ticket.
-    fn record(&mut self, minute: u64) -> u64 {
-        let (minute, previous, count) = read_demand_step::roll((self.minute, self.previous, self.count), minute);
-        let ticket = self.ticket;
-        *self = Self {
-            minute, previous, count: read_demand_step::counted(count), ticket: read_demand_step::next_ticket(ticket),
-        };
-        ticket
-    }
-
     /// The followers that the busier one of its two minutes asks for.
     fn width(&self, reads_per_minute: u64) -> NonZeroU32 {
         let reads = read_demand_step::busier(self.count, self.previous);
@@ -202,6 +183,17 @@ mod tests {
 
         let expected = BTreeMap::from([("cell".to_owned(), "cell-a".to_owned()), ("pool".to_owned(), "app".to_owned())]);
         assert_eq!(published(&registry), vec![(expected, 2.0)], "two caller-bounded reads at ingress");
+    }
+
+    #[test]
+    fn certified_tickets_wrap_independently_of_the_saturating_read_window() {
+        let mut reads = ReadMinute { minute: 5, previous: 2, count: u64::MAX, ticket: u64::MAX };
+        assert_eq!(reads.record(4), u64::MAX);
+        assert_eq!((reads.minute, reads.previous, reads.count), (5, 2, u64::MAX));
+        assert_eq!(reads.record(6), 0);
+        assert_eq!((reads.minute, reads.previous, reads.count), (6, u64::MAX, 1));
+        assert_eq!(reads.record(8), 1);
+        assert_eq!((reads.minute, reads.previous, reads.count), (8, 0, 1));
     }
 
     #[test]

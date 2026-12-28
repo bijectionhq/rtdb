@@ -20204,11 +20204,11 @@ rust/crates/host/src/reactors.rs	quota	shell	maps a refused worker quota to the 
 rust/crates/host/src/read_demand.rs	count	shell	one atomic add and one recorded count
 rust/crates/host/src/read_demand.rs	forget_oldest	shell	removes the entry of the least minute
 rust/crates/host/src/read_demand.rs	new	shell	minute_target and tracked give the limits; starts with empty counts
-rust/crates/host/src/read_demand.rs	place	shell	counts_here decides; counts the read; open callees: count (this file)
-rust/crates/host/src/read_demand.rs	place_certified	shell	needs_room, roll and follower_width decide under one lock; open callees: count, forget_oldest, width (this file)
+rust/crates/host/src/read_demand.rs	place	shell	Counts a local read when counts_here accepts its origin and returns the corresponding placement.
+rust/crates/host/src/read_demand.rs	place_certified	shell	Under the database lock, applies needs_room, issues the ticket from ReadMinute::record and returns the updated follower width.
 rust/crates/host/src/read_demand.rs	placement	shell	one observation of the counts, with its databases renamed
-rust/crates/host/src/read_demand.rs	register_pool_read_demand	shell	registers one shared series with its two tags; open callees: total (this file)
-rust/crates/host/src/read_demand.rs	total	shell	one atomic load; open callees: load (telemetry/src/logging/template.rs)
+rust/crates/host/src/read_demand.rs	register_pool_read_demand	shell	Registers the shared counter with cell and pool tags and samples the atomic total.
+rust/crates/host/src/read_demand.rs	total	shell	Loads the pool read counter with relaxed ordering.
 rust/crates/host/src/read_demand.rs	width	shell	follower_width of the busier minute, as a number that is not zero
 rust/crates/host/src/resources.rs	disk_error	shell	maps an I/O failure to a disk cache anomaly
 rust/crates/host/src/resources.rs	due_signing_keys	shell	checks the three names and hands the buckets to DueSigningKeys::new

@@ -75,6 +75,8 @@
     "proof::read_demand_step::counts_here": "rust/crates/host/src/read_demand_step.rs",
     "proof::read_demand_step::minute_of": "rust/crates/host/src/read_demand_step.rs",
     "proof::read_demand_step::needs_room": "rust/crates/host/src/read_demand_step.rs",
+    "proof::read_demand_step::ReadMinute::starting": "rust/crates/host/src/read_demand_step.rs",
+    "proof::read_demand_step::ReadMinute::record": "rust/crates/host/src/read_demand_step.rs",
     "proof::read_demand_step::roll": "rust/crates/host/src/read_demand_step.rs",
     "proof::read_demand_step::counted": "rust/crates/host/src/read_demand_step.rs",
     "proof::read_demand_step::next_ticket": "rust/crates/host/src/read_demand_step.rs",
@@ -103,6 +105,40 @@
     "proof::laws::a_published_coordinate_ignores_the_listing": "verification/verus/w23_c06_steps/laws.rs"
   },
   "controls": {
+    "certified_demand_repeats_ticket": {
+      "defect": "Keeps the issued ticket for the next certified read.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "find": "count: counted(count), ticket: next_ticket(ticket)",
+          "replace": "count: counted(count), ticket"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "certified_demand_starts_charged": {
+      "defect": "Counts a read before the first ticket is issued.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "find": "Self { minute, count: 0, previous: 0, ticket: 0 }",
+          "replace": "Self { minute, count: 1, previous: 0, ticket: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "function": "starting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_short_corpus_uses_too_few_documents": {
       "defect": "The lower average is computed with the shortest denominator.",
       "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"(self.length.min, self.documents.max)","replace":"(self.length.min, self.documents.min)"}],

@@ -87,6 +87,45 @@ pub(super) fn next_ticket(ticket: u64) -> u64 {
     if ticket == u64::MAX { 0 } else { ticket + 1 }
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct ReadMinute {
+    pub(super) minute: u64,
+    pub(super) count: u64,
+    pub(super) previous: u64,
+    pub(super) ticket: u64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ReadMinute {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.minute == minute, out.count == 0, out.previous == 0, out.ticket == 0,
+    ))]
+    pub(super) fn starting(minute: u64) -> Self {
+        Self { minute, count: 0, previous: 0, ticket: 0 }
+    }
+
+    /// Charge the read to the rolled window and issue the ticket held before the charge.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == old(self).ticket,
+            out < u64::MAX ==> final(self).ticket == out + 1,
+            out == u64::MAX ==> final(self).ticket == 0,
+            {
+                let window = rolled((old(self).minute, old(self).previous, old(self).count), now);
+                &&& final(self).minute == window.0
+                &&& final(self).previous == window.1
+                &&& final(self).count == capped(window.2 + 1)
+            },
+    ))]
+    pub(super) fn record(&mut self, now: u64) -> u64 {
+        let (minute, previous, count) = roll((self.minute, self.previous, self.count), now);
+        let ticket = self.ticket;
+        *self = Self { minute, previous, count: counted(count), ticket: next_ticket(ticket) };
+        ticket
+    }
+}
+
 /// The reads of the busier one of two minutes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out >= count, out >= previous, out == count || out == previous,
