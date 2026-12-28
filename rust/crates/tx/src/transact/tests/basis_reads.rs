@@ -77,7 +77,7 @@ fn witness(owner: &TransactState) -> WitnessEvidence<WitnessSelection, SummaryWi
     };
     let cut = owner.cut();
     QueryReplay::observed(
-        cut, owner.head().meta.incarnation_at(cut.basis.position()), &rtdb_domain::scope::ScopeFilter::Unrestricted, &count, &one,
+        cut, owner.head().meta.incarnation_at(cut.basis.position()), &rtdb_domain::scope::ScopeFilter::Database, &count, &one,
     ).unwrap().expect("a count is recorded").witness().clone()
 }
 

@@ -13,14 +13,6 @@ pub struct Generation {
 
 /// Behind the domain of a scoped claim.
 #[derive(CanonicalCodec)]
-pub struct ScopedClaim {
-    pub basis: [u8; 24],
-    pub valid_at: i64,
-    pub namespace: [u8; 16],
-    pub nonce: [u8; 16],
-}
-
-#[derive(CanonicalCodec)]
 pub struct Page {
     pub basis: [u8; 24],
     pub clock: i64,

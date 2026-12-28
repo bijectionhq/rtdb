@@ -15,7 +15,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tx_contract::transaction_api::{NativeOutcome, NativeReceipt};
 use rtdb_domain::claim::evidence::Claim;
 use transaction_step::Forward;
-pub(super) use transaction_step::{ScopedVisibility, anchor_place, local_admission, scoped_visibility};
+pub(super) use transaction_step::{anchor_place, local_admission};
 
 pub fn native_receipt(receipt: Receipt) -> NativeReceipt {
     let outcome = match receipt.outcome {

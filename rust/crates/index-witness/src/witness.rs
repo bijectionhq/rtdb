@@ -1202,35 +1202,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_witness_is_bounded_and_checks_the_read_scope_and_incarnation() {
-        use {rtdb_storage_encoding::coord::Cut, rtdb_domain::scope::ScopeGrant};
-        let scope = |read, write| ScopeFilter::scoped(ScopeGrant {
-            read: BTreeSet::from([vec![read]]), write: BTreeSet::from([vec![write]]),
-        });
-        let table = TableRef::new("app", "docs");
-        let section = SectionKey { table: table.clone(), identity: [3; 32], generation: 7 };
-        let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
-        let make = |place: Vec<u8>| {
-            let range = prefix_range(ordered_component(&place));
-            let selection = place;
-            WitnessEvidence::new(cut, 41, &scope(9, 8), selection, DerivedFootprint::<TotalWitness>::ranges(section.clone(), vec![range]), Timestamp(50))
-        };
-        let original = make(b"place".to_vec());
-        let decoded = WitnessEvidence::<Vec<u8>, TotalWitness>::decode(&original.encode().unwrap().unwrap()).unwrap();
-        assert_eq!(decoded, original);
-        assert!(decoded.check_context([1; 16], 41, &scope(9, 2)).is_ok());
-        for (database, incarnation, reader) in [
-            ([2; 16], 41, scope(9, 8)),
-            ([1; 16], 42, scope(9, 8)),
-            ([1; 16], 41, scope(8, 8)),
-            ([1; 16], 41, ScopeFilter::Unrestricted),
-        ] {
-            assert_eq!(decoded.check_context(database, incarnation, &reader).unwrap_err().kind,
-                DerivedReadToken::invalid().kind);
-        }
-        assert_eq!(make(vec![7; DerivedReadToken::MAX_BYTES]).encode().unwrap(), None);
-    }
 
     #[test]
     fn a_wide_total_witness_can_keep_its_exact_ranges_in_the_compact_seal() {
@@ -1240,7 +1211,7 @@ mod tests {
         let ranges = (0..440).map(|member| prefix_range(ordered_component(format!("member{member:04}").as_bytes()))).collect();
         let total = TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse, ContributorDigest::default());
         let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
-        let witness = WitnessEvidence::new(cut, 41, &ScopeFilter::Unrestricted, (),
+        let witness = WitnessEvidence::new(cut, 41, &ScopeFilter::Database, (),
             DerivedFootprint::summary(section, ranges, total), Timestamp(50));
         assert!(witness.try_encode_as(WitnessEvidence::<(), TotalWitness>::ENCODING, witness_encoding).unwrap().is_none());
         let compact = witness.encode().unwrap().unwrap();
@@ -1257,7 +1228,7 @@ mod tests {
         let key = |number: u16| [ordered_component(b"home"), vec![b'x'; 84], number.to_be_bytes().to_vec()].concat();
         let ranges: Vec<_> = (0..120).map(|number| prefix_range(key(number * 4))).collect();
         let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
-        let witness = WitnessEvidence::new(cut, 41, &ScopeFilter::Unrestricted, selection.clone(),
+        let witness = WitnessEvidence::new(cut, 41, &ScopeFilter::Database, selection.clone(),
             DerivedFootprint::<TotalWitness>::ranges(section.clone(), ranges.clone()), Timestamp(50));
         assert!(witness.try_encode().unwrap().is_none());
 
@@ -1320,7 +1291,7 @@ mod tests {
         assert_eq!(exact.parts_at(b"away"), [Part::Entries(false)]);
 
         let cut = TimedCut { basis: Cut::new([1; 16], 10), system_time: Timestamp(20) };
-        let witness = WitnessEvidence::new(cut, 1, &ScopeFilter::Unrestricted, b"home".to_vec(), exact, Timestamp(20));
+        let witness = WitnessEvidence::new(cut, 1, &ScopeFilter::Database, b"home".to_vec(), exact, Timestamp(20));
         let encoded = witness.encode().unwrap().unwrap();
         let decoded: WitnessEvidence<Vec<u8>, TotalWitness> = WitnessEvidence::decode(&encoded).unwrap();
         assert_eq!(decoded, witness);

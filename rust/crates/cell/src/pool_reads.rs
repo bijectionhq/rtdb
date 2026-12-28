@@ -9,7 +9,7 @@
 
 use rtdb_log::{FreshCut, FreshProbe, PoolLog, log_error};
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_trust::acl::{AccessTarget, Coverage, LabelCoverage};
+use rtdb_trust::acl::{AccessTarget, Coverage};
 use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::DatabaseOpener;
@@ -312,14 +312,10 @@ fn not_bound() -> Anomaly {
     Anomaly::gone("The pool has no binding for this database")
 }
 
-/// Whether `coverage` reaches `db_id`, born with `birth_key`, with whatever labels it allows. A coverage of one database is
+/// Whether `coverage` reaches `db_id`, born with `birth_key`. A coverage of one database is
 /// bound to its birth as well as to its id.
 fn reaches(coverage: &Coverage, db_id: DatabaseId, birth_key: &[u8]) -> bool {
-    let labels = match coverage {
-        Coverage::Database { labels, .. } => labels,
-        Coverage::Cell | Coverage::KeyRanges { .. } => &LabelCoverage::All,
-    };
-    coverage.admits(AccessTarget::Database { id: db_id.0, birth_key, labels })
+    coverage.admits(AccessTarget::Database { id: db_id.0, birth_key })
 }
 
 /// The database id that a data request gives where a name stands, in the one spelling that RTDB writes.

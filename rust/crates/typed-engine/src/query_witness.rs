@@ -399,7 +399,7 @@ impl QueryReplay {
         }
         for membership in self.witness.footprint().memberships() {
             let table = &membership.section.table;
-            if scope.for_table(source.visibility_column(table).is_some()) == RowAccess::Hidden { continue; }
+            if scope.access() == RowAccess::Hidden { continue; }
             let typed = TableName::new(&table.schema, &table.table).ok_or_else(AnswerReadToken::invalid)?;
             let defined = definitions.get(&typed).ok_or_else(AnswerReadToken::invalid)?;
             let sections = source.sections(&membership.section, &rtdb_storage_encoding::index_key::KeyRanges::from(&membership.range), &[], budget).await?;
@@ -413,7 +413,7 @@ impl QueryReplay {
 
     #[allow(clippy::too_many_arguments)]
     async fn capture_table_erasure<S: SectionSource>(
-        &self, source: &S, defined: &Defined, table: &TableRef, access: RowAccess<'_>, visibility: Option<&str>,
+        &self, source: &S, defined: &Defined, table: &TableRef, access: RowAccess, visibility: Option<&str>,
         erasure: &mut AnswerErasure, budget: &mut S::Budget,
     ) -> Result<()> {
         let rows = self.data_row_units(source, defined, budget).await?;
@@ -523,7 +523,7 @@ impl QueryReplay {
     // Shared fusion has one overlay by construction. A staged document can
     // change the corpus before residual filtering, including on an empty page.
     fn staged_dependencies<'a, 'scope>(
-        &'a self, access: RowAccess<'scope>, visibility: Option<&'scope str>,
+        &'a self, access: RowAccess, visibility: Option<&'scope str>,
     ) -> impl Iterator<Item = &'a Row> + use<'a, 'scope> {
         let predicate = &self.query.predicate;
         let first = match &self.query.shape {
@@ -540,18 +540,18 @@ impl QueryReplay {
             })
     }
 
-    pub fn staged_expired_at(&self, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
+    pub fn staged_expired_at(&self, time: Timestamp, access: RowAccess, visibility: Option<&str>) -> bool {
         self.staged_dependencies(access, visibility).any(|row| !row.live_at(time.0))
     }
 
     /// Each visible slice retains the position and ordinal of the put that supplied it.
     pub fn agrees<'a>(
         &'a self, def: &'a TableDef, rows: impl Iterator<Item = ReplaySlice<'a>>, time: Timestamp,
-        access: RowAccess<'a>, visibility: Option<&'a str>,
+        access: RowAccess, visibility: Option<&'a str>,
     ) -> Result<bool> {
         let rows = rows.filter(|(row, _)| query_witness_step::agrees_row_visible(
             self.query.reads_expiry(), row.live_at(time.0),
-            access.admits(visibility.and_then(|column| row.scope_label(column))),
+            access.is_allowed(),
         ));
         if Self::is_spatial_shape(&self.query.shape) {
             return self.agrees_spatial(def, rows, time, access, visibility);
@@ -565,22 +565,22 @@ impl QueryReplay {
     }
 
     /// Whether the answer is a page of rows in the order of an index.
-    pub fn is_ordered_page(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
+    pub fn is_ordered_page(&self, def: &TableDef, access: RowAccess, visibility: Option<&str>) -> bool {
         let Shape::Rows { order, after, .. } = &self.query.shape else { return false; };
         !self.query.reads_expiry() && self.query.staged.is_empty()
-            && seek::ordered_rows_admitted(&self.query.predicate, visibility, access)
+            && access.is_allowed()
             && ordered_row_plan(def, &self.query, order, after.as_ref()).is_some()
     }
 
     /// Whether a comparison reads the answer again from index sections ([`Self::replays`]) and not from every selected row.
-    pub fn replays_sections(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
+    pub fn replays_sections(&self, def: &TableDef, access: RowAccess, visibility: Option<&str>) -> bool {
         self.requires_local_signed_replay() || self.is_ordered_page(def, access, visibility)
     }
 
     /// Whether the sections of `source` give this answer at `cut`. An ordered page is read by the code that serves one, so
     /// it costs what the page cost, and not what the places hold.
     pub async fn replays<S: RankedPageSource>(
-        &self, source: &S, cut: TimedCut, defined: &Defined, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget, access: RowAccess<'_>,
+        &self, source: &S, cut: TimedCut, defined: &Defined, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget, access: RowAccess,
     ) -> Result<bool> {
         let answer = match self.query.shape {
             Shape::Rows { .. } => replay_ordered(source, cut, defined, &self.query, self.spans_places, places, budget).await?,
@@ -590,7 +590,7 @@ impl QueryReplay {
     }
 
     /// Ordered section pages and spatial pages count candidates before the residual predicate.
-    pub fn reads_ordered_candidates(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
+    pub fn reads_ordered_candidates(&self, def: &TableDef, access: RowAccess, visibility: Option<&str>) -> bool {
         query_witness_step::reads_ordered_candidates_check(
             self.is_ordered_page(def, access, visibility),
             Self::is_spatial_shape(&self.query.shape),
@@ -599,7 +599,7 @@ impl QueryReplay {
 
     fn agrees_spatial<'a>(
         &'a self, def: &TableDef, rows: impl Iterator<Item = ReplaySlice<'a>>, time: Timestamp,
-        access: RowAccess<'a>, visibility: Option<&'a str>,
+        access: RowAccess, visibility: Option<&'a str>,
     ) -> Result<bool> {
         let mut probe = SpatialProbe::new(def, &self.query).map_err(|_| AnswerReadToken::invalid())?;
         probe.cover();
@@ -689,7 +689,7 @@ impl QueryReplay {
     #[allow(clippy::too_many_arguments)]
     pub fn agrees_total<'a>(
         &self, defined: &Defined, generation: u64, rows: impl Iterator<Item = &'a Row>, members: Option<&BTreeSet<Vec<u8>>>,
-        time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
+        time: Timestamp, access: RowAccess, visibility: Option<&str>,
         carries: impl FnOnce(&SectionKey, &dyn Fn(&[u8]) -> bool, Timestamp) -> Result<u64>,
         grouped_carries: impl FnOnce(&SectionKey, &dyn Fn(&[u8]) -> bool, &[rtdb_typed_model::model::Value], Timestamp, usize) -> Result<WideSummary>,
     ) -> Result<bool> {
@@ -715,7 +715,7 @@ impl QueryReplay {
         sums_len: usize,
         overflow: &rtdb_index::total::Overflow,
         rows: impl Iterator<Item = &'a Row>,
-        access: RowAccess<'_>,
+        access: RowAccess,
         visibility: Option<&str>,
         carries: impl FnOnce(&SectionKey, &dyn Fn(&[u8]) -> bool, Timestamp) -> Result<u64>,
         grouped_carries: impl FnOnce(&SectionKey, &dyn Fn(&[u8]) -> bool, &[rtdb_typed_model::model::Value], Timestamp, usize) -> Result<WideSummary>,
@@ -730,12 +730,12 @@ impl QueryReplay {
         basis: &TotalBasis<'_>,
         group: &[rtdb_typed_model::model::Value],
         rows: impl Iterator<Item = &'a Row>,
-        access: RowAccess<'_>,
+        access: RowAccess,
         visibility: Option<&str>,
         summary: &mut WideSummary,
     ) -> Result<()> {
         let mut entries = Vec::new();
-        for row in rows.filter(|row| basis.counts(row) && access.admits(visibility.and_then(|column| row.scope_label(column)))) {
+        for row in rows.filter(|row| basis.counts(row) && access.is_allowed()) {
             let range = rtdb_typed_model::index_projection::total_group_range(&row.place, group).ok_or_else(AnswerReadToken::invalid)?;
             let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
             let image = Image { row: row.clone(), version: VersionId { iid: [0; 16], system_from: 0, version: 0, ordinal: 0 } };
@@ -1005,7 +1005,7 @@ mod tests {
             place: b"registry".to_vec(), family: b"family".to_vec(), arity: 1, member_column: 0, valid: None,
         });
         let answer = QueryReplay {
-            witness: WitnessEvidence::new(cut, 1, &ScopeFilter::Unrestricted, selection, footprint, cut.system_time),
+            witness: WitnessEvidence::new(cut, 1, &ScopeFilter::Database, selection, footprint, cut.system_time),
             query, digest: [1; 32], spans_places: false, erasure: AnswerErasure::default(),
             aggregate_page: false, live_summary: None,
         };
@@ -1041,7 +1041,7 @@ mod tests {
             columns: [("shape".into(), Value::Geometry(vec![0]))].into(),
         }], vec![]).unwrap();
         let answer = QueryReplay {
-            witness: WitnessEvidence::new(cut, 1, &ScopeFilter::Unrestricted, (&predicate).into(),
+            witness: WitnessEvidence::new(cut, 1, &ScopeFilter::Database, (&predicate).into(),
                 DerivedFootprint::place_selection(), cut.system_time),
             query: Query { predicate, shape: Shape::Count, staged, section_after: None },
             spans_places: false, digest: [0; 32], erasure: AnswerErasure::default(), aggregate_page: false, live_summary: None,
@@ -1080,7 +1080,7 @@ mod tests {
         let observation = |system_time| {
             let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time };
             QueryReplay {
-                witness: WitnessEvidence::new(cut, 1, &ScopeFilter::Unrestricted, (&query.predicate).into(),
+                witness: WitnessEvidence::new(cut, 1, &ScopeFilter::Database, (&query.predicate).into(),
                     DerivedFootprint::place_selection(), system_time),
                 query: query.clone(), spans_places: false, digest: [0; 32], erasure: AnswerErasure::default(),
                 aggregate_page: false, live_summary: None,
@@ -1175,14 +1175,14 @@ mod tests {
             row_system_from: Some(Vec::new()),
         };
         let cut = TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(10) };
-        assert!(QueryReplay::capture(cut, 1, &ScopeFilter::Unrestricted, &query, &answer).unwrap().is_none());
+        assert!(QueryReplay::capture(cut, 1, &ScopeFilter::Database, &query, &answer).unwrap().is_none());
 
         let selection = WitnessSelection::from(&query.predicate);
         let forged = QueryReplay {
             witness: WitnessEvidence::new(
                 cut,
                 1,
-                &ScopeFilter::Unrestricted,
+                &ScopeFilter::Database,
                 selection,
                 DerivedFootprint::place_selection().into_answer_ranges(),
                 cut.system_time,

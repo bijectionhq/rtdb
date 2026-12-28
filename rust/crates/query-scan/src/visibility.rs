@@ -7,7 +7,6 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod visibility_step;
 
-use std::collections::BTreeSet;
 
 use rtdb_columnar::ArrowCell;
 use rtdb_domain::liveness::{EXPIRES, expiry_live_at, judged_at};
@@ -58,11 +57,10 @@ pub fn check_dropped_types(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBou
     )))
 }
 
-/// Per-partition-scan visibility transient joining the declared label column with the reader's authority, and the
+/// Per-partition-scan visibility transient joining read authority and the
 /// lifetime of each row with the instant the scan judges it at.
 #[derive(Clone, Debug)]
 pub struct RowVisibility {
-    column: Option<String>,
     visibility: StatementScope,
     live_at: Option<Timestamp>,
     shown: ShownRows,
@@ -72,37 +70,20 @@ impl RowVisibility {
     /// The visibility by label alone. It shows expired rows and the rows of a dropped table, so no scan reads under it.
     #[cfg(test)]
     pub(crate) fn for_partition(snapshot: &Snapshot, table: &TableRef, visibility: &StatementScope) -> Self {
-        Self { column: snapshot.label_column(table).map(str::to_owned), visibility: visibility.clone(), live_at: None, shown: ShownRows::ALL }
+        Self { visibility: visibility.clone(), live_at: None, shown: ShownRows::ALL }
     }
 
     /// The visibility every row `scan` yields over `bounds` passes, its lifetime included.
     pub fn for_scan(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds, visibility: &StatementScope) -> Self {
-        let table = &scan.table.name.table;
         Self {
             live_at: expiry_instant(snapshot, scan, bounds),
             shown: shown_rows(snapshot, scan, bounds),
-            column: snapshot.label_column(table).map(str::to_owned),
             visibility: visibility.clone(),
         }
     }
 
     pub fn is_hidden(&self) -> bool {
-        self.visibility.filters_table(self.column.is_some())
-    }
-
-    /// Returns `(label_column, allowed_labels)` when this read is a query that filters a governed
-    /// table by an explicit label set.
-    ///
-    /// Returns `None` for ungoverned tables, unrestricted queries, `PublicOnly` (already hidden),
-    /// and transaction decisions (which must fail with `ProtectedRowUnreadable` rather than skip
-    /// unreadable rows).
-    pub fn filter_labels(&self) -> Option<(&str, &BTreeSet<Vec<u8>>)> {
-        let labels = match &self.visibility {
-            StatementScope::Query(ScopeFilter::Scoped { labels }) => Some(&labels.read),
-            StatementScope::Query(ScopeFilter::PublicOnly | ScopeFilter::Unrestricted)
-            | StatementScope::Decision(_) => None,
-        };
-        visibility_step::filter_labels(self.column.as_deref(), labels)
+        self.visibility.filters_table()
     }
 
     /// Whether this read is a restricted query under which redacted assertions project to deletes
@@ -110,25 +91,17 @@ impl RowVisibility {
     pub fn hides_redacted_assertions(&self) -> bool {
         visibility_step::hide_redactions(
             matches!(self.visibility, StatementScope::Query(_)),
-            self.visibility.row_access(self.column.is_some()) == RowAccess::All,
+            self.visibility.row_access() == RowAccess::All,
         )
     }
 
     pub(crate) fn project_operation(&self, op: EventOp) -> EventOp {
-        project_read_op(op, self.visibility.row_access(self.column.is_some()))
-    }
-
-    fn label_column(&self) -> Option<&str> {
-        if visibility_step::read_label(self.column.is_some(), self.visibility.needs_label(true)) {
-            self.column.as_deref()
-        } else {
-            None
-        }
+        project_read_op(op, self.visibility.row_access())
     }
 
     /// The columns [`Self::admits_winner`] reads, which must be decoded from put pages.
     pub fn required_columns(&self) -> impl Iterator<Item = &str> {
-        self.label_column().into_iter().chain(visibility_step::read_expiry(self.live_at.map(|at| at.0)).then_some(EXPIRES))
+        visibility_step::read_expiry(self.live_at.map(|at| at.0)).then_some(EXPIRES).into_iter()
     }
 
     /// The put columns `scan` decodes: those it yields and those that decide whether it may.
@@ -144,11 +117,7 @@ impl RowVisibility {
     pub fn admits_winner(&self, batch: &IndexBatch, row: usize) -> Result<bool> {
         let _recheck = rtdb_buggify::buggify!("query_scan.visibility.recheck_winner", 100_000);
         if !self.shown.admits(&batch.header(row)?) { return Ok(false); }
-        let label = match self.label_column() {
-            Some(column) => batch.view().put_binary_cell(row, column)?,
-            None => None,
-        };
-        if !self.visibility.admits_winner(self.column.is_some(), label)? { return Ok(false); }
+        if !self.visibility.admits_winner()? { return Ok(false); }
         match self.live_at {
             Some(at) => Ok(expiry_live_at(stored_expiry(batch, row)?, at.0)),
             None => Ok(true),
@@ -169,7 +138,7 @@ fn stored_expiry(batch: &IndexBatch, row: usize) -> Result<Option<i64>> {
 mod tests {
     use std::ops::ControlFlow;
 
-    use {rtdb_storage_encoding::{id::Iid, time::EventHeader}, rtdb_value::time::Interval, rtdb_domain::scope::ScopeGrant};
+    use {rtdb_storage_encoding::{id::Iid, time::EventHeader}, rtdb_value::time::Interval};
 
     use super::*;
 
@@ -188,8 +157,8 @@ mod tests {
             let mut resolver = crate::partition::point_resolver(bounds, false, None)?.unwrap();
             resolver.resolve(EventHeader { op: visibility.project_operation(header.op), ..header })
         };
-        assert_eq!(resolve(ScopeFilter::Unrestricted).unwrap_err().code, rtdb_fold_core::errors::ERASED_ASSERTION);
-        assert_eq!(resolve(ScopeFilter::scoped(ScopeGrant::default()))?, ControlFlow::Break(None));
+        assert_eq!(resolve(ScopeFilter::Database).unwrap_err().code, rtdb_fold_core::errors::ERASED_ASSERTION);
+        assert_eq!(resolve(ScopeFilter::Denied)?, ControlFlow::Break(None));
         Ok(())
     }
 }

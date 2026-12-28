@@ -189,7 +189,7 @@ pub fn clamp_hll_estimate(estimate: u64, total_rows: u64) -> u64 {
     ensures
         out == (
             is_all_access
-            && !governed_or_restricted
+            && !read_denied
             && !has_temporal_or_expiry
             && !has_expiry_col
             && cut_matches_head
@@ -198,14 +198,14 @@ pub fn clamp_hll_estimate(estimate: u64, total_rows: u64) -> u64 {
 ))]
 pub fn column_distinct_eligible(
     is_all_access: bool,
-    governed_or_restricted: bool,
+    read_denied: bool,
     has_temporal_or_expiry: bool,
     has_expiry_col: bool,
     cut_matches_head: bool,
     has_active_erasure: bool,
 ) -> bool {
     is_all_access
-        && !governed_or_restricted
+        && !read_denied
         && !has_temporal_or_expiry
         && !has_expiry_col
         && cut_matches_head

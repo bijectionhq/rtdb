@@ -84,7 +84,7 @@ fn a_membership_owner_can_invalidate_a_witness_without_a_data_write() {
     let selection = WitnessSelection {
         table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::from([b"family".to_vec()]), valid: ValidSelect::All,
     };
-    let witness = WitnessEvidence::new(cut, 0, &rtdb_domain::scope::ScopeFilter::Unrestricted, selection, footprint, Timestamp(50));
+    let witness = WitnessEvidence::new(cut, 0, &rtdb_domain::scope::ScopeFilter::Database, selection, footprint, Timestamp(50));
     let grant = SignedEntry {
         key, version: VersionId { iid: [1; 16], system_from: 60, version: 0, ordinal: 0 },
         at: 6, time: 60, sign: Sign::Plus, payload: Vec::new(), summary: Summary { rows: 1, ..Summary::default() },
@@ -125,7 +125,7 @@ fn membership_selectors_are_judged_independently_in_one_commit() {
     let selection = WitnessSelection {
         table: table(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::from([b"family".to_vec()]), valid: ValidSelect::All,
     };
-    let witness = WitnessEvidence::new(cut, 0, &rtdb_domain::scope::ScopeFilter::Unrestricted, selection, footprint, Timestamp(50));
+    let witness = WitnessEvidence::new(cut, 0, &rtdb_domain::scope::ScopeFilter::Database, selection, footprint, Timestamp(50));
     let signed = |grant, sign| {
         let mut key = prefix(grant);
         assert!(ordered_field(&FieldValue::Binary(b"family\0member"), &mut key));
@@ -167,7 +167,7 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
         table: table(), partition_in: BTreeSet::from([left.clone(), right.clone()]), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
     };
     let cut = Cut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 5), system_time: Timestamp(50) };
-    let witness = WitnessEvidence::new(cut, 0, &rtdb_domain::scope::ScopeFilter::Unrestricted, selection, footprint, Timestamp(60));
+    let witness = WitnessEvidence::new(cut, 0, &rtdb_domain::scope::ScopeFilter::Database, selection, footprint, Timestamp(60));
     let write = |place: &[u8], at: u64| -> (u64, (IndexDelta, bool)) {
         let entry = SignedEntry {
             key: ordered_component(place), version: VersionId { iid: [1; 16], system_from: at as i64, version: at, ordinal: 0 },
@@ -205,7 +205,7 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
     assert!(stable(judge(inserted_then_removed(), 5)));
     assert!(invalidated(judge(inserted_then_removed(), 7), 6));
     assert_eq!(judge_unchanged_witness_parts(&witness, inserted_then_removed(), Version(7)).unwrap(), Some(Version(6)));
-    assert!(witness.check_context([1; 16], 1, &rtdb_domain::scope::ScopeFilter::Unrestricted).is_err());
+    assert!(witness.check_context([1; 16], 1, &rtdb_domain::scope::ScopeFilter::Database).is_err());
 
     let changed = |at| WitnessPart { first_change: Some(Version(at)), ..part(vec![]) };
     for (before, after) in [(7, 9), (9, 7)] {

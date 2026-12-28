@@ -255,7 +255,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
         defined: &'a Defined,
         placed: bool,
         destinations: Option<&BTreeSet<Vec<u8>>>,
-        access: RowAccess<'_>,
+        access: RowAccess,
     ) -> Option<Self> {
         if !primary_step::columnar_plan_precheck(
             query.staged.is_empty(), query.predicate.has_membership(),
@@ -733,7 +733,7 @@ fn prepare_cross_place_candidates<'a>(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn answer<S: SectionSource>(
-    source: &S, defined: &Defined, query: &Query, system_time: Timestamp, access: RowAccess<'_>,
+    source: &S, defined: &Defined, query: &Query, system_time: Timestamp, access: RowAccess,
     destinations: Option<&BTreeSet<Vec<u8>>>, additions: &[&Row],
     budget: &mut S::Budget, work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
     system_from_out: Option<&mut Vec<Option<i64>>>,

@@ -83,14 +83,6 @@ pub(super) fn is_query(writes: bool, selects_settings: bool) -> bool {
     !writes && !selects_settings
 }
 
-/// Whether a caller may read a replica, which hides no row from anybody.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> all_labels && unrestricted,
-))]
-pub(super) fn sees_every_row(all_labels: bool, unrestricted: bool) -> bool {
-    all_labels && unrestricted
-}
-
 /// Whether the service has the method.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> !(method is Unknown),

@@ -133,19 +133,14 @@ impl MemoryDatabase {
         };
         // The refusal names a column and its kind, so it speaks only of a table that this scope reads.
         request.check_key_types(&|table| {
-            let visibility = state.tables.get(table).map(|held| held.visibility.is_some());
-            let access = match scope.for_table(step::governed(visibility)) {
+            let access = match scope.access() {
                 RowAccess::All => step::Access::Whole,
-                RowAccess::Labels(_) => step::Access::Labels,
                 RowAccess::Hidden => step::Access::Hidden,
             };
             state.definitions.get(step::definition_key(access, table)?).map(|held| &held.def)
         })?;
         let access = request.stats_access(scope);
         let source = stats::MemorySnapshotStats { cut, state, scope, erased: &erased };
-        // Per-table governance (`table.visibility`) and `scope.for_table(...)` are enforced
-        // inside `MemorySnapshotStats` on every lookup; ungoverned public tables remain
-        // eligible for public and scoped readers while governed tables always withhold stats.
         let choice = rtdb_typed_model::operators::planning::plan_join_order_from_source(&source, request, access)?;
         let check = rtdb_typed_model::operators::planning::validate_join_order_choice(request, &choice);
         step::validated(choice, check)
@@ -168,7 +163,7 @@ impl MemoryDatabase {
         now: Timestamp, clock: Option<read::WorkClock<'_>>, report: &read::ReadReport, target: AnswerTarget<'_>,
     ) -> Result<MemoryRead> {
         self.evaluate_at(queries, at, scope, budget, options, now, clock, report, target).await
-            .map_err(|error| rtdb_budget::memory::end_of_read(error, matches!(scope, ScopeFilter::Unrestricted)))
+            .map_err(|error| rtdb_budget::memory::end_of_read(error, matches!(scope, ScopeFilter::Database)))
     }
 
     fn admit_answer_target(

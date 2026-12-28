@@ -72,7 +72,7 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
     crate::time_window::erase_stamp(time.time(), frame.witnessed_upper)?;
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time.time() };
-    let mut candidate = Candidate::new(view, cut, None)?;
+    let mut candidate = Candidate::new(view, cut)?;
     let Named { ops, more, left } = resolution_ops(view, &resolution.erase.units, cut, resolution.budget)?;
     candidate.execute_adapter(ops, Engine::writes())?;
     candidate.resolve_family(&resolution.erase, resolution.part, more);

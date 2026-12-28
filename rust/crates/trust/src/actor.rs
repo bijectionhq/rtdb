@@ -5,17 +5,17 @@ use rtdb_storage_encoding::{hash::Digest as ActorDigest};
 use rtdb_domain::{names::CellName, tenant::{ActorKey, PrincipalIdentity}};
 use sha2::{Digest, Sha256};
 
-use crate::{acl::LabelCoverage, rights::RightSet};
+use crate::rights::RightSet;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod layout;
 
-use layout::{Authority, Grant, Labels};
+use layout::{Authority, Grant};
 
 const RECEIPT_OWNER: &[u8] = b"rtdb.auth/receipt-key-owner/v1\0";
 const RECEIPT_CANDIDATE: &[u8] = b"rtdb.authz/receipt-actor/v1\0";
 const TERMINAL_ACTOR: &[u8] = b"rtdb.authz/terminal-actor/v1\0";
-const CONFIGURED_GRANT: &[u8] = b"rtdb.authz/configured-grant/v1\0";
+const CONFIGURED_GRANT: &[u8] = b"rtdb.authz/configured-grant/v2\0";
 const TERMINAL_AUTHORITY: &[u8] = b"rtdb.authz/terminal-authority/v1\0";
 const _: () = {
     use rtdb_value::framing::apart;
@@ -49,16 +49,10 @@ pub fn terminal_revocation(actor: &ActorKey) -> ActorDigest { layout::of_actor(T
 /// It commits the account, the configured database key (a name or `*`) and the entry's exact contents, so an edit
 /// to any of them names a different grant.
 pub fn configured_grant(
-    actor: &PrincipalIdentity, database_key: &str, rights: RightSet, labels: &LabelCoverage, control: bool,
+    actor: &PrincipalIdentity, database_key: &str, rights: RightSet, control: bool,
 ) -> ActorDigest {
     layout::of_grant(CONFIGURED_GRANT, &Grant {
         actor: actor.identity(), database: database_key.as_bytes(), rights: rights.bits(), control,
-        labels: match labels {
-            LabelCoverage::All => Labels::All,
-            LabelCoverage::Only(scope) => Labels::Only {
-                read: scope.read.iter().map(Vec::as_slice).collect(), write: scope.write.iter().map(Vec::as_slice).collect(),
-            },
-        },
     })
 }
 
@@ -92,7 +86,6 @@ mod tests {
 
     #[test]
     fn every_digest_covers_the_documented_bytes() {
-        use rtdb_domain::scope::ScopeGrant;
         let realm = CellName::try_from("c1".to_owned()).unwrap();
         let count = |n: u64| n.to_be_bytes();
         let hashed = |parts: &[&[u8]]| -> ActorDigest { Sha256::digest(parts.concat()).into() };
@@ -112,38 +105,28 @@ mod tests {
             hashed(&[b"rtdb.auth/receipt-key-owner/v1\0", &[2], &count(2), b"c1", &[3; 32]]));
 
         let rights = RightSet::only(crate::rights::Right::Read);
-        let labels = LabelCoverage::Only(ScopeGrant { read: [b"a".to_vec(), b"bc".to_vec()].into(), write: Default::default() });
-        assert_eq!(configured_grant(&local, "*", rights, &labels, true), hashed(&[
-            b"rtdb.authz/configured-grant/v1\0", &ann, &count(1), b"*", &rights.bits().to_be_bytes(),
-            &[1], &count(2), &count(1), b"a", &count(2), b"bc", &count(0), &[1],
-        ]));
-        assert_eq!(configured_grant(&local, "*", rights, &LabelCoverage::All, false), hashed(&[
-            b"rtdb.authz/configured-grant/v1\0", &ann, &count(1), b"*", &rights.bits().to_be_bytes(), &[0], &[0],
+        assert_eq!(configured_grant(&local, "*", rights, false), hashed(&[
+            b"rtdb.authz/configured-grant/v2\0", &ann, &count(1), b"*", &rights.bits().to_be_bytes(), &[0],
         ]));
     }
 
     #[test]
     fn a_configured_grant_id_is_stable_and_names_every_coordinate() {
-        use crate::{acl::LabelCoverage, rights::{Right, RightSet}};
+        use crate::rights::{Right, RightSet};
         let realm = CellName::try_from("east".to_owned()).unwrap();
         let local = PrincipalIdentity::Local { realm: realm.clone(), subject: "service".to_owned(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
         let read = RightSet::only(Right::Read);
-        let scoped = |label: &[u8]| LabelCoverage::Only(rtdb_domain::scope::ScopeGrant {
-            read: [label.to_vec()].into(), write: Default::default(),
-        });
-        let base = configured_grant(&local, "orders", read, &LabelCoverage::All, false);
-        assert_eq!(base, configured_grant(&local, "orders", read, &LabelCoverage::All, false));
+        let base = configured_grant(&local, "orders", read, false);
+        assert_eq!(base, configured_grant(&local, "orders", read, false));
         let others = [
             configured_grant(&PrincipalIdentity::Local {
                 realm: realm.clone(), subject: "service".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([2; 16]),
-            }, "orders", read, &LabelCoverage::All, false),
-            configured_grant(&PrincipalIdentity::Oidc { issuer: "east".into(), subject: "service".into() }, "orders", read, &LabelCoverage::All, false),
-            configured_grant(&PrincipalIdentity::Local { realm, subject: "other".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, "orders", read, &LabelCoverage::All, false),
-            configured_grant(&local, "*", read, &LabelCoverage::All, false),
-            configured_grant(&local, "orders", read.with(Right::Write), &LabelCoverage::All, false),
-            configured_grant(&local, "orders", read, &scoped(b"a"), false),
-            configured_grant(&local, "orders", read, &scoped(b"b"), false),
-            configured_grant(&local, "orders", read, &LabelCoverage::All, true),
+            }, "orders", read, false),
+            configured_grant(&PrincipalIdentity::Oidc { issuer: "east".into(), subject: "service".into() }, "orders", read, false),
+            configured_grant(&PrincipalIdentity::Local { realm, subject: "other".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, "orders", read, false),
+            configured_grant(&local, "*", read, false),
+            configured_grant(&local, "orders", read.with(Right::Write), false),
+            configured_grant(&local, "orders", read, true),
             digest(Purpose::ReceiptOwner, &local),
         ];
         let distinct: std::collections::BTreeSet<_> = others.iter().chain([&base]).collect();

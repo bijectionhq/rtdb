@@ -491,13 +491,12 @@ mod tests {
         row.accepted_micros = None;
         row.value = vec![9; 20];
         let delete = Edit { op: Op::Point(10), ..old };
-        let labels = [vec![1]].into();
         for overlay in [vec![], vec![delete.clone()], vec![delete.clone(), staged.clone()], vec![staged, delete]] {
             query.staged.instant_series = overlay;
             for (cut, live) in &snapshots {
                 for valid in [ValidSelect::At(9), ValidSelect::At(10), ValidSelect::Present(20), ValidSelect::All] {
                     query.predicate.valid = valid;
-                    for access in [RowAccess::All, RowAccess::Labels(&labels)] {
+                    for access in [RowAccess::All, RowAccess::Hidden] {
                         let expected = series::select(&query, |lower| (lower <= &address).then(|| (address.clone(), live)),
                             Timestamp(3), access, Some("label"), |_| false, &mut Workspace::unlimited(), Purpose::Record)?;
                         let actual = reopened.select_samples(&query, *cut, Timestamp(3), access, Some("label"),
@@ -1399,8 +1398,7 @@ mod tests {
         assert!(replaced.erasure.intersects(|u| *u == KeyId::of(&[5; 8]), |_, _| false));
         let mut hidden = query.clone();
         hidden.predicate.valid = ValidSelect::At(100);
-        let labels = [vec![2]].into();
-        assert!(history.select_samples(&hidden, Version(3), Timestamp(1), RowAccess::Labels(&labels),
+        assert!(history.select_samples(&hidden, Version(3), Timestamp(1), RowAccess::Hidden,
             Some("label"), |_| false, &mut Workspace::new(8192), Purpose::Page).is_ok());
         let mut masked = query.clone();
         let mut removal = put(100, 1);

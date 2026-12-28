@@ -106,7 +106,7 @@ use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_log::physical::Lsn as LogPosition;
 use {
-    rtdb_domain::scope::{DecisionScope, ScopeGrant}, rtdb_storage_encoding::coord::{Version, Cut as Basis}, rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp},
+    rtdb_domain::scope::{DecisionScope}, rtdb_storage_encoding::coord::{Version, Cut as Basis}, rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp},
     rtdb_budget::memory::MemoryReservation,
     rtdb_domain::claim::evidence::ClaimVerifier,
 };
@@ -156,7 +156,6 @@ const MAX_ADAPTIVE_GROUP_SIZE: usize = 1024;
 
 pub const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
     rtdb_tx_contract::transaction_api::RANKED_INDEX_DECLARATIONS];
-pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, PHYSICAL_ERASURE, "row-visibility"];
 pub type Reply<T> = oneshot::Sender<Result<T>>;
 
 #[derive(Clone, Copy)]
@@ -218,27 +217,11 @@ enum Control {
     FenceForMove(leave::Leaving, super::MoveBasis, Reply<super::FencedForMove>),
 }
 
-pub struct Scope {
-    labels: ScopeGrant,
-    namespace: [u8; 32],
-    visibility: DecisionScope,
-}
-
-impl Scope {
-    fn authority(&self) -> WriteAuthority<'_> {
-        WriteAuthority {
-            labels: Some(&self.labels),
-            receipt_namespace: self.namespace,
-        }
-    }
-}
-
 /// Who ordered a queued write and how it is answered: the authority it is decided under travels with the reply it
 /// owes, so a typed submit always carries its epoch and is answered with its own sealed frame, and every other write a receipt reply.
 pub enum Origin {
     Local(Reply<Receipt>),
     Admitted { visibility: DecisionScope, namespace: Option<[u8; 32]>, reply: Reply<Receipt> },
-    Scoped(Scope, Reply<Receipt>),
     /// A serving write under a workload grant that carries no erase rights.
     Serving { epoch: u64, expiry: Timestamp, reply: Reply<Receipt> },
     /// A typed submit under the writer epoch its exchange bound, under `grant` when it names one, answered with its
@@ -255,28 +238,20 @@ impl Origin {
     fn premises(&self) -> rtdb_tx_contract::premises::FreshPremises<'_> {
         match self {
             Self::Typed { options, .. } => options.premises(),
-            Self::Local(_) | Self::Admitted { .. } | Self::Scoped(..) | Self::Serving { .. } => rtdb_tx_contract::premises::FreshPremises::NONE,
+            Self::Local(_) | Self::Admitted { .. } | Self::Serving { .. } => rtdb_tx_contract::premises::FreshPremises::NONE,
         }
     }
 
     fn take_decided(&mut self) -> Option<rtdb_tx_contract::adapter::DecidedHook> {
         match self {
             Self::Typed { options, .. } => options.decided.take(),
-            Self::Local(_) | Self::Admitted { .. } | Self::Scoped(..) | Self::Serving { .. } => None,
-        }
-    }
-
-    fn scope(&self) -> Option<&Scope> {
-        match self {
-            Self::Scoped(scope, _) => Some(scope),
-            Self::Local(_) | Self::Admitted { .. } | Self::Serving { .. } | Self::Typed { .. } => None,
+            Self::Local(_) | Self::Admitted { .. } | Self::Serving { .. } => None,
         }
     }
 
     fn visibility(&self) -> Option<&DecisionScope> {
         match self {
             Self::Admitted { visibility, .. } => Some(visibility),
-            Self::Scoped(scope, _) => Some(&scope.visibility),
             Self::Local(_) | Self::Serving { .. } | Self::Typed { .. } => None,
         }
     }
@@ -291,7 +266,6 @@ impl Origin {
         match self {
             Self::Local(_) => TransactionOrder::Local,
             Self::Admitted { visibility, namespace, .. } => TransactionOrder::Admitted(visibility, *namespace),
-            Self::Scoped(scope, _) => TransactionOrder::Scoped(scope.authority(), &scope.visibility),
             Self::Serving { epoch, expiry, .. } => TransactionOrder::Granted { epoch: *epoch, expiry: *expiry, erases: false },
             Self::Typed { epoch, grant, options, .. } => TransactionOrder::Typed {
                 epoch: *epoch, grant: grant.as_ref(), scope: options.serving_scope.as_ref(),
@@ -311,7 +285,7 @@ impl Origin {
     fn reply_sync(self, database: &WriterCore, result: Result<Answer>) {
         let result = result.map(Answer::into_receipt);
         match self {
-            Self::Local(reply) | Self::Admitted { reply, .. } | Self::Scoped(_, reply) | Self::Serving { reply, .. } => {
+            Self::Local(reply) | Self::Admitted { reply, .. } | Self::Serving { reply, .. } => {
                 Self::send_live(database, reply, result);
             }
             Self::Typed { reply, .. } => Self::send_live(database, reply, result.map(|receipt| (receipt, None))),
@@ -332,7 +306,7 @@ impl Origin {
 
     fn fail(self, error: Anomaly) {
         match self {
-            Self::Local(reply) | Self::Admitted { reply, .. } | Self::Scoped(_, reply) | Self::Serving { reply, .. } => drop(reply.send(Err(error))),
+            Self::Local(reply) | Self::Admitted { reply, .. } | Self::Serving { reply, .. } => drop(reply.send(Err(error))),
             Self::Typed { reply, .. } => drop(reply.send(Err(error))),
         }
     }
@@ -343,7 +317,6 @@ pub(super) enum TransactionOrder<'a> {
     Local,
     Maintenance(&'a MaintenancePermit),
     Admitted(&'a DecisionScope, Option<[u8; 32]>),
-    Scoped(WriteAuthority<'a>, &'a DecisionScope),
     /// A typed submit's transaction: it applies only while `epoch`, the writer epoch its exchange bound, is this
     /// database's writer epoch (`WriteView::require_adapter_epoch`); the append is fenced by the keepers under it.
     Bound { epoch: u64 },
@@ -361,15 +334,14 @@ pub(super) enum TransactionOrder<'a> {
 impl<'a> TransactionOrder<'a> {
     fn visibility(self) -> Option<&'a DecisionScope> {
         match self {
-            Self::Admitted(visibility, _) | Self::Scoped(_, visibility) => Some(visibility),
+            Self::Admitted(visibility, _) => Some(visibility),
             Self::Local | Self::Maintenance(_) | Self::Bound { .. } | Self::Granted { .. } | Self::Typed { .. } => None,
         }
     }
 
-    fn authority(self) -> Option<WriteAuthority<'a>> {
+    fn authority(self) -> Option<WriteAuthority> {
         match self {
-            Self::Scoped(scope, _) => Some(scope),
-            Self::Admitted(_, namespace) => namespace.map(WriteAuthority::all_labels),
+            Self::Admitted(_, namespace) => namespace.map(WriteAuthority::new),
             Self::Local | Self::Maintenance(_) | Self::Bound { .. } | Self::Granted { .. } | Self::Typed { .. } => None,
         }
     }
@@ -427,7 +399,7 @@ impl Work {
         use rtdb_tx::time_window::TimeWindow;
         let order = self.origin.transaction();
         let window = TimeWindow::of(&self.request);
-        let ordinary = matches!(order, TransactionOrder::Local | TransactionOrder::Admitted(..) | TransactionOrder::Scoped(..)
+        let ordinary = matches!(order, TransactionOrder::Local | TransactionOrder::Admitted(..)
             | TransactionOrder::Bound { .. } | TransactionOrder::Typed { grant: None, require_dedicated_turn: false, .. });
         if !witness_time::may_probe(
             ordinary, self.request.publication_live_until().is_some(),
@@ -452,7 +424,6 @@ impl Work {
     ) -> Result<Prefetched> {
         let mut admission = Admission::read(memory)?;
         let authority = self.origin.transaction().authority();
-        let features = if self.origin.scope().is_some() { SCOPED_FEATURES } else { features };
         let durable = snapshot.receipt_reads(&self.request, authority, buffers, &mut admission).await?;
         let stamp = async {
             let seat = seat.filter(|_| self.can_prepare_time(&durable))?;
@@ -478,7 +449,6 @@ impl Work {
     ) -> Result<Prefetched> {
         let retained = self.prefetched.take().filter(|p| p.mark.generation == snapshot.mark.generation);
         let authority = self.origin.transaction().authority();
-        let features = if self.origin.scope().is_some() { SCOPED_FEATURES } else { features };
         let (mut admission, prior, retained, repair) = match (retained, partial) {
             (Some(p), _) => (p.admission, Some(p.durable), Some((p.mark, p.reads, p.resolved)), None),
             (None, Some(p)) if p.mark == snapshot.mark => (p.admission, None, None, Some((p.reads, p.missing))),
@@ -501,7 +471,7 @@ impl Work {
     }
 
     async fn refresh_receipt(
-        &self, snapshot: &DecisionSnapshot, authority: Option<WriteAuthority<'_>>, prior: Option<ReadSet>,
+        &self, snapshot: &DecisionSnapshot, authority: Option<WriteAuthority>, prior: Option<ReadSet>,
         buffers: &Arc<BufferPool>, admission: &mut Admission,
     ) -> Result<ReadSet> {
         let namespace = authority.map(|scope| scope.receipt_namespace);
@@ -974,7 +944,7 @@ impl WriterHandle {
                 decided: Some(Box::new(move |place| drop(decided.send(place)))),
                 ..Default::default()
             };
-            let claims = self.verify_claims(&request, None).await;
+            let claims = self.verify_claims(&request).await;
             let submitted = self.order(request.clone(), claims, |reply| Origin::Typed {
                 epoch, grant, options: attempt, reply,
             });
@@ -1121,54 +1091,28 @@ impl WriterHandle {
     }
 
     pub async fn transact(&self, request: GuardedWrite) -> Result<Receipt> {
-        let claims = self.verify_claims(&request, None).await;
+        let claims = self.verify_claims(&request).await;
         self.order(request, claims, Origin::Local).await
     }
 
     pub async fn transact_admitted(
         &self, request: GuardedWrite, visibility: DecisionScope, namespace: Option<[u8; 32]>,
     ) -> Result<Receipt> {
-        let claims = self.verify_claims(&request, None).await;
+        let claims = self.verify_claims(&request).await;
         self.order(request, claims, |reply| Origin::Admitted { visibility, namespace, reply }).await
     }
 
     pub async fn transact_at_epoch(&self, request: GuardedWrite, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
-        let claims = self.verify_claims(&request, None).await;
+        let claims = self.verify_claims(&request).await;
         self.order(request, claims, |reply| Origin::Serving { epoch, expiry, reply }).await
     }
 
-    pub async fn transact_scoped(
-        &self,
-        request: GuardedWrite,
-        labels: ScopeGrant,
-        receipt_namespace: [u8; 32],
-        visibility: DecisionScope,
-    ) -> Result<Receipt> {
-        self.submit(
-            request,
-            Some(Scope {
-                labels,
-                namespace: receipt_namespace,
-                visibility,
-            }),
-        )
-        .await
-    }
-
-    async fn submit(&self, request: GuardedWrite, scope: Option<Scope>) -> Result<Receipt> {
-        let claims = self.verify_claims(&request, scope.as_ref().map(|scope| &scope.labels)).await;
-        match scope {
-            Some(scope) => self.order(request, claims, |reply| Origin::Scoped(scope, reply)).await,
-            None => self.order(request, claims, Origin::Local).await,
-        }
-    }
-
     /// The claims `request` carries, verified here, off the writer's task.
-    async fn verify_claims(&self, request: &GuardedWrite, labels: Option<&ScopeGrant>) -> VerifiedClaims {
+    async fn verify_claims(&self, request: &GuardedWrite) -> VerifiedClaims {
         if request.claims().next().is_none() {
             return VerifiedClaims::default();
         }
-        Box::pin(verify_claims_in(Uuid::from_bytes(self.database_id), self.tokens.as_ref(), request.claims(), labels)).await
+        Box::pin(verify_claims_in(Uuid::from_bytes(self.database_id), self.tokens.as_ref(), request.claims())).await
     }
 
     /// Queues `request` in arrival order behind every write before it.
@@ -1439,7 +1383,7 @@ impl WriterHandle {
     pub(super) async fn enqueue_ready_writes(&self, writes: impl IntoIterator<Item = (GuardedWrite, Origin)>) {
         let mut ready = Vec::new();
         for (request, origin) in writes {
-            let claims = self.verify_claims(&request, None).await;
+            let claims = self.verify_claims(&request).await;
             let mut work = Work { request, claims, origin, prefetched: None, timing: None, preparation: Preparation::Initial };
             assert!(work.batchable());
             work = *self.prepare_work(Box::new(work)).await.unwrap();
@@ -3384,7 +3328,7 @@ impl WriteView<'_> {
     /// it, since the log takes it only right after the prefix. A decision that appends nothing answers only through
     /// [`WriterCore::answer_decided`].
     async fn retry_receipt(
-        &self, request: &GuardedWrite, scope: Option<WriteAuthority<'_>>, prepared: Option<&Prefetched>,
+        &self, request: &GuardedWrite, scope: Option<WriteAuthority>, prepared: Option<&Prefetched>,
     ) -> Result<Option<Recorded<rtdb_tx::transact::RetryVerdict>>> {
         self.admit_retry(request).await?;
         let namespace = scope.map(|scope| scope.receipt_namespace);
@@ -3700,7 +3644,7 @@ impl Writes<'_> {
     async fn base_anchored_receipt(&mut self, query: AnchoredReceipt<'_>) -> Result<Receipt> {
         let AnchoredReceipt { key, namespace, anchor, wanted } = query;
         if anchor.is_home() && matches!(wanted, rtdb_tx_contract::receipt::ReceiptMatch::Key) {
-            return self.tx_status_in(key, namespace.map(WriteAuthority::all_labels)).await;
+            return self.tx_status_in(key, namespace.map(WriteAuthority::new)).await;
         }
         let current = self.database.refresh_receipts().await.map_err(Anomaly::with_prior_use_unknown)?;
         if self.database.write_view().is_deciding(namespace, key) { return Err(crate::speculation::pending_error()); }
@@ -3724,25 +3668,14 @@ impl Writes<'_> {
         Ok(receipt)
     }
 
-    pub async fn tx_status_scoped(
-        &mut self,
-        key: &rtdb_domain::retry_identity::RetryIdentity,
-        scope: WriteAuthority<'_>,
-    ) -> Result<Receipt> {
-        self.tx_status_in(key, Some(scope)).await
-    }
-
     async fn tx_status_in(
         &mut self,
         key: &rtdb_domain::retry_identity::RetryIdentity,
-        scope: Option<WriteAuthority<'_>>,
+        scope: Option<WriteAuthority>,
     ) -> Result<Receipt> {
         let current = self.database.refresh_receipts().await.map_err(Anomaly::with_prior_use_unknown)?;
         let receipt = self.database.write_view().current_tx_status(key, scope).await?.answer(&current)?.map_err(unread_status)?;
-        let receipt = self.tell(receipt).await?;
-        // The write stands, whatever stops its projection.
-        self.database.write_view().project_receipt(receipt, scope).await
-            .map(rtdb_tx::ledger::ProjectedReceipt::into_receipt).map_err(Anomaly::with_prior_use_unknown)
+        self.tell(receipt).await
     }
 
     pub(super) fn note_flush_pressure(&mut self) {
@@ -4110,18 +4043,17 @@ impl Writes<'_> {
 impl WriteView<'_> {
     /// The receipt recorded under `namespace`, or its proved absence, both under the evidence `current`.
     pub(crate) async fn original_receipt(
-        &self, current: &ReceiptsNow, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_storage_encoding::id::Place, labels: Option<&ScopeGrant>,
+        &self, current: &ReceiptsNow, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_storage_encoding::id::Place,
     ) -> Result<Option<Receipt>> {
         let Some(receipt) = self.recorded_original(current, key, namespace, anchor).await? else { return Ok(None) };
-        let scope = WriteAuthority { labels, receipt_namespace: namespace };
-        Ok(Some(self.project_receipt(receipt, Some(scope)).await?.into_receipt()))
+        Ok(Some(receipt))
     }
 
     /// The receipt that the history lost along `chain` recorded under `namespace` and this database inherited, or `None`
     /// when the surviving history holds none. A receipt this database cannot place on that history is refused.
     pub(crate) async fn inherited_receipt(
         &self, current: &ReceiptsNow, chain: &rtdb_log::lost_end::LossChain, key: &rtdb_domain::retry_identity::RetryIdentity,
-        namespace: [u8; 32], anchor: rtdb_storage_encoding::id::Place, labels: Option<&ScopeGrant>,
+        namespace: [u8; 32], anchor: rtdb_storage_encoding::id::Place,
     ) -> Result<Option<Receipt>> {
         let unplaced = |detail| Anomaly::from_code(
             rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable).code(), detail,
@@ -4138,8 +4070,7 @@ impl WriteView<'_> {
         ) {
             return Err(unplaced("The receipt under this key is not on the lost history"));
         }
-        let scope = WriteAuthority { labels, receipt_namespace: namespace };
-        Ok(Some(self.project_receipt(receipt, Some(scope)).await?.into_receipt()))
+        Ok(Some(receipt))
     }
 
     async fn recorded_original(
@@ -4162,7 +4093,7 @@ impl WriteView<'_> {
 
     /// `TxStatus` from the durable summary under the principal's receipt namespace ([`inquiry::answer`]). A serving
     /// writer reports a key it is still deciding as pending. What the lookup found, a miss included, waits for its evidence.
-    pub(super) async fn current_tx_status(&self, key: &rtdb_domain::retry_identity::RetryIdentity, scope: Option<WriteAuthority<'_>>) -> Result<Recorded<Result<Receipt>>> {
+    pub(super) async fn current_tx_status(&self, key: &rtdb_domain::retry_identity::RetryIdentity, scope: Option<WriteAuthority>) -> Result<Recorded<Result<Receipt>>> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let applied = self.database.applied_prefix()?;
         let deciding = self.is_deciding(namespace, key);
@@ -4180,43 +4111,9 @@ impl WriteView<'_> {
             .is_some_and(|writer| writer.pipeline.is_deciding(&TxKey { namespace, key: key.clone() }))
     }
 
-    /// The answer at the version `scope` can see.
-    pub(super) async fn project_answer(&self, answer: Answer, scope: Option<WriteAuthority<'_>>) -> Result<Answer> {
-        if scope.and_then(|authority| authority.labels).is_none() { return Ok(answer); }
-        let projected = self.project_receipt(Receipt::clone(&answer), scope).await?.into_receipt();
-        Ok(answer.projected(projected.basis))
-    }
-
-    pub(super) async fn project_receipt(
-        &self,
-        receipt: Receipt,
-        scope: Option<WriteAuthority<'_>>,
-    ) -> Result<rtdb_tx::ledger::ProjectedReceipt> {
-        self.project_with_labels(receipt, scope.and_then(|authority| authority.labels)).await
-    }
-
-    async fn project_with_labels(
-        &self, receipt: Receipt, labels: Option<&ScopeGrant>,
-    ) -> Result<rtdb_tx::ledger::ProjectedReceipt> {
-        let head = self.database.durable_transactions()?.head();
-        let buffers = &self.database.buffers;
-        let memory = &self.database.options.memory;
-        let Some(labels) = labels else {
-            return rtdb_tx::ledger::ProjectedReceipt::project(head, buffers, memory, receipt, None).await;
-        };
-        let head = head.clone();
-        let buffers = Arc::clone(buffers);
-        let memory = Arc::clone(memory);
-        let labels = labels.clone();
-        Box::pin(decisions::read_task(async move {
-            rtdb_tx::ledger::ProjectedReceipt::project(&head, &buffers, &memory, receipt, Some(&labels)).await
-        })).await
-    }
-
     /// The refusal of a request whose key holds the receipt of another one. It tells of that write, so an erase waits for
     /// its masking mark here as in a status.
-    pub(super) async fn retry_conflict(&self, receipt: Receipt, scope: Option<WriteAuthority<'_>>, request: &GuardedWrite) -> Anomaly {
-        use rtdb_domain::scope::ScopeFilter;
+    pub(super) async fn retry_conflict(&self, receipt: Receipt) -> Anomaly {
 
         if self.tells_of_own_erase(&receipt)
             && let Err(pending) = self.database.erasure().require_told(receipt.basis.position()).await
@@ -4224,17 +4121,7 @@ impl WriteView<'_> {
             return pending.into();
         }
 
-        let public = ScopeGrant::default();
-        let labels = scope.and_then(|scope| scope.labels).or_else(|| match request.read_scope() {
-            Some(ScopeFilter::Scoped { labels }) => Some(labels),
-            Some(ScopeFilter::PublicOnly) => Some(&public),
-            Some(ScopeFilter::Unrestricted) | None => None,
-        });
-        let projected = self.project_with_labels(receipt, labels).await;
-        match projected {
-            Ok(projected) => rtdb_tx::ledger::SubmitRefusal::KeyConflict { receipt: projected }.into(),
-            Err(error) => error.with_prior_use_unknown(),
-        }
+        rtdb_tx::ledger::SubmitRefusal::KeyConflict { receipt }.into()
     }
 
     pub(super) fn log_budget(&self) -> Result<LogBudget> {

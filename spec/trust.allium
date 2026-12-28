@@ -29,7 +29,6 @@ enum Right {
     write
     handoff_writer
     read_footprint
-    read_protected
     erase
     export
     retire_pool
@@ -85,7 +84,7 @@ rule VerifyDatabaseBearer {
     -- The issuer is fixed at cell creation.
     -- A token cannot select a verification key, delegate a role or grant pool retirement.
     -- The pool signer authenticates evidence only.
-    -- A database role can restrict its read and write labels at one exact birth.
+    -- Database coverage binds one database identifier and immutable birth key.
     -- A restricted role cannot authorize a whole-database operation.
     -- The cell and verified subject determine the receipt owner.
     when: DatabaseBearerPresented(principal, token, listener, now)
@@ -218,7 +217,6 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- A right of a capability that applies only at a birth which names the caller is told apart from the rights that it has everywhere.
 -- A configured account whose policy the cell has not recorded is refused its effective rights, as every other call of it is refused.
 -- Told rights admit nothing: each call is judged by its own credentials.
--- A grant limited to public rows or selected labels receives Unsupported(row-visibility) at that boundary.
 -- Session admission, exact replicas, owner feeds and sealed reads use an admitted scope to apply the grant's visibility.
 -- An outward feed with raw database positions or evidence requires unrestricted reader scope.
 -- Native Changes and live Data Changes refuse restricted scope before history is opened or work is sent to a writer.
@@ -233,7 +231,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Capability Route, sealed-feed admission and moved-departure evidence require the principal's membership in the exact published birth.
 -- A hidden publication and an absent birth yield the same refusal for a capability reader that cannot establish membership.
 -- Exact authorization checks the pool, database birth, current signing key, live credential and requested rights together.
--- An account's database grant can assert reader scope when it explicitly grants that right, write access and all labels.
+-- An account needs the database read right to query its rows.
 -- OIDC grants match the subject only under the configured issuer.
 -- Every OIDC request takes its destination and TLS settings only from the issuer-bound exchange fixed when the provider opens.
 -- A discovered OIDC endpoint is admitted by that same exchange under the issuer and configured endpoint hosts before any login secret is sent.
@@ -258,7 +256,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- The whole stable actor, a local account's incarnation included, keys its Control birth bindings, so a later incarnation of a name meets none of its predecessor's; a binding also records the namespace that made it, and a mismatch answers unknown with prior use unknown.
 -- The Erase right occupies ordinal 9, outside the two aggregate grant sets.
 -- Signed credentials constrain Erase with the independent access bit 16.
--- Rights, label coverage, reader projection, grant identity, expiry, the bearer credential and the target database never enter those bytes, so a narrowed or widened grant, a changed label set, a reissued database token, a rotated leaf key and a new credential of the same actor keep every earlier retry key resolvable.
+-- Rights, reader projection, grant identity, expiry, the bearer credential and the target database never enter those bytes, so a narrowed or widened grant, a reissued database token, a rotated leaf key and a new credential of the same actor keep every earlier retry key resolvable.
 -- A receipt found in that namespace is disclosed only under the current credential's authorization and reader scope; a receipt it cannot disclose answers without deciding the key again.
 -- The Data adapter scopes submission receipts, read marks and history pins to the same namespace, never to an account subject alone, which the same subject at another issuer or realm would share.
 -- Every configured local account carries an incarnation the operator assigns: a new one whenever the name is given to another person, the same one across password changes; the single root account has the fixed root incarnation.
@@ -298,9 +296,10 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Overlapping database entries, wildcard interactions, unknown members or roles, and non-membership statements refuse the entire configuration.
 -- Control is a configured whole-database right independent of data rights.
 -- The built-in root account has Control in both single-root modes.
--- Other configured accounts require an explicit all-label Control grant.
+-- Other configured accounts require an explicit Control grant.
 -- A Control grant whose access reads also gives ReadFootprint. It gives neither Erase nor HandoffWriter, which a grant states itself.
--- A grant that states Erase without all labels or without an access that reads, a list of labels that its access cannot use, and a grant or login rule for an unlisted local name refuse the entire configuration.
+-- Erase is independent of Read and Write.
+-- A grant or login rule for an unlisted local name refuses the entire configuration.
 -- A configured grant cannot authorize a capability-only copy operation.
 -- A Trust rule that states no remote address refuses the entire configuration, and so does any Trust rule of an OIDC authentication and an issuer's method in a list of local accounts.
 -- Disabled and OIDC authentication publish no local users in the configured user directory.
@@ -389,8 +388,8 @@ rule FootprintRoleReadsOnlyFloors {
     -- A database outside the audience, one that the grant does not cover whole and one that does not exist get the same refusal, which says that the caller needs a place in the audience.
     -- A page answers one entry for each named database in request order, so a refused database is told and no partial sum passes for the whole.
     -- The shared serving route requires target-bound ReadFootprint with whole-database coverage before opening any of these projections or returning a redirect.
-    -- An interval covering the immutable database birth key covers that whole target; partial labels do not cover a whole footprint.
-    -- After each observation a footprint Permit requires ReadFootprint on the exact birth in the admitting pool under the current policy and covers all labels.
+    -- An interval covering the immutable database birth key covers that whole target.
+    -- After each observation a footprint Permit requires ReadFootprint on the exact birth in the admitting pool under the current policy.
     -- Checking that Permit requires fresh policy and an unexpired bearer.
     -- Where configured grants support ReadFootprint, the configured principal must still hold the whole grant on the bound name at release.
     -- A configured account has ReadFootprint only through a Control grant whose access reads, so ordinary Read receives Unauthorized with NotApplied and no operational evidence.
@@ -405,90 +404,35 @@ rule FootprintRoleReadsOnlyFloors {
 }
 
 -- Row reads require Read.
--- A protected row is a version of a table with a declared visibility column at the read cut.
 -- A typed TableDef can declare a Binary visibility column, including intrinsic _key_prefix, in the same ordered decision as the table definition.
 -- Typed and native visibility declarations use the same catalog admission; a table establishes a stable visibility column before it has rows.
 -- Omitting visibility from a later typed definition keeps its existing declaration.
 -- A dropped table keeps its declaration for the next definition of its name, which cannot declare another column.
 -- A deletion that a drop left in the history of the name is no row of the table that is defined after it.
--- Every read judges a row under the declaration in force at its own cut, so a later declaration shows no row or deletion of an earlier table to anybody.
 -- The hosted engine and MemoryDatabase both answer a typed definition with a refused visibility or domain IncompatibleDefinition, with the index of the mutation and the table.
 -- A MemoryDatabase snapshot or decided submission of another format is refused by name before any of it is opened.
 -- A native table can also declare that every transaction that writes it uses a single scope label, and a mixed one is refused rtdb/mixed-write-scopes.
--- No typed table has that declaration, because a native declaration names no typed table.
--- The filter of a commit by label does not rest on it: a commit names the label of every row that it writes, ends or erases.
--- Typed read definitions report the catalog visibility at their read cut.
--- A missing, empty, or invalid label on a governed table does not make its row public.
--- A typed write that would leave a governed row without a label is refused InvalidMutation for every caller, by the judge that both engines share.
--- A row that MemoryDatabase stored without a label earlier is hidden from every label scope, and only a writer of every label can delete, replace or erase it.
--- Its reader must also hold ReadProtected in the admitted leaf or the configured database grant.
--- Every delegation narrows rights, so a descendant cannot recover ReadProtected after an ancestor omits it.
--- Label coverage further narrows which protected rows the reader may see.
--- The bearer role receives no additional rights from the account that presented it.
--- Query results filter a version outside this visibility.
--- Native exact-replica admission checks Read on the resolved database birth, independent of the local writer catalog.
--- It binds the installation and replica instance and confirms the same enrollment and live authority before handing off an answer frame.
--- Raw replica openings require both all-label coverage and unrestricted reader scope.
--- A labelled authority, including empty label coverage, or an effective public-only authority receives Unsupported(row-visibility) with NotApplied before any selector or token opens.
--- A guard, OCC basis or conflict check, count condition, or read used to compute a write is a decision observation.
--- A decision observation never filters an unreadable version away, so an invisible conflict never authorizes a write.
--- Over a governed table its decision scope does not admit wholesale, it is cleared before any row is read (DecisionScopeSupport).
--- Cleared support is either readable by construction or written by the same request with a label the request itself carries.
--- Uncleared support refuses the whole request with ProtectedRowUnreadable before any row is read, whatever the table holds.
--- Inside cleared support, an unreadable version it encounters refuses the request with ProtectedRowUnreadable.
--- That refusal can disclose only that an unreadable version exists at a key the caller is authorized to write and names in the request.
--- That disclosure is allowed because the caller may name that key in the arm the observation selects.
--- A reader may acquire an OCC claim from a filtered query, but a write using it is cleared at the ordered conflict check like any decision observation.
--- A claim footprint broader than the rows the request writes is uncleared for a restricted governed table.
--- Under a restricted scope this refuses typed range, family, membership and every-place guards outside readable places, native table, range and database claims, count conditions, point conditions on rows the request does not put, and every SQL decision read of the table.
--- A label-scoped SQL caller therefore cannot run UPDATE, DELETE, assertions or tracked reads of a read-write transaction over a governed table; this is a capability loss for such callers, not only a compatibility effect.
--- Unrestricted scopes and ungoverned tables are unaffected.
--- Witnessed and answer guards are judged in the caller's projected view and are not decision observations over rows.
--- Their sealed witness is minted only by a scope-admitted read and binds that read scope's fingerprint, which the judge checks against the submitting scope before comparing.
+-- The application kernel enforces confidentiality and supplies row predicates such as WHERE _label IN (...).
+-- RTDB treats those predicates as ordinary query expressions.
+-- Column declarations and single-value constraints remain storage invariants and confer no authority.
+-- A database Read grant admits every row of the database subject to the query, retention, expiry and erasure.
+-- A table Read grant is confined to the named tables and confers no database-wide rights.
+-- A decision may inspect a stored row only with Read and may change rows only with Write.
+-- Erasure has its own right.
+-- Decision support can include explicitly written keys, but a write alone never discloses a previous value.
 
 rule DecisionScopeSupport {
-    -- Readable support: the table is labelled by _key_prefix and the observation names a closed set of places, each admitted by the read scope.
-    -- That support is closed by construction: a typed row's storage key is (place, id), its _key_prefix label is its place, and a table cannot change how it is placed, so no version can enter or leave a named place's label.
-    -- Written support: the observation names a closed set of keys, and the same request writes each of them with a label its own terms fix and the caller may write.
-    -- A place label is fixed by the key; a column label is fixed only by a put's literal nonempty binary cell.
-    -- Written support is authorised disclosure, not a consequence of the write: the policy itself grants a caller that may write a key, including under a write-only scope, the existence of an unreadable version at that key through the decision's refusal, and never its content.
-    -- Two states equal under the caller's projection that differ only outside cleared support give the same decision reply.
-    -- Clearance reads only the request, the scope and the catalog, so the uncleared refusal carries no row-derived context and costs work proportional to the request, never to the rows.
-    -- Within cleared support, place, pinned id and temporal bounds select candidates independently of row contents.
-    -- Each candidate must pass visibility before a residual filter reads its contents, even when the filter would reject it.
-    -- An unreadable candidate refuses the entire decision with ProtectedRowUnreadable, including after an earlier match.
-    -- This order applies to current versions, changed images, expirations and valid-time movement.
-    -- An erase takes the label of a row but not its place. So an erased candidate conflicts for a caller who reads each place that the observation names, where the place is the label, and for one who reads the table wholesale. For any other caller it is unreadable.
-    -- Replacing an unreadable candidate's payload while keeping its address, time bounds and visibility fixed cannot change the reply.
     when: DecisionObserved(observation, scope)
-    requires: not observation.table.governed
-        or scope.reads_wholesale(observation.table)
-        or observation.places_closed_and_readable(scope)
+    requires: scope.reads_wholesale(observation.table)
         or observation.keys_written_with_authority(scope)
 
     ensures:
         observation.cleared = true
 }
 
-rule TypedWriteStaysInTheWriteScope {
-    -- A put is judged on the label of the row it writes, and an add on the label of its counter.
-    -- An add states no label, so a counter that it creates has a label only where the place is the label.
-    -- A delete and a retraction are judged on the label of each row that they end.
-    -- Where the place is the label, a write is judged on its place before any row is read.
-    -- A definition, a prepared index and a drop need a scope that may write every label, also where the table declares no label.
-    -- They change what governs every row of the table, and a native declaration asks the same.
-    -- A put is also judged on the label of each live version that it replaces, as a native put is.
-    -- That refusal tells the caller that a version which it may not write is at a key that it named, and nothing of its content.
-    -- Without the refusal the caller would destroy that version.
-    -- A write of a row in a table that declares no label asks for no write label here. A native write under a label scope is refused there.
-    -- A missing or empty label is refused to a caller whose write labels are listed.
-    -- A native write asks the same of each stored version that it replaces, ends or erases, and one that changes no row is refused to such a caller.
-    -- An erase by _id also removes the versions that a dropped table of the name stored at the key, so it asks the same of their labels.
-    -- Those labels do not count as mixed in a table of a single label per transaction, since no reader of the table sees them.
+rule TypedWriteRequiresWrite {
     when: TypedWriteDecided(write, scope)
-    requires: write.table.governed
-        and not scope.writes_every_label
-        and not scope.write_labels.contains(write.label)
+    requires: not scope.may_write
 
     ensures:
         write.refused = ProtectedRowUnreadable
@@ -747,13 +691,14 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Each attached database requires a current grant when a page reads several databases.
 -- A process projects the last trusted wall sample along its monotonic clock, counting any host suspend, before verification, so re-admitting the same proof after a wall rollback cannot extend its lifetime.
 -- Independent policy observations within Control share the same credential clock.
--- A sealed database capability carries the effective read and write projection of the raw covered labels.
+-- A database role binds rights to the covered database or ranges.
 -- Typed Submit consumes that projection for its exact database birth and the rights of its possible effects.
 -- A write also requires Read exactly when its resolution reads stored rows that its caller did not supply, because its answer then tells the caller about those rows.
 -- Guards, uniqueness checks and AtomicAdd require Read because their answers depend on stored rows.
 -- A put of given values, a delete or an erase of given identities requires no Read, although a table's own limits can refuse them.
 -- A staged part and the terminal part of a publication require the same rights as a typed Submit of their operations.
--- Publish judges the joined parts as one submission, under the rights and labels that its own caller holds then: the write label, place and unit of every staged row are judged again, and a staged part that reads stored rows requires Read again.
+-- Publish judges all staged parts together under the current rights of the publisher.
+-- A staged part that reads stored rows requires Read again.
 -- So a capability that was revoked, expired or narrowed after the staging lands nothing that it could not submit at the Publish.
 -- An update, a delete, an erase, a patch and an assertion in SQL read stored rows.
 -- An SQL insert reads them exactly when a part of its parsed statement names a table, a ranking of a table or an XTQL query, its RETURNING items included.
@@ -788,9 +733,9 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Operator Create includes the certified proof key in its restricted audience and preserves the explicit supplied audience.
 
 -- A copy grant for Fork and DiscardFork requires Export over the exact source birth and logical pool.
--- Coverage must contain that source database id and birth key with all labels.
+-- Coverage must contain that source database id and birth key.
 -- A leaf narrowed to just that database suffices and cannot export a different database even with the same birth key and exporter.
--- The same assignment carries Read, ReadProtected and unrestricted raw label scope over that source.
+-- The same assignment carries Read over that source.
 -- Signed assignment access contains Read, Shape and Export together.
 -- Aggregate grants and the bootstrap assignment ceiling exclude Export.
 -- A database birth may declare explicit ceiling extensions beside its restricted audience, each naming one capability key of that audience with Erase, Export or both.
@@ -803,9 +748,9 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Every other use of the credential's rights, and every target named without the birth, sees no birth-gated right; an actor pre-check never grants one.
 -- Local and OIDC accounts take Erase and Export from their configured grants; no aggregate, all or bootstrap grant yields either right.
 -- Each Local UserList database grant accepts independent erase and export booleans, both false by default.
--- Neither READ_WRITE nor all labels nor Control implies either right.
+-- Neither READ_WRITE nor Control implies either right.
 -- Node and Control include both rights in the same configured policy revision.
--- A proved Local account with explicit Erase and all labels needs no capability ceiling for erasure.
+-- A proved Local account with explicit Erase needs no capability ceiling for erasure.
 -- The admitting authority is live against the same observed roots as the exact birth decision.
 -- Fork and DiscardFork under a copy grant check the actor and source birth.
 -- Attach requires recovery authority and preserves the source audience and ceiling restrictions.
@@ -833,7 +778,7 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- A data host's root observation carries the stream source and incarnation read with the roots, and its position is epoch 1, that source and incarnation, and the root set version.
 -- An observation outside the active epoch has no authority position.
 -- A root monitor never replaces an observation's stream with another stream or with none.
--- A configured grant's stable identity commits the proved account, the configured database key, and the entry's rights, label coverage and control.
+-- A configured grant's stable identity commits the proved account, the configured database key, and the entry's rights and control.
 -- The cell's configured access policy digest is SHA-256 over its domain and the sorted stable identities of every configured entry of every configured account in the cell's realm.
 -- Secrets, method rules and node identity do not enter the digest.
 -- Control records a digest that differs from the latest revision as the next grant-root stream version, once, and records nothing for the current revision.

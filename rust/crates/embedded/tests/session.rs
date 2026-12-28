@@ -26,7 +26,7 @@ use common::*;
 
 fn open() -> (tempfile::TempDir, EmbeddedDatabase) {
     let parent = tempfile::tempdir().unwrap();
-    let session = EmbeddedDatabase::open_local(parent.path().join("db"), config(), PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
+    let session = EmbeddedDatabase::open_local(parent.path().join("db"), config(), PRINCIPAL, ScopeFilter::Database).unwrap();
     (parent, session)
 }
 
@@ -66,18 +66,18 @@ fn follow(after: Version, limit_commits: u32) -> Follow {
 fn the_last_session_gives_the_directory_back() {
     let (parent, session) = open();
     commit(&session, 1, vec![define(), put(1, "a")]);
-    let other = session.with_authority([5; 32], ScopeFilter::Unrestricted);
+    let other = session.with_authority([5; 32], ScopeFilter::Database);
     drop(session);
     assert_eq!(count(&other, ReadAt::Head), 1);
     drop(other);
-    assert!(EmbeddedDatabase::open_local(parent.path().join("db"), config(), PRINCIPAL, ScopeFilter::Unrestricted).is_ok());
+    assert!(EmbeddedDatabase::open_local(parent.path().join("db"), config(), PRINCIPAL, ScopeFilter::Database).is_ok());
 }
 
 #[test]
 fn the_witnessed_time_is_that_of_the_log() {
     let parent = tempfile::tempdir().unwrap();
     let dial = Dial::at(START);
-    let session = EmbeddedDatabase::open_local(parent.path().join("db"), at(&dial), PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
+    let session = EmbeddedDatabase::open_local(parent.path().join("db"), at(&dial), PRINCIPAL, ScopeFilter::Database).unwrap();
     let first = wait(session.witnessed_time()).unwrap();
     assert!(first >= Timestamp(START));
     dial.set(START - HOUR);
@@ -177,7 +177,7 @@ fn the_views_of_a_table_follow_each_commit_and_outlive_the_process() {
     let before = commit(&session, 1, vec![sized(1, "a", 5), sized(2, "a", 7), sized(3, "a", 6), sized(4, "b", 9)]);
     commit(&session, 2, vec![sized(2, "b", 1), sized(4, "c", 9)]);
     drop(session);
-    let session = EmbeddedDatabase::open_local(parent.path().join("db"), config(), PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
+    let session = EmbeddedDatabase::open_local(parent.path().join("db"), config(), PRINCIPAL, ScopeFilter::Database).unwrap();
 
     for (at, a, b, distinct, first) in [
         (ReadAt::Exact(before), sum(3, 18), sum(1, 9), texts(&[("a", 3), ("b", 1)]), vec![2, 3]),
@@ -334,7 +334,7 @@ fn the_record_at_a_cut_has_one_digest_for_as_long_as_the_database_lives() {
     assert_ne!(told[0], told[1]);
     commit(&session, 3, vec![put(2, "b")]);
     drop(session);
-    let session = EmbeddedDatabase::open_local(parent.path().join("db"), config(), PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
+    let session = EmbeddedDatabase::open_local(parent.path().join("db"), config(), PRINCIPAL, ScopeFilter::Database).unwrap();
     assert_eq!([record(&session, first), record(&session, second)], told);
     let joined = wait(session.query_join(&JoinRequest { verify: Verify::Record, ..pairs(ReadAt::Exact(second)) })).unwrap();
     assert_eq!(joined.verified.expect("a verified cut").record(), CutRecord::Frame { digest: told[1] });

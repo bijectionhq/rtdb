@@ -177,7 +177,7 @@ mod tests {
             memory,
             Timestamp(25),
             "UTC",
-            rtdb_domain::scope::ScopeFilter::Unrestricted,
+            rtdb_domain::scope::ScopeFilter::Database,
             QueryOptions { batch_rows: 1, ..Default::default() },
             &CancellationToken::new(),
         )

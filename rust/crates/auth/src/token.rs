@@ -4,7 +4,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rtdb_crypto::{KeyDigest, Signer, cbor::{Reader, Writer}, signed::{Signable, Signed, SigningDomain}};
 use rtdb_domain::names::{CellName, PoolName};
 use rtdb_trust::{
-    access::Access, acl::{Coverage, LabelCoverage, PoolCeiling, NonemptyPools, MAX_COVERAGE_RANGES, MAX_TOKEN_BYTES, DatabaseRole},
+    access::Access, acl::{Coverage, PoolCeiling, NonemptyPools, MAX_COVERAGE_RANGES, MAX_TOKEN_BYTES, DatabaseRole},
     policy::PoolPolicy, rights::{Right, RightSet},
 };
 use rtdb_value::{error::{Anomaly, Result}, key_range::KeyRange, timestamp::Timestamp};
@@ -123,43 +123,10 @@ fn encode_coverage(
                 }
             }
         }
-        Coverage::Database { id, birth_key, labels } => {
-            encoder.array(4).u8(2).bytes(id).bytes(birth_key);
-            encode_label_coverage(encoder, labels);
+        Coverage::Database { id, birth_key } => {
+            encoder.array(3).u8(2).bytes(id).bytes(birth_key);
         }
     }
-}
-
-fn encode_label_coverage(
-    encoder: &mut Writer,
-    labels: &LabelCoverage,
-) {
-    match labels {
-        LabelCoverage::All => {
-            encoder.array(1).u8(0);
-        }
-        LabelCoverage::Only(scope) => {
-            encoder.array(3).u8(1);
-            encoder.array(scope.read.len() as u64);
-            for label in &scope.read {
-                encoder.bytes(label);
-            }
-            encoder.array(scope.write.len() as u64);
-            for label in &scope.write {
-                encoder.bytes(label);
-            }
-        }
-    }
-}
-
-fn decode_labels(input: &mut Reader<'_>) -> Option<BTreeSet<Vec<u8>>> {
-    let mut labels = BTreeSet::new();
-    for _ in 0..input.array()? {
-        let label = input.bytes()?;
-        if labels.last().is_some_and(|prior: &Vec<u8>| prior.as_slice() >= label) { return None; }
-        labels.insert(label.to_vec());
-    }
-    Some(labels)
 }
 
 fn decode_coverage(input: &mut Reader<'_>) -> Option<Coverage> {
@@ -177,16 +144,9 @@ fn decode_coverage(input: &mut Reader<'_>) -> Option<Coverage> {
             }
             Some(Coverage::KeyRanges { ranges })
         }
-        (4, 2) => Some(Coverage::Database {
+        (3, 2) => Some(Coverage::Database {
             id: input.bytes()?.try_into().ok()?,
             birth_key: input.bytes()?.to_vec(),
-            labels: match (input.array()?, input.u8()?) {
-                (1, 0) => LabelCoverage::All,
-                (3, 1) => LabelCoverage::Only(rtdb_domain::scope::ScopeGrant {
-                    read: decode_labels(input)?, write: decode_labels(input)?,
-                }),
-                _ => return None,
-            },
         }),
         _ => None,
     }
@@ -244,7 +204,7 @@ mod tests {
         let claims = DatabaseClaims {
             cell: cell.clone(), issued_at: Timestamp(10), expires_at: Timestamp(20), subject_key: [3; 32],
             pool_ceiling: PoolCeiling::only(pool.clone()), rights: RightSet::only(Right::Read), access: None,
-            coverage: Coverage::Database { id: [4; 16], birth_key: vec![1], labels: LabelCoverage::All },
+            coverage: Coverage::Database { id: [4; 16], birth_key: vec![1] },
         };
         let issued = DatabaseToken::sign(&claims, &issuer).unwrap();
         let token = DatabaseToken::decode_base64url(issued.encode_base64url().as_bytes()).unwrap();
@@ -259,18 +219,6 @@ mod tests {
         assert!(verify(&token, 10, &elsewhere).is_err());
         let foreign = PoolPolicy::new(CellName::try_from("other".to_owned()).unwrap(), pool, policy, None);
         assert!(verify(&token, 10, &foreign).is_err());
-        let scoped = DatabaseClaims {
-            coverage: Coverage::Database {
-                id: [4; 16], birth_key: vec![1],
-                labels: LabelCoverage::Only(rtdb_domain::scope::ScopeGrant { read: [b"private".to_vec()].into(), ..Default::default() }),
-            },
-            ..claims.clone()
-        };
-        let narrow = verify(&DatabaseToken::sign(&scoped, &issuer).unwrap(), 10, &here).unwrap();
-        assert_eq!(narrow.coverage, scoped.coverage);
-        assert!(!narrow.coverage.admits(rtdb_trust::acl::AccessTarget::Database {
-            id: [4; 16], birth_key: &[1], labels: &LabelCoverage::All,
-        }));
         let long = DatabaseClaims { expires_at: Timestamp(11 + MAX_TOKEN_MICROS), ..claims.clone() };
         assert!(verify(&DatabaseToken::sign(&long, &issuer).unwrap(), 10, &here).is_err());
         assert!(DatabaseToken::decode_cbor(&[0; MAX_TOKEN_BYTES + 1]).is_err());

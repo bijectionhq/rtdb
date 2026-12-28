@@ -187,10 +187,6 @@ impl ZoneMapQuery {
         self.with_labels(ScopeDomain::Place, places)
     }
 
-    pub fn with_column_scopes(self, labels: impl IntoIterator<Item = Vec<u8>>) -> Self {
-        self.with_labels(ScopeDomain::ScopeColumn, labels)
-    }
-
     /// The labels ascend, so that a [`ZoneMapQuery::union`] has each of them once.
     pub fn with_labels(mut self, domain: ScopeDomain, labels: impl IntoIterator<Item = Vec<u8>>) -> Self {
         let labels: BTreeSet<Vec<u8>> = labels.into_iter().collect();
@@ -680,7 +676,7 @@ mod tests {
             for _ in 0..24 {
                 let clauses: Vec<Vec<_>> = (0..3).map(|_| labels.iter().filter(|_| next() >> 61 == 0).cloned().collect()).collect();
                 let queries: Vec<_> = clauses.iter().map(|clause| {
-                    indexed.compile(&ZoneMapQuery::unrestricted().with_column_scopes(clause.clone()))
+                    indexed.compile(&ZoneMapQuery::unrestricted().with_labels(ScopeDomain::Any, clause.clone()))
                 }).collect();
                 for (i, page) in pages.iter().enumerate() {
                     let actual: Vec<_> = queries.iter().map(|q| indexed.evaluate(i, q).may_match()).collect();
@@ -712,7 +708,7 @@ mod tests {
         builder.observe_event(&event, Some("label"));
         builder.observe_event(&event, Some("_id"));
         let index = IndexedZoneMaps::from_indexed(salt, vec![builder.finish_indexed()]).unwrap();
-        let query = index.compile(&ZoneMapQuery::unrestricted().with_column_scopes([]));
+        let query = index.compile(&ZoneMapQuery::unrestricted().with_labels(ScopeDomain::Any, []));
         assert!(!query.covers_labels(&index.maps.pages[0]));
         assert!(index.evaluate(0, &query).may_match());
     }
@@ -728,7 +724,7 @@ mod tests {
         assert!(IndexedZoneMaps::from_indexed([8; 32], vec![page(b"a")]).is_err());
         let first = IndexedZoneMaps::from_indexed(salt, vec![page(b"a")]).unwrap();
         let other = IndexedZoneMaps::from_indexed(salt, vec![page(b"b")]).unwrap();
-        let query = first.compile(&ZoneMapQuery::unrestricted().with_column_scopes([b"b".to_vec()]));
+        let query = first.compile(&ZoneMapQuery::unrestricted().with_labels(ScopeDomain::Any, [b"b".to_vec()]));
         assert!(!first.evaluate(0, &query).may_match());
         assert!(other.evaluate(0, &query).may_match());
     }
@@ -743,7 +739,7 @@ mod tests {
         builder.observe_event(&put_event(2, (0, 10), None, &[]), Some("label"));
         let maps = IndexedZoneMaps::from_indexed(salt, vec![labeled, builder.finish_indexed()]).unwrap();
         let places = maps.compile(&ZoneMapQuery::unrestricted().with_places([]));
-        let labels = maps.compile(&ZoneMapQuery::unrestricted().with_column_scopes([]));
+        let labels = maps.compile(&ZoneMapQuery::unrestricted().with_labels(ScopeDomain::Any, []));
         assert!(maps.evaluate(0, &places).may_match());
         assert!(!maps.evaluate(0, &labels).may_match());
         assert!(maps.evaluate(1, &labels).may_match());
@@ -938,7 +934,7 @@ mod tests {
     fn a_union_keeps_what_either_question_keeps() {
         let range = |from, to| ValidTimeRange::half_open(from, to).unwrap();
         let question = |labels: &[&[u8]], range, epoch, closed: &[u8]| ZoneMapQuery::unrestricted()
-            .with_column_scopes(labels.iter().map(|label| label.to_vec())).with_valid_range(range)
+            .with_labels(ScopeDomain::Any, labels.iter().map(|label| label.to_vec())).with_valid_range(range)
             .with_erasure_epoch(epoch).with_closed_units(closed.iter().map(|unit| [*unit; 32]).collect());
         let mine = question(&[b"c", b"a"], range(10, 20), 7, &[3, 1, 2]);
         let theirs = question(&[b"b", b"c"], range(30, 40), 5, &[2, 3, 9]);
@@ -1063,14 +1059,14 @@ mod tests {
         assert_eq!(same_place.evaluate_page(&zm_place, &salt), ZoneMapDecision::MayMatch);
 
         // Scope-label query conservatively admits a place-indexed page (zero false negatives).
-        let vis_query = ZoneMapQuery::unrestricted().with_column_scopes([b"secret".to_vec()]);
+        let vis_query = ZoneMapQuery::unrestricted().with_labels(ScopeDomain::Any, [b"secret".to_vec()]);
         assert_eq!(vis_query.evaluate_page(&zm_place, &salt), ZoneMapDecision::MayMatch);
 
         // Conversely, a place query conservatively admits a scope-label-indexed page.
         let zm_vis = PageZoneMap::from_stored_events(&[put_event(1, (100, 200), Some(b"secret"), &[])], &salt, Some("label"));
         assert_eq!(zm_vis.flags & FLAG_PLACE_LABELS, 0);
         assert_eq!(other_place.evaluate_page(&zm_vis, &salt), ZoneMapDecision::MayMatch);
-        let other_vis = ZoneMapQuery::unrestricted().with_column_scopes([b"public".to_vec()]);
+        let other_vis = ZoneMapQuery::unrestricted().with_labels(ScopeDomain::Any, [b"public".to_vec()]);
         assert_eq!(other_vis.evaluate_page(&zm_vis, &salt), ZoneMapDecision::SkipOutOfScope);
 
         // History resolution keeps the place, and drops the valid range, scope labels and closed units.

@@ -192,7 +192,7 @@ fn residual_projects_only_observed_fields_and_matches_scalar_nulls() {
             valid: ValidSelect::All, filter: Some(filter.clone()) },
         shape: Shape::Count, staged: Default::default(), section_after: None,
     };
-    let plan = aggregate_index(&def, &query, None).unwrap();
+    let plan = aggregate_index(&def, &query).unwrap();
     let ranges = [Value::Null, Value::Int64(1), Value::Int64(2)]
         .map(|n| ordered_prefix(b"p", &[Value::Utf8("unused".into()), n]).unwrap());
     let rows = ranges.iter().map(|range| Candidate {

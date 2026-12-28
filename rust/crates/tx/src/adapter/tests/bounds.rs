@@ -352,29 +352,12 @@ fn judge_as(view: &View, visibility: &rtdb_domain::scope::DecisionScope, ops: Ve
     super::Judge::judge_at(view, visibility, super::PRINCIPAL, &submit(ops), at, super::super::fingerprint, |_| Ok(at))
 }
 
-fn scoped(label: &[u8]) -> DecisionScope {
-    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
-    ScopeFilter::scoped(ScopeGrant { read: [label.to_vec()].into(), write: [label.to_vec()].into() }).for_decision()
-}
 
 /// The refusal of `governed`'s full bound at tenant `low` (its scope `scope`).
 fn tenant_capacity(scope: &[&str]) -> Refusal {
     capacity_in(tenant_values(scope), true, &[0], (0, 0))
 }
 
-#[test]
-fn a_refusal_names_the_bound_and_carries_the_fit_bit_to_every_writer() {
-    let fixed = governed(&["tenant"]);
-    let refused = denied(judge_as(&fixed, &scoped(b"low"), vec![put_tenant_seat(b"c", &["tenant"])]));
-    assert_eq!(refused, tenant_capacity(&["tenant"]));
-    let disclosure = refused.bound_denial().unwrap();
-    assert_eq!((&disclosure.table, disclosure.index.as_str(), &disclosure.scope, disclosure.full),
-        (&seats(), "charges", &vec![Value::Binary(b"low".to_vec())], true), "the identity the write supplied, and the bit: full");
-    for visibility in [DecisionScope::unrestricted(), scoped(b"low")] {
-        assert_eq!(denied(judge_as(&governed(&[]), &visibility, vec![put_tenant_seat(b"c", &[])])), tenant_capacity(&[]),
-            "the bound refuses past its maximum whatever the writer may read");
-    }
-}
 
 #[test]
 fn a_failed_reclaim_records_only_escrow_and_the_next_denial_reads_only_the_parent() {

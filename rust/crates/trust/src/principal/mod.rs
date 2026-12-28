@@ -1,7 +1,7 @@
 //! Who acts, and what the actor may do to a database.
 //!
 //! A [`Principal`] is an account that a configuration names, or a database role authenticated by the listener. This module decides
-//! its rights, its labels, its stable actor and the retry-key space it owns. It proves nobody: `rtdb-auth` checks passwords,
+//! its rights, its stable actor and the retry-key space it owns. It proves nobody: `rtdb-auth` checks passwords,
 //! asks identity providers and reads login rules, and gives the proved account here. So a database that has no listener and
 //! no network links Trust alone.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -24,12 +24,12 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_crypto::KeyDigest;
 use rtdb_domain::tenant::AccountIncarnation;
 use crate::{
-    acl::{Coverage, LabelCoverage},
+    acl::{Coverage},
     actor::OwnerId,
     rights::{Grant, Right, RightSet},
     session::DatabaseSession,
 };
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::{ScopeFilter, ScopeGrant}};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::{ScopeFilter}};
 use serde::{Deserialize, Serialize};
 
 pub const ROOT_USERNAME: &str = "rtdb";
@@ -54,7 +54,7 @@ pub const ROW_VISIBILITY: &str = "row-visibility";
 
 /// Admits a read projection that has no row visibility filter.
 pub fn require_unrestricted_read(scope: &ScopeFilter) -> Result<()> {
-    if *scope == ScopeFilter::Unrestricted {
+    if *scope == ScopeFilter::Database {
         return Ok(());
     }
     Err(hides_rows())
@@ -92,7 +92,6 @@ pub enum Method {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PolicyGrant {
     pub rights: RightSet,
-    pub labels: LabelCoverage,
     control: DatabaseControl,
     read_tables: BTreeSet<TableName>,
 }
@@ -105,11 +104,7 @@ enum DatabaseControl {
 
 impl PolicyGrant {
     pub fn rights(rights: RightSet) -> Self {
-        Self { rights, labels: LabelCoverage::All, control: DatabaseControl::Denied, read_tables: BTreeSet::new() }
-    }
-
-    pub fn scoped(rights: RightSet, labels: ScopeGrant) -> Self {
-        Self { rights, labels: LabelCoverage::Only(labels), control: DatabaseControl::Denied, read_tables: BTreeSet::new() }
+        Self { rights, control: DatabaseControl::Denied, read_tables: BTreeSet::new() }
     }
 
     /// A table role conveys no authority on a database-wide path.
@@ -122,7 +117,7 @@ impl PolicyGrant {
 
     fn digest(&self, actor: &rtdb_domain::tenant::PrincipalIdentity, database: &str) -> [u8; 32] {
         use sha2::{Digest, Sha256};
-        let grant = crate::actor::configured_grant(actor, database, self.rights, &self.labels, self.controls());
+        let grant = crate::actor::configured_grant(actor, database, self.rights, self.controls());
         if !principal_w46_step::has_table_role(Some(self.read_tables.len())) { return grant; }
         let mut hash = Sha256::new_with_prefix(b"rtdb/table-reader/v1\0");
         hash.update(grant);
@@ -137,8 +132,8 @@ impl PolicyGrant {
 
     /// Control authorizes whole-database operator actions.
     pub fn with_control(mut self) -> Result<Self> {
-        if self.labels != LabelCoverage::All || !self.read_tables.is_empty() {
-            return Err(Anomaly::from_code(self::errors::DATABASE_NOT_GRANTED, "Control requires all database labels"));
+        if !self.read_tables.is_empty() {
+            return Err(Anomaly::from_code(self::errors::DATABASE_NOT_GRANTED, "A table role cannot control the database"));
         }
         self.control = DatabaseControl::Granted;
         Ok(self)
@@ -148,19 +143,11 @@ impl PolicyGrant {
     pub fn controls(&self) -> bool { self.control == DatabaseControl::Granted }
 
     /// Whether its reader sees the rows of every place.
-    pub fn reads_every_place(&self) -> bool { self.labels.reader_scope(self.rights) == ScopeFilter::Unrestricted }
 
     fn memory_bytes(&self) -> usize {
-        match &self.labels {
-            LabelCoverage::All => self.read_tables.iter().fold(0usize, |bytes, table| {
-                bytes.saturating_add(table.schema.capacity()).saturating_add(table.name.capacity()).saturating_add(96)
-            }),
-            LabelCoverage::Only(scope) => scope
-                .read
-                .iter()
-                .chain(scope.write.iter())
-                .fold(0usize, |bytes, label| principal_w41_step::charged(bytes, label.capacity(), 32)),
-        }
+        self.read_tables.iter().fold(0usize, |bytes, table| {
+            bytes.saturating_add(table.schema.capacity()).saturating_add(table.name.capacity()).saturating_add(96)
+        })
     }
 }
 
@@ -178,14 +165,14 @@ impl AccessPolicy {
         }
     }
 
-    pub fn with_labels(default: PolicyGrant, overrides: BTreeMap<String, PolicyGrant>) -> Self {
+    pub fn from_grants(default: PolicyGrant, overrides: BTreeMap<String, PolicyGrant>) -> Self {
         Self { default, overrides }
     }
 
     /// The fixed policy of the single root account.
     pub fn superuser() -> Result<Self> {
         let grant = PolicyGrant::rights(RightSet::ALL).with_control()?;
-        Ok(Self::with_labels(grant, BTreeMap::new()))
+        Ok(Self::from_grants(grant, BTreeMap::new()))
     }
 
     /// The stable identity of every configured entry of this policy for `actor`: its `*` default and each database.
@@ -198,8 +185,8 @@ impl AccessPolicy {
     /// The policy that `grants` gives one account: no right at all where they name neither a database nor the default `*`.
     pub fn for_account(grants: Option<&BTreeMap<String, PolicyGrant>>) -> Self {
         let mut overrides = grants.cloned().unwrap_or_default();
-        let default = overrides.remove("*").unwrap_or_else(|| PolicyGrant::scoped(RightSet::NONE, ScopeGrant::default()));
-        Self::with_labels(default, overrides)
+        let default = overrides.remove("*").unwrap_or_else(|| PolicyGrant::rights(RightSet::NONE));
+        Self::from_grants(default, overrides)
     }
 
     pub fn grant_on(&self, database: &str) -> &PolicyGrant {
@@ -217,21 +204,13 @@ impl AccessPolicy {
 
     /// Whether the default or any named database grants the read of a whole footprint.
     fn grants_some_footprint(&self) -> bool {
-        std::iter::once(&self.default).chain(self.overrides.values()).any(|grant| {
-            principal_w41_step::reads_footprint(
-                matches!(grant.rights.grant(RightSet::only(Right::ReadFootprint)), Grant::Whole), grant.reads_every_place(),
-            )
-        })
+        std::iter::once(&self.default).chain(self.overrides.values()).any(|grant| grant.rights.contains(Right::ReadFootprint))
     }
 
     /// The stable identity of the configured entry that decides `database` for the proved `actor`.
     pub fn grant_id_on(&self, actor: &rtdb_domain::tenant::PrincipalIdentity, database: &str) -> [u8; 32] {
         let (key, grant) = self.deciding(database);
         grant.digest(actor, key)
-    }
-
-    pub fn labels_on(&self, database: &str) -> &LabelCoverage {
-        &self.grant_on(database).labels
     }
 
     fn memory_bytes(&self) -> usize {
@@ -459,17 +438,7 @@ impl Principal {
                 let entry = principal_step::key_range_memory_bytes(range.start().len(), range.end().map_or(0, <[u8]>::len));
                 bytes.saturating_add(entry)
             }),
-            Coverage::Database { birth_key, labels, .. } => {
-                let label_bytes = match labels {
-                    LabelCoverage::All => 0,
-                    LabelCoverage::Only(scope) => scope
-                        .read
-                        .iter()
-                        .chain(scope.write.iter())
-                        .fold(0usize, |bytes, label| bytes.saturating_add(principal_step::label_entry_memory_bytes(label.capacity()))),
-                };
-                birth_key.capacity().saturating_add(label_bytes)
-            }
+            Coverage::Database { birth_key, .. } => birth_key.capacity(),
         }
     }
 
@@ -609,7 +578,7 @@ impl Principal {
         let nonempty = requested.peek().is_some();
         let covered = requested.all(|table| allowed.contains(table));
         if !principal_w46_step::allows_table_read(nonempty, covered) { return Err(refused()); }
-        let read = RightSet::only(Right::Read).with(Right::ReadProtected);
+        let read = RightSet::only(Right::Read);
         Self::configured(ConfiguredAuthority {
             account: account.clone(), proof: *proof, cell: cell.clone(), refresh: refresh.clone(), entry: entry.clone(),
             policy: AccessPolicy::new(RightSet::NONE, [(database.to_owned(), read)].into()),
@@ -628,7 +597,7 @@ impl Principal {
     }
 
     /// The namespace every keyed write of this principal is decided under, on every surface (Native, SQL, Data
-    /// adapter): a function of its stable actor alone, so it survives a narrowed or widened grant, a label change, a
+    /// adapter): a function of its stable actor alone, so it survives a narrowed or widened grant, a
     /// reissued token and a new credential of the same actor. A receipt found there is disclosed
     /// only under the current credential's authorization and reader scope.
     pub fn receipt_owner(&self) -> OwnerId {
@@ -642,20 +611,13 @@ impl Principal {
         }
     }
 
-    pub fn labels_on(&self, database: &str) -> &LabelCoverage {
-        match &self.authority {
-            Authority::Configured { policy, .. } => policy.labels_on(database),
-            Authority::Role { role, .. } => role.label_coverage(),
-        }
-    }
-
     /// The row visibility of this authority after admission to read the named database.
     /// A proved account beside a role does not contribute any configured rights.
     pub fn reader_scope(&self, database: &str) -> ScopeFilter {
         match &self.authority {
             Authority::Configured { policy, .. } => {
                 let grant = policy.grant_on(database);
-                grant.labels.reader_scope(grant.rights)
+                grant.rights.reader_scope()
             }
             Authority::Role { role, .. } => role.reader_scope(),
         }
@@ -669,8 +631,7 @@ impl Principal {
     /// a birth-gated Erase.
     pub fn require_erasure(&self, database: &str) -> Result<()> {
         let rights = self.role_session().map_or_else(|| self.rights_on(database), DatabaseSession::held_rights);
-        let all_labels = self.labels_on(database) == &LabelCoverage::All;
-        if principal_step::over_whole_database(self.tenant_member().is_some(), rights.contains(Right::Erase), all_labels) {
+        if principal_step::over_whole_database(self.tenant_member().is_some(), rights.contains(Right::Erase)) {
             return Ok(());
         }
         Err(Anomaly::from_code(self::errors::DATABASE_NOT_GRANTED, "Erasure requires authority over the whole database"))
@@ -678,7 +639,7 @@ impl Principal {
 
     pub fn decision_visibility(&self, database: &str) -> rtdb_domain::scope::DecisionScope {
         let rights = self.role_session().map_or_else(|| self.rights_on(database), DatabaseSession::rights);
-        self.labels_on(database).decision_visibility(rights)
+        rights.decision_visibility()
     }
 
     /// Admits every right in `needed` under one configured grant, and returns the visibility the caller must enforce.
@@ -693,7 +654,7 @@ impl Principal {
                 let grant = policy.grant_on(database);
                 let user = account.subject();
                 match grant.rights.grant(needed) {
-                    Grant::Whole => Ok(grant.labels.reader_scope(grant.rights)),
+                    Grant::Whole => Ok(grant.rights.reader_scope()),
                     Grant::ReadOnly => Err(Anomaly::from_code(self::errors::READ_ONLY_GRANT, format!("{user} may only read database '{database}'"))),
                     Grant::Refused => Err(Anomaly::from_code(self::errors::DATABASE_NOT_GRANTED, format!("{user} has no access to database '{database}'"))),
                 }
@@ -727,7 +688,7 @@ impl Principal {
                 cell.check()?;
             }
             let grant = policy.grant_on(database);
-            if principal_step::over_whole_database(true, grant.control == DatabaseControl::Granted, grant.labels == LabelCoverage::All) {
+            if principal_step::over_whole_database(true, grant.control == DatabaseControl::Granted) {
                 return Ok(());
             }
         }
@@ -736,7 +697,7 @@ impl Principal {
 
     /// Admits a configured right for an operation with no row visibility filter.
     pub fn authorize_whole(&self, database: &str, right: Right) -> Result<()> {
-        require_unrestricted_read(&self.authorize_scoped(database, right)?)
+        self.authorize_scoped(database, right).map(drop)
     }
 
     pub async fn revalidate(&self, now: Timestamp) -> Result<()> {

@@ -123,7 +123,7 @@ fn directory_request<T>(user: &str, message: T) -> tonic::Request<T> {
 }
 
 async fn reader(grants: &[&str]) -> Arc<Principal> {
-    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
+    let rights = RightSet::only(Right::Read);
     let auth = Authenticator::open(
         AuthConfig::UserList {
             users: [("reader".into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret", rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
@@ -802,7 +802,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let bounded = |at, min_cut| {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
-        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancellation, false)
+        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Database, &cancellation, false)
     };
     assert!(bounded(Some(below), None).await.is_ok());
     assert!(bounded(None, Some(below)).await.is_ok());
@@ -905,7 +905,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let bounded = |at, min_cut| {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
-        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancellation, false)
+        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Database, &cancellation, false)
     };
     let rtdb_database::serving::CommittedRead { rows, delivery, .. } = bounded(Some(post_erased_pos), None).await.unwrap();
     assert_eq!(rows.answers[0].answer, Answer::Count(1));
@@ -931,7 +931,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let child = Arc::new(cell.writer(child_db.0, 3).await);
     let live = rtdb_database::serving::HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open);
     let (fresh, _) = live.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None,
-        &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancellation, false).await.unwrap();
+        &rtdb_domain::scope::ScopeFilter::Database, &cancellation, false).await.unwrap();
     assert_eq!(fresh.answers[0].answer, Answer::Count(1));
     assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());
     assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().rows.answers[0].answer, Answer::Count(0));
@@ -1008,7 +1008,7 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
     let serving = HostedDatabase::new(Arc::clone(&handle), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open);
     let cancellation = CancellationToken::new();
     let query = rtdb_adapter_api::typed::queries(&count_at(child, pos).queries).unwrap().remove(0).query;
-    let read = || serving.adapter_read_speculative(vec![query.clone()], None, None, &ScopeFilter::Unrestricted, &cancellation, false);
+    let read = || serving.adapter_read_speculative(vec![query.clone()], None, None, &ScopeFilter::Database, &cancellation, false);
     let (before, held, generation, position) = read().await.unwrap();
     assert_eq!(before.answers[0].answer, Answer::Count(1));
 
@@ -1048,7 +1048,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
         None, DecisionScope::unrestricted()).await.unwrap();
     let serving = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&writer))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open);
     let cancellation = CancellationToken::new();
-    let capture = || serving.adapter_read_speculative(vec![], None, None, &ScopeFilter::Unrestricted, &cancellation, false);
+    let capture = || serving.adapter_read_speculative(vec![], None, None, &ScopeFilter::Database, &cancellation, false);
     let (_, held, generation, older) = capture().await.unwrap();
 
     clock.store(200, Ordering::SeqCst);
@@ -1068,67 +1068,6 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
     assert!(current.grant(&cancellation).await.is_ok());
 }
 
-#[tokio::test]
-async fn configured_read_alone_cannot_open_floors() {
-    use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
-
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
-    let registers = DueStore::in_memory();
-    let db = Db(Uuid::from_u128(24));
-    register_database(&registers, "orders", db).await;
-    let private = TableName::new("app", "private_rows").unwrap();
-    cell.create(db.0).await;
-    let writer = cell.writer(db.0, 1).await;
-    let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let adapter::Mutation::Define(mut def) = define() else { unreachable!() };
-    def.table = private.clone();
-    let mut hidden = put(b"private", b"secret", b"private-unit");
-    let adapter::Mutation::Put { table: target, .. } = &mut hidden else { unreachable!() };
-    *target = private;
-    clock.store(120, Ordering::SeqCst);
-    let (receipt, _) = writer.adapter_submit(epoch, [4; 32], adapter::Submit {
-        blinding: None,
-        database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(*db.0.as_bytes())).bytes(),
-        within: None, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![8; 16]).unwrap(), guards: vec![],
-        ops: vec![
-            define(), adapter::Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "value".into() } },
-            put(b"public", b"visible", b"public-unit"), hidden,
-        ],
-    }, None, DecisionScope::unrestricted()).await.unwrap();
-    assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })));
-    writer.park().await.unwrap();
-    drop(writer);
-
-    let pool = Pool::new("pool");
-    let logs = Arc::new(CellLogs(cell.logs().clone()));
-    let runtime = rtdb_host::database_runtime::install();
-    let heads = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), runtime.frame_facts(), Default::default());
-    let grant = rtdb_auth::PolicyGrant::scoped(RightSet::only(Right::Read), ScopeGrant::default());
-    let (running, mut client) = serve_directory(heads, &[
-        ("reader", grant), ("footprints", rtdb_auth::PolicyGrant::rights(RightSet::only(Right::ReadFootprint))),
-    ]).await;
-    let id = Bytes::copy_from_slice(db.0.as_bytes());
-    let expected = proto::Refusal::new(Reason::Unauthorized(Default::default()), proto::RefusalEffect::NotApplied);
-    let reply = client.read_lookup(directory_request("reader", proto::RetainedFloorRequest { database_id: id.clone() }))
-        .await.unwrap().into_inner();
-    assert_eq!(reply.outcome, Some(proto::retained_floor_reply::Outcome::Refusal(expected.clone())));
-
-    // The right is judged before the id: only a caller that has it learns that an id is malformed.
-    let malformed = Bytes::from_static(b"fifteen bytes..");
-    let retained = || proto::RetainedFloorRequest { database_id: malformed.clone() };
-    let reply = client.read_lookup(directory_request("reader", retained())).await.unwrap().into_inner();
-    assert_eq!(reply.outcome, Some(proto::retained_floor_reply::Outcome::Refusal(expected.clone())));
-    for refused in [
-        client.read_lookup(directory_request("footprints", retained())).await.unwrap_err(),
-    ] {
-        assert_eq!(refused.code(), tonic::Code::InvalidArgument);
-    }
-    running.stop().await;
-}
 
 #[tokio::test]
 async fn sealed_changes_refuses_undone_after_and_through_positions() {
@@ -1256,63 +1195,6 @@ fn count_at(db: Db, at: u64) -> rtdb_adapter_api::v1::QueryRequest {
 }
 
 /// The archive answers with the seal evidence of its whole cut, so an account of one place gets nothing from it.
-#[tokio::test]
-async fn an_exact_read_of_a_sealed_database_is_refused_to_a_reader_of_one_place() {
-    use rtdb_adapter_api::v1::query_frame::Outcome;
-    use rtdb_adapter_services::protocol::status::decode_status_refusal;
-
-    let cell = HostedCell::new(Arc::new(|| Timestamp(100))).with_scoped_heads();
-    let registers = DueStore::in_memory();
-    let logs = Arc::new(CellLogs(cell.logs().clone()));
-    let heads = NodeHeads::new(
-        HeadAccess::new(registers.clone(), Arc::clone(&logs) as Arc<dyn PoolLogs>, None, Cell::new("cell")),
-        rtdb_host::database_runtime::install().frame_facts(),
-        rtdb_adapter_services::cell::heads::collaborators::CellHeadsCollaborators {
-            sealed_changes_reader: Some(sealed_changes_reader(&cell)), ..Default::default()
-        },
-    );
-    let (db, successor) = (Db(Uuid::from_u128(31)), Db(Uuid::from_u128(32)));
-    register_database(&registers, "orders", db).await;
-    cell.create(db.0).await;
-    let writer = cell.writer(db.0, 1).await;
-    let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let at = writer.adapter_submit(epoch, [4; 32], adapter::Submit {
-        blinding: None,
-        database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
-        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
-        guards: vec![], ops: vec![define(), put(b"held", b"value", b"unit")], within: None,
-    }, None, DecisionScope::unrestricted()).await.unwrap().0.basis.position();
-    let parked = writer.park_cold().await.unwrap();
-    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, Head::Sealed { .. }));
-    drop(writer);
-    cell.logs().set_time(500_000_000);
-    seal_with_hold(&logs, &registers, "orders", db, successor, Some((at, 100)), Some(Timestamp(1_000_000_000))).await;
-
-    let read = RightSet::only(Right::Read).with(Right::ReadProtected);
-    let (running, mut client) = serve_pool(Arc::new(UnplacedIngress), heads, &[
-        ("full", rtdb_auth::PolicyGrant::rights(read)),
-        ("home", rtdb_auth::PolicyGrant::scoped(read, rtdb_domain::scope::ScopeGrant {
-            read: [KEY_PREFIX.to_vec()].into(), ..Default::default()
-        })),
-    ]).await;
-    let exact = rtdb_adapter_api::v1::QueryRequest { database: "orders".into(), report_work: false, ..count_at(db, at) };
-
-    let reply = client.read(directory_request("full", exact.clone())).await.unwrap().into_inner().message().await.unwrap().unwrap();
-    let Some(Outcome::Page(page)) = reply.outcome else { panic!("the archive answers a reader of every row: {reply:?}") };
-    assert_eq!(counted(&page), 1);
-    assert!(page.evidence.is_some(), "a page of the archive carries the evidence of its cut");
-
-    let refused = |status: tonic::Status| decode_status_refusal(&status).unwrap().reason().unwrap();
-    let witnessed = client.read(directory_request("home", exact.clone())).await.err().expect("a witnessed read is refused");
-    assert_eq!(refused(witnessed), Reason::Unsupported(proto::Unsupported {
-        feature: rtdb_trust::principal::ROW_VISIBILITY.into(),
-    }));
-    // The request that this reader may ask of a live database finds no placement, and the archive adds nothing to that.
-    let admitted = client.read(directory_request("home", rtdb_adapter_api::v1::QueryRequest { unwitnessed: true, ..exact }))
-        .await.err().expect("no page of the archive is sent");
-    assert_eq!(refused(admitted), Reason::Unavailable(Empty {}));
-    running.stop().await;
-}
 
 fn counted(page: &proto::ReadPage) -> u64 {
     match page.answers[0].answer {

@@ -96,7 +96,7 @@ impl PreResolved {
 
 struct ResolverContext {
     features: &'static [&'static str],
-    authority: Option<([u8; 32], Option<rtdb_domain::scope::ScopeGrant>)>,
+    authority: Option<[u8; 32]>,
     visibility: Option<rtdb_domain::scope::DecisionScope>,
     epoch: rtdb_storage_encoding::coord::WriterEpoch,
     retention: std::time::Duration,
@@ -105,8 +105,7 @@ struct ResolverContext {
 
 impl ResolverContext {
     fn matches(&self, write: WriteContext<'_>, epoch: rtdb_storage_encoding::coord::WriterEpoch, durable: &TransactState) -> bool {
-        let same_authority = self.authority.as_ref().map(|(namespace, labels)| (*namespace, labels.as_ref()))
-            == write.authority.map(|scope| (scope.receipt_namespace, scope.labels));
+        let same_authority = self.authority == write.authority.map(|scope| scope.receipt_namespace);
         speculation_step::resolver_context_matches(
             self.features == write.features,
             self.epoch == epoch,
@@ -141,7 +140,7 @@ impl DecisionSnapshot {
     pub(crate) fn is_live(&self) -> bool { speculation_step::snapshot_is_live(self.live.strong_count()) }
 
     pub(crate) async fn receipt_reads(
-        &self, request: &GuardedWrite, authority: Option<WriteAuthority<'_>>, buffers: &Arc<BufferPool>, admission: &mut Admission,
+        &self, request: &GuardedWrite, authority: Option<WriteAuthority>, buffers: &Arc<BufferPool>, admission: &mut Admission,
     ) -> Result<ReadSet> {
         if speculation_step::receipt_reads_expired(request.key.expired(self.durable.meta.effective_retry_floor())) {
             return Ok(ReadSet::empty(self.durable.cut()));
@@ -154,7 +153,7 @@ impl DecisionSnapshot {
     #[allow(clippy::too_many_arguments)]
     fn build_preresolved(
         &self, prepared: PreparedAppend, request: &GuardedWrite, reads: &ReadSet, keys: BTreeSet<ReadKey>,
-        features: &'static [&'static str], authority: Option<WriteAuthority<'_>>,
+        features: &'static [&'static str], authority: Option<WriteAuthority>,
         visibility: Option<&rtdb_domain::scope::DecisionScope>, epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
     ) -> Result<Option<PreResolved>> {
         if epoch.is_none() {
@@ -166,7 +165,7 @@ impl DecisionSnapshot {
             mark: self.mark, keys, append: Box::new(append),
             context: ResolverContext {
                 features, epoch, visibility: visibility.cloned(),
-                authority: authority.map(|scope| (scope.receipt_namespace, scope.labels.cloned())),
+                authority: authority.map(|scope| scope.receipt_namespace),
                 retention: self.adapter_receipt_retention, erasure_bound: self.legal_erasure_bound,
             },
         }))
@@ -175,7 +174,7 @@ impl DecisionSnapshot {
     #[allow(clippy::too_many_arguments)]
     fn prefetch_write_context<'a>(
         &'a self, cut: Cut, features: &'static [&'static str], claims: &'a (dyn ClaimVerifier + Sync),
-        authority: Option<WriteAuthority<'a>>, visibility: Option<&'a rtdb_domain::scope::DecisionScope>,
+        authority: Option<WriteAuthority>, visibility: Option<&'a rtdb_domain::scope::DecisionScope>,
         epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
         replays: Option<&'a rtdb_tx::transact::answer_replay::AnswerReplays>,
     ) -> Result<DecisionContext<'a>> {
@@ -195,7 +194,7 @@ impl DecisionSnapshot {
     #[allow(clippy::too_many_arguments)]
     fn dispatch_prefetch_round(
         &self, kernel: &Request, reads: &ReadSet, cut: Cut, features: &'static [&'static str],
-        claims: &(dyn ClaimVerifier + Sync), authority: Option<WriteAuthority<'_>>,
+        claims: &(dyn ClaimVerifier + Sync), authority: Option<WriteAuthority>,
         visibility: Option<&rtdb_domain::scope::DecisionScope>, epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
         replays: Option<&rtdb_tx::transact::answer_replay::AnswerReplays>,
     ) -> Result<Option<Dispatched>> {
@@ -211,7 +210,7 @@ impl DecisionSnapshot {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn prefetch(
         &self, request: &GuardedWrite, features: &'static [&'static str], claims: &(dyn ClaimVerifier + Sync),
-        authority: Option<WriteAuthority<'_>>, visibility: Option<&rtdb_domain::scope::DecisionScope>,
+        authority: Option<WriteAuthority>, visibility: Option<&rtdb_domain::scope::DecisionScope>,
         epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>, buffers: &Arc<BufferPool>,
         admission: &mut Admission, repair: Option<(ReadSet, BTreeSet<ReadKey>)>,
     ) -> Result<(ReadSet, Option<PreResolved>)> {
@@ -491,7 +490,7 @@ impl SpeculativeHead {
     pub fn read_keys_for(
         &self,
         request: &Request,
-        authority: Option<WriteAuthority<'_>>,
+        authority: Option<WriteAuthority>,
     ) -> Result<(HeadState, BTreeSet<ReadKey>)> {
         let head = match request {
             Request::Write(write) => self.read_head(write)?,
@@ -908,7 +907,7 @@ impl SpeculativeHead {
 }
 
 /// The key that a request is decided under. A publication has none: it orders no transaction.
-fn request_identity(request: &Request, authority: Option<WriteAuthority<'_>>) -> Result<Option<TxKey>> {
+fn request_identity(request: &Request, authority: Option<WriteAuthority>) -> Result<Option<TxKey>> {
     Ok(Some(match request {
         Request::Write(write) => TxKey { namespace: authority.map(|authority| authority.receipt_namespace), key: write.key.clone() },
         Request::Resolve(resolution) => resolution.retry().0,

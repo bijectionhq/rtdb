@@ -15,15 +15,12 @@ pub const VALID_FROM_HEADER: &str = "x-rtdb-valid-from";
 /// Optional wire header setting the exclusive upper bound of the default valid-time window `[from, to)`
 /// (signed decimal `i64` epoch microseconds). Mutually exclusive with `x-rtdb-valid-at`.
 pub const VALID_TO_HEADER: &str = "x-rtdb-valid-to";
-/// Optional wire header narrowing the caller's admitted `ScopeFilter` to a comma-separated list of
-/// lowercase hex-encoded physical label bytes (fail-closed; may only narrow, never widen).
-pub const READ_FILTER_HEADER: &str = "x-rtdb-read-filter";
 
 /// Every header with the prefix `x-rtdb-` that a Flight SQL call may carry: those above, and those by which a client or a gateway
 /// names the database, a capability chain, or the way of the answer.
-const KNOWN_HEADERS: [&str; 11] = [
+const KNOWN_HEADERS: [&str; 10] = [
     rtdb_domain::traffic_lane::HEADER,
-    FORWARDED_PEER_HEADER, CUT_HEADER, VALID_AT_HEADER, VALID_FROM_HEADER, VALID_TO_HEADER, READ_FILTER_HEADER,
+    FORWARDED_PEER_HEADER, CUT_HEADER, VALID_AT_HEADER, VALID_FROM_HEADER, VALID_TO_HEADER,
     rtdb_wire::grpc::DATABASE_HEADER, rtdb_auth::CAPABILITY_CHAIN_HEADER, rtdb_grpc::origin::DELEGATION_HEADER,
     rtdb_wire::grpc::database::DATABASE_TARGET_HEADER,
 ];

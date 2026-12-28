@@ -27,7 +27,7 @@ use rtdb_tx_contract::receipt::Receipt;
 pub struct WriteContext<'a> {
     pub features: &'a [&'a str],
     pub claims: &'a dyn ClaimVerifier,
-    pub authority: Option<WriteAuthority<'a>>,
+    pub authority: Option<WriteAuthority>,
     pub visibility: Option<&'a DecisionScope>,
     pub adapter_receipt_retention: Duration,
     /// `domainStorage.legalErasureBound`: the bound an erase's receipt stamps its legal deadline with, and its ledger entry holds
@@ -42,7 +42,7 @@ impl<'a> WriteContext<'a> {
     pub fn new(
         features: &'a [&'a str],
         claims: &'a dyn ClaimVerifier,
-        authority: Option<WriteAuthority<'a>>,
+        authority: Option<WriteAuthority>,
     ) -> Self {
         Self {
             features,
@@ -136,7 +136,7 @@ fn read_source(request: &Request) -> ReadsFor<'_> {
 pub fn read_keys(
     head: &HeadState,
     request: &Request,
-    authority: Option<WriteAuthority<'_>>,
+    authority: Option<WriteAuthority>,
 ) -> Result<BTreeSet<ReadKey>> {
     let key = match decide_step::first_reads(read_source(request)) {
         First::Write(write) => {

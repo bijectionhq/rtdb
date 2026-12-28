@@ -88,34 +88,6 @@ impl TransactState {
         })
     }
 
-    /// Judges the rights of the caller to the rows whose units `part` names. A Stage asks this before it looks at a unit, and
-    /// whether or not one is closed, so that whoever may not write such a row hears nothing of an erase.
-    pub fn require_stage_rights(
-        &self, reads: &rtdb_fold_persisted::persisted::ReadSet, part: &crate::publication::Part,
-        family: &std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>, visibility: &DecisionScope,
-    ) -> Result<Lookup<()>> {
-        let head = self.head().with_lineage_erasures(std::sync::Arc::clone(family));
-        crate::transact::receipts::lookup_view(reads, &head, |view| {
-            if visibility.writes_every_label() { return Ok(()); }
-            let definitions = definitions(view)?;
-            all_read(part.unit_writes().map(|write| {
-                // Only a caller that may write every label can define a table, so nobody else stages rows ahead of one.
-                let definition = definitions.get(write.table).map(|def| (def, def.def.instant_series()));
-                let label = view.meta().visibility(&write.table.table_ref());
-                let admitted = match staged_step::stage_access(definition, label) {
-                    staged_step::StageAccess::Refused => false,
-                    staged_step::StageAccess::Public => true,
-                    staged_step::StageAccess::Check((def, label)) => {
-                        let stored = entity_rows(view, def, &write.key())?;
-                        write.is_admitted(&def.def, Some(&label.column), &stored, visibility, view.cut.system_time)
-                    }
-                };
-                if admitted { Ok(()) } else { Err(rtdb_domain::scope::ProtectedRowUnreadable.into()) }
-            }))?;
-            Ok(())
-        })
-    }
-
     /// Local closure markers this owner can judge before installing a Stage.
     pub fn staging_unit_reads(&self, units: &crate::publication::StageUnits) -> BTreeSet<ReadKey> {
         let head = self.head();

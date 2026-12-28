@@ -26,8 +26,6 @@ pub enum PageRows {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ClaimSource {
     Untracked,
-    /// The view of a label scope made it when the query was admitted.
-    View,
     /// The token issuer of the database seals it.
     Issuer,
 }
@@ -61,10 +59,10 @@ pub(super) fn serves_exact_read(fixed: bool, tracks: bool, holds: bool, observes
 
 /// Whether a query that needs a clear rank input is refused: it has to track an exact read of every row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (!clear || (tracks && exact && !scoped)),
+    ensures !out <==> (!clear || (tracks && exact)),
 ))]
-pub(super) fn lacks_clear_input(clear: bool, tracks: bool, exact: bool, scoped: bool) -> bool {
-    clear && (!tracks || !exact || scoped)
+pub(super) fn lacks_clear_input(clear: bool, tracks: bool, exact: bool) -> bool {
+    clear && (!tracks || !exact)
 }
 
 /// Whether a query needs the token authority of its database.
@@ -148,14 +146,11 @@ pub(super) fn ends_early(unskipped: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Untracked <==> !tracks,
-        out is View <==> (tracks && scoped),
-        out is Issuer <==> (tracks && !scoped),
+        out is Issuer <==> (tracks),
 ))]
-pub(super) fn claim_source(tracks: bool, scoped: bool) -> ClaimSource {
+pub(super) fn claim_source(tracks: bool) -> ClaimSource {
     if !tracks {
         ClaimSource::Untracked
-    } else if scoped {
-        ClaimSource::View
     } else {
         ClaimSource::Issuer
     }

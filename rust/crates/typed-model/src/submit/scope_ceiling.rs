@@ -7,8 +7,8 @@ use vstd::prelude::*;
 
 /// Globals and counter settlement require read and write authority over every label.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (writes ==> writes_every_label && reads_every_label),
+    ensures out == (writes ==> may_write && may_read),
 ))]
-pub(super) fn admits(writes: bool, reads_every_label: bool, writes_every_label: bool) -> bool {
-    !writes || (writes_every_label && reads_every_label)
+pub(super) fn admits(writes: bool, may_read: bool, may_write: bool) -> bool {
+    !writes || (may_write && may_read)
 }

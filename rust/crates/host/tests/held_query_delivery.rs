@@ -82,8 +82,7 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     let admitted = admission.admit_database(&caller, &database, Right::Read, &cancellation).unwrap();
     admitted.check_still_attached().unwrap();
 
-    let query = admitted.query(rtdb_history::attachment::read_selector::ReadSelector::latest(), Some(node.now()), node.now()).await.unwrap();
-    assert!(query.claim.is_none());
+    admitted.query(rtdb_history::attachment::read_selector::ReadSelector::latest(), node.now()).await.unwrap();
 
     let _reopen = node.reopen("tenant");
     node.detach_local("tenant".into()).await.unwrap();
@@ -92,17 +91,17 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     assert!(admission.admit_database(&caller, &next, Right::Read, &cancellation).is_ok());
 }
 
-/// A label scoped change page is read once and leaves over many frames. A frame that a slow caller takes after an erase
+/// A change page is read once and leaves over many frames. A frame that a slow caller takes after an erase
 /// of one of its rows reached its in-flight deadline must be refused, as it is for an unscoped caller.
 #[tokio::test]
-async fn a_label_scoped_change_page_stops_at_the_deadline_of_an_erase_that_followed_its_read() {
+async fn a_change_page_stops_at_the_deadline_of_an_erase_that_followed_its_read() {
     use std::{collections::BTreeSet, time::Duration};
 
     use rtdb_auth::{AccountIncarnation, AuthConfig, Authenticator, LocalAccount, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
     use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_session::{ServiceAdmission, connection::{Caller, CallerOwner}};
     use rtdb_tx::transact::{CatalogEffect, Cell, Effects, GuardedWrite, Row, RowEffect, Window};
-    use {rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}, rtdb_domain::scope::ScopeGrant};
+    use {rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}};
     use tokio_util::sync::CancellationToken;
 
     const PASSWORD: &str = "noninterference-fixture";
@@ -139,23 +138,21 @@ async fn a_label_scoped_change_page_stops_at_the_deadline_of_an_erase_that_follo
         ]) }],
     }])).into(), &cancellation).await.unwrap();
 
-    let labels = ScopeGrant { read: BTreeSet::from([vec![1]]), write: BTreeSet::new() };
     let auth = Authenticator::open(AuthConfig::UserList {
         users: [("reader".into(), LocalAccount::new(PasswordHash::BCrypt(PASSWORD_HASH.into()), AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [("reader".into(), [("tenant".into(),
-            PolicyGrant::scoped(RightSet::only(Right::Read).with(Right::ReadProtected), labels))].into())].into(),
+            PolicyGrant::rights(RightSet::only(Right::Read)))].into())].into(),
     }, Arc::clone(node.memory()), rtdb_effects::system::monotonic(), None).await.unwrap();
     let caller = Caller {
         owner: CallerOwner::Anonymous, principal: auth.verify_password("reader", PASSWORD).await.unwrap(), mac: None,
     };
     let admission = ServiceAdmission::new(node.clone());
     let admitted = admission.admit_database(&caller, &database, Right::Read, &cancellation).unwrap();
-    assert!(admitted.scope().is_some(), "the caller reads a projection");
     let (page, delivery) = admitted.changes(Changes {
         tables: BTreeSet::from([notes()]), after: None, until: None, order: ChangeOrder::Ascending,
         images: ChangeImages::Both, limit: 1, wait: Duration::ZERO,
-    }, node.memory()).await.unwrap();
+    }).await.unwrap();
     assert_eq!(page.groups.len(), 1, "the page holds the row");
     delivery.grant().await.expect("nothing has erased the row yet");
 

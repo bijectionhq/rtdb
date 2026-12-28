@@ -181,9 +181,8 @@ fn config(audience: Option<String>) -> OidcConfig {
         client_secret: Secret::new("configured-secret"),
         max_proof_age: Duration::from_secs(300),
         accepted_client_credentials: ["client".to_owned(), "service".to_owned()].into(),
-        grants: [("granted".into(), [("tenant".into(), rtdb_auth::PolicyGrant::scoped(
-            rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read).with(rtdb_trust::rights::Right::ReadProtected),
-            rtdb_domain::scope::ScopeGrant { read: [b"private".to_vec()].into(), write: Default::default() },
+        grants: [("granted".into(), [("tenant".into(), rtdb_auth::PolicyGrant::rights(
+            rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read),
         ))].into())].into(),
         rules: vec![MethodRule::any(Method::Password)],
     }
@@ -450,7 +449,7 @@ async fn login_outcomes_and_account_capabilities_keep_the_oidc_proof() {
         cell: cell, pool_ceiling: rtdb_trust::acl::PoolCeiling::only(pool),
         subject_key: key, issued_at, expires_at: rtdb_value::timestamp::Timestamp(issued_at.0 + 30_000_000),
         coverage: rtdb_trust::acl::Coverage::Database {
-            id: [1; 16], birth_key: vec![7], labels: rtdb_trust::acl::LabelCoverage::All,
+            id: [1; 16], birth_key: vec![7],
         },
         rights: rtdb_auth::RightSet::only(rtdb_auth::Right::Read).with(rtdb_auth::Right::Write), access: None,
     }, &issuer).unwrap();
@@ -591,7 +590,7 @@ async fn a_provisioning_grant_claim_confers_nothing_and_the_login_is_configured_
 #[tokio::test]
 async fn oidc_uses_only_the_configured_subjects_database_and_label_grant() {
     use rtdb_trust::rights::{Right, RightSet};
-    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::ScopeFilter;
 
     let (auth, _, _) = setup(
         vec![
@@ -603,10 +602,8 @@ async fn oidc_uses_only_the_configured_subjects_database_and_label_grant() {
     let principal = auth.verify_password("different-login-name", "secret").await.unwrap();
     assert_eq!(principal.rights_on("other"), RightSet::NONE);
     assert_eq!(principal.rights_on(rtdb_domain::names::DEFAULT_DATABASE), RightSet::NONE);
-    assert_eq!(principal.rights_on("tenant"), RightSet::only(Right::Read).with(Right::ReadProtected));
-    assert_eq!(principal.reader_scope("tenant"), ScopeFilter::Scoped {
-        labels: ScopeGrant { read: [b"private".to_vec()].into(), write: Default::default() },
-    });
+    assert_eq!(principal.rights_on("tenant"), RightSet::only(Right::Read));
+    assert_eq!(principal.reader_scope("tenant"), ScopeFilter::Database);
 }
 
 /// The typed name only picks the method. Who is let in is the proved name, by its own rule and method.

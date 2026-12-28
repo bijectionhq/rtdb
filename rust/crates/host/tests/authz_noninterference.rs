@@ -31,7 +31,6 @@ use rtdb_database::serving::HostedDatabase;
 use rtdb_plan::SystemCatalog;
 use rtdb_session::serving::Attachment;
 use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime};
-use rtdb_domain::scope::ScopeGrant;
 use rtdb_wire::v1::sql as native;
 use tokio::task::JoinHandle;
 use tonic::transport::Channel;
@@ -67,7 +66,7 @@ enum Difference {
 fn auth_config() -> AuthConfig {
     let password = rtdb_auth::LocalAccount::new(PasswordHash::BCrypt(PASSWORD_HASH.into()), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap());
     let read = RightSet::only(Right::Read);
-    let write = read.with(Right::Write).with(Right::ReadProtected);
+    let write = read.with(Right::Write);
     let grant = |right| PolicyGrant::rights(right);
     AuthConfig::UserList {
         users: [OWNER, READER, CATALOG_READER, TENANT_B]
@@ -80,21 +79,12 @@ fn auth_config() -> AuthConfig {
             (
                 READER.into(),
                 [
-                    (
-                        MAIN.into(),
-                        PolicyGrant::scoped(
-                            read.with(Right::ReadProtected),
-                            ScopeGrant {
-                                read: [b"private-a".to_vec(), b"one".to_vec()].into(),
-                                write: Default::default(),
-                            },
-                        ),
-                    ),
-                    (TENANT.into(), grant(read.with(Right::ReadProtected))),
+                    (MAIN.into(), grant(read)),
+                    (TENANT.into(), grant(read)),
                 ]
                 .into(),
             ),
-            (CATALOG_READER.into(), [(MAIN.into(), grant(read.with(Right::ReadProtected)))].into()),
+            (CATALOG_READER.into(), [(MAIN.into(), grant(read))].into()),
             (TENANT_B.into(), [(TENANT.into(), grant(write))].into()),
         ]
         .into(),
@@ -770,111 +760,7 @@ fn assert_typed_score_bytes(page: &data::ReadPage, expected: [u8; 8]) -> Vec<[u8
     answer.hits.iter().map(|hit| hit.score.unwrap().to_be_bytes()).collect()
 }
 
-#[tokio::test]
-async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical() {
-    let scoped_heads = fixtures::hosted_cell::HostedCell::with_scoped_heads;
-    let left = World::start_in_cell(Difference::HiddenLabels, false, scoped_heads).await;
-    let right = World::start_in_cell(Difference::HiddenLabels, false, scoped_heads).await;
-    for world in [&left, &right] {
-        world.append_ranked_row(3, b"private-a", b"one", "extra").await;
-    }
-    right.append_ranked_row(4, b"private-b", b"two", "report report report classified filler").await;
-    right.append_ranked_row(5, b"private-b", b"one", "report in the admitted place").await;
-    for world in [&left, &right] {
-        world.running.flush(MAIN).await;
-    }
 
-    use rtdb_text::score::weights::{contribution, idf};
-    let expected = contribution(idf(2, 1), Some(1.5), 1, 2).to_be_bytes();
-    let mut sql_pair = SqlPair::new(&left, &right).await;
-    for probe in ["report", "rep*"] {
-        let query = format!("SELECT SEARCH_SCORE(body, '{probe}') AS score FROM governed_rows \
-            WHERE MATCH(body, '{probe}') ORDER BY score DESC LIMIT 1");
-        let [before, after] = &mut sql_pair.pg;
-        for pg in [before, after] {
-            pg.parse("", &query, &[]).await;
-            pg.bind_formats("", "", &[1]).await;
-            pg.execute("", 0).await;
-            pg.send(b'S', &[]).await;
-            let frames = pg.through(b'Z').await;
-            assert!(!wire::tags(&frames).contains(&b'E'), "{query}: {frames:?}");
-            assert_eq!(wire::rows(&frames), vec![vec![Some(expected.to_vec())]], "pgwire {query}");
-        }
-        let [before, after] = &mut sql_pair.flight;
-        for flight in [before, after] {
-            let result = flight.observe(sql(&query)).await.unwrap();
-            assert_eq!(score_bytes(&result.rows, "score"), [expected], "Flight SQL {query}");
-        }
-        for channel in &sql_pair.grpc {
-            let result = native_query(channel.clone(), READER, MAIN, &query).await.unwrap();
-            assert_eq!(score_bytes(&result.rows, "score"), [expected], "native SQL {query}");
-        }
-    }
-    drop(sql_pair);
-
-    let text = |query: &str| data::query::Text { index: TYPED_TEXT_INDEX.into(), query: query.into(), limit: 16, ..Default::default() };
-    let control_sql = "SELECT SEARCH_SCORE(body, 'one') AS score FROM governed_rows WHERE MATCH(body, 'one')";
-    let mut control_query = typed_query(TYPED_GOVERNED, data::query::Shape::Text(text("one")));
-    control_query.predicate.as_mut().unwrap().partition_in = vec![bytes::Bytes::from_static(b"one")];
-    let mut unrestricted_sql = Vec::new();
-    let mut unrestricted_typed = Vec::new();
-    for world in [&left, &right] {
-        let result = native_query(world.grpc.clone(), CATALOG_READER, MAIN, control_sql).await.unwrap();
-        let scores = score_bytes(&result.rows, "score");
-        assert_eq!(scores.len(), 1);
-        unrestricted_sql.push(scores[0]);
-
-        let replies = data_read(world.grpc.clone(), CATALOG_READER, MAIN, database_id(MAIN), vec![control_query.clone()])
-            .await.unwrap();
-        let [reply] = replies.as_slice() else { panic!("expected one unrestricted Data.Read page: {replies:?}") };
-        let Some(rtdb_adapter_api::v1::query_frame::Outcome::Page(page)) = &reply.outcome else { panic!("expected a page: {reply:?}") };
-        let [answer] = page.answers.as_slice() else { panic!("expected one unrestricted text answer: {page:?}") };
-        let Some(data::answer::Answer::Ranked(rows)) = &answer.answer else { panic!("expected a text answer: {answer:?}") };
-        let scores = score_bytes(&observations::ArrowRows::from_ipc(&rows.arrow_ipc), "_score");
-        assert_eq!(scores.len(), 1);
-        unrestricted_typed.push(scores[0]);
-    }
-    assert_ne!(unrestricted_sql[0], unrestricted_sql[1], "hidden rows change the unrestricted SQL corpus");
-    assert_ne!(unrestricted_typed[0], unrestricted_typed[1], "the hidden row in place one changes its unrestricted typed corpus");
-
-    let fuse = data::Query {
-        shape: Some(data::query::Shape::Fuse(data::query::Fuse {
-            components: ["report", "extra"].map(|probe| data::query::fuse::Component {
-                table: Some(table(TYPED_GOVERNED)),
-                partition_in: vec![bytes::Bytes::from_static(b"one"), bytes::Bytes::from_static(b"two")],
-                project: Some(data::Projection {
-                    projection: Some(data::projection::Projection::All(data::Empty {})),
-                }),
-                rank: Some(data::query::fuse::component::Rank::Text(text(probe))),
-                weight: Some(1.0),
-                ..Default::default()
-            }).into(),
-            limit: 16,
-            ..Default::default()
-        })),
-        ..Default::default()
-    };
-    let queries = vec![
-        typed_query(TYPED_GOVERNED, data::query::Shape::Text(text("report"))),
-        typed_query(TYPED_GOVERNED, data::query::Shape::Text(text("rep*"))),
-        fuse,
-    ];
-    let mut fused_scores = Vec::new();
-    for world in [&left, &right] {
-        let refusal = data_read(world.grpc.clone(), READER, MAIN, database_id(MAIN), queries.clone()).await.unwrap_err();
-        refusal.assert_no_data_visibility();
-        let sealed = world.sealed_ranked_page(queries.clone()).await;
-        fused_scores.push(assert_typed_score_bytes(&sealed, expected));
-    }
-    assert_eq!(fused_scores[0], fused_scores[1], "fusion scores of a sealed database");
-    left.stop().await;
-    right.stop().await;
-}
-
-#[tokio::test]
-async fn hidden_label_and_place_rows_do_not_change_wire_observations() {
-    check_two_worlds(Difference::HiddenLabels).await;
-}
 
 #[tokio::test]
 async fn rows_in_an_ungranted_database_do_not_change_wire_observations() {
@@ -935,27 +821,6 @@ async fn data_tenant_refusal_matches_an_absent_database() {
     absent.stop().await;
 }
 
-#[tokio::test]
-async fn restricted_catalog_projects_the_visible_schema() {
-    let left = World::start(Difference::HiddenLabels, false).await;
-    let right = World::start(Difference::HiddenLabels, true).await;
-    let mut pair = SqlPair::new(&left, &right).await;
-    pair.compare(
-        "SELECT column_name FROM information_schema.columns WHERE table_name = 'visible_rows' ORDER BY column_name",
-        true,
-        Expected::Rows(7),
-    )
-    .await;
-    for query in [
-        "SELECT table_name FROM information_schema.tables WHERE table_name = 'governed_rows'",
-        "SELECT column_name FROM information_schema.columns WHERE table_name = 'governed_rows'",
-    ] {
-        pair.compare(query, false, Expected::Rows(0)).await;
-    }
-    drop(pair);
-    left.stop().await;
-    right.stop().await;
-}
 
 #[tokio::test]
 async fn hidden_writes_do_not_change_reported_metric_values() {

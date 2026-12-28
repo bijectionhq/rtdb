@@ -133,17 +133,6 @@ impl ControlKeyBirths {
     }
 }
 
-/// The labels that a receipt lookup is held to under `scope`, or `None` where it sees every row.
-fn shown_labels<'a>(
-    scope: &'a ScopeFilter, public: &'a rtdb_domain::scope::ScopeGrant,
-) -> Option<&'a rtdb_domain::scope::ScopeGrant> {
-    match scope {
-        ScopeFilter::Unrestricted => None,
-        ScopeFilter::Scoped { labels } => Some(labels),
-        ScopeFilter::PublicOnly => Some(public),
-    }
-}
-
 fn unknown() -> Anomaly {
     Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(),
         "The original receipt directory cannot establish the key's outcome").with_prior_use_unknown()
@@ -256,8 +245,6 @@ impl KeyBirths for ControlKeyBirths {
         if birth.database().0 != original.uuid() { return Err(unknown()); }
         let scope = self.disclosure(principal, &birth).await?;
         let lost = self.log.loss_chain(birth.database().0).await?;
-        let public = rtdb_domain::scope::ScopeGrant::default();
-        let labels = shown_labels(&scope, &public);
         // The directory judges the key against its witnessed time before it reads the row, so an expired key is refused
         // here and a miss is never a collected receipt.
         let (history, found) = if let Some(chain) = &lost {
@@ -267,12 +254,12 @@ impl KeyBirths for ControlKeyBirths {
             self.require_successor_access(principal, successor, &scope).await?;
             let directory = self.directory(successor).await?;
             let history = require_history(Original::Lost, directory.position(), &birth)?;
-            (history, directory.inherited(chain, key, birth.namespace(), birth.anchor(), labels).await?)
+            (history, directory.inherited(chain, key, birth.namespace(), birth.anchor()).await?)
         } else {
             let directory = self.original_directory(birth.database()).await?;
             let original = if directory.ended() { Original::Ended } else { Original::Live };
             let history = require_history(original, directory.position(), &birth)?;
-            (history, directory.lookup(key, birth.namespace(), birth.anchor(), labels).await?)
+            (history, directory.lookup(key, birth.namespace(), birth.anchor()).await?)
         };
         self.require_unchanged(principal, key, &birth, lost.as_ref().map(|chain| Db(chain.successor())), &scope).await?;
         Ok(match found {

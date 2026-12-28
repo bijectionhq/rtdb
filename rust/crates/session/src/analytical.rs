@@ -58,14 +58,12 @@ pub trait StatelessAnalyticalPort: std::fmt::Debug + Send + Sync {
     ) -> Result<AnalyticalReadPermit>;
 
     /// Authorizes `principal` and opens a cut-pinned [`StatelessAnalyticalReader`] and [`HeldRead`]
-    /// for `database` at `cut` (or at the latest coalesced head when `cut` is `None`), optionally
-    /// narrowing the admitted `ScopeFilter` to `read_filter` fail-closed before opening storage.
+    /// for `database` at `cut` (or at the latest coalesced head when `cut` is `None`).
     async fn open_read(
         &self,
         database: &str,
         principal: &rtdb_trust::principal::Principal,
         cut: Option<rtdb_storage_encoding::coord::Cut>,
-        read_filter: Option<&std::collections::BTreeSet<Vec<u8>>>,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<OpenedStatelessRead>;
 }

@@ -61,12 +61,12 @@ pub(crate) fn is_nonzero(bytes: &[u8]) -> bool {
     false
 }
 
-/// Whether a database authorization that asks for Export satisfies the copy-export access and whole-label requirements.
+/// Whether a database authorization that asks for Export satisfies the copy-export access requirements.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (!needs_export || (admits_copy_export && all_labels)),
+    ensures out == (!needs_export || admits_copy_export),
 ))]
-pub(crate) fn export_admitted(needs_export: bool, admits_copy_export: bool, all_labels: bool) -> bool {
-    !needs_export || (admits_copy_export && all_labels)
+pub(crate) fn export_admitted(needs_export: bool, admits_copy_export: bool) -> bool {
+    !needs_export || admits_copy_export
 }
 
 /// Whether a copy-export permit binds the required rights, unrestricted reader scope, and matching member key.

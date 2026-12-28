@@ -302,7 +302,7 @@ fn held(principal: &Principal, name: &str) -> Held {
     let rights = principal.role_session().map_or_else(|| principal.rights_on(name), |capability| capability.rights());
     Held {
         reads: rights.contains(Right::Read), writes: rights.contains(Right::Write),
-        hands_off: principal.may_handoff_writer(name), every_row: principal.reader_scope(name) == ScopeFilter::Unrestricted,
+        hands_off: principal.may_handoff_writer(name), every_row: principal.reader_scope(name) == ScopeFilter::Database,
     }
 }
 
@@ -1347,7 +1347,7 @@ impl WriteCall {
     /// Whether the caller may learn the names of what others hold here: the census and pins. They belong to whoever
     /// may read the whole database.
     fn may_learn_names(&self) -> bool {
-        held(&self.principal, self.database.database_name()).reads && self.reader_scope() == ScopeFilter::Unrestricted
+        held(&self.principal, self.database.database_name()).reads && self.reader_scope() == ScopeFilter::Database
     }
 
     /// Raises the database's history floor to the batch at `request.floor` and answers the raise sealed: where it went,
@@ -1800,13 +1800,10 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let principal = |rights| configured_for_orders("reader", rights, &memory);
         let scoped = principal(read).await;
-        let unrestricted = principal(read.with(Right::ReadProtected)).await;
-        let protected_only = principal(RightSet::only(Right::ReadProtected)).await;
+        let unrestricted = principal(read).await;
         assert!(reads_every_place(true, held(&scoped, "orders")));
-        assert!(!reads_every_place(false, held(&scoped, "orders")));
         assert!(reads_every_place(false, held(&unrestricted, "orders")));
         assert!(!reads_every_place(false, held(&unrestricted, "other")));
-        assert!(!reads_every_place(false, held(&protected_only, "orders")));
         let every = proto::Selection { table: Some(proto::Table { schema: "app".into(), name: "rows".into() }), ..Default::default() };
         let follows_every_place = |selection: &proto::Selection| typed_wire::selection(selection).unwrap().every_place();
         assert!(follows_every_place(&every));
@@ -1818,9 +1815,9 @@ mod tests {
     async fn epoch_free_every_place_guards_require_write_and_unrestricted_read() {
         for (effective, admitted) in [
             (RightSet::DATABASE_ALL, true),
-            (RightSet::only(Right::Read).with(Right::ReadProtected), false),
-            (RightSet::only(Right::Write).with(Right::Read), false),
-            (RightSet::only(Right::Write).with(Right::ReadProtected), false),
+            (RightSet::only(Right::Read), false),
+            (RightSet::only(Right::Write).with(Right::Read), true),
+            (RightSet::only(Right::Write), false),
         ] {
             let principal = configured_for_orders("background", effective, &MemoryBudget::new(1 << 20)).await;
             assert_eq!(guard(true, false, held(&principal, "orders")), if admitted { Guard::Spanned } else { Guard::Refused });
@@ -1908,7 +1905,7 @@ mod tests {
                 cell: cell_name, pool_ceiling: rtdb_trust::acl::PoolCeiling::only(signed_pool),
                 subject_key: [9; 32], issued_at, expires_at: rtdb_value::timestamp::Timestamp(issued_at.0 + 30_000_000),
                 coverage: rtdb_trust::acl::Coverage::Database {
-                    id: TENANT.0, birth_key: vec![1], labels: rtdb_trust::acl::LabelCoverage::All,
+                    id: TENANT.0, birth_key: vec![1],
                 },
                 rights: rtdb_auth::RightSet::only(rtdb_auth::Right::Read).with(rtdb_auth::Right::Write), access: None,
             }, &issuer).unwrap();
@@ -1930,7 +1927,7 @@ mod tests {
         }
 
         async fn protected_reading(writer: &Arc<HostedDatabase>, epoch: Option<u64>) -> ReadCall {
-            let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
+            let rights = RightSet::only(Right::Read);
             let principal = configured_for_orders("client", rights, writer.memory()).await;
             let position = if epoch.is_some() {
                 writer.linearizable_head().await.unwrap().cut().basis.position()
@@ -2023,7 +2020,7 @@ mod tests {
             };
             writer.adapter_submit(
                 epoch, [7; 32], submit, None,
-                ScopeFilter::Unrestricted.for_decision(), &CancellationToken::new(),
+                ScopeFilter::Database.for_decision(), &CancellationToken::new(),
             ).await.unwrap();
 
             let component = |name: &str| Component {
@@ -2088,7 +2085,7 @@ mod tests {
                 epoch, [7; 32],
                 typed::Submit { blinding: None, database_id: rtdb_storage_encoding::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
                     guards, ops, within: None },
-                None, ScopeFilter::Unrestricted.for_decision(),
+                None, ScopeFilter::Database.for_decision(),
             );
             let table = TableName::new("app", "rows").unwrap();
             let registry = TableName::new("app", "grants").unwrap();
@@ -2329,7 +2326,7 @@ mod tests {
                     };
                     writer.adapter_submit(
                         epoch, [7; 32], request, None,
-                        ScopeFilter::Unrestricted.for_decision(), &CancellationToken::new(),
+                        ScopeFilter::Database.for_decision(), &CancellationToken::new(),
                     ).await.unwrap().0
                 }
             };
@@ -2443,7 +2440,7 @@ mod tests {
                     };
                     writer.adapter_submit(
                         epoch, [7; 32], request, None,
-                        ScopeFilter::Unrestricted.for_decision(), &CancellationToken::new(),
+                        ScopeFilter::Database.for_decision(), &CancellationToken::new(),
                     ).await.unwrap().0
                 }
             };
@@ -2708,7 +2705,7 @@ mod tests {
             let (writer, epoch, seat) = writer(&cell, &DueStore::in_memory()).await;
             let cancellation = CancellationToken::new();
             let capture = || writer.adapter_read_speculative(
-                vec![], Some(epoch), None, &ScopeFilter::Unrestricted, &cancellation, false,
+                vec![], Some(epoch), None, &ScopeFilter::Database, &cancellation, false,
             );
             let (_, held, _, _) = capture().await.unwrap();
             suspension::restrict_to_erasure(seat.maintenance()).await;
@@ -2796,7 +2793,7 @@ mod tests {
                 rtdb_domain::scope::DecisionScope::unrestricted(), &CancellationToken::new(),
             ).await.unwrap().0;
             assert!(matches!(receipt.adapter, Some(typed::Evidence::Applied { .. })));
-            let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
+            let rights = RightSet::only(Right::Read);
             let principal = configured_for_orders("reader", rights, writer.memory()).await;
             let call = |epoch| Call::unbound(
                 rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
@@ -2808,7 +2805,7 @@ mod tests {
             let port = FeedPort::new(opened, None);
             let mut pending = tokio::spawn(async move {
                 let mut interests = InterestIndex::default();
-                assert!(interests.register_authority(1, Admission { authority: interest, scope: ScopeFilter::Unrestricted, lapses_at: None }, None));
+                assert!(interests.register_authority(1, Admission { authority: interest, scope: ScopeFilter::Database, lapses_at: None }, None));
                 interests.register(1, every_row(), 1, None).unwrap();
                 let open = typed_changes();
                 port.change_page(FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, drain_through: None }).await
@@ -2940,7 +2937,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn typed_visibility_at_the_place_protects_reads_followers_changes_and_decisions() {
+        async fn table_tags_do_not_restrict_authorized_reads_followers_or_changes() {
             use rtdb_typed_model::submit as typed;
             use rtdb_typed_model::model::TableName;
             use crate::protocol::ChangeFeedPort;
@@ -2949,7 +2946,7 @@ mod tests {
             let registers = DueStore::in_memory();
             let (writer, epoch, _) = writer(&cell, &registers).await;
             let cancellation = CancellationToken::new();
-            let table = TableName::new("app", "governed").unwrap();
+            let table = TableName::new("app", "tagged").unwrap();
             let submit = |retry: u8, op| typed::Submit {
                 blinding: None,
                 database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
@@ -2999,12 +2996,12 @@ mod tests {
             };
             let refused = writer.adapter_submit(
                 epoch, [7; 32], guarded, None,
-                ScopeFilter::PublicOnly.for_decision(), &cancellation,
+                ScopeFilter::Denied.for_decision(), &cancellation,
             ).await.err().expect("unreadable winner refuses the guard");
             assert!(matches!(refusal_of(&refused), Reason::ProtectedRowUnreadable(_)));
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
-            let wire_table = proto::Table { schema: "app".into(), name: "governed".into() };
+            let wire_table = proto::Table { schema: "app".into(), name: "tagged".into() };
             let place = bytes::Bytes::from_static(b"home");
             let request = QueryRequest {
                 database: "orders".into(), selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(at)), wait_millis: 10_000,
@@ -3025,38 +3022,30 @@ mod tests {
             };
             let read = RightSet::only(Right::Read);
             let mut interests = InterestIndex::default();
-            for (id, (rights, count)) in [(read, 0), (read.with(Right::ReadProtected), 1)].into_iter().enumerate() {
-                for attachment in [&writer, &follower] {
-                    let bound = make_call(rights).await.bind_read(replica(Arc::clone(attachment), &request)).unwrap();
-                    let mut read = Arc::new(bound).checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
-                    let reply = read.next().await.unwrap().unwrap();
-                    assert!(matches!(&reply.answers[0].answer, Some(proto::answer::Answer::Count(n)) if *n == count));
-                    assert!(matches!(&reply.definitions[0].visible_by,
-                        Some(proto::table_def::VisibleBy::Visibility(label)) if label.column == "_key_prefix"));
-                }
-                let bound = make_call(rights).await.bind_read(replica(Arc::clone(&writer), &request)).unwrap();
-                let port = FeedPort::new(bound, None);
-                let admission = port.admit_authority(&proto::InterestAuthority::default()).await;
-                if count == 0 {
-                    assert_eq!(admission.err(), Some(Reason::Unsupported(proto::Unsupported {
-                        feature: "row-visibility".into(),
-                    })));
-                    continue;
-                }
-                let admission = admission.unwrap();
-                port.admit(&admission, &selection).await.unwrap();
-                let id = id as u64 + 1;
-                assert!(interests.register_authority(id, admission, None));
-                interests.register(id, selection.clone(), id, None).unwrap();
+            for attachment in [&writer, &follower] {
+                let bound = make_call(read).await.bind_read(replica(Arc::clone(attachment), &request)).unwrap();
+                let mut read = Arc::new(bound).checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
+                let reply = read.next().await.unwrap().unwrap();
+                assert!(matches!(&reply.answers[0].answer, Some(proto::answer::Answer::Count(n)) if *n == 1));
+                assert!(matches!(&reply.definitions[0].visible_by,
+                    Some(proto::table_def::VisibleBy::Visibility(label)) if label.column == "_key_prefix"));
             }
-            let bound = make_call(read.with(Right::ReadProtected)).await.bind_read(replica(writer, &request)).unwrap();
+            let bound = make_call(read).await.bind_read(replica(Arc::clone(&writer), &request)).unwrap();
+            let port = FeedPort::new(bound, None);
+            let admission = port.admit_authority(&proto::InterestAuthority::default()).await;
+            let admission = admission.unwrap();
+            port.admit(&admission, &selection).await.unwrap();
+            let id = 1;
+            assert!(interests.register_authority(id, admission, None));
+            interests.register(id, selection.clone(), id, None).unwrap();
+            let bound = make_call(read).await.bind_read(replica(writer, &request)).unwrap();
             let port = FeedPort::new(bound, None);
             let page = port.change_page(FeedRead {
                 interests: &interests, after: declaration.basis.position(), after_event: None, open: &typed_changes(), witness_after: None, drain_through: None,
             }).await.unwrap();
             let FeedPage::Read(answer, _) = page else { panic!("expected Changes page") };
             let RowChangeResponse::Page(page) = answer.split().0 else { panic!("expected a page of rows") };
-            assert_eq!(page.groups.iter().flat_map(|group| &group.events).map(|event| event.interest.unwrap()).collect::<Vec<_>>(), [2]);
+            assert_eq!(page.groups.iter().flat_map(|group| &group.events).map(|event| event.interest.unwrap()).collect::<Vec<_>>(), [1]);
         }
 
         /// A pool read of a database another node writes is served from its follower at an admitted cut at or above
@@ -3137,7 +3126,7 @@ mod tests {
 
                     },
                 }],
-            }, None, ScopeFilter::Unrestricted.for_decision(), &CancellationToken::new())
+            }, None, ScopeFilter::Database.for_decision(), &CancellationToken::new())
                 .await.unwrap();
             assert!(matches!(newer.adapter, Some(typed::Evidence::Applied { .. })));
             let followed = rtdb_database::DatabaseHandle::follow(Arc::new(cell.reader(DATABASE).await)).await.unwrap();
@@ -3186,11 +3175,11 @@ mod tests {
                 rtdb_adapter_feeds::feeds::AdapterReadEvidence::None,
                 rtdb_adapter_feeds::feeds::AdapterReadEvidence::Exact,
             ] {
-                let refused = follower.adapter_read(Vec::new(), None, evidence, &ScopeFilter::Unrestricted, &CancellationToken::new(), false).await.err()
+                let refused = follower.adapter_read(Vec::new(), None, evidence, &ScopeFilter::Database, &CancellationToken::new(), false).await.err()
                     .expect("a replica refuses a head read");
                 assert_eq!(refused.code, rtdb_history::attachment::errors::DATABASE_NOT_HELD);
             }
-            writer.adapter_read(Vec::new(), None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &ScopeFilter::Unrestricted, &CancellationToken::new(), false)
+            writer.adapter_read(Vec::new(), None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &ScopeFilter::Database, &CancellationToken::new(), false)
                 .await.expect("the writer answers a head read at its confirmed head");
         }
 

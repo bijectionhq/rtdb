@@ -144,7 +144,7 @@ pub(crate) fn bind_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan:
     };
     let source = context.catalog.database(database)?.source_for(&storage);
     let visibility = context.visibility().clone();
-    visibility.admit_table(snapshot.label_column(&scan.table.name.table).is_some())?;
+    visibility.admit_table()?;
     let confined = context.scan_iid_range;
     Ok(PartitionRead { snapshot, storage, scan, evaluator: execution, source, policy, bounds,
         pushdowns: None, canonical_entity_iids: false, visibility, confined, asked: Arc::default() })

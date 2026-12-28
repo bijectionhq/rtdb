@@ -129,7 +129,7 @@ impl<'a> OrderedRanges<'a> {
     }
 
     /// The newest-first history visible at the cut, with masked coverage preserved for the table's row access.
-    pub fn history(&self, table: &TableRef, events: &[StoredEvent], access: RowAccess<'_>) -> Vec<StoredEvent> {
+    pub fn history(&self, table: &TableRef, events: &[StoredEvent], access: RowAccess) -> Vec<StoredEvent> {
         let erased_from = SeenRangeErase::of(events);
         events.iter()
             .filter(|event| step::shown_at(event.system_from.0, self.cut.system_time.0, erased_from.covers(event)))
@@ -162,7 +162,7 @@ impl<'a> OrderedRanges<'a> {
     }
 
     pub fn text_statistics(
-        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_domain::scope::RowAccess<'_>, live_at: Timestamp, limit: usize,
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_domain::scope::RowAccess, live_at: Timestamp, limit: usize,
     ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
         text_statistics(self.head.fold(), &self.erasures, self.cut, key, place, terms, access, live_at, limit)
     }
@@ -211,7 +211,7 @@ impl<'a> OrderedRanges<'a> {
 
 pub fn text_statistics(
     head: &HeadState, erasures: &LineageErasures, cut: Cut, key: &SectionKey, place: &[u8], terms: &[&[u8]],
-    access: rtdb_domain::scope::RowAccess<'_>, live_at: Timestamp, limit: usize,
+    access: rtdb_domain::scope::RowAccess, live_at: Timestamp, limit: usize,
 ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
     rtdb_fold_persisted::read::published_text_statistics_at_clock(
         head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, live_at, limit,
@@ -455,8 +455,7 @@ mod tests {
         let older = event(10, StoredOperation::Put(Default::default()));
         let history = [redacted.clone(), older.clone()];
         assert_eq!(ordered.history(&table, &history, RowAccess::All), history);
-        let labels = BTreeSet::from([vec![1]]);
-        let restricted = ordered.history(&table, &history, RowAccess::Labels(&labels));
+        let restricted = ordered.history(&table, &history, RowAccess::Hidden);
         assert_eq!(restricted, [StoredEvent { operation: StoredOperation::DELETE, ..redacted }, older]);
         assert!(visible(&restricted, Timestamp(25), |_| None).is_none());
         assert_eq!(visible(&restricted, Timestamp(35), |_| None), Some(&restricted[1]));

@@ -101,26 +101,8 @@ pub fn key_range_memory_bytes(start_len: usize, end_len: usize) -> usize {
     }
 }
 
-/// Saturating memory charge for one label entry (`capacity + 32`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out >= 32,
-        out >= capacity,
-        (capacity as int + 32 <= usize::MAX as int)
-            ==> out as int == capacity as int + 32,
-        (capacity as int + 32 > usize::MAX as int)
-            ==> out == usize::MAX,
-))]
-pub fn label_entry_memory_bytes(capacity: usize) -> usize {
-    if capacity <= usize::MAX - 32 {
-        capacity + 32
-    } else {
-        usize::MAX
-    }
-}
-
-/// Whether a right counts for an operation on a whole database: the actor is known, holds it, and sees every label.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (known && holds && all_labels)))]
-pub fn over_whole_database(known: bool, holds: bool, all_labels: bool) -> bool {
-    known && holds && all_labels
+/// Whether a right counts for an operation on a whole database: the actor is known, holds it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (known && holds)))]
+pub fn over_whole_database(known: bool, holds: bool) -> bool {
+    known && holds
 }

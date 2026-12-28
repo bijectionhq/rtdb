@@ -18,7 +18,7 @@ impl BoundHeads {
         let queries = request.queries;
         let (admitted, pool, scope) = self.sealed_read_scope(id).await?;
         // The page shows the seal evidence of its whole cut, so its reader sees every row of the database that `id` opens.
-        if scope != ScopeFilter::Unrestricted { return Err(Reason::Unauthorized(Default::default())); }
+        if scope != ScopeFilter::Database { return Err(Reason::Unauthorized(Default::default())); }
         let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, admitted).await.map_err(sealed_error())?;
         let tokens = sealed.read_tokens();

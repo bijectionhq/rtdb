@@ -42,7 +42,7 @@ mod tests {
                         assert_eq!((page.index.as_str(), page.predicate_in_ranges()), ("kept", true));
                     }
                     Shape::CompleteGroups { .. } => {
-                        let plan = seek::aggregate_index(&def, &query, None).expect("the view covers the groups");
+                        let plan = seek::aggregate_index(&def, &query).expect("the view covers the groups");
                         assert_eq!((plan.name, plan.predicate_in_ranges), ("kept", true));
                     }
                     Shape::Total { index, group, .. } => assert_eq!((index.as_str(), group.as_slice()), ("kept", std::slice::from_ref(&scope))),

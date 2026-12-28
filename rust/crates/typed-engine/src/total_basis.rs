@@ -20,7 +20,7 @@ pub struct TotalBasis<'a> {
     predicate: &'a Predicate,
     /// The places that the memberships of the predicate resolve to, where it has one.
     members: Option<&'a BTreeSet<Vec<u8>>>,
-    access: RowAccess<'a>,
+    access: RowAccess,
     place_is_label: bool,
     folds: bool,
     pub(crate) carry: Carry,
@@ -33,7 +33,7 @@ impl<'a> TotalBasis<'a> {
     /// where `kind` is no total.
     pub(crate) fn new(
         kind: &IndexKind, predicate: &'a Predicate, members: Option<&'a BTreeSet<Vec<u8>>>, frame: Option<TotalFrame>,
-        live_at: Timestamp, access: RowAccess<'a>, visibility: Option<&str>,
+        live_at: Timestamp, access: RowAccess, visibility: Option<&str>,
     ) -> Option<Self> {
         let IndexKind::Total { group_by, sums, keeps_erased, on_expire, .. } = kind else { return None };
         let folds = *on_expire == OnExpire::Fold;
@@ -53,7 +53,7 @@ impl<'a> TotalBasis<'a> {
     /// where the witness follows no total of `def`.
     pub fn of_witness(
         witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, predicate: &'a Predicate, def: &TableDef, generation: u64,
-        access: RowAccess<'a>, visibility: Option<&str>,
+        access: RowAccess, visibility: Option<&str>,
     ) -> Option<Self> {
         let footprint = witness.footprint();
         let followed = footprint.summary_section()?;
@@ -106,21 +106,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_reader_of_labels_counts_a_folding_total_only_where_the_place_is_its_label() {
-        let read = BTreeSet::from([b"one".to_vec()]);
-        let predicate = at(&[b"one", b"two"]);
-        let basis = |on_expire, visibility| TotalBasis::new(
-            &total(on_expire), &predicate, None, None, Timestamp(9), RowAccess::Labels(&read), Some(visibility),
-        ).unwrap();
-        let by_place = basis(OnExpire::Fold, KEY_PREFIX);
-        assert!(by_place.counts(&row(b"one", Some(5))) && by_place.carries_at(b"one"));
-        assert!(!by_place.counts(&row(b"two", None)) && !by_place.carries_at(b"two"));
-        let by_column = basis(OnExpire::Fold, "label");
-        assert!(!by_column.counts(&row(b"one", None)) && !by_column.carries_at(b"one"));
-        let live = basis(OnExpire::Drop, "label");
-        assert!(live.counts(&row(b"one", None)) && !live.counts(&row(b"one", Some(5))) && !live.carries_at(b"one"));
-    }
 
     #[test]
     fn a_carry_is_counted_only_at_a_resolved_member() {

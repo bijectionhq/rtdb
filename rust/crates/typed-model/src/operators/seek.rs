@@ -6,7 +6,7 @@ use crate::{
     key_walk::{self, KeyIs}, model::{ColumnType, IndexKind, Row, TableDef, Value},
     operators::query::tuple_expr::WrittenValue, ordered_merge::{page, step_parts::unless_empty},
     query::{tuple_expr::number_form, Measure, Query, Shape},
-    read::{point_ids::point_ids, read_step, reader_reach::{ScopeReach, serves_in_order}},
+    read::{point_ids::point_ids, read_step, reader_reach::ScopeReach},
     seek::{aggregate_prefix, conjuncts, ordered_tuple_key, reach::prefixed, sought_posting, AggregateFields, AggregatePrefix, Posting},
 };
 pub use crate::ordered_merge::observed::OrderedRun;
@@ -31,16 +31,15 @@ pub fn place_rows(place: &[u8]) -> KeyRange { prefixed(row_key(place, &[])) }
 pub fn place_entries(place: &[u8]) -> KeyRange { prefixed(ordered_component(place)) }
 
 /// A scope on the place label can read ordered sections over an exact, fully admitted place selection.
-pub fn ordered_rows_admitted(predicate: &crate::filter::Predicate, visibility: Option<&str>, access: RowAccess<'_>) -> bool {
+pub fn ordered_rows_admitted(predicate: &crate::filter::Predicate, visibility: Option<&str>, access: RowAccess) -> bool {
     let places = predicate.closed_partitions();
     let all_labelled = places.is_some_and(|places| places.iter().all(|place| !place.is_empty() && access.admits(Some(place))));
     serves_in_order(scope_reach(access), visibility == Some(crate::model::KEY_PREFIX), places.is_some(), all_labelled)
 }
 
-pub fn scope_reach(access: RowAccess<'_>) -> ScopeReach {
+pub fn scope_reach(access: RowAccess) -> ScopeReach {
     match access {
         RowAccess::All => ScopeReach::Every,
-        RowAccess::Labels(_) => ScopeReach::Labelled,
         RowAccess::Hidden => ScopeReach::Nothing,
     }
 }
@@ -155,50 +154,6 @@ fn aggregate_shape_targets<'a>(
     }
 }
 
-fn aggregate_label_constraint<'a>(
-    def: &TableDef,
-    query: &Query,
-    filter: Option<&Filter>,
-    labels: Option<(&'a str, &BTreeSet<Vec<u8>>)>,
-) -> Option<Option<(&'a str, BTreeSet<WrittenValue>)>> {
-    let Some((name, labels)) = labels else { return Some(None); };
-    let is_count = matches!(query.shape, Shape::Count | Shape::CompleteCount);
-    let ordered_ok = ordered_rows_admitted(
-        &query.predicate, Some(crate::model::KEY_PREFIX), rtdb_domain::scope::RowAccess::Labels(labels),
-    );
-    match seek_step::place_label_count_verdict(name == crate::model::KEY_PREFIX, is_count, ordered_ok) {
-        seek_step::PlaceLabelCountVerdict::AdmittedPlaceCount => return Some(None),
-        seek_step::PlaceLabelCountVerdict::Refused => return None,
-        seek_step::PlaceLabelCountVerdict::PassThrough => {}
-    }
-    aggregate_stored_label_values(def, filter, name, labels).map(Some)
-}
-
-fn label_value_ctor(ty: &ColumnType) -> Option<fn(Vec<u8>) -> Value> {
-    match ty {
-        ColumnType::Binary => Some(Value::Binary),
-        ColumnType::Id => Some(Value::Id),
-        _ => None,
-    }
-}
-
-fn aggregate_stored_label_values<'a>(
-    def: &TableDef,
-    filter: Option<&Filter>,
-    name: &'a str,
-    labels: &BTreeSet<Vec<u8>>,
-) -> Option<(&'a str, BTreeSet<WrittenValue>)> {
-    let column = def.column(name)?;
-    if !column.has_stored_label_key() { return None; }
-    let value = label_value_ctor(&column.ty)?;
-    let pinned = filter.and_then(|filter| pinned(filter, name));
-    let admitted = labels.iter().filter(|label| !label.is_empty())
-        .filter_map(|label| WrittenValue::of(value(label.clone())).ok())
-        .filter(|value| pinned.as_ref().is_none_or(|pinned| pinned.contains(value)))
-        .take(MAX_ORDERED_PREFIXES + 1).collect::<BTreeSet<_>>();
-    Some((name, admitted))
-}
-
 fn aggregate_measure_covered(def: &TableDef, columns: &[String], measure: &Measure) -> bool {
     match measure {
         Measure::Count => true,
@@ -274,11 +229,9 @@ fn aggregate_candidate<'a>(
     keys: &[String],
     measures: &[Measure],
     filter: Option<&Filter>,
-    labels: Option<(&str, &BTreeSet<WrittenValue>)>,
 ) -> Option<(AggregateIndex<'a>, (usize, bool, std::cmp::Reverse<usize>))> {
-    let (sets, next) = ordered_constraints_with(columns, filter, labels);
+    let (sets, next) = ordered_constraints(columns, filter);
     let pinned = sets.len();
-    if let Some((label, _)) = labels && !columns.iter().take(pinned).any(|column| column == label) { return None; }
     let bounded = seek_step::next_range_bounded(next.0.is_empty(), next.1.is_empty());
     let predicate_in_ranges = ranges_enforce(columns, pinned, &next, filter);
     let (summary_fields, summary_id) = aggregate_summary_fields(columns, keys, measures, predicate_in_ranges, filter)?;
@@ -292,16 +245,14 @@ fn aggregate_candidate<'a>(
 /// Chooses a section covering every column the predicate and measurements observe.
 /// A floating sum keeps the row path, because a section fragment carries no exact floating state.
 pub fn aggregate_index<'a>(
-    def: &'a TableDef, query: &Query, labels: Option<(&str, &BTreeSet<Vec<u8>>)>,
+    def: &'a TableDef, query: &Query,
 ) -> Option<AggregateIndex<'a>> {
     let (keys, measures) = aggregate_shape_targets(&query.shape)?;
     let filter = query.predicate.row_filter();
-    let label_constraint = aggregate_label_constraint(def, query, filter, labels)?;
     ordered_indexes(def)
         .filter(|(_, columns)| aggregate_index_covers(def, columns, keys, measures, filter))
         .filter_map(|(name, columns)| {
-            let labels = label_constraint.as_ref().map(|(name, values)| (*name, values));
-            aggregate_candidate(name, columns, keys, measures, filter, labels)
+            aggregate_candidate(name, columns, keys, measures, filter)
         })
         .max_by_key(|(_, quality)| *quality)
         .map(|(plan, _)| plan)
@@ -684,19 +635,10 @@ fn restricted_columns(columns: &[String], filter: &Filter) -> Option<(Vec<BTreeS
 }
 
 fn ordered_constraints(columns: &[String], filter: Option<&Filter>) -> (Vec<BTreeSet<WrittenValue>>, KeyRange) {
-    ordered_constraints_with(columns, filter, None)
-}
-
-fn ordered_constraints_with(
-    columns: &[String], filter: Option<&Filter>, labels: Option<(&str, &BTreeSet<WrittenValue>)>,
-) -> (Vec<BTreeSet<WrittenValue>>, KeyRange) {
     let mut sets = Vec::new();
     let mut product = 1usize;
     for column in columns {
-        let values = match labels {
-            Some((name, values)) if column == name => Some(values.clone()),
-            _ => filter.and_then(|filter| pinned(filter, column)),
-        };
+        let values = filter.and_then(|filter| pinned(filter, column));
         let Some(values) = values else { break };
         let Some(next) = seek_step::prefix_product_step(product, values.len()) else { break };
         product = next;
@@ -988,7 +930,7 @@ mod tests {
             section_after: None,
         };
         let def = parts_table();
-        let plan = aggregate_index(&def, &query, None).unwrap();
+        let plan = aggregate_index(&def, &query).unwrap();
         assert!(plan.predicate_in_ranges);
         assert_eq!(plan.name, "by_part");
         let ranges = plan.window.ranges(b"home").collect::<Vec<_>>();
@@ -1011,58 +953,12 @@ mod tests {
             predicate: every_place(Some(Filter::And(vec![Filter::And(vec![prefix.clone(), rank.clone()])]))),
             shape: Shape::Count, staged: Default::default(), section_after: None,
         };
-        let plan = aggregate_index(&def, &query, None).unwrap();
+        let plan = aggregate_index(&def, &query).unwrap();
         assert!(plan.predicate_in_ranges);
         assert_eq!(plan.name, "by_part_rank");
         for filter in [Filter::Or(vec![prefix.clone(), rank]), Filter::Not(Box::new(prefix))] {
             assert!(matches!(read_seek(&def, Some(&filter)), ReadSeek::Places));
         }
-    }
-
-    #[test]
-    fn place_scoped_count_replays_only_explicit_admitted_places() {
-        let def = parts_table();
-        let admitted = BTreeSet::from([vec![], b"home".to_vec()]);
-        let labels = Some((crate::model::KEY_PREFIX, &admitted));
-        let mut query = Query {
-            predicate: every_place(None), shape: Shape::CompleteCount, staged: Default::default(), section_after: None,
-        };
-        assert!(aggregate_index(&def, &query, labels).is_none());
-        query.predicate.partition_in.insert(b"home".to_vec());
-        assert!(aggregate_index(&def, &query, labels).is_some());
-        for hidden in [vec![], b"away".to_vec()] {
-            query.predicate.partition_in.insert(hidden.clone());
-            assert!(aggregate_index(&def, &query, labels).is_none());
-            query.predicate.partition_in.remove(&hidden);
-        }
-    }
-
-    #[test]
-    fn a_scoped_aggregate_requires_a_pinned_stored_label() {
-        use crate::model::IndexDef;
-
-        let labels = BTreeSet::from([vec![], b"allow".to_vec()]);
-        let query = Query {
-            predicate: every_place(None), shape: Shape::Count, staged: Default::default(), section_after: None,
-        };
-        let mut def = parts_table();
-        let field = |value: &[u8]| Value::Binary(value.to_vec());
-        let plan = aggregate_index(&def, &query, Some(("part", &labels))).unwrap();
-        let ranges = plan.window.ranges(b"home").collect::<Vec<_>>();
-        assert_eq!(ranges, vec![ordered_prefix(b"home", &[field(b"allow")]).unwrap()]);
-
-        def.indexes = vec![IndexDef {
-            name: "by_rank_part".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "part".into()] },
-        }];
-        assert!(aggregate_index(&def, &query, Some(("part", &labels))).is_none());
-        let mut query = query;
-        query.predicate.filter = Some(Filter::Compare { column: Column::Field("rank".into()), op: Compare::Eq, value: Value::Int64(3) });
-        let plan = aggregate_index(&def, &query, Some(("part", &labels))).unwrap();
-        assert_eq!(plan.window.ranges(b"home").collect::<Vec<_>>(), vec![
-            ordered_prefix(b"home", &[Value::Int64(3), field(b"allow")]).unwrap(),
-        ]);
-        def.columns.iter_mut().find(|column| column.name == "part").unwrap().backfill = Some(field(b"allow"));
-        assert!(aggregate_index(&def, &query, Some(("part", &labels))).is_none());
     }
 
     #[test]
@@ -1094,7 +990,7 @@ mod tests {
                     staged: Default::default(),
                     section_after: None,
                 };
-                let aggregate = aggregate_index(&def, &query, None).unwrap();
+                let aggregate = aggregate_index(&def, &query).unwrap();
                 assert!(aggregate.predicate_in_ranges);
                 for value in values.iter().chain([&Value::Null]) {
                     let matches = filter.matches_columns(&|_| value.clone());

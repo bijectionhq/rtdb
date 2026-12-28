@@ -156,7 +156,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     let channel = rtdb_grpc::client::channel(tonic::transport::Endpoint::from_static("http://api.memory.localhost"), tls).await.unwrap();
     let mut client = rtdb_adapter_api::PeerPortClient::new(channel.clone());
     let holder = rtdb_crypto::ConnectionProof::from_x509_der(cert.der()).unwrap().key().unwrap();
-    let chain = assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::Read).with(Right::ReadProtected), Access::READ, media.effects.wall().now());
+    let chain = assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::Read), Access::READ, media.effects.wall().now());
     let root = nodes[0].1.attach("family-root").await.unwrap();
     let root_id = root.serving_scope().r#ref.database_id;
     let founder = rtdb_cell_registers::records::ControlRecords::new(media.registers.clone())
@@ -210,7 +210,6 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     let now = media.effects.wall().now();
     let grant = move |database: Db, rights: RightSet, access: Access| assignment_chain(&signer, holder, Coverage::Database {
         id: *database.0.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], database.0),
-        labels: rtdb_trust::acl::LabelCoverage::All,
     }, rights, access, now);
     let result = exercise(FamilyIngress { authorization: OWNER, channel, root_id, local_id, writer, grant: Box::new(grant) }).await;
     drop(root);

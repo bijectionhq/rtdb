@@ -26,8 +26,6 @@ pub mod node_runtime;
 mod scoped_writer;
 pub use scoped_writer::{NativeWrite, TransactionWriter};
 
-mod visibility;
-pub use visibility::ServingScope;
 
 pub mod snapshot_token;
 pub mod statement_settings;

@@ -380,7 +380,7 @@ impl QueryContext {
 
     /// `error` as the end of this context's query ([`rtdb_budget::memory::end_of_read`]).
     pub fn ended_by(&self, error: Anomaly) -> Anomaly {
-        let unrestricted = matches!(self.visibility, rtdb_domain::scope::StatementScope::Query(rtdb_domain::scope::ScopeFilter::Unrestricted));
+        let unrestricted = matches!(self.visibility, rtdb_domain::scope::StatementScope::Query(rtdb_domain::scope::ScopeFilter::Database));
         match context_step::ended_by_action(self.one_read, unrestricted) {
             context_step::EndedByAction::PassThrough => error,
             context_step::EndedByAction::EndRead { sees_every_row } => rtdb_budget::memory::end_of_read(error, sees_every_row),
@@ -666,7 +666,7 @@ async fn a_materialized_result_rechecks_its_guard_without_pinning_the_source_fil
     let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), DatabaseSnapshot::from_read(
         rtdb_fold_persisted::read::over_bare_snapshot(snapshot), storage, crate::open_source,
     ))]))?;
-    let context = QueryContext::new(catalog, MemoryBudget::new(4 << 20), Timestamp(1), "UTC", rtdb_domain::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
+    let context = QueryContext::new(catalog, MemoryBudget::new(4 << 20), Timestamp(1), "UTC", rtdb_domain::scope::ScopeFilter::Database, QueryOptions::default(), &CancellationToken::new())?;
     let source = Arc::downgrade(&context.catalog.database("rtdb")?.storage);
 
     let interrupted = context.execution_child();
@@ -771,7 +771,7 @@ mod accelerator_tests {
             let memory = MemoryBudget::new(1 << 24);
             let context = QueryContext::new(
                 catalog(parts)?, Arc::clone(&memory), Timestamp(100), "UTC",
-                rtdb_domain::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new(),
+                rtdb_domain::scope::ScopeFilter::Database, QueryOptions::default(), &CancellationToken::new(),
             )?;
             let parameters = Arc::new(rtdb_eval::parameters::BoundParameters::infer(vec![], &memory)?);
             let runtime = rtdb_query_operators::EmittedRelation::derive(Arc::clone(&zero), parameters.types(), &memory)?;
@@ -894,7 +894,7 @@ async fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_
         let parent = CancellationToken::new();
         let owner = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);
-        let context = QueryContext::hosted(catalog, QueryHost::detached(), crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC", crate::Asker::nobody(), rtdb_domain::scope::ScopeFilter::Unrestricted, DeliveryGuard::Unguarded(Unguarded::Internal)), Arc::clone(&memory), QueryOptions::default(), &parent, &owner)?;
+        let context = QueryContext::hosted(catalog, QueryHost::detached(), crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC", crate::Asker::nobody(), rtdb_domain::scope::ScopeFilter::Database, DeliveryGuard::Unguarded(Unguarded::Internal)), Arc::clone(&memory), QueryOptions::default(), &parent, &owner)?;
         let execution = context.execution_child();
         let mut writer = context.spill.create(&context.memory).await?;
         writer.write_frame(b"first".to_vec()).await?;

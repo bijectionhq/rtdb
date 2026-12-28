@@ -391,7 +391,7 @@ impl WaveWindow {
             prepared.reads.bytes() as u64, prepared.admission.charged(), prepared.reads.cut() == self.initial_predecessor,
         );
         let staging_room = decisions_w30_step::room_after(admission.staging_room(), charge);
-        let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { self.base_features };
+        let features = self.base_features;
         let write_ctx = rtdb_tx::decide::WriteContext::new(features, input.claims, authority)
             .with_visibility(input.order.visibility())
             .with_counter_epoch(writer_epoch.epoch);
@@ -657,7 +657,7 @@ impl Writes<'_> {
         let witnessed = self.database.write_view().write_witness(request).await?;
         let features = self.database.write_view().write_features();
         let kernel = self.fresh_kernel(request).await?;
-        let write_features = if scope.and_then(|authority| authority.labels).is_some() { SCOPED_FEATURES } else { features };
+        let write_features = features;
         if request.validates_only() {
             let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
             let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(order.visibility())
@@ -779,7 +779,7 @@ impl Writes<'_> {
     async fn decide_validates_only(
         &mut self,
         request: &GuardedWrite,
-        scope: Option<WriteAuthority<'_>>,
+        scope: Option<WriteAuthority>,
         witnessed: Option<rtdb_log::Witnessed>,
         buffers: &Arc<BufferPool>,
         admission: Admission,
@@ -889,7 +889,7 @@ impl Writes<'_> {
         }
         let family_mask_read = pass.closure.as_ref().map_err(Clone::clone)?;
         let authority = order.authority();
-        let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { pass.features };
+        let features = pass.features;
         let (admission, request_matched) = self.database.write_view().admit_prepared(request, prefetched.as_ref(), 0)?;
         let writer_epoch = self.database.authority()?;
         let stream = self.database.require_prefix()?.stream;
@@ -1427,11 +1427,6 @@ impl WriterCore {
                 Err(error) => self.recover_or_answer(error, started).await?,
             }
         };
-        if !matches!(order, TransactionOrder::Granted { .. } | TransactionOrder::Typed { grant: Some(_), .. }) {
-            let recorded = decision_step::serial_answer_is_recorded(resolved.new_position.is_some(), resolved.receipt.replayed);
-            resolved.receipt = self.write_view().project_answer(resolved.receipt, order.authority()).await
-                .map_err(|error| if recorded { error.with_prior_use_unknown() } else { error })?;
-        }
         if decisions_w30_step::needs_live_seat(request.validates_only(), resolved.receipt.replayed) {
             self.require_live_seat().map_err(interrupted)?;
         }
@@ -1525,7 +1520,7 @@ impl WriterCore {
         };
         match verdict {
             Some(Ok(receipt)) => Ok(Some(receipt)),
-            Some(Err(receipt)) => Err(Box::pin(view.retry_conflict(receipt, order.authority(), request)).await),
+            Some(Err(receipt)) => Err(Box::pin(view.retry_conflict(receipt)).await),
             None => {
                 self.require_unfenced(request)?;
                 self.require_fresh_transaction_order(request, order).await?;
@@ -1692,12 +1687,10 @@ impl WriterCore {
         &mut self, request: &GuardedWrite, order: TransactionOrder<'_>,
         premises: rtdb_tx_contract::premises::FreshPremises<'_>,
     ) -> Result<Planned> {
-        let scope = order.authority();
         let claims = verify_claims_in(
             self.options.database,
             self.tokens.as_ref(),
             request.claims(),
-            scope.and_then(|authority| authority.labels),
         )
         .await;
         let decided = match self.writes().decide_fresh(request, order, &claims, None, premises).await {
@@ -2016,12 +2009,9 @@ pub(super) mod tests {
         cell.create(DATABASE).await;
         let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
         let request = put(1, 1, "scoped");
-        let labels = ScopeGrant::default();
-        let visibility = rtdb_domain::scope::ScopeFilter::scoped(labels.clone()).for_decision();
-        let scope = Scope { labels, namespace: [7; 32], visibility };
-        let namespace = scope.namespace;
+        let namespace = [7; 32];
         let work = Work {
-            request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope, oneshot::channel().0),
+            request, claims: VerifiedClaims::default(), origin: Origin::Admitted { visibility: DecisionScope::unrestricted(), namespace: Some([7; 32]), reply: oneshot::channel().0 },
             prefetched: None, timing: None, preparation: Preparation::Initial,
         };
         let work = handle.prepare_work(Box::new(work)).await.unwrap();

@@ -6,7 +6,7 @@ use rtdb_crypto::signed::Signed;
 use rtdb_domain::names::RootId;
 use rtdb_history::lineage::BirthStatement;
 use rtdb_store::register::RegisterStore;
-use rtdb_trust::acl::{Coverage, LabelCoverage, PoolCeiling};
+use rtdb_trust::acl::{Coverage, PoolCeiling};
 use rtdb_auth::token::DatabaseClaims;
 use rtdb_crypto::evidence::PoolSigner;
 use rtdb_trust::{
@@ -104,7 +104,7 @@ impl Fixture {
 }
 
 pub(in crate::lifecycle) fn over(database: Db, birth_key: &[u8]) -> Coverage {
-    Coverage::Database { id: database.0.into_bytes(), birth_key: birth_key.to_vec(), labels: LabelCoverage::All }
+    Coverage::Database { id: database.0.into_bytes(), birth_key: birth_key.to_vec() }
 }
 
 #[tokio::test]

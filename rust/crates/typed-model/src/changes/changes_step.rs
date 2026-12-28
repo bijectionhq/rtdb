@@ -12,36 +12,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Pure tag mirroring `rtdb_domain::scope::RowAccess`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum RowAccessTag {
-    All,
-    Hidden,
-    Labels,
-}
-
-/// Pure tag mirroring `erase_notice::Reader`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum EraseReaderTag {
-    Every,
-    Nothing,
-    Labels,
-}
-
-/// Pure tag mirroring `erase_notice::Remains`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum RemainsTag {
-    Place(bool),
-    Recorded(bool),
-    Unknown,
-}
-
 /// Pure tag mirroring `ChangeAction`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -137,12 +107,6 @@ pub(crate) fn keyed_place_valid(bytes: usize, limit: usize) -> bool {
     bytes != 0 && bytes <= limit
 }
 
-/// A marker has no surviving labels with which to admit a restricted reader.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> governed && !unrestricted))]
-pub fn marker_visible(governed: bool, unrestricted: bool) -> bool {
-    !governed || unrestricted
-}
-
 /// A point transition has at most one predecessor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> !valid_time && before <= 1,
@@ -221,50 +185,6 @@ pub(crate) fn series_event_total_bytes(
 ))]
 pub(crate) fn series_unit_entry_bytes(unit_len: usize) -> usize {
     unit_len.saturating_add(32)
-}
-
-/// Classifies the erase-notice reader role from table row access and whether label sets are empty.
-#[cfg_attr(verus_keep_ghost, verus_spec(reader =>
-    ensures
-        (access is All) ==> (reader is Every),
-        (access is Hidden) ==> (reader is Nothing),
-        (access is Labels && labels_empty) ==> (reader is Nothing),
-        (access is Labels && !labels_empty) ==> (reader is Labels),
-))]
-pub(crate) fn erase_reader_tag(access: RowAccessTag, labels_empty: bool) -> EraseReaderTag {
-    match access {
-        RowAccessTag::All => EraseReaderTag::Every,
-        RowAccessTag::Hidden => EraseReaderTag::Nothing,
-        RowAccessTag::Labels => {
-            if labels_empty {
-                EraseReaderTag::Nothing
-            } else {
-                EraseReaderTag::Labels
-            }
-        }
-    }
-}
-
-/// Determines the `Remains` classification for an erased row given place visibility and recorded label match.
-#[cfg_attr(verus_keep_ghost, verus_spec(rem =>
-    ensures
-        by_place ==> (rem == RemainsTag::Place(place_admitted)),
-        !by_place ==> (recorded matches Some(names) ==> (rem == RemainsTag::Recorded(names))),
-        (!by_place && recorded is None) ==> (rem is Unknown),
-))]
-pub(crate) fn erased_row_remains_tag(
-    by_place: bool,
-    place_admitted: bool,
-    recorded: Option<bool>,
-) -> RemainsTag {
-    if by_place {
-        RemainsTag::Place(place_admitted)
-    } else {
-        match recorded {
-            Some(names) => RemainsTag::Recorded(names),
-            None => RemainsTag::Unknown,
-        }
-    }
 }
 
 /// Whether a change action carries a point coalescing key `(place, id)`.

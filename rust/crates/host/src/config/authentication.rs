@@ -227,7 +227,7 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
     let mut grant = YamlFields::new(value, "database grant")?;
     let access = grant_access(&grant.required_string("access")?)?;
     let tables = grant.sequence("tables")?;
-    let control = step::enabled(grant.boolean("control")?);
+    let control = step::enabled(grant.boolean("control")?) || matches!(access, Access::Admin);
     let erase = step::enabled(grant.boolean("erase")?);
     if grant.take("export").is_some() {
         return Err(invalid("A database grant has no 'export': copy grants require a capability"));
@@ -237,11 +237,11 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
         return table_grant(access, control, erase, tables);
     }
     let given = stated_grant::give(Stated {
-        access, all_labels: true, read_labels: false, write_labels: false, control, erase,
+        access, control, erase,
     }).map_err(|why| invalid(why.reason()))?;
     let rights: RightSet = [
         (given.read, Right::Read), (given.write, Right::Write), (given.handoff, Right::HandoffWriter),
-        (given.footprint, Right::ReadFootprint), (given.protected, Right::ReadProtected),
+        (given.footprint, Right::ReadFootprint),
         (given.erase, Right::Erase),
     ].into_iter().filter_map(|(held, right)| step::held_right(held, right)).collect();
     let policy = PolicyGrant::rights(rights);
@@ -264,8 +264,10 @@ fn grant_access(name: &str) -> Result<Access> {
         "DENY" => Ok(Access::Deny),
         "READ" => Ok(Access::Read),
         "READ_AND_HANDOFF_WRITER" => Ok(Access::ReadAndHandoffWriter),
+        "ADMIN" => Ok(Access::Admin),
+        "ERASE" => Ok(Access::Erase),
         "READ_WRITE" => Ok(Access::ReadWrite),
-        _ => Err(invalid("A grant's access is DENY, READ, READ_AND_HANDOFF_WRITER or READ_WRITE")),
+        _ => Err(invalid("A grant's access is DENY, READ, READ_AND_HANDOFF_WRITER, READ_WRITE, ADMIN or ERASE")),
     }
 }
 
@@ -415,9 +417,10 @@ users: {{kernel: {{incarnation: 00000000-0000-0000-0000-000000000001, password: 
 rules: [{{method: PASSWORD}}]
 grants:
   kernel:
-    source: {{access: READ_WRITE, labels: {{all: true}}{extra}}}
-    reader: {{access: READ, labels: {{all: true}}}}
-    ordinary: {{access: READ_WRITE, labels: {{all: true}}, control: true}}
+    source: {{access: READ_WRITE{extra}}}
+    reader: {{access: READ}}
+    ordinary: {{access: ADMIN}}
+    removal: {{access: ERASE}}
 "#, hash.encoded())).unwrap()
         };
         let realm = rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap();
@@ -430,9 +433,11 @@ grants:
             rtdb_effects::system::monotonic(), None).await.unwrap();
         let local = auth.verify_password("kernel", "fixture").await.unwrap();
         assert!(local.require_erasure("source").is_ok());
+        assert_eq!(local.rights_on("removal"), RightSet::only(Right::Erase));
+        assert!(local.require_erasure("removal").is_ok());
         assert!(local.require_erasure("reader").is_err());
         assert!(local.require_erasure("ordinary").is_err());
-        let control = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected).with(Right::ReadFootprint);
+        let control = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadFootprint);
         assert_eq!(local.rights_on("ordinary"), control, "Control adds the footprint read and nothing else");
     }
 
@@ -441,15 +446,12 @@ grants:
         let list = |rules: &str, subject: &str, grant: &str| decode(serde_yaml::from_str(&format!(
             "!UserList {{users: {{kernel: {{incarnation: 00000000-0000-0000-0000-000000000001, password: !BCrypt x}}}}, rules: [{rules}], grants: {{{subject}: {{db: {grant}}}}}}}"
         )).unwrap());
-        let plain = "{access: READ, labels: {all: true}}";
+        assert!(list("", "kernel", "{access: READ, labels: [a]}").is_err());
+        let plain = "{access: READ}";
         assert!(list("{method: PASSWORD, user: kernel}", "kernel", plain).is_ok());
         for (rules, subject, grant, reason) in [
-            ("", "kernel", "{access: READ_WRITE, labels: {}, erase: true}", "erase: true requires labels: {all: true}"),
-            ("", "kernel", "{access: DENY, labels: {all: true}, erase: true}", "DENY cannot have erase: true"),
-            ("", "kernel", "{access: READ, labels: {all: true}, export: true}", "asks for a capability"),
-            ("", "kernel", "{access: DENY, labels: {read: [a]}}", "lists labels.read"),
-            ("", "kernel", "{access: READ, labels: {write: [a]}}", "lists labels.write"),
-            ("", "kernel", "{access: READ, labels: {read: [a]}, control: true}", "Control grant requires"),
+            ("", "kernel", "{access: DENY, erase: true}", "DENY cannot have erase: true"),
+            ("", "kernel", "{access: READ, export: true}", "require a capability"),
             ("", "kernal", plain, "'kernal'"),
             ("{method: TRUST, remoteAddress: 127.0.0.1}", "kernal", plain, "'kernal'"),
             ("{method: TRUST, user: kernel}", "kernel", plain, "TRUST rule requires remoteAddress"),

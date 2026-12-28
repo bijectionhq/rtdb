@@ -28,7 +28,7 @@ fn execution(batch_rows: usize) -> Execution { execution_with_memory(batch_rows,
 fn execution_with_memory(batch_rows: usize, bytes: usize) -> Execution {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
-    let context = QueryContext::new(catalog,MemoryBudget::new(bytes),Timestamp(0),"UTC", rtdb_domain::scope::ScopeFilter::Unrestricted,QueryOptions { batch_rows,..Default::default() },&CancellationToken::new()).unwrap();
+    let context = QueryContext::new(catalog,MemoryBudget::new(bytes),Timestamp(0),"UTC", rtdb_domain::scope::ScopeFilter::Database,QueryOptions { batch_rows,..Default::default() },&CancellationToken::new()).unwrap();
     Execution { parameters: Arc::new(BoundParameters::infer(vec![],&context.memory).unwrap()),outer: OuterRows::empty(&context.memory).unwrap(),context,bindings: None,analysis: None }
 }
 fn input(pages: Vec<Vec<i64>>,execution: &Execution) -> (BoxBatchCursor,Arc<AtomicUsize>) {
@@ -230,9 +230,9 @@ async fn zero_fetch_checks_scan_scope_visibility_partitions_and_deadline() {
         ).unwrap();
         execution
     };
-    let restricted = decision(ScopeFilter::PublicOnly, None);
-    let expired = decision(ScopeFilter::Unrestricted, Some(clock.now()));
-    let admitted = decision(ScopeFilter::Unrestricted, None);
+    let restricted = decision(ScopeFilter::Denied, None);
+    let expired = decision(ScopeFilter::Database, Some(clock.now()));
+    let admitted = decision(ScopeFilter::Database, None);
     for sorted in [false, true] {
         for (execution, table, expected) in [
             (&missing, docs.clone(), crate::errors::NO_PARTITION),

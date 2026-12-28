@@ -348,7 +348,7 @@ async fn bound_submit_replays_the_receipt_on_the_successor() {
         users: [("rtdb".into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret", rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [("rtdb".into(), [("tenant".into(), PolicyGrant::rights(
-            RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Write),
+            RightSet::only(Right::Read).with(Right::Write),
         ))].into())].into(),
     };
     let running = Running::start_with_grpc(
@@ -1731,7 +1731,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
             grants: [
                 ("rtdb".into(), [("*".into(), PolicyGrant::rights(RightSet::ALL.with(Right::Erase)))].into()),
                 ("writer".into(), [("tenant".into(), PolicyGrant::rights(RightSet::DATABASE_ALL))].into()),
-                ("reader".into(), [("tenant".into(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected)))].into()),
+                ("reader".into(), [("tenant".into(), PolicyGrant::rights(RightSet::only(Right::Read)))].into()),
                 ("meter".into(), [("tenant".into(), PolicyGrant::rights(RightSet::only(Right::ReadFootprint)))].into()),
             ].into(),
         };
@@ -2386,7 +2386,7 @@ async fn a_submit_replays_at_the_writers_grant_boundary_and_orders_nothing_new()
     use proto::Reason;
     use rtdb_trust::rights::{Right, RightSet};
 
-    let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
+    let rights = RightSet::only(Right::Read).with(Right::Write);
     let mut fixture = strict_scan::ScanFixture::with_rights(1, rights).await;
     let submit = |key: u8| rtdb_adapter_api::v1::TransactRequest {
         database: "tenant".into(), database_id: Bytes::from_static(&TENANT.0),

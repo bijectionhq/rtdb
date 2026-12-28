@@ -399,7 +399,7 @@ fn adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers()
     let error = restricted.prepare(&token).unwrap_err();
     assert_eq!(error.kind, rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
 
-    native.admit_session_rights(RightSet::only(Right::Read).with(Right::ReadProtected));
+    native.admit_session_rights(RightSet::only(Right::Read));
     let operation = native.operation();
     let session = handles::session(native.session).unwrap();
     let token = handles::cancellation(operation, &session).unwrap();
@@ -1593,7 +1593,7 @@ fn adbc_statement_replacement_keeps_the_previous_lease_during_admission() {
 #[test]
 fn show_latest_submitted_after_async_submit_does_not_await_a_future_token() {
     let mut native = Native::open_ephemeral();
-    native.admit_session_rights(RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected));
+    native.admit_session_rights(RightSet::only(Right::Read).with(Right::Write));
     let session = handles::session(native.session).unwrap();
     let operation = native.operation();
     let update = native.statement("INSERT INTO docs (_id) VALUES (1)");

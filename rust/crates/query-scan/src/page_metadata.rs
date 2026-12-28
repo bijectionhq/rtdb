@@ -78,24 +78,8 @@ impl PageTest {
         Ok(all(tests))
     }
 
-    /// Builds a sound page-level pruning test from the partition scan's [`RowVisibility`].
-    ///
-    /// For restricted query scopes on governed tables, proves that a page contains at least one
-    /// non-empty allowed label in the declared label column before decompressing the page.
-    /// Returns [`PageTest::Always`] for ungoverned tables, unrestricted queries, and transaction
-    /// decisions (which must fail with `ProtectedRowUnreadable` instead of skipping unreadable rows).
-    pub fn for_visibility(visibility: &RowVisibility, seed: StatsSeed) -> Self {
-        if visibility.is_hidden() {
-            return Self::Never;
-        }
-        let Some((column, allowed)) = visibility.filter_labels() else {
-            return Self::Always;
-        };
-        let allowed: Vec<&[u8]> = allowed.iter().map(Vec::as_slice).collect();
-        // An empty label lets nobody read a row (`RowAccess::admits`).
-        one_of(&allowed, |label| (!label.is_empty()).then(|| ColumnTest::ByteEq {
-            column: column.to_owned(), bytes: label.to_vec(), positions: BloomFilter::byte_positions(label, seed),
-        }))
+    pub fn for_visibility(visibility: &RowVisibility, _seed: StatsSeed) -> Self {
+        if visibility.is_hidden() { Self::Never } else { Self::Always }
     }
 
     async fn build<'scan, F>(expr: &'scan Expr, scan: &'scan Scan, seed: StatsSeed, zone: ZoneId, evaluate: &impl Fn(&'scan Expr) -> F) -> Result<Self>
@@ -834,144 +818,9 @@ mod tests {
         assert!(!matches(Value::DateDay(1), true));
     }
 
-    #[test]
-    fn visibility_page_test_prunes_unreadable_labels_on_l0_bounds_and_l1_blooms_without_false_negatives() {
-        use std::collections::{BTreeMap, BTreeSet};
-        use rtdb_fold_persisted::{live::LiveIndex, snapshot::Snapshot};
-        use {rtdb_value::id::TableRef, rtdb_domain::scope::{ScopeGrant, StatementScope, ScopeFilter}};
-
-        let seed = rtdb_keys::memory::stats_seed();
-        let table = TableRef::new("app", "docs");
-        let governed_snapshot = Snapshot::new(
-            std::sync::Arc::default(),
-            std::sync::Arc::default(),
-            std::sync::Arc::new(LiveIndex::new(None, Default::default())),
-            rtdb_keys::memory::lineage_keys(),
-        ).with_label_columns(BTreeMap::from([(table.clone(), TENANT.to_owned())]));
-        let ungoverned_snapshot = Snapshot::new(
-            std::sync::Arc::default(),
-            std::sync::Arc::default(),
-            std::sync::Arc::new(LiveIndex::new(None, Default::default())),
-            rtdb_keys::memory::lineage_keys(),
-        );
-
-        let build_leaf = |places: &[&[u8]], calculate_blooms: bool| -> LeafColumns {
-            let values: Vec<Value> = places.iter().map(|p| Value::Binary(p.to_vec())).collect();
-            let ty = Value::Binary(Vec::new()).logical_type();
-            let field = rtdb_columnar::to_field(TENANT, &ty).unwrap();
-            let array = rtdb_columnar::build_array(&ty, &values).unwrap();
-            let mut columns = Vec::new();
-            rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, calculate_blooms, seed, &mut columns).unwrap();
-            LeafColumns::new(columns)
-        };
-
-        let scoped = |allowed: &[&[u8]]| -> RowVisibility {
-            let read: BTreeSet<Vec<u8>> = allowed.iter().map(|l| l.to_vec()).collect();
-            RowVisibility::for_partition(
-                &governed_snapshot,
-                &table,
-                &StatementScope::from(ScopeFilter::scoped(ScopeGrant { read, write: BTreeSet::new() })),
-            )
-        };
-
-        let only_b_l0 = build_leaf(&[b"tenant-b"], false);
-        let only_b_l1 = build_leaf(&[b"tenant-b"], true);
-        let bracket_ac_l0 = build_leaf(&[b"tenant-a", b"tenant-c"], false);
-        let bracket_ac_l1 = build_leaf(&[b"tenant-a", b"tenant-c"], true);
-        let mixed_ab_l0 = build_leaf(&[b"tenant-a", b"tenant-b"], false);
-        let mixed_ab_l1 = build_leaf(&[b"tenant-a", b"tenant-b"], true);
-        let long_label = vec![b'x'; BYTE_BOUND_PREFIX + 12];
-        let long_l0 = build_leaf(&[long_label.as_slice()], false);
-        let long_l1 = build_leaf(&[long_label.as_slice()], true);
-        let empty_summary = LeafColumns::new(vec![]);
-        let legacy_no_bounds_no_bloom = LeafColumns::new(vec![byte_statistics(TENANT, None)]);
-
-        // Scoped to tenant-a: skips only_b on BOTH L0 (byte_bounds) and L1 (bounds+bloom).
-        let test_a = PageTest::for_visibility(&scoped(&[b"tenant-a"]), seed);
-        assert!(!test_a.matches(&only_b_l0.statistics().unwrap()).unwrap());
-        assert!(!test_a.matches(&only_b_l1.statistics().unwrap()).unwrap());
-        assert!(test_a.matches(&mixed_ab_l0.statistics().unwrap()).unwrap());
-        assert!(test_a.matches(&mixed_ab_l1.statistics().unwrap()).unwrap());
-        assert!(test_a.matches(&empty_summary.statistics().unwrap()).unwrap());
-        assert!(test_a.matches(&legacy_no_bounds_no_bloom.statistics().unwrap()).unwrap());
-
-        // Scoped to tenant-b against [tenant-a, tenant-c]: L0 conservatively keeps (in range), L1 prunes via bloom.
-        let test_b = PageTest::for_visibility(&scoped(&[b"tenant-b"]), seed);
-        assert!(test_b.matches(&bracket_ac_l0.statistics().unwrap()).unwrap());
-        assert!(!test_b.matches(&bracket_ac_l1.statistics().unwrap()).unwrap());
-
-        // Long (> BYTE_BOUND_PREFIX) label never false-negatives on L0 or L1.
-        let test_long = PageTest::for_visibility(&scoped(&[long_label.as_slice()]), seed);
-        assert!(test_long.matches(&long_l0.statistics().unwrap()).unwrap());
-        assert!(test_long.matches(&long_l1.statistics().unwrap()).unwrap());
-
-        // Empty allowed set and PublicOnly on governed table yield Never.
-        assert!(!PageTest::for_visibility(&scoped(&[]), seed).matches(&only_b_l0.statistics().unwrap()).unwrap());
-        assert!(!PageTest::for_visibility(&scoped(&[b""]), seed).matches(&only_b_l0.statistics().unwrap()).unwrap());
-        let public_vis = RowVisibility::for_partition(&governed_snapshot, &table, &StatementScope::from(ScopeFilter::PublicOnly));
-        assert!(!PageTest::for_visibility(&public_vis, seed).matches(&only_b_l0.statistics().unwrap()).unwrap());
-
-        // Decision visibility NEVER prunes unreadable labels (must surface ProtectedRowUnreadable).
-        let decision = ScopeFilter::scoped(ScopeGrant {
-            read: BTreeSet::from([b"tenant-a".to_vec()]),
-            write: BTreeSet::new(),
-        }).for_decision();
-        let decision_vis = RowVisibility::for_partition(&governed_snapshot, &table, &StatementScope::from(decision));
-        assert!(PageTest::for_visibility(&decision_vis, seed).matches(&only_b_l1.statistics().unwrap()).unwrap());
-
-        // Unrestricted and ungoverned tables never prune via visibility.
-        let unres_vis = RowVisibility::for_partition(&governed_snapshot, &table, &StatementScope::from(ScopeFilter::Unrestricted));
-        let ungov_vis = RowVisibility::for_partition(
-            &ungoverned_snapshot,
-            &table,
-            &StatementScope::from(ScopeFilter::scoped(ScopeGrant::default())),
-        );
-        assert!(PageTest::for_visibility(&unres_vis, seed).matches(&only_b_l1.statistics().unwrap()).unwrap());
-        assert!(PageTest::for_visibility(&ungov_vis, seed).matches(&only_b_l1.statistics().unwrap()).unwrap());
-    }
 
     /// A page that a scoped reader's scan passes over holds no row that the reader may read, for every page of up to three
     /// labels, with a missing one, an empty one, and long ones that share the bytes that a bound keeps.
-    #[test]
-    fn a_page_skipped_for_its_labels_holds_no_row_that_the_reader_may_read() {
-        use rtdb_fold_persisted::{live::LiveIndex, snapshot::Snapshot};
-        use {rtdb_value::id::TableRef, rtdb_domain::scope::{ScopeGrant, StatementScope, ScopeFilter, RowAccess}};
-        use std::collections::{BTreeMap, BTreeSet};
-
-        let seed = rtdb_keys::memory::stats_seed();
-        let table = TableRef::new("public", "docs");
-        let snapshot = Snapshot::new(
-            std::sync::Arc::default(), std::sync::Arc::default(), std::sync::Arc::new(LiveIndex::new(None, Default::default())),
-            rtdb_keys::memory::lineage_keys(),
-        ).with_label_columns(BTreeMap::from([(table.clone(), TENANT.to_owned())]));
-        let long = |last: u8| [vec![b'x'; BYTE_BOUND_PREFIX], vec![last; 3]].concat();
-        let labels = [None, Some(Vec::new()), Some(b"a".to_vec()), Some(b"b".to_vec()), Some(vec![255; BYTE_BOUND_PREFIX + 1]), Some(long(1)), Some(long(2))];
-        let ty = Value::Binary(Vec::new()).logical_type().maybe();
-        let field = rtdb_columnar::to_field(TENANT, &ty).unwrap();
-        let allowed: Vec<BTreeSet<Vec<u8>>> = labels.iter().flatten().flat_map(|first| {
-            labels.iter().flatten().map(move |second| BTreeSet::from([first.clone(), second.clone()]))
-        }).chain([BTreeSet::new()]).collect();
-        let mut skipped = 0;
-        for at in 0..labels.len().pow(3) {
-            let page = [at % labels.len(), at / labels.len() % labels.len(), at / labels.len().pow(2)].map(|label| labels[label].clone());
-            let cells: Vec<Value> = page.iter().map(|label| label.clone().map_or(Value::Null, Value::Binary)).collect();
-            let array = rtdb_columnar::build_array(&ty, &cells).unwrap();
-            for blooms in [false, true] {
-                let mut columns = Vec::new();
-                rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, blooms, seed, &mut columns).unwrap();
-                let leaf = LeafColumns::new(columns);
-                for read in &allowed {
-                    let scope = ScopeFilter::scoped(ScopeGrant { read: read.clone(), write: BTreeSet::new() });
-                    let visibility = RowVisibility::for_partition(&snapshot, &table, &StatementScope::from(scope));
-                    let read_page = PageTest::for_visibility(&visibility, seed).matches(&leaf.statistics().unwrap()).unwrap();
-                    let shows = page.iter().any(|label| RowAccess::Labels(read).admits(label.as_deref()));
-                    assert!(read_page || !shows, "{page:?} {read:?} {blooms}");
-                    skipped += usize::from(!read_page);
-                }
-            }
-        }
-        assert!(skipped > 0);
-    }
 
     #[tokio::test]
     async fn leaf_statistics_prune_tenants_and_units_but_zone_maps_only_prune_units() {

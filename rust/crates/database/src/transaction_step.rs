@@ -107,24 +107,6 @@ pub(crate) fn local_admission<N, V>(
     }
 }
 
-/// Preserve any explicit decision without cloning the scoped label sets.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum ScopedVisibility<V, S> {
-    Admitted(V),
-    FromScope(S),
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches ScopedVisibility::Admitted(value) ==> supplied == Some(value),
-    out matches ScopedVisibility::FromScope(labels) ==> supplied is None && labels == scope,
-))]
-pub(crate) fn scoped_visibility<V, S>(supplied: Option<V>, scope: S) -> ScopedVisibility<V, S> {
-    match supplied {
-        Some(value) => ScopedVisibility::Admitted(value),
-        None => ScopedVisibility::FromScope(scope),
-    }
-}
-
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -136,7 +118,5 @@ mod tests {
         assert_eq!(dispatch(Some(3), None), Some((Some(3), 0)));
         assert_eq!(dispatch(None, Some(9)), Some((None, 9)));
         assert_eq!(dispatch(Some(3), Some(9)), Some((Some(3), 9)));
-        assert!(matches!(scoped_visibility(Some(9), 4), ScopedVisibility::Admitted(9)));
-        assert!(matches!(scoped_visibility(None::<u8>, 4), ScopedVisibility::FromScope(4)));
     }
 }

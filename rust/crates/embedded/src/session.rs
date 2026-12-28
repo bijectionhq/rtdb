@@ -65,7 +65,7 @@ impl Core {
 impl EmbeddedDatabase {
     /// One local owner, with unrestricted access and a stable identity across openings.
     pub fn open(dir: impl AsRef<std::path::Path>, key: [u8; 32]) -> Result<Self, OpenError> {
-        Self::open_local(dir, EmbeddedConfig::of_key(key), [0; 32], ScopeFilter::Unrestricted)
+        Self::open_local(dir, EmbeddedConfig::of_key(key), [0; 32], ScopeFilter::Database)
     }
 
     pub fn open_local(

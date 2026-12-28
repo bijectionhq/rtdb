@@ -700,7 +700,7 @@ fn an_attempt_has_one_receipt_key_inline_and_staged_and_a_publication_binds_the_
 
 #[test]
 fn publication_scope_is_request_local_and_the_retired_part_token_is_refused() {
-    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::{ScopeFilter};
 
     let adapter = request_value(vec![4; 16]).adapter.unwrap();
     let part = crate::publication::Part::new(Vec::new(), Vec::new()).unwrap();
@@ -709,7 +709,7 @@ fn publication_scope_is_request_local_and_the_retired_part_token_is_refused() {
     assert_eq!(crate::publication::Part::decode(&retired), Err(crate::publication::PartError::InvalidEncoding));
 
     let request = |visibility| GuardedWrite::publication_admitted(adapter.principal, adapter.submit.clone(), [4; 32], Some(&part), visibility);
-    let scoped = request(ScopeFilter::scoped(ScopeGrant { read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision());
+    let scoped = request(ScopeFilter::Denied.for_decision());
     let unrestricted = request(DecisionScope::unrestricted());
     let canonical = scoped.canonical_request().unwrap();
     assert_eq!(canonical, unrestricted.canonical_request().unwrap());
@@ -1684,34 +1684,6 @@ fn a_reservation_turn_is_outside_the_canonical_request() {
 
 /// trust.allium `DecisionScopeSupport`: a restricted condition may inspect only the rows the request puts with a
 /// label of its own cells the caller may write; every other row it names is refused before any version is read. (Unrun.)
-#[test]
-fn a_restricted_condition_is_cleared_only_at_rows_put_with_a_writable_label() {
-    use rtdb_fold_persisted::meta::BranchTable;
-    use rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn};
-    let docs = TableRef::new("public", "docs");
-    let cut = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new([7; 16], 1), system_time: Timestamp(1) };
-    let definition = BranchTable { visibility: Some(ScopeTagColumn { column: "label".into() }), ..BranchTable::default() };
-    let meta = DbHead::genesis([7; 16]).advance(cut).unwrap().define(docs.clone(), definition, Timestamp::MIN).unwrap();
-    let write_only = ScopeFilter::scoped(ScopeGrant { read: [b"elsewhere".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision();
-    let putting = |otherwise: bool, label: &[u8]| {
-        let mut request = request_value(vec![7; 16]);
-        let rows = vec![RowEffect::Put { table: docs.clone(), rows: vec![Row {
-            id: EntityId::String("a".into()), valid: None,
-            cells: StructFields::from([("label".to_owned(), Cell::Value(Value::Binary(label.to_vec())))]),
-        }], if_absent: false }];
-        request.then.rows = if otherwise { Vec::new() } else { rows.clone() };
-        request.otherwise.rows = if otherwise { rows } else { Vec::new() };
-        request
-    };
-    let a = EntityId::String("a".into());
-    for otherwise in [false, true] {
-        let written = super::decide::WrittenRows::of(&putting(otherwise, b"low"), &meta, &write_only);
-        assert!(written.names(&docs, &a));
-        assert!(!written.names(&docs, &EntityId::String("b".into())));
-    }
-    assert!(!super::decide::WrittenRows::of(&putting(false, b"high"), &meta, &write_only).names(&docs, &a));
-    assert!(!super::decide::WrittenRows::of(&putting(false, b""), &meta, &write_only).names(&docs, &a));
-}
 
 #[test]
 fn a_disabled_reservation_authority_refuses_with_a_definite_typed_kind() {
@@ -1771,7 +1743,7 @@ fn the_expected_incarnation_binds_the_retry_and_the_publication_part() {
 
 pub(super) async fn prepare_typed(
     state: &TransactState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, request: &GuardedWrite, position: u64,
-    authority: Option<WriteAuthority<'_>>,
+    authority: Option<WriteAuthority>,
 ) -> Result<PreparedAppend> {
     match resolve_typed(state, buffers, request, position, authority).await? {
         Resolved::Decided(append) => Ok(append),
@@ -1783,7 +1755,7 @@ pub(super) async fn prepare_typed(
 /// Decides `request` with every read that it needs.
 async fn resolve_typed(
     state: &TransactState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, request: &GuardedWrite, position: u64,
-    authority: Option<WriteAuthority<'_>>,
+    authority: Option<WriteAuthority>,
 ) -> Result<Resolved> {
     use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
 
@@ -2149,7 +2121,7 @@ async fn an_answer_from_before_a_retired_erase_is_an_invalid_witness() -> Result
     let recorded = |owner: &TransactState| {
         let cut = owner.cut();
         QueryReplay::observed(
-            cut, owner.head().meta.incarnation_at(cut.basis.position()), &rtdb_domain::scope::ScopeFilter::Unrestricted, &count, &none,
+            cut, owner.head().meta.incarnation_at(cut.basis.position()), &rtdb_domain::scope::ScopeFilter::Database, &count, &none,
         ).unwrap().expect("a count is recorded")
     };
     let guarded = |key: u8, answer: &QueryReplay| {
@@ -2581,7 +2553,7 @@ async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
     let initial = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(2), 0)], DecisionScope::unrestricted());
     assert_eq!(seats.adopt_and_replay(&initial, 2).await?.outcome, Outcome::Then);
 
-    let authority = WriteAuthority { receipt_namespace: [9; 32], labels: None };
+    let authority = WriteAuthority { receipt_namespace: [9; 32] };
     let denied = BoundedSeats::request(3, vec![BoundedSeats::put(2, Some(4), 0)], DecisionScope::unrestricted());
     let append = prepare_typed(&seats.author, &seats.buffers, &denied, 3, Some(authority)).await?;
     let TransactionRecord::Tx(tx) = append.record();
@@ -2613,10 +2585,10 @@ async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
 
 #[tokio::test]
 async fn a_scoped_typed_submit_replays_without_its_request_local_visibility() -> Result<()> {
-    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::{ScopeFilter};
 
     let mut seats = BoundedSeats::new().await?;
-    let scoped = ScopeFilter::scoped(ScopeGrant { read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision();
+    let scoped = ScopeFilter::Denied.for_decision();
     let request = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(2), 0)], scoped);
     assert_eq!(seats.adopt_and_replay(&request, 2).await?.outcome, Outcome::Then);
     Ok(())

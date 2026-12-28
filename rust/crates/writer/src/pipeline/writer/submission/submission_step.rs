@@ -113,10 +113,10 @@ pub fn receipt_scan_past_durable(pos: u64, durable_pos: u64) -> bool {
 /// Whether `JoinedRetries::settle_parts` can take the synchronous fast reply path (no retries, no labels, not typed).
 #[cfg_attr(verus_keep_ghost, verus_spec(fast =>
     ensures
-        fast == (!has_retries && !has_labels && !owes_frame),
+        fast == (!has_retries && !owes_frame),
 ))]
-pub fn settle_parts_fast_path(has_retries: bool, has_labels: bool, owes_frame: bool) -> bool {
-    !has_retries && !has_labels && !owes_frame
+pub fn settle_parts_fast_path(has_retries: bool, owes_frame: bool) -> bool {
+    !has_retries && !owes_frame
 }
 
 #[derive(Clone, Copy)]

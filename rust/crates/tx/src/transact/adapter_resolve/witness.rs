@@ -6,7 +6,7 @@ mod witness_w50_step;
 use super::*;
 use super::{basis_held, live_verdict::{self, Observed, Verdict}, witness_line};
 use rtdb_index_witness::{touch::{Asked, touches}, witness::{KeptCount as KeptSummaryCount, ReadPlaces}};
-use rtdb_typed_model::{changes::{may_hold_erased, prior_images}, model::ValidTime};
+use rtdb_typed_model::{changes::{prior_images}, model::ValidTime};
 use rtdb_typed_engine::judge::woken::{self, first_woken};
 use rtdb_fold_core::erasure::{ErasedIids, RowBoundaries};
 use crate::transact::ended_labels::slice;
@@ -238,7 +238,7 @@ fn captured_basis(
         let definition = view.meta().definition(&table, cut.basis).ok_or_else(|| unknown_table(&registry.table))?;
         let generation = definition.generation;
         let label = definition.visibility.as_ref().map(|visibility| visibility.column.as_str());
-        let access = scope.for_table(label.is_some());
+        let access = scope.access();
         let dependency = membership_dependency(&defined.def, operand, family, generation, cut.system_time)?;
         if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
         let key = (registry.table.clone(), registry.partition_key.clone());
@@ -275,7 +275,7 @@ pub(super) fn answer_changed(
     let query = answer.query();
     let table = &query.predicate.table;
     let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
-    let access = scope.for_table(label.is_some());
+    let access = scope.access();
     if matches!(query.shape, rtdb_typed_model::query::Shape::InstantSeries { .. }) {
         return series_changed(view, definitions, answer, scope, time, first);
     }
@@ -293,7 +293,7 @@ struct AnswerComparison<'a, 'v> {
     answer: &'a QueryReplay,
     scope: &'a rtdb_domain::scope::ScopeFilter,
     time: Timestamp,
-    access: RowAccess<'a>,
+    access: RowAccess,
     label: Option<&'a str>,
 }
 
@@ -333,7 +333,7 @@ impl AnswerComparison<'_, '_> {
                 let label = view.meta().visibility(table).map(|visibility| visibility.column.as_str());
                 let generation = view.meta().table(table).map_or(0, |definition| definition.generation);
                 let Ok(places) = registry_replay.take_members(
-                    &registry.def, generation, membership, rows.iter(), scope.for_table(label.is_some()), label,
+                    &registry.def, generation, membership, rows.iter(), scope.access(), label,
                 ) else { return Ok(Membership::Conflict); };
                 members.extend(places);
             }
@@ -477,7 +477,7 @@ fn series_changed(
     let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
     let masks = view.head.snapshot().lineage_erasures();
     let selected = manifest.select_samples(query, view.cut.basis.version(), time,
-        scope.for_table(label.is_some()), label, |unit| masks.closes_in_memory(&unit.0), &mut rtdb_typed_model::workspace::Workspace::default(),
+        scope.access(), label, |unit| masks.closes_in_memory(&unit.0), &mut rtdb_typed_model::workspace::Workspace::default(),
         rtdb_typed_model::read::series::Purpose::Replay)?;
     let agrees = answer.agrees_series(&selected, time);
     let edited = first_series_edit(view, answer, scope, &selected, agrees);
@@ -496,7 +496,7 @@ fn first_series_edit(
     let visibility = view.meta().visibility(&query.predicate.table.table_ref());
     view.meta().instant_series().events().range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded))
         .find(|(_, events)| events.iter().any(|(_, edit)| selected.intersects(query, edit, agrees)
-            && rtdb_typed_model::changes::admits_series_event(edit, scope, visibility)))
+            && scope.access().is_allowed()))
         .map(|(version, _)| version.0)
 }
 
@@ -570,7 +570,7 @@ struct WitnessRead<'a, 'v> {
 struct SelectionBasis<'a> {
     defined: &'a Defined,
     generation: u64,
-    access: RowAccess<'a>,
+    access: RowAccess,
     label: Option<&'a str>,
     sections: SectionKinds,
     total: Option<rtdb_typed_engine::total_basis::TotalBasis<'a>>,
@@ -620,7 +620,7 @@ impl WitnessRead<'_, '_> {
         if self.missing_section(&sections) {
             return stale(self.named(&causes));
         }
-        let access = scope.for_table(visibility.is_some());
+        let access = scope.access();
         let label = visibility.map(|visibility| visibility.column.as_str());
         // The registry can have granted no place at all. Such a read took no row, and no row of the table can end it.
         let admitted_places = match witness.footprint().read_places(table) {
@@ -703,7 +703,7 @@ impl WitnessRead<'_, '_> {
         let (view, table, predicate, at, latest, since) = (self.view, &self.table, &self.predicate, self.at, self.latest, self.at.basis.position());
         let (generation, access, label) = (basis.generation, basis.access, basis.label);
         let reads = |event: &StoredEvent| matches!(&event.operation, StoredOperation::Put(stored)
-            if access.admits_cell(label.and_then(|column| stored.get(column))));
+            if access.is_allowed());
         if place_selection {
             let images: Vec<_> = histories.iter()
                 .filter(|(key, _)| rtdb_storage_encoding::row_key::split_key(key).is_some())
@@ -922,7 +922,7 @@ impl WitnessRead<'_, '_> {
             }
             let rows = self.summary_rows(basis, admitted_places, moving, live_at)?;
             for (version, row) in rows {
-                if basis.access.admits(basis.label.and_then(|column| row.scope_label(column))) {
+                if basis.access.is_allowed() {
                     rtdb_typed_model::index_projection::summary_slice(&target, row, version, at, summary_slices);
                 }
             }
@@ -972,7 +972,7 @@ impl WitnessRead<'_, '_> {
         // The rows of the head: one put since the read can end before every row that the read saw.
         let mut rows = expiring_rows(view, defined, admitted_places, None, at.system_time)?;
         rows.retain(|(_, row)| predicate.valid.admits(&row.valid)
-            && access.admits(label.and_then(|column| row.scope_label(column))));
+            && access.is_allowed());
         rows.sort_by_key(|(_, row)| row.expires);
         // One matcher asks for the rows in the order of their ends, so it also finds when several of them together leave
         // the bounds.
@@ -1105,13 +1105,8 @@ impl ToldErases<'_, '_> {
     /// the labels that it took from readers. Another's erase names none here.
     fn tells(&mut self, place: Option<&[u8]>, own: Option<u64>) -> Result<bool> {
         let Some(place) = place else { return Ok(true) };
-        if !may_hold_erased(self.scope, self.visibility, place, None) { return Ok(false); }
-        let (rtdb_domain::scope::ScopeFilter::Scoped { labels }, Some(at)) = (self.scope, own) else { return Ok(true) };
-        let names = match self.recorded.get(&at) {
-            Some(names) => *names,
-            None => *self.recorded.entry(at).or_insert(self.view.reads.batch_names(at, &labels.read)?),
-        };
-        Ok(may_hold_erased(self.scope, self.visibility, place, names))
+        if !self.scope.access().is_allowed() { return Ok(false); }
+        Ok(true)
     }
 }
 
@@ -1142,7 +1137,7 @@ fn membership_commits(
     let visibility = view.meta().visibility(table);
     erases.extend(history_erases(view, table, histories.iter().map(|(key, _)| key.as_slice()), at, scope, visibility)?);
     if !erases.is_empty() { return ended(erases); }
-    let access = scope.for_table(visibility.is_some());
+    let access = scope.access();
     let label = visibility.map(|visibility| visibility.column.as_str());
     let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, table, events)).collect::<Vec<_>>();
     crate::typed::derive::witness_commits(defined, generation, histories, at, Some(predicate.valid), access, label, witness.footprint())

@@ -6,9 +6,8 @@
 //! and the puts any erase hides are never delivered. An erase that hides every put of its key is delivered without the
 //! key's bytes, which no erased version is read for: as the erase of a requested range of that one key, or as the erase
 //! of a wider requested range with the keys it still holds put again beside it. Exact version erasures of a named key
-//! deliver the key's surviving point image as a put at the erasing commit. An erase that leaves no label of a row a
-//! label-scoped reader may hold ends that reader's feed. Otherwise it admits only the
-//! touches the rtdb.v1 feed would show it, and custody withholds every touch from it while the database holds custody
+//! deliver the key's surviving point image as a put at the erasing commit.
+//! Custody withholds every touch while the database holds custody
 //! groups. A cursor at or inside a restore's undone interval reads the restore's marker, and a page stops at the next
 //! restore's position, as `Lineage::feed_bound` decides. At the cap the reader goes on without a rebuild, so there the
 //! marker is given only if no erase of the interval removed a row it may hold ([`PastRestore`]): otherwise the feed
@@ -21,11 +20,11 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, is_writer_change_key, writer_change_key};
 use rtdb_fold_persisted::persisted::{FeedWindow, PageRows, feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddress, RowAddresses, RowSlot}};
-use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, line_point::LinePoint, noted_erases::{NotedErase, all_named, note}, opening::{Cursor, Opening, floor_of, last_passed, shows}, page_span, page_start::PageStart, range_change::{Removed, RowErase, SeriesEdit, puts_range_again, requested, tells_series}, row_change::{Ended, LedgerErase, RowErases, RowVersion, Stored, Told, within_time}, row_commit::RowCommit};
+use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{EventPosition, Marker}, line_point::LinePoint, noted_erases::{NotedErase, all_named, note}, opening::{Cursor, Opening, floor_of, last_passed, shows}, page_span, page_start::PageStart, range_change::{Removed, RowErase, SeriesEdit, puts_range_again, requested, tells_series}, row_change::{Ended, LedgerErase, RowErases, RowVersion, Stored, Told, within_time}, row_commit::RowCommit};
 use rtdb_domain::cell::KeyHashRange;
 use rtdb_storage_encoding::coord::Version;
 use rtdb_typed_model::{
-    changes::{BeforeImages, CHANGE_WINDOW, Keep, KeyedSelection, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, FeedEnd, WhyEnded, feed_end, keep},
+    changes::{BeforeImages, CHANGE_WINDOW, Keep, KeyedSelection, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, change_before_images, erase_notice, FeedEnd, WhyEnded, feed_end, keep},
     interest::IndexedSelection, model::ValidTime,
 };
 use rtdb_typed_engine::{
@@ -210,7 +209,7 @@ impl<'a> PendingTouches<'a> {
     fn new(budget: &'a mut ReadBudget, scope: &ScopeFilter) -> Self {
         Self {
             prior: budget.0.charged(), budget, complete: false,
-            observe: matches!(scope, ScopeFilter::Unrestricted),
+            observe: matches!(scope, ScopeFilter::Database),
         }
     }
 }
@@ -231,7 +230,6 @@ impl Drop for PendingTouches<'_> {
 pub struct KeyedOwnerReceipt {
     pub position: EventPosition,
     pub iid: Iid,
-    pub access: Access,
 }
 
 /// The ordinary feed bounds on the certified version line, including an optional partial commit end.
@@ -276,7 +274,7 @@ async fn trim_keyed_window_through<Fut: Future<Output = Result<Timestamp>> + Sen
 async fn read_keyed_owner_page<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
     mut window: KeyedOwnerWindow, place: Iid, range: KeyHashRange,
-    mut route: impl FnMut(Version, &KeyedRowAddress) -> Result<Option<Access>> + Send,
+    mut route: impl FnMut(Version, &KeyedRowAddress) -> Result<bool> + Send,
     time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
 ) -> Result<KeyedOwnerPage> {
     let certified = certified_owner_cursor(&window);
@@ -292,14 +290,14 @@ async fn read_keyed_owner_page<Fut: Future<Output = Result<Timestamp>> + Send>(
     for (at, row) in candidates {
         let due = request.retains_event(at.0, row.writer_receipt);
         if owner_step::is_passed_over(due, page_span::reached(certified, at, &row.writer_receipt)) { continue; }
-        let Some(access) = route(at, row)? else { continue; };
+        if !route(at, row)? { continue; }
         if owner_step::is_full(receipts.len(), limit) && let Some(last) = receipts.last() {
             through = WriterChangeCursor::event(last.position.at, last.position.key);
             window.frontier = Some(last.position);
             break;
         }
         receipt_memory.charge((4 * size_of::<KeyedOwnerReceipt>()) as u64)?;
-        receipts.push(KeyedOwnerReceipt { position: EventPosition { at, key: row.writer_receipt }, iid: row.iid, access });
+        receipts.push(KeyedOwnerReceipt { position: EventPosition { at, key: row.writer_receipt }, iid: row.iid });
     }
     trim_keyed_window_through(&mut window, through, time_at).await?;
     let (touches, markers) = read_keyed_owner_touches(head, storage, request, budget, window, receipts, time_at, order).await?;
@@ -318,8 +316,8 @@ async fn check_one_unsigned_erase<Fut: Future<Output = Result<Timestamp>> + Send
         return Ok(());
     }
     let time = erase_time(batches, scratch, time_at, at).await?;
-    let reads = reads_range(head, table, scope, lo, true, time, Some(at));
-    let may_read = reads || may_have_read(head, storage, table, scope, scratch, batches, Some(lo), time, (at, line)).await?;
+    let reads = scope.access().is_allowed();
+    let may_read = reads;
     let erased = ErasedRow { reads, may_read, named: false, starts_empty: after == WriterChangeCursor::commit(Version(0)) };
     if erase_notice(erased) == EraseNotice::End { return Err(cursor_expired()); }
     Ok(())
@@ -355,16 +353,16 @@ fn group_keyed_receipts(
     through: u64,
     receipts: impl IntoIterator<Item = KeyedOwnerReceipt>,
     scratch: &mut ReadBudget,
-) -> Result<(BTreeMap<Iid, BTreeSet<EventPosition>>, BTreeMap<EventPosition, Access>)> {
+) -> Result<(BTreeMap<Iid, BTreeSet<EventPosition>>, BTreeSet<EventPosition>)> {
     let mut by_row = BTreeMap::<Iid, BTreeSet<EventPosition>>::new();
-    let mut addressed = BTreeMap::new();
-    for KeyedOwnerReceipt { position, iid, access } in receipts {
+    let mut addressed = BTreeSet::new();
+    for KeyedOwnerReceipt { position, iid } in receipts {
         let past_frontier = window.frontier.is_some_and(|end| position > end);
         if !step::keyed_receipt_within_window(position.at.0, through, past_frontier, request.retains_event(position.at.0, position.key)) {
             continue;
         }
         scratch.charge((384 + size_of::<KeyedOwnerReceipt>() + size_of::<EventPosition>()) as u64)?;
-        if addressed.insert(position, access).is_some() {
+        if !addressed.insert(position) {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The certified owner window repeats a keyed receipt"));
         }
         by_row.entry(iid).or_default().insert(position);
@@ -389,12 +387,12 @@ async fn check_unkeyed_row_erases<Fut: Future<Output = Result<Timestamp>> + Send
 }
 
 fn collect_keyed_owner_markers(
-    table: &TableRef, request: &AdapterChangesRequest, addressed: BTreeMap<EventPosition, Access>,
+    table: &TableRef, request: &AdapterChangesRequest, addressed: BTreeSet<EventPosition>,
     touches: &[AdapterTouch], budget: &mut ReadBudget,
 ) -> Result<Vec<Marker>> {
     let mut markers = Vec::new();
-    for (position, access) in addressed {
-        if !is_exact_image_change_key(&position.key) && admits_reader(&request.scope, &access)
+    for position in addressed {
+        if !is_exact_image_change_key(&position.key) && request.scope.access().is_allowed()
             && touches.binary_search_by_key(&(position.at.0, position.key), |touch| (touch.at, touch.event_key)).is_err()
         {
             budget.charge((4 * size_of::<Marker>() + table.schema.len() + table.table.len()) as u64)?;
@@ -735,8 +733,7 @@ async fn read_keyed_page_with_closings<Fut: Future<Output = Result<Timestamp>> +
     let index = order.index();
     let route = |at: Version, _: &KeyedRowAddress| {
         let basis = Basis::new(current.basis.database_id(), at.0);
-        Ok(index.definition(&request.table, basis).filter(|definition| !definition.dropped)
-            .map(|definition| Access { governed: definition.visibility.is_some() }))
+        Ok(index.definition(&request.table, basis).is_some_and(|definition| !definition.dropped))
     };
     let mut page = read_keyed_owner_page(head, storage, request, budget, window, digest, range, route, time, order).await?;
     if index.address_coverage(stands.first_version()) != AddressCoverage::Whole {
@@ -930,13 +927,13 @@ fn owner_page_markers(
 
 /// Adds the scanned addresses that the page tells its reader of and no touch already names.
 fn add_scanned_markers(
-    events: Vec<(Marker, Access)>, request: &AdapterChangesRequest, frontier: Option<EventPosition>, unique: &[AdapterTouch],
+    events: Vec<Marker>, request: &AdapterChangesRequest, frontier: Option<EventPosition>, unique: &[AdapterTouch],
     budget: &mut ReadBudget, markers: &mut Vec<Marker>,
 ) -> Result<()> {
-    for (event, access) in events {
+    for event in events {
         let position = event.position;
         if frontier.is_some_and(|end| position > end)
-            || event.table != request.table || !admits_reader(&request.scope, &access)
+            || event.table != request.table || !request.scope.access().is_allowed()
             || unique.binary_search_by_key(&(position.at.0, position.key), |touch| (touch.at, touch.event_key)).is_ok()
         {
             continue;
@@ -1110,7 +1107,7 @@ fn local_slot_frontier(
 }
 
 struct OwnerAddressPage {
-    events: Vec<(Marker, Access)>,
+    events: Vec<Marker>,
     through: Option<EventPosition>,
     exhausted: bool,
 }
@@ -1134,12 +1131,12 @@ fn scan_owner_addresses(
         let after = change_policy::scan_receipt(at.0, request.after, request.after_event);
         commit.positioned_writer_rows_from(after).into_iter().flatten()
             .filter(move |(row, _)| row_matches_owner_scan(&request.table, cells, &row.table, row.cell))
-            .map(move |(row, key)| (EventPosition { at, key }, row.table.clone(), Access { governed: row.governed }))
+            .map(move |(row, key)| (EventPosition { at, key }, row.table.clone()))
     });
     let mut last = None;
-    for (position, table, access) in rows.by_ref().take(examined) {
+    for (position, table) in rows.by_ref().take(examined) {
         last = Some(position);
-        events.insert(position, (Marker { position, table }, access));
+        events.insert(position, Marker { position, table });
     }
     let exhausted = rows.next().is_none();
     let through = if exhausted { events.last_key_value().map(|(&at, _)| at) } else { last };
@@ -1211,7 +1208,7 @@ fn passes_over_row(
 ) -> bool {
     row.table != request.table || row.owner != rtdb_writer::cut_evidence::HOME_OWNER || !request.retains_event(at.0, key)
         || cells.is_some_and(|cells| !cells.contains(row.cell))
-        || !admits_reader(&request.scope, &Access { governed: row.governed })
+        || !request.scope.access().is_allowed()
         || touches.binary_search_by_key(&(at.0, key), |touch| (touch.at, touch.event_key)).is_ok()
 }
 
@@ -1238,7 +1235,7 @@ fn admits_local_marker(head: &IndexHead, commit: &RowAddresses, request: &Adapte
     // The head's own id: a replacement holds the commits its source signed, and its definitions name the replacement.
     let basis = Basis::new(head.cut().basis.database_id(), commit.version().0);
     head.definition(&request.table, basis).is_some_and(|definition| {
-        !definition.dropped && admits_reader(&request.scope, &Access { governed: definition.visibility.is_some() })
+        !definition.dropped && request.scope.access().is_allowed()
     })
 }
 
@@ -1413,8 +1410,7 @@ impl TouchWindow<'_> {
         page: &mut RowPageState<'_>, budget: &mut ReadBudget, scratch: &ReadBudget,
     ) -> Result<bool> {
         let AdapterChangesRequest { table, scope, .. } = self.request;
-        let one_place = within_one_place(lo, hi.as_deref());
-        let visible = reads_range(self.head, table, scope, lo, one_place, end.time, Some(end.at));
+        let visible = scope.access().is_allowed();
         let receipt = change_event_key(table, ChangeEventOrder::RangeErase, &[end.range]);
         if self.retains(end.at, receipt) {
             if erase_ends_feed(self.head, self.storage, self.request, scratch, &mut page.erase_times,
@@ -1509,10 +1505,8 @@ impl TouchWindow<'_> {
         change_policy::page_receipt(self.request.retains_event(at, key), self.within_frontier(at, key))
     }
 
-    fn series_notice(&self, at: u64, named: bool) -> EraseNotice {
-        let basis = Basis::new(self.head.cut().basis.database_id(), at);
-        let visibility = crate::scope_filter::scope_column_at_cut(self.head, &self.request.table, basis);
-        let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(&self.request.scope, visibility);
+    fn series_notice(&self, _at: u64, named: bool) -> EraseNotice {
+        let (reads, may_read) = (self.request.scope.access().is_allowed(), false);
         erase_notice(ErasedRow { reads, may_read, starts_empty: self.request.start().is_empty(), named })
     }
 
@@ -1581,9 +1575,7 @@ impl TouchWindow<'_> {
             };
         }
         let key = edit.row_key();
-        let basis = Basis::new(self.head.cut().basis.database_id(), at);
-        let visibility = crate::scope_filter::scope_column_at_cut(self.head, &self.request.table, basis);
-        let admitted = rtdb_typed_model::changes::admits_series_event(edit, &self.request.scope, visibility);
+        let admitted = self.request.scope.access().is_allowed();
         let selected = self.ranges.iter().any(|(lo, hi)| requested(lo, hi.as_deref()).contains(&key));
         Ok(change_policy::named_sample(admitted, selected).then_some(key))
     }
@@ -1657,8 +1649,7 @@ fn add_closing_touches(
             && owed(WriterChangeCursor::event(Version(at), receipt))
     });
     for at in closings {
-        let visibility = scope_column_at_change(head, table, Timestamp::MIN, Some(at));
-        let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(&request.scope, visibility);
+        let (reads, may_read) = (request.scope.access().is_allowed(), false);
         let starts_empty = starts_empty || request.start().is_empty();
         match erase_notice(ErasedRow { reads, may_read, starts_empty, named: true }) {
             EraseNotice::Show => {}
@@ -1817,7 +1808,7 @@ fn retained_change(
 ) -> Result<(RowVersion, AdapterChange)> {
     let RowHistory { head, request, key, erasures, .. } = row;
     let (table, scope) = (&request.table, &request.scope);
-    let disclose_redaction = redaction_disclosed(scope.for_table(scope_column_at_change(head, table, event.system_from, Some(at)).is_some()));
+    let disclose_redaction = redaction_disclosed(scope.access());
     let end = change_policy::erase_end_bytes(matches!(event.operation, StoredOperation::Erase), key.len());
     charge_touch(budget, key, end)?;
     let version = RowVersion {
@@ -1870,8 +1861,7 @@ async fn project_ledger<Fut: Future<Output = Result<Timestamp>> + Send>(
         if !erase.is_told() { continue; }
         let time = erase_time(erase_times, scratch, time_at, at).await?;
         let position = Some(at);
-        let visible = readable_address(head, table, key, time, position, scope)
-            || readable_before(head, table, events, time, position, scope);
+        let visible = scope.access().is_allowed();
         let marker = change_event_key(table, ChangeEventOrder::Ledger, &[&iid.0]);
         if request.retains_event(at, marker) && within_frontier(at, marker) {
             project_marker(row, storage, budget, scratch, erase_times, at, line, time, marker, visible, latest_erasure, touches).await?;
@@ -1936,15 +1926,13 @@ fn row_visibility(row: RowHistory<'_>, basis: Basis, event: &StoredEvent, versio
     let RowHistory { head, request, key, events, .. } = row;
     let (table, scope) = (&request.table, &request.scope);
     let at = basis.position();
-    let governed = head.fold().meta.definition(table, basis).is_some_and(|definition| definition.visibility.is_some());
-    let admits_marker = admits_reader(scope, &Access { governed });
+    let admits_marker = scope.access().is_allowed();
     let visible = match version.told() {
         Told::Put => readable_at(head, table, event, event.system_from, Some(at), scope),
         Told::ErasedImage | Told::ErasedRemoval => admits_marker,
-        Told::Delete => readable_address(head, table, key, event.system_from, Some(at), scope),
+        Told::Delete => scope.access().is_allowed(),
         Told::Erase => {
-            readable_address(head, table, key, event.system_from, Some(at), scope)
-                || readable_before(head, table, events, event.system_from, Some(at), scope)
+            scope.access().is_allowed()
         }
     };
     (visible, admits_marker)
@@ -2101,14 +2089,14 @@ fn history_entry(event: &StoredEvent, names: impl Fn(Option<Basis>) -> bool) -> 
 
 /// The origin of a put that an erase at `at` repeats. A reader of some rows alone is not told that nothing changed.
 fn put_again(head: &CapturedHead, table: &TableRef, scope: &ScopeFilter, time: Timestamp, at: u64) -> PutOrigin {
-    if redaction_disclosed(scope.for_table(scope_column_at_change(head, table, time, Some(at)).is_some())) {
+    if redaction_disclosed(scope.access()) {
         PutOrigin::Again
     } else {
         PutOrigin::Unstated
     }
 }
 
-fn redaction_disclosed(access: RowAccess<'_>) -> bool {
+fn redaction_disclosed(access: RowAccess) -> bool {
     use rtdb_storage_encoding::time::EventOp;
     rtdb_fold_persisted::erasure::project_read_op(EventOp::Redacted, access) == EventOp::Redacted
 }
@@ -2156,8 +2144,8 @@ impl Follows<'_> {
     /// Whether the reader reads every row of every table that the feed follows, so that no erase is a secret to it.
     fn reads_every_row(self) -> bool {
         match self {
-            Follows::Rows(request) => request.scope == ScopeFilter::Unrestricted,
-            Follows::Every(scopes) => !scopes.is_empty() && scopes.iter().all(|scope| **scope == ScopeFilter::Unrestricted),
+            Follows::Rows(request) => request.scope == ScopeFilter::Database,
+            Follows::Every(scopes) => !scopes.is_empty() && scopes.iter().all(|scope| **scope == ScopeFilter::Database),
         }
     }
 }
@@ -2201,10 +2189,9 @@ fn add_series_erase(
     mark: rtdb_history::lineage::RestoreMark, table: &TableRef, scope: &ScopeFilter,
 ) {
     let cap = mark.position;
-    let visibility = crate::scope_filter::scope_column_at_cut(head, table, Basis::new(head.cut().basis.database_id(), cap));
     let marks = order.meta.instant_series().erased().get(table);
     if let Some(at) = marks.and_then(|marks| marks.newest_within(cap, false, mark.at)) {
-        let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(scope, visibility);
+        let (reads, may_read) = (scope.access().is_allowed(), false);
         // A joined span can end above the marker, and one of its erases can lie in the interval.
         erases.push(IntervalErase { at: at.min(mark.at), reads, may_read });
     }
@@ -2216,7 +2203,7 @@ fn add_unnamed_erases(
     mark: rtdb_history::lineage::RestoreMark, table: &TableRef, scope: &ScopeFilter,
 ) {
     for at in boundaries.closings(|at| page_step::undone_at(at, mark.position, mark.at)) {
-        let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(scope, scope_column_at_change(head, table, Timestamp::MIN, Some(at)));
+        let (reads, may_read) = (scope.access().is_allowed(), false);
         erases.push(IntervalErase { at, reads, may_read });
     }
 }
@@ -2239,13 +2226,9 @@ async fn add_named_erases(
     erases: &mut Vec<IntervalErase>, head: &CapturedHead, storage: &DatabaseFiles, scratch: &ReadBudget,
     table: &TableRef, scope: &ScopeFilter, (lo, hi): (&[u8], Option<&[u8]>), positions: BTreeSet<(u64, EraseLine)>,
 ) -> Result<()> {
-    let place = within_one_place(lo, hi);
-    for (at, line) in positions {
-        let reads = reads_range(head, table, scope, lo, place, Timestamp::MIN, Some(at));
-        let may_read = !reads && may_have_read(
-            head, storage, table, scope, scratch, &mut BTreeMap::new(), place.then_some(lo), Timestamp::MIN, (at, line),
-        ).await?;
-        erases.push(IntervalErase { at, reads, may_read });
+    for (at, _) in positions {
+        let reads = scope.access().is_allowed();
+        erases.push(IntervalErase { at, reads, may_read: false });
     }
     Ok(())
 }
@@ -2427,42 +2410,6 @@ pub(crate) fn valid_slice(interval: Interval) -> ValidTime {
     ValidTime::stored(interval.lower().0, interval.upper().0)
 }
 
-/// The visibility that a change at `time` is judged by. Only an earlier image that records no position is judged by its time.
-pub(super) fn scope_column_at_change<'a>(head: &'a CapturedHead, table: &TableRef, time: Timestamp, position: Option<u64>) -> Option<&'a rtdb_domain::scope::ScopeTagColumn> {
-    match position {
-        Some(position) => crate::scope_filter::scope_column_at_cut(head, table, Basis::new(head.cut().basis.database_id(), position)),
-        None => crate::scope_filter::scope_column_at(head, table, time),
-    }
-}
-
-fn readable_address(head: &CapturedHead, table: &TableRef, key: &[u8], time: Timestamp, position: Option<u64>, scope: &ScopeFilter) -> bool {
-    let visibility = scope_column_at_change(head, table, time, position);
-    match (scope, scope.for_table(visibility.is_some())) {
-        (ScopeFilter::Scoped { .. }, access) => {
-            visibility.is_some_and(|visibility| visibility.column == "_key_prefix")
-                && rtdb_storage_encoding::row_key::split_key(key).is_some_and(|(place, _)| access.admits(Some(&place)))
-        }
-        (_, access) => access == RowAccess::All,
-    }
-}
-
-/// Whether the keys of `[lo, hi)` all lie in one place, which `lo` names.
-fn within_one_place(lo: &[u8], hi: Option<&[u8]>) -> bool {
-    split_key(lo).and_then(|(place, _)| row_prefix_range(&place)).is_some_and(|(start, end)| {
-        requested(&start, end.as_deref()).covers(requested(lo, hi))
-    })
-}
-
-/// Whether the scope reads every row that the range at `lo` can hold.
-fn reads_range(
-    head: &CapturedHead, table: &TableRef, scope: &ScopeFilter, lo: &[u8], within_one_place: bool, time: Timestamp, position: Option<u64>,
-) -> bool {
-    match scope {
-        ScopeFilter::Scoped { .. } => within_one_place && readable_address(head, table, lo, time, position, scope),
-        _ => scope.for_table(scope_column_at_change(head, table, time, position).is_some()) == RowAccess::All,
-    }
-}
-
 /// Whether the erase recorded at `at` ends the request's feed: its reader may hold the erased row and `visible` says that
 /// the feed cannot show it the erase.
 #[allow(clippy::too_many_arguments)]
@@ -2470,47 +2417,11 @@ async fn erase_ends_feed(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, scratch: &ReadBudget,
     batches: &mut BTreeMap<u64, EraseBatch>, key: Option<&[u8]>, time: Timestamp, erase: (u64, EraseLine), visible: bool,
 ) -> Result<bool> {
-    let may_read = visible
-        || may_have_read(head, storage, &request.table, &request.scope, scratch, batches, key, time, erase).await?;
+    let may_read = request.scope.access().is_allowed();
     Ok(erase_notice(ErasedRow {
         reads: visible, may_read, named: true,
         starts_empty: request.start().is_empty(),
     }) == EraseNotice::End)
-}
-
-/// The place and the id that `key` names, where the table's label is its rows' place.
-fn labelled_place<'a>(key: Option<&'a [u8]>, visibility: Option<&rtdb_domain::scope::ScopeTagColumn>) -> Option<(Vec<u8>, &'a [u8])> {
-    key.filter(|_| visibility.is_some_and(|visibility| visibility.column == "_key_prefix")).and_then(split_key)
-}
-
-/// Whether a reader who cannot be shown the erase recorded at `at` may have read its row. A place label is judged by the
-/// row's place, where `key` names one. Any other is judged by the labels the erasing batch recorded. Where those are no
-/// longer held, or the erase is another database's and no batch here recorded them, the reader may have read the row.
-#[allow(clippy::too_many_arguments)]
-async fn may_have_read(
-    head: &CapturedHead, storage: &DatabaseFiles, table: &TableRef, scope: &ScopeFilter, scratch: &ReadBudget,
-    batches: &mut BTreeMap<u64, EraseBatch>, key: Option<&[u8]>, time: Timestamp, (at, line): (u64, EraseLine),
-) -> Result<bool> {
-    let visibility = scope_column_at_change(head, table, time, Some(at));
-    let access = scope.for_table(visibility.is_some());
-    let place = labelled_place(key, visibility);
-    let reader = erase_reader(scope, visibility.is_some());
-    let remains = match (reader, place, scope) {
-        (Reader::Labels, Some((place, _)), _) => Remains::Place(access.admits(Some(&place))),
-        (Reader::Labels, None, ScopeFilter::Scoped { labels }) if line == EraseLine::Own => {
-            Remains::Recorded(match batches.get(&at).and_then(|batch| batch.names) {
-                Some(names) => names,
-                None => {
-                    let names = match storage.batch_names(head, scratch.memory(), labels, at).await? { Some(v) => v, None => true };
-                    if let Some(batch) = batches.get_mut(&at) { batch.names = Some(names); }
-                    names
-                }
-            })
-        }
-        _ => Remains::Unknown,
-    };
-    let (reads, may_read) = read_erased(reader, remains);
-    Ok(step::erased_label_reader_may_have_read(reader == Reader::Labels, reads, may_read))
 }
 
 /// The commit of the newest drop of the table at or below `at`, zero without one.
@@ -2529,22 +2440,7 @@ pub(crate) fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEven
 }
 
 fn readable_at(head: &CapturedHead, table: &TableRef, event: &StoredEvent, time: Timestamp, position: Option<u64>, scope: &ScopeFilter) -> bool {
-    let StoredOperation::Put(cells) = &event.operation else { return false };
-    readable_cells(cells, scope, scope_column_at_change(head, table, time, position))
-}
-
-use crate::scope_filter::readable_cells;
-
-/// A restricted feed sees a deletion only if it could read an earlier put of the key.
-fn readable_before(head: &CapturedHead, table: &TableRef, events: &[StoredEvent], time: Timestamp, position: Option<u64>, scope: &ScopeFilter) -> bool {
-    let access = scope.for_table(scope_column_at_change(head, table, time, position).is_some());
-    let is_earlier = |event: &&StoredEvent| point_of(event).is_before(LinePoint { version: position, time: time.0 });
-    match access {
-        RowAccess::Hidden => false,
-        RowAccess::All if !matches!(scope, ScopeFilter::Scoped { .. }) => true,
-        RowAccess::All | RowAccess::Labels(_) => events.iter().filter(is_earlier)
-            .any(|event| readable(head, table, event, scope)),
-    }
+    matches!(event.operation, StoredOperation::Put(_)) && scope.access().is_allowed()
 }
 
 fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<u64> {
@@ -2673,7 +2569,6 @@ pub fn end_below_floor(home: &CapturedHead, after: u64, floor: u64) -> (FeedEnd,
 struct EraseBatch {
     time: Timestamp,
     /// Whether the batch names a label the page's reader reads.
-    names: Option<bool>,
 }
 
 /// Reads the receiving line's time for the positioned cut once per page.
@@ -2684,7 +2579,7 @@ async fn erase_time<Fut: Future<Output = Result<Timestamp>> + Send>(
         std::collections::btree_map::Entry::Occupied(held) => Ok(held.get().time),
         std::collections::btree_map::Entry::Vacant(slot) => {
             scratch.charge(128)?;
-            Ok(slot.insert(EraseBatch { time: time_at(at).await?, names: None }).time)
+            Ok(slot.insert(EraseBatch { time: time_at(at).await? }).time)
         }
     }
 }
@@ -2712,7 +2607,7 @@ mod tests {
         let mut request = AdapterChangesRequest {
             table: TableRef::new("app", "products"), columns: Some(["title".into()].into()),
             ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: None,
-            through: None, scope: ScopeFilter::Unrestricted,
+            through: None, scope: ScopeFilter::Database,
         };
         let cells = StructFields::from([
             ("_key_prefix".into(), Value::Binary(b"home".to_vec())),
@@ -2799,7 +2694,7 @@ mod tests {
             .with_meta(Arc::new(base.state().meta.advance(cut).unwrap())).with_lineage_erasures(Arc::new(masks)));
         let request = AdapterChangesRequest {
             columns: Some(["score".into()].into()), table, ranges: vec![(Vec::new(), None), (a.clone(), None)],
-            after: 1, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(3), scope: ScopeFilter::Unrestricted,
+            after: 1, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(3), scope: ScopeFilter::Database,
         };
         let touches = collect_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(),
             1, Timestamp(20), 3, Timestamp(30), &Nomination::default(), &|_| async { Ok(Timestamp(30)) }, head.fold(), None,
@@ -2844,7 +2739,7 @@ mod tests {
             .with_meta(Arc::new(base.state().meta.advance(cut).unwrap())).with_lineage_erasures(Arc::new(LineageErasures::default())));
         let request = AdapterChangesRequest {
             columns: Some(["score".into()].into()), table, ranges: vec![(Vec::new(), None)],
-            after: 0, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(1), scope: ScopeFilter::Unrestricted,
+            after: 0, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(1), scope: ScopeFilter::Database,
         };
         let touches = collect_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(),
             0, Timestamp::MIN, 1, Timestamp(20), &Nomination::default(), &|_| async { Ok(Timestamp(20)) }, head.fold(), None,
@@ -2915,7 +2810,7 @@ mod tests {
                 .with_meta(Arc::new(base.state().meta.advance(cut).unwrap())).with_lineage_erasures(Arc::new(masks)));
             let request = AdapterChangesRequest {
                 columns: Some(["score".into()].into()), table: table.clone(), ranges: vec![(Vec::new(), None)],
-                after: 3, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(4), scope: ScopeFilter::Unrestricted,
+                after: 3, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(4), scope: ScopeFilter::Database,
             };
             let touches = collect_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(),
                 3, Timestamp(20), 4, Timestamp(30), &Nomination::default(), &|_| async { Ok(Timestamp(30)) }, head.fold(), None,
@@ -2937,7 +2832,7 @@ mod tests {
     async fn an_erase_that_names_its_rows_later_tells_a_reader_once_at_its_own_version() {
         use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
-        use {rtdb_domain::scope::{ScopeGrant, ScopeTagColumn}, rtdb_storage_encoding::position::{TransactionKey, TxId}};
+        use {rtdb_domain::scope::{ScopeTagColumn}, rtdb_storage_encoding::position::{TransactionKey, TxId}};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -2982,7 +2877,7 @@ mod tests {
                 after, Timestamp(20), through, Timestamp(30), &Nomination::default(), &|_| async { Ok(Timestamp(30)) }, head.fold(), None,
             ).await.map(|touches| touches.into_iter().map(|touch| (touch.at, touch.change)).collect::<Vec<_>>())
         };
-        let every = ScopeFilter::Unrestricted;
+        let every = ScopeFilter::Database;
         let unnamed = [(2, AdapterChange::ErasedUnnamed)];
 
         // A page that ends at the closing, served at each stage. Once all rows are named, only their tables are told.
@@ -3009,14 +2904,6 @@ mod tests {
             assert_eq!(later, whole[1..]);
             assert!(later.iter().any(|(at, change)| *at == 3 && matches!(change, AdapterChange::Erase { .. })));
         }
-
-        // A reader of labels is ended, unless he starts from nothing. Where the table has no labels he reads no row of it.
-        let labels = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![1]]), ..ScopeGrant::default() });
-        let governed = head(2, &opened, Some(ScopeTagColumn { column: "owner".into() }));
-        assert_eq!(told(&governed, &products, 1, 2, labels.clone()).await.unwrap_err().code, crate::errors::CURSOR_EXPIRED);
-        let first = told(&governed, &products, 0, 2, labels.clone()).await.unwrap();
-        assert!(first.iter().all(|(_, change)| *change != AdapterChange::ErasedUnnamed));
-        assert!(told(&head(2, &opened, None), &products, 1, 2, labels).await.unwrap().is_empty());
 
         // A restore undid the closing, and no page after its marker tells of it. So a reader at the cap gets no marker.
         let mark = rtdb_history::lineage::RestoreMark { position: 1, cap: Timestamp(20), at: 3 };
@@ -3051,120 +2938,7 @@ mod tests {
     }
 
     /// (Unrun.)
-    #[test]
-    fn a_table_is_open_from_the_version_of_its_declaration_at_a_clock_tie() -> Result<()> {
-        use rtdb_fold_persisted::meta::BranchTable;
-        use rtdb_domain::scope::ScopeTagColumn;
 
-        let base = CapturedHead::empty_in_memory([1; 16]);
-        let (table, time) = (TableRef::new("app", "inventory"), Timestamp(20));
-        let mut meta = base.fold().meta.as_ref().clone();
-        for (version, visibility) in [(1, Some(ScopeTagColumn { column: "hold".into() })), (2, None)] {
-            let cut = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new([1; 16], version), system_time: time };
-            meta = meta.advance(cut)?.define(table.clone(), BranchTable { visibility, ..BranchTable::default() }, Timestamp::MIN)?;
-        }
-        let head = CapturedHead::from(base.fold().clone().with_meta(Arc::new(meta)));
-        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
-            4 << 20, rtdb_effects::system::monotonic(),
-        )));
-        let source = crate::feeds::feed::ChangeSource {
-            head: &head, storage: &storage, memory: &rtdb_budget::memory::MemoryBudget::new(8 << 20), floor: 0,
-        };
-        let scope = ScopeFilter::PublicOnly;
-        for (position, open) in [(1, false), (2, true)] {
-            assert_eq!(source.exposes_table(&scope, &table, time, Some(position)), open);
-            assert_eq!(readable_address(&head, &table, &row_key(b"a", b"lamp"), time, Some(position), &scope), open);
-        }
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_declaration_judges_the_images_that_its_commit_replaces_at_a_clock_tie() -> Result<()> {
-        use rtdb_fold_core::erasure::LineageErasures;
-        use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
-        use {rtdb_domain::scope::{ScopeGrant, ScopeTagColumn}, rtdb_storage_encoding::{position::{TransactionKey, TxId}, key_id::KeyId}};
-
-        let database = [1; 16];
-        let base = CapturedHead::empty_in_memory(database);
-        let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
-        let table = TableRef::new("app", "inventory");
-        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
-            4 << 20, rtdb_effects::system::monotonic(),
-        )));
-        let mut meta = base.fold().meta.as_ref().clone();
-        for version in [1, 2] {
-            let tx = TransactionKey { tx_id: TxId(version), system_time: Timestamp(20) };
-            let mut batch = TransactionBuffer::new(rows.snapshot(), tx, rtdb_budget::memory::MemoryBudget::new(8 << 20))?;
-            batch.declare_placement(table.clone(), PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() })?;
-            let basis = Basis::new(database, version as u64);
-            let cut = rtdb_storage_encoding::coord::TimedCut { basis, system_time: Timestamp(20) };
-            let column = if version == 1 { "old_label" } else { "new_label" };
-            meta = meta.advance(cut)?.define(table.clone(), BranchTable {
-                visibility: Some(ScopeTagColumn { column: column.into() }), ..BranchTable::default()
-            }, Timestamp::MIN)?;
-            for place in [b"a", b"b"] {
-                batch.put_byte_key(table.clone(), StructFields::from([
-                    ("_id".into(), Value::Binary(row_key(place, b"lamp"))),
-                    (KEY_PREFIX_COLUMN.into(), Value::Binary(place.to_vec())),
-                    (rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(), Value::Binary(basis.to_bytes().to_vec())),
-                    ("old_label".into(), Value::Binary(vec![1])),
-                    ("new_label".into(), Value::Binary(vec![2])),
-                    (rtdb_typed_model::model::UNITS.into(), Value::list(vec![Value::Binary(vec![version as u8])])),
-                    ("score".into(), Value::I64(7)),
-                    ("notes".into(), Value::Binary(vec![0; 128 << 10])),
-                ]), Interval::ALL)?;
-            }
-            rows.apply(&batch.stage()?)?;
-        }
-        let head = CapturedHead::from(base.fold().clone().with_snapshot(rows.snapshot()).with_meta(Arc::new(meta)));
-        let key = row_key(b"a", b"lamp");
-        let mut request = AdapterChangesRequest {
-            columns: Some(["score".into()].into()), table: table.clone(),
-            ranges: vec![row_prefix_range(b"a").unwrap(), (key.clone(), Some([key.as_slice(), &[0]].concat()))],
-            after: 1, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(2),
-            scope: ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![1]]), ..ScopeGrant::default() }),
-        };
-        let time = |_| async { Ok(Timestamp(20)) };
-        let mut budget = ReadBudget::new(64 << 10)?;
-        let touches = collect_touches(&head, &storage, &request, &mut budget,
-            1, Timestamp(20), 2, Timestamp(20), &Nomination::default(), &time, head.fold(), None).await?;
-        let [edit] = touches.as_slice() else { panic!("one update of the selected place") };
-        assert_eq!(edit.key, key);
-        assert!(!edit.visible && edit.before.is_empty(), "the label that the commit declares judges the image that it replaces");
-        assert!(edit.transition_cut.is_none());
-        request.scope = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![2]]), ..ScopeGrant::default() });
-        let mut budget = ReadBudget::new(64 << 10)?;
-        let touches = collect_touches(&head, &storage, &request, &mut budget,
-            1, Timestamp(20), 2, Timestamp(20), &Nomination::default(), &time, head.fold(), None).await?;
-        let [edit] = touches.as_slice() else { panic!("one update of the selected place") };
-        assert!(edit.visible, "the new declaration admits the row and the image that it replaces");
-        assert_eq!(edit.origin, PutOrigin::Unstated, "a reader of one label is not told whether it sees every image");
-        assert_eq!(edit.before.len(), 1);
-        assert_eq!(edit.before[0].1.get("score"), Some(&Value::I64(7)));
-        assert!(!edit.before[0].1.contains_key("notes"));
-        assert!(!edit.before[0].1.contains_key("old_label"));
-
-        request.scope = ScopeFilter::Unrestricted;
-        let mut masks = LineageErasures::default();
-        masks.close_units([KeyId::of(&[1]).0], Timestamp(30));
-        let masked = CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)));
-        let mut budget = ReadBudget::new(64 << 10)?;
-        let touches = collect_touches(&masked, &storage, &request, &mut budget,
-            1, Timestamp(20), 2, Timestamp(20), &Nomination::default(), &time, masked.fold(), None).await?;
-        let [edit] = touches.as_slice() else { panic!("one update over a closed unit") };
-        assert!(edit.origin.masked() && edit.before.is_empty() && edit.transition_cut.is_none());
-        request.columns = None;
-        let mut budget = ReadBudget::new(64 << 10)?;
-        assert!(collect_touches(&head, &storage, &request, &mut budget,
-            1, Timestamp(20), 2, Timestamp(20), &Nomination::default(), &time, head.fold(), None).await.is_err());
-        assert_eq!(budget.0.charged(), 0);
-        budget.charge(42)?;
-        let pending = PendingTouches::new(&mut budget, &request.scope);
-        pending.budget.charge(64)?;
-        drop(pending);
-        assert_eq!(budget.0.charged(), 42);
-        Ok(())
-    }
 
     #[tokio::test]
     async fn a_keyed_owner_projects_only_routed_receipts_with_ordinary_before_images() {
@@ -3195,7 +2969,7 @@ mod tests {
             rows.apply(&batch.stage().unwrap()).unwrap();
             KeyedOwnerReceipt {
                 position: EventPosition { at: Version(version as u64), key: writer_change_key(&table, event) },
-                iid: event.iid, access: Access::default(),
+                iid: event.iid,
             }
         };
         let first = route(1, b'a', false);
@@ -3210,7 +2984,7 @@ mod tests {
             1 << 20, rtdb_effects::system::monotonic(),
         )));
         let request = AdapterChangesRequest {
-            columns: Some(["value".into()].into()), table, ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: Some(2), through: Some(3), scope: ScopeFilter::Unrestricted,
+            columns: Some(["value".into()].into()), table, ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: Some(2), through: Some(3), scope: ScopeFilter::Database,
         };
         let mut budget = ReadBudget::new(48 << 10).unwrap();
         let (touches, markers) = read_keyed_owner_touches(&head, &storage, &request, &mut budget,
@@ -3254,7 +3028,7 @@ mod tests {
             let event = batch.last_buffered_event(&table).unwrap();
             receipts.insert(version, KeyedOwnerReceipt {
                 position: EventPosition { at: Version(version as u64), key: writer_change_key(&table, event) },
-                iid: event.iid, access: Access::default(),
+                iid: event.iid,
             });
             rows.apply(&batch.stage().unwrap()).unwrap();
         }
@@ -3269,7 +3043,7 @@ mod tests {
             let position = receipt.position;
             let request = AdapterChangesRequest {
                 columns: Some(["value".into()].into()), table: table.clone(), ranges: Vec::new(), after: version as u64 - 1, after_event: None,
-                pinned_rows: Default::default(), scan_events: Some(1), through: Some(version as u64), scope: ScopeFilter::Unrestricted,
+                pinned_rows: Default::default(), scan_events: Some(1), through: Some(version as u64), scope: ScopeFilter::Database,
             };
             let through = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, version as u64), system_time: Timestamp(version * 10) };
             let (touches, markers) = read_keyed_owner_touches(&head, &storage, &request, &mut ReadBudget::new(256 << 10).unwrap(),
@@ -3295,129 +3069,7 @@ mod tests {
         CapturedHead::from(base.fold().clone().with_meta(Arc::new(meta)))
     }
 
-    #[tokio::test]
-    async fn a_delete_never_replaces_a_masked_predecessor_with_an_earlier_row() {
-        use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-        use {rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::{position::TxId, time::EventPosition as RowPosition}};
 
-        let head = labelled_head([1; 16]);
-        let table = TableRef::new("app", "jobs");
-        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
-            1 << 20, rtdb_effects::system::monotonic(),
-        )));
-        let row = |version, operation| StoredEvent {
-            position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
-            origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
-            system_from: Timestamp(50), valid_time: Interval::ALL, recency: None, operation,
-        };
-        let put = |label| StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![label]))]));
-        let delete = row(3, StoredOperation::DELETE);
-        let receipt = writer_change_key(&table, delete.header());
-        let key = row_key(b"queue", b"job");
-        let scoped = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![7]]), ..ScopeGrant::default() });
-        let stranger = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![9]]), ..ScopeGrant::default() });
-        for (latest, freshly_masked, scope, expected) in [
-            (put(7), false, scoped.clone(), (AdapterChange::Delete, true, Some(7))),
-            (put(8), false, scoped.clone(), (AdapterChange::Delete, false, None)),
-            (put(8), true, scoped.clone(), (AdapterChange::Delete, false, None)),
-            (put(7), true, scoped.clone(), (AdapterChange::Delete, false, None)),
-            (put(7), true, stranger.clone(), (AdapterChange::Delete, false, None)),
-            (put(8), true, ScopeFilter::Unrestricted, (AdapterChange::ErasedRemoval, true, None)),
-            (StoredOperation::Redacted, false, scoped.clone(), (AdapterChange::Delete, false, None)),
-            (StoredOperation::Redacted, false, stranger.clone(), (AdapterChange::Delete, false, None)),
-            // No ledger entry names the erase, so it is older than every open cursor and the row was gone before the delete.
-            (StoredOperation::Redacted, false, ScopeFilter::Unrestricted, (AdapterChange::Delete, true, None)),
-        ] {
-            let redacted = freshly_masked || matches!(latest, StoredOperation::Redacted);
-            let latest = row(2, latest);
-            let head = if freshly_masked {
-                let mut masks = LineageErasures::default();
-                masks.erase_version(&table, latest.iid, EraseMark { time: Timestamp(50), version: 2, ordinal: 1 }, (Timestamp(60), 4));
-                CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)))
-            } else {
-                head.clone()
-            };
-            let request = AdapterChangesRequest {
-                columns: None, table: table.clone(), ranges: Vec::new(), after: 1, after_event: None,
-                pinned_rows: Default::default(), scan_events: None, through: Some(3), scope,
-            };
-            let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
-            let mut touches = Vec::new();
-            project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
-                &[delete.clone(), latest.clone(), row(1, put(7))], &erasures, &mut storage.read_budget().unwrap(), &mut BTreeMap::new(), &mut BTreeMap::new(),
-                3, &|at| at == 3 || redacted && at == 2, &|_| false, &|_, _| true,
-                &|_| async { Ok(Timestamp(50)) }, &mut touches,
-            ).await.unwrap();
-            assert_eq!(touches.len(), if redacted { 2 } else { 1 });
-            if redacted {
-                let redacted = &touches[0];
-                assert_eq!(redacted.event_key, writer_change_key(&table, latest.header()));
-                assert_eq!(redacted.change, if request.scope == ScopeFilter::Unrestricted { AdapterChange::ErasedImage } else { AdapterChange::Delete });
-                // The reader of the row before it is told here that it ended, and one who could not read it is told nothing.
-                // The image alone tells of it, so the change itself is visible to a reader of the whole table only.
-                assert_eq!(redacted.visible, request.scope == ScopeFilter::Unrestricted);
-                assert!(redacted.transition_cut.is_none());
-                let ended = redacted.before.iter().map(|(_, cells)| cells.get("label").cloned()).collect::<Vec<_>>();
-                assert_eq!(ended, if request.scope == scoped { vec![Some(Value::Binary(vec![7]))] } else { Vec::new() });
-            }
-            let touch = touches.last().expect("the delete receipt");
-            assert_eq!(touch.event_key, receipt);
-            assert!(touch.transition_cut.is_none());
-            assert_eq!((&touch.change, touch.visible), (&expected.0, expected.1));
-            assert_eq!(touch.before.len(), usize::from(expected.2.is_some()));
-            if let Some(label) = expected.2 {
-                assert_eq!(touch.before[0].1.get("label"), Some(&Value::Binary(vec![label])));
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn a_masked_delete_names_its_row_to_a_whole_table_reader_and_to_a_reader_of_the_image_it_ended() {
-        use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-        use {rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::{position::TxId, time::EventPosition as RowPosition}};
-
-        let head = labelled_head([1; 16]);
-        let table = TableRef::new("app", "jobs");
-        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
-            1 << 20, rtdb_effects::system::monotonic(),
-        )));
-        let row = |version, operation| StoredEvent {
-            position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
-            origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
-            system_from: Timestamp(50), valid_time: Interval::ALL, recency: None, operation,
-        };
-        let put = StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![7]))]));
-        let events = [row(2, StoredOperation::DELETE), row(1, put)];
-        let key = row_key(b"queue", b"job");
-        let scoped = |label| ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![label]]), ..ScopeGrant::default() });
-        for (erased, scope, change, visible) in [
-            (&[2][..], ScopeFilter::Unrestricted, AdapterChange::ErasedRemoval, true),
-            (&[2], scoped(7), AdapterChange::ErasedRemoval, true),
-            (&[2], scoped(8), AdapterChange::Delete, false),
-            (&[1, 2], ScopeFilter::Unrestricted, AdapterChange::ErasedRemoval, true),
-            (&[1, 2], scoped(7), AdapterChange::Delete, false),
-        ] {
-            let mut masks = LineageErasures::default();
-            for &version in erased {
-                masks.erase_version(&table, Iid([1; 16]), EraseMark { time: Timestamp(50), version, ordinal: 1 }, (Timestamp(60), 4));
-            }
-            let head = CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)));
-            let request = AdapterChangesRequest {
-                columns: None, table: table.clone(), ranges: Vec::new(), after: 1, after_event: None,
-                pinned_rows: Default::default(), scan_events: None, through: Some(2), scope,
-            };
-            let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
-            let mut touches = Vec::new();
-            project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
-                &events, &erasures, &mut storage.read_budget().unwrap(), &mut BTreeMap::new(), &mut BTreeMap::new(),
-                2, &|at| at == 2, &|_| false, &|_, _| true,
-                &|_| async { Ok(Timestamp(50)) }, &mut touches,
-            ).await.unwrap();
-            let [touch] = touches.as_slice() else { panic!("the delete receipt") };
-            assert_eq!((touch.at, &touch.key, &touch.change, touch.visible), (2, &key, &change, visible));
-            assert!(touch.before.is_empty());
-        }
-    }
 
     /// The row holds two slices, and an erase hides the image of one. A commit after the erase that ends or replaces that slice
     /// ends nothing: the marker of the erase did, and it put the other slice again. An `erased` event there would take the
@@ -3455,7 +3107,7 @@ mod tests {
             let head = CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)));
             let request = AdapterChangesRequest {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: 3, after_event: None,
-                pinned_rows: Default::default(), scan_events: None, through: Some(4), scope: ScopeFilter::Unrestricted,
+                pinned_rows: Default::default(), scan_events: None, through: Some(4), scope: ScopeFilter::Database,
             };
             let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
             for written in [StoredOperation::DELETE, put(8)] {
@@ -3520,7 +3172,7 @@ mod tests {
             let head = CapturedHead::from(labelled_head(database).fold().with_lineage_erasures(Arc::new(masks)));
             let request = AdapterChangesRequest {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: 2, after_event: None,
-                pinned_rows: Default::default(), scan_events: None, through: Some(4), scope: ScopeFilter::Unrestricted,
+                pinned_rows: Default::default(), scan_events: None, through: Some(4), scope: ScopeFilter::Database,
             };
             let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
             let events = std::iter::once(row(3, slice(0, 40))).chain(older.map(|valid| row(1, valid))).collect::<Vec<_>>();
@@ -3540,141 +3192,7 @@ mod tests {
     /// and its feed ends, any other feed goes on, and where the batch's row is gone every label reader's feed ends. A reader
     /// that starts from nothing holds nothing. Negative control: a decision without the batch's labels ends label 8's feed,
     /// which tells it of a row it never could read.
-    #[tokio::test]
-    async fn an_erase_that_leaves_no_label_ends_only_the_feed_of_a_reader_who_may_hold_the_row() {
-        use rtdb_budget::memory::MemoryBudget;
-        use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
-        use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
-        use {rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::{position::{TransactionKey, TxId}, time::EventPosition as RowPosition}};
 
-        let database = [1; 16];
-        let table = TableRef::new("app", "jobs");
-        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
-            1 << 20, rtdb_effects::system::monotonic(),
-        )));
-        let iid = Iid([1; 16]);
-        let row = |version, operation| StoredEvent {
-            position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
-            origin: None, commit_position: 0, entity_key: None, iid,
-            system_from: Timestamp(50), valid_time: Interval::ALL, recency: None, operation,
-        };
-        let put = |label| StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![label]))]));
-        let key = row_key(b"queue", b"job");
-        let scoped = |label| ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![label]]), ..ScopeGrant::default() });
-        let mark = EraseMark { time: Timestamp(50), version: 2, ordinal: 1 };
-        let mut masks = LineageErasures::default();
-        masks.erase_version(&table, iid, mark, (Timestamp(60), 4));
-        masks.record_boundaries(database, &ErasedSubjects {
-            version: 4, t_e: Timestamp(60), tables: BTreeMap::new(),
-            versions: BTreeMap::from([(table.clone(), BTreeMap::from([(iid, BTreeSet::from([mark]))]))]),
-        });
-        let masks = Arc::new(masks);
-        // The head after four batches, the last of which names `labels`, or one that holds no batch row.
-        let head = |labels: Option<&[&[u8]]>| {
-            let base = labelled_head(database);
-            let Some(labels) = labels else { return CapturedHead::from(base.fold().with_lineage_erasures(Arc::clone(&masks))) };
-            let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
-            for version in 1..=4 {
-                let at = TransactionKey { tx_id: TxId(version), system_time: Timestamp(version * 15) };
-                let mut batch = TransactionBuffer::new(rows.snapshot(), at, MemoryBudget::new(1 << 20)).unwrap();
-                batch.put_byte_key(TableRef::new("app", "other"), StructFields::from([("_id".into(), Value::Binary(vec![1]))]), Interval::ALL).unwrap();
-                let labels = if version == 4 { labels.iter().map(|label| rtdb_fold_persisted::persisted::batch_label(&rtdb_keys::memory::lineage_keys(), label)).collect() } else { Vec::new() };
-                rows.apply(&batch.stage().unwrap().with_labels(labels)).unwrap();
-            }
-            let through = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, 4), system_time: Timestamp(60) };
-            let state = base.state().clone().with_snapshot(rows.snapshot())
-                .with_meta(Arc::new(base.state().meta.advance(through).unwrap()));
-            CapturedHead::from(CapturedHead::from(state).fold().with_lineage_erasures(Arc::clone(&masks)))
-        };
-        let (named, other, unknown): (&[&[u8]], &[&[u8]], &[&[u8]]) = (&[&[7]], &[&[9]], &[&[]]);
-        for (older, labels, scope, after, visible) in [
-            (None, Some(named), ScopeFilter::Unrestricted, 3, Some(true)),
-            (None, Some(named), ScopeFilter::PublicOnly, 3, Some(false)),
-            (None, Some(named), scoped(7), 3, None),
-            (None, Some(named), scoped(7), 0, Some(false)),
-            (None, Some(named), scoped(8), 3, Some(false)),
-            (None, Some(other), scoped(7), 3, Some(false)),
-            (None, Some(unknown), scoped(8), 3, None),
-            (None, None, scoped(8), 3, None),
-            // Another slice this reader can read proves that it may be told.
-            (Some(row(1, put(7))), Some(named), scoped(7), 3, Some(true)),
-            (Some(row(1, put(7))), Some(named), scoped(8), 3, Some(false)),
-        ] {
-            let head = head(labels);
-            let events = std::iter::once(row(2, StoredOperation::Redacted)).chain(older).collect::<Vec<_>>();
-            let request = AdapterChangesRequest {
-                columns: None, table: table.clone(), ranges: Vec::new(), after, after_event: None,
-                pinned_rows: Default::default(), scan_events: None, through: Some(4), scope,
-            };
-            let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
-            let mut touches = Vec::new();
-            let page = project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
-                &events, &erasures, &mut storage.read_budget().unwrap(), &mut BTreeMap::new(), &mut BTreeMap::new(),
-                4, &|at| at == 4, &|_| false, &|_, _| true,
-                &|_| async { Ok(Timestamp(60)) }, &mut touches,
-            ).await;
-            match visible {
-                Some(visible) => {
-                    page.unwrap();
-                    assert!(matches!(&touches[0].change, AdapterChange::Erase { .. }));
-                    assert_eq!(touches[0].visible, visible);
-                }
-                None => assert_eq!(page.unwrap_err(), cursor_expired(), "the end says what an expired cursor's says"),
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_the_readable_one() {
-        use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-        use {rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::{position::TxId, time::EventPosition as RowPosition}};
-
-        let head = labelled_head([1; 16]);
-        let table = TableRef::new("app", "jobs");
-        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
-            1 << 20, rtdb_effects::system::monotonic(),
-        )));
-        let row = |version, valid_time, operation| StoredEvent {
-            position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
-            origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
-            system_from: Timestamp(50), valid_time, recency: None, operation,
-        };
-        let put = || StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![7]))]));
-        let slice = |from, to| Interval::from_micros(from, to).unwrap();
-        let events = [
-            row(3, Interval::ALL, StoredOperation::DELETE), row(2, slice(20, 40), put()), row(1, slice(1, 20), put()),
-        ];
-        let key = row_key(b"queue", b"job");
-        let scoped = |label| ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![label]]), ..ScopeGrant::default() });
-        for (erased, scope, change, visible, before) in [
-            (&[][..], ScopeFilter::Unrestricted, AdapterChange::Delete, true, 2),
-            (&[1][..], ScopeFilter::Unrestricted, AdapterChange::ErasedRemoval, true, 0),
-            (&[2][..], ScopeFilter::Unrestricted, AdapterChange::ErasedRemoval, true, 0),
-            (&[1][..], scoped(7), AdapterChange::Delete, true, 1),
-            (&[1][..], scoped(8), AdapterChange::Delete, false, 0),
-            (&[1, 2][..], ScopeFilter::Unrestricted, AdapterChange::ErasedRemoval, true, 0),
-        ] {
-            let mut masks = LineageErasures::default();
-            for &version in erased {
-                masks.erase_version(&table, Iid([1; 16]), EraseMark { time: Timestamp(50), version, ordinal: 1 }, (Timestamp(60), 4));
-            }
-            let head = CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)));
-            let request = AdapterChangesRequest {
-                columns: None, table: table.clone(), ranges: Vec::new(), after: 2, after_event: None,
-                pinned_rows: Default::default(), scan_events: None, through: Some(3), scope,
-            };
-            let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
-            let mut touches = Vec::new();
-            project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
-                &events, &erasures, &mut storage.read_budget().unwrap(), &mut BTreeMap::new(), &mut BTreeMap::new(),
-                3, &|at| at == 3, &|_| false, &|_, _| true,
-                &|_| async { Ok(Timestamp(50)) }, &mut touches,
-            ).await.unwrap();
-            let [touch] = touches.as_slice() else { panic!("the delete receipt") };
-            assert_eq!((touch.at, &touch.key, &touch.change, touch.visible, touch.before.len()), (3, &key, &change, visible, before));
-            assert!(!touch.origin.masked() && touch.transition_cut.is_none());
-        }
-    }
 
     /// `meta` once its writer signs row addresses.
     fn signing(meta: &rtdb_fold_persisted::history::DbHead) -> rtdb_fold_persisted::history::DbHead {
@@ -3700,7 +3218,7 @@ mod tests {
         let request = |after| AdapterChangesRequest {
             columns: None, table: TableRef::new("app", "jobs"), ranges: vec![rtdb_storage_encoding::row_key::row_prefix_range(b"site").unwrap()],
             after, after_event: None, pinned_rows: Default::default(), scan_events: Some(1), through: Some(5),
-            scope: ScopeFilter::Unrestricted,
+            scope: ScopeFilter::Database,
         };
         let keyed = keyed_feed(0..1 << 32);
         let left_out = async |head: &CapturedHead, after| {
@@ -3748,7 +3266,7 @@ mod tests {
                 let request = AdapterChangesRequest {
                     columns: None, table: TableRef::new("app", "jobs"), ranges: vec![rtdb_storage_encoding::row_key::row_prefix_range(b"site").unwrap()],
                     after, after_event: None, pinned_rows: Default::default(), scan_events: Some(1), through: Some(through),
-                    scope: ScopeFilter::Unrestricted,
+                    scope: ScopeFilter::Database,
                 };
                 let page = read_adapter_keyed_changes(&head, &storage, &request, 0, &keyed_feed(start..end)).await.unwrap();
                 let AdapterChanges::Touches { touches, .. } = page else { panic!("a keyed page") };
@@ -3793,7 +3311,7 @@ mod tests {
                 base.fold().with_lineage_erasures(Arc::new(masks.clone())).with_meta(Arc::new(meta.clone())));
             let request = AdapterChangesRequest {
                 columns: None, table: table.clone(), ranges: Vec::new(), after, after_event: None, pinned_rows: Default::default(),
-                scan_events: None, through: Some(8), scope: ScopeFilter::Unrestricted,
+                scan_events: None, through: Some(8), scope: ScopeFilter::Database,
             };
             check_unsigned_erases(&head, &storage, &request, b"site", request.stands_at(),
                 WriterChangeCursor::commit(Version(through)), storage.read_budget().unwrap(),
@@ -3834,19 +3352,19 @@ mod tests {
         )));
         let request = AdapterChangesRequest {
             columns: None, table, ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: Some(1),
-            through: Some(3), scope: ScopeFilter::Unrestricted,
+            through: Some(3), scope: ScopeFilter::Database,
         };
         let range = KeyHashRange::new(0, 1 << 31).unwrap();
         let time_at = |at| async move { Ok(cut(at).system_time) };
         let window = || KeyedOwnerWindow { after_time: Timestamp::MIN, through: cut(3), frontier: None };
         let mut budget = storage.read_budget().unwrap();
         let page = read_keyed_owner_page(&head, &storage, &request, &mut budget, window(), place, range,
-            |_, _| Ok(Some(Access::default())), &time_at, &head.fold().meta).await.unwrap();
+            |_, _| Ok(true), &time_at, &head.fold().meta).await.unwrap();
         assert_eq!(page.through, WriterChangeCursor::event(Version(1), [1; 32]));
         assert_eq!(page.markers.iter().map(|marker| marker.position.at).collect::<Vec<_>>(), [Version(1)]);
         let resumed = AdapterChangesRequest { after: 1, after_event: Some([1; 32]), ..request.clone() };
         let next = read_keyed_owner_page(&head, &storage, &resumed, &mut budget, window(), place, range,
-            |_, _| Ok(Some(Access::default())), &time_at, &head.fold().meta).await.unwrap();
+            |_, _| Ok(true), &time_at, &head.fold().meta).await.unwrap();
         assert_eq!(next.through, WriterChangeCursor::commit(Version(3)));
         assert_eq!(next.markers.iter().map(|marker| marker.position.at).collect::<Vec<_>>(), [Version(1), Version(3)]);
     }
@@ -3856,7 +3374,7 @@ mod tests {
         let boundary = [8; 32];
         let mut request = AdapterChangesRequest {
             columns: None, table: TableRef::new("app", "jobs"), ranges: Vec::new(), after: 3, after_event: Some(boundary),
-            pinned_rows: Default::default(), scan_events: Some(1), through: None, scope: ScopeFilter::Unrestricted,
+            pinned_rows: Default::default(), scan_events: Some(1), through: None, scope: ScopeFilter::Database,
         };
         assert_eq!(request.first_receipt(), Bound::Included((Version(3), boundary)));
         request.after_event = None;
@@ -3877,10 +3395,10 @@ mod tests {
         let iid = Iid([7; 16]);
         let ledger = change_event_key(&table, ChangeEventOrder::Ledger, &[&iid.0]);
         let repair = change_event_key(&table, ChangeEventOrder::ExactImage, &[&iid.0]);
-        let receipts = [ledger, repair].map(|key| KeyedOwnerReceipt { position: EventPosition { at, key }, iid, access: Access::default() });
+        let receipts = [ledger, repair].map(|key| KeyedOwnerReceipt { position: EventPosition { at, key }, iid });
         let request = AdapterChangesRequest {
             columns: None, table, ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: None, through: Some(at.0),
-            scope: ScopeFilter::Unrestricted,
+            scope: ScopeFilter::Database,
         };
         let window = KeyedOwnerWindow { after_time: Timestamp::MIN, through: cut, frontier: None };
         let (touches, markers) = read_keyed_owner_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(),
@@ -3914,10 +3432,10 @@ mod tests {
         )));
 
         for (after, min_floor, expected) in [(1, 0, 2), (2, 3, 3)] {
-            assert!(matches!(change_window(&head, &storage, PageStart { after, inside: false }, None, min_floor, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap(),
+            assert!(matches!(change_window(&head, &storage, PageStart { after, inside: false }, None, min_floor, Follows::Every(&[&ScopeFilter::Database])).await.unwrap(),
                 FeedSpan::Expired(EndedFeed { end: FeedEnd::Retired { floor }, time: Some(Timestamp(20)), .. }) if floor == expected));
         }
-        assert!(matches!(change_window(&head, &storage, PageStart { after: 2, inside: true }, None, 2, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap(),
+        assert!(matches!(change_window(&head, &storage, PageStart { after: 2, inside: true }, None, 2, Follows::Every(&[&ScopeFilter::Database])).await.unwrap(),
             FeedSpan::Covered(ChangeWindow { window: ReadWindow { after_time: Timestamp(20), .. }, .. })));
     }
 
@@ -3947,7 +3465,7 @@ mod tests {
         )));
         for (after, inside, open) in [(0, false, false), (2, false, false), (3, true, false), (3, false, true), (4, true, true)] {
             let window = change_window(&head, &storage, PageStart { after, inside }, None, 0,
-                Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap();
+                Follows::Every(&[&ScopeFilter::Database])).await.unwrap();
             match window {
                 FeedSpan::Covered(_) => assert!(open, "{after} {inside}"),
                 FeedSpan::Expired(EndedFeed { end: FeedEnd::Retired { floor: 3 }, .. }) => assert!(!open, "{after} {inside}"),
@@ -3981,7 +3499,7 @@ mod tests {
                     basis: Basis::new([1; 16], 4), system_time: Timestamp(30),
                 }).unwrap())));
             // A fork and an import record no position floor of their own.
-            let window = change_window(&head, &storage, PageStart { after: 0, inside: false }, None, 0, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap();
+            let window = change_window(&head, &storage, PageStart { after: 0, inside: false }, None, 0, Follows::Every(&[&ScopeFilter::Database])).await.unwrap();
             match expired {
                 None => assert!(matches!(window, FeedSpan::Covered(ChangeWindow { window: ReadWindow { after_time: Timestamp(i64::MIN), through: 4 }, .. })), "{floor_time}"),
                 Some(first) => assert!(matches!(window,
@@ -3990,20 +3508,20 @@ mod tests {
             // The same feed goes on from the version that its end names.
             if let FeedSpan::Expired(EndedFeed { end: FeedEnd::Retired { floor }, .. }) = window {
                 assert!(matches!(
-                    change_window(&head, &storage, PageStart { after: floor, inside: false }, None, 0, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap(),
+                    change_window(&head, &storage, PageStart { after: floor, inside: false }, None, 0, Follows::Every(&[&ScopeFilter::Database])).await.unwrap(),
                     FeedSpan::Covered(_)
                 ), "{floor_time}");
             }
             if floor_time == 40 {
                 // The floor passed every version that this head serves, and a follower that has them all lost none.
-                let quiet = change_window(&head, &storage, PageStart { after: 4, inside: false }, None, 0, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap();
+                let quiet = change_window(&head, &storage, PageStart { after: 4, inside: false }, None, 0, Follows::Every(&[&ScopeFilter::Database])).await.unwrap();
                 assert!(matches!(quiet, FeedSpan::Covered(ChangeWindow { window: ReadWindow { through: 4, .. }, .. })));
-                let inside = change_window(&head, &storage, PageStart { after: 4, inside: true }, None, 0, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap();
+                let inside = change_window(&head, &storage, PageStart { after: 4, inside: true }, None, 0, Follows::Every(&[&ScopeFilter::Database])).await.unwrap();
                 assert!(matches!(inside, FeedSpan::Expired(EndedFeed { end: FeedEnd::Retired { floor: 4 }, .. })));
             }
             // Versions 2 and 3 have the times 10 and 20. A merge takes what ended at the floor too.
             for (after, open_through) in [(2, 11), (3, 29)] {
-                let window = change_window(&head, &storage, PageStart { after, inside: false }, None, 0, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap();
+                let window = change_window(&head, &storage, PageStart { after, inside: false }, None, 0, Follows::Every(&[&ScopeFilter::Database])).await.unwrap();
                 assert_eq!(matches!(window, FeedSpan::Covered(_)), floor_time <= open_through, "{after} {floor_time}");
             }
         }
@@ -4036,7 +3554,7 @@ mod tests {
             1 << 20, rtdb_effects::system::monotonic(),
         )));
 
-        assert!(matches!(change_window(&head, &storage, PageStart { after: 1, inside: false }, None, 2, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap(),
+        assert!(matches!(change_window(&head, &storage, PageStart { after: 1, inside: false }, None, 2, Follows::Every(&[&ScopeFilter::Database])).await.unwrap(),
             FeedSpan::Expired(EndedFeed { end: FeedEnd::Retired { floor: 4 }, .. })));
 
         // The restore stands beside each end and replaces none. A reader of labels is told the same whatever ended its feed.
@@ -4045,11 +3563,11 @@ mod tests {
         let time = |position: u64| batch_time_at(&head, &storage, current, position);
         let causes = [WhyEnded::Unread { readable: 4 }, WhyEnded::Erased];
         for (why, told) in causes.into_iter().zip([FeedEnd::Retired { floor: 4 }, FeedEnd::Cut { head: 5 }]) {
-            for (scope, told) in [(ScopeFilter::Unrestricted, told), (ScopeFilter::PublicOnly, FeedEnd::Anew { at: 5 })] {
+            for (scope, told) in [(ScopeFilter::Database, told), (ScopeFilter::Denied, FeedEnd::Anew { at: 5 })] {
                 let ended = FeedEnding::of(&head, Follows::Every(&[&scope]), start).end(why, &time).await.unwrap();
                 let EndedFeed { end, time, restores: MissedRestores::Last(restore) } = ended else { panic!("{:?} misses the restore", ended.end) };
                 assert_eq!((end, restore.cap, restore.at), (told, 2, 4));
-                assert!(scope == ScopeFilter::Unrestricted || time.is_none(), "a time would tell which commit was judged");
+                assert!(scope == ScopeFilter::Database || time.is_none(), "a time would tell which commit was judged");
             }
         }
     }
@@ -4110,23 +3628,6 @@ mod tests {
         assert_eq!(recorded_position(repair), Some(2));
     }
 
-    #[test]
-    fn a_scoped_feed_finds_a_prior_put_at_the_same_commit_time() {
-        use {rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::{position::TxId, time::EventPosition as RowPosition}, rtdb_value::ordered::StructFields};
-
-        let head = labelled_head([1; 16]);
-        let table = TableRef::new("app", "jobs");
-        let scope = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![7]]), ..ScopeGrant::default() });
-        let time = Timestamp(50);
-        let put = |version| StoredEvent {
-            position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
-            origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
-            system_from: time, valid_time: Interval::ALL, recency: None,
-            operation: StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![7]))])),
-        };
-        assert!(readable_before(&head, &table, &[put(1)], time, Some(2), &scope));
-        assert!(!readable_before(&head, &table, &[put(2), put(3)], time, Some(2), &scope));
-    }
 
     #[test]
     fn event_keys_order_writer_operations_and_erase_repairs() {
@@ -4159,52 +3660,6 @@ mod tests {
         assert_eq!(receipt[1..9], 7u64.to_be_bytes());
     }
 
-    #[test]
-    fn signed_address_markers_use_original_positions_and_require_governed_table_coverage() {
-        use rtdb_fold_persisted::sections::RowAddress;
-        use rtdb_domain::cell::Cell;
-
-        let table = TableRef::new("app", "rows");
-        let other_table = TableRef::new("app", "different");
-        let signed = |table, ordinal| change_event_key(table, ChangeEventOrder::Writer(ordinal), &[b"row"]);
-        let receipt = |ordinal| signed(&table, ordinal);
-        let row = |table, owner, governed| RowAddress { table, owner, governed, cell: Cell::At(9) };
-        let commit = RowAddresses::from_writer([1; 16], Version(6), vec![
-            (row(table.clone(), 0, false), receipt(1)),
-            (row(table.clone(), 0, true), receipt(3)),
-            (row(table.clone(), 0, false), receipt(5)),
-            (row(other_table.clone(), 0, false), signed(&other_table, 6)),
-            (row(table.clone(), 1, false), receipt(7)),
-            (row(table.clone(), 0, false), receipt(9)),
-            (row(table.clone(), 0, false), [11; 32]),
-        ]).unwrap();
-        let surviving = AdapterTouch {
-            origin: PutOrigin::Unstated, transition_cut: None,
-            at: 6, event_key: receipt(5), key: row_key(b"place", b"id"), change: AdapterChange::Delete,
-            before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
-        };
-        let mut request = AdapterChangesRequest {
-            columns: None, table: table.clone(), ranges: Vec::new(), after: 6, after_event: Some(receipt(3)), pinned_rows: Default::default(), scan_events: None, through: Some(6),
-            scope: ScopeFilter::Unrestricted,
-        };
-        let head = rtdb_fold_persisted::history::DbHead::genesis([1; 16]);
-        let markers = |request: &AdapterChangesRequest, cells, frontier| {
-            collect_address_markers(
-                [&commit, &commit], head.index().as_ref(),
-                request, frontier, std::slice::from_ref(&surviving), &mut ReadBudget::new(1024).unwrap(), cells,
-            ).unwrap().into_iter().map(|marker| (marker.position, marker.table)).collect::<Vec<_>>()
-        };
-        let delivered = |ordinal| (EventPosition { at: Version(6), key: receipt(ordinal) }, table.clone());
-        assert_eq!(markers(&request, None, None), vec![delivered(3), delivered(9)]);
-        assert_eq!(markers(&request, None, Some(delivered(3).0)), vec![delivered(3)]);
-        assert_eq!(markers(&request, Some(rtdb_domain::cell::CellRange { start: 9, end: Some(10) }), None), vec![delivered(3), delivered(9)]);
-        assert!(markers(&request, Some(rtdb_domain::cell::CellRange { start: 10, end: None }), None).is_empty());
-        let public = delivered(9);
-        request.scope = ScopeFilter::scoped(Default::default());
-        assert_eq!(markers(&request, None, None), vec![public.clone()]);
-        request.scope = ScopeFilter::PublicOnly;
-        assert_eq!(markers(&request, None, None), vec![public]);
-    }
 
 
 

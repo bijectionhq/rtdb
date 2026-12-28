@@ -13,11 +13,11 @@ mod event_step;
 mod units_step;
 
 /// A redaction has no label that could authorize disclosure of the assertion.
-pub fn project_read_op(op: EventOp, access: RowAccess<'_>) -> EventOp {
+pub fn project_read_op(op: EventOp, access: RowAccess) -> EventOp {
     read_op::told(op, access == RowAccess::All)
 }
 
-pub fn project_read_event(event: &mut StoredEvent, access: RowAccess<'_>) {
+pub fn project_read_event(event: &mut StoredEvent, access: RowAccess) {
     read_op::disclose(event.header().op, access == RowAccess::All, &mut event.operation, StoredOperation::DELETE);
 }
 

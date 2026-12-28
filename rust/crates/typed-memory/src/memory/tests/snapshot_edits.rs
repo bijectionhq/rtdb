@@ -11,7 +11,7 @@ const GENESIS: u64 = 2;
 fn bodies(db: &MemoryDatabase, at: u64) -> Answer<AdapterRow> {
     let shape = Shape::PrimaryRows { project: Projection::All, limit: 10, after: None, include_system_from: false };
     let query = Query { shape, ..text() };
-    let read = complete(db.read(&[query], Some(at), &ScopeFilter::Unrestricted, 4 << 20, Timestamp(250), None)).unwrap();
+    let read = complete(db.read(&[query], Some(at), &ScopeFilter::Database, 4 << 20, Timestamp(250), None)).unwrap();
     read.result.answers.into_iter().next().unwrap().answer
 }
 

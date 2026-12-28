@@ -211,7 +211,7 @@ pub fn masks(root: &HeadState) -> Arc<LineageErasures> {
 /// call may admit; the caller subtracts what it used from the whole read's budget.
 pub fn published_text_statistics_at_clock(
     head: &HeadState, erasures: &LineageErasures, key: &rtdb_index::section::SectionKey, place: &[u8],
-    terms: &[&[u8]], access: rtdb_domain::scope::RowAccess<'_>, at: rtdb_storage_encoding::coord::Version,
+    terms: &[&[u8]], access: rtdb_domain::scope::RowAccess, at: rtdb_storage_encoding::coord::Version,
     system_time: Timestamp, clock: Timestamp, limit: usize,
 ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
     use rtdb_domain::scope::RowAccess;
@@ -221,12 +221,8 @@ pub fn published_text_statistics_at_clock(
     };
     let lineage = head.snapshot().lineage_keys();
     let terms: Vec<_> = terms.iter().map(|term| lineage.text_statistics_term(&key.identity, place, term)).collect();
-    let allowed = match access {
-        RowAccess::All => None,
-        RowAccess::Labels(labels) => Some(labels.iter().filter(|label| !label.is_empty())
-            .map(|label| Some(lineage.text_statistics_label(label)))),
-        RowAccess::Hidden => return Ok(None),
-    };
+    if access == RowAccess::Hidden { return Ok(None); }
+    let allowed = None::<Vec<rtdb_text_epochs::epochs::TextLabel>>;
     epochs.select(at, clock.0, allowed, &terms, limit)
 }
 

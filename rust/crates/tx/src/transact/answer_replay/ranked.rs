@@ -38,7 +38,7 @@ pub(super) async fn compare(
         },
     };
     let cut = TimedCut { system_time: time, ..head.cut() };
-    let access = observation.scope.for_table(observation.visibility.is_some());
+    let access = observation.scope.access();
     observation.answer.replays(&source, cut, &observation.defined, &observation.places, &mut Budget(admission), access).await
 }
 
@@ -89,7 +89,7 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
     fn visibility_column(&self, _: &TableRef) -> Option<&str> { self.visibility }
 
     fn text_statistics(
-        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, live_at: Timestamp, limit: usize,
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess, live_at: Timestamp, limit: usize,
     ) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit> {
         let head = &self.head;
         let cut = head.cut();
@@ -103,11 +103,11 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
 
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
         let table = def.def.table.table_ref();
-        let access = self.scope.for_table(self.visibility.is_some());
+        let access = self.scope.access();
         let generation = self.generation(&table);
         let admitted = |stored: &rtdb_value::ordered::StructFields<rtdb_value::value::Value>| {
             let predates = rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored));
-            step::is_admitted(predates, access.admits_cell(self.visibility.and_then(|column| stored.get(column))))
+            step::is_admitted(predates, access.is_allowed())
         };
         if ranges.is_empty() { return Ok(Vec::new()); }
         let points = self.points(&table, ranges)?;

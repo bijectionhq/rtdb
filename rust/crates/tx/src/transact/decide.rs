@@ -151,10 +151,9 @@ fn plain_cut(head: Cut, input: Input<'_>, validation: bool) -> Result<(Cut, Opti
 fn judge_plain(view: &View<'_>, input: Input<'_>, validation: bool, cut: Cut) -> Result<(Outcome, Decided)> {
     let Input { request, claims, features, authority, visibility, now, .. } = input;
     let decision_time = Timestamp(judge_step::judgment_time(validation, now.0, cut.system_time.0));
-    let scope = authority.and_then(|authority| authority.labels);
     let unrestricted = DecisionScope::unrestricted();
     let visibility = visibility.unwrap_or(&unrestricted);
-    let result = decide_ops(view, claims, OpsDecisionInput { request, cut, sample: now, time: decision_time, features, scope, visibility });
+    let result = decide_ops(view, claims, OpsDecisionInput { request, cut, sample: now, time: decision_time, features, visibility });
     let (outcome, decided) = record_judgment(result)?;
     let mut decided = decided;
     let effects = &mut decided.effects;
@@ -231,7 +230,6 @@ pub(super) struct OpsDecisionInput<'a> {
     pub(super) sample: Timestamp,
     pub(super) time: Timestamp,
     pub(super) features: &'a [&'a str],
-    pub(super) scope: Option<&'a ScopeGrant>,
     pub(super) visibility: &'a DecisionScope,
 }
 
@@ -300,7 +298,7 @@ fn judge_before(
     view: &View<'_>, claims: &dyn ClaimVerifier, input: OpsDecisionInput<'_>,
 ) -> Result<(WrittenRows, Vec<usize>)> {
     let OpsDecisionInput { request, time, visibility, .. } = input;
-    let written = WrittenRows::of(request, view.meta(), visibility);
+    let written = WrittenRows::of(request, visibility);
     let evaluate = |guard: &Guard| guard.evaluate(view, time, claims, visibility, &written);
     check_requirements(request, evaluate)?;
     let mut failed = Vec::new();
@@ -328,8 +326,8 @@ fn decide_then(
     view: &View<'_>, claims: &dyn ClaimVerifier, input: OpsDecisionInput<'_>, arm: &ClearedArm<'_>, written: &WrittenRows,
     failed: &mut Vec<usize>,
 ) -> Result<Option<Decided>> {
-    let OpsDecisionInput { request, cut, time, scope, visibility, .. } = input;
-    let mut then = Candidate::new(view, cut, scope)?;
+    let OpsDecisionInput { request, cut, time, visibility, .. } = input;
+    let mut then = Candidate::new(view, cut)?;
     then.execute(arm, visibility)?;
     for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| guard.after()) {
         if !guard.evaluate(&then, time, claims, visibility, written)? { failed.push(i); }
@@ -340,8 +338,8 @@ fn decide_then(
 }
 
 fn decide_otherwise(view: &View<'_>, input: OpsDecisionInput<'_>, arm: &ClearedArm<'_>) -> Result<Decided> {
-    let OpsDecisionInput { request, cut, scope, visibility, .. } = input;
-    let mut otherwise = Candidate::new(view, cut, scope)?;
+    let OpsDecisionInput { request, cut, visibility, .. } = input;
+    let mut otherwise = Candidate::new(view, cut)?;
     otherwise.execute(arm, visibility)?;
     if !request.otherwise.is_empty() { otherwise.check_constraints(visibility)?; }
     Ok(otherwise.into_decided())
@@ -360,10 +358,10 @@ impl Guard {
             Self::Version { table, id, valid_at, expect } => {
                 require_written(rows.head(), expect)?;
                 let support = if written.names(table, id) { DecisionSupport::Written } else { DecisionSupport::Open };
-                visibility.clear(rows.meta().visibility(table).is_some(), support)?;
+                visibility.clear(support)?;
                 let row = rows.row(table, id, valid_at.unwrap_or(time))?;
                 if let Some(version) = &row {
-                    require_version(visibility, rows.meta(), table, version)?;
+                    require_version(visibility, version)?;
                 }
                 Ok(match expect {
                     Version::Absent | Version::Present => guard_step::version_stands(expected(expect), row.is_some(), false),
@@ -401,41 +399,29 @@ fn validate_written_basis(head: Cut, basis: Basis) -> Result<()> {
 }
 
 pub(super) fn require_version(
-    visibility: &DecisionScope, meta: &db_writer::DbHead, table: &TableRef, version: &db_writer::Version,
+    visibility: &DecisionScope, version: &db_writer::Version,
 ) -> Result<()> {
-    if let Some(cells) = &version.cells {
-        let declaration = meta.visibility(table);
-        visibility.require(declaration.is_some(), declaration.and_then(|column| column.label(cells)))?;
-    }
+    if version.cells.is_some() { visibility.require_read()?; }
     Ok(())
 }
 
 /// A count over a range names no closed set of rows, so a restricted caller is refused before it counts.
 fn count_at_most(rows: &dyn Rows, range: &CountRange, time: Timestamp, visibility: &DecisionScope) -> Result<bool> {
-    visibility.clear(rows.meta().visibility(&range.table).is_some(), DecisionSupport::Open)?;
+    visibility.clear(DecisionSupport::Open)?;
     rows.count_at_most(range, time)
 }
 
-/// The rows the request puts with a label its own cells carry and the caller may write, by table: the one
-/// support beyond the caller's readable rows that a condition may disclose (trust.allium `DecisionScopeSupport`).
+/// Rows supplied by this request, indexed by table and entity.
 #[derive(Default)]
 pub(super) struct WrittenRows(BTreeMap<TableRef, BTreeSet<EntityId>>);
 
 impl WrittenRows {
-    pub(super) fn of(request: &GuardedWrite, meta: &DbHead, visibility: &DecisionScope) -> Self {
+    pub(super) fn of(request: &GuardedWrite, visibility: &DecisionScope) -> Self {
         let mut written: BTreeMap<TableRef, BTreeSet<EntityId>> = BTreeMap::new();
         for effect in request.then.rows.iter().chain(&request.otherwise.rows) {
             let RowEffect::Put { table, rows, .. } = effect else { continue };
-            let declaration = meta.visibility(table);
-            for row in rows {
-                let authorized = declaration.is_none_or(|declaration| {
-                    let label = match row.cells.get(declaration.column.as_str()) {
-                        Some(Cell::Value(Value::Binary(label) | Value::FixedSizeBinary(label))) => Some(label.as_slice()),
-                        _ => None,
-                    };
-                    rtdb_typed_engine::judge::write_gate::authorized(label, |label| visibility.admits_write_label(label))
-                });
-                if authorized { written.entry(table.clone()).or_default().insert(row.id.clone()); }
+            if visibility.may_write() {
+                for row in rows { written.entry(table.clone()).or_default().insert(row.id.clone()); }
             }
         }
         Self(written)
@@ -479,7 +465,7 @@ pub(super) fn claim_unchanged(
     };
     let changed = |table: &TableRef, history: &[db_writer::Version]| -> Result<bool> {
         for version in history {
-            require_version(visibility, rows.meta(), table, version)?;
+            require_version(visibility, version)?;
         }
         Ok(!history_stands(&judged, history)?)
     };
@@ -495,10 +481,9 @@ pub(super) fn claim_unchanged(
 }
 
 fn clear_claim(rows: &dyn Rows, claim: &ClaimEvidence, visibility: &DecisionScope, written: &WrittenRows) -> Result<()> {
-    let governed = |table: &TableRef| rows.meta().visibility(table).is_some();
     match claim.footprint.regions() {
         None => for (table, _) in rows.meta().tables(rows.meta().head().basis) {
-            visibility.clear(governed(table), DecisionSupport::Open)?;
+            visibility.clear(DecisionSupport::Open)?;
         },
         Some(regions) => for region in regions {
             let table = region.table();
@@ -506,7 +491,7 @@ fn clear_claim(rows: &dyn Rows, claim: &ClaimEvidence, visibility: &DecisionScop
                 ClaimRegion::Row { iid, .. } if written.names_iid(rows, table, *iid) => DecisionSupport::Written,
                 _ => DecisionSupport::Open,
             };
-            visibility.clear(governed(table), support)?;
+            visibility.clear(support)?;
         },
     }
     Ok(())

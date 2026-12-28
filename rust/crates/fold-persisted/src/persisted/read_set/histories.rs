@@ -31,7 +31,7 @@ pub async fn label_index_versions(
         {
             let label = visibility_column.as_ref().and_then(|visibility| visibility.label(cells));
             let live = label_live(cells, live_at)?;
-            let visible = visibility.admits_winner(visibility_column.is_some(), label).map_err(Anomaly::from)?;
+            let visible = visibility.admits_winner().map_err(Anomaly::from)?;
             if step::show_label(visible, live) {
                 admitted.insert(version, label.map(|label| snapshot.lineage_keys().text_statistics_label(label)));
             }

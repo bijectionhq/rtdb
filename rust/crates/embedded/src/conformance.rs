@@ -177,7 +177,7 @@ impl Runner for Memory {
             Ok(groups.into_iter().flat_map(|group| group.events).map(|event| (event.change.place, event.change.id)).collect())
         };
         match self.parent.sealed_indexed_changes(
-            after, None, ChangeLimits::default(), (1, &indexed), &ScopeFilter::Unrestricted, 1 << 20, None, self.now,
+            after, None, ChangeLimits::default(), (1, &indexed), &ScopeFilter::Database, 1 << 20, None, self.now,
         ).await? {
             IndexedSealedChanges::Page { changes, .. } => Ok(SealedWindow { keys: keys(changes)?, registry_changed_at: None }),
             IndexedSealedChanges::RegistryChanged { prefix, registry_pin, .. } => Ok(SealedWindow {
@@ -194,7 +194,7 @@ impl Runner for Memory {
 
     async fn read(&mut self, database: Database, at: Option<u64>, query: &Query) -> Result<Read> {
         let queries = std::slice::from_ref(query);
-        let scope = ScopeFilter::Unrestricted;
+        let scope = ScopeFilter::Database;
         let (read, head) = if let Some(dir) = &self.directory {
             if database != Database::Parent { return Err("standalone fork read".into()); }
             let mut writer = dir.open(self.now)?;
@@ -254,7 +254,7 @@ impl Runner for Memory {
             Some(through),
             ChangeLimits::default(),
             selection,
-            &ScopeFilter::Unrestricted,
+            &ScopeFilter::Database,
         )?
         else {
             return Err("the change feed gave no page".into());
@@ -276,7 +276,7 @@ impl Runner for Memory {
     }
 
     async fn interest_events(&mut self, after: u64, through: u64, selection: &Selection) -> Result<InterestEvents> {
-        let scope = ScopeFilter::Unrestricted;
+        let scope = ScopeFilter::Database;
         let indexed = IndexedSelection::new(selection.clone()).ok_or("a live selection interest must be indexed")?;
         let registration = self.parent.register_indexed_interest(
             indexed, ChangeCursor::Commit(Version(after)), &scope, 1 << 20, self.now, true,

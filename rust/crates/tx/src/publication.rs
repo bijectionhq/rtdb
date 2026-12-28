@@ -9,7 +9,6 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_typed_model::{
     submit::DatabaseIncarnation, submit::{Guard, HistoryWindow, Mutation, Submit},
 };
-use rtdb_typed_engine::judge::stage_rights::UnitWrite;
 use {rtdb_storage_encoding::{coord::LogId, hash::Digest, id::{KEY_PREFIX_COLUMN, PlacementClass}, key_id::KeyId}, rtdb_value::id::TableRef, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_domain::{cell::{CellRange}};
 use rtdb_domain::cell::Cell;
@@ -180,10 +179,6 @@ impl Part {
 
     pub fn carries_erasure(&self) -> bool {
         self.ops().any(|op| matches!(op, Mutation::Erase(_)))
-    }
-
-    pub(crate) fn unit_writes(&self) -> impl Iterator<Item = UnitWrite<'_>> {
-        self.ops().filter_map(UnitWrite::of)
     }
 
     /// Validate all operations before admitting durable bytes.

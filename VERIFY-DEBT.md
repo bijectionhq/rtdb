@@ -12470,3 +12470,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Regenerate v1 bindings and inventories and check the crate graph, status registry, vocabulary and lint gates.
   - [ ] Build and typecheck adapter-api, adapter-services, native-api and host consumers. Run query admission, cursor, Flight, noninterference, replay, scoped head and replica selector tests including invalid target pairs.
   - [ ] Refresh verification census and proof manifests and run affected Verus, Lean and model checks for read positions, continuations and admission.
+
+- [ ] refactor(trust): retire confidentiality label grants from RTDB (unverified)
+  - [ ] Regenerate affected protocol bindings, interface inventories and proof traces. Check changed crates and their direct consumers with locked dependencies, including tests and test-support features.
+  - [ ] Run targeted role, policy digest, table grant, erasure, SQL predicate, query replay, feed history, receipt namespace, native paging and Flight SQL ticket regressions. Include the embedded and hosted engine equivalence cases and verify expiry, redaction and denial behavior.
+  - [ ] Run formatting, lint, dependency, vocabulary, protocol and Allium checks. Reconcile and run the affected Verus controls, Lean proofs and TLA+ models for grants, scan visibility, decisions, receipts and feeds.
+  - [ ] Review the removal of label-specific cases against the application kernel's predicate coverage. No builds, tests, typechecks, linters, benchmarks, generators or formal verification ran for this cut.

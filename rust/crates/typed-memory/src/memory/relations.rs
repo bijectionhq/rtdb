@@ -15,7 +15,7 @@ use rtdb_typed_model::{
     workspace::{checked_add_bytes, checked_fields_bytes, checked_mul_bytes, Account, Hold, HoldAdmission},
 };
 use rtdb_budget::admission::Admission;
-use {rtdb_storage_encoding::coord::TimedCut, rtdb_value::error::{Anomaly, Result}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
+use {rtdb_storage_encoding::coord::TimedCut, rtdb_value::error::{Anomaly, Result}, rtdb_domain::scope::{ScopeFilter}};
 
 use super::{MemoryDatabase, purge};
 
@@ -161,7 +161,7 @@ impl MemoryDatabase {
     /// The caller supplies the authorized places. No authority is inferred from a plan or view.
     pub fn statement(&self, places: BTreeSet<Vec<u8>>, account: Account) -> Statement<'_> {
         Statement {
-            scope: ScopeFilter::scoped(ScopeGrant { read: places.clone(), write: BTreeSet::new() }),
+            scope: ScopeFilter::Database,
             database: self,
             places,
             epoch: self.erasures.lock().expect("memory erase ledger").erase_epoch(),

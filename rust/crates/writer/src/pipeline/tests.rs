@@ -3389,22 +3389,6 @@ async fn read_commands_share_the_actor_without_appending_or_granting_write_autho
     assert!(following.transact(put(2, 2, "follower")).await.is_err());
 }
 
-#[tokio::test]
-async fn scoped_validation_uses_the_serial_path_without_appending() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let writer = cell.writer(DATABASE, 1).await;
-    let log = writer.db_log.clone();
-    let before = log.head().await.unwrap();
-    let pipeline = crate::WriterHandle::new(writer);
-    let mut request = put(1, 1, "validation");
-    request.then = Effects::default();
-    let labels = rtdb_domain::scope::ScopeGrant { read: BTreeSet::new(), write: BTreeSet::new() };
-
-    let receipt = pipeline.transact_scoped(request, labels.clone(), [7; 32], rtdb_domain::scope::ScopeFilter::scoped(labels).for_decision()).await.unwrap();
-    assert_eq!(receipt.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then);
-    assert_eq!(log.head().await.unwrap(), before);
-}
 
 #[tokio::test]
 async fn the_actor_fences_a_move_at_its_settled_end() {

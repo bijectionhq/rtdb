@@ -908,8 +908,8 @@ impl JoinOrderPlanRequest {
 
     /// Only unrestricted callers may steer a snapshot plan with supplied counts.
     /// Each source still enforces table visibility separately.
-    pub fn stats_access(&self, scope: &ScopeFilter) -> RowAccess<'static> {
-        if *scope != ScopeFilter::Unrestricted
+    pub fn stats_access(&self, scope: &ScopeFilter) -> RowAccess {
+        if *scope != ScopeFilter::Database
             && self.steps.iter().any(|step| matches!(step.target, JoinOrderTarget::Materialized { .. }))
         {
             RowAccess::Hidden
@@ -919,7 +919,7 @@ impl JoinOrderPlanRequest {
     }
 
     /// Whether an admitted source may probe statistics for this request.
-    pub fn may_probe_stats(&self, access: RowAccess<'_>) -> Result<bool> {
+    pub fn may_probe_stats(&self, access: RowAccess) -> Result<bool> {
         Ok(matches!(self.determine()?, JoinOrderDecision::NeedsSnapshot)
             && matches!(access, RowAccess::All)
             && (self.base_table.is_some()
@@ -1075,8 +1075,8 @@ pub struct RelationStatsProbe<'a> {
 /// row-level visibility, valid-time, or expiry, or when metadata does not match `snapshot_cut`.
 pub trait SnapshotStatsSource {
     fn snapshot_cut(&self) -> u64;
-    fn relation_stats(&self, probe: &RelationStatsProbe<'_>, access: RowAccess<'_>) -> RelationStats;
-    fn table_column_distinct(&self, table: &TableName, column: &str, access: RowAccess<'_>) -> Option<u64>;
+    fn relation_stats(&self, probe: &RelationStatsProbe<'_>, access: RowAccess) -> RelationStats;
+    fn table_column_distinct(&self, table: &TableName, column: &str, access: RowAccess) -> Option<u64>;
 }
 
 const fn probe_overhead_milli(shape: IndexShape, committed_rows: u64) -> u64 {
@@ -1336,7 +1336,7 @@ fn plan_validated_order(
 pub fn plan_join_order_from_source(
     source: &impl SnapshotStatsSource,
     request: &JoinOrderPlanRequest,
-    access: RowAccess<'_>,
+    access: RowAccess,
 ) -> Result<PlanChoice<Vec<usize>>> {
     plan_with_evidence(Some(source), request, access)
 }
@@ -1344,7 +1344,7 @@ pub fn plan_join_order_from_source(
 fn probe_base_table_stats(
     source: Option<&dyn SnapshotStatsSource>,
     base_table: Option<&TableName>,
-    access: RowAccess<'_>,
+    access: RowAccess,
     cut: Option<u64>,
 ) -> (bool, bool, bool, Option<u64>) {
     let (Some(source), Some(table)) = (source, base_table) else { return (false, false, false, None); };
@@ -1360,7 +1360,7 @@ fn probe_base_table_stats(
 fn step_target_stats(
     source: Option<&dyn SnapshotStatsSource>,
     target: &JoinOrderTarget,
-    access: RowAccess<'_>,
+    access: RowAccess,
     cut: Option<u64>,
 ) -> RelationStats {
     match target {
@@ -1385,7 +1385,7 @@ fn build_step_candidate<'a>(
     request: &JoinOrderPlanRequest,
     step: &JoinOrderStepSpec,
     props: &'a Properties,
-    access: RowAccess<'_>,
+    access: RowAccess,
     cut: Option<u64>,
     base_clean: bool,
 ) -> JoinOrderCandidate<'a> {
@@ -1406,7 +1406,7 @@ fn build_step_candidate<'a>(
 fn plan_with_evidence(
     source: Option<&dyn SnapshotStatsSource>,
     request: &JoinOrderPlanRequest,
-    access: RowAccess<'_>,
+    access: RowAccess,
 ) -> Result<PlanChoice<Vec<usize>>> {
     let mut valid = validate_join_order_skeleton(request)?;
     if let JoinOrderDecision::Static(choice) = valid.determine(request.protected_order_fixed, request.allow_cost_alternatives) {
@@ -2788,7 +2788,7 @@ mod tests {
             fn relation_stats(
                 &self,
                 _probe: &RelationStatsProbe<'_>,
-                _access: RowAccess<'_>,
+                _access: RowAccess,
             ) -> RelationStats {
                 self.probes.set(self.probes.get() + 1);
                 RelationStats::UNAVAILABLE
@@ -2797,7 +2797,7 @@ mod tests {
                 &self,
                 _table: &TableName,
                 _column: &str,
-                _access: RowAccess<'_>,
+                _access: RowAccess,
             ) -> Option<u64> {
                 self.probes.set(self.probes.get() + 1);
                 None
@@ -2857,16 +2857,15 @@ mod tests {
         }
         assert_eq!(materialized.determine().unwrap(), JoinOrderDecision::NeedsSnapshot);
         assert!(!materialized.may_probe_stats(RowAccess::All).unwrap());
-        let access = materialized.stats_access(&ScopeFilter::PublicOnly);
+        let access = materialized.stats_access(&ScopeFilter::Denied);
         let hidden = plan_join_order_from_source(&source, &materialized, access).unwrap();
         assert_eq!(hidden.receipt.rejected[0].reason, RejectionReason::DisallowedByScope);
         validate_join_order_choice(&materialized, &hidden).unwrap();
         assert_eq!(materialized.plan_without_snapshot().unwrap().receipt.chosen, PhysicalStrategy::JoinOrderCosted);
         assert_eq!(source.probes.get(), 0);
 
-        let scoped_labels: BTreeSet<Vec<u8>> = BTreeSet::from([b"secret".to_vec()]);
         let scoped_res =
-            plan_join_order_from_source(&source, &req, RowAccess::Labels(&scoped_labels)).unwrap();
+            plan_join_order_from_source(&source, &req, RowAccess::Hidden).unwrap();
         assert_eq!(source.probes.get(), 0, "scoped reader must never probe table statistics");
         assert_eq!(scoped_res.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert_eq!(
@@ -3386,14 +3385,14 @@ mod tests {
         struct StaleBaseGovernedRight;
         impl SnapshotStatsSource for StaleBaseGovernedRight {
             fn snapshot_cut(&self) -> u64 { 4 }
-            fn relation_stats(&self, probe: &RelationStatsProbe<'_>, _access: RowAccess<'_>) -> RelationStats {
+            fn relation_stats(&self, probe: &RelationStatsProbe<'_>, _access: RowAccess) -> RelationStats {
                 if probe.table.name == "customers" {
                     RelationStats::withheld_by_scope()
                 } else {
                     RelationStats::stale_for_cut(Some(5))
                 }
             }
-            fn table_column_distinct(&self, _table: &TableName, _column: &str, _access: RowAccess<'_>) -> Option<u64> {
+            fn table_column_distinct(&self, _table: &TableName, _column: &str, _access: RowAccess) -> Option<u64> {
                 None
             }
         }

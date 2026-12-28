@@ -277,7 +277,9 @@ impl WriterCore {
         let head = self.applied_head()?;
         let snapshot = head.snapshot();
         let staged_units = part.validate_stage(snapshot, key.cell).map(|units| units.asking(body.looked_up())).map_err(Self::stage_refusal)?;
-        self.require_stage_rights(part, &staged_units, visibility).await?;
+        if publication_flow_step::check_stage_rights(staged_units.is_empty(), visibility.may_write()) {
+            return Err(rtdb_domain::scope::ProtectedRowUnreadable.into());
+        }
         self.require_staging_units_open(&staged_units).await?;
         self.require_open_key(id, None).await?;
         let unchanged_prefix = self.stage_guard_prefix(part).await?;
@@ -467,18 +469,6 @@ impl WriterCore {
                 (KeyAnswer::Gone, Some(prior)) => return Err(release_refusal(prior)),
             }
         }
-        Ok(())
-    }
-
-    /// The rights to the rows whose units a part names come before any answer about those units.
-    async fn require_stage_rights(
-        &mut self, part: &rtdb_tx::publication::Part, units: &rtdb_tx::publication::StageUnits, visibility: &DecisionScope,
-    ) -> Result<()> {
-        if !publication_flow_step::check_stage_rights(units.is_empty(), visibility.writes_every_label()) { return Ok(()); }
-        let read = self.erasure_reader.require_reading()?;
-        self.write_view().durable_lookup(TransactState::staged_guard_reads(), |state, reads| {
-            state.require_stage_rights(reads, part, read.erasures(), visibility)
-        }).await?;
         Ok(())
     }
 

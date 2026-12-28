@@ -93,7 +93,6 @@ pub(super) struct CellHeld {
     /// and what is told of one database ask for no right here.
     pub(super) right: bool,
     /// It covers every label.
-    pub(super) every_label: bool,
 }
 
 /// Whether the read goes on. `held` is absent for a caller without a capability, whom the grants on names admit elsewhere.
@@ -101,7 +100,7 @@ pub(super) struct CellHeld {
     None => read is Envelope,
     Some(held) => held.cell
         && (read is Journal ==> held.cell_wide && held.right)
-        && (read is Footprint ==> held.every_label && held.right),
+        && (read is Footprint ==> held.right),
 })))]
 pub(super) fn cell_reach(read: CellRead, held: Option<CellHeld>) -> bool {
     let Some(held) = held else {
@@ -113,7 +112,7 @@ pub(super) fn cell_reach(read: CellRead, held: Option<CellHeld>) -> bool {
     held.cell && match read {
         CellRead::Envelope | CellRead::Database => true,
         CellRead::Journal => held.cell_wide && held.right,
-        CellRead::Footprint => held.every_label && held.right,
+        CellRead::Footprint => held.right,
     }
 }
 
@@ -186,14 +185,14 @@ mod tests {
             assert!(!cell_reach(read, None));
         }
         for cell in [true, false] {
-            let held = CellHeld { cell, cell_wide: false, right: false, every_label: false };
+            let held = CellHeld { cell, cell_wide: false, right: false };
             assert_eq!(cell_reach(CellRead::Envelope, Some(held)), cell);
         }
     }
 
     #[test]
     fn the_journal_needs_a_ceiling_over_the_whole_cell() {
-        let held = CellHeld { cell: true, cell_wide: false, right: true, every_label: true };
+        let held = CellHeld { cell: true, cell_wide: false, right: true };
         assert!(!cell_reach(CellRead::Journal, Some(held)));
         assert!(cell_reach(CellRead::Footprint, Some(held)));
     }

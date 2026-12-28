@@ -228,7 +228,7 @@ impl Seats {
         };
         let cancel = CancellationToken::new();
         let (page, delivery) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None,
-            &ScopeFilter::Unrestricted, &cancel, false).await?;
+            &ScopeFilter::Database, &cancel, false).await?;
         Ok(async move {
             let _grant = delivery.grant(&cancel).await?;
             let incomplete = || Anomaly::from_code(crate::errors::UNEXPECTED_PAGE,

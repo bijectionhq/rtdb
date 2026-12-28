@@ -31,7 +31,7 @@ fn context(with_runtime: bool, document: Option<StructFields<Value>>) -> Arc<Que
             metrics: Some(runtime),
         });
     }
-    QueryContext::new(catalog, memory, Timestamp(10), "UTC", rtdb_domain::scope::ScopeFilter::Unrestricted, QueryOptions { batch_rows: 2, ..Default::default() }, &CancellationToken::new()).unwrap()
+    QueryContext::new(catalog, memory, Timestamp(10), "UTC", rtdb_domain::scope::ScopeFilter::Database, QueryOptions { batch_rows: 2, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 struct Runtime(Arc<MemoryBudget>);
 impl CatalogMetrics for Runtime {
@@ -118,7 +118,7 @@ fn schemas_context(scope: rtdb_domain::scope::ScopeFilter) -> Arc<QueryContext> 
 #[tokio::test]
 async fn every_listed_table_joins_the_one_row_of_its_schema_and_a_hidden_schema_is_not_listed() {
     use rtdb_domain::scope::ScopeFilter;
-    for (scope, vault) in [(ScopeFilter::Unrestricted, true), (ScopeFilter::PublicOnly, false)] {
+    for (scope, vault) in [(ScopeFilter::Database, true), (ScopeFilter::Denied, false)] {
         let context = schemas_context(scope);
         let classes = query(&context, "SELECT oid FROM pg_class").await.len();
         let joined = query(&context, "SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace ORDER BY 1, 2").await;

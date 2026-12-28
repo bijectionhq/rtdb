@@ -196,7 +196,7 @@ impl Machine {
 
     fn open(&self, when_absent: WhenAbsent) -> Result<EmbeddedDatabase, SimError> {
         let config = EmbeddedConfig { when_absent, ..self.config.clone() };
-        Ok(EmbeddedDatabase::open_memory(&self.simulation, config, OWNER, ScopeFilter::Unrestricted)?)
+        Ok(EmbeddedDatabase::open_memory(&self.simulation, config, OWNER, ScopeFilter::Database)?)
     }
 
     pub(crate) fn id(&self) -> DatabaseId { self.id }
@@ -240,7 +240,7 @@ impl SimDatabase {
     }
 
     /// The database under an authority over all of it.
-    pub fn handle(&self) -> SimHandle { self.handle_as(OWNER, ScopeFilter::Unrestricted) }
+    pub fn handle(&self) -> SimHandle { self.handle_as(OWNER, ScopeFilter::Database) }
 
     /// The database under another authority, which the caller has established.
     pub fn handle_as(&self, principal: [u8; 32], scope: ScopeFilter) -> SimHandle {

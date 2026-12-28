@@ -63,14 +63,8 @@ pub struct PartitionBudget(Budget<Partitions>);
 struct Partitions;
 
 impl PartitionBudget {
-    /// The budget of a read of `places` places for a reader `access` admits: a reader with more admitted labels than the
-    /// budget holds for its places is already past the cap and reads the exact summary.
-    pub fn new(access: rtdb_domain::scope::RowAccess<'_>, places: usize) -> std::result::Result<Self, PartitionLimit> {
+    pub fn new(_access: rtdb_domain::scope::RowAccess, _places: usize) -> std::result::Result<Self, PartitionLimit> {
         let whole = Budget::new(MAX_STATISTICS_PARTITIONS as u64);
-        if let rtdb_domain::scope::RowAccess::Labels(labels) = access {
-            let per_place = labels.iter().filter(|label| !label.is_empty()).count();
-            if !whole.admits(per_place.saturating_mul(places) as u64) { return Err(PartitionLimit); }
-        }
         Ok(Self(whole))
     }
 
@@ -86,10 +80,11 @@ impl PartitionBudget {
 /// Admits all selected places' published statistics under one reader scope and partition budget.
 /// A missing epoch or an exceeded budget requires exact statistics for the entire corpus.
 pub fn admit<'a>(
-    access: RowAccess<'_>,
+    access: RowAccess,
     places: impl ExactSizeIterator<Item = &'a [u8]>,
-    mut select: impl FnMut(&'a [u8], RowAccess<'_>, usize) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit>,
+    mut select: impl FnMut(&'a [u8], RowAccess, usize) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit>,
 ) -> std::result::Result<Option<Vec<(&'a [u8], PublishedStatistics)>>, PartitionLimit> {
+    if !access.is_allowed() { return Ok(None); }
     let mut budget = PartitionBudget::new(access, places.len())?;
     let mut published = Vec::new();
     for place in places {
@@ -1294,13 +1289,12 @@ mod tests {
 
     #[test]
     fn whole_corpus_admission_spends_one_budget_and_discards_partial_epochs() {
-        let labels = (1..=33).map(|id| vec![id]).collect();
         let places = [b"a".as_slice(), b"b".as_slice()];
-        assert!(admit(RowAccess::Labels(&labels), places.into_iter(), |_, _, _| unreachable!()).is_err());
+        assert!(admit(RowAccess::Hidden, places.into_iter(), |_, _, _| unreachable!()).unwrap().is_none());
 
         let partitions = (1..=33).map(|id| (Some([id; 32]), CorpusDelta::default())).collect();
         let epochs = PlaceEpochs::from_corpora(Version(1), Some("label"), partitions).unwrap();
-        let select = |_: &[u8], _: RowAccess<'_>, limit| epochs.select(Version(1), 0, None::<Vec<TextLabel>>, &[], limit);
+        let select = |_: &[u8], _: RowAccess, limit| epochs.select(Version(1), 0, None::<Vec<TextLabel>>, &[], limit);
         assert!(admit(RowAccess::All, places.into_iter(), select).is_err());
         assert!(admit(RowAccess::All, places.into_iter(), |place, access, limit| {
             if place == b"b" { return Ok(None); }

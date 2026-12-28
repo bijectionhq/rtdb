@@ -215,7 +215,6 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     use rtdb_history::attachment::read_selector::ReadSelector;
     use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver, ExactReplicaTarget};
     use rtdb_session::serving::Attachment;
-    use rtdb_domain::scope::ScopeGrant;
     use tokio_util::sync::CancellationToken;
 
     let installation = uuid::Uuid::new_v4();
@@ -262,16 +261,11 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     let native = support::Native { exact_replicas: Some(resolver.clone()), ..Default::default() };
     let read = RightSet::only(Right::Read);
     let auth = AuthConfig::UserList {
-        users: ["rtdb", "label-a", "empty-labels", "public-only"].into_iter()
+        users: ["rtdb"].into_iter()
             .map(|name| (name.into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret", rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))).collect(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [
             ("rtdb".into(), [("*".into(), PolicyGrant::rights(RightSet::ALL))].into()),
-            ("label-a".into(), [("replica-only".into(), PolicyGrant::scoped(
-                read.with(Right::ReadProtected), ScopeGrant { read: [b"a".to_vec()].into(), ..Default::default() },
-            ))].into()),
-            ("empty-labels".into(), [("replica-only".into(), PolicyGrant::scoped(read, ScopeGrant::default()))].into()),
-            ("public-only".into(), [("replica-only".into(), PolicyGrant::rights(read))].into()),
         ].into(),
     };
     let running = Running::start_with_grpc(
@@ -390,40 +384,6 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     let hidden = writer.transact(hidden).await.unwrap();
     assert!(matches!(hidden.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(_))));
 
-    let channel = running.server.channel().await;
-    let mut native = RtdbClient::new(channel);
-    for user in ["label-a", "empty-labels", "public-only"] {
-        use base64::Engine;
-        use rtdb_wire::error::v1::{Error, ErrorKind, OutcomeEffect};
-
-        let before = (counted.opens.load(Ordering::Relaxed), counted.tokens.load(Ordering::Relaxed));
-        for mut query in [
-            exact_request(hidden.basis.clone().unwrap()),
-            at_least_request(first.clone(), None),
-            at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next.clone() })),
-        ] {
-            query.database = "replica-only".into();
-            let mut request = Request::new(query);
-            let basic = base64::engine::general_purpose::STANDARD.encode(format!("{user}:secret"));
-            request.metadata_mut().insert("authorization", format!("Basic {basic}").parse().unwrap());
-            let error = native.read(request).await.unwrap_err();
-            let detail = Error::decode(error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap()).unwrap();
-            assert_eq!(detail.kind, ErrorKind::InvalidRequest as i32);
-            assert_eq!(detail.feature.as_deref(), Some("row-visibility"));
-            assert_eq!(detail.diagnostics.unwrap().effect, OutcomeEffect::NotApplied as i32);
-        }
-        assert_eq!((counted.opens.load(Ordering::Relaxed), counted.tokens.load(Ordering::Relaxed)), before);
-    }
-    let before = (counted.opens.load(Ordering::Relaxed), counted.tokens.load(Ordering::Relaxed));
-    narrowed_replica_capability_is_refused(
-        resolver.clone(), id,
-        [
-            exact_request(hidden.basis.clone().unwrap()),
-            at_least_request(first.clone(), None),
-            at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next.clone() })),
-        ],
-    ).await;
-    assert_eq!((counted.opens.load(Ordering::Relaxed), counted.tokens.load(Ordering::Relaxed)), before);
     let _third = commit(&mut writer, 3, 3).await;
     let (batches, page_two): (Vec<RecordBatch>, v1::QueryTrailer) = get(
         &mut replica,
@@ -435,9 +395,9 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
 
     // A run that answered in another order would pass over other rows than the ones that page one sent.
     let tokens = running.token_authority("writer-db");
-    let (sealed, issuer) = tokens.resume_page_in(&next, None, rtdb_value::timestamp::Timestamp(0)).await.unwrap();
+    let (sealed, issuer) = tokens.resume_page_in(&next, rtdb_value::timestamp::Timestamp(0)).await.unwrap();
     let reordered = rtdb_storage_encoding::coord::PageToken { sent: [9; 32], ..sealed };
-    let reordered = issuer.seal_page_in(&reordered, None, rtdb_value::timestamp::Timestamp(i64::MAX)).await.unwrap();
+    let reordered = issuer.seal_page_in(&reordered, rtdb_value::timestamp::Timestamp(i64::MAX)).await.unwrap();
     let error = get::<_, v1::QueryTrailer>(
         &mut replica, at_least_request(first.clone(), Some(v1::Page { limit: 1, after: reordered })),
     ).await.unwrap_err();
@@ -491,103 +451,6 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
         ..Default::default()
     };
     get::<_, v1::QueryTrailer>(&mut db_writer, linearizable).await.unwrap();
-    running.stop().await;
-}
-
-async fn narrowed_replica_capability_is_refused(
-    resolver: Arc<dyn rtdb_native_api::grpc::ExactReplicaResolver>, id: [u8; 16], queries: [rtdb_adapter_api::v1::QueryRequest; 3],
-) {
-    use rtdb_crypto::{ConnectionProof, signed::Signed};
-    use rtdb_net::Network;
-    use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
-    use rtdb_trust::acl::{Coverage, LabelCoverage};
-    use rtdb_crypto::evidence::PoolSigner;
-    use rtdb_trust::policy::{PoolPolicy, CellPolicySnapshot, PolicyVersions};
-    use rtdb_auth::policy_cache::PolicyCache;
-    use rtdb_domain::scope::ScopeGrant;
-    use rtdb_domain::{names::{CellName, PoolName}};
-    use rtdb_wire::error::v1::{Error, ErrorKind, OutcomeEffect};
-    use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
-
-    struct Roots(Arc<PolicyCache>);
-    impl std::fmt::Debug for Roots {
-        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("ReplicaTrustRoots") }
-    }
-    #[async_trait::async_trait]
-    impl rtdb_auth::PolicyLookup for Roots {
-        async fn policy_for(&self, _: &str, _: PolicyVersions) -> Result<Arc<PolicyCache>> {
-            Ok(Arc::clone(&self.0))
-        }
-
-        fn require_policy(&self, _: &str, digest: &[u8; 32]) -> Result<()> {
-            self.0.observed()?.require_policy(digest)
-        }
-
-
-    }
-
-    const HOST: &str = "replica.test";
-    let server = rcgen::generate_simple_self_signed(vec![HOST.into()]).unwrap();
-    let holder = rcgen::generate_simple_self_signed(Vec::<String>::new()).unwrap();
-    let ConnectionProof::Keyed(subject_key) = ConnectionProof::from_x509_der(holder.cert.der()).unwrap()
-        else { panic!("the holder proves its key") };
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let tls = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
-        .with_safe_default_protocol_versions().unwrap()
-        .with_client_cert_verifier(rtdb_net::tls::validation::optional_client_possession(&provider))
-        .with_single_cert(
-            vec![server.cert.der().clone()],
-            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(server.signing_key.serialize_der())),
-        ).unwrap();
-    let mut trusted = rustls::RootCertStore::empty();
-    trusted.add(server.cert.der().clone()).unwrap();
-    let mut client_tls = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions().unwrap().with_root_certificates(trusted)
-        .with_client_auth_cert(
-            vec![holder.cert.der().clone()],
-            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(holder.signing_key.serialize_der())),
-        ).unwrap();
-    client_tls.alpn_protocols = vec![b"h2".to_vec()];
-
-    let signer = PoolSigner::new(1, &[19; 32]);
-    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
-    let roots = CellPolicySnapshot::genesis().with_issuer(&rtdb_trust::access::AssignmentRoot::new(signer.slot().key().clone())).unwrap();
-    let monotonic = rtdb_effects::system::monotonic();
-    let freshness = Arc::new(PolicyCache::new(Arc::clone(&monotonic)));
-    freshness.install(PoolPolicy::new(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(), roots, None).in_stream(rtdb_trust::policy::PolicyStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(&monotonic));
-    let running = Running::start_with_grpc(
-        None, FlightTransport::default(), FlightPorts::default(),
-        support::Grpc {
-            native: Some(support::Native { exact_replicas: Some(resolver), ..Default::default() }),
-            trust_roots: Some(Arc::new(Roots(freshness))), tls: Some(tls), ..Default::default()
-        }, &[],
-    ).await;
-    let network = rtdb_net::TcpNetwork::new(monotonic);
-    let stream = network.dial(running.server.address(), Duration::from_secs(5)).await.unwrap()
-        .secure_client(HOST.try_into().unwrap(), Arc::new(client_tls), Duration::from_secs(5)).await.unwrap();
-    let channel = rtdb_grpc::client::channel(Channel::from_static("http://replica.test"), stream).await.unwrap();
-    let mut native = RtdbClient::new(channel);
-    let cell = CellName::try_from("cell".to_owned()).unwrap();
-    let leaf = DatabaseClaims {
-        pool_ceiling: rtdb_trust::acl::PoolCeiling::CellWide,
-        cell: cell.clone(), issued_at: rtdb_value::timestamp::Timestamp(running.node.now().0), subject_key,
-        coverage: Coverage::Database {
-            id, birth_key: id.to_vec(),
-            labels: LabelCoverage::Only(ScopeGrant { read: [b"a".to_vec()].into(), ..Default::default() }),
-        },
-        rights, expires_at: Timestamp(running.node.now().0 + 60_000_000), access: None,
-    };
-    let chain = DatabaseToken::from_signed(Signed::sign(&leaf, &signer).unwrap()).unwrap().encode_base64url();
-    for mut query in queries {
-        query.database = "replica-only".into();
-        let mut request = Request::new(query);
-        request.metadata_mut().insert("authorization", format!("Bearer {}", chain).parse().unwrap());
-        let error = native.read(request).await.unwrap_err();
-        let detail = Error::decode(error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap()).unwrap();
-        assert_eq!(detail.kind, ErrorKind::InvalidRequest as i32);
-        assert_eq!(detail.feature.as_deref(), Some("row-visibility"));
-        assert_eq!(detail.diagnostics.unwrap().effect, OutcomeEffect::NotApplied as i32);
-    }
     running.stop().await;
 }
 
@@ -2505,109 +2368,6 @@ async fn while_control_is_silent_a_native_request_gets_only_the_receipt_of_its_o
     running.stop().await;
 }
 
-#[tokio::test]
-async fn a_labelled_principals_tx_status_finds_its_own_write() {
-    use rtdb_auth::{Method, MethodRule, PasswordHash, PolicyGrant};
-    use rtdb_session::connection::{Caller, CallerOwner};
-    use {rtdb_storage_encoding::{coord::Cut, id::Place}, rtdb_value::error::{ConflictKind, Kind, NotFoundKind}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
-    use tokio_util::sync::CancellationToken;
-
-    let labels = ScopeGrant { read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into() };
-    let password = rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret", rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap());
-    let authentication = AuthConfig::UserList {
-        users: [("owner".into(), password.clone()), ("writer".into(), password)].into(),
-        rules: vec![MethodRule::any(Method::Password)],
-        grants: [
-            ("owner".into(), [(DEFAULT_DATABASE.into(), PolicyGrant::rights(RightSet::ALL))].into()),
-            ("writer".into(), [(DEFAULT_DATABASE.into(), PolicyGrant::scoped(
-                RightSet::only(Right::Read).with(Right::Write), labels.clone(),
-            ))].into()),
-        ].into(),
-    };
-    let grpc = support::Grpc { native: Some(support::Native::default()), auth: Some(authentication.clone()), ..Default::default() };
-    let running = Running::start_with_grpc(None, FlightTransport::default(), FlightPorts::default(), grpc, &[]).await;
-    let mut owner = V1::connect(&running.server, Some("owner:secret")).await;
-    let mut writer = V1::connect(&running.server, Some("writer:secret")).await;
-    let table = "public.labelled_receipts";
-    owner.transact(rtdb_adapter_api::v1::TransactRequest {
-        within: support::any_time(),
-        retry_identity: v1_retry_key(1),
-        mutations: vec![rtdb_adapter_api::v1::tables::Mutation { op: Some(rtdb_adapter_api::v1::tables::mutation::Op::Declare(v1::Declare {
-            table: table.into(), change: Some(v1::declare::Change::Visibility(v1::Visibility { column: "label".into() })),
-        })) }],
-        ..Default::default()
-    }).await.unwrap();
-
-    let wire_key = v1_retry_key(2);
-    let key = rtdb_native_api::transact::decode_retry_key(wire_key.as_ref()).unwrap().native_ledger_key();
-    let write = rtdb_adapter_api::v1::TransactRequest {
-        within: support::any_time(),
-        retry_identity: wire_key.clone(),
-        mutations: vec![rtdb_adapter_api::v1::tables::Mutation { op: Some(rtdb_adapter_api::v1::tables::mutation::Op::PutRows(v1::Put {
-            table: table.into(), if_absent: Some(false),
-            rows: vec![v1::Row { cells: [
-                ("_id".into(), integer_cell(1)),
-                ("_valid_from".into(), integer_cell(0)),
-                ("label".into(), scalar_cell(Arc::new(arrow_array::BinaryArray::from_vec(vec![b"team".as_slice()])))),
-            ].into() }],
-        })) }],
-        ..Default::default()
-    };
-    let applied = writer.transact(write.clone()).await.unwrap();
-    assert!(matches!(applied.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(_))));
-    assert!(!applied.replayed);
-    let projected_cut = Cut::from_bytes(&applied.basis.as_ref().unwrap().value).unwrap();
-    assert_eq!(projected_cut.position(), 0);
-    let status = writer.tx_status(rtdb_adapter_api::v1::TxStatusRequest { retry_identity: wire_key.clone(), ..Default::default() }).await.unwrap();
-    assert_eq!(status, rtdb_adapter_api::v1::Receipt { replayed: true, ..applied });
-    assert_eq!(writer.transact(write).await.unwrap(), status);
-
-    let guard_only = rtdb_adapter_api::v1::TransactRequest {
-        within: support::any_time(),
-        retry_identity: wire_key.clone(),
-        guards: vec![rtdb_adapter_api::v1::tables::Guard { guard: Some(rtdb_adapter_api::v1::tables::guard::Guard::Version(v1::Version {
-            table: table.into(), id: Some(integer_cell(2)), valid_at: Some(at_transaction()),
-            expect: Some(v1::version::Expect::Absent(())),
-        })) }],
-        conditions: 1,
-        ..Default::default()
-    };
-    let detail = error(writer.transact(guard_only.clone()).await.unwrap_err(), Kind::Conflict(ConflictKind::Conflict));
-    assert!(rtdb_wire::error_codec::decode_anomaly(&detail).has_detail(public::KEY_CONFLICT));
-    let guard_key = v1_retry_key(3);
-    let guard_only = rtdb_adapter_api::v1::TransactRequest { retry_identity: guard_key.clone(), ..guard_only };
-    let validation = writer.transact(guard_only.clone()).await.unwrap();
-    assert_eq!(validation.basis, status.basis);
-    assert!(matches!(validation.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(_))));
-    assert!(!validation.replayed);
-    let missing = writer.tx_status(rtdb_adapter_api::v1::TxStatusRequest { retry_identity: guard_key, ..Default::default() }).await.unwrap_err();
-    error(missing, Kind::NotFound(NotFoundKind::NotFound));
-    assert_eq!(writer.transact(guard_only).await.unwrap(), validation);
-
-    let auth = Authenticator::open(authentication, Arc::clone(running.node.memory()), running.node.monotonic(), None).await.unwrap();
-    let principal = auth.verify_password("writer", "secret").await.unwrap();
-    assert_eq!(principal.reader_scope(DEFAULT_DATABASE), ScopeFilter::PublicOnly);
-    let serving = running.serving(DEFAULT_DATABASE);
-    // A label-scoped principal's receipts lie in its actor's one namespace, the same one an unrestricted grant uses.
-    let namespace = principal.receipt_owner().into_bytes();
-    let raw = serving.placed().tx_status_at(&key, Some(namespace), Place::Home).await.unwrap();
-    assert_eq!(raw.system_time.0, status.system_time_micros);
-    assert!(raw.basis.position() > projected_cut.position());
-
-    let caller = Caller { principal, owner: CallerOwner::Anonymous, mac: None };
-    let database = running.node.catalog().database(DEFAULT_DATABASE).unwrap();
-    let cancellation = CancellationToken::new();
-    let admission = rtdb_session::ServiceAdmission::new(running.node.clone());
-    let read = admission.admit_database(&caller, &database, Right::Read, &cancellation).unwrap();
-    let write = admission.admit_database(&caller, &database, Right::Write, &cancellation).unwrap();
-    let read = read.scope().unwrap();
-    let write = write.scope().unwrap();
-    assert!(read.labels.read.is_empty());
-    assert_eq!(write.labels, read.labels);
-    assert_eq!(write.labels.write, labels.write);
-    assert_eq!((read.receipt_namespace, write.receipt_namespace), (namespace, namespace));
-    running.stop().await;
-}
 
 
 #[tokio::test]
@@ -2764,7 +2524,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     };
 
     let (delivered, ()) = tokio::join!(
-        admitted.changes(change, running.node.memory()),
+        admitted.changes(change),
         async {
             tokio::time::timeout(std::time::Duration::from_secs(5), pre_read_done.notified())
                 .await

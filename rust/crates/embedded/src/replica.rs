@@ -94,7 +94,7 @@ fn put(position: &Position) -> Mutation {
 async fn stored(database: &MemoryDatabase) -> Result<Option<Option<Position>>, InstallError> {
     let cut = database.cut();
     let definition = GlobalRef::Definition(table());
-    let known = database.global_generations_at(cut.basis, std::slice::from_ref(&definition), &ScopeFilter::Unrestricted)
+    let known = database.global_generations_at(cut.basis, std::slice::from_ref(&definition), &ScopeFilter::Database)
         .map_err(InstallError::Read)?;
     if known.entries.iter().all(|(_, version)| version.is_none()) { return Ok(None); }
     let query = Query {
@@ -105,7 +105,7 @@ async fn stored(database: &MemoryDatabase) -> Result<Option<Option<Position>>, I
         staged: Default::default(), section_after: None,
     };
     let read = database.read(
-        &[query], Some(cut.basis.position()), &ScopeFilter::Unrestricted, usize::MAX, cut.system_time, None,
+        &[query], Some(cut.basis.position()), &ScopeFilter::Database, usize::MAX, cut.system_time, None,
     ).await.map_err(|refusal| InstallError::Read(refusal.reason))?;
     let Some(Answer::Rows { rows, .. }) = read.result.answers.into_iter().next().map(|answer| answer.answer) else {
         return Err(InstallError::Malformed);
@@ -162,7 +162,7 @@ impl Standalone {
 
 impl EmbeddedDatabase {
     fn require_replica_owner(&self) -> Result<(), InstallError> {
-        if *self.scope() != ScopeFilter::Unrestricted {
+        if *self.scope() != ScopeFilter::Database {
             return Err(InstallError::Read(Anomaly::from_code(
                 rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
                 "Replication requires the whole database",

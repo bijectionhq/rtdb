@@ -224,28 +224,6 @@ pub fn single_scope_exceeded(single_scope: bool, affected_len: usize) -> bool {
     single_scope && affected_len > 1
 }
 
-/// Whether a writer (unrestricted or scoped) is admitted to modify the given label set.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (unrestricted || (!labels_empty && all_may_change)),
-))]
-pub fn scoped_labels_admitted(
-    unrestricted: bool,
-    labels_empty: bool,
-    all_may_change: bool,
-) -> bool {
-    unrestricted || (!labels_empty && all_may_change)
-}
-
-/// A scoped writer may only write or erase tables that declare a visibility column.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (!is_scoped || has_visibility),
-))]
-pub fn scoped_table_definition_admitted(is_scoped: bool, has_visibility: bool) -> bool {
-    !is_scoped || has_visibility
-}
-
 /// Whether a local candidate version covers `at` in the table's current generation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

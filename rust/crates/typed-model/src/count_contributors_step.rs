@@ -6,8 +6,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub enum Scope<L> { All, Hidden, Labels(L) }
-
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn eligible(count: usize, exact: bool) -> bool { count == 1 && exact }
@@ -40,37 +38,6 @@ pub fn redemption<T>(count: usize, exact: bool, request: Option<T>) -> Result<Op
 ))]
 pub fn primary_key<'a>(place: &'a [u8], id: &'a [u8], start: i64) -> (usize, &'a [u8], &'a [u8], i64) {
     (place.len(), place, id, start)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match column { Some(c) => Some((c, labels)), None => None },
-))]
-pub(super) fn bind_labels<C, L>(column: Option<C>, labels: L) -> Option<(C, L)> {
-    match column {
-        Some(c) => Some((c, labels)),
-        None => None,
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match scope {
-        Scope::All => Ok(None),
-        Scope::Hidden => Err(()),
-        Scope::Labels(labels) => match column {
-            Some(c) => Ok(Some((c, labels))),
-            None => Err(()),
-        },
-    },
-))]
-pub fn cursor_labels<C, L>(column: Option<C>, scope: Scope<L>) -> Result<Option<(C, L)>, ()> {
-    match scope {
-        Scope::All => Ok(None),
-        Scope::Hidden => Err(()),
-        Scope::Labels(labels) => match bind_labels(column, labels) {
-            Some(pair) => Ok(Some(pair)),
-            None => Err(()),
-        },
-    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

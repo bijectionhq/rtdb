@@ -76,7 +76,7 @@ async fn opened(source: Arc<Prices>) -> (Placed, Session, Arc<ExternalTables>) {
     let tables = Arc::clone(&services.external_tables);
     tables.register(named("rtdb"), source).unwrap();
     let placed = Placed::start(services).await;
-    let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
+    let rights = RightSet::only(Right::Read).with(Right::Write);
     let principal = authz::configured_principal("rtdb", [("*".into(), PolicyGrant::rights(rights))].into(), placed.node.memory()).await;
     let session = placed.node.session("rtdb", principal).unwrap();
     (placed, session, tables)

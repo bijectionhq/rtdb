@@ -6,11 +6,11 @@ use rtdb_catalog::{Limits, UnpublishedBudget};
 use rtdb_fold_persisted::{meta::{CountRange as Range, IndexDefinition}, persisted::{CountRange, ReadKey, prefetch, prefetch_from}};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_session::{ServingScope, node_runtime::NodeServices};
+use rtdb_session::{node_runtime::NodeServices};
 use rtdb_tx::transact::{CatalogEffect, Declaration, Effects, Guard, GuardedWrite, RowEffect, Version, Window};
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use rtdb_tx_contract::valid_time::{ValidTime, ValidTimeBound};
-use {rtdb_value::{error::Result, id::{EntityId, TableRef}, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_domain::scope::{ScopeGrant, ScopeTagColumn}};
+use {rtdb_value::{error::Result, id::{EntityId, TableRef}, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_domain::scope::ScopeTagColumn};
 use tokio_util::sync::CancellationToken;
 
 #[path = "support/placed.rs"]
@@ -239,7 +239,7 @@ async fn a_head_point_read_opens_no_run_whose_date_has_passed() {
 }
 
 #[tokio::test]
-async fn aged_compacted_runs_are_read_by_past_guards_if_absent_label_writers_and_visibility_declarations() {
+async fn aged_compacted_runs_are_read_by_past_guards_if_absent_and_visibility_declarations() {
     let placed = Placed::start(services()).await;
     let declare = |name: &str, change| Effects::from(CatalogEffect::Declare { table: table(name), change });
     let labelled_doc = |id: i64, label: &[u8], value: &str| -> StructFields<Value> {
@@ -279,38 +279,6 @@ async fn aged_compacted_runs_are_read_by_past_guards_if_absent_label_writers_and
     match write(&placed, 12, vec![], overlap_past.into()).await {
         Outcome::Refused { error } => assert_eq!(error.code, rtdb_tx::errors::ALREADY_PRESENT),
         other => panic!("insert-if-absent over an aged compacted interval must be refused, got {other:?}"),
-    }
-
-    // 3. A label-limited writer scoped only to `public` cannot overwrite over a past interval or erase the aged `top` row.
-    let public_scope = ServingScope {
-        labels: ScopeGrant { read: BTreeSet::from([b"public".to_vec()]), write: BTreeSet::from([b"public".to_vec()]) },
-        receipt_namespace: [9; 32],
-    };
-    let scoped_write = |key: u8, then: Effects| GuardedWrite {
-        key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 24]).unwrap(),
-        require: Vec::new(), window: Window::default(), guards: Vec::new(), then, otherwise: Effects::default(), requires: Vec::new(),
-        adapter: None, request_digest: None, request_memory: None, anchor: Default::default(),
-    };
-    let past_overwrite = RowEffect::Put {
-        table: table("secret"),
-        rows: vec![placed::row(labelled_doc(1, b"public", "hijack"), valid(2 * DAY, 8 * DAY))],
-        if_absent: false,
-    };
-    match placed.serving("rtdb").write()
-        .transact_scoped(scoped_write(13, past_overwrite.into()).into(), public_scope.clone(), &CancellationToken::new())
-        .await.unwrap().outcome
-    {
-        Outcome::Refused { error } => assert_eq!(error.code, rtdb_tx::errors::WRITE_SCOPE),
-        other => panic!("label-limited past overwrite over aged `top` row must be refused WRITE_SCOPE, got {other:?}"),
-    }
-    let erase_aged = RowEffect::Erase { table: table("secret"), ids: vec![EntityId::Integer(1)] };
-    placed.cell.pass_writes();
-    match placed.serving("rtdb").write()
-        .transact_scoped(scoped_write(14, erase_aged.into()).into(), public_scope, &CancellationToken::new())
-        .await.unwrap().outcome
-    {
-        Outcome::Refused { error } => assert_eq!(error.code, rtdb_tx::errors::WRITE_SCOPE),
-        other => panic!("label-limited erase of aged `top` row must be refused WRITE_SCOPE, got {other:?}"),
     }
 
     // 4. Declaring a visibility column over `aged` (which holds only aged compacted rows) is refused.

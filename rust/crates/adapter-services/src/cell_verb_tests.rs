@@ -10,7 +10,7 @@ use crate::cell::heads::route::{refused, test_fixtures::{
 }};
 use crate::protocol::{decode::{cell::DecodedRestoreChain, data::{DecodedSealedChanges}}, proto::{self, Empty, Reason}};
 use crate::protocol::seal_evidence::seal_evidence;
-use rtdb_auth::{AuthConfig, Authenticator, LabelCoverage};
+use rtdb_auth::{AuthConfig, Authenticator};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_store::register::{Cell, Pool};
@@ -24,7 +24,7 @@ async fn floor_access_grants_no_heads_or_sealed_changes() {
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
-    use rtdb_trust::acl::{Coverage, LabelCoverage};
+    use rtdb_trust::acl::{Coverage};
     use rtdb_trust::{
         rights::{Right, RightSet}
     };
@@ -39,7 +39,7 @@ async fn floor_access_grants_no_heads_or_sealed_changes() {
         fixture.born(db, &image.root).await.unwrap();
     }
     let birth_key = rtdb_log::feed_key::at_birth(&[], allowed.0);
-    let coverage = Coverage::Database { id: *allowed.0.as_bytes(), birth_key, labels: LabelCoverage::All };
+    let coverage = Coverage::Database { id: *allowed.0.as_bytes(), birth_key };
     let rights = RightSet::only(Right::ReadFootprint);
     let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let roots = GrantRoots::new(store, Cell::new("cell"));
@@ -93,10 +93,7 @@ async fn floor_access_grants_no_heads_or_sealed_changes() {
         &raw, rtdb_crypto::ConnectionProof::Keyed([7; 32]),
         rtdb_auth::TokenSubject::Account(configured.proved_account().unwrap()), roots, wall_now,
     ).unwrap();
-    let empty_labels = configured_reader(&["orders"], rtdb_auth::PolicyGrant::scoped(
-        RightSet::only(Right::Read), rtdb_domain::scope::ScopeGrant::default(),
-    )).await;
-    for denied_principal in [beside, empty_labels] {
+    for denied_principal in [beside] {
         let denied = route.bind(denied_principal, None);
         let id = DatabaseId(allowed.0.into_bytes());
         assert_eq!(denied.retained_floor(id).await.err(), Some(Reason::Unauthorized(Default::default())));
@@ -440,7 +437,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     // database hears nothing.
     let issue = route_feed_roles(&fixture, registers).await;
     let over = |id: Uuid| issue(
-        rtdb_auth::Coverage::Database { id: id.into_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], id), labels: LabelCoverage::All },
+        rtdb_auth::Coverage::Database { id: id.into_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], id) },
         RightSet::only(Right::Read),
     );
     let capable = fixture.heads.clone().bind(over(db.0), None);

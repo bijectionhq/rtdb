@@ -21,8 +21,8 @@ use super::{
 pub fn require_every_row(scope: &rtdb_domain::scope::ScopeFilter) -> Outcome<()> {
     use rtdb_domain::scope::ScopeFilter;
     match scope {
-        ScopeFilter::Unrestricted => Ok(()),
-        ScopeFilter::PublicOnly | ScopeFilter::Scoped { .. } => {
+        ScopeFilter::Database => Ok(()),
+        ScopeFilter::Denied => {
             Err(proto::Reason::Unsupported(proto::Unsupported { feature: rtdb_trust::principal::ROW_VISIBILITY.into() }))
         }
     }
@@ -224,8 +224,8 @@ mod tests {
 
     #[test]
     fn only_a_database_wide_reader_can_observe_feed_positions() {
-        assert!(require_every_row(&ScopeFilter::Unrestricted).is_ok());
-        for scope in [ScopeFilter::PublicOnly, ScopeFilter::Scoped { labels: Default::default() }] {
+        assert!(require_every_row(&ScopeFilter::Database).is_ok());
+        for scope in [ScopeFilter::Denied] {
             assert!(matches!(require_every_row(&scope), Err(proto::Reason::Unsupported(_))));
         }
     }

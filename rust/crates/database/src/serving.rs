@@ -498,7 +498,7 @@ impl HostedDatabase {
         request: Changes,
         cancellation: &CancellationToken,
     ) -> Result<ChangePage> {
-        self.changes_with_storage(request, &self.storage, &ScopeFilter::Unrestricted, cancellation).await
+        self.changes_with_storage(request, &self.storage, &ScopeFilter::Database, cancellation).await
     }
 
     pub async fn changes_with_storage(

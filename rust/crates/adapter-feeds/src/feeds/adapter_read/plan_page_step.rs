@@ -64,13 +64,13 @@ pub(super) open spec fn scan_oid_spec(changed: bool, found: Option<u32>) -> Opti
 /// Why a plan gets no statistics, if it gets none. What a reader may not see comes first, so that no other answer tells of it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == Some(Withheld::Scope) <==> !unrestricted || governed,
-        out == Some(Withheld::Temporal) <==> unrestricted && !governed && temporal,
-        out == Some(Withheld::Stale) <==> unrestricted && !governed && !temporal && !at_head,
-        out == Some(Withheld::Undefined) <==> unrestricted && !governed && !temporal && at_head && !defined,
+        out == Some(Withheld::Scope) <==> !unrestricted || restricted,
+        out == Some(Withheld::Temporal) <==> unrestricted && !restricted && temporal,
+        out == Some(Withheld::Stale) <==> unrestricted && !restricted && !temporal && !at_head,
+        out == Some(Withheld::Undefined) <==> unrestricted && !restricted && !temporal && at_head && !defined,
 ))]
-pub(super) fn withheld(unrestricted: bool, governed: bool, temporal: bool, at_head: bool, defined: bool) -> Option<Withheld> {
-    if !unrestricted || governed {
+pub(super) fn withheld(unrestricted: bool, restricted: bool, temporal: bool, at_head: bool, defined: bool) -> Option<Withheld> {
+    if !unrestricted || restricted {
         Some(Withheld::Scope)
     } else if temporal {
         Some(Withheld::Temporal)

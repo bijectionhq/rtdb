@@ -63,7 +63,7 @@ impl Durable {
             when_absent: if config.must_exist { WhenAbsent::Refuse } else { WhenAbsent::Create },
             ..EmbeddedConfig::new(place.id, *key).with_budget(memory_bytes)
         };
-        let database = EmbeddedDatabase::open_local(place.database(), engine, OWNER, ScopeFilter::Unrestricted).map_err(|error| match error {
+        let database = EmbeddedDatabase::open_local(place.database(), engine, OWNER, ScopeFilter::Database).map_err(|error| match error {
             OpenError::AlreadyOpen => already_open(),
             OpenError::Absent => absent(),
             OpenError::ImageLimit { .. } => super::invalid("The allocation limit is larger than an image may be").into(),

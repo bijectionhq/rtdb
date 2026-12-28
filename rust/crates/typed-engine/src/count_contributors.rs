@@ -85,14 +85,8 @@ pub fn rebind_cursor<S: SectionSource>(
 ) -> Result<()> {
     if query.section_after.is_none() { return Ok(()); }
     let table = query.predicate.table.table_ref();
-    let visibility = source.visibility_column(&table);
-    let access = match scope.for_table(visibility.is_some()) {
-        RowAccess::All => step::Scope::All,
-        RowAccess::Labels(labels) => step::Scope::Labels(labels),
-        RowAccess::Hidden => step::Scope::Hidden,
-    };
-    let labels = step::cursor_labels(visibility, access).map_err(|()| AnswerReadToken::invalid())?;
-    let plan = seek::aggregate_index(&def.def, query, labels).ok_or_else(AnswerReadToken::invalid)?;
+    if !scope.access().is_allowed() { return Err(AnswerReadToken::invalid()); }
+    let plan = seek::aggregate_index(&def.def, query).ok_or_else(AnswerReadToken::invalid)?;
     let section = rtdb_typed_model::index_projection::section_key(&def.def, plan.name, source.generation(&table))
         .ok_or_else(AnswerReadToken::invalid)?;
     let context = SectionCursor::context(query, &section, scope.read_fingerprint(), erasures, incarnation);
@@ -111,16 +105,12 @@ pub async fn page<S: SectionSource>(
     let (count, delivered, resume) = admit_replay(defined, scope, query, cut, answer, observation, request)?;
     let table_ref = query.predicate.table.table_ref();
     let visibility = source.visibility_column(&table_ref);
-    let access = scope.for_table(visibility.is_some());
+    let access = scope.access();
     let lower = frontier(query.section_after.as_ref());
     let upper = frontier(resume);
     let order = if lower.is_some() || upper.is_some() {
-        let labels = step::cursor_labels(visibility, match access {
-            RowAccess::All => step::Scope::All,
-            RowAccess::Labels(labels) => step::Scope::Labels(labels),
-            RowAccess::Hidden => step::Scope::Hidden,
-        }).map_err(|()| AnswerReadToken::invalid())?;
-        let plan = seek::aggregate_index(&defined.def, query, labels).ok_or_else(AnswerReadToken::invalid)?;
+        if !access.is_allowed() { return Err(AnswerReadToken::invalid()); }
+        let plan = seek::aggregate_index(&defined.def, query).ok_or_else(AnswerReadToken::invalid)?;
         Some(seek::ordered_indexes(&defined.def).find(|(name, _)| *name == plan.name)
             .ok_or_else(AnswerReadToken::invalid)?.1)
     } else {
@@ -172,7 +162,7 @@ struct Selection<'a> {
     observation: &'a QueryReplay,
     table: TableRef,
     visibility: Option<&'a str>,
-    access: RowAccess<'a>,
+    access: RowAccess,
     after: Option<&'a Position>,
     order: Option<&'a [String]>,
     lower: Option<&'a [u8]>,
@@ -187,7 +177,7 @@ impl Selection<'_> {
 
     fn collect(&self, selected: &mut Vec<Selected>, (version, (row, origin)): (VersionId, rtdb_typed_model::read::AdapterRow)) -> Result<()> {
         let readable = row.live_at(self.live_at.0)
-            && self.access.admits(self.visibility.and_then(|column| row.scope_label(column)));
+            && self.access.is_allowed();
         cursor::collect(selected, row, readable,
             |row| {
                 let edited = !self.query.staged.is_empty() && self.query.staged.edits(&row.key());

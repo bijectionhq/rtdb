@@ -5,11 +5,11 @@ use rtdb_database::transaction::{OrderedTransaction, native_receipt};
 use rtdb_tx_contract::{receipt::Receipt, transaction_api::{NativeReceipt, request}};
 use tokio_util::sync::CancellationToken;
 
-use crate::{ServingScope, serving::WritePort};
+use crate::serving::WritePort;
 
-pub enum TransactionWriter<'a> {
-    Unscoped { writer: WritePort<'a>, namespace: [u8; 32] },
-    Scoped { writer: WritePort<'a>, scope: ServingScope },
+pub struct TransactionWriter<'a> {
+    pub(crate) writer: WritePort<'a>,
+    pub(crate) namespace: [u8; 32],
 }
 
 /// A native transaction admitted with the reservation for its decoded body.
@@ -34,15 +34,13 @@ impl TransactionWriter<'_> {
         self, request: NativeWrite, visibility: rtdb_domain::scope::DecisionScope, cancellation: &CancellationToken,
     ) -> std::result::Result<NativeReceipt, WriteEnd> {
         let request = request.0.with_visibility(visibility);
-        let receipt = match self {
-            Self::Unscoped { writer, namespace } => writer.transact(request.with_receipt_namespace(namespace), cancellation).await,
-            Self::Scoped { writer, scope } => writer.transact_scoped(request, scope, cancellation).await,
-        }.map_err(WriteEnd::answered)?;
+        let receipt = self.writer.transact(request.with_receipt_namespace(self.namespace), cancellation)
+            .await.map_err(WriteEnd::answered)?;
         Ok(native_receipt(receipt))
     }
 
     /// `TxStatus` for `key`, read at the shard owning the place `anchor` names (SHARD-v1 §7), at `Home` where it names
-    /// none. A scoped receipt lies in its scope's namespace at `Home`, so a scoped status names no anchor. Any other answer
+    /// none. Any other answer
     /// leaves the key open: the first send can still be on its way, or wait at the writer.
     pub async fn tx_status(
         self, key: &rtdb_domain::retry_identity::RetryIdentity, anchor: Option<&request::Anchor>, cancellation: &CancellationToken,
@@ -54,27 +52,14 @@ impl TransactionWriter<'_> {
     pub(crate) async fn receipt(
         self, key: &rtdb_domain::retry_identity::RetryIdentity, anchor: Option<&request::Anchor>, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
-        match (self, anchor) {
-            (Self::Unscoped { writer, namespace }, anchor) => writer.native_tx_status(key, namespace, anchor, cancellation).await,
-            (Self::Scoped { writer, scope }, None) => writer.tx_status_scoped(key, &scope, cancellation).await,
-            (Self::Scoped { .. }, Some(_)) => Err(rtdb_value::error::Anomaly::from_code(crate::errors::ANCHOR_UNSUPPORTED,
-                "A scoped transaction's receipt is not anchored at a place")),
-        }
-    }
-
-    /// The writer, and the namespace in which it keeps the receipts of this one.
-    fn receipt_home(&self) -> (&WritePort<'_>, [u8; 32]) {
-        match self {
-            Self::Unscoped { writer, namespace } => (writer, *namespace),
-            Self::Scoped { writer, scope } => (writer, scope.receipt_namespace),
-        }
+        self.writer.native_tx_status(key, self.namespace, anchor, cancellation).await
     }
 
     /// Refuses unless the log holds the receipt that this very `request` got under `key`.
     pub(crate) async fn require_recorded(
         &self, key: &rtdb_domain::retry_identity::RetryIdentity, request: &NativeWrite, cancellation: &CancellationToken,
     ) -> Result<()> {
-        let (writer, namespace) = self.receipt_home();
+        let (writer, namespace) = (&self.writer, self.namespace);
         let place = writer.place_of(request.0.anchor());
         writer.require_recorded(key, namespace, place, request.0.recorded_fingerprint(place)?, cancellation).await
     }

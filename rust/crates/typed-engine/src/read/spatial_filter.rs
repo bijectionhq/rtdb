@@ -111,7 +111,7 @@ async fn indexed_candidates<S: SectionSource>(
 #[allow(clippy::too_many_arguments)]
 async fn candidates<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
-    (access, visibility): (RankedAccess<'_>, Option<&str>), now: Timestamp,
+    (access, visibility): (RankedAccess, Option<&str>), now: Timestamp,
     budget: &mut S::Budget, work: Option<&mut QueryWork>,
 ) -> Result<(Candidates, Option<ReadFootprint>)> {
     let predicate = &query.predicate;
@@ -122,7 +122,7 @@ async fn candidates<S: SectionSource>(
     // Opening a mixed-label section itself charges every posting before any point
     // can be resolved. Read those places through the source's label gate instead.
     let index = index::spatial_filter(&defined.def, predicate)
-        .filter(|_| answer_step::posting_access_step(access == RankedAccess::Unrestricted, access == RankedAccess::AdmittedPlaces));
+        .filter(|_| access == RankedAccess::Unrestricted);
     let Some((index, area)) = index else {
         let groups = place_candidates(source, defined, query, places, admits, budget, work).await?;
         return Ok((groups, None));
@@ -165,7 +165,7 @@ fn membership_expiry(query: &Query, indexed: bool, groups: &Candidates, now: Tim
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn answer<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
-    (access, visibility): (RankedAccess<'_>, Option<&str>), now: Timestamp, additions: &[&Row],
+    (access, visibility): (RankedAccess, Option<&str>), now: Timestamp, additions: &[&Row],
     budget: &mut S::Budget, mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<(Answer<AdapterRow>, Option<ReadFootprint>, Option<RowEvidence>, Option<Timestamp>)> {
     let (groups, footprint) = candidates(

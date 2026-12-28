@@ -231,11 +231,11 @@ pub fn sealed_restore_from_singleton(
 
 /// A principal that may read the databases named in `grants` and no others.
 pub async fn reader(grants: &[&str]) -> Arc<Principal> {
-    configured_reader(grants, rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected))).await
+    configured_reader(grants, rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read))).await
 }
 
 pub async fn footprint_reader(grants: &[&str]) -> Arc<Principal> {
-    configured_reader(grants, rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadFootprint).with(Right::ReadProtected))).await
+    configured_reader(grants, rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadFootprint))).await
 }
 
 pub async fn configured_reader(grants: &[&str], grant: rtdb_auth::PolicyGrant) -> Arc<Principal> {

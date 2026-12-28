@@ -214,8 +214,8 @@ impl OwnerFeedPort {
         let (port, _) = Self::open_archive(heads, OwnerFeedOpen {
             database: request.database, name: None, after: request.after, scope,
         }, authorized_pool, Arc::clone(&opener)).await?;
-        let labels = port.check_interest(&opener).await?;
-        let (interests, _) = decoded.interests.admit(labels);
+        let scope = port.check_interest(&opener).await?;
+        let (interests, _) = decoded.interests.admit(scope);
         let matches = {
             let mut tables = interests.tables();
             let first = tables.next();
@@ -434,7 +434,6 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_crypto::{ConnectionProof, signed::Signed};
     use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
-    use rtdb_trust::acl::LabelCoverage;
     use rtdb_crypto::evidence::PoolSigner;
     use rtdb_trust::policy::{PoolPolicy, CellPolicySnapshot};
     use rtdb_auth::policy_cache::PolicyCache;
@@ -459,13 +458,13 @@ mod tests {
         let leaf = DatabaseClaims {
             pool_ceiling: rtdb_trust::acl::PoolCeiling::CellWide,
             cell: cell.clone(), issued_at: rtdb_value::timestamp::Timestamp(expires_at.0.saturating_sub(120_000_000)), subject_key: key,
-            coverage, rights: RightSet::only(Right::Read).with(Right::ReadProtected), expires_at, access: None,
+            coverage, rights: RightSet::only(Right::Read), expires_at, access: None,
         };
         DatabaseToken::from_signed(Signed::sign(&leaf, &operator).unwrap()).unwrap()
     }
 
     fn coverage(database: uuid::Uuid) -> Coverage {
-        Coverage::Database { id: *database.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], database), labels: LabelCoverage::All }
+        Coverage::Database { id: *database.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], database) }
     }
 
     fn roots(pool: PoolName, signer: &PoolSigner) -> Arc<PolicyCache> {
@@ -484,22 +483,6 @@ mod tests {
             .await.unwrap()
     }
 
-    #[tokio::test]
-    async fn an_owner_feed_refuses_a_configured_reader_with_restricted_labels() {
-        let labels = rtdb_domain::scope::ScopeGrant { read: [b"team".to_vec()].into(), ..Default::default() };
-        let grant = rtdb_auth::PolicyGrant::scoped(RightSet::only(Right::Read).with(Right::ReadProtected), labels);
-        let auth = Authenticator::open(
-            AuthConfig::UserList {
-                users: [("reader".into(), rtdb_auth::LocalAccount::new(rtdb_auth::PasswordHash::bcrypt("secret", rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
-                rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Password)],
-                grants: [("reader".into(), [("orders".into(), grant)].into())].into(),
-            },
-            MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
-        ).await.unwrap();
-        let principal = auth.verify_password("reader", "secret").await.unwrap();
-        assert!(matches!(home().admit_reader(&principal, "home", WallTime::from_micros(1)),
-            Err(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_trust::principal::ROW_VISIBILITY));
-    }
 
     #[tokio::test(start_paused = true)]
     async fn a_routed_owner_feed_requires_the_route_register_pool_and_an_owner_seated_here() {
@@ -530,7 +513,7 @@ mod tests {
         authority.admit_reader(&admit(coverage(authority.binding.database.uuid())), "owner", now).unwrap();
         assert!(authority.admit_reader(&admit(coverage(authority.binding.database.uuid())), "third", now).is_err());
         assert!(authority.admit_reader(&admit(coverage(owner_db)), "owner", now).is_err());
-        let wrong_birth = Coverage::Database { id: authority.database().0, birth_key: vec![0], labels: LabelCoverage::All };
+        let wrong_birth = Coverage::Database { id: authority.database().0, birth_key: vec![0] };
         assert!(authority.admit_reader(&admit(wrong_birth), "owner", now).is_err());
     }
 

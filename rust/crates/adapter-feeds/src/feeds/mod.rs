@@ -39,7 +39,7 @@ mod row_commit;
 mod window_events;
 pub mod events {
     //! Feed positions and address-only markers exchanged with the typed read and placed runtimes.
-    pub use rtdb_typed_engine::changes::events::{Access, EventPosition, Marker, admits_reader};
+    pub use rtdb_typed_engine::changes::events::{EventPosition, Marker};
 }
 
 pub use rtdb_typed_engine::changes::{Coverage, Reach};

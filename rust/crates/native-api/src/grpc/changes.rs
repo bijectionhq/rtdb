@@ -59,12 +59,12 @@ impl NativeService {
         request: rtdb_adapter_api::v1::ChangesScan,
     ) -> Result<OpenedChanges, Status> {
         let admitted = self.admit_attached(call, database, Right::Read)?;
-        if *admitted.reader_scope() != rtdb_domain::scope::ScopeFilter::Unrestricted {
+        if *admitted.reader_scope() != rtdb_domain::scope::ScopeFilter::Database {
             return Err(status::unsupported(rtdb_trust::principal::ROW_VISIBILITY));
         }
         let (change, deliver_rows) = decode_changes(request, database.database_id())?;
         let images = change.images;
-        let (page, delivery) = admitted.changes(change, call.memory()).await.map_err(rtdb_wire::grpc::anomaly)?;
+        let (page, delivery) = admitted.changes(change).await.map_err(rtdb_wire::grpc::anomaly)?;
         self.check_attachment(call, database)?;
         delivery.grant().await.map_err(rtdb_wire::grpc::anomaly)?;
         let headers = call

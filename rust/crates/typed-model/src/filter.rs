@@ -1344,7 +1344,7 @@ mod witness_tests {
     fn typed_witness_retains_the_qualified_name_and_valid_selector_encoding() {
         let table = TableName::new("app", "docs").unwrap();
         let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
-        let scope = ScopeFilter::Unrestricted;
+        let scope = ScopeFilter::Database;
         let selection = WitnessSelection {
             table: table.clone(),
             partition_in: BTreeSet::from([b"here".to_vec()]),

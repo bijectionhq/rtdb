@@ -89,7 +89,7 @@ pub fn corrupt_posting() -> Anomaly {
 }
 
 /// A restricted scorer requires complete, funded evidence for its exact corpus.
-pub fn text_corpus_admission_error(access: RowAccess<'_>, error: Anomaly) -> Anomaly {
+pub fn text_corpus_admission_error(access: RowAccess, error: Anomaly) -> Anomaly {
     if access != RowAccess::All && (error.code == rtdb_index::errors::SECTION_MISSING
         || error.is_memory_exhausted())
     {
@@ -143,8 +143,7 @@ mod tests {
 
     #[test]
     fn unfunded_or_incomplete_scoped_corpus_refuses_row_visibility() {
-        let labels = [b"one".to_vec()].into();
-        let scoped = RowAccess::Labels(&labels);
+        let scoped = RowAccess::Hidden;
         for error in [
             Anomaly::from_code(Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted).code(), "a section exceeds the budget"),
             Anomaly::from_code(rtdb_index::errors::SECTION_MISSING, "a section has no coverage"),

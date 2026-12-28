@@ -18,7 +18,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_storage_encoding::hash::Digest, rtdb_storage_encoding::coord::Version};
-use {rtdb_domain::scope::{DecisionSupport, DecisionScope, support::{Basis, basis}}, rtdb_value::timestamp::Timestamp};
+use {rtdb_domain::scope::{DecisionSupport, DecisionScope}, rtdb_value::timestamp::Timestamp};
 use crate::submit::Predecessor;
 use crate::client_write::{self, Admitted};
 use rtdb_index::lifecycle::SectionCoverage;
@@ -41,27 +41,18 @@ mod guard_reads;
 mod unique;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unique_read;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod write_gate;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod removals;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sweep_page;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod replaced;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-pub mod stage_rights;
 mod bounds;
 pub use bounds::{StoredRows, goes_uncounted, settle_erased, stays_charged};
 
 use arm::{Checked, Together};
 use guard_reads::{Claim, Places, reads, registry_at};
-use replaced::{Edit, Standing, may_edit};
 use unique_read::{Counts, Named, counts};
-use write_gate::Written;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod judge_w29_step;
@@ -176,13 +167,8 @@ struct AtCommit<'v, V> {
 impl<'v, V: Predecessor> AtCommit<'v, V> {
     fn definition(&self, table: &TableName) -> Result<Option<&'v Defined>, Refusal> { self.view.definition(table) }
 
-    fn require_visible(&self, table: &TableName, row: &Row) -> Result<(), Refusal> {
-        self.require_label(self.view.label_column(table), row)
-    }
-
-    fn require_label(&self, column: Option<&str>, row: &Row) -> Result<(), Refusal> {
-        let label = column.and_then(|column| row.scope_label(column));
-        self.visibility.require(column.is_some(), label).map_err(|_| Refusal::ProtectedRowUnreadable)
+    fn require_read(&self) -> Result<(), Refusal> {
+        self.visibility.require_read().map_err(|_| Refusal::ProtectedRowUnreadable)
     }
 
     /// The row at storage key `key` live at the commit's time.
@@ -194,12 +180,12 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         } else {
             self.view.row(table, key)?
         };
-        self.live_row(self.view.label_column(table), row)
+        self.live_row(row)
     }
 
-    fn live_row(&self, column: Option<&str>, stored: Option<Row>) -> Result<Option<Row>, Refusal> {
+    fn live_row(&self, stored: Option<Row>) -> Result<Option<Row>, Refusal> {
         let row = stored.filter(|row| row.live_at(self.time));
-        if let Some(row) = &row { self.require_label(column, row)?; }
+        if row.is_some() { self.require_read()?; }
         Ok(row)
     }
 
@@ -212,58 +198,8 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         Ok(self.slice(&self.view.versions(table, key)?))
     }
 
-    /// A governed field or procedure observes occupancy even when no live row supplies a label.
-    fn clear_point(&self, column: &str, place: &[u8]) -> Result<(), Refusal> {
-        if column == rtdb_typed_model::model::KEY_PREFIX {
-            self.visibility.require(true, Some(place))
-        } else {
-            self.visibility.clear(true, DecisionSupport::Open)
-        }.map_err(|_| Refusal::ProtectedRowUnreadable)
-    }
-
-    fn writes_label(&self, label: Option<&[u8]>) -> bool {
-        write_gate::authorized(label, |label| self.visibility.admits_write_label(label))
-    }
-
-    fn require_write_label(&self, label: Option<&[u8]>) -> Result<(), Refusal> {
-        self.writes_label(label).then_some(()).ok_or(Refusal::ProtectedRowUnreadable)
-    }
-
-    fn require_change(&self, written: Written<'_>) -> Result<(), Refusal> {
-        write_gate::may_change(written, self.visibility.writes_every_label(), |label| self.visibility.admits_write_label(label))
-            .then_some(()).ok_or(Refusal::ProtectedRowUnreadable)
-    }
-
-    /// The caller may write `row`, whose table is labelled by `column`.
-    fn require_row_write(&self, column: Option<&str>, row: &Row) -> Result<(), Refusal> {
-        self.require_change(column.map_or(Written::Open, |column| Written::Row(row.scope_label(column))))
-    }
-
-    /// The caller may write every live version that `put` replaces: of the `stored` versions at its key, those that overlap
-    /// its valid time. Where the place is the label, they all have the label of `put`, and are not read.
-    fn require_replaced_writes(&self, column: Option<&str>, put: &Row, stored: impl FnOnce() -> Result<Vec<Row>, Refusal>) -> Result<(), Refusal> {
-        if column.is_none_or(|column| column == rtdb_typed_model::model::KEY_PREFIX) || self.visibility.writes_every_label() { return Ok(()); }
-        self.require_edit(column, Edit::OverLive(put.valid), &stored()?)
-    }
-
-    /// The caller may write every version that a removal over `ended` ends: of the `stored` versions at its key, those that
-    /// overlap it.
-    fn require_ended_writes(&self, column: Option<&str>, ended: ValidTime, stored: impl FnOnce() -> Result<Vec<Row>, Refusal>) -> Result<(), Refusal> {
-        if column.is_none() || self.visibility.writes_every_label() { return Ok(()); }
-        self.require_edit(column, Edit::OverEvery(ended), &stored()?)
-    }
-
-    /// The caller may write each of the `stored` versions that `edit` takes from.
-    fn require_edit(&self, column: Option<&str>, edit: Edit, stored: &[Row]) -> Result<(), Refusal> {
-        let held: Vec<Standing> = stored.iter().map(|row| Standing {
-            valid: row.valid, live: row.live_at(self.time), writable: self.require_row_write(column, row).is_ok(),
-        }).collect();
-        may_edit(edit, &held).then_some(()).ok_or(Refusal::ProtectedRowUnreadable)
-    }
-
-    /// Where the place is the label, the caller may write at `place`. This is asked before any row is read.
-    fn require_place_write(&self, column: Option<&str>, place: &[u8]) -> Result<(), Refusal> {
-        if column == Some(rtdb_typed_model::model::KEY_PREFIX) { self.require_change(Written::Row(Some(place))) } else { Ok(()) }
+    fn require_write(&self) -> Result<(), Refusal> {
+        self.visibility.may_write().then_some(()).ok_or(Refusal::ProtectedRowUnreadable)
     }
 
     /// Place, pinned id and valid time delimit the observation even when a predecessor supplies
@@ -275,7 +211,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
             if !addresses.admits_row(row) {
                 return Ok(false);
             }
-            self.require_visible(&predicate.table, row)?;
+            self.require_read()?;
             let tests = tests.as_ref().map_err(|detail| Refusal::InvalidPredicate { detail: detail.clone() })?;
             tests.check(row).map_err(|error| {
                 if error.code.is(&rtdb_typed_model::errors::STORED_GEOMETRY) {
@@ -293,74 +229,32 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         judge_step::any_matches(&self.view.visible(&predicate.table, predicate)?, |row| Ok(row.live_at(self.time) && selected(row)?))
     }
 
-    /// Clears a guard's predicate before any row it names is read (trust.allium `DecisionScopeSupport`): a restricted
-    /// table's rows are inspected only at places the caller reads by construction or at keys the submission writes
-    /// with admitted labels. Any other support refuses here, whatever the table holds, and so does an indexed
-    /// place set whose registry the caller cannot read wholesale.
     fn clear(&self, predicate: &Predicate, written: &WrittenKeys) -> Result<(), Refusal> {
-        let refused = |_| Refusal::ProtectedRowUnreadable;
-        let column = self.view.label_column(&predicate.table);
-        let closed = predicate.closed_partitions();
-        let writes = self.visibility.restricts_table(column.is_some())
-            && closed.zip(predicate.pinned_ids()).is_some_and(|(places, ids)| written.covers(&predicate.table, places, &ids));
-        let support = match (basis(writes, column == Some(rtdb_typed_model::model::KEY_PREFIX), closed.is_some()), closed) {
-            (Basis::Written, _) => DecisionSupport::Written,
-            (Basis::Labels, Some(places)) => DecisionSupport::Labels(places),
-            (Basis::Labels | Basis::Open, _) => DecisionSupport::Open,
-        };
-        self.visibility.clear(column.is_some(), support).map_err(refused)?;
-        for (_, membership) in predicate.memberships() {
-            let registry = membership.registry;
-            let column = self.view.label_column(&registry.table);
-            let place = BTreeSet::from([registry.partition_key.clone()]);
-            let support = if column == Some(rtdb_typed_model::model::KEY_PREFIX) { DecisionSupport::Labels(&place) } else { DecisionSupport::Open };
-            self.visibility.clear(column.is_some(), support).map_err(refused)?;
-        }
+        let writes = predicate.closed_places().zip(predicate.pinned_ids())
+            .is_some_and(|(places, ids)| written.covers(&predicate.table, places, &ids));
+        let support = if writes { DecisionSupport::Written } else { DecisionSupport::Open };
+        self.visibility.clear(support).map_err(|_| Refusal::ProtectedRowUnreadable)?;
+        for _ in predicate.memberships() { self.require_read()?; }
         Ok(())
     }
-
-    /// Whether the caller reads each row that `predicate` can select by the row's place alone. An erase takes the label of a row
-    /// but not its place, so such a caller also hears of an erased row.
-    fn reads_by_place(&self, predicate: &Predicate) -> bool {
-        self.view.label_column(&predicate.table) == Some(rtdb_typed_model::model::KEY_PREFIX)
-            && predicate.closed_partitions().is_some_and(|places| self.visibility.clear(true, DecisionSupport::Labels(places)).is_ok())
-    }
-
-    /// Whether the request itself establishes write authority at `place` of `table`: the label a put there carries, or
-    /// the place of a table labelled by its place, is one the caller may write.
-    fn authorizes_write(&self, table: &TableName, place: &[u8], put: Option<&PutRow>) -> bool {
-        let Some(column) = self.view.label_column(table) else { return true };
-        self.writes_label(replaced::label(column == rtdb_typed_model::model::KEY_PREFIX, place, put.and_then(|row| stated_label(row, column))))
-    }
 }
 
-/// The label that a put states in `column`. A term that isn't a binary value states none.
-fn stated_label<'a>(put: &'a PutRow, column: &str) -> Option<&'a [u8]> {
-    match put.columns.get(column) {
-        Some(Term::Value(Value::Binary(label))) => Some(label.as_slice()),
-        _ => None,
-    }
-}
-
-/// The keys the submission writes in any arm with a label the request itself admits, by table: the one support beyond
-/// the caller's readable labels that a guard may disclose (trust.allium `DecisionScopeSupport`).
-/// Any arm suffices: a caller that may write a key can always name it in the arm a guard selects, so requiring every
-/// arm would withhold nothing.
+/// Keys supplied by the submission itself, in any arm.
 struct WrittenKeys(BTreeMap<TableName, BTreeSet<Vec<u8>>>);
 
 impl WrittenKeys {
     fn of<V: Predecessor>(view: &AtCommit<'_, V>, submit: &Submit) -> Self {
         let mut keys = Self(BTreeMap::new());
-        let mut write = |table: &TableName, place: &[u8], id: &[u8], put: Option<&PutRow>| {
-            if view.authorizes_write(table, place, put) {
+        let mut write = |table: &TableName, place: &[u8], id: &[u8]| {
+            if view.visibility.may_write() {
                 keys.0.entry(table.clone()).or_default().insert(row_key(place, id));
             }
         };
         for op in submit.all_ops() {
             match op {
-                Mutation::Put { table, row } => write(table, row.place.as_slice(), row.id.as_slice(), Some(row)),
-                Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => write(table, place.as_slice(), id.as_slice(), None),
-                Mutation::AtomicAdd(d) => write(&d.table, d.key.prefix.as_slice(), d.key.suffix.as_slice(), None),
+                Mutation::Put { table, row } => write(table, row.place.as_slice(), row.id.as_slice()),
+                Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => write(table, place.as_slice(), id.as_slice()),
+                Mutation::AtomicAdd(d) => write(&d.table, d.key.prefix.as_slice(), d.key.suffix.as_slice()),
                 _ => {}
             }
         }
@@ -509,8 +403,8 @@ fn judge_changes<V: Predecessor>(
         |row| unchanged::Seen { from: row.valid.from, to: row.valid.to, expires: row.expires, admitted: read.valid.admits(&row.valid) },
         |row| chosen(row),
     ).map_err(|refused| match refused { Some(reason) => reason, None => Refusal::EvidenceUnavailable })?;
-    if evidence::tells_of_an_erase(since.0, redacted) && !view.reads_by_place(read) {
-        view.visibility.require(view.view.label_column(&read.table).is_some(), None)
+    if evidence::tells_of_an_erase(since.0, redacted) {
+        view.visibility.require_read()
             .map_err(|_| Refusal::ProtectedRowUnreadable)?;
     }
     // The erased image can no longer show whether a row filter selected it, so a filtered guard conflicts too.
@@ -664,7 +558,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
     /// The row at storage key `key` live at the commit's time.
     fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
         let stored = self.stored(table, key)?;
-        self.view.live_row(self.label_column(table), stored)
+        self.view.live_row(stored)
     }
 
     /// Refuses `row`, which `mutation` puts, where an index of its table searches by the direction of a vector that is zero.
@@ -1006,7 +900,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
     fn emit_definition(&self, op: &Mutation, def: &TableDef, emitted: &mut Vec<Write>) -> Result<(), Refusal> {
         let overlay = self.overlay;
         let mutation = self.ordinal as usize;
-        overlay.view.require_change(Written::EveryRow)?;
+        overlay.view.require_write()?;
         let visibility = match op {
             Mutation::DefineGoverned { visibility, .. } => Some(visibility.clone()),
             Mutation::DefineWithCoverage { visibility, .. } => visibility.clone(),
@@ -1084,13 +978,10 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
     ) -> Result<(), Refusal> {
         let judged = self.overlay.view;
         let view = judged.view;
-        judged.require_write_label(Some(&edit.label))?;
+        judged.require_write()?;
         match column {
-            Some(rtdb_typed_model::model::KEY_PREFIX) => {}
-            None => view.require_series_labels(edit, &|row| judged.writes_label(Some(&row.label)))?,
+            Some(rtdb_typed_model::model::KEY_PREFIX) | None => {}
             Some(_) => {
-                // Only subscribers to this edit's label see its removal. A change of label
-                // needs an explicit removal on the old label before the new put.
                 let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
                 let prior = series.entry(key).or_default();
                 if prior.displaces_other_label(edit) { return Err(Refusal::ProtectedRowUnreadable); }
@@ -1105,7 +996,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
         let overlay = self.overlay;
         let mutation = self.ordinal as usize;
         if overlay.defined(table)?.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
-        overlay.view.require_change(Written::EveryRow)?;
+        overlay.view.require_write()?;
         // The new generation begins at this position, so a row put before the drop would be a row of the next table.
         if overlay.put.contains(table) { return Err(Refusal::InvalidMutation { mutation }); }
         emitted.push(Write::Drop(table.clone()));
@@ -1121,13 +1012,10 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
         let mutation = self.ordinal as usize;
         let def = overlay.defined(table)?;
         if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
-        let column = overlay.label_column(table);
-        judged.require_place_write(column, place)?;
+        judged.require_write()?;
         let key = row_key(place, id);
         let valid = DeleteValidTime::of(def.valid_time());
         let stands = overlay.row(table, &key)?.is_some();
-        if stands { judged.require_ended_writes(column, valid.at(identity.time.0), || Ok(overlay.slices(table, &key)?.into_owned()))?; }
-        // Whoever may not delete the row hears nothing of its units.
         admit_removal(judged.view, self.closing, units, mutation)?;
         if stands {
             emitted.push(Write::Delete { table: table.clone(), key, valid, units: units.clone() });
@@ -1156,16 +1044,14 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
                 self.check_retract_address(table, place, id)?;
                 let invalid = || Refusal::InvalidMutation { mutation };
                 let valid = Instant::retract_interval(*from, *to, identity.time).ok_or_else(invalid)?;
-                let column = overlay.label_column(table);
-                judged.require_place_write(column, place)?;
+                judged.require_write()?;
                 let key = row_key(place, id);
                 let mut intervals = BTreeSet::new();
                 for row in overlay.slices(table, &key)?.iter()
                     .filter(|row| row.live_at(identity.time.0))
                 {
                     if let Some(overlap) = row.valid.intersection(valid) {
-                        judged.require_label(overlay.label_column(table), row)?;
-                        judged.require_row_write(column, row)?;
+                        judged.require_read()?;
                         intervals.insert(overlap);
                     }
                 }
@@ -1192,14 +1078,10 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
             return Err(Refusal::InvalidMutation { mutation });
         }
         int64_column(&def, &d.column, mutation)?;
-        let governed = overlay.label_column(&d.table);
-        if let Some(column) = governed {
-            judged.clear_point(column, &d.key.prefix)?;
-            judged.require_place_write(governed, &d.key.prefix)?;
-        }
+        judged.require_write()?;
+        judged.require_read()?;
         let row = with_row_key(&d.key.prefix, &d.key.suffix, |key| overlay.row(&d.table, key))?
             .ok_or(Refusal::CounterBound { mutation })?;
-        judged.require_row_write(governed, &row)?;
         Ok(row)
     }
 
@@ -1215,9 +1097,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
                 if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
                 let row = identity.row(&def, row, mutation)?;
                 if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }
-                let column = overlay.label_column(table);
-                judged.require_row_write(column, &row)?;
-                judged.require_replaced_writes(column, &row, || Ok(overlay.slices(table, &row.key())?.into_owned()))?;
+                judged.require_write()?;
                 overlay.searchable(table, &def, &row, mutation)?;
                 emitted.push(Write::Put { table: table.clone(), row });
             }
@@ -1260,7 +1140,7 @@ impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
         for ((table, key), (versions, units)) in rows {
             let current = overlay.stored(&table, &key)?;
             if let Some(row) = &current {
-                judged.require_visible(&table, row)?;
+                judged.require_read()?;
             }
             if !named.adds(&table, &key, &versions, &units) { continue; }
             let ends_visible = current.as_ref().is_some_and(|row| !row.units.is_disjoint(&erase.scope_keys));
@@ -1593,19 +1473,6 @@ fn resolve_unique_index<V: Predecessor>(
     }
 }
 
-fn stated_unique_label<'a>(
-    label_column: Option<&str>,
-    columns: &[String],
-    place: &'a [u8],
-    values: &'a [Value],
-) -> Option<&'a [u8]> {
-    let stated = columns.iter().zip(values).find_map(|(column, value)| match value {
-        Value::Binary(bytes) if Some(column.as_str()) == label_column && !bytes.is_empty() => Some(bytes.as_slice()),
-        _ => None,
-    });
-    replaced::label(label_column == Some(rtdb_typed_model::model::KEY_PREFIX), place, stated)
-}
-
 fn check_unique<V: Predecessor>(changed: &mut ChangedHolders<'_, '_, V>, condition: &UniqueCondition, mutation: usize) -> Result<(), Refusal> {
     use rtdb_typed_model::model::{IndexKind, MAX_KEY_BYTES};
 
@@ -1619,9 +1486,7 @@ fn check_unique<V: Predecessor>(changed: &mut ChangedHolders<'_, '_, V>, conditi
     if place.is_empty() || place.len() > MAX_KEY_BYTES { return Err(invalid()); }
     if !admits_tuple(&def, columns, values) { return Err(invalid()); }
     let prefix = rtdb_typed_model::seek::ordered_tuple_key(place, values).ok_or_else(invalid)?;
-    let label_column = overlay.label_column(table);
-    let label = stated_unique_label(label_column, columns, place, values);
-    overlay.view.visibility.require(label_column.is_some(), label).map_err(|_| Refusal::ConstraintAboveWriter)?;
+    overlay.view.visibility.require_read().map_err(|_| Refusal::ConstraintAboveWriter)?;
     let count = if overlay.fresh.contains(table) { 0 } else {
         overlay.view.view.unique_holders(&UniqueRead { table: table.clone(), projection, prefix: prefix.clone(), time: Timestamp(time), sliced })?
     };

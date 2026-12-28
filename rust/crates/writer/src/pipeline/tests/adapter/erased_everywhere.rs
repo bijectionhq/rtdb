@@ -36,7 +36,7 @@ use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, TableDef, TableName, ValidMode, Value as CellValue},
 };
 use rtdb_unit_store::unit_store::PlaintextTier;
-use {rtdb_domain::scope::{ScopeFilter, ScopeTagColumn, WriteLabels}, rtdb_storage_encoding::key_id::KeyId};
+use {rtdb_domain::scope::{ScopeFilter, ScopeTagColumn}, rtdb_storage_encoding::key_id::KeyId};
 
 use super::*;
 use crate::test_support::cell::RegionCopies;
@@ -499,7 +499,7 @@ async fn write(schedule: Schedule) -> Written {
         slice(&markers), sample(&markers), text_row(&markers, "one"), put_value(b"kept", &markers.bytes(KEPT)),
     ]).await;
 
-    let blind = ScopeFilter::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([b"singleton".to_vec()].into()));
+    let blind = ScopeFilter::Denied.for_decision();
     let request = submission(&world.cell, &root, 3, vec![], vec![put_unit(&markers.bytes("claim.subject"), &markers.bytes("claim.carrier"), &claimed)]);
     let bound = root.writes().adapter_submit(epoch, PRINCIPAL, request, blind).await.unwrap();
     assert!(matches!(bound.adapter, Some(Evidence::Applied { .. })), "{bound:?}");

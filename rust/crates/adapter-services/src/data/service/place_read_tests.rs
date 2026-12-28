@@ -22,7 +22,6 @@ use rtdb_typed_model::{
     query::{Answer, Projection, Query, Shape},
     submit::{Mutation, PutRow, Submit, Term},
 };
-use rtdb_domain::scope::ScopeGrant;
 use rtdb_storage_encoding::coord::LogId;
 use rtdb_value::timestamp::Timestamp;
 use tokio_util::sync::CancellationToken;
@@ -138,7 +137,7 @@ async fn rows(client: &mut RtdbClient<Channel>, request: rtdb_adapter_api::v1::Q
 }
 
 #[tokio::test]
-async fn a_reader_of_one_place_reads_its_rows_and_no_other_part_of_the_database() {
+async fn a_database_reader_selects_places_with_the_query_predicate() {
     let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
     let database = DatabaseId([47; 16]);
     let id = Uuid::from_bytes(database.0);
@@ -154,8 +153,8 @@ async fn a_reader_of_one_place_reads_its_rows_and_no_other_part_of_the_database(
     let service = RtdbService::new(
         catalog, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), DataRoutes::Catalog, None, Duration::from_secs(300),
     );
-    let reads = RightSet::only(Right::Read).with(Right::ReadProtected);
-    let home = PolicyGrant::scoped(reads, ScopeGrant { read: [HOME.to_vec()].into(), ..Default::default() });
+    let reads = RightSet::only(Right::Read);
+    let home = PolicyGrant::rights(reads);
     let authenticator = Authenticator::open(
         AuthConfig::UserList {
             users: BTreeMap::new(),
@@ -191,27 +190,7 @@ async fn a_reader_of_one_place_reads_its_rows_and_no_other_part_of_the_database(
     assert_eq!(rows(&mut owner, read(database, &[HOME, AWAY])).await, everywhere, "the second place holds a row");
     assert_eq!(rows(&mut reader, read(database, &[HOME])).await, at_home);
 
-    let asking = |ask: fn(&mut rtdb_adapter_api::v1::QueryRequest)| {
-        let mut request = read(database, &[HOME]);
-        ask(&mut request);
-        request
-    };
-    for (what, request) in [
-        ("another place", read(database, &[AWAY])),
-        ("a second place", read(database, &[HOME, AWAY])),
-        ("every place", read(database, &[])),
-        ("cut evidence", asking(|request| request.require_cut_evidence = true)),
-        ("a witness", asking(|request| request.unwitnessed = false)),
-        ("a recorded answer", asking(|request| request.request_query_witnesses = true)),
-        ("a signed cut", asking(|request| request.signed_cut = Some(Default::default()))),
-        ("the versions", asking(|request| request.expect_versions = Some(Default::default()))),
-        ("the work", asking(|request| request.report_work = true)),
-        ("a join", asking(|request| request.join = Some(Default::default()))),
-    ] {
-        let status = reader.read(Request::new(request)).await.err().unwrap_or_else(|| panic!("{what} is answered"));
-        let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
-        let Some(proto::Reason::Unsupported(unsupported)) = refusal.reason() else { panic!("{what}: {refusal:?}") };
-        assert_eq!(unsupported.feature, rtdb_trust::principal::ROW_VISIBILITY, "{what}");
-    }
+    assert_eq!(rows(&mut reader, read(database, &[AWAY])).await, BTreeSet::from([row(AWAY, b"a1")]));
+    assert_eq!(rows(&mut reader, read(database, &[HOME, AWAY])).await, everywhere);
     drop(seat);
 }

@@ -99,7 +99,7 @@ async fn watch_access_checks_coverage_and_signed_expiry() {
     let fixture = Fixture::with_registers(DueStore::new(store.clone()));
     let issue = route_feed_roles(&fixture, store).await;
     let ranges = vec![KeyRange::bounded(vec![1], vec![3]).unwrap()];
-    let principal = issue(Coverage::KeyRanges { ranges: ranges.clone() }, RightSet::only(Right::Read).with(Right::ReadProtected));
+    let principal = issue(Coverage::KeyRanges { ranges: ranges.clone() }, RightSet::only(Right::Read));
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     let capability = principal.role_session().unwrap();
     let renewed = || fixture.heads.renewed(&principal);
@@ -135,22 +135,6 @@ async fn default_closed_heads_hide_unprovisioned_databases_from_routes_and_seale
     assert_eq!(bound.sealed_read_scope(denied.uuid()).await.unwrap_err(), hidden);
 }
 
-#[tokio::test]
-async fn database_routes_refuse_public_and_label_scoped_grants_with_the_same_typed_feature() {
-    let fixture = Fixture::new();
-    let database = DatabaseId::from(fixture.bind("orders", 1).await.0);
-    let read = RightSet::only(Right::Read);
-    let labels = rtdb_domain::scope::ScopeGrant { read: [b"private".to_vec()].into(), ..Default::default() };
-    for grant in [
-        rtdb_auth::PolicyGrant::rights(read),
-        rtdb_auth::PolicyGrant::scoped(read.with(Right::ReadProtected), labels),
-    ] {
-        let bound = fixture.heads.clone().bind(configured_reader(&["orders"], grant).await, None);
-        assert_eq!(bound.database_route(database).await.unwrap_err(),
-            Reason::Unsupported(proto::Unsupported { feature: rtdb_trust::principal::ROW_VISIBILITY.into() }));
-        assert_ne!(bound.sealed_read_scope(database.uuid()).await.unwrap().2, rtdb_domain::scope::ScopeFilter::Unrestricted);
-    }
-}
 
 #[tokio::test]
 async fn an_account_without_a_grant_hears_of_a_database_as_of_an_unknown_id() {
@@ -657,7 +641,7 @@ async fn database_reader_as(
         cell: CellName::try_from("cell".to_owned()).unwrap(), pool_ceiling: rtdb_trust::acl::PoolCeiling::only(PoolName::try_from("pool".to_owned()).unwrap()),
         subject_key: [7; 32], issued_at, expires_at: rtdb_value::timestamp::Timestamp(issued_at.0 + 30_000_000),
         coverage: rtdb_trust::acl::Coverage::Database {
-            id: *db.0.as_bytes(), birth_key: birth_key, labels: rtdb_trust::acl::LabelCoverage::All,
+            id: *db.0.as_bytes(), birth_key: birth_key,
         },
         rights: rtdb_auth::RightSet::only(rtdb_auth::Right::Read).with(rtdb_auth::Right::Write), access: None,
     }, &issuer).unwrap();
@@ -838,7 +822,7 @@ fn pool_feed_resumes_a_sampled_position_and_waits_for_the_next_commit() {
     let pool = Pool::new("pool");
     let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
-    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
+    let rights = RightSet::only(Right::Read);
     roots.genesis(&rtdb_trust::access::AssignmentRoot::new(PublicKey::from_spki(key.spki()).unwrap())).await.unwrap();
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     watch.roots.for_version(rtdb_trust::policy::PolicyVersions { cell: 1, signer: 0 }).await.unwrap();
@@ -928,7 +912,7 @@ async fn a_poll_after_a_gap_tells_from_the_logs_what_the_keepers_forgot() {
     let pool = Pool::new("pool");
     let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
-    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
+    let rights = RightSet::only(Right::Read);
     roots.genesis(&rtdb_trust::access::AssignmentRoot::new(PublicKey::from_spki(key.spki()).unwrap())).await.unwrap();
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     watch.roots.for_version(rtdb_trust::policy::PolicyVersions { cell: 1, signer: 0 }).await.unwrap();
@@ -1083,7 +1067,7 @@ async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_gra
     use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
     use rtdb_history::attachment::access::AttachmentAccess;
     use rtdb_history::lineage::BirthStatement;
-    use rtdb_trust::acl::{Coverage, LabelCoverage};
+    use rtdb_trust::acl::{Coverage};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let registers = DueStore::new(store.clone());
@@ -1100,7 +1084,7 @@ async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_gra
     };
     end(gone_db, Some(AttachmentAccess::Open)).await;
 
-    let named = |id: [u8; 16], birth_key: &[u8]| Coverage::Database { id, birth_key: birth_key.to_vec(), labels: LabelCoverage::All };
+    let named = |id: [u8; 16], birth_key: &[u8]| Coverage::Database { id, birth_key: birth_key.to_vec() };
     let asked = DatabaseId(gone_db.0.into_bytes());
     let own = Arc::clone(&fixture.heads).bind(issue(named(asked.0, b"birth-key"), RightSet::only(Right::Read)), None);
     assert_eq!(own.serving_scope(asked).await, Err(gone(GoneCause::Dropped)));
@@ -1153,7 +1137,7 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
         DatabaseEnd, DropBasis, DropOrigin, DropRecord, EndedAccess, EndedAt, EndedDatabase,
     };
     use rtdb_history::attachment::access::AttachmentAccess;
-    use rtdb_trust::acl::{Coverage, LabelCoverage};
+    use rtdb_trust::acl::{Coverage};
     use rtdb_domain::end_order::DropOrdered;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
@@ -1177,7 +1161,7 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     let made_by = rtdb_log::end_order::stated_order(order.to_string().as_bytes()).unwrap().unwrap();
     log.seal_terminal_at(hot.version, LogEnding::Drop { through: Lsn(0) }, Lsn(0), Bytes::from(order.to_string())).await.unwrap();
 
-    let own = |birth_key: &[u8]| Coverage::Database { id: db.0.into_bytes(), birth_key: birth_key.to_vec(), labels: LabelCoverage::All };
+    let own = |birth_key: &[u8]| Coverage::Database { id: db.0.into_bytes(), birth_key: birth_key.to_vec() };
     let ask = async |coverage: Coverage, rights: Right, asked: DecodedDatabaseEnd| {
         Arc::clone(&fixture.heads).bind(issue(coverage, RightSet::only(rights)), None).database_end(asked).await.map(|end| end.map(|end| end.statement))
     };
@@ -1258,7 +1242,7 @@ async fn a_node_that_cannot_report_a_contradiction_signs_no_end() {
 async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_hears_how_it_ended() {
     use logkeeper_proto::LossEvidence;
     use rtdb_cell_registers::records::{DatabaseEnd, EndedAccess, EndedAt, EndedDatabase};
-    use rtdb_trust::acl::{Coverage, LabelCoverage};
+    use rtdb_trust::acl::{Coverage};
     use rtdb_value::key_range::KeyRange;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
@@ -1299,7 +1283,7 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
     for keeper in keepers { fixture.memory.replace_store(keeper); }
 
     let read = RightSet::only(Right::Read);
-    let named = |id: Uuid, birth_key: &[u8]| Coverage::Database { id: id.into_bytes(), birth_key: birth_key.to_vec(), labels: LabelCoverage::All };
+    let named = |id: Uuid, birth_key: &[u8]| Coverage::Database { id: id.into_bytes(), birth_key: birth_key.to_vec() };
     let ask = async |coverage: Coverage, rights: RightSet, db: Uuid| {
         let bound = Arc::clone(&fixture.heads).bind(issue(coverage, rights), None);
         let database = DatabaseId::from(db);
@@ -1414,7 +1398,7 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
 #[tokio::test]
 async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     use crate::protocol::decode::cell::{DecodedRouteChanges, DecodedRouteSnapshot};
-    use rtdb_trust::acl::{Coverage, LabelCoverage};
+    use rtdb_trust::acl::{Coverage};
     use rtdb_value::key_range::KeyRange;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
@@ -1426,7 +1410,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     let refused = [
         issue(Coverage::Cell, RightSet::only(Right::ReadFootprint)),
         issue(Coverage::KeyRanges { ranges: vec![KeyRange::bounded(Vec::new(), vec![0xff; 32]).unwrap()] }, RightSet::only(Right::Read)),
-        issue(Coverage::Database { id: *first.0.as_bytes(), birth_key: first_key, labels: LabelCoverage::All }, RightSet::only(Right::Read)),
+        issue(Coverage::Database { id: *first.0.as_bytes(), birth_key: first_key }, RightSet::only(Right::Read)),
         reader(&["first", "second"]).await,
     ];
     let pool = Some("pool".to_owned());
@@ -1905,8 +1889,7 @@ async fn capable_head(fixture: &Fixture, store: rtdb_blob::RegisterSpace, db: Db
 #[tokio::test]
 async fn a_grant_that_does_not_cover_a_database_hears_of_it_as_of_an_unknown_id() {
     use rtdb_history::attachment::tenant_access::TenantAccess;
-    use rtdb_trust::acl::{Coverage, LabelCoverage};
-    use rtdb_domain::scope::ScopeGrant;
+    use rtdb_trust::acl::{Coverage};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(DueStore::new(store.clone()));
@@ -1915,16 +1898,14 @@ async fn a_grant_that_does_not_cover_a_database_hears_of_it_as_of_an_unknown_id(
     let hidden = fixture.bind_with_birth_access("hidden", 113, Some(TenantAccess::Hidden)).await;
     let issue = route_feed_roles(&fixture, store).await;
     let read = RightSet::only(Right::Read);
-    let over = |db: Db, labels| Coverage::Database {
-        id: db.0.into_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0), labels,
+    let over = |db: Db| Coverage::Database {
+        id: db.0.into_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0),
     };
     let (known, unknown) = (DatabaseId(orders.0.into_bytes()), DatabaseId([0x77; 16]));
     let unauthorized = [(); 3].map(|()| Reason::Unauthorized(Default::default()));
-    let part = LabelCoverage::Only(ScopeGrant { read: [b"private".to_vec()].into(), ..Default::default() });
     for (coverage, rights) in [
-        (over(other, LabelCoverage::All), read),
-        (over(orders, part), read.with(Right::ReadProtected)),
-        (over(orders, LabelCoverage::All), RightSet::only(Right::ReadFootprint)),
+        (over(other), read),
+        (over(orders), RightSet::only(Right::ReadFootprint)),
     ] {
         let bound = Arc::clone(&fixture.heads).bind(issue(coverage, rights), None);
         assert_eq!(history_refusals(&bound, known).await, unauthorized);
@@ -1935,7 +1916,7 @@ async fn a_grant_that_does_not_cover_a_database_hears_of_it_as_of_an_unknown_id(
     assert_eq!(history_refusals(&stranger, DatabaseId(hidden.0.into_bytes())).await, unauthorized);
     assert_eq!(history_refusals(&stranger, unknown).await, unauthorized);
 
-    let own = issue(over(orders, LabelCoverage::All), read);
+    let own = issue(over(orders), read);
     let bound = Arc::clone(&fixture.heads).bind(Arc::clone(&own), None);
     let head = async || bound.heads(DecodedHeadsRequest::unchallenged(vec![known.into()])).await.into_parts().0.remove(0).head;
     assert!(matches!(head().await, Some(Kind::Parked(_))));
@@ -1949,7 +1930,7 @@ async fn a_grant_that_does_not_cover_a_database_hears_of_it_as_of_an_unknown_id(
 
 #[tokio::test]
 async fn a_grant_hears_the_incarnation_of_its_own_database_under_the_published_name_or_the_id() {
-    use rtdb_trust::acl::{Coverage, LabelCoverage};
+    use rtdb_trust::acl::{Coverage};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(DueStore::new(store.clone()));
@@ -1957,7 +1938,7 @@ async fn a_grant_hears_the_incarnation_of_its_own_database_under_the_published_n
     let other = fixture.create("other", 122).await;
     let issue = route_feed_roles(&fixture, store).await;
     let over = |db: Db| Arc::clone(&fixture.heads).bind(issue(Coverage::Database {
-        id: db.0.into_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0), labels: LabelCoverage::All,
+        id: db.0.into_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0),
     }, RightSet::only(Right::Read)), None);
     // The answer goes through the check of the reply, as on the wire.
     let ask = async |bound: &BoundHeads, database_id: Bytes, name: &str| {
@@ -2327,7 +2308,7 @@ async fn sealed_fusion_requires_unrestricted_read_for_a_later_every_place_compon
 async fn floors_never_cross_database_access_boundaries() {
     use rtdb_history::attachment::tenant_access::TenantAccess;
     use rtdb_domain::{names::CellName, tenant::{PrincipalIdentity, DatabaseAudience}};
-    use rtdb_trust::acl::{Coverage, LabelCoverage};
+    use rtdb_trust::acl::{Coverage};
 
     let outside = Reason::Unauthorized(proto::refusal::Unauthorized { outside_footprint_audience: true, ..Default::default() });
     let of = |key: u8| Some(TenantAccess::restricted(DatabaseAudience::try_from(BTreeSet::from([PrincipalIdentity::CapabilityKey {
@@ -2352,7 +2333,7 @@ async fn floors_never_cross_database_access_boundaries() {
         }
         let issue = route_feed_roles(&fixture, store).await;
         let database = |db: Db| Coverage::Database {
-            id: *db.0.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0), labels: LabelCoverage::All,
+            id: *db.0.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0),
         };
         for (asked, coverage, answers) in [
             (own, Coverage::Cell, true),
@@ -2482,7 +2463,7 @@ pub(super) async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::Regis
     roots.install_test_epoch().await.unwrap();
     let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
-    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
+    let rights = RightSet::only(Right::Read);
     roots.genesis(&rtdb_trust::access::AssignmentRoot::new(PublicKey::from_spki(key.spki()).unwrap())).await.unwrap();
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     watch.roots.for_version(rtdb_trust::policy::PolicyVersions { cell: 1, signer: 0 }).await.unwrap();

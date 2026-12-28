@@ -282,7 +282,7 @@ pub async fn read_typed_at(
     tokens: Option<&crate::read_tokens::ReadTokens>, work: &engine_read::ReadReport,
 ) -> Result<AdapterRows> {
     read_typed_at_mode_inner(head, storage, queries, cut, scope, options, tokens, work, None, None).await
-        .map_err(|error| rtdb_budget::memory::end_of_read(error, matches!(scope, ScopeFilter::Unrestricted)))
+        .map_err(|error| rtdb_budget::memory::end_of_read(error, matches!(scope, ScopeFilter::Database)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -345,7 +345,7 @@ fn observe_physical_read(
 ) -> Option<(DatabaseFiles, Arc<rtdb_unit_store::cache::ReadIo>)> {
     // A view per evaluation, including shared seeks and answer recording. Never
     // attribute a pool-wide delta to a query or attach raw storage work to a reply.
-    (read_policy::observe_io(work.enabled(), matches!(scope, ScopeFilter::Unrestricted))
+    (read_policy::observe_io(work.enabled(), matches!(scope, ScopeFilter::Database))
         && tracing::enabled!(target: "rtdb::operator::physical_read", tracing::Level::DEBUG))
         .then(|| {
             let (pool, io) = storage.engine_files().observe_io();
@@ -549,7 +549,7 @@ async fn open_typed_sections<'a>(
 ) -> Result<(DurableSections<'a>, BTreeMap<TableName, Defined>)> {
     let cut = head.selected();
     let visible_table = |name: &TableName| {
-        scope.for_table(scope_column_at_cut(head, &name.table_ref(), cut.basis).is_some()) != RowAccess::Hidden
+        scope.access() != RowAccess::Hidden
     };
     let mut opened: BTreeSet<TableRef> = names.iter().filter(|name| visible_table(name)).map(TableName::table_ref).collect();
     let defs_table = cells::definitions();
@@ -670,7 +670,7 @@ impl DurableSections<'_> {
             let Some(defined) = definitions.get(&predicate.table) else { continue; };
             let table = defined.def.table.table_ref();
             let visibility = scope_column_at_cut(self.head, &table, self.cut.basis);
-            let access = self.scope.for_table(visibility.is_some());
+            let access = self.scope.access();
             let zm_query = build_zone_map_query(self.head, &table, defined, predicate, visibility, access, self.cut);
             self.table_zone_maps
                 .entry(table)
@@ -739,37 +739,6 @@ fn merge_zone_map_stats(
     dst.pages_decoded = dst.pages_decoded.saturating_add(src.pages_decoded);
 }
 
-fn apply_zone_map_access_filters(
-    mut query: rtdb_format::zone_map::ZoneMapQuery,
-    head: &CapturedHead,
-    table: &TableRef,
-    predicate: &Predicate,
-    visibility: Option<&ScopeTagColumn>,
-    access: RowAccess<'_>,
-    cut: Cut,
-) -> rtdb_format::zone_map::ZoneMapQuery {
-    use rtdb_format::zone_map::ScopeDomain;
-
-    match (visibility, access) {
-        (Some(vis), RowAccess::Labels(read_labels)) => {
-            let stable = adapter_read_step::zone_map_label_stable(
-                head.fold().snapshot().label_column(table) == Some(vis.column.as_str()),
-                head.fold().meta.visibility(table) == Some(vis),
-                head.fold().meta.definition_changed_between(table, cut.basis.version(), head.cut().basis),
-            );
-            if stable {
-                query = query.with_labels(ScopeDomain::ScopeColumn, read_labels.iter().cloned());
-            }
-        }
-        (_, RowAccess::All) => {
-            if let Some(places) = predicate.closed_partitions() {
-                query = query.with_places(places.iter().cloned());
-            }
-        }
-        _ => {}
-    }
-    query
-}
 
 /// Constructs a sound, salt-independent [`rtdb_format::zone_map::ZoneMapQuery`] from a typed
 /// query's place restrictions, reader scope, valid-time window, and active closed erasure units.
@@ -779,13 +748,16 @@ pub(crate) fn build_zone_map_query(
     defined: &Defined,
     predicate: &Predicate,
     visibility: Option<&ScopeTagColumn>,
-    access: RowAccess<'_>,
+    access: RowAccess,
     cut: Cut,
 ) -> rtdb_format::zone_map::ZoneMapQuery {
     use rtdb_format::zone_map::{ValidTimeRange, ZoneMapQuery};
     use rtdb_typed_model::filter::ValidSelect;
 
-    let mut query = apply_zone_map_access_filters(ZoneMapQuery::unrestricted(), head, table, predicate, visibility, access, cut);
+    let mut query = ZoneMapQuery::unrestricted();
+    if let Some(places) = predicate.closed_places() {
+        query = query.with_places(places.iter().cloned());
+    }
     if adapter_read_step::zone_map_valid_range_active(defined.def.valid_time(), predicate.valid == ValidSelect::All) {
         // The predicate check refused a window that starts at the greatest instant, so every other window is a range.
         let window = predicate.valid.section_window();
@@ -855,7 +827,7 @@ impl TypedReadView for DurableSections<'_> {
 
     async fn direct(&self, read: DirectRead<'_>, budget: &mut ReadBudget) -> Result<Option<DirectAnswer>> {
         let visibility = scope_column_at_cut(self.head, &read.defined.def.table.table_ref(), self.cut.basis);
-        let access = self.scope.for_table(visibility.is_some());
+        let access = self.scope.access();
         if access == RowAccess::Hidden { return Ok(None); }
         if let Some(answer) = self.covered(&read, visibility, access, budget).await? { return Ok(Some(answer)); }
         self.columns(&read, visibility, access, budget).await
@@ -881,7 +853,7 @@ impl DurableSections<'_> {
 
     /// Covering scans of a secondary ordered index, and scans of one that hydrate only the rows of the page.
     async fn covered(
-        &self, read: &DirectRead<'_>, visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>, budget: &mut ReadBudget,
+        &self, read: &DirectRead<'_>, visibility: Option<&ScopeTagColumn>, access: RowAccess, budget: &mut ReadBudget,
     ) -> Result<Option<DirectAnswer>> {
         use rtdb_index::coverage::IndexCoveragePlan;
 
@@ -915,7 +887,7 @@ impl DurableSections<'_> {
 
     /// A scan of the primary order that keeps its page as Arrow columns.
     async fn columns(
-        &self, read: &DirectRead<'_>, visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>, budget: &mut ReadBudget,
+        &self, read: &DirectRead<'_>, visibility: Option<&ScopeTagColumn>, access: RowAccess, budget: &mut ReadBudget,
     ) -> Result<Option<DirectAnswer>> {
         let DirectRead { query, defined, batch, .. } = *read;
         if !adapter_read_w30_step::walks_columns(false, batch.columns, query.section_after.is_some(), access == RowAccess::Hidden) {
@@ -968,7 +940,7 @@ impl DurableSections<'_> {
 }
 
 fn primary_work(
-    read: &DirectRead<'_>, visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>,
+    read: &DirectRead<'_>, visibility: Option<&ScopeTagColumn>, access: RowAccess,
     examined: u64, returned: u64, elapsed: std::time::Duration,
 ) -> QueryWork {
     let DirectRead { query, defined, batch, .. } = *read;
@@ -976,9 +948,8 @@ fn primary_work(
         choice: None,
         plan: Some(fast_path_plan_receipt(
             &defined.def,
-            visibility.is_some(),
             access,
-            batch.scope == &ScopeFilter::Unrestricted,
+            batch.scope == &ScopeFilter::Database,
             rtdb_typed_model::planning::PlanDomain::Scan,
             rtdb_typed_model::planning::PhysicalStrategy::PrimaryColumnarScan,
             rtdb_typed_model::planning::SelectionBasis::DeclarativePreference,
@@ -1014,11 +985,11 @@ impl SectionSource for DurableSections<'_> {
         let label = self.visibility_column(&query.predicate.table.table_ref());
         let masks = head.snapshot().lineage_erasures();
         head.meta.instant_series().read_samples(query, version, self.expiry_at,
-            self.scope.for_table(label.is_some()), label, |unit| masks.closes_in_memory(&unit.0), budget, self.series_purpose).await
+            self.scope.access(), label, |unit| masks.closes_in_memory(&unit.0), budget, self.series_purpose).await
     }
 
     fn text_statistics(
-        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_domain::scope::RowAccess<'_>, live_at: Timestamp, limit: usize,
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_domain::scope::RowAccess, live_at: Timestamp, limit: usize,
     ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
         self.range.text_statistics(key, place, terms, access, live_at, limit)
     }
@@ -1130,7 +1101,7 @@ impl SectionSource for DurableSections<'_> {
         let limit = walk.limit();
         let mut window = RowWindow::new(limit);
         let visibility = scope_column_at_cut(self.head, &table, self.cut.basis);
-        let access = self.scope.for_table(visibility.is_some());
+        let access = self.scope.access();
         let mut allowance = RowWindowAllowance::new(limit);
         let live_at = live_at.map(|time| time.max(self.expiry_at));
         let counts = |events: &[ProjectedEvent<TypedPut>]| primary_counts(events, live_at);
@@ -1252,7 +1223,7 @@ async fn seek_rank_rows(
     let ranges = ranges.into_iter().map(byte_range).collect::<Result<Vec<_>>>()?;
     let seeks: Vec<_> = ranges.iter().map(|range| OrderedSeek { range, reverse: false, wanted: None }).collect();
     let visibility = scope_column_at_cut(head, &table, cut.basis);
-    let access = scope.for_table(visibility.is_some());
+    let access = scope.access();
     let found = captured.seek_projected(
         &table, &seeks, rtdb_typed_model::filter::ValidSelect::All,
         shown_from(def, rtdb_typed_model::filter::ValidSelect::All, cut), &|_| true, None,
@@ -1296,10 +1267,10 @@ impl Holds {
 }
 
 fn typed_put<'a>(
-    defined: &'a Defined, visibility: Option<&'a ScopeTagColumn>, access: RowAccess<'a>,
+    defined: &'a Defined, visibility: Option<&'a ScopeTagColumn>, access: RowAccess,
 ) -> impl Fn(&EventRef<'_>) -> Result<Option<TypedPut>> + Send + Sync + 'a {
     move |event| {
-        if !access.admits(visibility.and_then(|held| cells::event_scope_label(event, &held.column))) {
+        if !access.is_allowed() {
             return Ok(None);
         }
         let key = cells::event_binary(event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
@@ -1375,7 +1346,7 @@ async fn registered(captured: &OrderedRanges<'_>, admission: &mut ReadBudget) ->
 
 /// Durable snapshot statistics source backed by `TableCatalog::metadata` + live segments +
 /// HLL column sketches at the exact captured head cut. Never leaks counts or sketches outside
-/// the engine and fails closed on historical cuts (`cut != head`), governed visibility,
+/// the engine and fails closed on historical cuts (`cut != head`), denied reads,
 /// valid-time/expiry tables, or dropped/invalidated sketches.
 struct DurableSnapshotStats<'a> {
     head: &'a CapturedHead,
@@ -1407,14 +1378,6 @@ impl DurableSnapshotStats<'_> {
                 })
             }
         }
-    }
-
-    fn is_governed_or_restricted(&self, table_ref: &TableRef) -> bool {
-        let basis = Basis::new(self.head.cut().basis.database_id(), self.cut);
-        let head_basis = self.head.cut().basis;
-        let governed = scope_column_at_cut(self.head, table_ref, basis).is_some()
-            || (head_basis != basis && scope_column_at_cut(self.head, table_ref, head_basis).is_some());
-        governed || self.scope.for_table(governed) != RowAccess::All
     }
 
     fn hll_distinct(
@@ -1453,7 +1416,7 @@ impl DurableSnapshotStats<'_> {
     }
 
     /// Why a reader with `access` gets no statistics of a table, if they get none.
-    fn withheld(&self, table: &TableName, table_ref: &TableRef, access: RowAccess<'_>) -> Option<plan_page_step::Withheld> {
+    fn withheld(&self, table: &TableName, table_ref: &TableRef, access: RowAccess) -> Option<plan_page_step::Withheld> {
         let snapshot = self.head.fold().snapshot();
         let expires = snapshot.table_catalog().metadata(table_ref)
             .is_some_and(|m| m.column_types.get(rtdb_typed_model::model::EXPIRES).is_some());
@@ -1462,7 +1425,7 @@ impl DurableSnapshotStats<'_> {
         // The scope filter takes strict precedence over cut staleness (`F07-02`).
         plan_page_step::withheld(
             access == RowAccess::All,
-            self.is_governed_or_restricted(table_ref),
+            self.scope.access() != RowAccess::All,
             temporal == Some(true) || expires,
             self.cut == self.head.cut().basis.position(),
             temporal.is_some(),
@@ -1471,7 +1434,7 @@ impl DurableSnapshotStats<'_> {
 
     /// The statistics of a table of which nothing is withheld.
     fn counted_stats(
-        &self, probe: &rtdb_typed_model::operators::planning::RelationStatsProbe<'_>, table_ref: &TableRef, access: RowAccess<'_>,
+        &self, probe: &rtdb_typed_model::operators::planning::RelationStatsProbe<'_>, table_ref: &TableRef, access: RowAccess,
     ) -> rtdb_typed_model::operators::planning::RelationStats {
         use rtdb_typed_model::operators::planning::RelationStats;
 
@@ -1514,7 +1477,7 @@ impl DurableSnapshotStats<'_> {
     }
 
     /// The share of its rows that a filter of `probe` on one column selects.
-    fn selectivity(&self, probe: &rtdb_typed_model::operators::planning::RelationStatsProbe<'_>, access: RowAccess<'_>) -> Option<u16> {
+    fn selectivity(&self, probe: &rtdb_typed_model::operators::planning::RelationStatsProbe<'_>, access: RowAccess) -> Option<u16> {
         use rtdb_typed_model::operators::planning::SnapshotStatsSource;
 
         let distinct = self.table_column_distinct(probe.table, probe.filter_column?, access)?;
@@ -1540,7 +1503,7 @@ impl rtdb_typed_model::operators::planning::SnapshotStatsSource for DurableSnaps
     fn relation_stats(
         &self,
         probe: &rtdb_typed_model::operators::planning::RelationStatsProbe<'_>,
-        access: RowAccess<'_>,
+        access: RowAccess,
     ) -> rtdb_typed_model::operators::planning::RelationStats {
         use plan_page_step::Withheld;
         use rtdb_typed_model::operators::planning::RelationStats;
@@ -1559,7 +1522,7 @@ impl rtdb_typed_model::operators::planning::SnapshotStatsSource for DurableSnaps
         &self,
         table: &TableName,
         column: &str,
-        access: RowAccess<'_>,
+        access: RowAccess,
     ) -> Option<u64> {
         let table_ref = table.table_ref();
         let has_temporal = self.table_has_temporal_or_expiry(table)?;
@@ -1567,7 +1530,7 @@ impl rtdb_typed_model::operators::planning::SnapshotStatsSource for DurableSnaps
         let meta = snapshot.table_catalog().metadata(&table_ref);
         let eligible = adapter_read_step::column_distinct_eligible(
             access == RowAccess::All,
-            self.is_governed_or_restricted(&table_ref),
+            self.scope.access() != RowAccess::All,
             has_temporal,
             meta.is_some_and(|m| m.column_types.get(rtdb_typed_model::model::EXPIRES).is_some()),
             self.cut == self.head.cut().basis.position(),
@@ -1601,10 +1564,7 @@ pub fn plan_join_order_at(
     if let Some(definitions) = definitions {
         // The refusal names a column and its kind, so it speaks only of a table that this scope reads.
         request.check_key_types(&|table| {
-            let (name, newest) = (table.table_ref(), head.cut().basis);
-            let governed = [Basis::new(newest.database_id(), cut), newest].into_iter()
-                .any(|basis| scope_column_at_cut(head, &name, basis).is_some());
-            (scope.for_table(governed) != RowAccess::Hidden).then(|| definitions.get(table))?.map(|held| &held.def)
+            (scope.access() != RowAccess::Hidden).then(|| definitions.get(table))?.map(|held| &held.def)
         })?;
     }
     let access = request.stats_access(scope);
@@ -1780,11 +1740,11 @@ fn decode_columnar_cells(
 fn columnar_put<'a>(
     defined: &'a Defined,
     visibility: Option<&'a ScopeTagColumn>,
-    access: RowAccess<'a>,
+    access: RowAccess,
     needed_cols: &'a [bool],
 ) -> impl Fn(&EventRef<'_>) -> Result<Option<ColumnarPut>> + Send + Sync + 'a {
     move |event| {
-        if !access.admits(visibility.and_then(|held| cells::event_scope_label(event, &held.column))) {
+        if !access.is_allowed() {
             return Ok(None);
         }
         let key = cells::event_binary(event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
@@ -2401,7 +2361,7 @@ async fn columnar_window(
     plan: &engine_read::PrimaryColumnarPlan<'_>,
     walk: &mut PrimaryWalk<'_>,
     visibility: Option<&ScopeTagColumn>,
-    access: RowAccess<'_>,
+    access: RowAccess,
     needed_cols: &[bool],
     budget: &mut ReadBudget,
 ) -> Result<Vec<ColumnarSlice>> {
@@ -2524,7 +2484,7 @@ async fn eval_primary_columnar(
     source: &DurableSections<'_>,
     first: &engine_read::PrimaryColumnarPlan<'_>,
     visibility: Option<&ScopeTagColumn>,
-    access: RowAccess<'_>,
+    access: RowAccess,
     track_erasure: bool,
     budget: &mut ReadBudget,
 ) -> Result<(read::ColumnarRows, Option<rtdb_typed_model::query_witness::RowEvidence>, u64)> {
@@ -2568,7 +2528,7 @@ pub fn project_event_batch_columnar(
     project: &rtdb_typed_model::query::Projection,
     filter: Option<&rtdb_typed_model::filter::Filter>,
     visibility: Option<&ScopeTagColumn>,
-    access: RowAccess<'_>,
+    access: RowAccess,
     own_database: [u8; 16],
     live_at: Timestamp,
     valid_select: rtdb_typed_model::filter::ValidSelect,
@@ -2718,9 +2678,6 @@ struct TypedCoveringPlan {
     /// True when the query is a single-place primary-ordered Rows request served via a fully-pinned
     /// ordered index (so its `resume` cursor must use the physical primary storage-key format).
     use_primary_resume: bool,
-    /// When `access` is `RowAccess::Labels` on a non-`_key_prefix` stored visibility column that is present
-    /// in the index, holds that column name so index-only execution enforces row visibility per entry.
-    indexed_visibility_column: Option<String>,
 }
 
 fn record_filter_column(column: &rtdb_typed_model::filter::Column, out: &mut BTreeSet<String>) {
@@ -2807,7 +2764,7 @@ fn decode_projected_columns(
 fn projected_typed_put<'a>(
     defined: &'a Defined,
     visibility: Option<&'a ScopeTagColumn>,
-    access: RowAccess<'a>,
+    access: RowAccess,
     needed_cols: &'a [bool],
 ) -> impl Fn(&EventRef<'_>) -> Result<Option<TypedPut>> + Send + Sync + 'a {
     let needed_columns: Vec<(_, bool)> = defined
@@ -2819,7 +2776,7 @@ fn projected_typed_put<'a>(
         .map(|(col, _)| (col, defined.added.contains_key(&col.name)))
         .collect();
     move |event| {
-        if !access.admits(visibility.and_then(|held| cells::event_scope_label(event, &held.column))) {
+        if !access.is_allowed() {
             return Ok(None);
         }
         let key = cells::event_binary(event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
@@ -2937,18 +2894,12 @@ enum CoveringWalk {
 }
 
 fn covering_count(
-    defined: &Defined, query: &Query, visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>, place_access: bool,
+    defined: &Defined, query: &Query, visibility: Option<&ScopeTagColumn>, access: RowAccess, place_access: bool,
 ) -> Option<CoveringWalk> {
     use rtdb_typed_model::operators::seek;
 
-    let labels = match access {
-        RowAccess::All => None,
-        RowAccess::Hidden => return None,
-        RowAccess::Labels(labels) => Some((visibility?.column.as_str(), labels)),
-    };
-    let Some(agg) = seek::aggregate_index(&defined.def, query, labels) else {
-        // Only aggregate_index proves that the stored label is pinned.
-        if labels.is_some() { return None; }
+    if !access.is_allowed() { return None; }
+    let Some(agg) = seek::aggregate_index(&defined.def, query) else {
         return ordered_count(defined, query);
     };
     let multiple = !place_access && agg.window.ranges(query.predicate.partition_in.first()?).nth(1).is_some();
@@ -3001,7 +2952,7 @@ fn covering_row_shape(
 }
 
 fn covering_walk(
-    defined: &Defined, query: &Query, visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>,
+    defined: &Defined, query: &Query, visibility: Option<&ScopeTagColumn>, access: RowAccess,
     place_access: bool, has_fork_ancestry: bool, request_query_witnesses: bool,
 ) -> Option<CoveringWalk> {
     use rtdb_typed_model::{model::IndexKind, query::Shape, operators::seek};
@@ -3020,21 +2971,6 @@ fn covering_walk(
     if adapter_read_w29_step::leaves_id_order(primary, page.has_single_id_run()) { return None; }
     let shape = covering_row_shape(defined, project, *limit, after.is_some(), has_fork_ancestry)?;
     Some(CoveringWalk::Rows { page, columns: columns.clone(), primary, shape })
-}
-
-fn covering_visibility(
-    defined: &Defined, visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>, place_access: bool, columns: &[String],
-) -> (bool, Option<String>) {
-    match (visibility, access) {
-        (_, RowAccess::All) => (false, None),
-        (Some(vis), RowAccess::Labels(_)) if vis.column == rtdb_typed_model::model::KEY_PREFIX => (!place_access, None),
-        (Some(vis), RowAccess::Labels(_)) => {
-            let stored = defined.def.column(&vis.column).is_some_and(|col| col.has_stored_label_key());
-            let (fetch, label) = adapter_read_w42_step::label_lookup(&vis.column, stored, columns.contains(&vis.column));
-            (fetch, label.cloned())
-        }
-        _ => (true, None),
-    }
 }
 
 fn covering_request(
@@ -3070,7 +3006,7 @@ fn covering_descriptor(defined: &Defined, index: &str) -> Option<rtdb_index::cov
 }
 
 fn eligible_covering_walk(
-    head: &CapturedHead, query: &Query, visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>,
+    head: &CapturedHead, query: &Query, visibility: Option<&ScopeTagColumn>, access: RowAccess,
 ) -> Option<(bool, bool)> {
     let rows = matches!(query.shape, rtdb_typed_model::query::Shape::Rows { .. });
     // Spatial predicates use the shared typed reader's cover and exact residual.
@@ -3081,7 +3017,7 @@ fn eligible_covering_walk(
     ) {
         return None;
     }
-    let place_access = rtdb_typed_model::operators::seek::ordered_rows_admitted(&query.predicate, visibility.map(|v| v.column.as_str()), access);
+    let place_access = access.is_allowed();
     let split = adapter_read_w29_step::splits_places(access == RowAccess::All, rows, query.predicate.partition_in.len());
     let place_access = adapter_read_w42_step::scan_access(head.fold().snapshot().has_overlays(), rows, place_access, split)?;
     let has_fork_ancestry = !head.fold().meta.ancestors().is_empty() || !head.fold().meta.fork_caps().is_empty();
@@ -3096,7 +3032,7 @@ fn plan_typed_covering_query(
     query: &Query,
     cut: Cut,
     visibility: Option<&ScopeTagColumn>,
-    access: RowAccess<'_>,
+    access: RowAccess,
     request_query_witnesses: bool,
 ) -> Option<TypedCoveringPlan> {
     use rtdb_index::coverage::{CoverageQueryShape, plan_index_coverage};
@@ -3116,14 +3052,14 @@ fn plan_typed_covering_query(
     // A missing section needs base files even if the descriptor covers every column.
     if !section_coverage(head.fold().snapshot(), &section_key, cut.basis.position()).complete() { return None; }
 
-    let (fetch, indexed_visibility_column) = covering_visibility(defined, visibility, access, place_access, &index_columns);
+    let fetch = !access.is_allowed();
     let (capped, complete) = (matches!(query.shape, Shape::Count), matches!(query.shape, Shape::CompleteCount));
     if adapter_read_w29_step::needs_evaluator(predicate_in_ranges, capped, request_query_witnesses, complete) { return None; }
     let request = covering_request(head, defined, query, shape, predicate_in_ranges, fetch, has_fork_ancestry);
     let plan = plan_index_coverage(&descriptor, &request);
     Some(TypedCoveringPlan {
         index_name, index_columns, section_key, descriptor, plan, predicate_in_ranges, window, ordered_page,
-        use_primary_resume, indexed_visibility_column,
+        use_primary_resume,
     })
 }
 
@@ -3141,19 +3077,9 @@ fn build_wire_batch_from_rows(
     }
 }
 
-fn entry_visibility_admitted(
-    row: &Row,
-    indexed_vis_col: Option<&str>,
-    access: RowAccess<'_>,
-) -> bool {
-    let Some(col) = indexed_vis_col else { return true; };
-    access.admits(row.scope_label(col))
-}
-
 fn fast_path_plan_receipt(
     def: &rtdb_typed_model::model::TableDef,
-    has_visibility: bool,
-    access: RowAccess<'_>,
+    access: RowAccess,
     unrestricted_scope: bool,
     domain: rtdb_typed_model::planning::PlanDomain,
     chosen: rtdb_typed_model::planning::PhysicalStrategy,
@@ -3167,7 +3093,6 @@ fn fast_path_plan_receipt(
     };
     let allow_cost = unrestricted_scope
         && access == RowAccess::All
-        && !has_visibility
         && def.partition_by.is_none()
         && !def.expires;
     rtdb_typed_model::planning::PlanReceipt::new(domain, chosen, basis)
@@ -3203,7 +3128,7 @@ async fn count_entries(
     defined: &Defined,
     query: &Query,
     planned: &TypedCoveringPlan,
-    access: RowAccess<'_>,
+    access: RowAccess,
     ranges: &[KeyRange],
     temporal: Option<(rtdb_index::section::ValidSlice, i64)>,
     budget: &mut ReadBudget,
@@ -3226,7 +3151,7 @@ async fn count_entries(
     let valid_win = temporal.map(|(w, _)| w);
     let read = zone_pruned(base_read, &zone_maps, scope_mask, valid_win);
     let executor = IndexCoverageExecutor::new(&planned.descriptor);
-    let use_fast_summary = plan_page_step::sums_sections(planned.predicate_in_ranges, planned.indexed_visibility_column.is_some());
+    let use_fast_summary = plan_page_step::sums_sections(planned.predicate_in_ranges, !access.is_allowed());
     let (count, contributors, stats) = executor.execute_count(
         &read,
         ranges,
@@ -3234,7 +3159,7 @@ async fn count_entries(
         use_fast_summary,
         |decoded| {
             let row = decoded_entry_to_row(defined, planned, decoded);
-            entry_visibility_admitted(&row, planned.indexed_visibility_column.as_deref(), access)
+            access.is_allowed()
                 && query.predicate.valid.admits(&row.valid)
                 && query.predicate.matches(&row)
         },
@@ -3261,7 +3186,7 @@ async fn count_erasure(
     let meta = &source.head.fold().meta;
     let ancestry = adapter_read_w31_step::has_ancestry(meta.ancestors().is_empty(), meta.fork_caps().is_empty());
     if !adapter_read_w29_step::obliges_entries(
-        can_record, planned.indexed_visibility_column.is_some(), ancestry,
+        can_record, !source.scope.access().is_allowed(), ancestry,
     ) || table_has_any_units(source.head, &defined.def.table)
     {
         return Ok(None);
@@ -3304,13 +3229,12 @@ async fn place_erasure(
 
 /// The work of a count that `took` this long over its index entries.
 fn count_work(
-    defined: &Defined, planned: &TypedCoveringPlan, has_visibility: bool, access: RowAccess<'_>, count: u64, took: std::time::Duration,
+    defined: &Defined, planned: &TypedCoveringPlan, has_visibility: bool, access: RowAccess, count: u64, took: std::time::Duration,
 ) -> QueryWork {
     QueryWork {
         choice: None,
         plan: Some(fast_path_plan_receipt(
             &defined.def,
-            has_visibility,
             access,
             access == RowAccess::All,
             rtdb_typed_model::planning::PlanDomain::Group,
@@ -3342,7 +3266,7 @@ async fn eval_index_only_count(
     query: &Query,
     planned: &TypedCoveringPlan,
     visibility: Option<&ScopeTagColumn>,
-    access: RowAccess<'_>,
+    access: RowAccess,
     can_record: bool,
     started: Option<std::time::Instant>,
     now_clock: &(dyn Fn() -> std::time::Instant + Sync),
@@ -3525,15 +3449,12 @@ mod columnar_read_tests {
         let mut file = ArrowFile::from_reader(std::io::Cursor::new(bytes), None).unwrap();
         let page = EventBatch::new(file.read_page(0).unwrap()).unwrap();
         let visibility = ScopeTagColumn { column: "tag".into() };
-        let labels = BTreeSet::from([vec![0]]);
-        let both = BTreeSet::from([vec![0], vec![1]]);
         let filter = Filter::Compare { column: Column::Field("amount".into()), op: Compare::Gt, value: TV::Int64(0) };
         let project = Projection::Columns(["amount".into(), "tag".into()].into());
         for (access, predicate, selected) in [
             (RowAccess::All, None, vec![0, 1, 2]),
-            (RowAccess::Labels(&both), None, vec![0, 1, 2]),
-            (RowAccess::Labels(&labels), None, vec![0, 2]),
-            (RowAccess::Labels(&labels), Some(&filter), vec![2]),
+            (RowAccess::All, Some(&filter), vec![1, 2]),
+            (RowAccess::Hidden, None, vec![]),
         ] {
             let batch = project_event_batch_columnar(
                 &page, &defined, &project, predicate, Some(&visibility), access, db, Timestamp(1000), ValidSelect::All, None,
@@ -3975,7 +3896,7 @@ mod columnar_read_tests {
         // 1. Place-restricted read via BOTH default row path and columnar path prunes 3/4 non-matching pages!
         let q_place_b = make_query(BTreeSet::from([b"place-b".to_vec()]), ValidSelect::All);
         let (rows_b, stats_b) = AdapterRows::read_typed_with_zone_map_stats(
-            &head_v3, &files, std::slice::from_ref(&q_place_b), None, &ScopeFilter::Unrestricted, ReadReport::default(),
+            &head_v3, &files, std::slice::from_ref(&q_place_b), None, &ScopeFilter::Database, ReadReport::default(),
         ).await.unwrap();
         assert!(stats_b.pages_skipped_label >= 3, "expected >=3 label/place skips, got {stats_b:?}");
         assert_eq!(
@@ -3983,7 +3904,7 @@ mod columnar_read_tests {
             3
         );
         let (col_b, col_stats_b) = AdapterRows::read_typed_columnar_with_zone_map_stats(
-            &head_v3, &files, std::slice::from_ref(&q_place_b), None, &ScopeFilter::Unrestricted, true, ReadReport::default(),
+            &head_v3, &files, std::slice::from_ref(&q_place_b), None, &ScopeFilter::Database, true, ReadReport::default(),
         ).await.unwrap();
         assert!(col_stats_b.pages_skipped_label >= 3, "expected >=3 columnar label/place skips, got {col_stats_b:?}");
         assert_eq!(col_b.columnar_answers[&0].num_rows(), 3);
@@ -3997,10 +3918,10 @@ mod columnar_read_tests {
         *limit = 1;
         let requests = [bounded];
         let reference = read_typed(
-            &head_v3, &files, &requests, None, &ScopeFilter::Unrestricted, ReadReport::default(),
+            &head_v3, &files, &requests, None, &ScopeFilter::Database, ReadReport::default(),
         ).await.unwrap();
         let direct = AdapterRows::read_typed_columnar(
-            &head_v3, &files, &requests, None, &ScopeFilter::Unrestricted, true, ReadReport::default(),
+            &head_v3, &files, &requests, None, &ScopeFilter::Database, true, ReadReport::default(),
         ).await.unwrap();
         assert_eq!(direct.columnar_answers[&0].num_rows(), 1);
         assert!(direct.columnar_answers[&0].resume.is_some());
@@ -4008,7 +3929,7 @@ mod columnar_read_tests {
         assert_eq!(direct.answers[0].row_erasure, reference.answers[0].row_erasure);
 
         let unrecorded = AdapterRows::read_typed_columnar(
-            &head_v3, &files, &requests, None, &ScopeFilter::Unrestricted, false, ReadReport::default(),
+            &head_v3, &files, &requests, None, &ScopeFilter::Database, false, ReadReport::default(),
         ).await.unwrap();
         assert_eq!(unrecorded.columnar_answers[&0], direct.columnar_answers[&0]);
         assert!(unrecorded.answers[0].row_erasure.is_none());
@@ -4022,11 +3943,11 @@ mod columnar_read_tests {
         let mut ids = Vec::new();
         for count in [2, 1] {
             let queries = std::slice::from_ref(&descending);
-            let reference = read_typed(&head_v3, &files, queries, None, &ScopeFilter::Unrestricted, ReadReport::default()).await.unwrap();
+            let reference = read_typed(&head_v3, &files, queries, None, &ScopeFilter::Database, ReadReport::default()).await.unwrap();
             let direct = AdapterRows::read_typed_columnar(
-                &head_v3, &files, queries, None, &ScopeFilter::Unrestricted, true, ReadReport::default(),
+                &head_v3, &files, queries, None, &ScopeFilter::Database, true, ReadReport::default(),
             ).await.unwrap();
-            let unpruned = read_typed(&head_v1, &files, queries, None, &ScopeFilter::Unrestricted, ReadReport::default()).await.unwrap();
+            let unpruned = read_typed(&head_v1, &files, queries, None, &ScopeFilter::Database, ReadReport::default()).await.unwrap();
             assert_eq!(unpruned.answers[0].answer, reference.answers[0].answer);
             let page = &direct.columnar_answers[&0];
             assert_eq!(direct.answers[0].answer, reference.answers[0].answer);
@@ -4052,7 +3973,7 @@ mod columnar_read_tests {
         *limit = 1;
         for prefer_columnar in [false, true] {
             let (page, _) = AdapterRows::read_typed_with_index_stats(
-                &head_v3, &files, std::slice::from_ref(&sparse), None, &ScopeFilter::Unrestricted,
+                &head_v3, &files, std::slice::from_ref(&sparse), None, &ScopeFilter::Database,
                 TypedReadOptions { prefer_columnar, ..Default::default() }, ReadReport::default(),
             ).await.unwrap();
             let (rows, resume) = match (page.columnar_answers.get(&0), &page.answers[0].answer) {
@@ -4066,9 +3987,9 @@ mod columnar_read_tests {
         let Shape::Rows { limit, .. } = &mut sparse.shape else { panic!() };
         *limit = 2;
         let requests = std::slice::from_ref(&sparse);
-        let reference = read_typed(&head_v3, &files, requests, None, &ScopeFilter::Unrestricted, ReadReport::default()).await.unwrap();
+        let reference = read_typed(&head_v3, &files, requests, None, &ScopeFilter::Database, ReadReport::default()).await.unwrap();
         let direct = AdapterRows::read_typed_columnar(
-            &head_v3, &files, requests, None, &ScopeFilter::Unrestricted, true, ReadReport::default(),
+            &head_v3, &files, requests, None, &ScopeFilter::Database, true, ReadReport::default(),
         ).await.unwrap();
         assert!(matches!(&reference.answers[0].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
         assert_eq!(direct.columnar_answers[&0].num_rows(), 0);
@@ -4079,7 +4000,7 @@ mod columnar_read_tests {
         // 2. Narrow valid-time query across ALL places prunes 3/4 out-of-window pages!
         let q_valid_c = make_query(BTreeSet::new(), ValidSelect::At(550));
         let (rows_c, stats_c) = AdapterRows::read_typed_columnar_with_zone_map_stats(
-            &head_v3, &files, std::slice::from_ref(&q_valid_c), None, &ScopeFilter::Unrestricted, true, ReadReport::default(),
+            &head_v3, &files, std::slice::from_ref(&q_valid_c), None, &ScopeFilter::Database, true, ReadReport::default(),
         ).await.unwrap();
         assert!(stats_c.pages_skipped_valid_time >= 3, "expected >=3 valid-time skips, got {stats_c:?}");
         assert_eq!(
@@ -4117,20 +4038,20 @@ mod columnar_read_tests {
             let use_columnar = trial % 2 == 0;
             let (pruned, stats) = if use_columnar {
                 AdapterRows::read_typed_columnar_with_zone_map_stats(
-                    &head_v3, &files, std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted, true, ReadReport::default(),
+                    &head_v3, &files, std::slice::from_ref(&query), None, &ScopeFilter::Database, true, ReadReport::default(),
                 ).await.unwrap()
             } else {
                 AdapterRows::read_typed_with_zone_map_stats(
-                    &head_v3, &files, std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted, ReadReport::default(),
+                    &head_v3, &files, std::slice::from_ref(&query), None, &ScopeFilter::Database, ReadReport::default(),
                 ).await.unwrap()
             };
             let unpruned = if use_columnar {
                 AdapterRows::read_typed_columnar(
-                    &head_v1, &files, std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted, true, ReadReport::default(),
+                    &head_v1, &files, std::slice::from_ref(&query), None, &ScopeFilter::Database, true, ReadReport::default(),
                 ).await.unwrap()
             } else {
                 read_typed(
-                    &head_v1, &files, std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted, ReadReport::default(),
+                    &head_v1, &files, std::slice::from_ref(&query), None, &ScopeFilter::Database, ReadReport::default(),
                 ).await.unwrap()
             };
             assert_eq!(pruned.answers[0].answer, unpruned.answers[0].answer, "trial {trial} mismatch (columnar={use_columnar})");
@@ -4616,7 +4537,7 @@ mod covering_scan_tests {
             }
             let read = CapturedHead::from(head.fold().following(Arc::new(Patched)).with_lineage_erasures(Arc::new(masks)));
             for asked in [&seek, &total] {
-                let answer = read_typed(&read, &files, std::slice::from_ref(asked), None, &ScopeFilter::Unrestricted, ReadReport::default()).await;
+                let answer = read_typed(&read, &files, std::slice::from_ref(asked), None, &ScopeFilter::Database, ReadReport::default()).await;
                 if !holds {
                     assert_eq!(answer.err().unwrap().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS, "{:?}", asked.shape);
                     continue;
@@ -4641,7 +4562,7 @@ mod covering_scan_tests {
             shape: Shape::Rows { project: Projection::All, order: vec![], limit: 32, after: None },
             staged: Staged::default(), section_after: None,
         }];
-        let scope = ScopeFilter::Unrestricted;
+        let scope = ScopeFilter::Database;
         let reference = read_typed(&head, &files, &queries, None, &scope, ReadReport::default()).await.unwrap();
         let direct = read_typed_columnar(&head, &files, &queries, None, &scope, false, ReadReport::default()).await.unwrap();
         let Answer::Rows { rows, .. } = &reference.answers[0].answer else { panic!() };
@@ -4690,7 +4611,7 @@ mod covering_scan_tests {
             &files,
             std::slice::from_ref(&count_q),
             None,
-            &ScopeFilter::Unrestricted,
+            &ScopeFilter::Database,
             TypedReadOptions { request_query_witnesses: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::from(true),
         )
@@ -4703,7 +4624,7 @@ mod covering_scan_tests {
         assert_eq!(count_stats.base_table_rows_fetched, 0);
 
         let (general, general_stats) = AdapterRows::read_typed_with_index_stats(
-            &head, &files, std::slice::from_ref(&count_q), None, &ScopeFilter::Unrestricted,
+            &head, &files, std::slice::from_ref(&count_q), None, &ScopeFilter::Database,
             TypedReadOptions { max_page_bytes: GENERAL_READER, ..Default::default() }, ReadReport::from(true),
         ).await.unwrap();
         assert!(general_stats.plans[0].is_none(), "a ceiling sends the count to the general evaluator");
@@ -4722,7 +4643,7 @@ mod covering_scan_tests {
             &files,
             std::slice::from_ref(&count_ge_q),
             None,
-            &ScopeFilter::Unrestricted,
+            &ScopeFilter::Database,
             TypedReadOptions { request_query_witnesses: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         )
@@ -4736,10 +4657,10 @@ mod covering_scan_tests {
         complete.predicate.filter = Some(Filter::And(vec![open_ge_150.clone()]));
         let recorded = TypedReadOptions { request_query_witnesses: true, ..Default::default() };
         let (covered, stats) = AdapterRows::read_typed_with_index_stats(
-            &head, &files, std::slice::from_ref(&complete), None, &ScopeFilter::Unrestricted, recorded, true,
+            &head, &files, std::slice::from_ref(&complete), None, &ScopeFilter::Database, recorded, true,
         ).await.unwrap();
         let (reference, _) = AdapterRows::read_typed_with_index_stats(
-            &head, &files, std::slice::from_ref(&complete), None, &ScopeFilter::Unrestricted,
+            &head, &files, std::slice::from_ref(&complete), None, &ScopeFilter::Database,
             TypedReadOptions { max_page_bytes: GENERAL_READER, ..recorded }, true,
         ).await.unwrap();
         assert_eq!(covered.work[0].executor, read::Executor::IndexOnlyCount);
@@ -4783,7 +4704,7 @@ mod covering_scan_tests {
                 &files,
                 std::slice::from_ref(&proj_q),
                 None,
-                &ScopeFilter::Unrestricted,
+                &ScopeFilter::Database,
                 TypedReadOptions { request_query_witnesses: true, prefer_columnar: true, max_page_bytes: None },
                 ReadReport::default(),
             )
@@ -4798,7 +4719,7 @@ mod covering_scan_tests {
             assert_eq!(idx_stats.base_table_rows_fetched, 0);
 
             let (general, general_stats) = AdapterRows::read_typed_with_index_stats(
-                &head, &files, std::slice::from_ref(&proj_q), None, &ScopeFilter::Unrestricted,
+                &head, &files, std::slice::from_ref(&proj_q), None, &ScopeFilter::Database,
                 TypedReadOptions { request_query_witnesses: true, max_page_bytes: GENERAL_READER, ..Default::default() },
                 ReadReport::default(),
             )
@@ -4834,7 +4755,7 @@ mod covering_scan_tests {
             resumed.section_after = Some(rtdb_typed_model::query::SectionCursor {
                 cut: idx_only.cut.basis,
                 context: rtdb_typed_model::query::SectionCursor::context(
-                    &proj_q, &section, ScopeFilter::Unrestricted.read_fingerprint(),
+                    &proj_q, &section, ScopeFilter::Database.read_fingerprint(),
                     head.erasure_fingerprint(), head.incarnation_at(head.cut().basis.position()),
                 ),
                 position: rtdb_typed_model::query::SectionPosition::Rows { suffix, place: b"us".to_vec() },
@@ -4844,7 +4765,7 @@ mod covering_scan_tests {
                 (read::Executor::TypedPages, TypedReadOptions { max_page_bytes: GENERAL_READER, ..recorded }),
             ] {
                 let (page, _) = AdapterRows::read_typed_with_index_stats(
-                    &head, &files, std::slice::from_ref(&resumed), None, &ScopeFilter::Unrestricted,
+                    &head, &files, std::slice::from_ref(&resumed), None, &ScopeFilter::Database,
                     options, true,
                 ).await.unwrap();
                 assert_eq!(page.work[0].executor, executor);
@@ -4854,7 +4775,7 @@ mod covering_scan_tests {
             }
             resumed.predicate.filter = Some(open_ge_150.clone());
             assert!(AdapterRows::read_typed_with_index_stats(
-                &head, &files, &[resumed], None, &ScopeFilter::Unrestricted, recorded, true,
+                &head, &files, &[resumed], None, &ScopeFilter::Database, recorded, true,
             ).await.is_err());
         }
 
@@ -4882,7 +4803,7 @@ mod covering_scan_tests {
             &files,
             std::slice::from_ref(&late_q),
             None,
-            &ScopeFilter::Unrestricted,
+            &ScopeFilter::Database,
             TypedReadOptions { request_query_witnesses: true, prefer_columnar: true, max_page_bytes: None },
             ReadReport::from(true),
         )
@@ -4936,7 +4857,7 @@ mod covering_scan_tests {
             &files,
             std::slice::from_ref(&residual_q),
             None,
-            &ScopeFilter::Unrestricted,
+            &ScopeFilter::Database,
             TypedReadOptions { request_query_witnesses: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         )
@@ -4952,7 +4873,7 @@ mod covering_scan_tests {
         assert_eq!(res_rows[0].0.id, b"ord-7");
 
         let mut budget = files.read_budget().unwrap();
-        let scope = ScopeFilter::Unrestricted;
+        let scope = ScopeFilter::Database;
         let at = head.read_at(res_out.cut);
         let (source, defs) = open_typed_sections(
             &at, &files, &scope, &BTreeSet::from([def.table.clone()]), head.expiry_at(res_out.cut), &mut budget,
@@ -4964,12 +4885,11 @@ mod covering_scan_tests {
         assert_eq!(source.row_units(&defs[&def.table], us(), &mut light).await.unwrap(), rows.into_iter()
             .map(|(version, (row, _))| engine_read::RowUnits { version, valid: row.valid, units: row.units }).collect::<Vec<_>>());
         assert!(light.0.charged() < whole.0.charged(), "the columns are not held");
-        let labels = BTreeSet::from([b"us".to_vec()]);
         let visibility = ScopeTagColumn { column: "fat_blob".into() };
         for request in [&residual_q, &count_q] {
             assert!(plan_typed_covering_query(
                 &head, &source, &defs[&def.table], request, source.cut,
-                Some(&visibility), RowAccess::Labels(&labels), false,
+                Some(&visibility), RowAccess::Hidden, false,
             ).is_none());
         }
 
@@ -5001,7 +4921,7 @@ mod covering_scan_tests {
             &files,
             std::slice::from_ref(&staged_count_q),
             None,
-            &ScopeFilter::Unrestricted,
+            &ScopeFilter::Database,
             TypedReadOptions { request_query_witnesses: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         )
@@ -5030,7 +4950,7 @@ mod covering_scan_tests {
             let mut reference = None;
             for (executor, options) in readers {
                 let (mut read, _) = AdapterRows::read_typed_with_index_stats(
-                    head, files, std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted, options, ReadReport::from(true),
+                    head, files, std::slice::from_ref(&query), None, &ScopeFilter::Database, options, ReadReport::from(true),
                 ).await.unwrap();
                 assert_eq!(read.work[0].executor, executor);
                 let answer = read.answers.remove(0);
@@ -5160,7 +5080,7 @@ mod covering_scan_tests {
                     let covered = !columns.contains(&"notes");
                     let query = rows_at(ValidSelect::At(at), columns, limit);
                     let (answer, stats) = AdapterRows::read_typed_with_index_stats(
-                        &head, &files, std::slice::from_ref(&query), None, &ScopeFilter::Unrestricted,
+                        &head, &files, std::slice::from_ref(&query), None, &ScopeFilter::Database,
                         TypedReadOptions { request_query_witnesses: true, prefer_columnar: false, max_page_bytes: None },
                         ReadReport::default(),
                     ).await.unwrap();
@@ -5183,9 +5103,9 @@ mod covering_scan_tests {
         };
         for start in [100, 400] {
             let ordered = read_typed(&head, &files, std::slice::from_ref(&indexed), None,
-                &ScopeFilter::Unrestricted, true).await.unwrap();
+                &ScopeFilter::Database, true).await.unwrap();
             let direct = AdapterRows::read_typed_columnar(&head, &files, std::slice::from_ref(&primary),
-                None, &ScopeFilter::Unrestricted, true, true).await.unwrap();
+                None, &ScopeFilter::Database, true, true).await.unwrap();
             assert_eq!(ordered.cut, direct.cut);
             assert_eq!(ordered.work[0].access, read::AccessPath::OrderedIndexSeek);
             assert_eq!(direct.work[0].access, read::AccessPath::PrimaryKeySeek);
@@ -5207,7 +5127,7 @@ mod covering_scan_tests {
         }
         let all = rows_at(ValidSelect::All, &["status", "notes"], 10);
         let (answer, _) = AdapterRows::read_typed_with_index_stats(
-            &head, &files, std::slice::from_ref(&all), None, &ScopeFilter::Unrestricted,
+            &head, &files, std::slice::from_ref(&all), None, &ScopeFilter::Database,
             TypedReadOptions::default(), ReadReport::default(),
         ).await.unwrap();
         let Answer::Rows { rows, .. } = &answer.answers[0].answer else { panic!("expected Rows") };
@@ -5488,7 +5408,7 @@ mod covering_scan_tests {
             &files,
             std::slice::from_ref(&late_q),
             None,
-            &ScopeFilter::Unrestricted,
+            &ScopeFilter::Database,
             TypedReadOptions { request_query_witnesses: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::from(true),
         )
@@ -5527,7 +5447,7 @@ mod covering_scan_tests {
             &files,
             std::slice::from_ref(&count_q),
             None,
-            &ScopeFilter::Unrestricted,
+            &ScopeFilter::Database,
             TypedReadOptions { request_query_witnesses: false, prefer_columnar: false, max_page_bytes: None },
             ReadReport::from(true),
         )
@@ -5804,17 +5724,17 @@ mod covering_scan_tests {
         };
 
         let (cnt_warm, _) = AdapterRows::read_typed_with_index_stats(
-            &head, &files, std::slice::from_ref(&count_q), None, &ScopeFilter::Unrestricted,
+            &head, &files, std::slice::from_ref(&count_q), None, &ScopeFilter::Database,
             TypedReadOptions { request_query_witnesses: true, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (proj_warm, _) = AdapterRows::read_typed_with_index_stats(
-            &head, &files, std::slice::from_ref(&project_q), None, &ScopeFilter::Unrestricted,
+            &head, &files, std::slice::from_ref(&project_q), None, &ScopeFilter::Database,
             TypedReadOptions { request_query_witnesses: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (late_warm, _) = AdapterRows::read_typed_with_index_stats(
-            &head, &files, std::slice::from_ref(&late_q), None, &ScopeFilter::Unrestricted,
+            &head, &files, std::slice::from_ref(&late_q), None, &ScopeFilter::Database,
             TypedReadOptions { request_query_witnesses: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
@@ -5825,17 +5745,17 @@ mod covering_scan_tests {
         assert_eq!(sec_decodes_after_warm, 1);
 
         let (cnt_repeat, _) = AdapterRows::read_typed_with_index_stats(
-            &head, &files, std::slice::from_ref(&count_q), None, &ScopeFilter::Unrestricted,
+            &head, &files, std::slice::from_ref(&count_q), None, &ScopeFilter::Database,
             TypedReadOptions { request_query_witnesses: true, prefer_columnar: false, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (proj_repeat, _) = AdapterRows::read_typed_with_index_stats(
-            &head, &files, std::slice::from_ref(&project_q), None, &ScopeFilter::Unrestricted,
+            &head, &files, std::slice::from_ref(&project_q), None, &ScopeFilter::Database,
             TypedReadOptions { request_query_witnesses: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
         let (late_repeat, _) = AdapterRows::read_typed_with_index_stats(
-            &head, &files, std::slice::from_ref(&late_q), None, &ScopeFilter::Unrestricted,
+            &head, &files, std::slice::from_ref(&late_q), None, &ScopeFilter::Database,
             TypedReadOptions { request_query_witnesses: false, prefer_columnar: true, max_page_bytes: None },
             ReadReport::default(),
         ).await.unwrap();
@@ -5855,13 +5775,13 @@ mod covering_scan_tests {
         assert_eq!(storage_pool.budget().decoded_cache_stats().resident_bytes, 0);
 
         let (general_count, _) = AdapterRows::read_typed_with_index_stats(
-            &head, &files, std::slice::from_ref(&count_q), None, &ScopeFilter::Unrestricted,
+            &head, &files, std::slice::from_ref(&count_q), None, &ScopeFilter::Database,
             TypedReadOptions { request_query_witnesses: true, prefer_columnar: false, max_page_bytes: GENERAL_READER },
             ReadReport::default(),
         ).await.unwrap();
         assert_eq!(general_count.answers[0].answer, cnt_warm.answers[0].answer);
         let (general_rows, _) = AdapterRows::read_typed_with_index_stats(
-            &head, &files, std::slice::from_ref(&late_q), None, &ScopeFilter::Unrestricted,
+            &head, &files, std::slice::from_ref(&late_q), None, &ScopeFilter::Database,
             TypedReadOptions { request_query_witnesses: false, prefer_columnar: false, max_page_bytes: GENERAL_READER },
             ReadReport::default(),
         ).await.unwrap();
@@ -6005,7 +5925,7 @@ mod covering_scan_tests {
         };
 
         // 1. Exact head cut uses catalog + HLL sketches and chooses `[1, 0]`.
-        let head_plan = plan_join_order_at(&head, 5, Some(&defs), &req, &ScopeFilter::PublicOnly).unwrap();
+        let head_plan = plan_join_order_at(&head, 5, Some(&defs), &req, &ScopeFilter::Denied).unwrap();
         assert_eq!(head_plan.plan, vec![1, 0]);
         assert_eq!(head_plan.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
         assert_eq!(head_plan.receipt.basis, SelectionBasis::CostEstimated);
@@ -6015,12 +5935,12 @@ mod covering_scan_tests {
             steps: vec![step("k2", &t_small), step("k", &t_wide)],
             ..req.clone()
         };
-        let flipped_plan = plan_join_order_at(&head, 5, Some(&defs), &flipped_req, &ScopeFilter::PublicOnly).unwrap();
+        let flipped_plan = plan_join_order_at(&head, 5, Some(&defs), &flipped_req, &ScopeFilter::Denied).unwrap();
         assert_eq!(flipped_plan.plan, vec![0, 1]);
         assert_eq!(flipped_plan.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
 
         // 3. Historical cut (`cut = 4 < head = 5`) fails closed with `StatisticsStale`.
-        let historical = plan_join_order_at(&head, 4, Some(&defs), &req, &ScopeFilter::PublicOnly).unwrap();
+        let historical = plan_join_order_at(&head, 4, Some(&defs), &req, &ScopeFilter::Denied).unwrap();
         assert_eq!(historical.plan, vec![0, 1]);
         assert_eq!(historical.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert_eq!(
@@ -6036,7 +5956,7 @@ mod covering_scan_tests {
             steps: vec![step("k", &t_dropped), step("k2", &t_small)],
             ..req.clone()
         };
-        let dropped_plan = plan_join_order_at(&head, 5, Some(&defs), &dropped_req, &ScopeFilter::PublicOnly).unwrap();
+        let dropped_plan = plan_join_order_at(&head, 5, Some(&defs), &dropped_req, &ScopeFilter::Denied).unwrap();
         assert_eq!(dropped_plan.plan, vec![0, 1]);
         assert_eq!(dropped_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert_eq!(
@@ -6050,13 +5970,13 @@ mod covering_scan_tests {
         // A key whose type has no order is refused by the name of its column.
         let mut listed_defs = defs.clone();
         listed_defs.get_mut(&t_small).unwrap().def.columns[0].ty = ColumnType::List(Box::new(ColumnType::Utf8));
-        let refused = plan_join_order_at(&head, 5, Some(&listed_defs), &req, &ScopeFilter::PublicOnly).unwrap_err();
+        let refused = plan_join_order_at(&head, 5, Some(&listed_defs), &req, &ScopeFilter::Denied).unwrap_err();
         assert!(refused.to_string().contains(&format!("{t_small}.k")), "{refused}");
 
         // 5. Valid-time table definition fails closed with `ValidTimeIncompatible`.
         let mut temporal_defs = defs.clone();
         temporal_defs.insert(t_small.clone(), def_of(&t_small, true));
-        let temporal_plan = plan_join_order_at(&head, 5, Some(&temporal_defs), &req, &ScopeFilter::PublicOnly).unwrap();
+        let temporal_plan = plan_join_order_at(&head, 5, Some(&temporal_defs), &req, &ScopeFilter::Denied).unwrap();
         assert_eq!(temporal_plan.plan, vec![0, 1]);
         assert_eq!(temporal_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert_eq!(
@@ -6079,7 +5999,7 @@ mod covering_scan_tests {
         let erased_head = CapturedHead::from(
             head.fold().with_lineage_erasures(Arc::new(active_erasure)),
         );
-        let erased_plan = plan_join_order_at(&erased_head, 5, Some(&defs), &req, &ScopeFilter::Unrestricted).unwrap();
+        let erased_plan = plan_join_order_at(&erased_head, 5, Some(&defs), &req, &ScopeFilter::Database).unwrap();
         assert_eq!(erased_plan.plan, vec![0, 1]);
         assert_eq!(erased_plan.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert_eq!(
@@ -6090,7 +6010,7 @@ mod covering_scan_tests {
             )]
         );
 
-        // 7. Untrusted (`PublicOnly`) caller with `Materialized` counts cannot steer costed order,
+        // 7. Untrusted (`Denied`) caller with `Materialized` counts cannot steer costed order,
         //    and invalid materialized counts refuse (`F07-02`).
         let mut mat_req = req.clone();
         mat_req.steps[1].target = JoinOrderTarget::Materialized {
@@ -6099,7 +6019,7 @@ mod covering_scan_tests {
             max_key_fanout: Some(1),
             index_shape: IndexShape::MaterializedKeyed,
         };
-        let untrusted_mat = plan_join_order_at(&head, 5, Some(&defs), &mat_req, &ScopeFilter::PublicOnly).unwrap();
+        let untrusted_mat = plan_join_order_at(&head, 5, Some(&defs), &mat_req, &ScopeFilter::Denied).unwrap();
         assert_eq!(untrusted_mat.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert_eq!(
             untrusted_mat.receipt.rejected,
@@ -6108,7 +6028,7 @@ mod covering_scan_tests {
                 RejectionReason::DisallowedByScope,
             )]
         );
-        let trusted_mat = plan_join_order_at(&head, 5, Some(&defs), &mat_req, &ScopeFilter::Unrestricted).unwrap();
+        let trusted_mat = plan_join_order_at(&head, 5, Some(&defs), &mat_req, &ScopeFilter::Database).unwrap();
         assert_eq!(trusted_mat.plan, vec![1, 0]);
         assert_eq!(trusted_mat.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
 
@@ -6119,10 +6039,10 @@ mod covering_scan_tests {
             max_key_fanout: Some(1),
             index_shape: IndexShape::MaterializedKeyed,
         };
-        assert!(plan_join_order_at(&head, 5, Some(&defs), &bad_mat, &ScopeFilter::Unrestricted).is_err());
+        assert!(plan_join_order_at(&head, 5, Some(&defs), &bad_mat, &ScopeFilter::Database).is_err());
 
         // 8. Historical cut over a valid-time table reports `ValidTimeIncompatible`, not `StatisticsStale` (`F07-02`).
-        let historical_temporal = plan_join_order_at(&head, 4, Some(&temporal_defs), &req, &ScopeFilter::Unrestricted).unwrap();
+        let historical_temporal = plan_join_order_at(&head, 4, Some(&temporal_defs), &req, &ScopeFilter::Database).unwrap();
         assert_eq!(historical_temporal.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert_eq!(
             historical_temporal.receipt.rejected,
@@ -6426,7 +6346,7 @@ mod covering_scan_tests {
                     &observed_files,
                     std::slice::from_ref(&q),
                     None,
-                    &ScopeFilter::Unrestricted,
+                    &ScopeFilter::Database,
                     TypedReadOptions {
                         request_query_witnesses: false,
                         prefer_columnar,
@@ -6502,7 +6422,7 @@ mod covering_scan_tests {
                 &observed_files,
                 std::slice::from_ref(&q),
                 None,
-                &ScopeFilter::Unrestricted,
+                &ScopeFilter::Database,
                 TypedReadOptions {
                     request_query_witnesses: false,
                     prefer_columnar: false,
@@ -6533,7 +6453,7 @@ mod covering_scan_tests {
                     &observed_files,
                     std::slice::from_ref(&q),
                     None,
-                    &ScopeFilter::Unrestricted,
+                    &ScopeFilter::Database,
                     TypedReadOptions {
                         request_query_witnesses: false,
                         prefer_columnar,
@@ -6592,7 +6512,7 @@ mod covering_scan_tests {
                         &files,
                         std::slice::from_ref(&q),
                         None,
-                        &ScopeFilter::Unrestricted,
+                        &ScopeFilter::Database,
                         TypedReadOptions {
                             request_query_witnesses: false,
                             prefer_columnar,
@@ -6756,7 +6676,7 @@ mod covering_scan_tests {
             &observed_files,
             std::slice::from_ref(&q_ow),
             None,
-            &ScopeFilter::Unrestricted,
+            &ScopeFilter::Database,
             TypedReadOptions {
                 request_query_witnesses: false,
                 prefer_columnar: false,
@@ -6781,7 +6701,7 @@ mod covering_scan_tests {
             &observed_files,
             std::slice::from_ref(&q_old),
             None,
-            &ScopeFilter::Unrestricted,
+            &ScopeFilter::Database,
             TypedReadOptions {
                 request_query_witnesses: false,
                 prefer_columnar: false,
@@ -7082,7 +7002,7 @@ mod covering_scan_tests {
         // Cold point read warms flushed sys.definitions memo + keyed metadata + membership + data page.
         let (cold_pool, cold_io) = storage_pool.observe_io();
         let cold = AdapterRows::read_typed_columnar(
-            &head, &cold_pool.into(), std::slice::from_ref(&point_q), None, &ScopeFilter::Unrestricted, false, ReadReport::default(),
+            &head, &cold_pool.into(), std::slice::from_ref(&point_q), None, &ScopeFilter::Database, false, ReadReport::default(),
         ).await.unwrap();
         assert!(cold_io.transfers() > 0);
         assert_eq!(cold.columnar_answers[&0].batch.num_rows(), 1);
@@ -7091,7 +7011,7 @@ mod covering_scan_tests {
         // Warm point read hits TypedDefinitionsMemo + DecodedBatchCache with ZERO backing transfers.
         let (warm_pool, warm_io) = storage_pool.observe_io();
         let warm = AdapterRows::read_typed_columnar(
-            &head, &warm_pool.into(), std::slice::from_ref(&point_q), None, &ScopeFilter::Unrestricted, false, ReadReport::default(),
+            &head, &warm_pool.into(), std::slice::from_ref(&point_q), None, &ScopeFilter::Database, false, ReadReport::default(),
         ).await.unwrap();
         assert_eq!(warm_io.transfers(), 0, "post-flush warm point read must perform zero backing object-store transfers");
         assert_eq!(warm_io.page_decodes(), 0);
@@ -7129,7 +7049,7 @@ mod covering_scan_tests {
         let (recorded_pool, recorded_io) = storage_pool.observe_io();
         let admission = tokens.admit_answers().await.unwrap();
         let mut recorded = AdapterRows::read_typed_columnar(
-            &head, &recorded_pool.into(), std::slice::from_ref(&point_q), None, &ScopeFilter::Unrestricted, true, ReadReport::default(),
+            &head, &recorded_pool.into(), std::slice::from_ref(&point_q), None, &ScopeFilter::Database, true, ReadReport::default(),
         ).await.unwrap();
         assert_eq!(recorded_io.transfers(), 0);
         assert_eq!(recorded.columnar_answers[&0], warm.columnar_answers[&0]);
@@ -7148,12 +7068,12 @@ mod covering_scan_tests {
         // Warm prefix scan populates then hits cache with zero backing transfers and exact rows.
         let (scan_cold_pool, _) = storage_pool.observe_io();
         let scan_cold = AdapterRows::read_typed_columnar(
-            &head, &scan_cold_pool.into(), std::slice::from_ref(&scan_q), None, &ScopeFilter::Unrestricted, false, ReadReport::default(),
+            &head, &scan_cold_pool.into(), std::slice::from_ref(&scan_q), None, &ScopeFilter::Database, false, ReadReport::default(),
         ).await.unwrap();
         assert_eq!(scan_cold.columnar_answers[&0].batch.num_rows(), 16);
         let (scan_warm_pool, scan_warm_io) = storage_pool.observe_io();
         let scan_warm = AdapterRows::read_typed_columnar(
-            &head, &scan_warm_pool.into(), std::slice::from_ref(&scan_q), None, &ScopeFilter::Unrestricted, false, ReadReport::default(),
+            &head, &scan_warm_pool.into(), std::slice::from_ref(&scan_q), None, &ScopeFilter::Database, false, ReadReport::default(),
         ).await.unwrap();
         assert_eq!(scan_warm_io.transfers(), 0);
         assert_eq!(scan_warm_io.page_decodes(), 0);
@@ -7174,7 +7094,7 @@ mod covering_scan_tests {
         storage_pool.budget().clear_decoded_cache();
         let (after_clear_pool, after_clear_io) = storage_pool.observe_io();
         let after_clear = AdapterRows::read_typed_columnar(
-            &head, &after_clear_pool.into(), std::slice::from_ref(&point_q), None, &ScopeFilter::Unrestricted, false, ReadReport::default(),
+            &head, &after_clear_pool.into(), std::slice::from_ref(&point_q), None, &ScopeFilter::Database, false, ReadReport::default(),
         ).await.unwrap();
         assert!(after_clear_io.transfers() > 0);
         assert_eq!(after_clear.columnar_answers[&0], cold.columnar_answers[&0]);
@@ -7185,7 +7105,7 @@ mod covering_scan_tests {
             .raise_held_answer_floor(db_uuid, floor).await.unwrap();
         for record in [false, true] {
             let mut read = AdapterRows::read_typed_columnar(
-                &head, &storage_pool.observe_io().0.into(), std::slice::from_ref(&point_q), None, &ScopeFilter::Unrestricted, record, ReadReport::default(),
+                &head, &storage_pool.observe_io().0.into(), std::slice::from_ref(&point_q), None, &ScopeFilter::Database, record, ReadReport::default(),
             ).await.unwrap();
             let bound = read.bind_answers(&tokens, tokens.admit_answers().await.unwrap(), &head).await;
             if record {

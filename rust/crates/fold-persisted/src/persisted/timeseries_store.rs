@@ -854,7 +854,7 @@ impl InstantSeriesManifest {
     /// Ordering uses only commitments and the visibility index.
     pub fn select_samples(
         &self, query: &rtdb_typed_model::query::Query, at: Version, time: Timestamp,
-        access: rtdb_domain::scope::RowAccess<'_>, visibility: Option<&str>,
+        access: rtdb_domain::scope::RowAccess, visibility: Option<&str>,
         closed: impl Fn(&rtdb_storage_encoding::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
         purpose: rtdb_typed_model::read::series::Purpose,
     ) -> Result<rtdb_typed_model::read::series::Selection> {
@@ -863,15 +863,12 @@ impl InstantSeriesManifest {
 
     pub async fn read_samples(
         &self, query: &rtdb_typed_model::query::Query, at: Version, time: Timestamp,
-        access: rtdb_domain::scope::RowAccess<'_>, visibility: Option<&str>,
+        access: rtdb_domain::scope::RowAccess, visibility: Option<&str>,
         closed: impl Fn(&rtdb_storage_encoding::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
         purpose: rtdb_typed_model::read::series::Purpose,
     ) -> Result<rtdb_typed_model::read::series::Selection> {
         let at = self.check_retained_version(at)?;
-        let mut zones = ZoneMapQuery::unrestricted();
-        if visibility == Some("label") && let rtdb_domain::scope::RowAccess::Labels(labels) = access {
-            zones = zones.with_labels(rtdb_format::zone_map::ScopeDomain::Any, labels.iter().cloned());
-        }
+        let zones = ZoneMapQuery::unrestricted();
         use rtdb_typed_model::read::series;
         let table = query.predicate.table.table_ref();
         series::select_with(self, query, |(place, id)| {

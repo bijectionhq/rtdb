@@ -1990,7 +1990,7 @@ impl TransactState {
     /// The keys a first resolve round of `request` reads. Rounds that depend on earlier reads
     /// (derives, closure folds) ask for the rest through [`Resolved::NeedReads`]. A scoped
     /// request passes its authority: its receipt lives in the admitted namespace.
-    pub fn read_keys(&self, request: &GuardedWrite, authority: Option<WriteAuthority<'_>>) -> BTreeSet<ReadKey> {
+    pub fn read_keys(&self, request: &GuardedWrite, authority: Option<WriteAuthority>) -> BTreeSet<ReadKey> {
         read_keys(&self.head.meta, self.head.snapshot(), request, authority)
     }
 
@@ -2010,7 +2010,7 @@ impl TransactState {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn resolve_scoped(
         &self, request: &GuardedWrite, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
-        claims: &dyn ClaimVerifier, authority: WriteAuthority<'_>,
+        claims: &dyn ClaimVerifier, authority: WriteAuthority,
     ) -> Result<Resolved> {
         self.resolve_with(request, reads, position, now, features, claims, Some(authority))
     }
@@ -2019,12 +2019,11 @@ impl TransactState {
     #[allow(clippy::too_many_arguments)]
     fn resolve_with(
         &self, request: &GuardedWrite, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
-        claims: &dyn ClaimVerifier, authority: Option<WriteAuthority<'_>>,
+        claims: &dyn ClaimVerifier, authority: Option<WriteAuthority>,
     ) -> Result<Resolved> {
-        let visibility = authority.and_then(|authority| authority.labels).map(|labels| rtdb_domain::scope::ScopeFilter::scoped(labels.clone()).for_decision());
         // `now` is the caller's keeper sample taken as a point witness: its upper bound is the ceiling an erase decided
         // here is stamped at, and its lower bound admits the binding of a new unit.
-        let input = Input { request, position, time: None, census_moment: None, witnessed_lower: Some(now), witnessed_upper: Some(now), now, features, claims, authority, visibility: visibility.as_ref(), counter_epoch: Some(rtdb_storage_encoding::coord::WriterEpoch(1)), legal_erasure_bound: self.legal_erasure_bound, answer_replays: None };
+        let input = Input { request, position, time: None, census_moment: None, witnessed_lower: Some(now), witnessed_upper: Some(now), now, features, claims, authority, visibility: None, counter_epoch: Some(rtdb_storage_encoding::coord::WriterEpoch(1)), legal_erasure_bound: self.legal_erasure_bound, answer_replays: None };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
@@ -2356,7 +2355,7 @@ pub(crate) struct Input<'a> {
     pub(crate) now: Timestamp,
     pub(crate) features: &'a [&'a str],
     pub(crate) claims: &'a dyn ClaimVerifier,
-    pub(crate) authority: Option<WriteAuthority<'a>>,
+    pub(crate) authority: Option<WriteAuthority>,
     pub(crate) visibility: Option<&'a rtdb_domain::scope::DecisionScope>,
     pub(crate) answer_replays: Option<&'a super::answer_replay::AnswerReplays>,
     pub(crate) counter_epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
@@ -2510,7 +2509,7 @@ pub fn read_keys_for_write(
     meta: &DbHead,
     snapshot: &rtdb_fold_persisted::snapshot::Snapshot,
     request: &GuardedWrite,
-    authority: Option<WriteAuthority<'_>>,
+    authority: Option<WriteAuthority>,
 ) -> BTreeSet<ReadKey> {
     read_keys(meta, snapshot, request, authority)
 }
@@ -2687,7 +2686,7 @@ fn row_effect_read_keys(
 /// A written row of a placed table is read at the place its locality value gives it (SHARD-v1 §7); one whose locality
 /// value the request does not name is left to the decision, which refuses it or asks for the read it keyed.
 pub(super) fn read_keys(
-    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, request: &GuardedWrite, authority: Option<WriteAuthority<'_>>,
+    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, request: &GuardedWrite, authority: Option<WriteAuthority>,
 ) -> BTreeSet<ReadKey> {
     let lineage_keys = snapshot.lineage_keys();
     let head_time = meta.head().system_time;
