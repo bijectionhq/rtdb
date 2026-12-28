@@ -3,8 +3,7 @@
   "caller_sources": [
     "rust/crates/grpc/src/traffic_lane.rs",
     "rust/crates/adapter-services/src/ingress.rs",
-    "rust/crates/adapter-services/src/data/service.rs",
-    "rust/crates/adapter-services/src/data/service/recovery.rs"
+    "rust/crates/adapter-services/src/data/service.rs"
   ],
   "flags": [
     "--no-external-by-default",

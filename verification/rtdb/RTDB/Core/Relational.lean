@@ -273,7 +273,7 @@ theorem Comparison.mirror_holds (op : Comparison) (o : Ordering) : op.mirror.hol
 theorem Comparison.mirror_mirror (op : Comparison) : op.mirror.mirror = op := by
   cases op <;> rfl
 
-/-- The comparisons an index range answers: all but `<>`. Rust `rtdb_value::index_key::Comparison`. -/
+/-- The comparisons an index range answers: all but `<>`. Rust `rtdb_storage_encoding::index_key::Comparison`. -/
 inductive RangeComparison where
   | eq
   | lt

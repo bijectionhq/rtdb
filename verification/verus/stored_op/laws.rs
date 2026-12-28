@@ -1,6 +1,6 @@
 // What a reader of headers relies on (`rtdb_format::event`).
 use crate::{operation::Operation, stored_op::told};
-use rtdb_value::time::EventOp;
+use rtdb_storage_encoding::time::EventOp;
 use vstd::prelude::*;
 
 verus! {

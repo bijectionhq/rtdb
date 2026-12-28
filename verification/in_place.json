@@ -4176,7 +4176,6 @@
         "rtdb_adapter_services::verbs::directory::directory_step::head_numbers_stand": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::head_stands": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::is_new_pin": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-        "rtdb_adapter_services::verbs::directory::directory_step::log_cut_told": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::none_there": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::opening_reaches": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::owner_advances": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
@@ -6278,12 +6277,6 @@
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "    timed && digest == 32 && !same\n",
           "replace": "    timed && digest == 32\n"
-        },
-        "w18_c10_dir_log_cut_told": {
-          "function": "rtdb_adapter_services::verbs::directory::directory_step::log_cut_told",
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "=> position != 0 || !timed,",
-          "replace": "=> position != 0 || timed,"
         },
         "w18_c10_dir_none_there": {
           "function": "rtdb_adapter_services::verbs::directory::directory_step::none_there",
@@ -68203,7 +68196,6 @@
         "rtdb_log::scoped_head::cut_walk::fenced_page": "rust/crates/log/src/scoped_head/cut_walk.rs",
         "rtdb_log::scoped_head::cut_walk::page_from": "rust/crates/log/src/scoped_head/cut_walk.rs",
         "rtdb_log::scoped_head::cut_walk::read": "rust/crates/log/src/scoped_head/cut_walk.rs",
-        "rtdb_log::scoped_head::draft_step::birth_cut": "rust/crates/log/src/scoped_head/draft_step.rs",
         "rtdb_log::scoped_head::draft_step::may_prepare": "rust/crates/log/src/scoped_head/draft_step.rs",
         "rtdb_log::scoped_head::draft_step::once": "rust/crates/log/src/scoped_head/draft_step.rs",
         "rtdb_log::scoped_head::draft_step::provisioned": "rust/crates/log/src/scoped_head/draft_step.rs",
@@ -90867,14 +90859,12 @@
         "rtdb_restore_plan::plan_step::base_needs_settle": "rust/crates/restore-plan/src/plan_step.rs",
         "rtdb_restore_plan::plan_step::committed_page_valid": "rust/crates/restore-plan/src/plan_step.rs",
         "rtdb_restore_plan::plan_step::cut_time_agrees": "rust/crates/restore-plan/src/plan_step.rs",
-        "rtdb_restore_plan::plan_step::head_shows_stamp": "rust/crates/restore-plan/src/plan_step.rs",
         "rtdb_restore_plan::plan_step::passed_answers_due": "rust/crates/restore-plan/src/plan_step.rs",
         "rtdb_restore_plan::plan_step::private_scope_valid": "rust/crates/restore-plan/src/plan_step.rs",
         "rtdb_restore_plan::plan_step::receipt_identity_matches": "rust/crates/restore-plan/src/plan_step.rs",
         "rtdb_restore_plan::plan_step::restore_deadlines_empty": "rust/crates/restore-plan/src/plan_step.rs",
         "rtdb_restore_plan::plan_step::restore_epoch_matches": "rust/crates/restore-plan/src/plan_step.rs",
         "rtdb_restore_plan::plan_step::rewind_record_valid": "rust/crates/restore-plan/src/plan_step.rs",
-        "rtdb_restore_plan::plan_step::stamp_record_valid": "rust/crates/restore-plan/src/plan_step.rs",
         "rtdb_restore_plan::plan_step::starts_resumed": "rust/crates/restore-plan/src/plan_step.rs",
         "rtdb_restore_plan::plan_step::unreadable_answer_floor": "rust/crates/restore-plan/src/plan_step.rs",
         "rtdb_restore_plan::plan_step::unscoped_head_shows_restore": "rust/crates/restore-plan/src/plan_step.rs",
@@ -90886,7 +90876,6 @@
         "rtdb_restore_plan::record_step::lapsed": "rust/crates/restore-plan/src/record_step.rs",
         "rtdb_restore_plan::record_step::recorded_time": "rust/crates/restore-plan/src/record_step.rs",
         "rtdb_restore_plan::record_step::review_at": "rust/crates/restore-plan/src/record_step.rs",
-        "rtdb_restore_plan::restore_step::can_mark": "rust/crates/restore-plan/src/restore_step.rs",
         "rtdb_restore_plan::restore_step::ends_answers": "rust/crates/restore-plan/src/restore_step.rs",
         "rtdb_restore_plan::restore_step::fence_time": "rust/crates/restore-plan/src/restore_step.rs",
         "rtdb_restore_plan::restore_step::hand": "rust/crates/restore-plan/src/restore_step.rs",
@@ -90987,13 +90976,6 @@
           "file": "rust/crates/restore-plan/src/admit_step.rs",
           "find": "seat_epoch == granted_epoch && over_head\n}",
           "replace": "{ let _ = (seat_epoch, granted_epoch); over_head }\n}"
-        },
-        "w18_c02_restore_can_mark": {
-          "function": "rtdb_restore_plan::restore_step::can_mark",
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "fn can_mark(masking: bool, beacon: bool) -> bool {\n    !masking && beacon",
-          "replace": "fn can_mark(masking: bool, beacon: bool) -> bool {\n    !masking || beacon",
-          "defect": "Reads the marker of a stamp from a masked record."
         },
         "w18_c02_restore_ends_answers": {
           "function": "rtdb_restore_plan::restore_step::ends_answers",
@@ -108767,7 +108749,6 @@
         "rtdb_typed_memory::memory::control_step::witnessed_at": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::decided::decided_w29_step::is_behind": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
         "rtdb_typed_memory::memory::decided::decided_w29_step::is_not_later": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
-        "rtdb_typed_memory::memory::decided::decided_w29_step::residual_cover": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
         "rtdb_typed_memory::memory::decided_step::decided_coherent": "rust/crates/typed-memory/src/memory/decided_step.rs",
         "rtdb_typed_memory::memory::decided_step::pin_fence_verdict": "rust/crates/typed-memory/src/memory/decided_step.rs",
         "rtdb_typed_memory::memory::engine_step::asks_versions": "rust/crates/typed-memory/src/memory/engine_step.rs",
@@ -111319,12 +111300,6 @@
           "file": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
           "find": "        Some(last) => time <= last,\n",
           "replace": "        Some(last) => time < last,\n"
-        },
-        "w29_c19_decided_residual_cover": {
-          "function": "rtdb_typed_memory::memory::decided::decided_w29_step::residual_cover",
-          "file": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
-          "find": "    if applied && !stamps { cover } else { None }\n}\n\n/// Whether the time",
-          "replace": "    if applied { cover } else { None }\n}\n\n/// Whether the time"
         },
         "w29_c19_writer_erases_payload": {
           "function": "rtdb_typed_memory::durable::writer::writer_w29_step::erases_payload",

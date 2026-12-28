@@ -12419,3 +12419,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - refactor(storage): inject provider and register entropy and gate ambient draws (unverified)
   - [ ] Run `cargo test --locked -p rtdb-store register_encoding`, `cargo test --locked -p rtdb-cell-registers member_lookup`, `cargo test --locked -p rtdb-reclaim-ledger collection`, `cargo check --locked --tests -p rtdb-blob -p rtdb-deploy -p rtdb-cell -p rtdb-host -p rtdb-s3 -p rtdb-gcs -p rtdb-azure -p rtdb-store-fs`.
     Qualify provider refusal before sends, deterministic registration and same-version membership gossip with value envelopes.
+
+- fix(verification): follow the storage encoding split and retire obsolete API references (unverified)
+  - [ ] Rebuild the affected Verus areas and in-place proof selections, run their controls and refresh trace indexes.
+    Check mixed mounts, especially the value and storage encoding split, prefix ranges, and the retired selector and recovery APIs.
+    Verify the recorded tenure fence and public lookup retirements against the cutover schemas.

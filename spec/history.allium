@@ -1005,7 +1005,7 @@ rule PinRegisterBudget {
     -- The live excess over that bound is the sum of the smaller sides, never a discount between unrelated requests or classes.
     -- A pending handover in a different class never blocks admission, even when both its arms are still live.
     -- So the budget bounds the charged keys at every admission and the live keys once no handover is unsettled; it is not a bound on live keys while one is.
-    -- The register is the catalog's Budget shape (Logkeeper.Budget): each class is `slots`, the classes together are `classes`, and an account's quota is `slots`, each holding the charged count; the one admission decision is Logkeeper's logkeeper_law::slot_admits (named rtdb_value::budget::count_admits_one), Verus-ensured as `(slots limit).admit held 1` in Logkeeper's area budget, and Budget.classes_admit_one makes it the class partition's decision (a class admits by its own count beside a register whose every class fits).
+    -- The register is the catalog's Budget shape (Logkeeper.Budget): each class is `slots`, the classes together are `classes`, and an account's quota is `slots`, each holding the charged count; the one admission decision is Logkeeper's logkeeper_law::slot_admits (named rtdb_storage_encoding::budget::count_admits_one), Verus-ensured as `(slots limit).admit held 1` in Logkeeper's area budget, and Budget.classes_admit_one makes it the class partition's decision (a class admits by its own count beside a register whose every class fits).
     when: PinRequested(register, class, is_new_key)
     requires: is_new_key implies (
         (class == read and register.read_charged < register.read_budget)
@@ -1719,7 +1719,7 @@ invariant AlignedBirth {
 -- Every other decimal stays a Parquet decimal, and a coefficient that its Parquet column would cut refuses the write.
 -- A fixed-size list of width zero keeps its row count in a cold run.
 -- A run-end column is stored plain in a cold run, with the extension type and the decimal parameters of its values.
--- Every Parquet Row Group maps 1-to-1 to a `PageDirectory` leaf and to one `rtdb_value::page_layout` page whose `ColumnChunk` ranges cut into per-column chunks under `rtdb-seal`, with page 0 holding the 4-byte `PAR1` header and the final page holding the Thrift footer.
+-- Every Parquet Row Group maps 1-to-1 to a `PageDirectory` leaf and to one `rtdb_storage_encoding::page_layout` page whose `ColumnChunk` ranges cut into per-column chunks under `rtdb-seal`, with page 0 holding the 4-byte `PAR1` header and the final page holding the Thrift footer.
 -- Malformed Parquet files are refused before sealing with `rtdb.format/unparseable-parquet-file`.
 -- `EventFile` and `rtdb-catalog::io::{open_event_input, read_event_page}` dispatch transparently across Arrow IPC and Parquet while presenting identical `EventBatch` pages and projection pushdown to callers.
 

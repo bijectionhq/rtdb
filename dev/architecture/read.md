@@ -136,7 +136,7 @@ The consumer still authenticates the cursor and checks the requested projection,
 
 ## Co-located binary frames
 
-[RTDBAF01](../../rust/crates/value/src/aligned.rs) has one builder and parser in `rtdb_value::aligned`.
+[RTDBAF01](../../rust/crates/storage-encoding/src/aligned.rs) has one builder and parser in `rtdb_storage_encoding::aligned`.
 The [adapter visitor](../../rust/crates/adapter-services/src/protocol/pages.rs) validates the whole immutable lease before the first callback.
 A directory end excludes padding even when the final data byte is zero.
 A valid slice can still fail the caller's value grammar.
@@ -631,7 +631,7 @@ The reader folds each prefix once, weighted by the number of admitted valid slic
 At the work bound a group or count answer carries the fragment and a continuation at the first unread prefix.
 The aggregate is exact once all fragments are merged by group key.
 Counts add, extrema combine over their non-null values, and integer sums stay signed 128-bit until the final conversion.
-Every group sum folds one `rtdb_value::exact_sum::LinearSum` (exact integer part, exact floating part, net non-null contributor count) in rows, section batches and fragments, and converts to the answer type once per group.
+Every group sum folds one `rtdb_storage_encoding::exact_sum::LinearSum` (exact integer part, exact floating part, net non-null contributor count) in rows, section batches and fragments, and converts to the answer type once per group.
 A sum is null exactly when its net contributor count is zero.
 Floating group keys and extrema use the typed value order, with signed zeroes distinct and NaNs last.
 A list, vector, point, record or geometry is a group by its bytes: `[0.0]` and `[-0.0]` are two groups, and so are `[5]` and `[5.0]`, because only a number that is the whole value is brought to one form.

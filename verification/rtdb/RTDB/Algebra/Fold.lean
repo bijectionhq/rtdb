@@ -1,7 +1,7 @@
 /-!
 # A total over a list
 
-The laws of `rust/crates/value/src/algebra/fold.rs`, for every total that adds one row after the other (Verus area
+The laws of `rust/crates/storage-encoding/src/algebra/fold.rs`, for every total that adds one row after the other (Verus area
 `algebra`).
 -/
 

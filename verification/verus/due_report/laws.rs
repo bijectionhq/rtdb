@@ -1,7 +1,7 @@
 // The report record of one database (Lean `RTDB.Due.Report`).
 use crate::first_step::{first, fires_no_later, no_later, toward_firing, toward_firing_is_lawful};
 use crate::report_step::{report_step, ReportStep};
-use rtdb_value::algebra::join::{level, order_is_irrelevant, raised_by, raises_cover};
+use rtdb_storage_encoding::algebra::join::{level, order_is_irrelevant, raised_by, raises_cover};
 use vstd::prelude::*;
 
 verus! {

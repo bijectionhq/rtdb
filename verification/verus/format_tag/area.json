@@ -1,5 +1,5 @@
 {
-  "summary": "Every object read through rtdb_value::format_tag is decoded only behind the tag that names its format and version: what the tag's own writer stored is read back whole, and bytes under any other tag, or shorter than the tag, are refused.",
+  "summary": "Every object read through rtdb_storage_encoding::format_tag is decoded only behind the tag that names its format and version: what the tag's own writer stored is read back whole, and bytes under any other tag, or shorter than the tag, are refused.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",

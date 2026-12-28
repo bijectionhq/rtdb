@@ -2,7 +2,7 @@
 
 use super::slot_step::slot_for;
 use crate::mask_step::{Slot, reads};
-use rtdb_value::time::EventOp;
+use rtdb_storage_encoding::time::EventOp;
 use vstd::prelude::*;
 
 verus! {

@@ -96,7 +96,7 @@ That proof is the audience in the birth record: the account, or the key of the f
 
 ### Cell: reads
 
-`audience` in `rust/crates/adapter-services/src/cell/service/call_step.rs` says for each method who may open it, and is verified.
+`audience` in `rust/crates/adapter-services/src/data/service/call_step.rs` says for each method who may open it, and is verified.
 
 | Call | Who | What proves that the caller may see the database | What another caller learns |
 |---|---|---|---|

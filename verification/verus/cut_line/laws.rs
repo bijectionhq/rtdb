@@ -1,4 +1,4 @@
-// What a holder of a basis relies on (`rtdb_value::coord` `Cut`, `LogCut` and `DatabaseId`).
+// What a holder of a basis relies on (`rtdb_storage_encoding::coord` `Cut`, `LogCut` and `DatabaseId`).
 use crate::big_endian;
 use crate::cut_line::{basis_spec, database, decode, encode, order, order_spec};
 use crate::{Lsn, Version, terminal::SuspensionFence};

@@ -135,7 +135,7 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
           "find": "            Err(ChangeError::Unavailable)\n",
-          "replace": "            Err(ChangeError::Retired { floor: rtdb_value::line::Version(0) })\n"
+          "replace": "            Err(ChangeError::Retired { floor: rtdb_storage_encoding::coord::Version(0) })\n"
         }
       ],
       "expect": [

@@ -16,7 +16,7 @@ A change that stops reading the stored form of such a record advances the encode
 
 ## Tags
 
-A new format takes a tag from [`rtdb_value::format_tag`](../../rust/crates/value/src/format_tag.rs): an ASCII name and version ended by its only NUL byte.
+A new format takes a tag from [`rtdb_storage_encoding::format_tag`](../../rust/crates/storage-encoding/src/format_tag.rs): an ASCII name and version ended by its only NUL byte.
 `named` refuses to compile a tag of another shape, and `body` is the one way past it.
 The Verus area `format_tag` shows that a stored body reads back whole, that two different tags never open the same bytes, and that a shorter object is refused.
 The shell `format-tags` binds each reader below to its tag.

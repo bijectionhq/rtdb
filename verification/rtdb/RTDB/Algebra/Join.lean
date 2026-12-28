@@ -1,7 +1,7 @@
 /-!
 # What a value raised many times reaches
 
-The laws of `rust/crates/value/src/algebra/join.rs`, for the floors, marks, covered cuts and envelopes that only rise
+The laws of `rust/crates/storage-encoding/src/algebra/join.rs`, for the floors, marks, covered cuts and envelopes that only rise
 (Verus area `algebra`).
 -/
 

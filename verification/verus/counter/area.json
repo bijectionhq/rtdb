@@ -1,5 +1,5 @@
 {
-  "summary": "The number after a counter in rtdb_value::counter. It is one higher, or the refusal of the caller at the end of the type, so versions and identifiers never wrap and none is given twice. A count of work goes up by one and stays at the end of its type.",
+  "summary": "The number after a counter in rtdb_storage_encoding::counter. It is one higher, or the refusal of the caller at the end of the type, so versions and identifiers never wrap and none is given twice. A count of work goes up by one and stays at the end of its type.",
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/changes.rs",
     "rust/crates/budget/src/memory.rs",

@@ -18,7 +18,7 @@ unit the hold is on and of no other (`mem_under`, `a_new_copy_is_of_a_held_sourc
 as for an erase without a hold. An in-place restore
 undoes every row above its cut by a cap on the files the catalog holds, and it undoes no erase. If the cap also covered the
 copies, a source would stay erased with no copy of it left. So the files of the tables that survive a restore
-(`rtdb_value::id::survives_restore`) take the caps of births alone (`ForkCap::of_file`; Verus `decided_once` `inherited`),
+(`rtdb_storage_encoding::id::survives_restore`) take the caps of births alone (`ForkCap::of_file`; Verus `decided_once` `inherited`),
 in every read and in every rewrite.
 
 `survives` is that choice. With it, `a_kept_copy_stays` holds for each step and `an_erased_source_keeps_its_copy` for a whole

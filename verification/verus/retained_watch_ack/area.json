@@ -5611,7 +5611,7 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
           "find": "{ self.group.database() }",
-          "replace": "{ rtdb_value::coord::DatabaseId([0; 16]) }"
+          "replace": "{ rtdb_storage_encoding::coord::DatabaseId([0; 16]) }"
         }
       ],
       "expect": [

@@ -1100,7 +1100,7 @@ Inside the cell a stored suspension keeps both numbers (`SuspensionCut`), and `S
 
 This is a proposal for the owner. Nothing in it is built.
 
-The contract of `Suspend` in `rust/proto/admin/lifecycle.proto` says: "Reads, changes and holds that name no writer epoch are served: they commit nothing."
+The contract of `Suspend` in `rust/proto/admin/messages.proto` says: "Reads, changes and holds that name no writer epoch are served: they commit nothing."
 So the reader of a pool replica (`checked_reader`), the analytical reader and the family reader are right to ask only for a quarantine.
 An operator who wants no caller to read one database has no command for it. A lost erase ledger is a case where that is needed ([erasure](erasure.md)).
 

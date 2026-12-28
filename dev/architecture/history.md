@@ -347,7 +347,7 @@ The control-fold backstop and recovery bound the largest possible settled count 
 Each request contributes the larger of its placement and release counts, since a single receipt decides them all.
 The smaller side is temporary live excess, visible to operators and to unrelated admissions in that class.
 The account and class scans use the same member step, with no global assumption that all live counts fit.
-The register is the catalog's Budget shape: one admission decision, Logkeeper's `logkeeper_law::slot_admits` (named `rtdb_value::budget::count_admits_one`; Lean `Budget.slots`), decides each class (`Budget.classes`, `classes_admit_one`) and each account's quota, over the count `history_pin::charged` gives.
+The register is the catalog's Budget shape: one admission decision, Logkeeper's `logkeeper_law::slot_admits` (named `rtdb_storage_encoding::budget::count_admits_one`; Lean `Budget.slots`), decides each class (`Budget.classes`, `classes_admit_one`) and each account's quota, over the count `history_pin::charged` gives.
 A holder never counts the register itself: the one occupancy figure is the register's.
 A renewal of the same pin uses its existing slot.
 A repeated feed hold that needs no renewal, and a history window that is already in force, append nothing, so the writer reads the log first and a deposed writer refuses instead of confirming what its successor changed.

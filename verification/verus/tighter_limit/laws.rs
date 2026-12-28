@@ -1,4 +1,4 @@
-// The one rule by which two optional limits combine (`rtdb_value::tighter_limit::tighter_limit`).
+// The one rule by which two optional limits combine (`rtdb_storage_encoding::tighter_limit::tighter_limit`).
 use crate::tighter_limit::{tighter, tighter_limit};
 use vstd::{laws_cmp::obeys_cmp, prelude::*};
 

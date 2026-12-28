@@ -8588,10 +8588,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/stamp_run",
-      "status": "unproved"
-    },
-    {
       "id": "verus/standing_carried",
       "status": "unproved"
     },
@@ -8681,10 +8677,6 @@
     },
     {
       "id": "verus/suspended_drop",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/suspension_scope",
       "status": "unproved"
     },
     {
@@ -11173,10 +11165,6 @@
     },
     {
       "id": "verus/warm_prefix",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/watch_commands",
       "status": "unproved"
     },
     {

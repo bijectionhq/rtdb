@@ -1,7 +1,7 @@
 /-!
 # The least head of a binary heap
 
-The laws of `rust/crates/value/src/algebra/heap.rs`, which every merge of ordered runs calls (Verus area `algebra`).
+The laws of `rust/crates/storage-encoding/src/algebra/heap.rs`, which every merge of ordered runs calls (Verus area `algebra`).
 They hold for any total preorder. `RTDB.Repr.Heap` states what a merge emits that always takes a least head.
 -/
 

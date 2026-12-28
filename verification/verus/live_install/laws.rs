@@ -5,7 +5,7 @@
 
 use crate::install::{follows, holding, laid, written};
 use crate::relation::{RowsOf, flat, locate, placed, table_rows};
-use rtdb_value::algebra::fold;
+use rtdb_storage_encoding::algebra::fold;
 use vstd::prelude::*;
 
 verus! {

@@ -102,7 +102,7 @@ The embedded memory backend supplies its own key and uses the same authenticated
 - A `Projection` carries an index's full identity: its `Kind` (columns and analyzer), its filter fields, its partition fields and its summed columns.
   `Projection::identity` digests it; a vector read's recall is a default outside the identity.
 - `Projection::derive` maps one `RowImage` (place, id, `VersionId`, fields) to its entries.
-  An entry's key is the ordered place, the partition values, the kind's key and the ordered id (`rtdb_value::index_key`); its payload carries the filter fields' ordered values and the kind's residual input.
+  An entry's key is the ordered place, the partition values, the kind's key and the ordered id (`rtdb_storage_encoding::index_key`); its payload carries the filter fields' ordered values and the kind's residual input.
   - Ordered: the indexed values.
   - Text: one document entry carrying the token count, and one term entry per distinct token carrying its frequency.
   - Spatial: the leaf cell of the point, with the exact point as residual input.

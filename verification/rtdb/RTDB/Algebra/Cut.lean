@@ -1,7 +1,7 @@
 /-!
 # Where a test stops passing along a list
 
-The laws of `rust/crates/value/src/algebra/cut.rs`, which every ordered lookup calls (Verus area `algebra`).
+The laws of `rust/crates/storage-encoding/src/algebra/cut.rs`, which every ordered lookup calls (Verus area `algebra`).
 A search ends beside a boundary on any items. On items that `Descends` admits, that boundary is the one cut.
 -/
 

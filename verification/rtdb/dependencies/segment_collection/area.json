@@ -220,7 +220,7 @@
     "proof::signed_batch": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::born_stamp": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::cut::RecordedCut::parked": "rust/crates/log/src/scoped_head/cut.rs",
-    "proof::basis_cut::DatabaseId::same": "rust/crates/value/src/coord/cut.rs",
+    "proof::basis_cut::DatabaseId::same": "rust/crates/storage-encoding/src/coord/cut.rs",
     "proof::cut::size": "rust/crates/log/src/scoped_head/cut.rs",
     "proof::cut::signed": "rust/crates/log/src/scoped_head/cut.rs",
     "proof::cut::injective": "rust/crates/log/src/scoped_head/cut.rs",

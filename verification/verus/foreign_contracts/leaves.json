@@ -1,6 +1,6 @@
 {
   "logkeeper-count-admits": {
-    "model": "rust/crates/value/src/budget.rs",
+    "model": "rust/crates/storage-encoding/src/budget.rs",
     "dependency": "the budget crate of Logkeeper at the workspace pin",
     "contract": "count_admits(held, ask, limit) iff held + ask <= limit in mathematical integers on supported usize targets. The caller supplies the held count.",
     "functions": [
@@ -8,7 +8,7 @@
     ]
   },
   "logkeeper-count-admits-one": {
-    "model": "rust/crates/value/src/budget.rs",
+    "model": "rust/crates/storage-encoding/src/budget.rs",
     "dependency": "the budget crate of Logkeeper at the workspace pin",
     "contract": "count_admits_one(held, limit) iff held + 1 <= limit in mathematical integers on supported usize targets. The caller supplies the charged count from the register.",
     "functions": [

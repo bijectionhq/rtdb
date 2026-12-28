@@ -1,5 +1,5 @@
 {
-  "summary": "The order and the bytes of a cut in rtdb_value::coord: versions of two logs have no order (order), a basis is the database and then the version most significant byte first (encode, decode), and only sixteen bytes name a database (database).",
+  "summary": "The order and the bytes of a cut in rtdb_storage_encoding::coord: versions of two logs have no order (order), a basis is the database and then the version most significant byte first (encode, decode), and only sixteen bytes name a database (database).",
   "caller_sources": [
     "rust/crates/storage-encoding/src/coord.rs"
   ],

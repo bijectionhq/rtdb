@@ -1,6 +1,6 @@
 use crate::{ack::{acknowledges, acknowledges_version, may_acknowledge}, ready::{Readiness, aligned_version, expected_readiness, expected_readiness_at_log_head, readiness}};
 use crate::charges::Charges;
-use rtdb_value::algebra::fold::{sum, sums_join};
+use rtdb_storage_encoding::algebra::fold::{sum, sums_join};
 use crate::replay::Replayed;
 use crate::standing::{Shown, Standing, Taken, reached};
 use crate::visit::span;

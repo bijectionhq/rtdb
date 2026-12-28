@@ -33,7 +33,7 @@ the row test and the keys apart and needs of each only that it is the byte order
 
 That each run's section holds what `derive_event` writes for the run's events is `RunDerivation`.
 
-The premises are facts of the code that are read and not proved here. One function, `rtdb_value::index_key`, gives the
+The premises are facts of the code that are read and not proved here. One function, `rtdb_storage_encoding::index_key`, gives the
 key of an entry and the key of a seek. A merge that drops versions drops them from `rows` as well
 (`PairedEntries.a_merge_keeps_every_count`).
 

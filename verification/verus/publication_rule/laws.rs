@@ -4,7 +4,7 @@
 use crate::publish_rule::{admitted_of, clean};
 use crate::forget_rule::{ended_lives, forgotten_through};
 use crate::publish_rule::{Claim, Extended, Named, Plan, Table, Verdict, first_version, judge_derived, judge_files, judge_successor};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use vstd::prelude::*;
 
 verus! {

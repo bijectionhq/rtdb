@@ -1,4 +1,4 @@
-//! The specification that stands for `rtdb_value::hashing`. An input is its domain and its parts, one after the other.
+//! The specification that stands for `rtdb_storage_encoding::hashing`. An input is its domain and its parts, one after the other.
 //!
 //! `sha256` is closed, so no proof outside this module can use its definition: what is proved holds for any function of
 //! the hashed bytes. That the production type is SHA-256 of these bytes is X-1.

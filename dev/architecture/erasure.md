@@ -982,7 +982,7 @@ A flush or a compaction of such a descendant can copy the rows into files of its
 
 1. End the reads of each named descendant now. RTDB has no command for one database that does it.
    Tell the service that issues the grants to issue none for the descendant, and stop its callers. A grant that is out works until it expires. `RemoveGrantRoot` ends every grant of its root, and with them the reads of every other database that the root covers.
-   **A suspension does not end them.** It stops commits, and it refuses reads that name a writer epoch. It serves every other read, as [`Suspend`](../../rust/proto/admin/lifecycle.proto) promises.
+   **A suspension does not end them.** It stops commits, and it refuses reads that name a writer epoch. It serves every other read, as [`Suspend`](../../rust/proto/admin/messages.proto) promises.
    Suspend the descendant as well, so that no flush copies the rows into new files.
 2. Look below `data/<domain>/erase-ledger/<database>/` in an older version of the bucket and in the recovery copy. If there is an entry, put it back with its pages.
    This is also the quickest way to end the reads: from then on the ledger holds an entry without a mark, so every fresh read of a descendant is refused. Then wake the database: its next writer puts the mark back, the reads work and hide the rows, and the alert ends.

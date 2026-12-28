@@ -17,7 +17,7 @@ proof fn a_writer_has_a_ready_prefix<P, E, O, W, M>(seat: Phase<P, E, O, W, M>)
 proof fn a_departed_seat_holds_no_epoch<P, E, O, W, M>(left: Phase<P, E, O, W, M>, said: SeatOccupancy, epoch: u64)
     requires
         left.serving() is None,
-        left.serving() matches Some(e) ==> said == SeatOccupancy::Occupied(rtdb_value::coord::WriterEpoch(e)),
+        left.serving() matches Some(e) ==> said == SeatOccupancy::Occupied(rtdb_storage_encoding::coord::WriterEpoch(e)),
         left.serving() is None ==> !(said is Occupied),
         said is HandedOff <==> left is HandedOff,
     ensures

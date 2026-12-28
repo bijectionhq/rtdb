@@ -3,7 +3,7 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/erase-ledger/src/mark_step.rs"]
 mod mark;
 
-use rtdb_value::algebra::join::mark_covers;
+use rtdb_storage_encoding::algebra::join::mark_covers;
 use vstd::prelude::*;
 
 verus! {
