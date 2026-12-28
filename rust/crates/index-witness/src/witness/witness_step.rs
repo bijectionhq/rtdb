@@ -151,6 +151,15 @@ pub fn read_places_decision(
     }
 }
 
+/// A moving window may reach a later transfer, but never the open end of time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (minus && time < i64::MAX && (moving || time < valid_to)),
+))]
+pub fn kept_retraction(minus: bool, time: i64, valid_to: i64, moving: bool) -> bool {
+    let until = if moving { i64::MAX } else { valid_to };
+    minus && time < until
+}
+
 /// Decides how `SummaryClock::admit_kept` handles a kept-count contribution.
 #[cfg_attr(verus_keep_ghost, verus_spec(action =>
     ensures

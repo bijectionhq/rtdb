@@ -62634,6 +62634,7 @@
         "rtdb_index_witness::witness::witness_step::clock_boundary_due": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::clock_effective_time": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::kept_boundary_action": "rust/crates/index-witness/src/witness/witness_step.rs",
+        "rtdb_index_witness::witness::witness_step::kept_retraction": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::ordered_member_len_valid": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::prefixed_member": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::read_places_decision": "rust/crates/index-witness/src/witness/witness_step.rs",
@@ -62688,6 +62689,12 @@
           "file": "rust/crates/index-witness/src/reach.rs",
           "find": "        term += 1;\n    }\n    out\n}",
           "replace": "        term += 1;\n    }\n    let _ = out;\n    Vec::new()\n}"
+        },
+        "kept_retraction_includes_end": {
+          "function": "rtdb_index_witness::witness::witness_step::kept_retraction",
+          "file": "rust/crates/index-witness/src/witness/witness_step.rs",
+          "find": "minus && time < until",
+          "replace": "minus && time <= until"
         },
         "member_requires_exact_prefix": {
           "function": "rtdb_index_witness::witness::witness_step::prefixed_member",

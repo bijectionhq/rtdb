@@ -92,7 +92,7 @@
         "rust/crates/index-witness/src/witness.rs"
       ],
       "require": {
-        "a selected kept count joins its own commit once inside the valid window": "(?s)self\\.total_time\\.filter\\(\\|time\\| time\\.frame\\.moving_valid_time\\)\\.map_or\\(valid\\.to, \\|_\\| i64::MAX\\).*?if entry\\.time >= valid_until \\|\\| !keys\\.contains_candidate\\(&key\\)\\s*\\|\\| !observed\\.insert\\(\\(place\\.clone\\(\\), entry\\.time, entry\\.at\\)\\).*?let at = Timestamp\\(entry\\.time\\);\\s*let rows = kept_at\\(section, &place, at, entry\\.at\\)\\?;\\s*Some\\(KeptCount \\{ key, at, rows \\}\\)"
+        "a selected kept count joins its own commit once inside the valid window": "(?s)fn kept_count_for_entry\\(.*?if !keys\\.contains_candidate\\(&key\\) \\|\\| !observed\\.insert\\(\\(place\\.clone\\(\\), entry\\.time, entry\\.at\\)\\) \\{\\s*return None;\\s*\\}\\s*let at = Timestamp\\(entry\\.time\\);\\s*let rows = kept_at\\(section, &place, at, entry\\.at\\)\\?;\\s*Some\\(KeptCount \\{ key, at, rows \\}\\).*?let Some\\(\\(section, summary, keys\\)\\) = self\\.summary_projection\\(\\) else \\{ return Vec::new\\(\\); \\};\\s*if !summary\\.receives_kept_counts\\(\\) \\{ return Vec::new\\(\\); \\}\\s*let moving = self\\.total_time\\.is_some_and\\(\\|time\\| time\\.frame\\.moving_valid_time\\);\\s*let mut observed = BTreeSet::new\\(\\);\\s*writes\\.get\\(section\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\s*\\.filter\\(\\|entry\\| witness_step::kept_retraction\\(entry\\.sign == Sign::Minus, entry\\.time, valid\\.to, moving\\)\\)\\s*\\.filter_map\\(\\|entry\\| Self::kept_count_for_entry\\(section, keys, &mut observed, entry, &mut kept_at\\)\\)"
       }
     },
     {
@@ -150,7 +150,7 @@
         "rust/crates/index-witness/src/witness.rs"
       ],
       "require": {
-        "the compact witness retains the exact footprint and the existing length bound": "(?s)self\\.try_encode_as\\(Self::COMPACT_ENCODING, compact_witness_encoding\\)\\s*\\}.*?if size > \\(DerivedReadToken::MAX_BYTES - prefix\\.len\\(\\)\\) as u64 \\{ return Ok\\(None\\); \\}.*?encoding\\(\\)\\.serialize_into\\(&mut bytes, self\\).*?if authenticated\\.len\\(\\) > DerivedReadToken::MAX_BYTES.*?authenticated\\.strip_prefix\\(Self::COMPACT_ENCODING\\).*?Self::decode_as\\(body, compact_witness_encoding\\(\\), false\\).*?fn decode_as.*?encoding\\.with_limit\\(DerivedReadToken::MAX_BYTES as u64\\)"
+        "the compact witness retains the exact footprint and the existing length bound": "(?s)self\\.try_encode_as\\(Self::COMPACT_ENCODING, compact_witness_encoding\\)\\s*\\}.*?if !witness_step::witness_payload_fits\\(size, prefix\\.len\\(\\), DerivedReadToken::MAX_BYTES\\) \\{ return Ok\\(None\\); \\}.*?encoding\\(\\)\\.serialize_into\\(&mut bytes, self\\).*?if !witness_step::witness_token_len_valid\\(authenticated\\.len\\(\\), DerivedReadToken::MAX_BYTES\\) \\{\\s*return Err\\(DerivedReadToken::invalid\\(\\)\\);\\s*\\}.*?authenticated\\.strip_prefix\\(Self::COMPACT_ENCODING\\).*?Self::decode_as\\(body, compact_witness_encoding\\(\\), false\\).*?fn decode_as.*?encoding\\.with_limit\\(DerivedReadToken::MAX_BYTES as u64\\)"
       }
     },
     {

@@ -891,7 +891,8 @@ class TransactionShellTests(ShellCase):
         for law, original, mutants in (
             (exact, "self.try_encode_as(Self::COMPACT_ENCODING, compact_witness_encoding)", ("Ok(None)",)),
             (exact, "encoding().serialize_into(&mut bytes, self)", ("encoding().serialize_into(&mut bytes, &())",)),
-            (exact, "authenticated.len() > DerivedReadToken::MAX_BYTES", ("false",)),
+            (exact, "!witness_step::witness_payload_fits(size, prefix.len(), DerivedReadToken::MAX_BYTES)", ("false",)),
+            (exact, "!witness_step::witness_token_len_valid(authenticated.len(), DerivedReadToken::MAX_BYTES)", ("false",)),
             ("the writer opens the same sealed evidence as the live reader",
              "let opened = rtdb_token_issuer::open_derived_witness(database, keys, sealed).await;",
              ("let opened = rtdb_index_witness::witness::WitnessEvidence::decode(sealed);",)),
@@ -1102,7 +1103,8 @@ class TransactionShellTests(ShellCase):
         selected = "a selected kept count joins its own commit once inside the valid window"
         ordered = "the live ordered judge combines retained kept counts under the same place authority"
         for law, original, mutants in (
-            (selected, "entry.time >= valid_until || !keys.contains_candidate(&key)", ("false",)),
+            (selected, "witness_step::kept_retraction(entry.sign == Sign::Minus, entry.time, valid.to, moving)", ("true",)),
+            (selected, "!keys.contains_candidate(&key)", ("false",)),
             (selected, "!observed.insert((place.clone(), entry.time, entry.at))", ("false",)),
             (selected, "kept_at(section, &place, at, entry.at)", ("kept_at(section, &place, Timestamp::MAX)",)),
             (ordered, "total.as_ref().is_some_and(|total| total.carries_at(place));\n        let mut kept_commits", ("true;\n        let mut kept_commits",)),

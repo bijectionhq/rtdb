@@ -101,7 +101,6 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
     fn try_encode_as<O: Options>(&self, prefix: &[u8], encoding: impl Fn() -> O) -> Result<Option<Vec<u8>>> {
         let size = encoding().serialized_size(self).map_err(|_| DerivedReadToken::invalid())?;
         if !witness_step::witness_payload_fits(size, prefix.len(), DerivedReadToken::MAX_BYTES) { return Ok(None); }
-        if size > (DerivedReadToken::MAX_BYTES - prefix.len()) as u64 { return Ok(None); }
         let mut bytes = Vec::with_capacity(prefix.len() + size as usize);
         bytes.extend_from_slice(prefix);
         encoding().serialize_into(&mut bytes, self).map_err(|_| DerivedReadToken::invalid())?;
@@ -112,7 +111,6 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
         if !witness_step::witness_token_len_valid(authenticated.len(), DerivedReadToken::MAX_BYTES) {
             return Err(DerivedReadToken::invalid());
         }
-        if authenticated.len() > DerivedReadToken::MAX_BYTES { return Err(DerivedReadToken::invalid()); }
         if let Some(body) = authenticated.strip_prefix(Self::COMPACT_MEMBERSHIP_ENCODING) {
             return Self::decode_as(body, compact_witness_encoding(), true);
         }
@@ -437,23 +435,16 @@ impl<A: Clone> DerivedFootprint<A> {
         Some(SummaryClock::new(section.clone(), Arc::clone(keys), frame, valid, slices, kept))
     }
 
-    fn kept_valid_until(&self, valid: ValidSlice) -> i64 {
-        self.total_time.filter(|time| time.frame.moving_valid_time).map_or(valid.to, |_| i64::MAX)
-    }
-
     fn kept_count_for_entry(
         section: &SectionKey,
         keys: &Footprint,
-        valid_until: i64,
         observed: &mut BTreeSet<(Vec<u8>, i64, u64)>,
         entry: &SignedEntry,
         kept_at: &mut impl FnMut(&SectionKey, &[u8], Timestamp, u64) -> Option<u64>,
     ) -> Option<KeptCount> {
         let (place, _) = split_ordered_component(&entry.key)?;
         let key = ordered_component(&place);
-        if entry.time >= valid_until || !keys.contains_candidate(&key)
-            || !observed.insert((place.clone(), entry.time, entry.at))
-        {
+        if !keys.contains_candidate(&key) || !observed.insert((place.clone(), entry.time, entry.at)) {
             return None;
         }
         let at = Timestamp(entry.time);
@@ -468,11 +459,11 @@ impl<A: Clone> DerivedFootprint<A> {
     ) -> Vec<KeptCount> where A: SummaryMatch {
         let Some((section, summary, keys)) = self.summary_projection() else { return Vec::new(); };
         if !summary.receives_kept_counts() { return Vec::new(); }
-        let valid_until = self.kept_valid_until(valid);
+        let moving = self.total_time.is_some_and(|time| time.frame.moving_valid_time);
         let mut observed = BTreeSet::new();
         writes.get(section).into_iter().flatten()
-            .filter(|entry| entry.sign == Sign::Minus)
-            .filter_map(|entry| Self::kept_count_for_entry(section, keys, valid_until, &mut observed, entry, &mut kept_at))
+            .filter(|entry| witness_step::kept_retraction(entry.sign == Sign::Minus, entry.time, valid.to, moving))
+            .filter_map(|entry| Self::kept_count_for_entry(section, keys, &mut observed, entry, &mut kept_at))
             .collect()
     }
 
@@ -1085,6 +1076,15 @@ mod tests {
         assert!(footprint.kept_counts(&delta, all, |_, _, _, _| None).is_empty());
         let mut matcher = footprint.matcher(Use::Live);
         assert_eq!(matcher.commit_with_kept(&delta, Some((&section, 2)), |_, _| true), Effect::Recheck);
+    }
+
+    #[test]
+    fn only_a_moving_total_admits_retractions_at_the_fixed_end() {
+        assert!(witness_step::kept_retraction(true, 19, 20, false));
+        assert!(!witness_step::kept_retraction(true, 20, 20, false));
+        assert!(witness_step::kept_retraction(true, 20, 20, true));
+        assert!(!witness_step::kept_retraction(false, 19, 20, true));
+        assert!(!witness_step::kept_retraction(true, i64::MAX, 20, true));
     }
 
     #[test]

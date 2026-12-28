@@ -116,7 +116,8 @@
     "proof::laws::names_generation_and_forget_sound": "verification/verus/w9_cilq_steps/laws.rs",
     "proof::laws::parameters_bounds_and_split_sound": "verification/verus/w9_cilq_steps/laws.rs",
     "proof::executor_step::restore_collection": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
-    "proof::witness_step::prefixed_member": "rust/crates/index-witness/src/witness/witness_step.rs"
+    "proof::witness_step::prefixed_member": "rust/crates/index-witness/src/witness/witness_step.rs",
+    "proof::witness_step::kept_retraction": "rust/crates/index-witness/src/witness/witness_step.rs"
   },
   "controls": {
     "w9_control_rotation_ask": {
@@ -1730,6 +1731,23 @@
         {
           "file": "rust/crates/index-witness/src/witness/witness_step.rs",
           "function": "prefixed_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_retraction_includes_end": {
+      "defect": "An entry at the exclusive end of the valid window contributes a count.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/witness_step.rs",
+          "find": "minus && time < until",
+          "replace": "minus && time <= until"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/witness_step.rs",
+          "function": "kept_retraction",
           "category": "postcondition not satisfied"
         }
       ]
