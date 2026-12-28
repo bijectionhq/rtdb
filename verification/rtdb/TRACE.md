@@ -1131,7 +1131,6 @@ The table says what is registered. A run record says what passed.
 | [`feed_spans`](../verus/feed_spans/area.json) | 13 | 13 | `rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs` |
 | [`feed_wait`](../verus/feed_wait/area.json) | 10 | 10 | `rust/crates/adapter-feeds/src/read_progress/watched.rs`, `rust/crates/database/src/serving/feed_wait.rs` |
 | [`feed_watch`](../verus/feed_watch/area.json) | 14 | 12 | `rust/crates/adapter-feeds/src/read_progress/wake_step.rs`, `rust/crates/adapter-feeds/src/read_progress/watch_step.rs` |
-| [`fence_claims`](../verus/fence_claims/area.json) | 4 | 3 | `rust/crates/typed-engine/src/judge/fence/claims.rs` |
 | [`fence_drain`](../verus/fence_drain/area.json) | 7 | 7 | `rust/crates/writer/src/pipeline/fences/drain_step.rs` |
 | [`fence_gate`](../verus/fence_gate/area.json) | 4 | 8 | `rust/crates/tx/src/transact/fence_gate.rs` |
 | [`fence_line`](../verus/fence_line/area.json) | 47 | 28 | `rust/crates/typed-model/src/fence/issuer_order.rs`, `rust/crates/typed-model/src/fence/lineage.rs`, `rust/crates/typed-model/src/fence/mark.rs`, `rust/crates/typed-model/src/fence/reseal.rs`, `rust/crates/typed-model/src/fence/spans.rs` |

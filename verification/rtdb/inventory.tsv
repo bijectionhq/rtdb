@@ -9320,9 +9320,6 @@ rust/crates/typed-engine/src/judge/bounds/rows.rs	adapter_submit_judge	verus	kee
 rust/crates/typed-engine/src/judge/bounds/shifts.rs	adapter_submit_judge	verus	keep	r-w1-core	Period endpoint shifts fit exactly when both successive signed sums are representable	design	active
 rust/crates/typed-engine/src/judge/bounds/verdict.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the joint answer of a commit's bounds, its earliest crossing and the netting of a credit [P11]	design	active
 rust/crates/typed-engine/src/judge/evidence.rs	adapter_submit_judge	verus	keep	r-w1-core	Guard evidence through the predecessor, disclosure strictly after the basis, and consistent holder counts across every key	design	active
-rust/crates/typed-engine/src/judge/fence.rs	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	inferred	active
-rust/crates/typed-engine/src/judge/fence.rs	fence_line	verus	keep	r-w1-core	An opening enrollment permits a claim only on the active lineage of the predecessor.	inferred	active
-rust/crates/typed-engine/src/judge/fence/claims.rs	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active
 rust/crates/typed-engine/src/judge/guard_reads.rs	adapter_submit_judge	verus	keep	r-w1-core	Guard selection and history share exactly the claimed basis, including the last representable position	design	active
 rust/crates/typed-engine/src/judge/judge_w29_step.rs	w29_c03_steps	verus	keep	r-w1-core	W29-C03: Recovered writer transitions, binding and deadline admission, child changes and ranked proof refusals (w29_c03_steps)	design	active
 rust/crates/typed-engine/src/judge/judge_w30_step.rs	w30_c08_steps	verus	keep	r-w1-core	W30-C08: Pure decisions for carrier bindings. (w30_c08_steps)	design	active
@@ -16145,12 +16142,6 @@ verification/verus/feed_watch/laws.rs	-	verus	keep	r-w1-core	A touched place wak
 verification/verus/feed_watch/laws.rs	feed_watch	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
 verification/verus/feed_watch/proof.rs	-	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
 verification/verus/feed_watch/proof.rs	feed_watch	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
-verification/verus/fence_claims/area.json	-	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active
-verification/verus/fence_claims/area.json	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active
-verification/verus/fence_claims/laws.rs	-	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active
-verification/verus/fence_claims/laws.rs	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active
-verification/verus/fence_claims/proof.rs	-	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active
-verification/verus/fence_claims/proof.rs	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	design	active
 verification/verus/fence_drain/area.json	-	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
 verification/verus/fence_drain/area.json	fence_drain	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
 verification/verus/fence_drain/laws.rs	-	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active

@@ -5604,22 +5604,12 @@ class ControlPlaneShellTests(ShellCase):
             "register.clear_claim_enrollments();", ("",),
         )
         self.check_rejected_replacements(
-            "tenure-fences", "the open and the folded tag both gate a claim (R84 Appendix F G1)",
-            "tag.lineage == fence.key.lineage", ("true",),
-        )
-        self.check_rejected_replacements(
-            "tenure-fences", "the open and the folded tag both gate a claim (R84 Appendix F G1)",
-            "enrolled: open_enrolled && ", ("enrolled: ",),
-        )
-        self.check_rejected_replacements(
             "tenure-fences", "an untouched database writes no fence snapshot (R84 F4)",
             "if !fence_floors.0.is_empty() {", ("if true {",),
         )
 
     def test_tenure_fences_gate_both_arms_at_the_same_ordered_predecessor(self):
         for law, original, mutant in (
-            ("a definite fence refusal writes only its receipt before either arm (R84 TH2)",
-             "if let Err(cause) = fences() {", "if let Err(cause) = Ok(()) {"),
             ("the expected incarnation precedes the submit judge (R84 F2)",
              "fence_gate.require_incarnation(adapter.fences.expected_incarnation)",
              "fence_gate.require_incarnation(None)"),

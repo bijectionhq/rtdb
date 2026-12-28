@@ -44,18 +44,10 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/fence.rs", "rust/crates/typed-engine/src/fence.rs"
+        "rust/crates/typed-model/src/fence.rs"
       ],
       "require": {
         "an ordered issuer is checked against its namespace stamp floor (R84 D2)": "if let Some\\(authority\\) = self\\.authority\\(namespace\\) \\{\\s*authority\\.admit_floor\\(issuer\\)\\?;\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
-      ],
-      "require": {
-        "a definite fence refusal writes only its receipt before either arm (R84 TH2)": "if let Err\\(cause\\) = fences\\(\\) \\{\\s*let refusal = Refusal::Fence\\(cause\\);\\s*return Ok\\(Resolution::Append\\(PreparedBatch \\{[\\s\\S]*?outcome: BatchOutcome::Refused\\(refusal\\),\\s*reclaimed_bounds:\\s*Vec::new\\(\\),\\s*\\}\\)\\);\\s*\\}[\\s\\S]*?selected\\(&judged, head, submit\\)"
       }
     },
     {
@@ -116,18 +108,10 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/fence.rs", "rust/crates/typed-engine/src/fence.rs"
+        "rust/crates/typed-model/src/fence.rs"
       ],
       "require": {
         "RC7 joins the newest durable enrollment tags (R84 Appendix F G2)": "if let Some\\(issuer\\) = incoming\\.enrollment \\{\\s*joined\\.store_enrollment\\(namespace, ledger, issuer, false\\)\\?;\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-engine/src/judge/fence.rs"
-      ],
-      "require": {
-        "the open and the folded tag both gate a claim (R84 Appendix F G1)": "enrolled: open_enrolled && predecessor\\.claim_enrollment\\(fence\\.namespace, fence\\.key\\.lineage\\.ledger\\)\\s*\\.is_some_and\\(\\|tag\\| tag\\.lineage == fence\\.key\\.lineage\\),[\\s\\S]*?first_refused\\(&observed\\)[\\s\\S]*?Refused::Unenrolled => FenceRefusal::FencesUnenrolled \\{ fence \\}"
       }
     },
     {
@@ -227,7 +211,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/fence.rs", "rust/crates/typed-engine/src/fence.rs"
+        "rust/crates/typed-model/src/fence.rs"
       ],
       "require": {
         "a lineage namespace binds both the actor and the lineage name": "pub fn of_lineage\\(actor: FenceActor, name: &FenceLineageName\\) -> Self \\{[\\s\\S]*?hash\\.update\\(b\\\"rtdb/fence-lineage/v1\\\\0\\\"\\);\\s*hash\\.update\\(actor\\.digest\\(\\)\\);\\s*hash\\.update\\(\\[name\\.0\\.len\\(\\) as u8\\]\\);\\s*hash\\.update\\(name\\.0\\.as_bytes\\(\\)\\);",

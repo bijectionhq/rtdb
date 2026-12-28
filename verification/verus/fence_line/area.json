@@ -2,8 +2,7 @@
   "summary": "The line of fence lineages and the span of it that one seal takes. Lineages stand by ledger, marker and epoch, and that order is lawful. A range is admitted where it names some lineages of one ledger, and its span takes exactly those. The seal of one lineage takes that lineage alone, ranges that meet leave none between them, and the first lineage of the next ledger ends a ledger only where no ledger stands between the two.",
   "caller_sources": [
     "rust/crates/typed-model/src/fence.rs",
-    "rust/crates/typed-model/src/fence/authority.rs",
-    "rust/crates/typed-engine/src/judge/fence.rs"
+    "rust/crates/typed-model/src/fence/authority.rs"
   ],
   "flags": [
     "--no-external-by-default"

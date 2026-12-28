@@ -4574,10 +4574,10 @@ class TransactionShellTests(ShellCase):
             (judged, "            if assigned >= before {\n                Err(WindowSide::Late)\n            } else {\n                Ok(())\n            }",
              "            if assigned > before {\n                Err(WindowSide::Late)\n            } else {\n                Ok(())\n            }"),
             (judged, "} else if assigned >= before {", "} else if false {"),
-            (appended, "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::submit::HistoryWindow::bounds),\n            time.0,\n        ) {",
-             "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::submit::HistoryWindow::bounds),\n            observed.0,\n        ) {"),
-            (appended, "            time.0,\n        ) {\n            return Ok(Resolution::Append(PreparedBatch {",
-             "            time.0,\n        ) {\n            return Err(Refusal::OutsideWindow(side));\n            #[allow(unreachable_code)]\n            return Ok(Resolution::Append(PreparedBatch {"),
+            (appended, "let outcome = match Self::check_window(submit, time) {",
+             "let outcome = match Self::check_window(submit, observed) {"),
+            (appended, "Err(refusal) => BatchOutcome::Refused(refusal),",
+             "Err(refusal) => return Err(refusal),"),
             (recorded, "position), system_time: batch.time() };", "position), system_time: now };"),
             (recorded, "let effects = reclaim_effects(batch.reclaimed_bounds(), cut)?;",
              "let effects = Vec::new();"),
@@ -4616,7 +4616,7 @@ class TransactionShellTests(ShellCase):
             ),
             (
                 "SubmitJudge::judge_at delegates window short-circuit before guards to judge_step::judge_within",
-                "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::submit::HistoryWindow::bounds),\n            time.0,\n        ) {",
+                "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(rtdb_typed_model::submit::HistoryWindow::bounds),\n            time.0,\n        ) {",
                 "        if let judge_step::WindowDecision::Outside(side) = judge_step::WindowDecision::Admitted {",
             ),
             (

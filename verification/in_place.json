@@ -140902,8 +140902,6 @@
         "rtdb_typed_engine::judge::evidence::holds_once": "rust/crates/typed-engine/src/judge/evidence.rs",
         "rtdb_typed_engine::judge::evidence::is_of_window": "rust/crates/typed-engine/src/judge/evidence.rs",
         "rtdb_typed_engine::judge::evidence::tells_of_an_erase": "rust/crates/typed-engine/src/judge/evidence.rs",
-        "rtdb_typed_engine::judge::fence::claims::first_refused": "rust/crates/typed-engine/src/judge/fence/claims.rs",
-        "rtdb_typed_engine::judge::fence::claims::judged": "rust/crates/typed-engine/src/judge/fence/claims.rs",
         "rtdb_typed_engine::judge::guard_reads::generation_holds": "rust/crates/typed-engine/src/judge/guard_reads.rs",
         "rtdb_typed_engine::judge::guard_reads::reads": "rust/crates/typed-engine/src/judge/guard_reads.rs",
         "rtdb_typed_engine::judge::guard_reads::registry_at": "rust/crates/typed-engine/src/judge/guard_reads.rs",

@@ -67,7 +67,6 @@
         "rust/crates/index/src/projection.rs",
         "rust/crates/typed-memory/src/memory/decided.rs",
         "rust/crates/typed-model/src/fence.rs",
-        "rust/crates/typed-engine/src/fence.rs",
         "rust/crates/typed-model/src/generation_floor/floor.rs",
         "rust/crates/typed-model/src/instant.rs",
         "rust/crates/typed-model/src/model.rs",
