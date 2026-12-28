@@ -41163,7 +41163,9 @@ rust/crates/value/src/id.rs	cell	shell	reads the first eight bytes of the iid as
 rust/crates/value/src/id.rs	derived	shell	joins the cell of the base row and eight bytes of the digest (shells/one-placer.json)
 rust/crates/value/src/id.rs	eq	shell	certified: keys_alike decides; compares the tables and the keyings
 rust/crates/value/src/id.rs	fmt	shell	writes the text of the value
+rust/crates/value/src/id.rs	from	shell	Converts between String and Keyword through from_name and into_text.
 rust/crates/value/src/id.rs	from_handle_bytes	shell	certified: split and uuid_bytes decide; reads the text of a name
+rust/crates/value/src/id.rs	from_name	shell	Passes the owned spelling from Wording to Keyword::named without parsing it.
 rust/crates/value/src/id.rs	from_slice	shell	certified: exactly decides; words the refusal
 rust/crates/value/src/id.rs	from_subkey	shell	certified: seed_word and seed_half take the bytes; reads each as a number
 rust/crates/value/src/id.rs	hll_hash	shell	certified: low_word takes the word; runs the keyed hash
@@ -41179,6 +41181,7 @@ rust/crates/value/src/id.rs	place	shell	RowKeying forwards to RowIids, which pas
 rust/crates/value/src/id.rs	place_of	shell	TableIids forwards the class and locality to LineageKeying, where PlacementClass::place decides whether to request a prefix
 rust/crates/value/src/id.rs	placed	shell	passes the supplied four-byte prefix and the home IID to Iid::placed
 rust/crates/value/src/id.rs	retained_bytes	shell	reads the capacity of the value
+rust/crates/value/src/id.rs	schema_and_table	shell	Displays the stored schema and table separated by a slash.
 rust/crates/value/src/id.rs	states	shell	is_stated decides; reads the place where the locality is known
 rust/crates/value/src/id.rs	uuid	shell	parse_str decides; words the refusal
 rust/crates/value/src/id.rs	validate	shell	certified: declarable decides; words the refusal
@@ -41190,6 +41193,7 @@ rust/crates/value/src/index_key/ranges.rs	from	shell	Passes one range to of.
 rust/crates/value/src/index_key/ranges.rs	of	shell	Sorts the open ranges and appends or lengthens the last one as touches and ends_later say.
 rust/crates/value/src/instant_text.rs	as_micros	shell	hands both parts of an instant to Timestamp::from_epoch_parts
 rust/crates/value/src/instant_text.rs	exact_ticks	shell	names the refusal of exact_ticks over calendar_step::epoch_nanos_at
+rust/crates/value/src/instant_text.rs	from	shell	Copies an instant into its serialization fields or uses Timestamp::epoch_parts and iso_step::unsigned_nanos for the two fields.
 rust/crates/value/src/instant_text.rs	invalid	shell	names the refusal of an instant's text
 rust/crates/value/src/instant_text.rs	is_date	shell	iso-clocks binds the stripped year and the original first byte to date_fields
 rust/crates/value/src/instant_text.rs	new	shell	refuses nanoseconds for which calendar_step::within_second does not stand
@@ -41207,6 +41211,7 @@ rust/crates/value/src/key_id.rs	of	shell	Hashes the complete unit under the eras
 rust/crates/value/src/key_id.rs	of_marker_id	shell	takes an id of 32 bytes as the digest that it is
 rust/crates/value/src/key_id.rs	require_application_column	shell	one comparison with the reserved name, then its refusal
 rust/crates/value/src/key_id.rs	untyped_row_keeps_units	shell	one fixed refusal
+rust/crates/value/src/key_range.rs	from	shell	Moves both range endpoints into the Serde fields without altering the optional end.
 rust/crates/value/src/key_range.rs	try_from	shell	key-range requires decoded fields to pass through the checked constructor
 rust/crates/value/src/keyed.rs	enter	shell	keyed-adapters checks the wiring only, the adapter forwards the stored item to set_enter or decodes the displaced persistent item with is_new
 rust/crates/value/src/keyed.rs	first_where	shell	Passes both cuts to bounds and lends the map range to first_in_bounds, which handles rejection and scans for the first match.
@@ -41218,6 +41223,7 @@ rust/crates/value/src/keyed.rs	none	shell	keyed-adapters checks the wiring only,
 rust/crates/value/src/keyed.rs	set	shell	keyed-adapters checks the wiring only, the adapter passes the supplied entry to map_replace or inserts it under the stored form of its key
 rust/crates/value/src/keyed.rs	take	shell	keyed-adapters checks the wiring only, the adapter returns the entry removed by OrdMap at the supplied key
 rust/crates/value/src/keyed.rs	with_ref	shell	lends the stored form of a key to one call
+rust/crates/value/src/lawful_keys.rs	from	shell	Wraps the sixteen bytes supplied by Uuid::into_bytes in UuidKey.
 rust/crates/value/src/list_value.rs	admit_signed	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/value/src/list_value.rs	all_f32_or_null	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/value/src/list_value.rs	all_f64_or_null	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
@@ -41283,6 +41289,7 @@ rust/crates/value/src/list_value.rs	utf8	shell	thin packed list-value wrapper de
 rust/crates/value/src/list_value.rs	value	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/value/src/list_value.rs	values_mut	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/value/src/list_value.rs	view	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
+rust/crates/value/src/list_value.rs	with_capacity	shell	Forwards the requested capacity to NumericListBuilder::new and wraps the empty builder.
 rust/crates/value/src/logical.rs	absent_contribution	shell	Traverses logical types and assembles ordered legs around logical_step
 rust/crates/value/src/logical.rs	add_leg	shell	Traverses logical types and assembles ordered legs around logical_step
 rust/crates/value/src/logical.rs	all_legs_match	shell	Traverses logical types and assembles ordered legs around logical_step
@@ -41432,6 +41439,7 @@ rust/crates/value/src/order.rs	as_borrowed_interval	shell	thin OrderKey wrapper 
 rust/crates/value/src/order.rs	as_borrowed_oid_or_collection	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	as_borrowed_temporal	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	check_interval_comparability	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
+rust/crates/value/src/order.rs	cmp	shell	Forwards both stored floating point values to float_order::cmp_f64 in operand order.
 rust/crates/value/src/order.rs	compare	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	compare_extremum_values	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	compare_key	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
@@ -41474,6 +41482,8 @@ rust/crates/value/src/order.rs	from_arrow_union	shell	thin OrderKey wrapper dele
 rust/crates/value/src/order.rs	from_arrow_unsigned_int	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	from_arrow_value	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	from_day	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
+rust/crates/value/src/order.rs	from_duration	shell	Wraps the nanoseconds returned by TimeUnit::nanos in DurationNanos.
+rust/crates/value/src/order.rs	from_time	shell	Wraps the nanoseconds returned by TimeUnit::nanos in TimeNanos.
 rust/crates/value/src/order.rs	from_timestamp	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	from_value	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	from_value_bytes_oid	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
@@ -41492,9 +41502,11 @@ rust/crates/value/src/order.rs	into_owned_interval	shell	thin OrderKey wrapper d
 rust/crates/value/src/order.rs	into_owned_oid_or_collection	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	into_owned_temporal	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	negative_zero	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
+rust/crates/value/src/order.rs	new	shell	Wraps the bits canonicalized by float_bits::numeric for TotalF64 or copies the two supplied flags for Direction.
 rust/crates/value/src/order.rs	nodes_tie	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	not_distinct	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	number_in	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
+rust/crates/value/src/order.rs	partial_cmp	shell	Returns the total comparison of the two TotalF64 operands in Some.
 rust/crates/value/src/order.rs	place	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	precedes	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
 rust/crates/value/src/order.rs	predicate	shell	thin OrderKey wrapper delegating pure row bounds, union indexing, negative-zero, null/cross-family predicate, and temporal fast-path decisions to order_step/key/node/placed/settled/number
@@ -41534,6 +41546,7 @@ rust/crates/value/src/ordered.rs	take	shell	thin ordered-collection wrapper over
 rust/crates/value/src/ordered.rs	with_capacity	shell	thin ordered-collection wrapper over IndexMap/IndexSet delegating pure allocation bounds, slot/capacity guards, and sort/compare short-circuits to ordered_step
 rust/crates/value/src/ordered_hex.rs	invalid_storage_key	shell	attaches the invalid key text to the fixed INVALID_KEY refusal
 rust/crates/value/src/ordered_hex.rs	parse_lex_hex	shell	shortest::read_either_case decides on every input byte and its absence maps to invalid_storage_key
+rust/crates/value/src/ordered_hex.rs	parse_simple_uuid	shell	Passes the original bytes to fixed::decode_id and wraps the accepted array in a UUID.
 rust/crates/value/src/page_layout.rs	chunk_count	shell	thin shell delegating paging layout rules to verified layout_step
 rust/crates/value/src/page_layout.rs	fixed	shell	thin shell delegating paging layout rules to verified layout_step
 rust/crates/value/src/page_layout.rs	invalid	shell	Wraps the supplied layout diagnostic in the PAGE_LAYOUT anomaly.
@@ -41609,6 +41622,7 @@ rust/crates/value/src/spatial_geometry.rs	measured	shell	cuts eight bytes off fo
 rust/crates/value/src/sql_time.rs	date_field_message	shell	month_index, day_possible, day_exists and leap_day decide; words the refusal
 rust/crates/value/src/sql_time.rs	date_fields	shell	date_sized decides; splits the text and reads its numbers
 rust/crates/value/src/sql_time.rs	fraction_nanos	shell	calendar_step::all_digits and fraction_scale decide
+rust/crates/value/src/sql_time.rs	has_zone	shell	Passes zone and offset presence to names_zone.
 rust/crates/value/src/sql_time.rs	instant	shell	offset_decides decides; resolves the offset or the zone
 rust/crates/value/src/sql_time.rs	instant_and_zone	shell	projects the zone of the text and resolves the instant with it
 rust/crates/value/src/sql_time.rs	into_anomaly	shell	words the refusal of a timestamp
@@ -41771,6 +41785,7 @@ rust/crates/value/src/value.rs	float_bound	shell	value_step::packed_bound sums t
 rust/crates/value/src/value.rs	has_calendar_object	shell	walks the members for a calendar date
 rust/crates/value/src/value.rs	heap_bytes	shell	value_step::inline_bytes, member_bytes and pair_bytes sum the members
 rust/crates/value/src/value.rs	identify	shell	same_value::identify writes the flattened value
+rust/crates/value/src/value.rs	instant	shell	Constructs a timestamp with the supplied ticks, unit and owned zone spelling.
 rust/crates/value/src/value.rs	is_null	shell	names one variant
 rust/crates/value/src/value.rs	is_same	shell	same_value::same decides over the flattened values
 rust/crates/value/src/value.rs	judge_local	shell	the calendar decides over a local time; names the refusal
