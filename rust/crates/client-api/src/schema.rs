@@ -246,12 +246,7 @@ async fn step<D: Database + ?Sized>(database: &D, host: &dyn SchemaHost, wanted:
     let described = describe(database, table).await?;
     match state(&wanted.def, &wanted.def.digest()?, described.as_ref()) {
         TableState::Standing if wanted.visibility.is_none() => return Ok(Step::Stands),
-        TableState::Building(builds) => {
-            if let Some(build) = builds.into_iter().find(|build| matches!(build.failure, Some(StageFailure::Final { .. }))) {
-                return Err(SchemaError::Blocked { table: table.clone(), build });
-            }
-            return Ok(Step::Builds);
-        }
+        TableState::Building(builds) => return build_progress(table, builds),
         _ => {}
     }
     let now = database.witnessed_time().await?;
@@ -264,6 +259,17 @@ async fn step<D: Database + ?Sized>(database: &D, host: &dyn SchemaHost, wanted:
             } else { Step::Again })
         }
         Some(Decision::Refused { refusal, .. }) => Err(SchemaError::Refused { table: table.clone(), refusal }),
+    }
+}
+
+fn build_progress(table: &TableName, builds: Vec<IndexBuild>) -> Result<Step, SchemaError> {
+    let blocked = builds.into_iter().find_map(|build| {
+        let severity = StageFailure::severity(build.failure.as_ref());
+        rtdb_typed_model::read::read_step::stage_blocker_step(severity, build)
+    });
+    match blocked {
+        Some(build) => Err(SchemaError::Blocked { table: table.clone(), build }),
+        None => Ok(Step::Builds),
     }
 }
 

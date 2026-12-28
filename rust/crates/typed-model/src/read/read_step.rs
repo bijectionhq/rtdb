@@ -117,6 +117,18 @@ pub fn stage_failure_replaces(held: FailureSeverity, next: FailureSeverity) -> b
         || (matches!(held, FailureSeverity::Waits) && matches!(next, FailureSeverity::Final))
 }
 
+/// Only a permanent failure blocks the build, and the caller reports that exact build.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> severity is Final,
+    out matches Some(blocked) ==> blocked == build,
+))]
+pub fn stage_blocker_step<T>(severity: FailureSeverity, build: T) -> Option<T> {
+    match severity {
+        FailureSeverity::Final => Some(build),
+        FailureSeverity::Waits | FailureSeverity::None => None,
+    }
+}
+
 /// Whether an ordered candidate executes directly instead of opening a speculative window.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (width > max_prefixes),

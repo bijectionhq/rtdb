@@ -130230,6 +130230,7 @@
         "rtdb_typed_model::read::read_step::restricts_primary": "rust/crates/typed-model/src/read/read_step.rs",
         "rtdb_typed_model::read::read_step::seek_outcome_kind": "rust/crates/typed-model/src/read/read_step.rs",
         "rtdb_typed_model::read::read_step::seek_stops_early": "rust/crates/typed-model/src/read/read_step.rs",
+        "rtdb_typed_model::read::read_step::stage_blocker_step": "rust/crates/typed-model/src/read/read_step.rs",
         "rtdb_typed_model::read::read_step::stage_failure_replaces": "rust/crates/typed-model/src/read/read_step.rs",
         "rtdb_typed_model::read::read_step::text_meta_admitted": "rust/crates/typed-model/src/read/read_step.rs",
         "rtdb_typed_model::read::series::pages::begun": "rust/crates/typed-model/src/read/series/pages.rs",
@@ -131102,6 +131103,20 @@
         "rust/crates/typed-model/src/operators/seek/window.rs"
       ],
       "controls": {
+        "stage_blocker_loses_permanent_failure": {
+          "function": "rtdb_typed_model::read::read_step::stage_blocker_step",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "find": "FailureSeverity::Final => Some(build),",
+          "replace": "FailureSeverity::Final => None,",
+          "defect": "Waits forever on an index build that cannot finish."
+        },
+        "stage_blocker_rejects_retry": {
+          "function": "rtdb_typed_model::read::read_step::stage_blocker_step",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "find": "FailureSeverity::Waits | FailureSeverity::None => None,",
+          "replace": "FailureSeverity::Waits => Some(build), FailureSeverity::None => None,",
+          "defect": "Refuses a build that can still make progress."
+        },
         "fused_staged_overlay": {
           "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::overlay_step",
           "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",

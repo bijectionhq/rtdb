@@ -139,14 +139,17 @@ pub enum StageFailure {
 impl StageFailure {
     pub fn code(&self) -> &str { match self { Self::Final { code, .. } | Self::Waits { code } => code } }
 
-    /// The one of two that a caller acts on: a final one before one that waits.
-    pub fn first(held: Option<Self>, next: Option<Self>) -> Option<Self> {
-        let sev = |s: &Option<Self>| match s {
+    pub fn severity(failure: Option<&Self>) -> read_step::FailureSeverity {
+        match failure {
             None => read_step::FailureSeverity::None,
             Some(Self::Waits { .. }) => read_step::FailureSeverity::Waits,
             Some(Self::Final { .. }) => read_step::FailureSeverity::Final,
-        };
-        if read_step::stage_failure_replaces(sev(&held), sev(&next)) { next } else { held }
+        }
+    }
+
+    /// The one of two that a caller acts on: a final one before one that waits.
+    pub fn first(held: Option<Self>, next: Option<Self>) -> Option<Self> {
+        if read_step::stage_failure_replaces(Self::severity(held.as_ref()), Self::severity(next.as_ref())) { next } else { held }
     }
 }
 

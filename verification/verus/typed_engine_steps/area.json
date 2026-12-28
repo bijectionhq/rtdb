@@ -1,6 +1,7 @@
 {
   "summary": "Pure decision state machines carved from typed submit, read, ranked_state, and typed-memory memory engines: submit scoping/sweep/fence/refusal decisions, ranked-state page/seed/partner/join transitions, read admission/paging/seek/membership decisions, and memory-table feed/visibility/purge/receipt transitions.",
   "caller_sources": [
+    "rust/crates/client-api/src/schema.rs",
     "rust/crates/typed-model/src/submit.rs",
     "rust/crates/typed-model/src/operators/maintained/ranked_state.rs",
     "rust/crates/typed-engine/src/read.rs",
@@ -90,6 +91,7 @@
     "proof::read_step::seek_outcome_kind": "rust/crates/typed-model/src/read/read_step.rs",
     "proof::read_step::seek_stops_early": "rust/crates/typed-model/src/read/read_step.rs",
     "proof::read_step::stage_failure_replaces": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::stage_blocker_step": "rust/crates/typed-model/src/read/read_step.rs",
     "proof::read_step::text_meta_admitted": "rust/crates/typed-model/src/read/read_step.rs",
     "proof::submit_step::admits_canonical_page": "rust/crates/typed-model/src/submit/submit_step.rs",
     "proof::submit_step::admits_stage_expiry": "rust/crates/typed-model/src/submit/submit_step.rs",
@@ -102,6 +104,23 @@
     "proof::submit_step::valid_sweep_key_parts": "rust/crates/typed-model/src/submit/submit_step.rs"
   },
   "controls": {
+    "stage_blocker_rejects_healthy": {
+      "defect": "Reports a permanent failure for a build without a failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "find": "FailureSeverity::Waits | FailureSeverity::None => None,",
+          "replace": "FailureSeverity::Waits => None, FailureSeverity::None => Some(build),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
+          "function": "stage_blocker_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "memory_point_first_slot_is_split": {
       "defect": "The first insertion tries to split a nonexistent bucket.",
       "mutate": [
