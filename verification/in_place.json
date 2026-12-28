@@ -76322,6 +76322,7 @@
         "rtdb_outbound::http_client::http_client_w47_step::admits_server_name": "rust/crates/outbound/src/http_client_w47_step.rs",
         "rtdb_outbound::http_client::http_client_w47_step::equal_host_bytes": "rust/crates/outbound/src/http_client_w47_step.rs",
         "rtdb_outbound::http_client::http_client_w47_step::host_byte": "rust/crates/outbound/src/http_client_w47_step.rs",
+        "rtdb_outbound::outbound_step::destination_port": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::export_uri_valid": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::grpc_address_admitted": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::grpc_origin_admitted": "rust/crates/outbound/src/outbound_step.rs",
@@ -76330,12 +76331,14 @@
         "rtdb_outbound::outbound_step::infrastructure_security_admitted": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::is_default_http_port": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::metadata_path_valid": "rust/crates/outbound/src/outbound_step.rs",
+        "rtdb_outbound::outbound_step::origin_matches": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::plaintext_connection_admitted": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::resolved_port_matches": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::response_body_charge": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::scheme_matches_security": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::secret_requires_tls": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::timeout_duration_valid": "rust/crates/outbound/src/outbound_step.rs",
+        "rtdb_outbound::outbound_step::timeout_wire_millis": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::trust_anchors_non_empty": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::outbound_step::url_credentials_absent": "rust/crates/outbound/src/outbound_step.rs",
         "rtdb_outbound::refresh::life_step::of_file": "rust/crates/outbound/src/refresh/life_step.rs",
@@ -76399,6 +76402,12 @@
           "find": "    (!is_https && port == 80) || (is_https && port == 443)\n}",
           "replace": "    port == 80 || (is_https && port == 443)\n}"
         },
+        "outbound_destination_allows_zero": {
+          "function": "rtdb_outbound::outbound_step::destination_port",
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "Some(0) => None,",
+          "replace": "Some(0) => Some(0),"
+        },
         "outbound_export_uri_allows_fragment": {
           "function": "rtdb_outbound::outbound_step::export_uri_valid",
           "file": "rust/crates/outbound/src/outbound_step.rs",
@@ -76441,6 +76450,24 @@
           "find": "pub fn metadata_path_valid(starts_with_slash: bool, starts_with_double_slash: bool) -> bool {\n    starts_with_slash && !starts_with_double_slash\n}",
           "replace": "pub fn metadata_path_valid(starts_with_slash: bool, starts_with_double_slash: bool) -> bool {\n    starts_with_slash\n}"
         },
+        "outbound_origin_ignores_host": {
+          "function": "rtdb_outbound::outbound_step::origin_matches",
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "left.0 == right.0 && left.1 == right.1 && left.2 == right.2",
+          "replace": "left.0 == right.0 && left.2 == right.2"
+        },
+        "outbound_origin_ignores_port": {
+          "function": "rtdb_outbound::outbound_step::origin_matches",
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "left.0 == right.0 && left.1 == right.1 && left.2 == right.2",
+          "replace": "left.0 == right.0 && left.1 == right.1"
+        },
+        "outbound_origin_ignores_scheme": {
+          "function": "rtdb_outbound::outbound_step::origin_matches",
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "left.0 == right.0 && left.1 == right.1 && left.2 == right.2",
+          "replace": "left.1 == right.1 && left.2 == right.2"
+        },
         "outbound_plaintext_always_admitted": {
           "function": "rtdb_outbound::outbound_step::plaintext_connection_admitted",
           "file": "rust/crates/outbound/src/outbound_step.rs",
@@ -76482,6 +76509,12 @@
           "file": "rust/crates/outbound/src/outbound_step.rs",
           "find": "    secs > 0 || nanos > 0\n}",
           "replace": "    true\n}"
+        },
+        "outbound_timeout_overflow_wraps": {
+          "function": "rtdb_outbound::outbound_step::timeout_wire_millis",
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "if millis > u64::MAX as u128 { u64::MAX } else { millis as u64 }",
+          "replace": "millis as u64"
         },
         "outbound_trust_anchors_allows_empty": {
           "function": "rtdb_outbound::outbound_step::trust_anchors_non_empty",

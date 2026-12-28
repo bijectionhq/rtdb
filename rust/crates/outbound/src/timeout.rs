@@ -43,13 +43,23 @@ impl TryFrom<u64> for NonZeroTimeout {
 
 impl From<NonZeroTimeout> for u64 {
     fn from(value: NonZeroTimeout) -> Self {
-        u64::try_from(value.0.as_millis()).unwrap_or(u64::MAX)
+        crate::outbound_step::timeout_wire_millis(value.0.as_millis())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wire_timeouts_saturate_only_above_the_last_representable_millisecond() {
+        for millis in [1, u64::MAX - 1, u64::MAX] {
+            assert_eq!(u64::from(NonZeroTimeout::from_millis(millis).unwrap()), millis);
+        }
+        let beyond = Duration::from_millis(u64::MAX) + Duration::from_millis(1);
+        assert_eq!(u64::from(NonZeroTimeout::new(beyond).unwrap()), u64::MAX);
+        assert_eq!(u64::from(NonZeroTimeout::new(Duration::MAX).unwrap()), u64::MAX);
+    }
 
     #[test]
     fn non_zero_timeout_refuses_zero() {

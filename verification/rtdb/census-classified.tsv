@@ -24554,8 +24554,8 @@ rust/crates/outbound/src/egress.rs	egress_denied	shell	Attaches the outbound egr
 rust/crates/outbound/src/egress.rs	exact_hosts	shell	collects the given hosts as exact rules beside the defaults of the policy
 rust/crates/outbound/src/egress.rs	for_port	shell	restates the grant as a policy of bijection_outbound, which decides; an empty list of ports becomes the port that is asked for
 rust/crates/outbound/src/egress.rs	http_authority	shell	Uses is_default_http_port to omit the standard port and brackets IPv6 hosts.
-rust/crates/outbound/src/egress.rs	parse_http	shell	Parses an HTTP or HTTPS URL with host and nonzero port, applies url_credentials_absent and retains the path and query.
-rust/crates/outbound/src/egress.rs	same_origin	shell	Compares the parsed scheme, host and port without the request path or query.
+rust/crates/outbound/src/egress.rs	parse_http	shell	Parses HTTP or HTTPS, applies url_credentials_absent and destination_port, and retains the host, path and query.
+rust/crates/outbound/src/egress.rs	same_origin	shell	Passes each parsed scheme, host and effective port to origin_matches without the path or query.
 rust/crates/outbound/src/egress.rs	uri	shell	spells the parts of an admitted destination as a URI; the http crate refuses a bad one
 rust/crates/outbound/src/errors.rs	failure_kind	shell	Projects the transport error variant without its diagnostic payload.
 rust/crates/outbound/src/errors.rs	outbound	shell	Binds the report from classify to a typed anomaly and preserves the original message.
@@ -24599,7 +24599,7 @@ rust/crates/outbound/src/security.rs	from_pem	shell	Decodes and validates the PE
 rust/crates/outbound/src/security.rs	is_verified_tls	shell	Projects the VerifiedTls variant tag.
 rust/crates/outbound/src/security.rs	new	shell	Checks the certificate count with trust_anchors_non_empty before storing the roots.
 rust/crates/outbound/src/security.rs	require_tls_for_password	shell	Applies secret_requires_tls and reports a typed TLS refusal.
-rust/crates/outbound/src/timeout.rs	from	shell	Encodes a timeout as milliseconds saturated to the unsigned wire range.
+rust/crates/outbound/src/timeout.rs	from	shell	Projects whole milliseconds from the duration for timeout_wire_millis to saturate.
 rust/crates/outbound/src/timeout.rs	from_millis	shell	Converts milliseconds to Duration for NonZeroTimeout::new.
 rust/crates/outbound/src/timeout.rs	from_secs	shell	Converts seconds to Duration for NonZeroTimeout::new.
 rust/crates/outbound/src/timeout.rs	new	shell	Applies timeout_duration_valid to the duration components before wrapping the value.

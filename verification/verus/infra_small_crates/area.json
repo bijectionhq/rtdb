@@ -100,6 +100,9 @@
     "proof::observe_step::sample_step_allows": "rust/crates/observe/src/observe_step.rs",
     "proof::observe_step::nonempty_database_tag": "rust/crates/observe/src/observe_step.rs",
     "proof::outbound_step::timeout_duration_valid": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::timeout_wire_millis": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::destination_port": "rust/crates/outbound/src/outbound_step.rs",
+    "proof::outbound_step::origin_matches": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::url_credentials_absent": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::is_default_http_port": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::scheme_matches_security": "rust/crates/outbound/src/outbound_step.rs",
@@ -1208,6 +1211,91 @@
         {
           "file": "rust/crates/outbound/src/outbound_step.rs",
           "function": "timeout_duration_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_timeout_overflow_wraps": {
+      "defect": "Timeouts beyond the wire range wrap to a shorter delay.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "if millis > u64::MAX as u128 { u64::MAX } else { millis as u64 }",
+          "replace": "millis as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "timeout_wire_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_destination_allows_zero": {
+      "defect": "An explicit zero port reaches the destination.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "Some(0) => None,",
+          "replace": "Some(0) => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "destination_port",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_origin_ignores_scheme": {
+      "defect": "A grant crosses schemes at a fixed host and port.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "left.0 == right.0 && left.1 == right.1 && left.2 == right.2",
+          "replace": "left.1 == right.1 && left.2 == right.2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "origin_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_origin_ignores_host": {
+      "defect": "A grant reaches a different host on the same port.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "left.0 == right.0 && left.1 == right.1 && left.2 == right.2",
+          "replace": "left.0 == right.0 && left.2 == right.2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "origin_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outbound_origin_ignores_port": {
+      "defect": "A grant reaches a different port on the same host.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "find": "left.0 == right.0 && left.1 == right.1 && left.2 == right.2",
+          "replace": "left.0 == right.0 && left.1 == right.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/outbound_step.rs",
+          "function": "origin_matches",
           "category": "postcondition not satisfied"
         }
       ]

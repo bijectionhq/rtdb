@@ -89,7 +89,7 @@ impl Destination {
         }
         let host = url.host_str().ok_or_else(|| egress_denied("Outbound URL is missing host"))?
             .trim_start_matches('[').trim_end_matches(']');
-        let port = url.port_or_known_default().filter(|port| *port != 0)
+        let port = crate::outbound_step::destination_port(url.port_or_known_default())
             .ok_or_else(|| egress_denied("Outbound URL requires a non-zero port"))?;
         let path = match url.query() {
             Some(query) => format!("{}?{query}", url.path()),
@@ -106,7 +106,10 @@ impl Destination {
     }
 
     pub(crate) fn same_origin(&self, other: &Self) -> bool {
-        (self.scheme, self.host(), self.port) == (other.scheme, other.host(), other.port)
+        crate::outbound_step::origin_matches(
+            (self.scheme == DestinationScheme::Https, self.host(), self.port),
+            (other.scheme == DestinationScheme::Https, other.host(), other.port),
+        )
     }
 
     pub(crate) fn http_authority(&self) -> String {
@@ -145,6 +148,22 @@ impl Destination {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn origin_grants_match_the_normalized_host_scheme_and_effective_port() {
+        let grant = Destination::parse_http("https://API.example.com:443/a").unwrap();
+        assert!(grant.same_origin(&Destination::parse_http("https://api.example.com/b?q=1").unwrap()));
+        for url in [
+            "http://api.example.com:443/a",
+            "https://sub.api.example.com/a",
+            "https://api.example.com:444/a",
+        ] {
+            assert!(!grant.same_origin(&Destination::parse_http(url).unwrap()), "{url}");
+        }
+        assert_eq!(Destination::parse_http("https://api.example.com:0").unwrap_err().code, crate::errors::OUTBOUND_EGRESS);
+        assert_eq!(crate::outbound_step::destination_port(None), None);
+        assert_eq!(crate::outbound_step::destination_port(Some(u16::MAX)), Some(u16::MAX));
+    }
 
     #[test]
     fn default_egress_policy_denies_all_and_blocks_metadata_and_loopback() {

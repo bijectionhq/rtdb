@@ -15,12 +15,41 @@ pub fn timeout_duration_valid(secs: u64, nanos: u32) -> bool {
     secs > 0 || nanos > 0
 }
 
+/// Whole milliseconds saturate at the largest timeout the wire can represent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        millis <= u64::MAX ==> out == millis,
+        millis > u64::MAX ==> out == u64::MAX,
+))]
+pub(crate) fn timeout_wire_millis(millis: u128) -> u64 {
+    if millis > u64::MAX as u128 { u64::MAX } else { millis as u64 }
+}
+
 /// Whether an outbound URL carries no embedded userinfo credentials.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (username_empty && !has_password),
 ))]
 pub fn url_credentials_absent(username_empty: bool, has_password: bool) -> bool {
     username_empty && !has_password
+}
+
+/// Preserve the URL parser's explicit or default port only when it is nonzero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if port == Some(0u16) { None } else { port },
+))]
+pub(crate) fn destination_port(port: Option<u16>) -> Option<u16> {
+    match port {
+        Some(0) => None,
+        other => other,
+    }
+}
+
+/// Origin grants compare the parsed scheme, normalized host and effective port.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (left.0 == right.0 && left.1@ == right.1@ && left.2 == right.2),
+))]
+pub(crate) fn origin_matches(left: (bool, &str, u16), right: (bool, &str, u16)) -> bool {
+    left.0 == right.0 && left.1 == right.1 && left.2 == right.2
 }
 
 /// Whether `port` is the standard default port for the scheme (`80` for HTTP, `443` for HTTPS).
