@@ -182,3 +182,8 @@ pub(super) fn assignment(target: CommitTarget, plus: Option<i64>) -> Assignment 
         (CommitTarget::From | CommitTarget::To | CommitTarget::Expires, None) => Assignment::NeedsTime,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count > 0))]
+pub(super) fn erase_has_scope(count: usize) -> bool {
+    count != 0
+}

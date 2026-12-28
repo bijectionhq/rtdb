@@ -3588,7 +3588,8 @@
     "rust/crates/adapter-services": {
       "areas_only": [
         "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
-        "rust/crates/adapter-services/src/protocol/status/reason.rs"
+        "rust/crates/adapter-services/src/protocol/status/reason.rs",
+        "rust/crates/adapter-services/src/protocol/native/operation.rs"
       ],
       "required": {
         "rtdb_adapter_services::admin::admin_step::call_named": "rust/crates/adapter-services/src/admin/admin_step.rs",
@@ -4064,6 +4065,7 @@
         "rtdb_adapter_services::protocol::native::native_step::commit_target": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
         "rtdb_adapter_services::protocol::native::native_step::data_frame": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
         "rtdb_adapter_services::protocol::native::native_step::definition": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+        "rtdb_adapter_services::protocol::native::native_step::erase_has_scope": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
         "rtdb_adapter_services::protocol::native::native_step::distinct_entries": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
         "rtdb_adapter_services::protocol::native::native_step::has_bindings": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
         "rtdb_adapter_services::protocol::native::native_step::ordered_frame": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
@@ -4237,6 +4239,12 @@
         "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
       },
       "controls": {
+        "native_empty_erase": {
+          "function": "rtdb_adapter_services::protocol::native::native_step::erase_has_scope",
+          "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+          "find": "fn erase_has_scope(count: usize) -> bool {\n    count != 0",
+          "replace": "fn erase_has_scope(count: usize) -> bool {\n    true"
+        },
         "restore_source_future_frame": {
           "function": "rtdb_adapter_services::verbs::lifecycle::receipt_step::source_frame",
           "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",

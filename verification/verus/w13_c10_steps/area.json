@@ -11,6 +11,8 @@
     "rust/crates/dr-recovery/src/family_head/recovery/image.rs"
   ],
   "flags": [
+    "--cfg",
+    "w13_c10_steps_model",
     "--edition",
     "2024",
     "--no-external-by-default",
@@ -18,6 +20,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::operation::action": "rust/crates/adapter-services/src/protocol/native/operation.rs",
     "proof::arrow_rows_step::vector_width": "rust/crates/typed-model/src/read/arrow_rows_step.rs",
     "proof::arrow_rows_step::propagate_nulls": "rust/crates/typed-model/src/read/arrow_rows_step.rs",
     "proof::arrow_rows_step::encoded_from": "rust/crates/typed-model/src/read/arrow_rows_step.rs",
@@ -89,6 +92,7 @@
     "proof::native_step::refusal_settled": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
     "proof::native_step::receipt": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
     "proof::native_step::definition": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+    "proof::native_step::erase_has_scope": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
     "proof::native_step::outer_debits": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
     "proof::laws::validation_names_both_owners": "verification/verus/w13_c10_steps/laws.rs",
     "proof::topology_step::next_vertex": "rust/crates/geometry/src/topology/topology_step.rs",
@@ -133,6 +137,40 @@
     "proof::native_step::validates": "rust/crates/adapter-services/src/protocol/native/native_step.rs"
   },
   "controls": {
+    "native_empty_erase": {
+      "defect": "Admit an erase without any scope key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+          "find": "fn erase_has_scope(count: usize) -> bool {\n    count != 0",
+          "replace": "fn erase_has_scope(count: usize) -> bool {\n    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+          "function": "erase_has_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floor_as_statement": {
+      "defect": "Reject a floor as a statement instead of routing it to ordered control.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/operation.rs",
+          "find": "Some(Op::Floor(_)) => Action::OrderedFloor,",
+          "replace": "Some(Op::Floor(_)) => Action::Statement,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/operation.rs",
+          "function": "action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "feed_discards_a_floor_signer": {
       "defect": "An unsigned floor release displaces the prior signer.",
       "mutate": [

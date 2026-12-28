@@ -1,5 +1,6 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod native_step;
+mod operation;
 
 use rtdb_adapter_api::carried;
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
@@ -418,48 +419,60 @@ fn lower_mutations(
     mutations: &[proto::Mutation],
     rows: &BTreeMap<TableName, SubmitBatch>,
 ) -> Result<Vec<tx::Mutation>, DataSubmitError> {
-    use proto::mutation::Op;
-    mutations.iter().map(|mutation| Ok(match &mutation.op {
-        Some(Op::Define(wire)) => {
-            let typed_wire::DecodedDefinition { def, visibility, uncovered_fields } = typed_wire::definition(wire)?;
-            use native_step::Definition;
-            match native_step::definition(uncovered_fields.len(), visibility) {
-                Definition::Coverage(visibility) => tx::Mutation::DefineWithCoverage { def, visibility, uncovered_fields },
-                Definition::Governed(visibility) => tx::Mutation::DefineGoverned { def, visibility },
-                Definition::Plain => tx::Mutation::Define(def),
-            }
-        }
-        Some(Op::RequireUnique(wire)) => tx::Mutation::RequireUnique(lower_unique(wire)?),
-        Some(Op::DropTable(drop)) => tx::Mutation::DropTable {
+    use operation::Action;
+    mutations.iter().map(|mutation| Ok(match operation::action(mutation.op.as_ref()) {
+        Action::Define(wire) => lower_definition(wire)?,
+        Action::RequireUnique(wire) => tx::Mutation::RequireUnique(lower_unique(wire)?),
+        Action::DropTable(drop) => tx::Mutation::DropTable {
             table: typed_wire::table(drop.table.as_ref())?,
             permit: permit(&drop.permit_digest)?,
         },
-        Some(Op::Put(put)) => {
+        Action::Row(edit) => lower_row_edit(edit, rows)?,
+        Action::OrderedFloor => return Err(DataSubmitError::RequiresOrderedControl),
+        Action::Statement => return Err(DataSubmitError::Malformed(invalid_request_status("Unexpected statement mutation"))),
+        Action::Missing => return Err(DataSubmitError::Malformed(invalid_request_status("missing adapter mutation"))),
+    })).collect()
+}
+
+fn lower_definition(wire: &proto::TableDef) -> Result<tx::Mutation, Status> {
+    let typed_wire::DecodedDefinition { def, visibility, uncovered_fields } = typed_wire::definition(wire)?;
+    use native_step::Definition;
+    Ok(match native_step::definition(uncovered_fields.len(), visibility) {
+        Definition::Coverage(visibility) => tx::Mutation::DefineWithCoverage { def, visibility, uncovered_fields },
+        Definition::Governed(visibility) => tx::Mutation::DefineGoverned { def, visibility },
+        Definition::Plain => tx::Mutation::Define(def),
+    })
+}
+
+fn lower_delete(delete: &proto::Delete) -> Result<tx::Mutation, Status> {
+    let row = delete.row.as_ref().ok_or_else(|| invalid_request_status("missing adapter delete row"))?;
+    let key = typed_wire::primary_key(&row.primary_key)?;
+    Ok(tx::Mutation::Delete {
+        table: typed_wire::table(row.table.as_ref())?, key,
+        units: scope_keys(&delete.scope_keys)?,
+    })
+}
+
+fn lower_row_edit(
+    edit: operation::RowEdit<'_>, rows: &BTreeMap<TableName, SubmitBatch>,
+) -> Result<tx::Mutation, DataSubmitError> {
+    use operation::RowEdit;
+    Ok(match edit {
+        RowEdit::Put(put) => {
             let (table, row) = lower_put(put, rows)?;
             tx::Mutation::Put { table, row }
         }
-        Some(Op::InstantSeries(edit)) => tx::Mutation::InstantSeries(typed_wire::instant_edit(edit)?),
-        Some(Op::DeleteRow(delete)) => {
-            let row = delete.row.as_ref().ok_or_else(|| invalid_request_status("missing adapter delete row"))?;
-            let key = typed_wire::primary_key(&row.primary_key)?;
-            tx::Mutation::Delete {
-                table: typed_wire::table(row.table.as_ref())?, key,
-                units: scope_keys(&delete.scope_keys)?,
-            }
-        }
-        Some(Op::Retract(retract)) => lower_retract(retract)?,
-        Some(Op::AtomicAdd(delta)) => lower_atomic_add(delta)?,
-        Some(Op::Erase(erase)) => {
-            if erase.scope_keys.is_empty() {
+        RowEdit::InstantSeries(edit) => tx::Mutation::InstantSeries(typed_wire::instant_edit(edit)?),
+        RowEdit::DeleteRow(delete) => lower_delete(delete)?,
+        RowEdit::Retract(retract) => lower_retract(retract)?,
+        RowEdit::AtomicAdd(delta) => lower_atomic_add(delta)?,
+        RowEdit::Erase(erase) => {
+            if !native_step::erase_has_scope(erase.scope_keys.len()) {
                 return Err(DataSubmitError::Malformed(invalid_request_status("An erase needs at least one scope key")));
             }
             tx::Mutation::Erase(tx::EraseScope { scope_keys: erase.scope_keys.iter().map(|unit| unit.to_vec()).collect() })
         }
-        Some(Op::Floor(_)) => return Err(DataSubmitError::RequiresOrderedControl),
-        Some(Op::PutRows(_) | Op::DeleteRows(_) | Op::EraseRows(_) | Op::Declare(_)) =>
-            return Err(DataSubmitError::Malformed(invalid_request_status("Unexpected statement mutation"))),
-        None => return Err(DataSubmitError::Malformed(invalid_request_status("missing adapter mutation"))),
-    })).collect()
+    })
 }
 
 fn lower_atomic_add(d: &proto::AtomicAdd) -> Result<tx::Mutation, Status> {
@@ -512,6 +525,16 @@ mod tests {
             .map(|index| Bytes::copy_from_slice(&index.to_be_bytes())).collect::<Vec<_>>();
         assert!(scope_keys(&keys).is_err());
         assert!(scope_keys(&keys[1..]).is_ok());
+    }
+
+    #[test]
+    fn native_routing_distinguishes_ordered_control_from_malformed_inputs() {
+        use proto::mutation::Op;
+        let lower = |op| lower_mutations(&[proto::Mutation { op }], &BTreeMap::new());
+        assert!(matches!(lower(Some(Op::Floor(Default::default()))), Err(DataSubmitError::RequiresOrderedControl)));
+        for op in [None, Some(Op::Declare(Default::default())), Some(Op::Erase(Default::default()))] {
+            assert!(matches!(lower(op), Err(DataSubmitError::Malformed(_))));
+        }
     }
 
     #[test]

@@ -2625,9 +2625,12 @@ rust/crates/adapter-services/src/protocol/native.rs	from	shell	converts between 
 rust/crates/adapter-services/src/protocol/native.rs	lower_atomic_add	shell	decodes the table and required delta and copies the row, column and bounds
 rust/crates/adapter-services/src/protocol/native.rs	lower_common_guards	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	lower_data_submit	shell	Relays data_frame refusals and its byte charge to the decoder, checks ordered_transaction and binds the admitted transaction to the writer log.
-rust/crates/adapter-services/src/protocol/native.rs	lower_mutations	shell	collects one decoded operation per mutation in wire order and rejects missing operations
+rust/crates/adapter-services/src/protocol/native.rs	lower_definition	shell	Decodes table fields and constructs the coverage form selected by native_step::definition.
+rust/crates/adapter-services/src/protocol/native.rs	lower_delete	shell	Decodes the required row, table, key and scope units of a native delete.
+rust/crates/adapter-services/src/protocol/native.rs	lower_mutations	shell	Collects decoded operations in request order and renders ordered-control, statement and missing-operation outcomes from action.
 rust/crates/adapter-services/src/protocol/native.rs	lower_put	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	lower_retract	shell	converts between native submit fields and the typed transaction representation
+rust/crates/adapter-services/src/protocol/native.rs	lower_row_edit	shell	Forwards each typed row edit to its decoder and checks erase_has_scope before collecting erasure units.
 rust/crates/adapter-services/src/protocol/native.rs	lower_unique	shell	puts each value in the field that names it; open callees: table (adapter-services/src/protocol/fields.rs)
 rust/crates/adapter-services/src/protocol/native.rs	permit	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	reason	shell	converts between native submit fields and the typed transaction representation

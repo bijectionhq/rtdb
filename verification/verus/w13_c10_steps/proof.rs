@@ -17,4 +17,39 @@ mod image_step;
 
 mod laws;
 
+// Payload tokens distinguish requests of the same kind without interpreting their fields.
+mod proto {
+    pub type TableDef = u64;
+    pub type UniqueCondition = u64;
+    pub type DropTable = u64;
+    pub type Put = u64;
+    pub type InstantSeriesEdit = u64;
+    pub type Delete = u64;
+    pub type Retract = u64;
+    pub type AtomicAdd = u64;
+    pub type EraseScope = u64;
+
+    pub mod mutation {
+        pub enum Op {
+            Define(super::TableDef),
+            RequireUnique(super::UniqueCondition),
+            DropTable(super::DropTable),
+            Put(super::Put),
+            InstantSeries(super::InstantSeriesEdit),
+            DeleteRow(super::Delete),
+            Retract(super::Retract),
+            AtomicAdd(super::AtomicAdd),
+            Erase(super::EraseScope),
+            Floor(()),
+            PutRows(()),
+            DeleteRows(()),
+            EraseRows(()),
+            Declare(()),
+        }
+    }
+}
+
+#[path = "../../../rust/crates/adapter-services/src/protocol/native/operation.rs"]
+mod operation;
+
 fn main() {}
