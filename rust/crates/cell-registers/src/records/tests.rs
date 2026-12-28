@@ -809,11 +809,8 @@ async fn a_later_park_replaces_the_kept_seal_and_old_format_is_refused() {
     let cell = Cell::new("cell");
     let db1 = Db(Uuid::from_u128(1));
     assert_eq!(records.parked_seal(&cell, db1).await.unwrap(), None);
-    let older = ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] };
-    let newer = ParkedSeal::FenceBacked(rtdb_log::fence_backed::FenceBacked {
-        writer_epoch: 2,
-        checkpoint: vec![2],
-    });
+    let kept = |writer_epoch, byte| ParkedSeal { writer_epoch, sealed: KeptSeal::decode(&[byte]).unwrap() };
+    let (older, newer) = (kept(1, 1), kept(2, 2));
     for seal in [&older, &newer] {
         let put = records.keep_parked_seal(&cell, db1, seal).await.unwrap();
         assert!(matches!(put, CasOutcome::Applied(_)));

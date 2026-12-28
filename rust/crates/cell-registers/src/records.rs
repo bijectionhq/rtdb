@@ -153,7 +153,9 @@ pub use routes::appender::{AppendDispatch, JournalReply, JournalRequest, RouteAp
 pub use names::RoutePublication;
 pub use routes::{MoveAdmission, MovePhase, MoveRecoveryPage, MoveReservation, NamedMove, Relocation, UnfinishedMove};
 mod database_standing;
-pub use database_standing::{LossIntent, StandingRecord};
+pub use database_standing::{LossIntent, Recorded, RetentionEdit, SeatedWriter, StandingRecord};
+mod retained_history;
+pub use retained_history::{CollectionCandidate, RecordedFloor, RetainedHistory};
 use rtdb_store::register::ScopeRef;
 
 
@@ -482,18 +484,9 @@ pub struct ServingScope {
 /// Evidence retained at a database's newest parked head epoch (`ControlFamily::ParkedSeal`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub enum ParkedSeal {
-    Exact { writer_epoch: u64, sealed: Vec<u8> },
-    FenceBacked(rtdb_log::fence_backed::FenceBacked),
-}
-
-impl ParkedSeal {
-    pub fn writer_epoch(&self) -> u64 {
-        match self {
-            Self::Exact { writer_epoch, .. } => *writer_epoch,
-            Self::FenceBacked(evidence) => evidence.writer_epoch,
-        }
-    }
+pub struct ParkedSeal {
+    pub writer_epoch: u64,
+    pub sealed: KeptSeal,
 }
 
 fn is_zero_u64(v: &u64) -> bool { *v == 0 }
@@ -868,9 +861,9 @@ impl ControlRecords {
         let key = self.parked_seal_key(cell, db)?;
         let reg = self.parked_seals();
         let observed = reg.observe(&key).await?;
-        let held = observed.value().map(ParkedSeal::writer_epoch);
+        let held = observed.value().map(|kept| kept.writer_epoch);
         let same = observed.value().is_some_and(|kept| kept == seal);
-        match parking(held, same, seal.writer_epoch()) {
+        match parking(held, same, seal.writer_epoch) {
             Ruling::Keep => Ok(observed.into_held().map_or(CasOutcome::Conflict, |kept| CasOutcome::Applied(kept.tag))),
             Ruling::Refuse(NewerPark) => Ok(CasOutcome::Conflict),
             Ruling::Write(_) => reg.replace_observed(&observed, seal).await,

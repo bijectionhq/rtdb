@@ -38,3 +38,29 @@ pub(super) fn is_addressed(same_database: bool, revision: u64) -> bool {
 pub(super) fn may_reserve(reserved: bool, order: usize, succeeds_itself: bool) -> bool {
     !reserved && order > 0 && !succeeds_itself
 }
+
+/// Whether a recorded writer is that of the log generation that was read. The epoch alone does not name a generation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (recorded == observed && same_id),
+))]
+pub(super) fn same_generation(recorded: u64, observed: u64, same_id: bool) -> bool {
+    recorded == observed && same_id
+}
+
+/// Whether the writer at the epoch `next` may be recorded over the one at the epoch `held`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!ended && match held { Some(held) => held <= next, None => true }),
+))]
+pub(super) fn may_seat(ended: bool, held: Option<u64>, next: u64) -> bool {
+    match held {
+        Some(held) => !ended && held <= next,
+        None => !ended,
+    }
+}
+
+#[test]
+fn an_older_writer_never_replaces_a_newer_one() {
+    assert!(may_seat(false, Some(4), 5) && may_seat(false, Some(4), 4) && may_seat(false, None, 1));
+    assert!(!may_seat(false, Some(5), 4) && !may_seat(true, None, 1));
+    assert!(same_generation(4, 4, true) && !same_generation(4, 5, true) && !same_generation(4, 4, false));
+}

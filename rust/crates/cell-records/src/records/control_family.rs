@@ -400,7 +400,7 @@ impl ControlFamily {
             ),
             Self::RestoreTimeFence => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "restore-time-fence", 1),
             Self::DatabaseStanding => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "database-standing", 1),
-            Self::ParkedSeal => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
+            Self::ParkedSeal => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 3),
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
             Self::Quarantine => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "quarantine", 1),
 

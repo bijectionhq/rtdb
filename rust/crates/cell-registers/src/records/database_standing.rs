@@ -2,11 +2,16 @@
 //! including when the same service state has since been restored.
 use rtdb_cell_records::records::ControlFamily;
 use rtdb_register_schema::register::RegisterKey;
-use rtdb_store::register::{CasOutcome, Cell, Db, Expected, Register, Tagged};
+use rtdb_log::Generation;
+use rtdb_store::register::{CasOutcome, Cell, Db, Expected, NodeId, Register, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
-use super::ControlRecords;
+use rtdb_domain::time::TimeWindow;
+use rtdb_storage_encoding::coord::Lsn;
+use rtdb_value::timestamp::Timestamp;
+
+use super::{ControlRecords, retained_history::{RecordedFloor, RetainedHistory}};
 use crate::standing::{Standing, StandingEvent, StandingRefusal, TerminalDecision};
 
 #[path = "database_standing_step.rs"]
@@ -32,6 +37,33 @@ impl LossIntent {
     }
 }
 
+/// The node that opened the writer of one log generation. The log alone decides who may append. This names whom to ask or to
+/// succeed, and only while the log is still on that generation.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeatedWriter {
+    pub node: NodeId,
+    /// The key that the node advertises to its peers.
+    #[serde(with = "crate::byte_text")]
+    pub key: [u8; 32],
+    epoch: u64,
+    #[serde(with = "crate::byte_text")]
+    generation: Vec<u8>,
+}
+
+impl SeatedWriter {
+    pub fn new(node: NodeId, key: [u8; 32], generation: Generation) -> Self {
+        Self { node, key, epoch: generation.epoch().0, generation: generation.bytes().to_vec() }
+    }
+
+    pub fn epoch(&self) -> u64 { self.epoch }
+
+    /// Whether this node opened the writer that the log is on at `generation`.
+    pub fn holds(&self, generation: Generation) -> bool {
+        step::same_generation(self.epoch, generation.epoch().0, self.generation == generation.bytes())
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StandingRecord {
@@ -40,8 +72,28 @@ pub struct StandingRecord {
     revision: u64,
     #[serde(with = "crate::byte_text")]
     birth: Option<Vec<u8>>,
+    retained: RetainedHistory,
+    /// `None` until a writer opens, and once it parked.
+    seat: Option<SeatedWriter>,
     #[serde(with = "crate::byte_text")]
     body: Vec<u8>,
+}
+
+/// One change of the retained history.
+#[derive(Clone, Copy, Debug)]
+pub enum RetentionEdit {
+    /// `image_through` is the end of the installed image of a parked database.
+    Raise { floor: RecordedFloor, image_through: Option<Lsn> },
+    Collect { candidate: u64, now: TimeWindow, lease_end: Timestamp },
+    Stamp { namespace: [u8; 32] },
+}
+
+/// What an edit of the retained history or of the seat did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Recorded {
+    /// The record stated it before.
+    Stands,
+    Written(CasOutcome),
 }
 
 impl StandingRecord {
@@ -49,16 +101,60 @@ impl StandingRecord {
     pub fn birth(&self) -> Option<&[u8]> { self.birth.as_deref() }
     pub fn revision(&self) -> u64 { self.revision }
     pub fn standing(&self) -> Result<Standing> { Standing::decode(&self.body) }
+    pub fn retained(&self) -> &RetainedHistory { &self.retained }
+
+    /// The writer of the log generation that was read, where this record names it.
+    pub fn writer_of(&self, generation: Generation) -> Option<&SeatedWriter> {
+        self.seat.as_ref().filter(|seat| seat.holds(generation))
+    }
+
+    /// The record with the writer `seat`, or `None` where it has it. An ended database has no writer, and an older generation
+    /// never replaces a newer one.
+    fn seated(&self, seat: SeatedWriter) -> Result<Option<Self>> {
+        if self.seat.as_ref() == Some(&seat) { return Ok(None); }
+        if !step::may_seat(self.standing()?.is_ended(), self.seat.as_ref().map(SeatedWriter::epoch), seat.epoch()) {
+            return Err(rtdb_log::StorageRefusal::Fenced.anomaly());
+        }
+        self.with_seat(Some(seat)).map(Some)
+    }
+
+    /// The record without the writer of `parked`, or `None` where it names another one or none.
+    fn vacated(&self, parked: Generation) -> Result<Option<Self>> {
+        if self.writer_of(parked).is_none() { return Ok(None); }
+        self.with_seat(None).map(Some)
+    }
+
+    fn with_seat(&self, seat: Option<SeatedWriter>) -> Result<Self> {
+        if self.loss.is_some() { return Err(pending_loss()); }
+        Ok(Self { seat, revision: self.following()?, ..self.clone() })
+    }
+
+    fn following(&self) -> Result<u64> {
+        step::next_revision(self.revision).ok_or_else(|| {
+            Anomaly::from_code(rtdb_log::errors::LOG_EXHAUSTED, "The standing revision is exhausted")
+        })
+    }
+
+    /// The record after `edit`, or `None` where it changes nothing. A reserved loss fixed the revision that it ends.
+    fn retaining(&self, edit: RetentionEdit) -> Result<Option<Self>> {
+        let ended = self.standing()?.is_ended();
+        let next = match edit {
+            RetentionEdit::Raise { floor, image_through } => self.retained.raised(floor, ended, image_through),
+            RetentionEdit::Collect { candidate, now, lease_end } => self.retained.collected(candidate, now, lease_end),
+            RetentionEdit::Stamp { namespace } => self.retained.stamped(namespace),
+        }?;
+        let Some(retained) = next else { return Ok(None) };
+        if self.loss.is_some() { return Err(pending_loss()); }
+        Ok(Some(Self { retained, revision: self.following()?, ..self.clone() }))
+    }
 
     fn next(&self, event: StandingEvent) -> Result<Self> {
         let names = self.loss.as_ref().is_some_and(|intent| event == intent.end());
         let declares_loss = matches!(&event, StandingEvent::End(TerminalDecision::Lost { .. }));
         if !step::takes(self.loss.is_some(), names, declares_loss) { return Err(pending_loss()); }
-        let revision = step::next_revision(self.revision).ok_or_else(|| {
-            Anomaly::from_code(rtdb_log::errors::LOG_EXHAUSTED, "The standing revision is exhausted")
-        })?;
+        let revision = self.following()?;
         let next = self.standing()?.step(event).map_err(StandingRefusal::into_anomaly)?;
-        Ok(Self { database: self.database, loss: self.loss.clone(), birth: self.birth.clone(), revision, body: next.encode()?.to_vec() })
+        Ok(Self { revision, body: next.encode()?.to_vec(), ..self.clone() })
     }
 }
 
@@ -76,7 +172,9 @@ impl ControlRecords {
     }
 
     pub async fn create_standing(&self, cell: &Cell, db: Db, birth: Option<Vec<u8>>, initial: &Standing) -> Result<CasOutcome> {
-        let record = StandingRecord { database: db, loss: None, birth, revision: 1, body: initial.encode()?.to_vec() };
+        let record = StandingRecord {
+            database: db, loss: None, birth, retained: RetainedHistory::default(), seat: None, revision: 1, body: initial.encode()?.to_vec(),
+        };
         self.standings().create(&key(cell, db)?, &record).await
     }
 
@@ -115,6 +213,28 @@ impl ControlRecords {
         let expected = Expected::at(&key, Some(&prior.tag))?;
         let next = prior.value.next(event)?;
         self.standings().cas(expected, &next).await
+    }
+
+    /// Records what the log of the database or a finished collection pass decided about its history.
+    pub async fn retain(&self, cell: &Cell, prior: &Tagged<StandingRecord>, edit: RetentionEdit) -> Result<Recorded> {
+        self.record(cell, prior, prior.value.retaining(edit)?).await
+    }
+
+    /// Records the writer that opened. Only its holder may call this.
+    pub async fn seat_writer(&self, cell: &Cell, prior: &Tagged<StandingRecord>, seat: SeatedWriter) -> Result<Recorded> {
+        self.record(cell, prior, prior.value.seated(seat)?).await
+    }
+
+    /// Records that the writer of `parked` ended. The record of a later writer stands.
+    pub async fn vacate_writer(&self, cell: &Cell, prior: &Tagged<StandingRecord>, parked: Generation) -> Result<Recorded> {
+        self.record(cell, prior, prior.value.vacated(parked)?).await
+    }
+
+    async fn record(&self, cell: &Cell, prior: &Tagged<StandingRecord>, next: Option<StandingRecord>) -> Result<Recorded> {
+        let Some(next) = next else { return Ok(Recorded::Stands) };
+        let key = key(cell, next.database)?;
+        let expected = Expected::at(&key, Some(&prior.tag))?;
+        Ok(Recorded::Written(self.standings().cas(expected, &next).await?))
     }
 }
 
@@ -163,5 +283,27 @@ mod tests {
         let end = records.read_standing(&cell, db).await.unwrap().unwrap().value;
         assert_eq!(end.revision(), 2);
         assert_eq!(end.standing().unwrap(), Standing::Ended(TerminalDecision::Dropped { end_position: 8 }));
+    }
+
+    #[tokio::test]
+    async fn a_floor_is_kept_across_lifecycle_changes_and_a_stale_reader_cannot_write_it() {
+        let records = Registers::in_memory().control_records();
+        let db = Db(Uuid::from_u128(1));
+        let cell = Cell::new("one");
+        records.create_standing(&cell, db, None, &Standing::default()).await.unwrap();
+        let first = records.read_standing(&cell, db).await.unwrap().unwrap();
+        let floor = RecordedFloor { position: 4, time_micros: Some(7), frame: Some(9) };
+        let raise = RetentionEdit::Raise { floor, image_through: None };
+        assert!(matches!(records.retain(&cell, &first, raise).await.unwrap(), Recorded::Written(CasOutcome::Applied(_))));
+        assert_eq!(records.retain(&cell, &first, raise).await.unwrap(), Recorded::Written(CasOutcome::Conflict));
+        let raised = records.read_standing(&cell, db).await.unwrap().unwrap();
+        assert_eq!((raised.value.revision(), raised.value.retained().floor), (2, floor));
+        assert_eq!(records.retain(&cell, &raised, raise).await.unwrap(), Recorded::Stands);
+        let dropped = StandingEvent::End(TerminalDecision::Dropped { end_position: 9 });
+        records.change_standing(&cell, &raised, dropped).await.unwrap();
+        let ended = records.read_standing(&cell, db).await.unwrap().unwrap();
+        assert_eq!(ended.value.retained().floor, floor);
+        let higher = RetentionEdit::Raise { floor: RecordedFloor { position: 5, ..floor }, image_through: None };
+        assert!(records.retain(&cell, &ended, higher).await.is_err());
     }
 }

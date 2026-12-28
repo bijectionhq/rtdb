@@ -1,0 +1,68 @@
+//! When the retained history of a database may shrink. A floor only rises, and a copy is collected only after a later clean
+//! pass covers it and the leases that were issued before the first pass have ended.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Raise { Reached, Ended, Uncovered, Open }
+
+/// Judges a raise of the floor `stored` to `target`, whose frame is at the log position `at`. A parked image has to reach
+/// that frame, because collection drops what lies below it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Raise::Reached => target <= stored,
+        Raise::Ended => stored < target && ended,
+        Raise::Uncovered => stored < target && !ended && image_through is Some && image_through->Some_0 < at,
+        Raise::Open => stored < target && !ended && match image_through { Some(through) => at <= through, None => true },
+    },
+))]
+pub(super) fn raise(stored: u64, target: u64, ended: bool, image_through: Option<u64>, at: u64) -> Raise {
+    if stored >= target { return Raise::Reached; }
+    if ended { return Raise::Ended; }
+    match image_through {
+        Some(through) if through < at => Raise::Uncovered,
+        _ => Raise::Open,
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Release {
+    /// The candidate lies above the floor, where history may still be read.
+    AboveFloor,
+    Unchanged,
+    /// Everything below `collected` is settled, and `candidate` waits for its leases where one is left.
+    Advanced { collected: u64, candidate: Option<u64> },
+}
+
+/// What a clean pass below `candidate` releases. What is settled never shrinks, whatever a record says is pending. `pending` is the bound of an earlier pass, and whether its leases have ended.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Release::AboveFloor => candidate > floor,
+        Release::Unchanged => candidate <= floor && (candidate <= collected
+            || (pending is Some && (pending->Some_0.0 > candidate || !pending->Some_0.1))),
+        Release::Advanced { collected: next, candidate: left } => collected < candidate <= floor && match pending {
+            Some((at, ended)) => ended && at <= candidate && next == if at < collected { collected } else { at },
+            None => next == collected,
+        } && left == if next == candidate { None } else { Some(candidate) },
+    },
+))]
+pub(super) fn release(floor: u64, collected: u64, pending: Option<(u64, bool)>, candidate: u64) -> Release {
+    if candidate > floor { return Release::AboveFloor; }
+    if candidate <= collected { return Release::Unchanged; }
+    let settled = match pending {
+        Some((at, ended)) => {
+            if at > candidate || !ended { return Release::Unchanged; }
+            if at < collected { collected } else { at }
+        }
+        None => collected,
+    };
+    Release::Advanced { collected: settled, candidate: if settled == candidate { None } else { Some(candidate) } }
+}

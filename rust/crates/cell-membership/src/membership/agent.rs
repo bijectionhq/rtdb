@@ -28,16 +28,15 @@ use std::time::Duration;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use bijection_effects::{Monotonic, WallClock};
-use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_identity_records::issuer_records::StorageBinding;
-use rtdb_store::register::{Db, NodeId, Pool};
+use rtdb_store::register::{NodeId, Pool};
 use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell_registers::records::{
     ControlRecords, DatabaseLoadCounts, MemberPlacementLoad, MemberRecord, MemberRole, MemberTag,
-    ReadPlacementLoad, WriterAppendCapacity, WriterSubmitGrouping,
+    ReadPlacementLoad, WriterAppendCapacity,
 };
 
 pub type ObserveReadPlacement = dyn Fn() -> ReadPlacementLoad + Send + Sync;
@@ -123,6 +122,13 @@ impl MembershipConfig {
     }
 }
 
+/// What the writers of this process measured of their appends.
+pub trait WriterLoad: Send + Sync {
+    /// `None` until enough appends were measured. The answer expires on the clock that `now_millis` was read from.
+    fn capacity(&self, now_millis: i64) -> Option<WriterAppendCapacity>;
+    fn demand(&self) -> DatabaseLoadCounts;
+}
+
 /// One membership Active Object per process (node, worker or control).
 pub struct MembershipAgent {
     monotonic: Arc<dyn Monotonic>,
@@ -133,7 +139,7 @@ pub struct MembershipAgent {
     zone: String,
     role: Mutex<MemberRole>,
     utilization: Mutex<f64>,
-    append_capacity: Option<Arc<AppendCapacity>>,
+    writer_load: Option<Arc<dyn WriterLoad>>,
     read_placement: Option<Arc<ObserveReadPlacement>>,
     config: MembershipConfig,
     records: ControlRecords,
@@ -173,7 +179,7 @@ impl MembershipAgent {
             zone,
             role: Mutex::new(role),
             utilization: Mutex::new(0.0),
-            append_capacity: None,
+            writer_load: None,
             read_placement: None,
             config,
             records,
@@ -191,8 +197,8 @@ impl MembershipAgent {
         self
     }
 
-    pub fn with_append_capacity(mut self, capacity: Option<Arc<AppendCapacity>>) -> Self {
-        self.append_capacity = capacity;
+    pub fn with_writer_load(mut self, load: Option<Arc<dyn WriterLoad>>) -> Self {
+        self.writer_load = load;
         self
     }
 
@@ -216,25 +222,10 @@ impl MembershipAgent {
     }
 
     fn sample_load(&self, now_millis: i64) -> (Option<WriterAppendCapacity>, MemberPlacementLoad) {
-        let writer_append_capacity = self.append_capacity.as_ref()
-            .and_then(|capacity| capacity.estimate())
-            .map(|estimate| WriterAppendCapacity {
-                appends_per_second: estimate.appends_per_second,
-                valid_until_millis: now_millis.saturating_add(estimate.valid_for.as_millis() as i64),
-                grouping: estimate.grouping.map(|grouping| WriterSubmitGrouping {
-                    submits_per_batch_milli: grouping.submits_per_batch_milli,
-                    valid_until_millis: now_millis.saturating_add(grouping.valid_for.as_millis() as i64),
-                }),
-            });
+        let writer_append_capacity = self.writer_load.as_ref().and_then(|load| load.capacity(now_millis));
         let placement_load = MemberPlacementLoad {
             sampled_at_millis: now_millis,
-            appends: self.append_capacity.as_ref().map(|capacity| {
-                let counts = capacity.demand();
-                DatabaseLoadCounts {
-                    total: counts.total,
-                    heaviest: counts.heaviest.into_iter().map(|(db, count)| (Db(uuid::Uuid::from_u128(db)), count)).collect(),
-                }
-            }),
+            appends: self.writer_load.as_ref().map(|load| load.demand()),
             reads: self.read_placement.as_ref().map(|read| read()),
         };
         (writer_append_capacity, placement_load)

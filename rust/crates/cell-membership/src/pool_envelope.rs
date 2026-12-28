@@ -8,7 +8,6 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use bijection_effects::WallClock;
-use rtdb_log::append_capacity::SUBMITS_PER_BATCH_SCALE;
 use rtdb_store::register::{Db, Millis, Pool};
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
@@ -21,6 +20,9 @@ mod envelope_step;
 
 /// Protects room for rising load while distributing births across the eligible pools.
 const ADMISSION_FREE_SHARE: f64 = 0.15;
+
+/// A member advertises its submits for each batch in thousandths.
+const SUBMITS_PER_BATCH_SCALE: u64 = 1_000;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PlacementCapacity {

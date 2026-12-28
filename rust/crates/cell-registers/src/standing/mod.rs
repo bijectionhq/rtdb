@@ -242,6 +242,19 @@ impl KeptSeal {
     }
 }
 
+impl Serialize for KeptSeal {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        crate::byte_text::serialize(&self.0.bytes.to_vec(), serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for KeptSeal {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        let bytes: Vec<u8> = crate::byte_text::deserialize(deserializer)?;
+        Self::decode(&bytes).map_err(serde::de::Error::custom)
+    }
+}
+
 impl SuspensionCut {
     /// The cut with both of its numbers.
     pub fn fence(&self) -> SuspensionFence {

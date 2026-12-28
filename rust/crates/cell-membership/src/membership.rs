@@ -84,48 +84,42 @@ pub enum HomeWriter {
     Unknown,
 }
 
-/// The writer a checked `Open` head names at its exact version, with the node its own CA-certified writer binding
-/// (Logkeeper `WriterBinding`, verified offline) binds its key to: the one authenticated way to choose the
-/// writer's advertisement key. The genesis node is otherwise only a redirect hint.
+/// The writer of the log generation that was read, with the node that recorded opening it in the standing of the database.
+/// It names whom to ask. The log fences any writer that it replaces, whatever this says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HotWriter {
     db: rtdb_domain::placement::DbRef,
     version: u64,
-    installation: u128,
+    epoch: u64,
     writer: Digest,
     node: NodeId,
 }
 
 impl HotWriter {
-    /// `None` unless `head` is `log`'s database `Open` in its own pool and its genesis's writer binding verifies.
-    /// Kept evidence: the segment can be older than the certificate that its node now has.
-    /// The advertisement that this names is judged as it stands now.
-    pub fn bound(log: &rtdb_log::DatabaseLog, head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>) -> Option<Self> {
-        let rtdb_log::physical::Head::Open { segment, writer, genesis } = &head.value else { return None };
-        if !log.holds_pool(head) || genesis.log_ref != log.log_ref() || genesis.writer != *writer
-            || !genesis.verify_kept_writer_binding(log.verifier.as_ref())
-        {
-            return None;
-        }
-        let node = names::NodeId::new(uuid::Uuid::from_u128(genesis.writer_node.0)).ok()?;
-        Some(Self { db: log.db.clone(), version: head.version.0, installation: segment.0, writer: *writer, node: NodeId::new(node.to_string()) })
+    /// `None` unless the log is open and the standing names the writer of exactly that generation. The advertisement that
+    /// this names is judged as it stands now.
+    pub fn bound(
+        db: &rtdb_domain::placement::DbRef, standing: &rtdb_cell_registers::records::StandingRecord, state: &rtdb_log::State,
+    ) -> Option<Self> {
+        let rtdb_log::State::Writing(generation) = state else { return None };
+        let seat = standing.writer_of(*generation)?;
+        Some(Self {
+            db: db.clone(), version: standing.revision(), epoch: seat.epoch(), writer: seat.key, node: seat.node.clone(),
+        })
     }
 
     pub fn version(&self) -> u64 { self.version }
 
-    /// Only a fence for this installation can justify recovering the named writer.
-    pub fn covers_installation(&self, installation: u128) -> bool {
-        absence_step::fence_matches(self.installation, installation)
-    }
+    pub fn epoch(&self) -> u64 { self.epoch }
 
     pub fn writer(&self) -> Digest { self.writer }
 
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn named(
-        db: rtdb_domain::placement::DbRef, version: u64, installation: u128,
+        db: rtdb_domain::placement::DbRef, version: u64, epoch: u64,
         writer: Digest, node: NodeId,
     ) -> Self {
-        Self { db, version, installation, writer, node }
+        Self { db, version, epoch, writer, node }
     }
 }
 
@@ -142,7 +136,7 @@ pub enum NamedWriter {
 
 /// A settled negative for the writer of one exact `Open` predecessor, from a read of that writer's own advertisement
 /// key issued after the candidate negative and settled strictly before the key-read and caller deadlines. Only
-/// [`Membership`] constructs it, and it names the database, head version, segment, writer key and node it covers.
+/// [`Membership`] constructs it, and it names the database, standing revision, epoch, writer key and node it covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WriterAbsence {
     subject: HotWriter,
@@ -161,7 +155,7 @@ impl WriterAbsence {
     /// Records the nomination this evidence supports, before the keeper transition decides it.
     pub fn trace_nomination(&self) {
         tracing::info!(
-            db = %self.subject.db.db, version = self.subject.version, segment = %self.subject.installation,
+            db = %self.subject.db.db, version = self.subject.version, epoch = self.subject.epoch,
             node = self.subject.node.as_str(), read_start = self.read_start, settled = ?self.settled,
             "The exact writer advertisement settled absent; nominating its fence",
         );
