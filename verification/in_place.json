@@ -100777,6 +100777,181 @@
         "rtdb_query_operators::first_rows::settled": "rust/crates/query-operators/src/first_rows.rs"
       },
       "controls": {
+        "group_spills_an_exact_fit": {
+          "function": "rtdb_query_operators::group_admission::Admission::after",
+          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "find": "Self::Room(left) if bytes <= left",
+          "replace": "Self::Room(left) if bytes < left",
+          "defect": "Spills a later group that exactly fits the remaining room."
+        },
+        "group_spills_existing_keys_after_closure": {
+          "function": "rtdb_query_operators::group_admission::Admission::takes",
+          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "find": "if !begins { return (self, true); }",
+          "replace": "if !begins { return (self, !self.is_closed()); }",
+          "defect": "Sends later rows of an in-memory group to disk once admission closes."
+        },
+        "group_closes_at_zero_room": {
+          "function": "rtdb_query_operators::group_admission::Admission::is_closed",
+          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "find": "matches!(self, Self::Closed)",
+          "replace": "matches!(self, Self::Closed | Self::Room(0))",
+          "defect": "Reports closure before any group has spilled."
+        },
+        "group_reports_no_space_without_a_limit": {
+          "function": "rtdb_query_operators::group_admission::Admission::room",
+          "file": "rust/crates/query-operators/src/group_admission.rs",
+          "find": "Self::Free => None",
+          "replace": "Self::Free => Some(0)",
+          "defect": "Reports a zero byte limit for unbounded admission."
+        },
+        "group_reserves_null_before_any_row": {
+          "function": "rtdb_query_operators::group_order::Numbers::new",
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "Self { len: 0, null: None }",
+          "replace": "Self { len: 0, null: Some(0) }",
+          "defect": "Names a null group in an empty numbering."
+        },
+        "group_excludes_null_from_count": {
+          "function": "rtdb_query_operators::group_order::Numbers::len",
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "usize { self.len }",
+          "replace": "usize { if self.null.is_some() && self.len > 0 { self.len - 1 } else { self.len } }",
+          "defect": "Counts only groups with values."
+        },
+        "group_defaults_null_to_first": {
+          "function": "rtdb_query_operators::group_order::Numbers::null",
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "pub fn null(&self) -> Option<usize> { self.null }",
+          "replace": "pub fn null(&self) -> Option<usize> { match self.null { None => Some(0), found => found } }",
+          "defect": "Returns the first group when no null group exists."
+        },
+        "group_treats_null_as_upper_bound": {
+          "function": "rtdb_query_operators::group_order::Numbers::has_value",
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "Some(null) => group != null",
+          "replace": "Some(null) => group < null",
+          "defect": "Treats every group numbered after the null group as null."
+        },
+        "group_refuses_last_number": {
+          "function": "rtdb_query_operators::group_order::Numbers::next",
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "if group >= MOST",
+          "replace": "if group >= MOST - 1",
+          "defect": "Reports a full numbering with one group still available."
+        },
+        "group_merge_starts_with_a_worker": {
+          "function": "rtdb_query_operators::group_order::Merge::new",
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "Self { heads: Vec::new(), last: None }",
+          "replace": "let mut heads = Vec::new(); heads.push(Head { rows: &[], taken: 0 }); Self { heads, last: None }",
+          "defect": "Offsets worker indices by registering an empty worker at construction."
+        },
+        "group_merge_forgets_last_row_on_add": {
+          "function": "rtdb_query_operators::group_order::Merge::add",
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "self.heads.push(Head { rows, taken: 0 });",
+          "replace": "self.last = None; self.heads.push(Head { rows, taken: 0 });",
+          "defect": "Clears the last emitted row when another worker joins."
+        },
+        "group_merge_ignores_singletons": {
+          "function": "rtdb_query_operators::group_order::next_head",
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "if taken < rows.len()",
+          "replace": "if taken < rows.len() && rows.len() > 1",
+          "defect": "Skips workers that have exactly one group."
+        },
+        "hash_split_restarts_at_low_bits": {
+          "function": "rtdb_query_operators::hash_split::Split::next",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "Self::of(self.parts(), self.shift + self.bits)",
+          "replace": "Self::of(self.parts(), 0)",
+          "defect": "Reads the lowest hash bits again at every depth."
+        },
+        "hash_split_repartitions_exact_fit": {
+          "function": "rtdb_query_operators::hash_split::Split::again",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "if size <= room || !hashes.varied",
+          "replace": "if size < room || !hashes.varied",
+          "defect": "Splits a mixed partition that exactly fits in memory."
+        },
+        "hash_split_counts_by_mask": {
+          "function": "rtdb_query_operators::hash_split::Split::parts",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "(1u32 << self.bits) as usize",
+          "replace": "self.mask as usize",
+          "defect": "Returns the largest partition index as the partition count."
+        },
+        "hash_split_omits_mask": {
+          "function": "rtdb_query_operators::hash_split::Split::part",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "((hash >> self.shift) & self.mask) as usize",
+          "replace": "(hash >> self.shift) as usize",
+          "defect": "Includes bits reserved for later splits in the partition index."
+        },
+        "hash_empty_input_contains_zero": {
+          "function": "rtdb_query_operators::hash_split::Hashes::none",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "Self { first: None, varied: false }",
+          "replace": "Self { first: Some(0), varied: false }",
+          "defect": "Records a zero hash before seeing any rows."
+        },
+        "hash_first_row_already_varies": {
+          "function": "rtdb_query_operators::hash_split::Hashes::with",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "None => Self { first: Some(hash), varied: false }",
+          "replace": "None => Self { first: Some(hash), varied: true }",
+          "defect": "Reports distinct hashes after a single row."
+        },
+        "hash_nesting_accepts_misaligned_splits": {
+          "function": "rtdb_query_operators::hash_split::Nesting::of",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "build.shift != probe.shift || build.bits > probe.bits",
+          "replace": "build.bits > probe.bits",
+          "defect": "Pairs splits that start at different hash bits."
+        },
+        "hash_nesting_counts_all_probe_parts_per_build": {
+          "function": "rtdb_query_operators::hash_split::Nesting::turns",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "(1u32 << (self.probe.bits - self.build.bits)) as usize",
+          "replace": "(1u32 << self.probe.bits) as usize",
+          "defect": "Charges every build partition for the entire probe side."
+        },
+        "hash_nesting_overlaps_turn_and_part": {
+          "function": "rtdb_query_operators::hash_split::Nesting::probe_part",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "(((turn as u32) << self.build.bits) | (part as u32)) as usize",
+          "replace": "turn | part",
+          "defect": "Combines the turn and build partition without shifting their bits apart."
+        },
+        "hash_walk_skips_first_build_part": {
+          "function": "rtdb_query_operators::hash_split::Walk::new",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "Self { nesting, part: 0, turn: 0 }",
+          "replace": "Self { nesting, part: 1, turn: 0 }",
+          "defect": "Starts replay at the second build partition."
+        },
+        "hash_walk_reports_turn_as_part": {
+          "function": "rtdb_query_operators::hash_split::Walk::part",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "usize { self.part }",
+          "replace": "usize { self.turn }",
+          "defect": "Reports the probe turn as the current build partition."
+        },
+        "hash_walk_finishes_after_first_partition": {
+          "function": "rtdb_query_operators::hash_split::Walk::step",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "if self.part == self.nesting.build.parts()",
+          "replace": "if self.part > 0",
+          "defect": "Ends replay as soon as the first build partition closes."
+        },
+        "hash_walk_reopens_closed_partition": {
+          "function": "rtdb_query_operators::hash_split::Walk::advance",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "self.part = self.part + 1;",
+          "replace": "self.part = 0;",
+          "defect": "Restarts at partition zero after closing a build partition."
+        },
         "a_chain_refuses_the_last_available_row": {
           "function": "rtdb_query_operators::row_chains::Chains::append",
           "file": "rust/crates/query-operators/src/row_chains.rs",
