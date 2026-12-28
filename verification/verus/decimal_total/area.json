@@ -383,6 +383,108 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "coefficient_read_loses_high_bit": {
+      "defect": "Reading a limb clears its most significant bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "find": "u64::from_le_bytes(part)",
+          "replace": "u64::from_le_bytes(part) & 0x7fff_ffff_ffff_ffffu64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "function": "read_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coefficient_decode_overlaps_limbs": {
+      "defect": "The third word starts at the last byte of the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "find": "read_word(&bytes, 16)",
+          "replace": "read_word(&bytes, 15)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coefficient_write_repeats_byte": {
+      "defect": "The high byte of a limb repeats the next lower byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "find": "    part\n}",
+          "replace": "    [part[0], part[1], part[2], part[3], part[4], part[5], part[6], part[6]]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "function": "write_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coefficient_encode_swaps_middle_limbs": {
+      "defect": "The two middle limbs change places on output.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "find": "let b = write_word(words[1]);\n    let c = write_word(words[2]);",
+          "replace": "let b = write_word(words[2]);\n    let c = write_word(words[1]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coefficient_sign_from_penultimate_limb": {
+      "defect": "The sign comes from bit 191 instead of bit 255.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "find": "sign_of(words[3]) != 0",
+          "replace": "sign_of(words[2]) != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "function": "sign_bit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coefficient_double_right": {
+      "defect": "Addition uses the right operand twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "find": "let mut result = left;\n    add_limbs(&mut result, &right);",
+          "replace": "let mut result = right;\n    add_limbs(&mut result, &right);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "function": "add_modulo",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
