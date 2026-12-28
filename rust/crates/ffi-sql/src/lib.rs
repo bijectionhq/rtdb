@@ -9,6 +9,7 @@ pub extern "C" fn rtdb_sql_v1() -> *const RtdbSqlAbi {
     rtdb_ffi_core::sql_abi()
 }
 
+#[cfg(test)]
 #[test]
 fn the_sql_table_carries_the_directory_abi_and_one_query_slot() {
     // SAFETY: the exported pointer names a static table.

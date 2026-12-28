@@ -9,6 +9,7 @@ pub extern "C" fn rtdb_abi_v8() -> *const RtdbAbi {
     rtdb_ffi_core::ephemeral_abi()
 }
 
+#[cfg(test)]
 #[test]
 fn the_ephemeral_artifact_exports_the_complete_table() {
     let table = rtdb_abi_v8();

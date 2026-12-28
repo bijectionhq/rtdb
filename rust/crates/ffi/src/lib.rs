@@ -9,6 +9,7 @@ pub extern "C" fn rtdb_embedded_v1() -> *const RtdbEmbeddedAbi {
     rtdb_ffi_core::embedded_abi()
 }
 
+#[cfg(test)]
 #[test]
 fn the_directory_header_names_every_slot_in_order() {
     let table = rtdb_embedded_v1();
