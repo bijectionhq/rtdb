@@ -717,6 +717,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "discard_aggregate_types": {
+      "defect": "An aggregate loses its output type list during schema reconstruction.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "EmittedNode::Aggregate { types, .. } => Some(types),",
+          "replace": "EmittedNode::Aggregate { .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "aggregate_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

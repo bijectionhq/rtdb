@@ -72,7 +72,9 @@
     "proof::laws::a_negative_walk_cannot_release_an_unordered_claim": "verification/verus/w20_c17_steps/laws.rs",
     "proof::laws::the_private_key_sequence_accounts_for_the_seed": "verification/verus/w20_c17_steps/laws.rs",
     "proof::laws::the_path_precheck_keeps_every_valid_pair": "verification/verus/w20_c17_steps/laws.rs",
-    "proof::laws::a_component_cannot_hide_a_separator": "verification/verus/w20_c17_steps/laws.rs"
+    "proof::laws::a_component_cannot_hide_a_separator": "verification/verus/w20_c17_steps/laws.rs",
+    "proof::candidates_step::scope_intersects": "rust/crates/plan/src/candidates_step.rs",
+    "proof::candidates_step::retain_step": "rust/crates/plan/src/candidates_step.rs"
   },
   "controls": {
     "w20_c17_parquet_row_group_rows": {
@@ -870,6 +872,40 @@
         {
           "file": "rust/crates/keys/src/pool_lineage_step.rs",
           "function": "offered_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_point_probe": {
+      "defect": "A singleton interval is accepted without the probe that can rule it out.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/candidates_step.rs",
+          "find": "if reversed(lower, upper) { true } else { probe() }",
+          "replace": "if lower >= upper { true } else { probe() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/candidates_step.rs",
+          "function": "scope_intersects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_candidate_rebuild": {
+      "defect": "The filter returns the original nominations even after rejecting candidates.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/candidates_step.rs",
+          "find": "if all_kept { Ok(original) } else { rebuild(original) }",
+          "replace": "Ok(original)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/candidates_step.rs",
+          "function": "retain_step",
           "category": "postcondition not satisfied"
         }
       ]

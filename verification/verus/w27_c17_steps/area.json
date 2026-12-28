@@ -74,7 +74,8 @@
     "proof::laws::a_margin_does_not_shorten_the_fallback_window": "verification/verus/w27_c17_steps/laws.rs",
     "proof::laws::the_two_section_counts_are_independent": "verification/verus/w27_c17_steps/laws.rs",
     "proof::laws::population_is_exactly_the_closed_interval": "verification/verus/w27_c17_steps/laws.rs",
-    "proof::laws::widening_preserves_candidates": "verification/verus/w27_c17_steps/laws.rs"
+    "proof::laws::widening_preserves_candidates": "verification/verus/w27_c17_steps/laws.rs",
+    "proof::side_index_step::expiration_clock": "rust/crates/plan/src/side_index_step.rs"
   },
   "controls": {
     "fold-placed-step-selects-placed": {
@@ -923,6 +924,23 @@
         {
           "file": "rust/crates/plan/src/side_index_step.rs",
           "function": "may_contain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expiration_defaults_to_epoch": {
+      "defect": "An absent recorded time selects the epoch instead of the system lower bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/side_index_step.rs",
+          "find": "Some(time) => time,\n        None => system_lower,",
+          "replace": "Some(time) => time,\n        None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/side_index_step.rs",
+          "function": "expiration_clock",
           "category": "postcondition not satisfied"
         }
       ]

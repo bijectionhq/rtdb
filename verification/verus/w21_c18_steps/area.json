@@ -1054,6 +1054,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "skip_single_column_probe": {
+      "defect": "The probe is skipped on eligible single-column pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "if try_gather(rows, width) { probe() } else { Ok(None) }",
+          "replace": "if try_gather(rows, width) && width > 1 { probe() } else { Ok(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "probe_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_literal_column_overhead": {
+      "defect": "The reservation covers the value slots but omits the fixed column charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Some(slots) => plus(slots, 256),",
+          "replace": "Some(slots) => Some(slots),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "scratch_bytes_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

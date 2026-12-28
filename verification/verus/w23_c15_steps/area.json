@@ -1016,6 +1016,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "discard_fallback_request": {
+      "defect": "With no worker failure the group drops a requested fallback.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "find": "Some((_, error)) => Err(error),\n        None => Ok(requested),",
+          "replace": "Some((_, error)) => Err(error),\n        None => Ok(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/morsel_step.rs",
+          "function": "use_fallback",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

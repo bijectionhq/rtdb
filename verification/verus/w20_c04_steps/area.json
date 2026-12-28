@@ -69,7 +69,8 @@
     "proof::laws::a_later_clock_leaves_no_more": "verification/verus/w20_c04_steps/laws.rs",
     "proof::laws::a_longer_window_ends_no_earlier": "verification/verus/w20_c04_steps/laws.rs",
     "proof::laws::a_batch_lies_after_the_position_before_it": "verification/verus/w20_c04_steps/laws.rs",
-    "proof::laws::a_larger_document_is_charged_no_less": "verification/verus/w20_c04_steps/laws.rs"
+    "proof::laws::a_larger_document_is_charged_no_less": "verification/verus/w20_c04_steps/laws.rs",
+    "proof::expression_step::column_step": "rust/crates/sql/src/expression/expression_step.rs"
   },
   "controls": {
     "sql_scalar_modifier_masks_aggregate": {
@@ -787,6 +788,23 @@
         {
           "file": "rust/crates/sql/src/expression/expression_step.rs",
           "function": "catalog_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "session_shadows_bound_user": {
+      "defect": "The session value hides a bound USER column.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Some(value) => Ok(value),\n        None if user => session(),",
+          "replace": "Some(_) if user => session(),\n        Some(value) => Ok(value),\n        None if user => session(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "column_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -36,7 +36,9 @@
     "proof::scalar_id::ScalarId::compares_in_session_zone": "rust/crates/lang/src/scalar_id.rs",
     "proof::scalar_id::ScalarId::is_bitwise": "rust/crates/lang/src/scalar_id.rs",
     "proof::call_step::temporal_syntax_step": "rust/crates/sql/src/expression/call_step.rs",
-    "proof::call_step::series_step": "rust/crates/sql/src/expression/call_step.rs"
+    "proof::call_step::series_step": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::call_step::concat_step": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::call_step::mod_step": "rust/crates/sql/src/expression/call_step.rs"
   },
   "controls": {
     "user_ignores_matching_column": {
@@ -245,6 +247,40 @@
         {
           "file": "rust/crates/sql/src/expression/call_step.rs",
           "function": "series_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "concat_drops_following_parts": {
+      "defect": "A nonempty concatenation returns only its first part even when more parts follow.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "if parts.len() == 1 { Ok(parts.remove(0)) } else { concat(parts) }",
+          "replace": "if parts.len() > 0 { Ok(parts.remove(0)) } else { concat(parts) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "function": "concat_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mod_omits_divisor": {
+      "defect": "MOD keeps only the coerced dividend and drops the divisor.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "args.push(left);\n    args.push(right);",
+          "replace": "args.push(left);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "function": "mod_step",
           "category": "postcondition not satisfied"
         }
       ]
