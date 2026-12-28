@@ -30,7 +30,7 @@ impl RtdbService {
     /// archive, or asks for what an archive cannot give, `refused` stands.
     pub(super) async fn archived_read(
         &self, admitted: &Admitted, request: DecodedRead, refused: Status, deadline: Option<Tick>,
-    ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+    ) -> Result<Response<Replies<rtdb_adapter_api::v1::QueryFrame>>, Status> {
         let DataRoutes::Pool(routes) = &self.0.routes else { return Err(refused) };
         if read_right(admitted).is_err() { return Err(refused); }
         let Some(request) = request.into_sealed() else { return Err(refused) };

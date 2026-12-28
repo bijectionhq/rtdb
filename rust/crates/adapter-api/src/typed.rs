@@ -87,8 +87,8 @@ pub enum ReadAt {
 }
 
 impl ReadAt {
-    pub fn from_wire(at: Option<&proto::read_request::Selector>) -> Self {
-        use proto::read_request::Selector;
+    pub fn from_wire(at: Option<&crate::v1::query_request::Selector>) -> Self {
+        use crate::v1::query_request::Selector;
         match at {
             None => Self::Head,
             Some(Selector::At(position)) => Self::Exact(*position),
@@ -97,8 +97,8 @@ impl ReadAt {
         }
     }
 
-    pub fn to_wire(self) -> Option<proto::read_request::Selector> {
-        use proto::read_request::Selector;
+    pub fn to_wire(self) -> Option<crate::v1::query_request::Selector> {
+        use crate::v1::query_request::Selector;
         match self {
             Self::Head => None,
             Self::Exact(position) => Some(Selector::At(position)),
@@ -1391,10 +1391,10 @@ pub fn ranked_cursor_to_wire(cursor: &RankedCursor) -> proto::RankedCursor {
 
 /// Resolves continuations before routing so the catalog and a replica both serve the same exact cut.
 #[cfg(test)]
-pub fn pin_typed_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
+pub fn pin_typed_read(request: &mut crate::v1::QueryRequest) -> Result<(), Status> {
     if let Some(cut) = typed_read_cursor_cut(request)? {
         request.selector = ReadAt::Exact(cut.position()).to_wire();
-        request.identity = Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&cut.database_id())));
+        request.identity = Some(crate::v1::query_request::Identity::DatabaseId(Bytes::copy_from_slice(&cut.database_id())));
     }
     Ok(())
 }
@@ -1427,7 +1427,7 @@ pub fn continues(queries: &[proto::Query]) -> bool {
 const CUT_AGREEMENT: &str = "a cursor must agree with the exact cut of the read";
 
 /// Resolves the exact cut named by the continuations without changing the encoded request.
-pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>, Status> {
+pub fn typed_read_cursor_cut(request: &crate::v1::QueryRequest) -> Result<Option<Cut>, Status> {
     use proto::query::Shape;
     let at = ReadAt::from_wire(request.selector.as_ref());
     let mut cuts = CursorCuts::default();
@@ -1703,7 +1703,7 @@ mod tests {
             Shape::Spatial(Spatial { after: Some(after.clone()), ..Default::default() }),
             Shape::Fuse(Fuse { after: Some(after), ..Default::default() }),
         ] {
-            let mut request = proto::ReadRequest {
+            let mut request = crate::v1::QueryRequest {
                 queries: vec![proto::Query { shape: Some(shape), ..Default::default() }],
                 ..Default::default()
             };
@@ -1718,7 +1718,7 @@ mod tests {
             use rtdb_value::error::{ConflictKind, Kind, OutcomeEffect};
             assert_eq!(error.kind, Kind::Conflict(ConflictKind::RankedContinuationStale));
             assert_eq!(error.effect(), OutcomeEffect::NotApplied);
-            request.identity = Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&[9; 16])));
+            request.identity = Some(crate::v1::query_request::Identity::DatabaseId(Bytes::copy_from_slice(&[9; 16])));
             let invalid = pin_typed_read(&mut request).unwrap_err();
             assert_eq!(invalid.code(), rtdb_wire::status::Code::InvalidArgument);
             let refusal = proto::Refusal::decode(invalid.details()).unwrap();
@@ -1728,7 +1728,7 @@ mod tests {
 
     #[test]
     fn a_section_cursor_routes_to_its_database_and_exact_cut() {
-        let mut request = proto::ReadRequest {
+        let mut request = crate::v1::QueryRequest {
             queries: vec![proto::Query {
                 shape: Some(proto::query::Shape::Count(proto::Empty {})),
                 section_after: Some(proto::SectionCursor {
@@ -1750,16 +1750,16 @@ mod tests {
     fn read_request_record_answers_defaults_false_and_round_trips_wire() {
         use prost::Message;
 
-        let default_req = proto::ReadRequest::default();
+        let default_req = crate::v1::QueryRequest::default();
         assert!(!default_req.record_answers);
 
-        let transactional_req = proto::ReadRequest {
+        let transactional_req = crate::v1::QueryRequest {
             database: "orders".into(),
             record_answers: true,
             ..Default::default()
         };
         let encoded = transactional_req.encode_to_vec();
-        let decoded = proto::ReadRequest::decode(encoded.as_slice()).unwrap();
+        let decoded = crate::v1::QueryRequest::decode(encoded.as_slice()).unwrap();
         assert!(decoded.record_answers);
         assert_eq!(decoded.database, "orders");
     }

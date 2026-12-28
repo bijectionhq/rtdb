@@ -51,13 +51,13 @@ impl Asked<'_> {
         Ok(position)
     }
 
-    pub(super) fn admit(&self, reply: wire::ReadReply) -> Result<Reply, ReadError> {
-        use wire::read_reply::Outcome;
+    pub(super) fn admit(&self, reply: rtdb_adapter_api::v1::QueryFrame) -> Result<Reply, ReadError> {
+        use rtdb_adapter_api::v1::query_frame::Outcome;
         let database = &self.database.0;
         let page = match reply_step::envelope(reply.database_id.as_ref(), database, reply.outcome) {
             Envelope::Foreign => return Err(ReadError::SelectionUnavailable),
             Envelope::Missing => return Err(Protocol("ReadReply has no outcome")),
-            Envelope::Addressed(Outcome::Lookup(_)) => return Err(Protocol("unexpected lookup result")),
+            Envelope::Addressed(Outcome::Lookup(_) | Outcome::ArrowIpc(_) | Outcome::Trailer(_)) => return Err(Protocol("unexpected query frame")),
             Envelope::Addressed(Outcome::Page(page)) => page,
             Envelope::Addressed(Outcome::Refusal(refusal)) => return Ok(Reply::Refused(refusal)),
         };

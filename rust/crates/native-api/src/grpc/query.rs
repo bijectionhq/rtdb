@@ -68,7 +68,7 @@ struct RankChecks {
 }
 
 impl RankChecks {
-    fn of(query: &proto::QueryRequest) -> Result<Self, Refused> {
+    fn of(query: &rtdb_adapter_api::v1::QueryRequest) -> Result<Self, Refused> {
         Ok(Self {
             clear_input: present("query.require_clear_rank_input", query.require_clear_rank_input)?,
             artefacts: present("query.verify_ranked_artefacts", query.verify_ranked_artefacts)?,
@@ -76,7 +76,7 @@ impl RankChecks {
     }
 }
 
-fn fingerprint(query: &proto::QueryRequest) -> [u8; 32] {
+fn fingerprint(query: &rtdb_adapter_api::v1::QueryRequest) -> [u8; 32] {
     let mut hash = Sha256::new();
     if let Some(source) = &query.source {
         hash.update(Sha256::digest(source.encode_to_vec()));
@@ -188,7 +188,7 @@ impl PageEncoder {
         }
     }
 
-    fn encode(&mut self, batch: &FundedBatch, expected: &[u8; 32]) -> Result<(Vec<proto::QueryFrame>, bool), Status> {
+    fn encode(&mut self, batch: &FundedBatch, expected: &[u8; 32]) -> Result<(Vec<rtdb_adapter_api::v1::QueryFrame>, bool), Status> {
         let PageCut { discard, take, skip, remaining, arrives, more } = page_cut(batch.num_rows() as u64, self.skip, self.remaining);
         self.skip = skip;
         self.remaining = remaining;
@@ -209,7 +209,7 @@ impl PageEncoder {
 
     async fn next_encoded(
         &mut self, opened: &mut OpenedQuery, service: &NativeService, call: &NativeCall,
-    ) -> Result<Option<(Vec<proto::QueryFrame>, bool)>, Status> {
+    ) -> Result<Option<(Vec<rtdb_adapter_api::v1::QueryFrame>, bool)>, Status> {
         let OpenedQuery { cursor, target, inflight, held, page, .. } = opened;
         let (target, inflight) = (&*target, &*inflight);
         service.check_target_attachment(call, target)?;
@@ -250,7 +250,7 @@ impl NativeService {
         &self,
         admitted: &Admitted<'_>,
         at: ReadSelector,
-        request: &proto::QueryRequest,
+        request: &rtdb_adapter_api::v1::QueryRequest,
         now: Timestamp,
         valid_at: Timestamp,
     ) -> Result<AdmittedQuery, AttemptError> {
@@ -260,8 +260,8 @@ impl NativeService {
     pub async fn v1_query(
         &self,
         call: NativeCall,
-        request: proto::QueryRequest,
-    ) -> Result<Response<Output<proto::QueryFrame>>, Status> {
+        request: rtdb_adapter_api::v1::QueryRequest,
+    ) -> Result<Response<Output<rtdb_adapter_api::v1::QueryFrame>>, Status> {
         let continues = request.page.as_ref().is_some_and(|page| query_step::resumes(page.after.len()));
         let (mut opened, first) = self.open_first_batch(&call, request).await.map_err(|error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal))?;
         let (memory, witnessed) = opened.target.resources(&call);
@@ -269,7 +269,7 @@ impl NativeService {
         opened.cursor.check_context().await.map_err(rtdb_wire::grpc::anomaly)?;
         let headers = call.delivery_headers(witnessed).await.map_err(status::map_status)?;
         let service = self.clone();
-        let stream: Output<proto::QueryFrame> = Box::pin(async_stream::try_stream! {
+        let stream: Output<rtdb_adapter_api::v1::QueryFrame> = Box::pin(async_stream::try_stream! {
             let encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
             let schema_frame = query_ipc(wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
             service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
@@ -291,9 +291,9 @@ impl NativeService {
             check_issuer(opened.issuer.as_ref()).await?;
             opened.cursor.check_context().await.map_err(rtdb_wire::grpc::anomaly)?;
             service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
-            yield proto::QueryFrame { frame: Some(proto::query_frame::Frame::Trailer(opened.trailer)) };
+            yield rtdb_adapter_api::v1::QueryFrame { database_id: Default::default(), outcome: Some(rtdb_adapter_api::v1::query_frame::Outcome::Trailer(opened.trailer)) };
         });
-        let stream: Output<proto::QueryFrame> = Box::pin(stream.map_err(move |error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal)));
+        let stream: Output<rtdb_adapter_api::v1::QueryFrame> = Box::pin(stream.map_err(move |error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal)));
         let mut response = Response::new(stream);
         *response.metadata_mut() = headers;
         Ok(response)
@@ -304,7 +304,7 @@ impl NativeService {
     async fn open_first_batch(
         &self,
         call: &NativeCall,
-        request: proto::QueryRequest,
+        request: rtdb_adapter_api::v1::QueryRequest,
     ) -> Result<(OpenedQuery, Option<FundedBatch>), Status> {
         let request = &request;
         on_newest_root((), |()| Snapshot::Renewed, |()| async move { ((), AttemptError::judged(self.first_batch_once(call, request.clone()).await)) })
@@ -315,7 +315,7 @@ impl NativeService {
     async fn first_batch_once(
         &self,
         call: &NativeCall,
-        request: proto::QueryRequest,
+        request: rtdb_adapter_api::v1::QueryRequest,
     ) -> Result<(OpenedQuery, Option<FundedBatch>), AttemptError> {
         let mut opened = self.open_v1_query(call, request).await?;
         let OpenedQuery { cursor, target, inflight, held, .. } = &mut opened;
@@ -388,7 +388,7 @@ impl NativeService {
     async fn open_exact_replica_query(
         &self,
         call: &NativeCall,
-        request: proto::QueryRequest,
+        request: rtdb_adapter_api::v1::QueryRequest,
         checks: RankChecks,
         replica: ExactReplicaAttachment,
     ) -> Result<OpenedQuery, AttemptError> {
@@ -439,7 +439,7 @@ impl NativeService {
     async fn open_replica_statement(
         &self,
         call: &NativeCall,
-        request: proto::QueryRequest,
+        request: rtdb_adapter_api::v1::QueryRequest,
         replica: &ExactReplicaAttachment,
         read: HeldRead,
         reader_scope: ScopeFilter,
@@ -495,7 +495,7 @@ impl NativeService {
     async fn open_v1_query(
         &self,
         call: &NativeCall,
-        request: proto::QueryRequest,
+        request: rtdb_adapter_api::v1::QueryRequest,
     ) -> Result<OpenedQuery, AttemptError> {
         let checks = RankChecks::of(&request).map_err(lost)?;
         // A database this node does not write is read on the exact replica enrolled under its name.
@@ -526,7 +526,7 @@ impl NativeService {
     }
 
     async fn catalog_start(
-        &self, database: &Database, admitted: &Admitted<'_>, request: &proto::QueryRequest, selection: Option<&Selection>,
+        &self, database: &Database, admitted: &Admitted<'_>, request: &rtdb_adapter_api::v1::QueryRequest, selection: Option<&Selection>,
     ) -> Result<CatalogStart, AttemptError> {
         let authority = if query_step::needs_tokens(request.track, request.page.is_some()) {
             Some(database.read_tokens())
@@ -546,7 +546,7 @@ impl NativeService {
     }
 
     async fn catalog_statement(
-        &self, call: &NativeCall, database: &Arc<Database>, admitted: &Admitted<'_>, request: &proto::QueryRequest,
+        &self, call: &NativeCall, database: &Arc<Database>, admitted: &Admitted<'_>, request: &rtdb_adapter_api::v1::QueryRequest,
         selection: Option<&Selection>, start: &CatalogStart,
     ) -> Result<CatalogStatement, AttemptError> {
         let CatalogStart { continuation, exact, request_hash, .. } = *start;
@@ -611,7 +611,7 @@ impl NativeService {
     }
 
     async fn execute_catalog(
-        &self, call: &NativeCall, request: proto::QueryRequest, context: StatementAdmission,
+        &self, call: &NativeCall, request: rtdb_adapter_api::v1::QueryRequest, context: StatementAdmission,
         scope: uuid::Uuid, shared_plans: Option<&Arc<SharedPlans>>,
     ) -> Result<(ResultCursor, ClaimFootprint), AttemptError> {
         let context = context.with_traffic_lane(call.lane);
@@ -629,7 +629,7 @@ impl NativeService {
 }
 
 fn catalog_access(
-    admitted: &Admitted<'_>, request: &proto::QueryRequest, selection: Option<&Selection>, checks: RankChecks,
+    admitted: &Admitted<'_>, request: &rtdb_adapter_api::v1::QueryRequest, selection: Option<&Selection>, checks: RankChecks,
 ) -> Result<query_step::Progress, Status> {
     let progress = query_step::query_progress(
         *admitted.reader_scope() == ScopeFilter::Unrestricted,
@@ -680,7 +680,7 @@ fn catalog_trailer(progress: query_step::Progress, view_cut: ReadCut, claim: Opt
 }
 
 /// What a query over the main layer selects, with that layer.
-fn stated_selection(request: &proto::QueryRequest) -> Result<(proto::Layer, Option<&Selection>), Status> {
+fn stated_selection(request: &rtdb_adapter_api::v1::QueryRequest) -> Result<(proto::Layer, Option<&Selection>), Status> {
     let source = request.source.as_ref().ok_or_else(|| status::incorrect("Query requires a Source"))?;
     let layer = proto::Layer::try_from(source.layer).map_err(|_| status::incorrect("Unknown source layer"))?;
     require_main_source(layer)?;
@@ -692,7 +692,7 @@ fn stated_selection(request: &proto::QueryRequest) -> Result<(proto::Layer, Opti
 }
 
 /// What a query selects on an exact replica. Refused where it asks for more than a read at a stated basis.
-fn replica_selection(request: &proto::QueryRequest, checks: RankChecks) -> Result<Option<&Selection>, Status> {
+fn replica_selection(request: &rtdb_adapter_api::v1::QueryRequest, checks: RankChecks) -> Result<Option<&Selection>, Status> {
     let (_, selection) = stated_selection(request)?;
     if !query_step::serves_exact_read(
         matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_))),
@@ -796,13 +796,13 @@ mod tests {
 
     #[test]
     fn a_query_that_does_not_say_which_rank_checks_it_asks_for_is_refused() {
-        let said = proto::QueryRequest {
+        let said = rtdb_adapter_api::v1::QueryRequest {
             require_clear_rank_input: Some(true), verify_ranked_artefacts: Some(false), ..Default::default()
         };
         assert!(RankChecks::of(&said).is_ok_and(|checks| checks.clear_input && !checks.artefacts));
         for query in [
-            proto::QueryRequest { require_clear_rank_input: None, ..said.clone() },
-            proto::QueryRequest { verify_ranked_artefacts: None, ..said },
+            rtdb_adapter_api::v1::QueryRequest { require_clear_rank_input: None, ..said.clone() },
+            rtdb_adapter_api::v1::QueryRequest { verify_ranked_artefacts: None, ..said },
         ] {
             assert!(RankChecks::of(&query).is_err());
         }
@@ -810,7 +810,7 @@ mod tests {
 
     #[test]
     fn continuation_fingerprint_binds_the_source_and_the_sql_but_not_the_page() {
-        let mut request = proto::QueryRequest {
+        let mut request = rtdb_adapter_api::v1::QueryRequest {
             sql: "SELECT _id FROM items ORDER BY _id".into(),
             database: "items".into(),
             ..Default::default()

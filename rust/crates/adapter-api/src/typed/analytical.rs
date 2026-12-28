@@ -31,7 +31,7 @@ impl PrimaryPage {
         bytes: &[u8], name: &str, database: [u8; 16], ceiling: usize,
     ) -> Result<Self, Status> {
         if !step::fits(bytes.len(), ceiling) { return Err(not_a_page()); }
-        let request = proto::ReadRequest::decode(bytes).map_err(|_| not_a_page())?;
+        let request = crate::v1::QueryRequest::decode(bytes).map_err(|_| not_a_page())?;
         let (at, one) = exact_read(&request)?;
         let Some(budget) = step::page_budget(request.max_page_bytes, ceiling) else { return Err(not_a_page()) };
         let same = request == envelope(name, database, at, one.clone(), request.max_page_bytes);
@@ -62,11 +62,11 @@ impl PrimaryPage {
     }
 
     /// The whole reply around its one answer.
-    fn framed(&self, cut: TimedCut, answer: proto::Answer) -> proto::ReadReply {
+    fn framed(&self, cut: TimedCut, answer: proto::Answer) -> crate::v1::QueryFrame {
         let database_id = Bytes::copy_from_slice(&self.database);
-        proto::ReadReply {
+        crate::v1::QueryFrame {
             database_id: database_id.clone(),
-            outcome: Some(proto::read_reply::Outcome::Page(proto::ReadPage {
+            outcome: Some(crate::v1::query_frame::Outcome::Page(proto::ReadPage {
                 cut: Some(proto::Cut {
                     database_id, position: Some(self.at), time_micros: step::cut_time(self.at, cut.system_time.0),
                 }),
@@ -83,8 +83,8 @@ fn not_a_page() -> Status { invalid("expected one exact analytical page") }
 fn not_witnessed() -> Status { invalid("expected a witnessed primary page at the selected cut") }
 
 /// The basis and the only query of a request that names an exact one.
-fn exact_read(request: &proto::ReadRequest) -> Result<(u64, &proto::Query), Status> {
-    let Some(&proto::read_request::Selector::At(at)) = request.selector.as_ref() else { return Err(not_a_page()) };
+fn exact_read(request: &crate::v1::QueryRequest) -> Result<(u64, &proto::Query), Status> {
+    let Some(&crate::v1::query_request::Selector::At(at)) = request.selector.as_ref() else { return Err(not_a_page()) };
     let [one] = request.queries.as_slice() else { return Err(not_a_page()) };
     Ok((at, one))
 }
@@ -92,9 +92,9 @@ fn exact_read(request: &proto::ReadRequest) -> Result<(u64, &proto::Query), Stat
 /// The request that the analytical client writes for `query`. Every other field stays unset.
 fn envelope(
     name: &str, database: [u8; 16], at: u64, query: proto::Query, max_page_bytes: Option<u64>,
-) -> proto::ReadRequest {
-    use proto::read_request::{Identity, Selector};
-    proto::ReadRequest {
+) -> crate::v1::QueryRequest {
+    use crate::v1::query_request::{Identity, Selector};
+    crate::v1::QueryRequest {
         database: name.to_owned(),
         identity: Some(Identity::DatabaseId(Bytes::copy_from_slice(&database))),
         selector: Some(Selector::At(at)),
@@ -110,9 +110,9 @@ mod tests {
 
     #[test]
     fn rejects_head_foreign_database_and_non_primary_reads() {
-        let mut request = proto::ReadRequest {
+        let mut request = crate::v1::QueryRequest {
             database: "local".into(),
-            identity: Some(proto::read_request::Identity::DatabaseId(vec![7; 16].into())),
+            identity: Some(crate::v1::query_request::Identity::DatabaseId(vec![7; 16].into())),
             queries: vec![proto::Query {
                 predicate: Some(proto::Predicate {
                     table: Some(proto::Table { schema: "app".into(), name: "orders".into() }),
@@ -130,9 +130,9 @@ mod tests {
             }],
             ..Default::default()
         };
-        let read = |r: &proto::ReadRequest, id| PrimaryPage::decode(&r.encode_to_vec(), "local", id, 1 << 20);
+        let read = |r: &crate::v1::QueryRequest, id| PrimaryPage::decode(&r.encode_to_vec(), "local", id, 1 << 20);
         assert!(read(&request, [7; 16]).is_err());
-        request.selector = Some(proto::read_request::Selector::At(0));
+        request.selector = Some(crate::v1::query_request::Selector::At(0));
         let page = read(&request, [7; 16]).unwrap();
         assert_eq!(page.at(), 0);
         let answer = TypedAnswer {
@@ -151,8 +151,8 @@ mod tests {
             system_time: rtdb_value::timestamp::Timestamp(0),
         };
         let bytes = page.reply(cut, &[answer], &[None]).unwrap();
-        let reply = proto::ReadReply::decode(bytes.as_slice()).unwrap();
-        let Some(proto::read_reply::Outcome::Page(reply)) = reply.outcome else { panic!("missing page") };
+        let reply = crate::v1::QueryFrame::decode(bytes.as_slice()).unwrap();
+        let Some(crate::v1::query_frame::Outcome::Page(reply)) = reply.outcome else { panic!("missing page") };
         assert_eq!(reply.cut.unwrap().time_micros, None);
         assert!(read(&request, [8; 16]).is_err());
         request.queries[0].shape = None;

@@ -179,7 +179,7 @@ pub(crate) fn joined(
 
 /// No result escapes until every slot answers the request at this cut.
 pub(crate) fn page(
-    id: DatabaseId, asked: &ReadRequest, sent: &proto::ReadRequest, evidence: Option<&HandleEvidence>, page: &proto::ReadPage,
+    id: DatabaseId, asked: &ReadRequest, sent: &rtdb_adapter_api::v1::QueryRequest, evidence: Option<&HandleEvidence>, page: &proto::ReadPage,
 ) -> Result<ReadPage, Anomaly> {
     if page.join.is_some() || !step::is_whole(page.complete, page.answers.len(), asked.asks.len()) || !page.work.is_empty() || sent.queries.len() != asked.asks.len() {
         return Err(malformed());
@@ -466,7 +466,7 @@ mod tests {
             assert_eq!(joined(ID, &asked, None, &wrong), Err(malformed()));
         }
         let request = ReadRequest { at: ReadAt::Exact(Version(4)), ..Default::default() };
-        let sent = proto::ReadRequest::default();
+        let sent = rtdb_adapter_api::v1::QueryRequest::default();
         assert_eq!(super::page(ID, &request, &sent, None, &page), Err(malformed()), "rows of a join answer no other read");
     }
 

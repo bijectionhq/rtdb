@@ -349,11 +349,3 @@ message LookupRows {
   }
 }
 
-message ReadReply {
-  bytes database_id = 100;
-  oneof outcome {
-    ReadPage page = 1;
-    Refusal refusal = 2;
-    LookupRows lookup = 3;
-  }
-}

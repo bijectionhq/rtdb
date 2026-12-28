@@ -75,7 +75,7 @@ fn a_walk_covers_what_prost_allocates() {
         covers::<data::SubmitRequest>("empty guards", fields(4, &[], count));
         covers::<data::SubmitRequest>("mutations with debits", fields(5, &fields(26, &[], count % 9), count));
         covers::<data::SubmitRequest>("rows", fields(10, &fields(2, &[7; 40], 1), count));
-        covers::<data::ReadRequest>("empty queries", fields(3, &[], count));
+        covers::<rtdb_adapter_api::v1::QueryRequest>("empty queries", fields(3, &[], count));
         covers::<native::Otherwise>("packed numbers", fields(1, &vec![1; count], 1));
         covers::<native::Otherwise>("packed numbers of one", fields(1, &[1], count));
         covers::<native::Otherwise>("numbers", [1 << 3, 1].repeat(count));

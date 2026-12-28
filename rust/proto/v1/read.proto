@@ -187,7 +187,7 @@ message Query {
     // Number of row identities. Zero selects the server default; at most 4096.
     uint32 limit = 2;
     // Echo Answer.Rows.resume (one binary storage key), exclusive. It carries
-    // no cut. Omit ReadRequest.at to choose a fresh cut for each page.
+    // no cut. Omit QueryRequest.at to choose a fresh cut for each page.
     Keyset after = 3;
   }
   // One committed page in ascending primary storage-key order.
@@ -198,7 +198,7 @@ message Query {
     // Number of visible row slices. Zero selects the default; at most 4096.
     uint32 limit = 2;
     // Echo Answer.Rows.resume, exclusive. It holds a binary storage key
-    // followed by a valid start on valid-time tables. Omit ReadRequest.at
+    // followed by a valid start on valid-time tables. Omit QueryRequest.at
     // to select a fresh cut or supply a retained cut for a pinned sweep.
     Keyset after = 3;
     reserved 4;
@@ -243,7 +243,7 @@ message Query {
     Projection project = 3;
     // At most 128 hits. Zero selects 128.
     uint32 limit = 4;
-    // Selects an exact read at this cut, including when ReadRequest.at is omitted.
+    // Selects an exact read at this cut, including when QueryRequest.at is omitted.
     RankedCursor after = 5;
   }
   message Vector {
@@ -257,7 +257,7 @@ message Query {
       Empty exact = 5;
       double recall = 6;
     }
-    // Selects an exact read at this cut, including when ReadRequest.at is omitted.
+    // Selects an exact read at this cut, including when QueryRequest.at is omitted.
     RankedCursor after = 7;
     // Closed ceiling on cosine distance (1 - cos) in [0, 2], applied after the filter and before the top hits.
     // In a fusion it also bounds every hit of the component's table.
@@ -308,7 +308,7 @@ message Query {
     Projection project = 4;
     // At most 128 hits. Zero selects 128.
     uint32 limit = 5;
-    // Selects an exact read at this cut, including when ReadRequest.at is omitted.
+    // Selects an exact read at this cut, including when QueryRequest.at is omitted.
     RankedCursor after = 8;
   }
   // The enclosing Query's predicate and staged edits select up to 32 left facts in their own order.
@@ -459,104 +459,6 @@ message Query {
   SectionCursor section_after = 22;
 }
 
-message ReadRequest {
-  // Omit the selector for a linearizable head read. A pool writer certifies the
-  // cut and a follower answers at that exact cut after applying it. Naming a position requires
-  // a database id and returns Exact frame evidence while the cut is within
-  // the published history window or retained by a pin, except a placed exact row
-  // read carries a Pinned certificate over its rows' cells.
-  // Position zero is the empty prefix and uses the genesis anchor.
-  // Required.
-  oneof identity {
-    // The read is for this database alone. If the name was bound to another one, it is refused Gone.
-    bytes database_id = 1;
-    // The read is for whichever database has the name when it arrives.
-    Empty by_name = 23;
-  }
-  // A later arm needs a feature of its own, which the reader names in x-rtdb-require. A server that does not know the feature or
-  // the arm refuses the read, and never answers it at the head.
-  oneof selector {
-    //
-    // A terminally sealed database, a range split's sealed parent included, is a database whose head no longer advances, and
-    // it answers here too, at every cut from its pinned restorable floor through its terminal one while its retention hold
-    // is live, also after a drop during the hold. So a reader that pinned a snapshot before a split finishes on the parent.
-    // The read names the id the database had and its last published name, and no writer epoch, signed cut, recorded answers or
-    // epochs. The page has the cut's frame digest and its Exact writer seal with inline genesis (genesis anchor alone at
-    // position zero). Refuses CutRetired below the floor, BasisRetired{HOLD_EXPIRED} outside the hold,
-    // BasisRetired{DISPOSED} once disposed, CutUnsealable above terminal, and Undone inside a restore's undone span.
-    uint64 at = 2;
-    // The least applied cut the read may see, potentially served by a follower.
-    // A cut that a restore undid is refused Undone, however far the head has moved.
-    uint64 min_cut = 12;
-    // The live seat's published speculative head. No durable cut evidence is available.
-    Empty speculative = 15;
-  }
-  // At most 64 queries, all answered at one cut. A read with none reads the
-  // cut alone, as a writer's opening head read does.
-  // The encoded request has a 4 MiB budget apart from the shared section cursor allowance.
-  repeated Query queries = 3;
-  // For a head lookup, include the cut's frame and its Exact seal.
-  // A named position always includes cut evidence, unless the read is `unwitnessed`.
-  bool require_cut_evidence = 6;
-  reserved 8;
-  reserved "preparation_estimate";
-  reserved 9;
-  reserved "seal_evidence";
-  // The database's current name, which routes the call; the id in the body must be its id.
-  string database = 10;
-  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
-  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
-  // An absent epoch requires unrestricted Read for every-place queries.
-  optional uint64 writer_epoch = 11;
-  // A bounded replica read waits up to this many milliseconds (at most 30 s) to apply its bound.
-  uint32 wait_millis = 13;
-  // Include one logical work report per query.
-  bool report_work = 14;
-  // Refused: a read that sets it is answered with Unsupported and the feature `data.audited-read`, NOT_APPLIED, before
-  // anything else of it is looked at. No commit binds the rows that it writes, so no proof of a returned row can hold.
-  bool require_audit_proof = 16;
-  reserved 17;
-  reserved "expect_epochs";
-  // Optional caller byte ceiling on each materialized output page (rows plus side metadata).
-  // Must be positive when present; zero is refused InvalidRequest.
-  // Does not cap internal corpus index scanning; an indivisible hit or page metadata exceeding
-  // this ceiling is refused LimitExceeded { kind: LIMIT_KIND_PAGE_BYTES, limit }.
-  optional uint64 max_page_bytes = 18;
-  reserved 19;
-  reserved "omit_recorded_answers";
-  // Set by a transactional read: one whose answers a later request presents (an OCC Guard::Answer,
-  // a Changes held-answer interest) or that redeems one (CountContributors, refused InvalidRequest
-  // without it). Only then does the read record recorded_answer and answer_recipe and hold the
-  // answer as a read witness in ephemeral custody. Defaults to false: every other read records
-  // nothing and writes nothing. A query whose witness can only be its recorded answer is refused
-  // InvalidReadWitness without it, except in an unwitnessed read.
-  bool record_answers = 20;
-  // Return ReadPage.signed_cut, the writer's signature over a committed prefix
-  // that reaches the cut. Refused with the speculative selector.
-  SignedCutRequest signed_cut = 21;
-  // The caller presents no witness of this read, neither in a guard nor in a watch. The page then carries none: each
-  // footprint in it says `unwitnessed`, and recorded_answer and answer_recipe are empty. No query is refused because its
-  // witness cannot be made. The cut's frame and Exact seal prove the position and not the answers. An unwitnessed read
-  // carries them only if require_cut_evidence is set, and is then refused SealUnavailable or CutUnsealable if the frame
-  // cannot be opened. A read at a named position without this field carries them always, as before. Erasure, labels,
-  // versions and the history window are checked as in every read. Refused InvalidRequest together with record_answers and
-  // with a strict scan, whose answer is a proof. Requires typed.unwitnessed-read: an older server ignores the field.
-  bool unwitnessed = 22;
-  // One join of several tables, answered in ReadPage.join. The read then names no query, and is unwitnessed. Refused
-  // InvalidRequest together with a query, record_answers, report_work, max_page_bytes or the speculative selector.
-  // Requires typed.join.
-  Join join = 24;
-  // When present, the read requires these versions at the cut it answers at, which a historical cut checks against its own;
-  // a mismatch is refused VersionMismatch, and a hit returns them in ReadPage.versions.
-  VersionExpectation expect_versions = 25;
-
-  // A lookup is the entire read. Its keys carry the target, so set no other ReadRequest fields.
-  // It returns one terminal LookupRows, preserving per-database outcomes and signed evidence.
-  oneof lookup {
-    IndexedQuery indexed = 26;
-    SystemQuery system = 27;
-  }
-}
 
 // A read-only system table. The fully qualified table must match its key type.
 // Directory tables accept batched keys without attaching the databases.

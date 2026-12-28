@@ -12263,3 +12263,10 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Retarget the out-of-scope verification mounts, controls, inventory paths and release reliance records from the old value sources, including the removed selector and the separated scalar and storage proofs.
     Run `python3 verification/rtdb/check_verus_bindings.py`, `python3 verification/rtdb/census.py`, `python3 verification/rtdb/shell_gate.py` and the affected crate, Verus, Lean, Link and TLA+ work from `python3 verification/verify_queue.py --since e18a6e43fead2567ae0015d6da6f6ea51c5fb989 --emit-commands`.
     Implementation and source review only. No build, test, typecheck, lint, code generation, benchmark or proof was run.
+
+- [ ] refactor(api): admit SQL and structured reads through one query request and frame (unverified)
+  - [ ] Regenerate the v1 wire and adapter bindings with `cargo check --locked -p rtdb-adapter-services -p rtdb-native-api -p rtdb-client -p rtdb-conformance --all-targets`.
+  - [ ] Run `cargo test --locked -p rtdb-adapter-api query_rejects_mixed`, `cargo test --locked -p rtdb-adapter-api retired_wire`, `cargo test --locked -p rtdb-adapter-api whole_stream`, `cargo test --locked -p rtdb-adapter-services place_read`, `cargo test --locked -p rtdb-host v1_contract` and `cargo test --locked -p rtdb-host noninterference`.
+  - [ ] Run `dev/check-static.sh`, `dev/lint-vocabulary.sh` and the proof, codegen, lint and crate checks from `python3 verification/verify_queue.py --since 5e0e6faac1634a33d4452b9699ca5fb451a52bc6 --emit-commands`.
+    Check descriptor names and byte ownership, request field and page budgets, old envelope refusal, statement and table page admission, continuation, replica routing, and the Verus wire checks.
+    Source inspection only. Query planners and physical executors remain separate.

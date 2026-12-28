@@ -159,15 +159,15 @@ impl ScanFixture {
     }
 
     async fn page(&mut self, query: &proto::Query) -> proto::ReadPage {
-        let request = proto::ReadRequest {
-            database: "tenant".into(), identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&TENANT.0))),
+        let request = rtdb_adapter_api::v1::QueryRequest {
+            database: "tenant".into(), identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::from_static(&TENANT.0))),
             queries: vec![query.clone()], ..Default::default()
         };
         let request = self.request(request);
         let replies: Vec<_> = self.data.read(request).await.unwrap().into_inner().try_collect().await.unwrap();
         let [reply] = replies.as_slice() else { panic!("expected exactly one scan reply: {replies:?}") };
         match reply.outcome.as_ref().unwrap() {
-            proto::read_reply::Outcome::Page(page) => page.clone(),
+            rtdb_adapter_api::v1::query_frame::Outcome::Page(page) => page.clone(),
             outcome => panic!("expected a scan page: {outcome:?}"),
         }
     }

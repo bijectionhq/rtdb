@@ -12,7 +12,7 @@ pub type Frames<T> = BoxStream<'static, Result<T, Status>>;
 
 /// The session executor owns SQL admission and plans. Only Rtdb owns transport dispatch.
 pub trait Statements: Send + Sync {
-    fn query(&self, request: Request<sql::QueryRequest>) -> Answer<'_, Frames<sql::QueryFrame>>;
+    fn query(&self, request: Request<v1::QueryRequest>) -> Answer<'_, Frames<v1::QueryFrame>>;
     fn changes(&self, request: Request<sql::ChangesRequest>) -> Answer<'_, Frames<sql::ChangesFrame>>;
     fn transact(&self, request: Request<sql::TransactRequest>) -> Answer<'_, sql::Receipt>;
     fn tx_status(&self, request: Request<sql::TxStatusRequest>) -> Answer<'_, sql::Receipt>;
@@ -63,11 +63,6 @@ impl<Frame: Message + Default, T> Decoder for Projected<Frame, T> {
 
 pub fn interest(command: v1::tables::ChangesCommand) -> v1::ChangesRequest {
     v1::ChangesRequest { request: Some(v1::changes_request::Request::Interest(command)) }
-}
-
-pub fn rows(frame: v1::QueryFrame) -> Option<v1::tables::ReadReply> {
-    let v1::query_frame::Frame::Rows(rows) = frame.frame? else { return None };
-    Some(rows)
 }
 
 pub fn changes(frame: v1::ChangesFrame) -> Option<v1::tables::ChangesReply> {

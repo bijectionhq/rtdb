@@ -98,7 +98,7 @@ fn put(place: &[u8], id: &[u8]) -> Mutation {
 }
 
 /// Reads the rows of `places` as an account of one place may ask it: without a witness.
-fn read(database: DatabaseId, places: &[&[u8]]) -> proto::ReadRequest {
+fn read(database: DatabaseId, places: &[&[u8]]) -> rtdb_adapter_api::v1::QueryRequest {
     let query = Query {
         predicate: Predicate {
             table: definition().table,
@@ -111,9 +111,9 @@ fn read(database: DatabaseId, places: &[&[u8]]) -> proto::ReadRequest {
         staged: Default::default(),
         section_after: None,
     };
-    proto::ReadRequest {
+    rtdb_adapter_api::v1::QueryRequest {
         database: "orders".into(),
-        identity: Some(proto::read_request::Identity::DatabaseId(to_wire(database))),
+        identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(to_wire(database))),
         queries: vec![rtdb_adapter_api::typed::query_to_wire(&query, None).unwrap()],
         unwitnessed: true,
         ..Default::default()
@@ -121,11 +121,11 @@ fn read(database: DatabaseId, places: &[&[u8]]) -> proto::ReadRequest {
 }
 
 /// The place and the id of each row that a read returns.
-async fn rows(client: &mut RtdbClient<Channel>, request: proto::ReadRequest) -> BTreeSet<(Vec<u8>, Vec<u8>)> {
+async fn rows(client: &mut RtdbClient<Channel>, request: rtdb_adapter_api::v1::QueryRequest) -> BTreeSet<(Vec<u8>, Vec<u8>)> {
     let mut replies = client.read(Request::new(request)).await.unwrap().into_inner();
     let mut read = BTreeSet::new();
     while let Some(reply) = replies.message().await.unwrap() {
-        let Some(proto::read_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected a page, got {reply:?}") };
+        let Some(rtdb_adapter_api::v1::query_frame::Outcome::Page(page)) = reply.outcome else { panic!("expected a page, got {reply:?}") };
         assert!(page.evidence.is_none() && page.work.is_empty() && page.epochs.is_none() && page.signed_cut.is_none());
         for answer in &page.answers {
             assert!(answer.recorded_answer.is_empty());
@@ -191,7 +191,7 @@ async fn a_reader_of_one_place_reads_its_rows_and_no_other_part_of_the_database(
     assert_eq!(rows(&mut owner, read(database, &[HOME, AWAY])).await, everywhere, "the second place holds a row");
     assert_eq!(rows(&mut reader, read(database, &[HOME])).await, at_home);
 
-    let asking = |ask: fn(&mut proto::ReadRequest)| {
+    let asking = |ask: fn(&mut rtdb_adapter_api::v1::QueryRequest)| {
         let mut request = read(database, &[HOME]);
         ask(&mut request);
         request

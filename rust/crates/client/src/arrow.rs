@@ -32,7 +32,7 @@ fn batches(stream: Bytes) -> Result<Vec<RecordBatch>, Anomaly> {
 }
 
 impl HostedDatabase {
-    async fn arrow_once(&self, asked: &Asked<'_>, message: &proto::ReadRequest, features: &'static str, lane: Lane) -> Result<Reply, Anomaly> {
+    async fn arrow_once(&self, asked: &Asked<'_>, message: &rtdb_adapter_api::v1::QueryRequest, features: &'static str, lane: Lane) -> Result<Reply, Anomaly> {
         self.in_time(async {
             let mut request = self.admitted(message.clone()).await?;
             // Beside what the handle requires of every call.
@@ -59,8 +59,8 @@ impl HostedDatabase {
 impl AnalyticalReader for HostedDatabase {
     async fn arrow_page(&self, scan: &ArrowScan, rows: u32, after: Option<&Keyset>) -> Result<Fetched, Anomaly> {
         let query = typed::query_to_wire(&scan.query(rows, after), None).map_err(|status| answers::invalid(status.message()))?;
-        let message = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::of(Some(self.id_bytes()))),
+        let message = rtdb_adapter_api::v1::QueryRequest {
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::of(Some(self.id_bytes()))),
             selector: typed::ReadAt::Exact(scan.at.0).to_wire(), queries: vec![query], database: self.config.name.clone(),
             max_page_bytes: scan.max_page_bytes, ..Default::default()
         };

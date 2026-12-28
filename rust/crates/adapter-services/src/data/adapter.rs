@@ -28,7 +28,7 @@ use crate::protocol::decode::data::{DecodedEraseStatus, DecodedRead};
 #[cfg(test)]
 use crate::protocol::{lower_data_submit, proto::SubmitRequest};
 #[cfg(test)]
-use crate::protocol::proto::ReadRequest;
+use rtdb_adapter_api::v1::{QueryRequest, query_request};
 
 use crate::protocol::pages::{
     TypedChangeSource, TypedChangesRead, frame_sealed_exactly, project_typed_changes, read_cut, sealed_exactly,
@@ -1865,7 +1865,7 @@ mod tests {
         }
 
         /// The bounded read a request names: a replica is bound only to one.
-        fn bounded(request: &ReadRequest) -> ReplicaRead {
+        fn bounded(request: &QueryRequest) -> ReplicaRead {
             let at = typed_wire::ReadAt::from_wire(request.selector.as_ref());
             match rtdb_history::attachment::read_bound::ReadConsistency::of(request.writer_epoch, at.exact(), at.at_least()) {
                 rtdb_history::attachment::read_bound::ReadConsistency::Bounded(read) => read,
@@ -1874,16 +1874,16 @@ mod tests {
         }
 
         /// `attachment` bound to the bounded read `request` names.
-        fn replica(attachment: Arc<HostedDatabase>, request: &ReadRequest) -> Reading {
+        fn replica(attachment: Arc<HostedDatabase>, request: &QueryRequest) -> Reading {
             Reading::Replica { attachment, read: bounded(request), name: request.database.clone(), signed_cut: None }
         }
 
         /// `writer`'s own attachment, answering at or above the empty prefix: the scope races drive a bound call's
         /// checks over it.
         fn writer_reading(writer: &Arc<HostedDatabase>) -> Reading {
-            replica(Arc::clone(writer), &ReadRequest {
+            replica(Arc::clone(writer), &QueryRequest {
                 database: "orders".into(),
-                selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::MinCut(0)),
+                selector: Some(rtdb_adapter_api::v1::query_request::Selector::MinCut(0)),
                 ..read()
             })
         }
@@ -1918,7 +1918,7 @@ mod tests {
         /// A read call starting at the writer's confirmed cut under `epoch`.
         async fn reading(writer: &Arc<HostedDatabase>, epoch: u64) -> Arc<ReadCall> {
             let position = writer.linearizable_head().await.unwrap().cut().basis.position();
-            let request = ReadRequest { selector: Some(proto::read_request::Selector::MinCut(position)), ..read() };
+            let request = QueryRequest { selector: Some(rtdb_adapter_api::v1::query_request::Selector::MinCut(position)), ..read() };
             Arc::new(call(Some(epoch)).await.bind_read(replica(Arc::clone(writer), &request)).unwrap())
         }
 
@@ -1930,8 +1930,8 @@ mod tests {
             } else {
                 0
             };
-            let request = ReadRequest {
-                database: "orders".into(), selector: Some(proto::read_request::Selector::MinCut(position)), ..read()
+            let request = QueryRequest {
+                database: "orders".into(), selector: Some(rtdb_adapter_api::v1::query_request::Selector::MinCut(position)), ..read()
             };
             Call::unbound(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
                 principal, CancellationToken::new(), epoch).bind_read(replica(Arc::clone(writer), &request)).unwrap()
@@ -1964,19 +1964,19 @@ mod tests {
                 .await.unwrap();
         }
 
-        fn read() -> ReadRequest {
-            ReadRequest { identity: Some(read_request::Identity::DatabaseId(to_wire(TENANT))), record_answers: true, ..Default::default() }
+        fn read() -> QueryRequest {
+            QueryRequest { identity: Some(query_request::Identity::DatabaseId(to_wire(TENANT))), record_answers: true, ..Default::default() }
         }
 
         /// A typed read: one count query over `app.rows`.
-        fn typed_read() -> ReadRequest {
+        fn typed_read() -> QueryRequest {
             let count = proto::Query {
                 predicate: Some(proto::Predicate { table: Some(table()), partition_in: vec![bytes::Bytes::from_static(b"public")], ..Default::default() }),
                 shape: Some(proto::query::Shape::Count(proto::Empty {})),
                 staged: None,
                 section_after: None,
             };
-            ReadRequest { queries: vec![count], ..read() }
+            QueryRequest { queries: vec![count], ..read() }
         }
 
         fn basis_ahead_refusal() -> Option<Reason> {
@@ -2033,7 +2033,7 @@ mod tests {
                 shape: Some(Shape::Fuse(Fuse { components: vec![component("docs"), component(second)], limit: 1, ..Default::default() })),
                 ..Default::default()
             };
-            let request = ReadRequest { queries: vec![fusion("docs"), fusion("notes")], ..read() };
+            let request = QueryRequest { queries: vec![fusion("docs"), fusion("notes")], ..read() };
             let bound = reading(&writer, epoch).await;
             let scope = bound.principal.reader_scope(bound.database.name());
             let mut chunks = bound.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
@@ -2144,7 +2144,7 @@ mod tests {
                 shape: Shape::Fuse { components: vec![leg.clone(), leg], limit: 1, after: None },
                 ..union.clone()
             };
-            let request = ReadRequest {
+            let request = QueryRequest {
                 queries: [base, union.clone(), fused].iter().map(|query| typed_wire::query_to_wire(query, None).unwrap()).collect(),
                 report_work: true,
                 ..read()
@@ -2158,10 +2158,10 @@ mod tests {
             let Some(proto::answer::Answer::Fused(inputs)) = &shared.answer else { unreachable!() };
             assert_eq!(inputs.components.len(), 2);
             assert!(inputs.components.iter().all(|leg| leg.recorded_answer.is_empty() && leg.answer_recipe.is_empty()));
-            let without_handles = ReadRequest { record_answers: false, queries: vec![request.queries[2].clone()], ..request.clone() };
+            let without_handles = QueryRequest { record_answers: false, queries: vec![request.queries[2].clone()], ..request.clone() };
             assert!(matches!(Arc::clone(&read).checked_read(DecodedRead::try_from(&without_handles).unwrap()).await.err(),
                 Some(Reason::InvalidReadWitness(_))), "the fused window has no witness but its record");
-            let unwitnessed = ReadRequest { record_answers: false, unwitnessed: true, ..request.clone() };
+            let unwitnessed = QueryRequest { record_answers: false, unwitnessed: true, ..request.clone() };
             let mut replies = Arc::clone(&read).checked_read(DecodedRead::try_from(&unwitnessed).unwrap()).await.unwrap().chunks;
             let bare = replies.next().await.unwrap().unwrap();
             assert_eq!(bare.answers.len(), page.answers.len());
@@ -2379,7 +2379,7 @@ mod tests {
             selection.partition_in.clear();
             selection.partition_prefixes = vec![bytes::Bytes::from_static(b"tenant")];
             let mut answer = Arc::new(protected_reading(&writer, Some(epoch)).await)
-                .checked_read(DecodedRead::try_from(&ReadRequest { queries: vec![query, family_query], ..read() }).unwrap())
+                .checked_read(DecodedRead::try_from(&QueryRequest { queries: vec![query, family_query], ..read() }).unwrap())
                 .await.unwrap().chunks;
             let page = answer.next().await.unwrap().unwrap();
             let Some(proto::read_footprint::Dependency::Derived(sealed)) =
@@ -2493,7 +2493,7 @@ mod tests {
             };
             let witnessed = async || {
                 let mut answer = Arc::new(protected_reading(&writer, Some(epoch)).await)
-                    .checked_read(DecodedRead::try_from(&ReadRequest { queries: vec![query.clone()], ..read() }).unwrap())
+                    .checked_read(DecodedRead::try_from(&QueryRequest { queries: vec![query.clone()], ..read() }).unwrap())
                     .await.unwrap().chunks;
                 let page = answer.next().await.unwrap().unwrap();
                 let Some(proto::read_footprint::Dependency::Derived(sealed)) =
@@ -2619,9 +2619,9 @@ mod tests {
                 handle: answer.recorded_answer.clone(), answer_recipe: answer.answer_recipe.clone(),
                 columns: Vec::new(), after: None,
             }));
-            let request = ReadRequest {
+            let request = QueryRequest {
                 queries: vec![query],
-                selector: Some(proto::read_request::Selector::At(initial.cut.unwrap().position.unwrap())),
+                selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(initial.cut.unwrap().position.unwrap())),
                 ..original
             };
             let bound = call(Some(epoch)).await.bind_read(replica(Arc::clone(&writer), &request)).unwrap();
@@ -2639,7 +2639,7 @@ mod tests {
             define(&writer).await;
             let read = reading(&writer, epoch).await;
             let plain = Arc::clone(&read).checked_read(DecodedRead::try_from(&typed_read()).unwrap()).await.unwrap().chunks.next().await.unwrap().unwrap();
-            let request = ReadRequest { report_work: true, ..typed_read() };
+            let request = QueryRequest { report_work: true, ..typed_read() };
             let mut profiled = read.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks.next().await.unwrap().unwrap();
             let work = std::mem::take(&mut profiled.work);
             assert_eq!(profiled, plain);
@@ -2672,7 +2672,7 @@ mod tests {
             define(&writer).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
-            let request = ReadRequest { report_work: true, ..typed_read() };
+            let request = QueryRequest { report_work: true, ..typed_read() };
             let decoded = DecodedRead::try_from(&request).unwrap();
             let work = decoded.work.clone();
             let read = reading(&writer, epoch).await.checked_read(decoded).await.unwrap();
@@ -3025,8 +3025,8 @@ mod tests {
             let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
             let wire_table = proto::Table { schema: "app".into(), name: "governed".into() };
             let place = bytes::Bytes::from_static(b"home");
-            let request = ReadRequest {
-                database: "orders".into(), selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(at)), wait_millis: 10_000,
+            let request = QueryRequest {
+                database: "orders".into(), selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(at)), wait_millis: 10_000,
                 queries: vec![proto::Query {
                     predicate: Some(proto::Predicate { table: Some(wire_table.clone()), partition_in: vec![place.clone()], ..Default::default() }),
                     shape: Some(proto::query::Shape::Count(proto::Empty {})),
@@ -3089,19 +3089,19 @@ mod tests {
             let defined = writer.handle().applied_head().await.unwrap().cut().basis.position();
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
-            let read_on = |request: &ReadRequest| {
+            let read_on = |request: &QueryRequest| {
                 let reading = replica(Arc::clone(&follower), request);
                 let request = request.clone();
                 async move { Arc::new(call(None).await.bind_read(reading).unwrap()).checked_read(DecodedRead::try_from(&request).unwrap()).await }
             };
 
-            let at_least = ReadRequest { selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::MinCut(defined)), wait_millis: 10_000, ..typed_read() };
+            let at_least = QueryRequest { selector: Some(rtdb_adapter_api::v1::query_request::Selector::MinCut(defined)), wait_millis: 10_000, ..typed_read() };
             let mut chunks = read_on(&at_least).await.unwrap().chunks;
             let page = chunks.next().await.expect("the follower answers").unwrap();
             let answered = page.cut.unwrap().position.unwrap();
             assert!(answered >= defined, "answered at {answered}, below the min cut {defined}");
 
-            let ahead = ReadRequest { selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::MinCut(answered + 1)), wait_millis: 0, ..typed_read() };
+            let ahead = QueryRequest { selector: Some(rtdb_adapter_api::v1::query_request::Selector::MinCut(answered + 1)), wait_millis: 0, ..typed_read() };
             assert_eq!(read_on(&ahead).await.err(), basis_ahead_refusal());
         }
 
@@ -3117,19 +3117,19 @@ mod tests {
             let defined = writer.handle().applied_head().await.unwrap().cut().basis.position();
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Arc::new(HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open));
-            let read_on = |request: &ReadRequest| {
+            let read_on = |request: &QueryRequest| {
                 let reading = replica(Arc::clone(&follower), request);
                 let request = request.clone();
                 async move { Arc::new(call(None).await.bind_read(reading).unwrap()).checked_read(DecodedRead::try_from(&request).unwrap()).await }
             };
 
-            let exact = ReadRequest { selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(defined)), wait_millis: 10_000, ..typed_read() };
+            let exact = QueryRequest { selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(defined)), wait_millis: 10_000, ..typed_read() };
             let mut chunks = read_on(&exact).await.unwrap().chunks;
             let page = chunks.next().await.expect("the replica answers once it applied the position").unwrap();
             assert_eq!(page.cut.unwrap().position.unwrap(), defined);
 
             let applied = follower.handle().follower_progress().await.unwrap().position;
-            let ahead = ReadRequest { selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(applied + 1)), wait_millis: 0, ..typed_read() };
+            let ahead = QueryRequest { selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(applied + 1)), wait_millis: 0, ..typed_read() };
             assert_eq!(read_on(&ahead).await.err(), basis_ahead_refusal());
         }
 
@@ -3170,7 +3170,7 @@ mod tests {
                     signed_cut: None,
                 };
                 async move {
-                    let request = ReadRequest { report_work: true, ..typed_read() };
+                    let request = QueryRequest { report_work: true, ..typed_read() };
                     Arc::new(call(None).await.bind_read(reading).unwrap()).checked_read(DecodedRead::try_from(&request).unwrap()).await
                 }
             };
@@ -3242,8 +3242,8 @@ mod tests {
             define(&writer).await;
 
             assert!(writer.fleet_clock_bounds().unwrap().is_valid());
-            let req = ReadRequest {
-                identity: Some(read_request::Identity::DatabaseId(to_wire(TENANT))),
+            let req = QueryRequest {
+                identity: Some(query_request::Identity::DatabaseId(to_wire(TENANT))),
                 queries: Vec::new(),
                 ..Default::default()
             };

@@ -262,7 +262,7 @@ impl Adapter {
         Ok(keys)
     }
 
-    async fn receive_read(&mut self, request: Request<wire::ReadRequest>, database: [u8; 16],
+    async fn receive_read(&mut self, request: Request<rtdb_adapter_api::v1::QueryRequest>, database: [u8; 16],
         query: &Query, at: Option<u64>) -> Result<Read> {
         let mut stream = match self.data.read(request).await {
             Ok(reply) => reply.into_inner(),
@@ -278,12 +278,12 @@ impl Adapter {
         Self::read_outcome(reply, stream, query, at).await
     }
 
-    async fn read_outcome(reply: wire::ReadReply, mut stream: tonic::Streaming<wire::ReadReply>,
+    async fn read_outcome(reply: rtdb_adapter_api::v1::QueryFrame, mut stream: tonic::Streaming<rtdb_adapter_api::v1::QueryFrame>,
         query: &Query, at: Option<u64>) -> Result<Read> {
         let page = match reply.outcome.ok_or("missing adapter read outcome")? {
-            wire::read_reply::Outcome::Lookup(_) => return Err("unexpected lookup result".into()),
-            wire::read_reply::Outcome::Page(page) => page,
-            wire::read_reply::Outcome::Refusal(refusal) => {
+            rtdb_adapter_api::v1::query_frame::Outcome::Lookup(_) | rtdb_adapter_api::v1::query_frame::Outcome::ArrowIpc(_) | rtdb_adapter_api::v1::query_frame::Outcome::Trailer(_) => return Err("unexpected query frame".into()),
+            rtdb_adapter_api::v1::query_frame::Outcome::Page(page) => page,
+            rtdb_adapter_api::v1::query_frame::Outcome::Refusal(refusal) => {
                 return refused_read(
                     refusal.reason().ok_or("read refusal lacks its reason")?,
                     query,
@@ -427,11 +427,11 @@ impl Runner for Adapter {
     async fn read(&mut self, database: Database, at: Option<u64>, query: &Query) -> Result<Read> {
         let target = rules::target_for(database, &self.target, self.child.as_ref())
             .ok_or("adapter fork was not attached")?;
-        let request = self.request_for(target, wire::ReadRequest {
+        let request = self.request_for(target, rtdb_adapter_api::v1::QueryRequest {
             database: target.name.clone(),
-            identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&target.id))),
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::copy_from_slice(&target.id))),
             writer_epoch: target.writer_epoch,
-            selector: at.map(rtdb_adapter_api::v1::tables::read_request::Selector::At),
+            selector: at.map(rtdb_adapter_api::v1::query_request::Selector::At),
             queries: vec![typed::query_to_wire(query, None)?],
             require_cut_evidence: false,
             signed_cut: None,
@@ -446,6 +446,7 @@ impl Runner for Adapter {
             record_answers: true,
             unwitnessed: false,
             join: None,
+            ..Default::default()
         });
         let database = target.id;
         self.receive_read(request, database, query, at).await

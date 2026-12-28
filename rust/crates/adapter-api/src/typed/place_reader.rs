@@ -12,7 +12,7 @@ use step::{PlaceAccess, PlaceOperand, PlaceShape, ReaderScope};
 
 /// Whether this reader may ask this read. A scope of no label or of several is refused, as is every request that reaches
 /// beyond the one place. The check reads the request and the scope alone, so a refusal tells nothing of what is stored.
-pub fn reader_may_ask(scope: &ScopeFilter, request: &proto::ReadRequest) -> bool {
+pub fn reader_may_ask(scope: &ScopeFilter, request: &crate::v1::QueryRequest) -> bool {
     let reader = match scope {
         ScopeFilter::Unrestricted => ReaderScope::Unrestricted,
         ScopeFilter::PublicOnly => ReaderScope::PublicOnly,
@@ -25,16 +25,16 @@ pub fn reader_may_ask(scope: &ScopeFilter, request: &proto::ReadRequest) -> bool
     }
 }
 
-fn stays_at(place: &[u8], request: &proto::ReadRequest) -> bool {
-    // Every field is named, so a new one does not reach a reader of one place unseen.
-    let proto::ReadRequest {
+fn stays_at(place: &[u8], request: &crate::v1::QueryRequest) -> bool {
+    if request.program() != Some(crate::v1::QueryProgram::Structured) { return false; }
+    let crate::v1::QueryRequest {
         identity: _, database: _, writer_epoch: _, wait_millis: _, max_page_bytes: _, require_audit_proof: _,
-        selector, queries, require_cut_evidence, report_work, expect_versions, record_answers, signed_cut, unwitnessed, join, lookup,
+        selector, queries, require_cut_evidence, report_work, expect_versions, record_answers, signed_cut, unwitnessed, join, lookup, ..
     } = request;
     step::place_read(step::PlaceRead {
         cut_evidence: *require_cut_evidence, work: *report_work, record: *record_answers,
         versions: expect_versions.is_some(), signed_cut: signed_cut.is_some(), unwitnessed: *unwitnessed,
-        speculative: matches!(selector, Some(proto::read_request::Selector::Speculative(_))),
+        speculative: matches!(selector, Some(crate::v1::query_request::Selector::Speculative(_))),
         join: join.is_some(), lookup: lookup.is_some(), queries: queries.len(),
     }) && queries.iter().all(|query| query_stays_at(place, query))
 }
@@ -119,11 +119,11 @@ mod tests {
         }
     }
 
-    fn read(queries: Vec<proto::Query>) -> proto::ReadRequest {
-        proto::ReadRequest { queries, unwitnessed: true, ..Default::default() }
+    fn read(queries: Vec<proto::Query>) -> crate::v1::QueryRequest {
+        crate::v1::QueryRequest { queries, unwitnessed: true, ..Default::default() }
     }
 
-    fn filtered(filter: filter::Filter) -> proto::ReadRequest {
+    fn filtered(filter: filter::Filter) -> crate::v1::QueryRequest {
         let mut query = query(&[PLACE]);
         query.predicate.as_mut().unwrap().filter = Some(proto::Filter { filter: Some(filter) });
         read(vec![query])
@@ -177,12 +177,12 @@ mod tests {
         for refused in [ScopeFilter::PublicOnly, scope(&[]), scope(&[b""]), scope(&[PLACE, b"tenant-b"])] {
             assert!(!reader_may_ask(&refused, &request));
         }
-        assert!(reader_may_ask(&ScopeFilter::Unrestricted, &proto::ReadRequest::default()));
+        assert!(reader_may_ask(&ScopeFilter::Unrestricted, &crate::v1::QueryRequest::default()));
     }
 
     #[test]
     fn a_reader_of_one_place_is_told_nothing_of_the_database() {
-        let asked: [fn(&mut proto::ReadRequest); 11] = [
+        let asked: [fn(&mut crate::v1::QueryRequest); 11] = [
             |read| read.require_cut_evidence = true,
             |read| read.report_work = true,
             |read| read.record_answers = true,
@@ -190,9 +190,9 @@ mod tests {
             |read| read.signed_cut = Some(Default::default()),
             |read| read.unwitnessed = false,
             |read| read.join = Some(Default::default()),
-            |read| read.selector = Some(proto::read_request::Selector::Speculative(proto::Empty {})),
-            |read| read.lookup = Some(proto::read_request::Lookup::Indexed(Default::default())),
-            |read| read.lookup = Some(proto::read_request::Lookup::System(Default::default())),
+            |read| read.selector = Some(crate::v1::query_request::Selector::Speculative(proto::Empty {})),
+            |read| read.lookup = Some(crate::v1::query_request::Lookup::Indexed(Default::default())),
+            |read| read.lookup = Some(crate::v1::query_request::Lookup::System(Default::default())),
             |read| read.queries.clear(),
         ];
         for ask in asked {

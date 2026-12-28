@@ -12,7 +12,7 @@ use rcgen::{
     BasicConstraints, Certificate, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer,
     KeyPair, KeyUsagePurpose, PKCS_ED25519, SanType,
 };
-use rtdb_adapter_api::{RtdbClient, v1::tables::{ReadRequest, read_request}};
+use rtdb_adapter_api::{RtdbClient, v1::{QueryRequest, query_request}};
 use tokio::{
     process::{Child, Command},
     time::{Instant, sleep, timeout},
@@ -202,9 +202,9 @@ impl RecoveryFixture {
         .map_err(|error| error.to_string())?;
         let deadline = Instant::now() + within;
         loop {
-            let mut request = Request::new(ReadRequest {
+            let mut request = Request::new(QueryRequest {
                 database: DATABASE.into(),
-                identity: Some(read_request::Identity::DatabaseId(self.id.as_bytes().to_vec().into())),
+                identity: Some(query_request::Identity::DatabaseId(self.id.as_bytes().to_vec().into())),
                 ..Default::default()
             });
             request

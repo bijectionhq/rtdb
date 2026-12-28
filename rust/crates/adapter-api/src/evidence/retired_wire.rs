@@ -101,11 +101,11 @@ mod tests {
 
     #[test]
     fn only_queries_on_the_read_message_have_a_descriptor_limit() {
-        let message = ".rtdb.v1.tables.ReadRequest";
+        let message = ".rtdb.v1.QueryRequest";
         assert_eq!(most(message, "queries"), Some(MAX_QUERIES));
         assert_eq!(most(message, "query"), None);
         assert_eq!(most(message, "Queries"), None);
-        for other in ["rtdb.v1.tables.ReadRequest", ".rtdb.v1.tables.ReadRequestExtra", ".rtdb.v1.tables.ReadPage"] {
+        for other in ["rtdb.v1.QueryRequest", ".rtdb.v1.QueryRequestExtra", ".rtdb.v1.tables.ReadPage"] {
             assert_eq!(most(other, "queries"), None);
         }
     }
@@ -155,8 +155,8 @@ mod tests {
             let mut bytes = Vec::new();
             encode(number, &vec![8, 0], &mut bytes);
             let mut reply = Vec::new();
-            encode(2, &bytes, &mut reply);
-            assert!(check_request_fields::<data::ReadReply>(&reply).is_err(), "{number}");
+            encode(5, &bytes, &mut reply);
+            assert!(check_request_fields::<crate::v1::QueryFrame>(&reply).is_err(), "{number}");
             let details = Status::with_details(rtdb_wire::status::Code::InvalidArgument, "Refused", bytes.into());
             assert!(status::decode_refusal(&details).is_err(), "{number}");
         }
@@ -184,9 +184,9 @@ mod tests {
         let mut page = Vec::new();
         encode(2, &answer, &mut page);
         let mut reply = Vec::new();
-        encode(1, &page, &mut reply);
-        assert!(data::ReadReply::decode(reply.as_slice()).is_ok());
-        assert!(check_request_fields::<data::ReadReply>(&reply).is_err());
+        encode(4, &page, &mut reply);
+        assert!(crate::v1::QueryFrame::decode(reply.as_slice()).is_ok());
+        assert!(check_request_fields::<crate::v1::QueryFrame>(&reply).is_err());
         let mut registry_owner = Vec::new();
         encode(3, &Vec::new(), &mut registry_owner);
         let mut refusal = Vec::new();
@@ -204,19 +204,19 @@ mod tests {
     #[test]
     fn a_field_that_the_build_does_not_have_is_named_wherever_it_stands() {
         let unknown = |mut request: Vec<u8>| { encode(4000, &vec![1], &mut request); request };
-        let head = data::ReadRequest { database: "orders".into(), writer_epoch: Some(3), ..Default::default() };
-        let named = data::ReadRequest { selector: Some(data::read_request::Selector::At(7)), ..head.clone() };
-        let checked = check_request_fields::<data::ReadRequest>;
+        let head = crate::v1::QueryRequest { database: "orders".into(), writer_epoch: Some(3), ..Default::default() };
+        let named = crate::v1::QueryRequest { selector: Some(crate::v1::query_request::Selector::At(7)), ..head.clone() };
+        let checked = check_request_fields::<crate::v1::QueryRequest>;
         for request in [head.encode_to_vec(), named.encode_to_vec()] {
             checked(&request).unwrap();
-            assert_unread(checked(&unknown(request)).unwrap_err(), "rtdb.v1.tables.ReadRequest", 4000, data::RefusalEffect::NotApplied);
+            assert_unread(checked(&unknown(request)).unwrap_err(), "rtdb.v1.QueryRequest", 4000, data::RefusalEffect::NotApplied);
         }
         let mut nested = Vec::new();
         encode(3, &unknown(Vec::new()), &mut nested);
         assert_unread(checked(&nested).unwrap_err(), "rtdb.v1.tables.Query", 4000, data::RefusalEffect::NotApplied);
         let mut retired = head.encode_to_vec();
         prost::encoding::bool::encode(19, &true, &mut retired);
-        assert_unread(checked(&retired).unwrap_err(), "rtdb.v1.tables.ReadRequest", 19, data::RefusalEffect::NotApplied);
+        assert_unread(checked(&retired).unwrap_err(), "rtdb.v1.QueryRequest", 19, data::RefusalEffect::NotApplied);
         assert_unread(
             decode_refusal(&unknown(Vec::new())).unwrap_err(), "rtdb.v1.tables.Refusal", 4000, data::RefusalEffect::MayHaveApplied,
         );
@@ -238,10 +238,10 @@ mod tests {
             assert!(matches!(refusal.reason(), Some(Reason::InvalidRequest(InvalidRequest { unread: Some(UnreadField { number, .. }), .. }))
                 if number == tag), "{} {tag}", M::NAME);
         }
-        refused::<data::ReadRequest>(4, &[3, 27]);
+        refused::<crate::v1::QueryRequest>(4, &[3, 27]);
 
         // It asked only for evidence beside the same rows.
-        refused::<data::ReadRequest>(8, &[]);
+        refused::<crate::v1::QueryRequest>(8, &[]);
     }
 
     #[test]

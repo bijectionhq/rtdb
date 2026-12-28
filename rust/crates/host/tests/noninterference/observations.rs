@@ -269,7 +269,7 @@ pub struct NativeResult {
 pub async fn native_query(channel: Channel, user: &str, database: &str, sql: &str) -> Result<NativeResult, Refusal> {
     let request = authenticated(
         user,
-        native::QueryRequest {
+        rtdb_adapter_api::v1::QueryRequest {
             database: database.into(),
             sql: sql.into(),
             source: Some(native::Source { layer: native::Layer::Merged as i32, at: None }),
@@ -281,9 +281,10 @@ pub async fn native_query(channel: Channel, user: &str, database: &str, sql: &st
     let mut stream = client.query(request).await?.into_inner();
     let mut ipc = Vec::new();
     let trailer = loop {
-        match stream.message().await?.expect("native Query ends with a trailer").frame.unwrap() {
-            native::query_frame::Frame::ArrowIpc(bytes) => ipc.extend_from_slice(&bytes),
-            native::query_frame::Frame::Trailer(trailer) => break trailer,
+        match stream.message().await?.expect("native Query ends with a trailer").outcome.unwrap() {
+            rtdb_adapter_api::v1::query_frame::Outcome::ArrowIpc(bytes) => ipc.extend_from_slice(&bytes),
+            rtdb_adapter_api::v1::query_frame::Outcome::Trailer(trailer) => break trailer,
+            other => panic!("unexpected statement frame {other:?}"),
         }
     };
     assert!(stream.message().await?.is_none());
@@ -296,12 +297,12 @@ pub async fn data_read(
     database: &str,
     id: [u8; 16],
     queries: Vec<data::Query>,
-) -> Result<Vec<data::ReadReply>, Refusal> {
+) -> Result<Vec<rtdb_adapter_api::v1::QueryFrame>, Refusal> {
     let request = authenticated(
         user,
-        data::ReadRequest {
+        rtdb_adapter_api::v1::QueryRequest {
             database: database.into(),
-            identity: Some(data::read_request::Identity::DatabaseId(id.to_vec().into())),
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(id.to_vec().into())),
             queries,
             report_work: true,
             // The observed tokens include the recorded answers, which only a transactional read holds.
@@ -310,13 +311,13 @@ pub async fn data_read(
         },
     );
     let mut client = RtdbClient::new(channel);
-    let mut replies: Vec<data::ReadReply> = client.read(request).await?.into_inner().try_collect().await?;
+    let mut replies: Vec<rtdb_adapter_api::v1::QueryFrame> = client.read(request).await?.into_inner().try_collect().await?;
     assert!(!replies.is_empty());
     let tokens = TokenSealer::new(id);
     for reply in &mut replies {
         match reply.outcome.as_mut().expect("Data.Read returns a page or typed refusal") {
-            data::read_reply::Outcome::Lookup(_) => panic!("unexpected lookup result"),
-            data::read_reply::Outcome::Page(page) => {
+            rtdb_adapter_api::v1::query_frame::Outcome::Lookup(_) | rtdb_adapter_api::v1::query_frame::Outcome::ArrowIpc(_) | rtdb_adapter_api::v1::query_frame::Outcome::Trailer(_) => panic!("unexpected query frame"),
+            rtdb_adapter_api::v1::query_frame::Outcome::Page(page) => {
                 for answer in &mut page.answers {
                     if !answer.recorded_answer.is_empty() {
                         answer.recorded_answer = GuardToken::open(&answer.recorded_answer).expect("a guard token").to_vec().into();
@@ -328,7 +329,7 @@ pub async fn data_read(
                     work.serve_ns = 0;
                 }
             }
-            data::read_reply::Outcome::Refusal(refusal) => {
+            rtdb_adapter_api::v1::query_frame::Outcome::Refusal(refusal) => {
                 *refusal = without_read_timing(std::mem::take(refusal));
             }
         }

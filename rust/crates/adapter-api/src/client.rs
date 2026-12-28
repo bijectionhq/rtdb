@@ -125,13 +125,13 @@ macro_rules! client {
 /// A complete keyed read and the only row type that may answer it.
 pub trait ReadLookup {
     type Rows;
-    fn lookup(self) -> data::read_request::Lookup;
+    fn lookup(self) -> crate::v1::query_request::Lookup;
     fn rows(rows: data::lookup_rows::Rows) -> Option<Self::Rows>;
 }
 
 impl ReadLookup for data::IndexedQuery {
     type Rows = data::CertifiedIndex;
-    fn lookup(self) -> data::read_request::Lookup { data::read_request::Lookup::Indexed(self) }
+    fn lookup(self) -> crate::v1::query_request::Lookup { crate::v1::query_request::Lookup::Indexed(self) }
     fn rows(rows: data::lookup_rows::Rows) -> Option<Self::Rows> {
         let data::lookup_rows::Rows::Indexed(index) = rows else { return None };
         Some(index)
@@ -148,9 +148,9 @@ macro_rules! system_tables {
         $(
             impl ReadLookup for data::$keys {
                 type Rows = data::$rows;
-                fn lookup(self) -> data::read_request::Lookup {
+                fn lookup(self) -> crate::v1::query_request::Lookup {
                     let keys = data::system_query::Keys::$arm(self);
-                    data::read_request::Lookup::System(data::SystemQuery { table: keys.table().into(), keys: Some(keys) })
+                    crate::v1::query_request::Lookup::System(data::SystemQuery { table: keys.table().into(), keys: Some(keys) })
                 }
                 fn rows(rows: data::lookup_rows::Rows) -> Option<Self::Rows> {
                     let data::lookup_rows::Rows::$arm(rows) = rows else { return None };
@@ -183,19 +183,18 @@ where
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
     /// One read: its pages at one admitted cut, through the terminal page, or one refusal.
-    pub async fn read(&mut self, request: impl IntoRequest<data::ReadRequest>) -> Result<Response<Streaming<data::ReadReply>>, Status> {
+    pub async fn read(&mut self, request: impl IntoRequest<crate::v1::QueryRequest>) -> Result<Response<Streaming<crate::v1::QueryFrame>>, Status> {
         self.read_within(request, |_, _| true).await
     }
 
     /// The same read for a caller that bounds what one answer may take of its memory.
     pub async fn read_within(
-        &mut self, request: impl IntoRequest<data::ReadRequest>, affordable: Affordable,
-    ) -> Result<Response<Streaming<data::ReadReply>>, Status> {
+        &mut self, request: impl IntoRequest<crate::v1::QueryRequest>, affordable: Affordable,
+    ) -> Result<Response<Streaming<crate::v1::QueryFrame>>, Status> {
         self.ready().await?;
-        let request = request.into_request().map(|tables| v1::QueryRequest {
-            query: Some(v1::query_request::Query::Tables(tables)),
-        });
-        self.inner.server_streaming(request, PathAndQuery::from_static(rtdb_paths::QUERY), Projection::within(rpc::rows, affordable)).await
+        self.inner.server_streaming(
+            request.into_request(), PathAndQuery::from_static(rtdb_paths::QUERY), CheckedReplyCodec::within(affordable),
+        ).await
     }
 
     /// One atomic batch. Losing the receipt leaves its original retry identity open.
@@ -235,11 +234,11 @@ where
 
     /// Consume exactly one keyed answer and its final status. Preserve relay evidence on the response.
     pub async fn read_lookup<Q: ReadLookup>(&mut self, request: tonic::Request<Q>) -> Result<Response<Q::Rows>, Status> {
-        let request = request.map(|query| data::ReadRequest { lookup: Some(query.lookup()), ..Default::default() });
+        let request = request.map(|query| crate::v1::QueryRequest { lookup: Some(query.lookup()), ..Default::default() });
         let mut response = self.read(request).await?;
         let missing = || Status::data_loss("Expected exactly one matching Read lookup result");
         let reply = response.get_mut().message().await?.ok_or_else(missing)?;
-        let Some(data::read_reply::Outcome::Lookup(result)) = reply.outcome else { return Err(missing()) };
+        let Some(crate::v1::query_frame::Outcome::Lookup(result)) = reply.outcome else { return Err(missing()) };
         let rows = result.rows.and_then(Q::rows).ok_or_else(missing)?;
         if response.get_mut().message().await?.is_some() { return Err(missing()); }
         Ok(response.map(|_| rows))
@@ -416,7 +415,7 @@ mod tests {
             client.changes(futures::stream::iter([data::ChangesCommand::default()])).await.unwrap_err().code(),
             tonic::Code::Unimplemented,
         );
-        client.read(data::ReadRequest::default()).await.unwrap_err();
+        client.read(crate::v1::QueryRequest::default()).await.unwrap_err();
         client.transact(data::SubmitRequest::default()).await.unwrap_err();
         client.capabilities(v1::CapabilitiesRequest {}).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
