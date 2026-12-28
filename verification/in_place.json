@@ -107089,6 +107089,426 @@
           "file": "rust/crates/scalar/src/extremum.rs",
           "find": "zeros_order(Order::Equal, a, c) == Order::Equal ==> a == b && b == c,",
           "replace": "zeros_order(Order::Equal, a, c) == Order::Equal ==> a != b || b != c,"
+        },
+        "false_and_unknown_is_unknown": {
+          "function": "rtdb_scalar::truth::and",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "Some(held) => if held { right } else { Some(false) },",
+          "replace": "Some(_) => right,",
+          "defect": "Lets the right operand decide a conjunction whose left operand is false."
+        },
+        "false_or_unknown_is_false": {
+          "function": "rtdb_scalar::truth::or",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "Some(held) => if held { Some(true) } else { right },",
+          "replace": "Some(held) => if held { Some(true) } else { Some(false) },",
+          "defect": "Ignores the right operand of a disjunction whose left operand is false."
+        },
+        "the_negation_of_unknown_is_true": {
+          "function": "rtdb_scalar::truth::not",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "pub fn not(truth: Option<bool>) -> Option<bool> {\n    match truth {\n        Some(held) => Some(!held),\n        None => None,",
+          "replace": "pub fn not(truth: Option<bool>) -> Option<bool> {\n    match truth {\n        Some(held) => Some(!held),\n        None => Some(true),",
+          "defect": "Answers true for the negation of an unknown truth."
+        },
+        "a_neutral_operand_absorbs": {
+          "function": "rtdb_scalar::truth::absorbs",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "matches!(left, Some(held) if held != conjunctive)",
+          "replace": "matches!(left, Some(held) if held == conjunctive)",
+          "defect": "Lets true decide a conjunction and false a disjunction."
+        },
+        "a_deciding_left_operand_waits": {
+          "function": "rtdb_scalar::truth::connected",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "None => if absorbs(conjunctive, held) { left } else { None },",
+          "replace": "None => None,",
+          "defect": "Leaves a connective open whose left operand has decided it."
+        },
+        "the_second_failure_is_reported": {
+          "function": "rtdb_scalar::truth::joined",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "None => if read.is_err() { read } else { other },",
+          "replace": "None => other,",
+          "defect": "Reports the right operand where the left one failed."
+        },
+        "is_unknown_keeps_known_rows": {
+          "function": "rtdb_scalar::truth::tested",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "Definite::IsUnknown => truth.is_none(),",
+          "replace": "Definite::IsUnknown => truth.is_some(),",
+          "defect": "Answers IS UNKNOWN as IS NOT UNKNOWN."
+        },
+        "equal_values_are_not_at_least": {
+          "function": "rtdb_scalar::truth::compared",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "matches!(relation, Relation::Eq | Relation::LtEq | Relation::GtEq)",
+          "replace": "matches!(relation, Relation::Eq | Relation::LtEq)",
+          "defect": "Refuses equal values under >=."
+        },
+        "every_present_row_compares_true": {
+          "function": "rtdb_scalar::truth::compared_words",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "assert((held & present) & !present == 0) by (bit_vector);\n    }\n    out\n",
+          "replace": "assert((held & present) & !present == 0) by (bit_vector);\n    }\n    present\n",
+          "defect": "Returns the present rows in the place of those whose comparison holds."
+        },
+        "one_absent_key_groups_with_a_value": {
+          "function": "rtdb_scalar::truth::absent_equality",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "NullEquality::Grouped => Some(left_absent && right_absent),",
+          "replace": "NullEquality::Grouped => Some(left_absent || right_absent),",
+          "defect": "Groups an absent key with a present one."
+        },
+        "a_constant_is_unknown_in_words": {
+          "function": "rtdb_scalar::truth::constant_words",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "assert(!0u64 & !(!0u64) == 0 && 0u64 & !(!0u64) == 0 && 0u64 & !0u64 == 0) by (bit_vector);\n    }\n    out\n",
+          "replace": "assert(!0u64 & !(!0u64) == 0 && 0u64 & !(!0u64) == 0 && 0u64 & !0u64 == 0) by (bit_vector);\n    }\n    (out.0, 0u64)\n",
+          "defect": "Reports each row of a constant as unknown."
+        },
+        "an_absent_member_is_forgotten": {
+          "function": "rtdb_scalar::truth::within_words",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "assert((matched & present) & !present == 0) by (bit_vector);\n    }\n    (value, known)\n",
+          "replace": "assert((matched & present) & !present == 0) by (bit_vector);\n    }\n    (value, present)\n",
+          "defect": "Answers false for an unmatched row although the list holds an absent member."
+        },
+        "a_false_row_and_an_unknown_one_are_unknown": {
+          "function": "rtdb_scalar::truth::and_words",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "| (right_known & !right_value)) == 0) by (bit_vector);\n    }\n    (value, known)\n",
+          "replace": "| (right_known & !right_value)) == 0) by (bit_vector);\n    }\n    (value, left_known & right_known)\n",
+          "defect": "Knows a conjunction only where both operands are known."
+        },
+        "a_false_row_or_an_unknown_one_is_known": {
+          "function": "rtdb_scalar::truth::or_words",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "| ((left_known & !left_value) & (right_known & !right_value))) == 0) by (bit_vector);\n    }\n    (value, known)\n",
+          "replace": "| ((left_known & !left_value) & (right_known & !right_value))) == 0) by (bit_vector);\n    }\n    (value, left_known | right_known)\n",
+          "defect": "Knows a disjunction where one operand is false and the other unknown."
+        },
+        "negated_words_keep_their_value": {
+          "function": "rtdb_scalar::truth::not_words",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "assert((known & !value) & !known == 0) by (bit_vector);\n    }\n    out\n",
+          "replace": "assert((known & !value) & !known == 0) by (bit_vector);\n    }\n    value\n",
+          "defect": "Returns the words that were to be negated."
+        },
+        "every_test_keeps_the_known_rows": {
+          "function": "rtdb_scalar::truth::test_words",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "                requires row < 64;\n        }\n    }\n    out\n",
+          "replace": "                requires row < 64;\n        }\n    }\n    known\n",
+          "defect": "Returns the known rows for each of the four tests."
+        },
+        "an_unknown_row_reads_as_false": {
+          "function": "rtdb_scalar::truth::lane_truth",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "if present { Some((value >> row) & 1 == 1) } else { None }",
+          "replace": "if present { Some((value >> row) & 1 == 1) } else { Some(false) }",
+          "defect": "Reads an unknown row as false."
+        },
+        "a_negative_number_is_one_smaller": {
+          "function": "rtdb_scalar::division::magnitude",
+          "file": "rust/crates/scalar/src/division.rs",
+          "find": "(-(x + 1)) as u128 + 1 }",
+          "replace": "(-(x + 1)) as u128 }",
+          "defect": "Loses one from the size of a negative number."
+        },
+        "the_least_integer_turns_positive": {
+          "function": "rtdb_scalar::division::negated",
+          "file": "rust/crates/scalar/src/division.rs",
+          "find": "{ i128::MIN } else",
+          "replace": "{ i128::MAX } else",
+          "defect": "Answers the greatest integer for the negation of 2^127."
+        },
+        "a_division_by_zero_overflows": {
+          "function": "rtdb_scalar::division::quotient",
+          "file": "rust/crates/scalar/src/division.rs",
+          "find": "        return Err(Refusal::ByZero);\n    }\n    let (sized, by)",
+          "replace": "        return Err(Refusal::Overflow);\n    }\n    let (sized, by)",
+          "defect": "Reports a division by zero as an overflow."
+        },
+        "a_remainder_loses_its_sign": {
+          "function": "rtdb_scalar::division::remainder",
+          "file": "rust/crates/scalar/src/division.rs",
+          "find": "Ok(if dividend < 0 { negated(rest) } else { rest as i128 })",
+          "replace": "Ok(rest as i128)",
+          "defect": "Returns the size of a remainder whose dividend is negative."
+        },
+        "a_wide_remainder_is_stored_narrow": {
+          "function": "rtdb_scalar::decimal_shape::remainder_shape",
+          "file": "rust/crates/scalar/src/decimal_shape.rs",
+          "find": "bit_width: if digits <= 38 { 128 } else { 256 } })",
+          "replace": "bit_width: 128 })",
+          "defect": "Stores a remainder of more than 38 digits in 128 bits."
+        },
+        "a_rounded_decimal_keeps_its_width": {
+          "function": "rtdb_scalar::decimal_shape::rounded_shape",
+          "file": "rust/crates/scalar/src/decimal_shape.rs",
+          "find": "bit_width: if bit_width >= needed { bit_width } else { needed } })",
+          "replace": "bit_width })",
+          "defect": "Does not widen a decimal that gains digits."
+        },
+        "a_turn_is_one": {
+          "function": "rtdb_scalar::decimal_row::turn",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "assert(low(out@, 5) == low(out@, 4) + 1 * place(4));\n    }\n    out\n",
+          "replace": "assert(low(out@, 5) == low(out@, 4) + 1 * place(4));\n    }\n    of(1)\n",
+          "defect": "Returns one in the place of 2^256."
+        },
+        "a_decimal_of_32_bits_has_no_range": {
+          "function": "rtdb_scalar::decimal_row::half_of",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "32 => return Some(of(0x8000_0000)),",
+          "replace": "32 => return None,",
+          "defect": "Knows no range for a decimal of 32 bits."
+        },
+        "the_least_number_does_not_fit": {
+          "function": "rtdb_scalar::decimal_row::fits",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "if number.negative { at_least(&half, &number.size) } else",
+          "replace": "if number.negative { !at_least(&number.size, &half) } else",
+          "defect": "Refuses the least number that the width holds."
+        },
+        "the_least_number_is_not_settled": {
+          "function": "rtdb_scalar::decimal_row::settled",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "if !at_least(&half, size) { return None; }",
+          "replace": "if at_least(size, &half) { return None; }",
+          "defect": "Refuses the least number that the shape holds."
+        },
+        "a_sum_of_negatives_is_positive": {
+          "function": "rtdb_scalar::decimal_row::added",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "Some(size) => Some(Signed { negative: left.negative, size }),",
+          "replace": "Some(size) => Some(Signed { negative: false, size }),",
+          "defect": "Drops the sign that two negative numbers share."
+        },
+        "a_lost_place_divides_by_zero": {
+          "function": "rtdb_scalar::decimal_row::total_of",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "if left_by < 0 || right_by < 0 { return Err(DecimalFault::Overflow); }",
+          "replace": "if left_by < 0 || right_by < 0 { return Err(DecimalFault::ByZero); }",
+          "defect": "Reports a total with too few places as a division by zero."
+        },
+        "a_product_of_another_scale_is_no_division": {
+          "function": "rtdb_scalar::decimal_row::product_of",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "left.scale as i64 + right.scale as i64 { return Err(DecimalFault::Overflow); }",
+          "replace": "left.scale as i64 + right.scale as i64 { return Err(DecimalFault::NoDivision); }",
+          "defect": "Reports a product of another scale as a failed division."
+        },
+        "a_decimal_over_zero_overflows": {
+          "function": "rtdb_scalar::decimal_row::quotient_of",
+          "file": "rust/crates/scalar/src/decimal_row.rs",
+          "find": "{ return Err(DecimalFault::ByZero); }\n    let negative = one.negative != other.negative;\n    let near",
+          "replace": "{ return Err(DecimalFault::Overflow); }\n    let negative = one.negative != other.negative;\n    let near",
+          "defect": "Reports a decimal divided by zero as an overflow."
+        },
+        "a_negative_number_is_a_nan": {
+          "function": "rtdb_scalar::float_bits::is_nan",
+          "file": "rust/crates/scalar/src/float_bits.rs",
+          "find": "{ bits & MAGNITUDE > INFINITE }",
+          "replace": "{ bits > INFINITE }",
+          "defect": "Reads the sign bit as a part of the size."
+        },
+        "a_nan_sorts_first": {
+          "function": "rtdb_scalar::float_bits::key",
+          "file": "rust/crates/scalar/src/float_bits.rs",
+          "find": "if is_nan(bits) { u64::MAX } else if",
+          "replace": "if is_nan(bits) { 0 } else if",
+          "defect": "Gives a NaN the least key."
+        },
+        "a_negative_float_keeps_its_bits": {
+          "function": "rtdb_scalar::float_bits::retained",
+          "file": "rust/crates/scalar/src/float_bits.rs",
+          "find": "fn retained(bits: u64) -> u64 { if bits & SIGN == 0 { bits ^ SIGN } else { !bits } }",
+          "replace": "fn retained(bits: u64) -> u64 { if bits & SIGN == 0 { bits ^ SIGN } else { bits } }",
+          "defect": "Does not turn the order of the negative floats."
+        },
+        "a_negative_word_is_read_as_bits": {
+          "function": "rtdb_scalar::float_bits::from_retained",
+          "file": "rust/crates/scalar/src/float_bits.rs",
+          "find": "if word & SIGN == 0 { !word } else { word ^ SIGN }",
+          "replace": "if word & SIGN == 0 { word } else { word ^ SIGN }",
+          "defect": "Reads the word of a negative float as its bits."
+        },
+        "the_key_of_a_nan_reads_as_infinity": {
+          "function": "rtdb_scalar::float_bits::from_key",
+          "file": "rust/crates/scalar/src/float_bits.rs",
+          "find": "if word == u64::MAX { QUIET_NAN } else { from_retained(word) }",
+          "replace": "if word == u64::MAX { INFINITE } else { from_retained(word) }",
+          "defect": "Reads the key of every NaN as infinity."
+        },
+        "the_written_key_of_a_nan_reads_as_infinity": {
+          "function": "rtdb_scalar::float_bits::from_written_key",
+          "file": "rust/crates/scalar/src/float_bits.rs",
+          "find": "if word == u64::MAX { return Some(QUIET_NAN); }",
+          "replace": "if word == u64::MAX { return Some(INFINITE); }",
+          "defect": "Reads the written key of every NaN as infinity."
+        },
+        "a_nan_keeps_its_payload": {
+          "function": "rtdb_scalar::float_bits::canonical",
+          "file": "rust/crates/scalar/src/float_bits.rs",
+          "find": "fn canonical(bits: u64) -> u64 { if is_nan(bits) { QUIET_NAN } else { bits } }",
+          "replace": "fn canonical(bits: u64) -> u64 { bits }",
+          "defect": "Returns a NaN with the payload it had."
+        },
+        "a_nan_keeps_its_payload_as_a_number": {
+          "function": "rtdb_scalar::float_bits::numeric",
+          "file": "rust/crates/scalar/src/float_bits.rs",
+          "find": "if is_nan(bits) { QUIET_NAN } else if bits == SIGN { 0 }",
+          "replace": "if is_nan(bits) { bits } else if bits == SIGN { 0 }",
+          "defect": "Keeps NaNs of different payloads apart."
+        },
+        "the_key_of_negative_zero_bounds_a_range": {
+          "function": "rtdb_scalar::float_bits::bounds_a_range",
+          "file": "rust/crates/scalar/src/float_bits.rs",
+          "find": "word != u64::MAX && word != SIGN && word != MAGNITUDE }",
+          "replace": "word != u64::MAX && word != SIGN }",
+          "defect": "Lets the key of the negative zero bound a range."
+        },
+        "the_last_byte_is_kept_whole": {
+          "function": "rtdb_scalar::packed_bits::last_byte_mask",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
+          "find": "    0xffu8 >> dropped\n}",
+          "replace": "    0xffu8\n}",
+          "defect": "Keeps the bits past the end of the last byte."
+        },
+        "a_part_of_a_word_needs_no_word": {
+          "function": "rtdb_scalar::packed_bits::words_for",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
+          "find": "if len % 64 == 0 { len / 64 } else { len / 64 + 1 }",
+          "replace": "len / 64",
+          "defect": "Counts no word for the bits past the last whole one."
+        },
+        "new_bits_have_no_length": {
+          "function": "rtdb_scalar::packed_bits::PackedBits::new",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
+          "find": "        PackedBits { len, words }\n",
+          "replace": "        PackedBits { len: 0, words }\n",
+          "defect": "Returns bits of length zero."
+        },
+        "masked_words_are_refused": {
+          "function": "rtdb_scalar::packed_bits::PackedBits::masked",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
+          "find": "Some(PackedBits { len, words: kept })",
+          "replace": "None",
+          "defect": "Refuses words of the right number."
+        },
+        "an_exact_form_is_refused": {
+          "function": "rtdb_scalar::packed_bits::PackedBits::exact",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
+          "find": "Some(PackedBits { len, words })",
+          "replace": "None",
+          "defect": "Refuses words that are in the one form."
+        },
+        "the_length_counts_words": {
+          "function": "rtdb_scalar::packed_bits::PackedBits::len",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
+          "find": "pub fn len(&self) -> usize { self.len }",
+          "replace": "pub fn len(&self) -> usize { self.words.len() }",
+          "defect": "Counts words in the place of bits."
+        },
+        "one_bit_is_empty": {
+          "function": "rtdb_scalar::packed_bits::PackedBits::is_empty",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
+          "find": "{ self.len == 0 }",
+          "replace": "{ self.len <= 1 }",
+          "defect": "Calls a single bit empty."
+        },
+        "the_first_bit_is_never_marked": {
+          "function": "rtdb_scalar::packed_bits::PackedBits::mark",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
+          "find": "if at >= self.len { return; }",
+          "replace": "if at >= self.len || at == 0 { return; }",
+          "defect": "Leaves the first bit unmarked."
+        },
+        "a_marked_bit_reads_as_clear": {
+          "function": "rtdb_scalar::packed_bits::PackedBits::holds",
+          "file": "rust/crates/scalar/src/packed_bits.rs",
+          "find": "(self.words[at / 64] >> ((at % 64) as u64)) & 1 == 1",
+          "replace": "(self.words[at / 64] >> ((at % 64) as u64)) & 1 == 0",
+          "defect": "Reads each bit as its opposite."
+        },
+        "a_small_fraction_is_outside": {
+          "function": "rtdb_scalar::whole_part::whole_part",
+          "file": "rust/crates/scalar/src/whole_part.rs",
+          "find": "    if scale > 77 {\n        WholePart::Zero\n",
+          "replace": "    if scale > 77 {\n        WholePart::Outside\n",
+          "defect": "Places a fraction below one outside the integers."
+        },
+        "a_coefficient_is_its_own_whole": {
+          "function": "rtdb_scalar::whole_part::nearest_whole",
+          "file": "rust/crates/scalar/src/whole_part.rs",
+          "find": "Some(rounded_over(coefficient, scale as u32))",
+          "replace": "Some(coefficient)",
+          "defect": "Returns the coefficient without dividing it by its scale."
+        },
+        "a_product_past_the_range_is_cut_short": {
+          "function": "rtdb_scalar::whole_part::times",
+          "file": "rust/crates/scalar/src/whole_part.rs",
+          "find": "            return None;\n        }\n        whole = whole * 10;",
+          "replace": "            return Some(whole);\n        }\n        whole = whole * 10;",
+          "defect": "Returns what was multiplied before the range was passed."
+        },
+        "a_half_is_rounded_down": {
+          "function": "rtdb_scalar::whole_part::rounded_over",
+          "file": "rust/crates/scalar/src/whole_part.rs",
+          "find": "let nearest = if rest >= by - rest { whole + 1 } else { whole };",
+          "replace": "let nearest = whole;",
+          "defect": "Cuts the fraction off where it was to be rounded."
+        },
+        "a_lead_reads_its_own_row": {
+          "function": "rtdb_scalar::window_target::lead",
+          "file": "rust/crates/scalar/src/window_target.rs",
+          "find": "if target < upper { Some(target) }",
+          "replace": "if target < upper { Some(index) }",
+          "defect": "Reads the current row in the place of the later one."
+        },
+        "a_lag_reads_its_own_row": {
+          "function": "rtdb_scalar::window_target::lag",
+          "file": "rust/crates/scalar/src/window_target.rs",
+          "find": "{ Some(index - offset) }",
+          "replace": "{ Some(index) }",
+          "defect": "Reads the current row in the place of the earlier one."
+        },
+        "an_offset_past_the_partition_reads_each_row": {
+          "function": "rtdb_scalar::window_target::lead_run_end",
+          "file": "rust/crates/scalar/src/window_target.rs",
+          "find": "        None => start,\n",
+          "replace": "        None => end,\n",
+          "defect": "Lets a whole run read ahead by more than the partition holds."
+        },
+        "a_run_that_reads_back_in_part_reads_nothing": {
+          "function": "rtdb_scalar::window_target::lag_run_start",
+          "file": "rust/crates/scalar/src/window_target.rs",
+          "find": "match lower.checked_add(offset) {\n        Some(limit) => if limit <= start { start } else if limit < end { limit } else { end },",
+          "replace": "match lower.checked_add(offset) {\n        Some(limit) => if limit <= start { start } else { end },",
+          "defect": "Reads nothing back for a run whose later rows have an earlier one."
+        },
+        "a_target_past_the_words_is_admitted": {
+          "function": "rtdb_scalar::window_target::lead_refuses",
+          "file": "rust/crates/scalar/src/window_target.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n",
+          "defect": "Admits a target that no word holds."
+        },
+        "a_lagging_run_loses_its_last_row": {
+          "function": "rtdb_scalar::window_target::run_span",
+          "file": "rust/crates/scalar/src/window_target.rs",
+          "find": "Some((start - offset, last - offset + 1))",
+          "replace": "Some((start - offset, last - offset))",
+          "defect": "Ends the source of a lagging run one row early."
+        },
+        "two_absent_keys_are_not_tied": {
+          "function": "rtdb_scalar::key_order::by_absence",
+          "file": "rust/crates/scalar/src/key_order.rs",
+          "find": "(true, true) => Some(Order::Equal),",
+          "replace": "(true, true) => None,",
+          "defect": "Leaves two absent keys to be compared by value."
         }
       }
     },
