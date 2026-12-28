@@ -147,3 +147,14 @@ pub(super) fn single_keeper(local: bool, zones: usize) -> bool {
 pub(super) fn zones_suffice(distinct: usize, members: usize) -> bool {
     distinct >= members
 }
+
+/// A key directory moves with the cell only when it lies under the cell directory.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match relative { Ok(path) => path, Err(_) => absolute },
+))]
+pub(super) fn key_path_step<T, E>(relative: Result<T, E>, absolute: T) -> T {
+    match relative {
+        Ok(path) => path,
+        Err(_) => absolute,
+    }
+}

@@ -108,11 +108,8 @@ fn home_error_tag(error: &keyhome::Error) -> keyrings_step::HomeErrorTag {
         keyhome::Error::Unsettled(_) => Tag::Unsettled,
         keyhome::Error::Busy(_) => Tag::Busy,
         keyhome::Error::Conflict => Tag::Conflict,
-        keyhome::Error::Corrupt(_) => Tag::Corrupt,
-        keyhome::Error::Diverged(_) => Tag::Diverged,
-        keyhome::Error::Unsupported(_) => Tag::Unsupported,
-        keyhome::Error::Versioned(_) => Tag::Versioned,
-        keyhome::Error::Invalid(_) => Tag::Invalid,
+        keyhome::Error::Corrupt(_) | keyhome::Error::Diverged(_) | keyhome::Error::Unsupported(_)
+        | keyhome::Error::Versioned(_) | keyhome::Error::Invalid(_) => Tag::Integrity,
         keyhome::Error::NotFound(_) => Tag::NotFound,
     }
 }

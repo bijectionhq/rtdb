@@ -11,7 +11,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Tag mirroring every variant of `keyhome::Error` for pure error/refusal classification.
+/// The distinctions needed for both storage errors and swap refusals.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -22,11 +22,7 @@ pub enum HomeErrorTag {
     Unsettled,
     Busy,
     Conflict,
-    Corrupt,
-    Diverged,
-    Unsupported,
-    Versioned,
-    Invalid,
+    Integrity,
     NotFound,
 }
 
@@ -107,9 +103,7 @@ pub enum UnnamedWithdrawAction {
         out is Availability <==> (
             tag is Unavailable || tag is Unsettled || tag is Busy || tag is Conflict
         ),
-        out is Integrity <==> (
-            tag is Corrupt || tag is Diverged || tag is Unsupported || tag is Versioned || tag is Invalid
-        ),
+        out is Integrity <==> tag is Integrity,
         out is Protocol <==> (
             tag is Punctured || tag is Denied || tag is NotFound
         ),
@@ -119,11 +113,7 @@ pub fn home_error_class(tag: HomeErrorTag) -> HomeErrorClass {
         HomeErrorTag::Unavailable | HomeErrorTag::Unsettled | HomeErrorTag::Busy | HomeErrorTag::Conflict => {
             HomeErrorClass::Availability
         }
-        HomeErrorTag::Corrupt
-        | HomeErrorTag::Diverged
-        | HomeErrorTag::Unsupported
-        | HomeErrorTag::Versioned
-        | HomeErrorTag::Invalid => HomeErrorClass::Integrity,
+        HomeErrorTag::Integrity => HomeErrorClass::Integrity,
         HomeErrorTag::Punctured | HomeErrorTag::Denied | HomeErrorTag::NotFound => {
             HomeErrorClass::Protocol
         }

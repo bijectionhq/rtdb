@@ -613,6 +613,23 @@
         }
       ]
     },
+    "home_integrity_protocol": {
+      "defect": "Report a key material integrity failure as a protocol error.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "HomeErrorTag::Integrity => HomeErrorClass::Integrity,",
+          "replace": "HomeErrorTag::Integrity => HomeErrorClass::Protocol,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "function": "home_error_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "home_error_class_conflict_protocol": {
       "defect": "Conflict misclassified as Protocol instead of Availability.",
       "mutate": [

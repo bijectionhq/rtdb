@@ -66,6 +66,7 @@
     "proof::logging_step::level_scope": "rust/crates/telemetry/src/logging/logging_step.rs",
     "proof::logging_step::target_form": "rust/crates/telemetry/src/logging/logging_step.rs",
     "proof::logging_step::logger_char": "rust/crates/telemetry/src/logging/logging_step.rs",
+    "proof::deployment_step::key_path_step": "rust/crates/deploy/src/deployment/deployment_step.rs",
     "proof::deployment_step::has_letter": "rust/crates/deploy/src/deployment/deployment_step.rs",
     "proof::deployment_step::spells": "rust/crates/deploy/src/deployment/deployment_step.rs",
     "proof::deployment_step::custom_namespace": "rust/crates/deploy/src/deployment/deployment_step.rs",
@@ -92,6 +93,23 @@
     "proof::expressions_step::constructor_step": "rust/crates/query-operators/src/expressions/expressions_step.rs"
   },
   "controls": {
+    "cell_relative_key_path": {
+      "defect": "Bind a movable cell to the absolute path of its local keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "        Ok(path) => path,\n        Err(_) => absolute,",
+          "replace": "        Ok(path) => absolute,\n        Err(_) => absolute,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "key_path_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w15_c03_staged_present_layout": {
       "defect": "Stages events that hold commit positions.",
       "mutate": [

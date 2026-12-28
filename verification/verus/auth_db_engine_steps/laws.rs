@@ -68,11 +68,11 @@ proof fn give_up_blocks_foreign_scope(
 proof fn home_error_classes_are_disjoint(tag: HomeErrorTag)
     ensures
         !((tag is Unavailable || tag is Unsettled || tag is Busy || tag is Conflict)
-            && (tag is Corrupt || tag is Diverged || tag is Unsupported || tag is Versioned || tag is Invalid)),
+            && (tag is Integrity)),
         !((tag is Unavailable || tag is Unsettled || tag is Busy || tag is Conflict)
-            && (tag is Punctured || tag is Denied || tag is NotFound || tag is Refused)),
-        !((tag is Corrupt || tag is Diverged || tag is Unsupported || tag is Versioned || tag is Invalid)
-            && (tag is Punctured || tag is Denied || tag is NotFound || tag is Refused)),
+            && (tag is Punctured || tag is Denied || tag is NotFound)),
+        !((tag is Integrity)
+            && (tag is Punctured || tag is Denied || tag is NotFound)),
 {
 }
 

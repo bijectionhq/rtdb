@@ -25325,6 +25325,7 @@
         "rtdb_deploy::config::config_step::pgwire_stand": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::short_drain": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::takes_cache": "rust/crates/deploy/src/config/config_step.rs",
+        "rtdb_deploy::deployment::deployment_step::key_path_step": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::another_cell": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::custom_namespace": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::epoch_millis": "rust/crates/deploy/src/deployment/deployment_step.rs",
@@ -25398,6 +25399,13 @@
         "rtdb_deploy::providers::standing_step::phase": "rust/crates/deploy/src/providers/standing_step.rs"
       },
       "controls": {
+        "cell_relative_key_path": {
+          "function": "rtdb_deploy::deployment::deployment_step::key_path_step",
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "        Ok(path) => path,\n        Err(_) => absolute,",
+          "replace": "        Ok(path) => absolute,\n        Err(_) => absolute,",
+          "defect": "Bind a movable cell to the absolute path of its local keys."
+        },
         "a_longer_name_counts": {
           "function": "rtdb_deploy::providers::recovery::read_step::listed",
           "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
@@ -63126,6 +63134,13 @@
         "rtdb_keys::service::service_step::same_service": "rust/crates/keys/src/service_step.rs"
       },
       "controls": {
+        "home_integrity_protocol": {
+          "function": "rtdb_keys::keyrings::keyrings_step::home_error_class",
+          "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+          "find": "HomeErrorTag::Integrity => HomeErrorClass::Integrity,",
+          "replace": "HomeErrorTag::Integrity => HomeErrorClass::Protocol,",
+          "defect": "Report a key material integrity failure as a protocol error."
+        },
         "a_key_outlives_its_opener": {
           "function": "rtdb_keys::keyrings::lease_step::ends_by",
           "file": "rust/crates/keys/src/keyrings/lease_step.rs",

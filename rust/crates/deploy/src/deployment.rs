@@ -565,7 +565,7 @@ impl Deployment {
             },
             Self::Local(local) => {
                 let (cell, keys) = (resolved(&local.directory)?, resolved(&local.keys.directory)?);
-                let keys = keys.strip_prefix(&cell).unwrap_or(&keys);
+                let keys = step::key_path_step(keys.strip_prefix(&cell), keys.as_path());
                 let copy = |name: &str| format!("file:{}", keys.join(name).display());
                 MediaNames {
                     objects: "file:objects".into(), primary_keys: copy("primary"), replica_keys: copy("secondary"),
