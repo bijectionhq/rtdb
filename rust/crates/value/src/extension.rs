@@ -31,13 +31,29 @@ impl ExtensionType {
         Self::TimestampTzRange,
         Self::Interval,
     ];
+}
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl ExtensionType {
+    pub closed spec fn spelling(self) -> Seq<char> { extension_w43_step::canonical(self) }
+    pub closed spec fn parse_name(name: Seq<char>) -> Option<Self> { extension_w43_step::recognized(name) }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ExtensionType {
     /// The sole spelling of each Arrow extension type name.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.spelling()))]
     pub const fn name(self) -> &'static str {
         extension_w43_step::spelling(self)
     }
 
     /// Parses an RTDB or canonical Arrow extension name; legacy `xt/*` and bare names return `None`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Self::parse_name(name@)))]
     pub fn from_name(name: &str) -> Option<Self> {
         extension_w43_step::parse(name)
     }
