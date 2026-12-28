@@ -7447,7 +7447,6 @@ rust/crates/scalar/src/byte_difference.rs	byte_difference	verus	keep	r-w4-query	
 rust/crates/scalar/src/byte_order_keys.rs	aggregate_stop	verus	keep	r-w4-query	AGGREGATE-STOP-1: the page after an aggregate page finds the entry that was left, and no key lies between the two pages	design	active
 rust/crates/scalar/src/byte_order_keys.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/scalar/src/byte_order_keys.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
-rust/crates/scalar/src/byte_order_keys.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
 rust/crates/scalar/src/byte_order_keys.rs	capability_narrowing	verus	keep	r-w1-core	Shared input of capability_narrowing: the one trusted sentence on the order of byte strings	design	active
 rust/crates/scalar/src/byte_order_keys.rs	change_reach	verus	keep	r-w4-query	RTDB.Read.IndexPostings CHANGE-REACH-2..3: a put posts its unit and expiry entries where the seeks look, and a sweep ends no needed entry	design	active
 rust/crates/scalar/src/byte_order_keys.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
@@ -7638,7 +7637,6 @@ rust/crates/scalar/src/float_order.rs	native_order	verus	keep	r-w1-core	The orde
 rust/crates/scalar/src/float_order.rs	scalar_order	verus	keep	r-w4-query	Caller of scalar_order floats: RTDB.Query.Relational keyRelation/sqlRelation and numeric_coarsens_key over float_bits numeric_key (the binary64 order)	design	active
 rust/crates/scalar/src/float_text.rs	w27_c12_steps	verus	keep	r-w1-core	W27-C12: Page assembly, float notation, receipt reporting, root retirement, compartment inputs and held-file checks. (w27_c12_steps)	inferred	active
 rust/crates/scalar/src/float_text_step.rs	w27_c12_steps	verus	keep	r-w1-core	W27-C12: Page assembly, float notation, receipt reporting, root retirement, compartment inputs and held-file checks. (w27_c12_steps)	design	active
-rust/crates/scalar/src/key_bounds.rs	capability_chain	verus	keep	r-w4-query	Byte boundaries for the ranges of every capability link	design	active
 rust/crates/scalar/src/key_bounds.rs	capability_narrowing	verus	keep	r-w10-system	Capability range admission preserves both endpoints and requires strict byte order	design	active
 rust/crates/scalar/src/key_bounds.rs	error_codes	verus	keep	r-w1-core	Key range admission preserves both endpoints and reports the declared invalid range code.	design	active
 rust/crates/scalar/src/key_bounds.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
@@ -7659,7 +7657,6 @@ rust/crates/scalar/src/lex.rs	backfill_span	verus	keep	r-w4-query	which versions
 rust/crates/scalar/src/lex.rs	batch_cut	verus	keep	r-w4-query	A requested database identifier agrees byte for byte with the cursor cut	design	active
 rust/crates/scalar/src/lex.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/scalar/src/lex.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
-rust/crates/scalar/src/lex.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
 rust/crates/scalar/src/lex.rs	capability_narrowing	verus	keep	r-w1-core	Shared input of capability_narrowing: the lexicographic order of bytes	design	active
 rust/crates/scalar/src/lex.rs	certificate_names	verus	keep	r-w10-system	a certificate is read whole or refused [rtdb-identity]	design	active
 rust/crates/scalar/src/lex.rs	change_reach	verus	keep	r-w4-query	RTDB.Core.ChangePosting CHANGE-REACH-1: the ranges a guard seeks hold the change entry of every later batch at its places and families	design	active
@@ -7782,7 +7779,6 @@ rust/crates/scalar/src/lex.rs	zone_compiled	verus	keep	r-w2-fold	The decision on
 rust/crates/scalar/src/lex.rs	zone_question	verus	keep	r-w2-fold	The question of a read (no Lean rule): the union of two questions and the one for newer versions keep every row that is needed	inferred	active
 rust/crates/scalar/src/lex_native.rs	aggregate_stop	verus	keep	r-w4-query	AGGREGATE-STOP-1: the page after an aggregate page finds the entry that was left, and no key lies between the two pages	design	active
 rust/crates/scalar/src/lex_native.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
-rust/crates/scalar/src/lex_native.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
 rust/crates/scalar/src/lex_native.rs	capability_narrowing	verus	keep	r-w1-core	Shared input of capability_narrowing: the comparison of slices by the standard library, under the contract of the byte order	design	active
 rust/crates/scalar/src/lex_native.rs	change_reach	verus	keep	r-w4-query	RTDB.Read.IndexPostings CHANGE-REACH-2..3: a put posts its unit and expiry entries where the seeks look, and a sweep ends no needed entry	design	active
 rust/crates/scalar/src/lex_native.rs	commit_walk	verus	keep	r-w4-query	COMMIT-WALK-1: an answer that the judge leaves standing has none of the written keys in its ranges	design	active
@@ -8598,26 +8594,16 @@ rust/crates/trust/src/access_step.rs	leaf_rights	verus	keep	r-w10-system	a leaf 
 rust/crates/trust/src/access_step.rs	lifecycle_access	verus	keep	r-w10-system	only the bit of that act over exactly that database stops, wakes, rewinds, splits or ends it, reads its suspension or decides about its lost holds (RTDB.Cell.HostedSuspension.only_its_own_grant_in_the_audience, a_grant_for_another_act_is_refused, a_grant_without_a_database_permits_no_act) [spec/trust.allium]	design	active
 rust/crates/trust/src/actor.rs	reply_inputs	verus	keep	r-w2-fold	RTDB.Cell.AudienceBytes.audience_binds: an audience and every digest of an actor hash one identity by one byte string	design	active
 rust/crates/trust/src/actor/layout.rs	reply_inputs	verus	keep	r-w2-fold	RTDB.Cell.AudienceBytes.audience_binds: an audience and every digest of an actor hash one identity by one byte string	design	active
-rust/crates/trust/src/admin.rs	root_change	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
 rust/crates/trust/src/authorization.rs	capability_admission	verus	keep	eg-w8-access	Directory page and per-birth admission from one capability root observation [spec/trust.allium]	inferred	active
 rust/crates/trust/src/authorization.rs	w46_a01_steps	verus	keep	r-w1-core	W46-A01: Read permit binding, strict page freshness and distinct fork histories. (w46_a01_steps)	inferred	active
 rust/crates/trust/src/authorization/authorization_w46_step.rs	w46_a01_steps	verus	keep	r-w1-core	W46-A01: Read permit binding, strict page freshness and distinct fork histories. (w46_a01_steps)	design	active
 rust/crates/trust/src/authorization/decision.rs	capability_admission	verus	keep	eg-w8-access	Exact birth, rights and monotone grant observation [rtdb-trust]	design	active
-rust/crates/trust/src/capability.rs	capability_chain	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
 rust/crates/trust/src/capability.rs	capability_narrowing	verus	keep	r-w10-system	what a capability admits, each link of its chain admits: no wider database, range, right, access or time (CAPABILITY-1..3) [spec/trust.allium]	design	active
 rust/crates/trust/src/capability.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
 rust/crates/trust/src/capability.rs	counter	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	inferred	active
 rust/crates/trust/src/capability.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
 rust/crates/trust/src/capability.rs	lifecycle_access	verus	keep	r-w10-system	only the bit of that act over exactly that database stops, wakes, rewinds, splits or ends it, reads its suspension or decides about its lost holds (RTDB.Cell.HostedSuspension.only_its_own_grant_in_the_audience, a_grant_for_another_act_is_refused, a_grant_without_a_database_permits_no_act) [spec/trust.allium]	design	active
-rust/crates/trust/src/capability.rs	root_change	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
-rust/crates/trust/src/capability.rs	signed_link	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
 rust/crates/trust/src/capability.rs	w31_c10_steps	verus	keep	r-w1-core	W31-C10: Pure decisions for armed row deadlines, replayed records and root ceilings. (w31_c10_steps)	inferred	active
-rust/crates/trust/src/capability.rs	w46_a06_steps	verus	keep	r-w1-core	W46-A06: Assignment-root installation, configured policy refusal precedence and database token size bounds. (w46_a06_steps)	inferred	active
-rust/crates/trust/src/capability/capability_w46_step.rs	w46_a06_steps	verus	keep	r-w1-core	W46-A06: Assignment-root installation, configured policy refusal precedence and database token size bounds. (w46_a06_steps)	design	active
-rust/crates/trust/src/capability/link_step.rs	signed_link	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
-rust/crates/trust/src/capability/policy.rs	root_change	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
-rust/crates/trust/src/capability/revision.rs	capability_chain	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
-rust/crates/trust/src/capability/revision.rs	root_watch	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
 rust/crates/trust/src/operator.rs	operator_permit	verus	keep	r-w10-system	an operator who is revoked or whose certificate ended does nothing [rtdb-trust]	design	active
 rust/crates/trust/src/operator_step.rs	operator_permit	verus	keep	r-w10-system	an operator who is revoked or whose certificate ended does nothing [rtdb-trust]	design	active
 rust/crates/trust/src/principal/mod.rs	auth_db_engine_steps	verus	keep	r-w1-core	AUTH-DB-ENGINE-STEPS-1..8: pure verified auth, witness, family-state, keyrings and adapter-read decision steps (auth_db_engine_steps)	inferred	active
@@ -8630,38 +8616,31 @@ rust/crates/trust/src/principal/principal_step.rs	auth_db_engine_steps	verus	kee
 rust/crates/trust/src/principal/principal_step.rs	login_rules	verus	keep	r-w10-system	who is let in, and as whom [auth]	design	active
 rust/crates/trust/src/principal/principal_w41_step.rs	w41_c07_steps	verus	keep	r-w1-core	W41-C07: Pure decisions for the staging of a group, the start of a suspension, the charge and the footprint of a policy, the guards of a submission, the head of a restore, the names of signing domains, the state of a family key, the nodes of an analysis, the blocks of a series and the registry of interests. (w41_c07_steps)	inferred	active
 rust/crates/trust/src/principal/principal_w46_step.rs	w46_a07_steps	verus	keep	r-w1-core	W46-A07: Configured table roles, nonempty covered reads and Flight SQL cursor inspection. (w46_a07_steps)	design	active
-rust/crates/trust/src/receipt_namespace.rs	w46_a08_steps	verus	keep	r-w1-core	W46-A08: Receipt owner domains and ordered fields identify the owner before length framing and hashing. (w46_a08_steps)	inferred	active
-rust/crates/trust/src/receipt_namespace/receipt_namespace_w46_step.rs	w46_a08_steps	verus	keep	r-w1-core	W46-A08: Receipt owner domains and ordered fields identify the owner before length framing and hashing. (w46_a08_steps)	design	active
 rust/crates/trust/src/rights.rs	write_rights	verus	keep	r-w10-system	RTDB.Trust: every path takes the rights of a write from one table, and none asks less than what the write does [spec/trust.allium; rtdb-trust rights]	inferred	active
-rust/crates/trust/src/rights/grant_step.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
 rust/crates/trust/src/rights/grant_step.rs	capability_narrowing	verus	keep	r-w10-system	Shared input of capability_narrowing: the answer of a configured grant, which the set of rights names	design	active
 rust/crates/trust/src/rights/grant_step.rs	configured_grant	verus	keep	r-w4-query	Shared input of configured_grant	design	active
 rust/crates/trust/src/rights/grant_step.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
 rust/crates/trust/src/rights/grant_step.rs	w42_a13_steps	verus	keep	r-w1-core	W42-A13: Publication refusals carry the recorded file and version evidence, and session rights follow grant order across reserved bits. (w42_a13_steps)	design	active
 rust/crates/trust/src/rights/grant_step.rs	w43_a17_steps	verus	keep	r-w1-core	W43-A17: A narrowed read respects the parent’s authority and lifetime, unsigned refusals report their width, and overloads retain their wire names. (w43_a17_steps)	inferred	active
 rust/crates/trust/src/rights/grant_step.rs	write_rights	verus	keep	r-w10-system	RTDB.Trust: every path takes the rights of a write from one table, and none asks less than what the write does [spec/trust.allium; rtdb-trust rights]	design	active
-rust/crates/trust/src/rights/set.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
 rust/crates/trust/src/rights/set.rs	capability_narrowing	verus	keep	r-w10-system	what a capability admits, each link of its chain admits: no wider database, range, right, access or time (CAPABILITY-1..3) [spec/trust.allium]	design	active
 rust/crates/trust/src/rights/set.rs	configured_grant	verus	keep	r-w4-query	Shared input of configured_grant	design	active
 rust/crates/trust/src/rights/set.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
 rust/crates/trust/src/rights/set.rs	w42_a13_steps	verus	keep	r-w1-core	W42-A13: Publication refusals carry the recorded file and version evidence, and session rights follow grant order across reserved bits. (w42_a13_steps)	design	active
 rust/crates/trust/src/rights/set.rs	w43_a17_steps	verus	keep	r-w1-core	W43-A17: A narrowed read respects the parent’s authority and lifetime, unsigned refusals report their width, and overloads retain their wire names. (w43_a17_steps)	inferred	active
 rust/crates/trust/src/rights/set.rs	write_rights	verus	keep	r-w10-system	RTDB.Trust: every path takes the rights of a write from one table, and none asks less than what the write does [spec/trust.allium; rtdb-trust rights]	design	active
-rust/crates/trust/src/rights/write_step.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
 rust/crates/trust/src/rights/write_step.rs	capability_narrowing	verus	keep	r-w10-system	Shared input of capability_narrowing: the rights of a write, which the set of rights names	design	active
 rust/crates/trust/src/rights/write_step.rs	configured_grant	verus	keep	r-w4-query	Shared input of configured_grant	design	active
 rust/crates/trust/src/rights/write_step.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
 rust/crates/trust/src/rights/write_step.rs	w42_a13_steps	verus	keep	r-w1-core	W42-A13: Publication refusals carry the recorded file and version evidence, and session rights follow grant order across reserved bits. (w42_a13_steps)	design	active
 rust/crates/trust/src/rights/write_step.rs	w43_a17_steps	verus	keep	r-w1-core	W43-A17: A narrowed read respects the parent’s authority and lifetime, unsigned refusals report their width, and overloads retain their wire names. (w43_a17_steps)	inferred	active
 rust/crates/trust/src/rights/write_step.rs	write_rights	verus	keep	r-w10-system	RTDB.Trust: every path takes the rights of a write from one table, and none asks less than what the write does [spec/trust.allium; rtdb-trust rights]	design	active
-rust/crates/trust/src/root_watch.rs	root_watch	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
-rust/crates/trust/src/trust_roots.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
-rust/crates/trust/src/trust_roots.rs	lifecycle_access	verus	keep	r-w10-system	only the bit of that act over exactly that database stops, wakes, rewinds, splits or ends it, reads its suspension or decides about its lost holds (RTDB.Cell.HostedSuspension.only_its_own_grant_in_the_audience, a_grant_for_another_act_is_refused, a_grant_without_a_database_permits_no_act) [spec/trust.allium]	design	active
-rust/crates/trust/src/trust_roots.rs	root_watch	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
-rust/crates/trust/src/trust_roots.rs	w38_c06_steps	verus	keep	r-w1-core	W38-C06: Pure decisions for the queue of a client handle, the prefixes of a closure scope, the ports of an egress policy, floor requests and stated answers, and the end of a minimum walk. (w38_c06_steps)	inferred	active
-rust/crates/trust/src/trust_roots.rs	w41_c02_steps	verus	keep	r-w1-core	W41-C02: Pure decisions for the answer to a look at a birth, a page that a feed does not take, the sections of an IAM root, the binding of a submission, the proof of a parked head, birth roots, the bounds of a data page, new names under a leaf and the duties that a collection finds. (w41_c02_steps)	inferred	active
-rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs	w38_c06_steps	verus	keep	r-w1-core	W38-C06: Pure decisions for the queue of a client handle, the prefixes of a closure scope, the ports of an egress policy, floor requests and stated answers, and the end of a minimum walk. (w38_c06_steps)	design	active
-rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs	w41_c02_steps	verus	keep	r-w1-core	W41-C02: Pure decisions for the answer to a look at a birth, a page that a feed does not take, the sections of an IAM root, the binding of a submission, the proof of a parked head, birth roots, the bounds of a data page, new names under a leaf and the duties that a collection finds. (w41_c02_steps)	design	active
+rust/crates/trust/src/session.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+rust/crates/trust/src/session.rs	lifecycle_access	verus	keep	r-w10-system	only the bit of that act over exactly that database stops, wakes, rewinds, splits or ends it, reads its suspension or decides about its lost holds (RTDB.Cell.HostedSuspension.only_its_own_grant_in_the_audience, a_grant_for_another_act_is_refused, a_grant_without_a_database_permits_no_act) [spec/trust.allium]	design	active
+rust/crates/trust/src/session.rs	w38_c06_steps	verus	keep	r-w1-core	W38-C06: Pure decisions for the queue of a client handle, the prefixes of a closure scope, the ports of an egress policy, floor requests and stated answers, and the end of a minimum walk. (w38_c06_steps)	inferred	active
+rust/crates/trust/src/session.rs	w41_c02_steps	verus	keep	r-w1-core	W41-C02: Pure decisions for the answer to a look at a birth, a page that a feed does not take, the sections of an IAM root, the binding of a submission, the proof of a parked head, birth roots, the bounds of a data page, new names under a leaf and the duties that a collection finds. (w41_c02_steps)	inferred	active
+rust/crates/trust/src/session/floor.rs	w38_c06_steps	verus	keep	r-w1-core	W38-C06: Pure decisions for the queue of a client handle, the prefixes of a closure scope, the ports of an egress policy, floor requests and stated answers, and the end of a minimum walk. (w38_c06_steps)	design	active
+rust/crates/trust/src/session/name.rs	w41_c02_steps	verus	keep	r-w1-core	W41-C02: Pure decisions for the answer to a look at a birth, a page that a feed does not take, the sections of an IAM root, the binding of a submission, the proof of a parked head, birth roots, the bounds of a data page, new names under a leaf and the duties that a collection finds. (w41_c02_steps)	design	active
 rust/crates/tx-contract/proto/outcome.proto	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/tx-contract/proto/outcome.proto	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/tx-contract/proto/outcome.proto	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
@@ -11549,7 +11528,6 @@ rust/crates/storage-encoding/src/key_id/stored.rs	section_order	verus	keep	r-w1-
 rust/crates/storage-encoding/src/key_id/stored.rs	table_versions	verus	keep	r-w1-core	The versions of a database's tables, beside RTDB.Read.EpochSlice: what one commit advances, by table, which entries of an expectation are read and which differ, and what a mismatch says (table_versions)	design	active
 rust/crates/storage-encoding/src/key_id/stored.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
 rust/crates/storage-encoding/src/key_id/stored.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
-rust/crates/value/src/key_range.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
 rust/crates/value/src/key_range.rs	capability_narrowing	verus	keep	r-w10-system	what a capability admits, each link of its chain admits: no wider database, range, right, access or time (CAPABILITY-1..3) [spec/trust.allium]	design	active
 rust/crates/value/src/key_range.rs	error_codes	verus	keep	r-w1-core	Key range admission preserves both endpoints and reports the declared invalid range code.	design	active
 rust/crates/value/src/key_range.rs	w43_a17_steps	verus	keep	r-w1-core	W43-A17: A narrowed read respects the parent’s authority and lifetime, unsigned refusals report their width, and overloads retain their wire names. (w43_a17_steps)	inferred	active
@@ -14773,16 +14751,9 @@ verification/verus/capability_admission/laws.rs	-	verus	keep	eg-w8-access	Exact 
 verification/verus/capability_admission/laws.rs	capability_admission	verus	keep	eg-w8-access	Exact birth, rights and monotone grant observation [rtdb-trust]	design	active
 verification/verus/capability_admission/proof.rs	-	verus	keep	eg-w8-access	Exact birth, rights and monotone grant observation [rtdb-trust]	design	active
 verification/verus/capability_admission/proof.rs	capability_admission	verus	keep	eg-w8-access	Exact birth, rights and monotone grant observation [rtdb-trust]	design	active
-verification/verus/capability_chain/area.json	-	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
-verification/verus/capability_chain/area.json	capability_chain	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
-verification/verus/capability_chain/laws.rs	-	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
-verification/verus/capability_chain/laws.rs	capability_chain	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
-verification/verus/capability_chain/proof.rs	-	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
-verification/verus/capability_chain/proof.rs	capability_chain	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
 verification/verus/capability_narrowing/area.json	-	verus	keep	r-w10-system	what a capability admits, each link of its chain admits: no wider database, range, right, access or time (CAPABILITY-1..3) [spec/trust.allium]	design	active
 verification/verus/capability_narrowing/area.json	capability_narrowing	verus	keep	r-w10-system	what a capability admits, each link of its chain admits: no wider database, range, right, access or time (CAPABILITY-1..3) [spec/trust.allium]	design	active
 verification/verus/capability_narrowing/laws.rs	-	verus	keep	r-w10-system	what a capability admits, each link of its chain admits: no wider database, range, right, access or time (CAPABILITY-1..3) [spec/trust.allium]	design	active
-verification/verus/capability_narrowing/laws.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
 verification/verus/capability_narrowing/laws.rs	capability_narrowing	verus	keep	r-w10-system	what a capability admits, each link of its chain admits: no wider database, range, right, access or time (CAPABILITY-1..3) [spec/trust.allium]	design	active
 verification/verus/capability_narrowing/proof.rs	-	verus	keep	r-w10-system	what a capability admits, each link of its chain admits: no wider database, range, right, access or time (CAPABILITY-1..3) [spec/trust.allium]	design	active
 verification/verus/capability_narrowing/proof.rs	capability_narrowing	verus	keep	r-w10-system	what a capability admits, each link of its chain admits: no wider database, range, right, access or time (CAPABILITY-1..3) [spec/trust.allium]	design	active
@@ -19037,12 +19008,6 @@ verification/verus/root_basis/laws.rs	-	verus	keep	r-w1-core	What a root rests o
 verification/verus/root_basis/laws.rs	root_basis	verus	keep	r-w1-core	What a root rests on when it is published, and what holds the object of a derived job (root_basis)	design	active
 verification/verus/root_basis/proof.rs	-	verus	keep	r-w1-core	What a root rests on when it is published, and what holds the object of a derived job (root_basis)	design	active
 verification/verus/root_basis/proof.rs	root_basis	verus	keep	r-w1-core	What a root rests on when it is published, and what holds the object of a derived job (root_basis)	design	active
-verification/verus/root_change/area.json	-	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
-verification/verus/root_change/area.json	root_change	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
-verification/verus/root_change/laws.rs	-	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
-verification/verus/root_change/laws.rs	root_change	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
-verification/verus/root_change/proof.rs	-	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
-verification/verus/root_change/proof.rs	root_change	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
 verification/verus/root_choice/area.json	-	verus	keep	r-w2-fold	Which listed root object answers a search, and what a damaged one leaves	design	active
 verification/verus/root_choice/area.json	root_choice	verus	keep	r-w2-fold	Which listed root object answers a search, and what a damaged one leaves	design	active
 verification/verus/root_choice/laws.rs	-	verus	keep	r-w2-fold	Which listed root object answers a search, and what a damaged one leaves	design	active
@@ -19097,12 +19062,6 @@ verification/verus/root_step/area.json	-	verus	keep	r-w1-core	When a writer may 
 verification/verus/root_step/area.json	root_step	verus	keep	r-w1-core	When a writer may cut a root, what the root still owes, and what certifies it (root_step)	design	active
 verification/verus/root_step/proof.rs	-	verus	keep	r-w1-core	When a writer may cut a root, what the root still owes, and what certifies it (root_step)	design	active
 verification/verus/root_step/proof.rs	root_step	verus	keep	r-w1-core	When a writer may cut a root, what the root still owes, and what certifies it (root_step)	design	active
-verification/verus/root_watch/area.json	-	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
-verification/verus/root_watch/area.json	root_watch	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
-verification/verus/root_watch/laws.rs	-	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
-verification/verus/root_watch/laws.rs	root_watch	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
-verification/verus/root_watch/proof.rs	-	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
-verification/verus/root_watch/proof.rs	root_watch	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
 verification/verus/route_phase/area.json	-	verus	keep	r-w1-core	ROUTE-PHASE-1..4: What one journalled change makes of the route of a database, and which change a pool that closed or retired still takes (route_phase)	design	active
 verification/verus/route_phase/area.json	route_phase	verus	keep	r-w1-core	ROUTE-PHASE-1..4: What one journalled change makes of the route of a database, and which change a pool that closed or retired still takes (route_phase)	design	active
 verification/verus/route_phase/laws.rs	-	verus	keep	r-w1-core	ROUTE-PHASE-1..4: What one journalled change makes of the route of a database, and which change a pool that closed or retired still takes (route_phase)	design	active
@@ -19730,12 +19689,6 @@ verification/verus/signed_header/laws.rs	-	verus	keep	r-w1-core	An address names
 verification/verus/signed_header/laws.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
 verification/verus/signed_header/proof.rs	-	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
 verification/verus/signed_header/proof.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
-verification/verus/signed_link/area.json	-	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
-verification/verus/signed_link/area.json	signed_link	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
-verification/verus/signed_link/laws.rs	-	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
-verification/verus/signed_link/laws.rs	signed_link	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
-verification/verus/signed_link/proof.rs	-	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
-verification/verus/signed_link/proof.rs	signed_link	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
 verification/verus/sim_values/area.json	-	verus	keep	eg-w2-sim	Required simulation decisions, callers and planted errors. [rtdb-sim]	design	active
 verification/verus/sim_values/area.json	sim_values	verus	keep	eg-w2-sim	Required simulation decisions, callers and planted errors. [rtdb-sim]	design	active
 verification/verus/sim_values/proof.rs	-	verus	keep	eg-w2-sim	Simulation module mounts, maintenance and schema wait variants, disk fault fields and nanosecond durations. [rtdb-sim]	design	active
@@ -23407,24 +23360,12 @@ verification/verus/w46_a04_steps/laws.rs	-	verus	keep	r-w1-core	W46-A04: The las
 verification/verus/w46_a04_steps/laws.rs	w46_a04_steps	verus	keep	r-w1-core	W46-A04: The last readable end nominates a row for expiry and an unread slice still respects the sweep clock and cursor. (w46_a04_steps)	design	active
 verification/verus/w46_a04_steps/proof.rs	-	verus	keep	r-w1-core	W46-A04: The last readable end nominates a row for expiry and an unread slice still respects the sweep clock and cursor. (w46_a04_steps)	design	active
 verification/verus/w46_a04_steps/proof.rs	w46_a04_steps	verus	keep	r-w1-core	W46-A04: The last readable end nominates a row for expiry and an unread slice still respects the sweep clock and cursor. (w46_a04_steps)	design	active
-verification/verus/w46_a06_steps/area.json	-	verus	keep	r-w1-core	W46-A06: Assignment-root installation, configured policy refusal precedence and database token size bounds. (w46_a06_steps)	design	active
-verification/verus/w46_a06_steps/area.json	w46_a06_steps	verus	keep	r-w1-core	W46-A06: Assignment-root installation, configured policy refusal precedence and database token size bounds. (w46_a06_steps)	design	active
-verification/verus/w46_a06_steps/laws.rs	-	verus	keep	r-w1-core	W46-A06: Assignment-root installation, configured policy refusal precedence and database token size bounds. (w46_a06_steps)	design	active
-verification/verus/w46_a06_steps/laws.rs	w46_a06_steps	verus	keep	r-w1-core	W46-A06: Assignment-root installation, configured policy refusal precedence and database token size bounds. (w46_a06_steps)	design	active
-verification/verus/w46_a06_steps/proof.rs	-	verus	keep	r-w1-core	W46-A06: Assignment-root installation, configured policy refusal precedence and database token size bounds. (w46_a06_steps)	design	active
-verification/verus/w46_a06_steps/proof.rs	w46_a06_steps	verus	keep	r-w1-core	W46-A06: Assignment-root installation, configured policy refusal precedence and database token size bounds. (w46_a06_steps)	design	active
 verification/verus/w46_a07_steps/area.json	-	verus	keep	r-w1-core	W46-A07: Configured table roles, nonempty covered reads and Flight SQL cursor inspection. (w46_a07_steps)	design	active
 verification/verus/w46_a07_steps/area.json	w46_a07_steps	verus	keep	r-w1-core	W46-A07: Configured table roles, nonempty covered reads and Flight SQL cursor inspection. (w46_a07_steps)	design	active
 verification/verus/w46_a07_steps/laws.rs	-	verus	keep	r-w1-core	W46-A07: Configured table roles, nonempty covered reads and Flight SQL cursor inspection. (w46_a07_steps)	design	active
 verification/verus/w46_a07_steps/laws.rs	w46_a07_steps	verus	keep	r-w1-core	W46-A07: Configured table roles, nonempty covered reads and Flight SQL cursor inspection. (w46_a07_steps)	design	active
 verification/verus/w46_a07_steps/proof.rs	-	verus	keep	r-w1-core	W46-A07: Configured table roles, nonempty covered reads and Flight SQL cursor inspection. (w46_a07_steps)	design	active
 verification/verus/w46_a07_steps/proof.rs	w46_a07_steps	verus	keep	r-w1-core	W46-A07: Configured table roles, nonempty covered reads and Flight SQL cursor inspection. (w46_a07_steps)	design	active
-verification/verus/w46_a08_steps/area.json	-	verus	keep	r-w1-core	W46-A08: Receipt owner domains and ordered fields identify the owner before length framing and hashing. (w46_a08_steps)	design	active
-verification/verus/w46_a08_steps/area.json	w46_a08_steps	verus	keep	r-w1-core	W46-A08: Receipt owner domains and ordered fields identify the owner before length framing and hashing. (w46_a08_steps)	design	active
-verification/verus/w46_a08_steps/laws.rs	-	verus	keep	r-w1-core	W46-A08: Receipt owner domains and ordered fields identify the owner before length framing and hashing. (w46_a08_steps)	design	active
-verification/verus/w46_a08_steps/laws.rs	w46_a08_steps	verus	keep	r-w1-core	W46-A08: Receipt owner domains and ordered fields identify the owner before length framing and hashing. (w46_a08_steps)	design	active
-verification/verus/w46_a08_steps/proof.rs	-	verus	keep	r-w1-core	W46-A08: Receipt owner domains and ordered fields identify the owner before length framing and hashing. (w46_a08_steps)	design	active
-verification/verus/w46_a08_steps/proof.rs	w46_a08_steps	verus	keep	r-w1-core	W46-A08: Receipt owner domains and ordered fields identify the owner before length framing and hashing. (w46_a08_steps)	design	active
 verification/verus/w46_a09_steps/area.json	-	verus	keep	r-w1-core	W46-A09: Public errors retain their declared identity, journal checksums extend the reflected CRC, and retention snapshots keep the same log origin. (w46_a09_steps)	design	active
 verification/verus/w46_a09_steps/area.json	w46_a09_steps	verus	keep	r-w1-core	W46-A09: Public errors retain their declared identity, journal checksums extend the reflected CRC, and retention snapshots keep the same log origin. (w46_a09_steps)	design	active
 verification/verus/w46_a09_steps/laws.rs	-	verus	keep	r-w1-core	W46-A09: Public errors retain their declared identity, journal checksums extend the reflected CRC, and retention snapshots keep the same log origin. (w46_a09_steps)	design	active

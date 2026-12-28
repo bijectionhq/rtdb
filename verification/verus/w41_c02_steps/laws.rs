@@ -1,7 +1,7 @@
 //! Composition laws for the steps of births, IAM sections, submissions, parked heads, data pages, names and duties.
 
 use crate::{
-    iam_w41_step, keyed_page_w41_step, operator_w41_step, root_objects_w41_step, submit_step, trust_roots_w41_step,
+    iam_w41_step, keyed_page_w41_step, operator_w41_step, root_objects_w41_step, submit_step, name,
 };
 use vstd::prelude::*;
 
@@ -55,7 +55,7 @@ proof fn a_longer_key_takes_no_less(own: usize, min: usize, max: usize, longer: 
 
 /// A leaf that covers neither the cell nor one database binds no name.
 proof fn a_leaf_over_ranges_binds_no_name()
-    ensures !trust_roots_w41_step::may_bind(false, None),
+    ensures !name::may_bind(false, None),
 {
 }
 

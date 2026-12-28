@@ -102612,42 +102612,6 @@
         "rtdb_trust::authorization::decision::is_nonzero": "rust/crates/trust/src/authorization/decision.rs",
         "rtdb_trust::authorization::decision::member_page_admitted": "rust/crates/trust/src/authorization/decision.rs",
         "rtdb_trust::authorization::decision::root_live": "rust/crates/trust/src/authorization/decision.rs",
-        "rtdb_trust::capability::capability_w46_step::check_policy": "rust/crates/trust/src/capability/capability_w46_step.rs",
-        "rtdb_trust::capability::capability_w46_step::issuer_version": "rust/crates/trust/src/capability/capability_w46_step.rs",
-        "rtdb_trust::capability::capability_w46_step::signed_size": "rust/crates/trust/src/capability/capability_w46_step.rs",
-        "rtdb_trust::capability::capability_w46_step::wire_size": "rust/crates/trust/src/capability/capability_w46_step.rs",
-        "rtdb_trust::capability::link_step::database_target_step": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::token_ceiling_step": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::token_identity_step": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::token_shape_step": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::token_window_step": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::attestation_payload_valid": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::ceiling_valid": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::coverage_kind": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::fields": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::has_access": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::has_nonzero_byte": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::label_coverage_kind": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::label_item_valid": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::pool_ceiling_kind": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::pool_signer_valid": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::range_bound_has_end": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::range_count_valid": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::root_ref_kind": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::root_stream_valid": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::selector_kind": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::statement_counts": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::link_step::well_formed": "rust/crates/trust/src/capability/link_step.rs",
-        "rtdb_trust::capability::policy::activation": "rust/crates/trust/src/capability/policy.rs",
-        "rtdb_trust::capability::policy::follows": "rust/crates/trust/src/capability/policy.rs",
-        "rtdb_trust::capability::policy::genesis_needed": "rust/crates/trust/src/capability/policy.rs",
-        "rtdb_trust::capability::policy::may_record_policy": "rust/crates/trust/src/capability/policy.rs",
-        "rtdb_trust::capability::policy::may_sign_next": "rust/crates/trust/src/capability/policy.rs",
-        "rtdb_trust::capability::policy::policy_stands": "rust/crates/trust/src/capability/policy.rs",
-        "rtdb_trust::capability::policy::signer_custody_matches": "rust/crates/trust/src/capability/policy.rs",
-        "rtdb_trust::capability::revision::RootVersions::join": "rust/crates/trust/src/capability/revision.rs",
-        "rtdb_trust::capability::revision::RootVersions::of_root": "rust/crates/trust/src/capability/revision.rs",
-        "rtdb_trust::capability::revision::RootVersions::reach": "rust/crates/trust/src/capability/revision.rs",
         "rtdb_trust::operator_step::OperatorEffect::is_write": "rust/crates/trust/src/operator_step.rs",
         "rtdb_trust::operator_step::is_live": "rust/crates/trust/src/operator_step.rs",
         "rtdb_trust::operator_step::permit_use": "rust/crates/trust/src/operator_step.rs",
@@ -102663,8 +102627,6 @@
         "rtdb_trust::principal::principal_w41_step::reads_footprint": "rust/crates/trust/src/principal/principal_w41_step.rs",
         "rtdb_trust::principal::principal_w46_step::allows_table_read": "rust/crates/trust/src/principal/principal_w46_step.rs",
         "rtdb_trust::principal::principal_w46_step::has_table_role": "rust/crates/trust/src/principal/principal_w46_step.rs",
-        "rtdb_trust::receipt_namespace::receipt_namespace_w46_step::domain": "rust/crates/trust/src/receipt_namespace/receipt_namespace_w46_step.rs",
-        "rtdb_trust::receipt_namespace::receipt_namespace_w46_step::fields": "rust/crates/trust/src/receipt_namespace/receipt_namespace_w46_step.rs",
         "rtdb_trust::rights::grant_step::grant": "rust/crates/trust/src/rights/grant_step.rs",
         "rtdb_trust::rights::set::Right::ordinal": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::rights::set::RightSet::bits": "rust/crates/trust/src/rights/set.rs",
@@ -102685,61 +102647,11 @@
         "rtdb_trust::rights::write_step::WriteUse::unknown": "rust/crates/trust/src/rights/write_step.rs",
         "rtdb_trust::rights::write_step::needed_bits": "rust/crates/trust/src/rights/write_step.rs",
         "rtdb_trust::rights::write_step::write_needs": "rust/crates/trust/src/rights/write_step.rs",
-        "rtdb_trust::root_watch::backstop": "rust/crates/trust/src/root_watch.rs",
-        "rtdb_trust::root_watch::judged": "rust/crates/trust/src/root_watch.rs",
-        "rtdb_trust::root_watch::left": "rust/crates/trust/src/root_watch.rs",
-        "rtdb_trust::root_watch::may_cover_database": "rust/crates/trust/src/root_watch.rs",
-        "rtdb_trust::root_watch::offered": "rust/crates/trust/src/root_watch.rs",
-        "rtdb_trust::root_watch::same_id16": "rust/crates/trust/src/root_watch.rs",
-        "rtdb_trust::root_watch::signer_install_allowed": "rust/crates/trust/src/root_watch.rs",
-        "rtdb_trust::root_watch::told_of": "rust/crates/trust/src/root_watch.rs",
-        "rtdb_trust::trust_roots::trust_roots_w38_step::raises_floor": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
-        "rtdb_trust::trust_roots::trust_roots_w38_step::stating": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
-        "rtdb_trust::trust_roots::trust_roots_w41_step::binds": "rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs"
+        "rtdb_trust::session::floor::raises_floor": "rust/crates/trust/src/session/floor.rs",
+        "rtdb_trust::session::floor::stating": "rust/crates/trust/src/session/floor.rs",
+        "rtdb_trust::session::name::binds": "rust/crates/trust/src/session/name.rs"
       },
       "controls": {
-        "database_birth_target": {
-          "function": "rtdb_trust::capability::link_step::database_target_step",
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "find": "    same_id && same_birth && labels\n}",
-          "replace": "    same_id && labels\n}",
-          "defect": "Accept a target with a different birth key."
-        },
-        "token_root_version": {
-          "function": "rtdb_trust::capability::link_step::token_identity_step",
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "find": "    installed == version && cell && subject && nonzero\n}",
-          "replace": "    cell && subject && nonzero\n}",
-          "defect": "Accept a previous root version."
-        },
-        "token_expiry_inclusive": {
-          "function": "rtdb_trust::capability::link_step::token_window_step",
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "find": "    issued <= now && now < expires && lifetime <= limit",
-          "replace": "    issued <= now && now <= expires && lifetime <= limit",
-          "defect": "Accept a token at the exact expiration instant."
-        },
-        "token_pool_limit": {
-          "function": "rtdb_trust::capability::link_step::token_window_step",
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "find": "let limit = if pool { ticket } else { token };",
-          "replace": "let limit = token;",
-          "defect": "Apply the longer token lifetime to a pool ticket."
-        },
-        "token_pool_lifecycle": {
-          "function": "rtdb_trust::capability::link_step::token_shape_step",
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "find": "    all_labels && (!pool || (database && !access))",
-          "replace": "    all_labels && (!pool || database)",
-          "defect": "Allow a pool signer to grant lifecycle access."
-        },
-        "token_rights_ceiling": {
-          "function": "rtdb_trust::capability::link_step::token_ceiling_step",
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "find": "    admitted && pools && coverage && rights\n}",
-          "replace": "    admitted && pools && coverage\n}",
-          "defect": "Ignore rights outside the issuer ceiling."
-        },
         "access_bits_unknown_bit_accepted": {
           "function": "rtdb_trust::access::bits::Access::from_bits",
           "file": "rust/crates/trust/src/access/bits.rs",
@@ -102776,12 +102688,6 @@
           "find": "if needed != 0 && held & needed == needed {",
           "replace": "if held & needed == needed {"
         },
-        "link_step_well_formed_ignores_expiry": {
-          "function": "rtdb_trust::capability::link_step::well_formed",
-          "file": "rust/crates/trust/src/capability/link_step.rs",
-          "find": "    said.ends && said.root_version > 0 && said.coverage_valid && !said.no_right && said.expires_at > 0\n}",
-          "replace": "    said.ends && said.root_version > 0 && said.coverage_valid && !said.no_right\n}"
-        },
         "operator_step_expired_stands": {
           "function": "rtdb_trust::operator_step::is_live",
           "file": "rust/crates/trust/src/operator_step.rs",
@@ -102806,53 +102712,29 @@
           "find": "if bits & !KNOWN_BITS == 0 { Some(Self(bits)) } else { None }",
           "replace": "Some(Self(bits))"
         },
-        "root_change_follows_skips_version": {
-          "function": "rtdb_trust::capability::policy::follows",
-          "file": "rust/crates/trust/src/capability/policy.rs",
-          "find": "held < u64::MAX && next == held + 1",
-          "replace": "next > held"
-        },
-        "root_watch_left_accepts_at_expiry": {
-          "function": "rtdb_trust::root_watch::left",
-          "file": "rust/crates/trust/src/root_watch.rs",
-          "find": "if at < expires {",
-          "replace": "if at <= expires {"
-        },
         "trust_directory_wrong_cell": {
           "function": "rtdb_trust::authorization::decision::directory_admitted",
           "file": "rust/crates/trust/src/authorization/decision.rs",
           "find": "if !same_cell { return false; }",
           "replace": "if !same_cell { return true; }"
         },
-        "trust_read_retry_period": {
-          "function": "rtdb_trust::root_watch::backstop",
-          "file": "rust/crates/trust/src/root_watch.rs",
-          "find": "RefreshEvent::Requested => Backstop::Immediate,\n        RefreshEvent::ReadFailed | RefreshEvent::ReadTimeout => Backstop::FromNow(retry),",
-          "replace": "RefreshEvent::Requested => Backstop::Immediate,\n        RefreshEvent::ReadFailed | RefreshEvent::ReadTimeout => Backstop::FromNow(period),"
-        },
-        "versions_reach_checks_either": {
-          "function": "rtdb_trust::capability::revision::RootVersions::reach",
-          "file": "rust/crates/trust/src/capability/revision.rs",
-          "find": "self.cell >= required.cell && self.signer >= required.signer\n    }\n\n    /// The least",
-          "replace": "self.cell >= required.cell || self.signer >= required.signer\n    }\n\n    /// The least"
-        },
         "w38_c06_trust_roots_raises_floor": {
-          "function": "rtdb_trust::trust_roots::trust_roots_w38_step::raises_floor",
-          "file": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
+          "function": "rtdb_trust::session::floor::raises_floor",
+          "file": "rust/crates/trust/src/session/floor.rs",
           "find": "    acts && covers && unrestricted && reads && writes\n",
           "replace": "    acts && covers && unrestricted && reads\n",
           "defect": "Lets a capability that cannot write raise a floor."
         },
         "w38_c06_trust_roots_stating": {
-          "function": "rtdb_trust::trust_roots::trust_roots_w38_step::stating",
-          "file": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
+          "function": "rtdb_trust::session::floor::stating",
+          "file": "rust/crates/trust/src/session/floor.rs",
           "find": "        None => None,\n",
           "replace": "        None => Some(None),\n",
           "defect": "States an answer without the signature that the pool owes."
         },
         "w41-c02-trust-roots-binds": {
-          "function": "rtdb_trust::trust_roots::trust_roots_w41_step::binds",
-          "file": "rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs",
+          "function": "rtdb_trust::session::name::binds",
+          "file": "rust/crates/trust/src/session/name.rs",
           "find": "        None => false,",
           "replace": "        None => true,"
         },
@@ -102882,30 +102764,6 @@
           "find": "    same_token && read",
           "replace": "    same_token || read"
         },
-        "w46-a06-check-policy": {
-          "function": "rtdb_trust::capability::capability_w46_step::check_policy",
-          "file": "rust/crates/trust/src/capability/capability_w46_step.rs",
-          "find": "Some(false) => PolicyCheck::Drift,",
-          "replace": "Some(false) => PolicyCheck::Current,"
-        },
-        "w46-a06-issuer-version": {
-          "function": "rtdb_trust::capability::capability_w46_step::issuer_version",
-          "file": "rust/crates/trust/src/capability/capability_w46_step.rs",
-          "find": "if version == 0 { Some(version + 1) } else { None }",
-          "replace": "if version == 0 { Some(version) } else { None }"
-        },
-        "w46-a06-signed-size": {
-          "function": "rtdb_trust::capability::capability_w46_step::signed_size",
-          "file": "rust/crates/trust/src/capability/capability_w46_step.rs",
-          "find": "len <= limit",
-          "replace": "len < limit"
-        },
-        "w46-a06-wire-size": {
-          "function": "rtdb_trust::capability::capability_w46_step::wire_size",
-          "file": "rust/crates/trust/src/capability/capability_w46_step.rs",
-          "find": "len != 0 && signed_size(len, limit)",
-          "replace": "signed_size(len, limit)"
-        },
         "w46-a07-allows-table-read": {
           "function": "rtdb_trust::principal::principal_w46_step::allows_table_read",
           "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
@@ -102917,20 +102775,6 @@
           "file": "rust/crates/trust/src/principal/principal_w46_step.rs",
           "find": "        Some(count) => count > 0,",
           "replace": "        Some(count) => count > 1,"
-        },
-        "w46-a08-receipt-owner-domain": {
-          "function": "rtdb_trust::receipt_namespace::receipt_namespace_w46_step::domain",
-          "file": "rust/crates/trust/src/receipt_namespace/receipt_namespace_w46_step.rs",
-          "find": "Owner::Member { .. } => Domain::Db,",
-          "replace": "Owner::Member { .. } => Domain::Local,",
-          "defect": "Uses the local account domain for a database member."
-        },
-        "w46-a08-receipt-owner-fields": {
-          "function": "rtdb_trust::receipt_namespace::receipt_namespace_w46_step::fields",
-          "file": "rust/crates/trust/src/receipt_namespace/receipt_namespace_w46_step.rs",
-          "find": "Owner::Oidc { issuer, subject } => (issuer, Some(subject)),",
-          "replace": "Owner::Oidc { issuer, subject } => (subject, Some(issuer)),",
-          "defect": "Reverses the OIDC issuer and subject in the receipt owner identity."
         },
         "write_step_session_drops_write": {
           "function": "rtdb_trust::rights::write_step::write_needs",

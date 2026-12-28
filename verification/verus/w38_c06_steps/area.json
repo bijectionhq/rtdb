@@ -4,7 +4,7 @@
     "rust/crates/client/src/pipeline.rs",
     "rust/crates/history/src/archive.rs",
     "rust/crates/outbound/src/egress.rs",
-    "rust/crates/trust/src/trust_roots.rs"
+    "rust/crates/trust/src/session.rs"
   ],
   "flags": [
     "--edition",
@@ -24,8 +24,8 @@
     "proof::archive_w38_step::place_of": "rust/crates/history/src/archive/archive_w38_step.rs",
     "proof::archive_w38_step::marked": "rust/crates/history/src/archive/archive_w38_step.rs",
     "proof::archive_w38_step::is_marked": "rust/crates/history/src/archive/archive_w38_step.rs",
-    "proof::trust_roots_w38_step::raises_floor": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
-    "proof::trust_roots_w38_step::stating": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
+    "proof::floor::raises_floor": "rust/crates/trust/src/session/floor.rs",
+    "proof::floor::stating": "rust/crates/trust/src/session/floor.rs",
     "proof::laws::a_place_is_given_back": "verification/verus/w38_c06_steps/laws.rs",
     "proof::laws::each_that_is_met_counts_once": "verification/verus/w38_c06_steps/laws.rs",
     "proof::laws::a_prefix_has_one_place": "verification/verus/w38_c06_steps/laws.rs",
@@ -208,14 +208,14 @@
       "defect": "Lets a capability that cannot write raise a floor.",
       "mutate": [
         {
-          "file": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
+          "file": "rust/crates/trust/src/session/floor.rs",
           "find": "    acts && covers && unrestricted && reads && writes\n",
           "replace": "    acts && covers && unrestricted && reads\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
+          "file": "rust/crates/trust/src/session/floor.rs",
           "function": "raises_floor",
           "category": "postcondition not satisfied"
         }
@@ -225,14 +225,14 @@
       "defect": "States an answer without the signature that the pool owes.",
       "mutate": [
         {
-          "file": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
+          "file": "rust/crates/trust/src/session/floor.rs",
           "find": "        None => None,\n",
           "replace": "        None => Some(None),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
+          "file": "rust/crates/trust/src/session/floor.rs",
           "function": "stating",
           "category": "postcondition not satisfied"
         }

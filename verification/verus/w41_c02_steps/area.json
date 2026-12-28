@@ -8,7 +8,7 @@
     "rust/crates/adapter-services/src/protocol/seal_evidence.rs",
     "rust/crates/erasure/src/passes/collection/root_objects.rs",
     "rust/crates/format/src/keyed_page.rs",
-    "rust/crates/trust/src/trust_roots.rs",
+    "rust/crates/trust/src/session.rs",
     "rust/crates/fold-persisted/src/obligations.rs"
   ],
   "flags": [
@@ -29,7 +29,7 @@
     "proof::root_objects_w41_step::inherits": "rust/crates/gc/src/root_objects_w41_step.rs",
     "proof::keyed_page_w41_step::sole": "rust/crates/format/src/keyed_page/keyed_page_w41_step.rs",
     "proof::keyed_page_w41_step::page_bytes": "rust/crates/format/src/keyed_page/keyed_page_w41_step.rs",
-    "proof::trust_roots_w41_step::binds": "rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs",
+    "proof::name::binds": "rust/crates/trust/src/session/name.rs",
     "proof::seal_evidence_step::parked_cut_matches": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::parked_exact_shape_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::parked_exact_continuity_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
@@ -218,14 +218,14 @@
       "defect": "Lets a leaf over key ranges bind any name.",
       "mutate": [
         {
-          "file": "rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs",
+          "file": "rust/crates/trust/src/session/name.rs",
           "find": "        None => false,",
           "replace": "        None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs",
+          "file": "rust/crates/trust/src/session/name.rs",
           "function": "binds",
           "category": "postcondition not satisfied"
         }

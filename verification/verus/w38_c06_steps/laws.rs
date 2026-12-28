@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the five production callers.
 
-use crate::{archive_w38_step, pipeline_w38_step, trust_roots_w38_step};
+use crate::{archive_w38_step, pipeline_w38_step, floor};
 use vstd::prelude::*;
 
 verus! {
@@ -48,7 +48,7 @@ proof fn a_mark_leaves_the_other_bits(word: u64, bit: u64, other: u64)
 
 /// Authority over some rows of a database never raises its floor.
 proof fn a_narrower_reader_raises_no_floor(covers: bool, reads: bool, writes: bool)
-    ensures !trust_roots_w38_step::whole(covers, false, reads, writes),
+    ensures !floor::whole(covers, false, reads, writes),
 {
 }
 

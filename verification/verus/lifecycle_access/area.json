@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/trust/src/access.rs",
     "rust/crates/trust/src/capability.rs",
-    "rust/crates/trust/src/trust_roots.rs",
+    "rust/crates/trust/src/session.rs",
     "rust/crates/adapter-services/src/data/service.rs",
     "rust/crates/adapter-services/src/cell/lifecycle.rs",
     "rust/crates/adapter-services/src/cell/lifecycle/hosted.rs"

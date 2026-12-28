@@ -12,8 +12,8 @@ mod submit_step;
 mod root_objects_w41_step;
 #[path = "../../../rust/crates/format/src/keyed_page/keyed_page_w41_step.rs"]
 mod keyed_page_w41_step;
-#[path = "../../../rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs"]
-mod trust_roots_w41_step;
+#[path = "../../../rust/crates/trust/src/session/name.rs"]
+mod name;
 #[path = "../../../rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs"]
 mod seal_evidence_step;
 #[path = "../../../rust/crates/fold-persisted/src/obligations/derive_step.rs"]

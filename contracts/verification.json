@@ -5120,10 +5120,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/capability_chain",
-      "status": "unproved"
-    },
-    {
       "id": "verus/capability_narrowing",
       "status": "unproved"
     },
@@ -7988,10 +7984,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/root_change",
-      "status": "unproved"
-    },
-    {
       "id": "verus/root_choice",
       "status": "unproved"
     },
@@ -8025,10 +8017,6 @@
     },
     {
       "id": "verus/root_step",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/root_watch",
       "status": "unproved"
     },
     {
@@ -8461,10 +8449,6 @@
     },
     {
       "id": "verus/signed_header",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/signed_link",
       "status": "unproved"
     },
     {
@@ -10904,15 +10888,7 @@
       "status": "unproved"
     },
     {
-      "id": "verus/w46_a06_steps",
-      "status": "unproved"
-    },
-    {
       "id": "verus/w46_a07_steps",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/w46_a08_steps",
       "status": "unproved"
     },
     {
