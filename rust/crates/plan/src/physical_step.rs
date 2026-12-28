@@ -232,14 +232,6 @@ pub(crate) fn is_whole_sort(offset: bool, fetch: bool) -> bool {
 
 /// What a window can reuse from the operator immediately below it.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum OrderSource<P, S> {
-    Project(P),
-    Extend(P),
-    Sort { keys: S, offset: bool, fetch: bool },
-    Other,
-}
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum OrderStep<P, S> {
     Trace { projections: P, extends: bool },
     Check(S),
@@ -247,22 +239,34 @@ pub(crate) enum OrderStep<P, S> {
 
 /// Read through column mappings until an entire sort supplies a candidate key sequence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == match source {
-        OrderSource::Project(p) => Some(OrderStep::Trace { projections: p, extends: false }),
-        OrderSource::Extend(p) => Some(OrderStep::Trace { projections: p, extends: true }),
-        OrderSource::Sort { keys, offset, fetch } =>
-            if offset || fetch { None } else { Some(OrderStep::Check(keys)) },
-        OrderSource::Other => None,
+    out == match op {
+        Operator::Project { expressions } | Operator::Rename { expressions, .. } =>
+            Some(OrderStep::Trace { projections: expressions, extends: false }),
+        Operator::Extend { expressions } => Some(OrderStep::Trace { projections: expressions, extends: true }),
+        Operator::Sort { order_by } => Some(OrderStep::Check(order_by)),
+        Operator::SortLimit { order_by, offset, fetch } =>
+            if (*offset) is None && (*fetch) is None { Some(OrderStep::Check(order_by)) } else { None },
+        _ => None,
     },
 ))]
-pub(crate) fn order_step<P, S>(source: OrderSource<P, S>) -> Option<OrderStep<P, S>> {
-    match source {
-        OrderSource::Project(projections) => Some(OrderStep::Trace { projections, extends: false }),
-        OrderSource::Extend(projections) => Some(OrderStep::Trace { projections, extends: true }),
-        OrderSource::Sort { keys, offset, fetch } => {
-            if is_whole_sort(offset, fetch) { Some(OrderStep::Check(keys)) } else { None }
+pub(crate) fn order_step<
+    Rows, Pages, Arrow, ExprRef, FieldRef, PageSize, Scope, ScanRef, Source, Path, Projections, Prefix,
+    Binding, RowLimit, Join, Bound, Evidence, Arguments, Apply, OptionalField, Aggregates, Partition, Order,
+    Windows, InputOrder, Set, Id, Endpoint, Dispatch, Args,
+>(op: Operator<
+    Rows, Pages, Arrow, ExprRef, FieldRef, PageSize, Scope, ScanRef, Source, Path, Projections, Prefix,
+    Binding, RowLimit, Join, &Option<Bound>, Evidence, Arguments, Apply, OptionalField, Aggregates, Partition, Order,
+    Windows, InputOrder, Set, Id, Endpoint, Dispatch, Args,
+>) -> Option<OrderStep<Projections, Order>> {
+    match op {
+        Operator::Project { expressions: projections } | Operator::Rename { expressions: projections, .. } =>
+            Some(OrderStep::Trace { projections, extends: false }),
+        Operator::Extend { expressions: projections } => Some(OrderStep::Trace { projections, extends: true }),
+        Operator::Sort { order_by } => Some(OrderStep::Check(order_by)),
+        Operator::SortLimit { order_by, offset, fetch } => {
+            if is_whole_sort(offset.is_some(), fetch.is_some()) { Some(OrderStep::Check(order_by)) } else { None }
         }
-        OrderSource::Other => None,
+        _ => None,
     }
 }
 
@@ -516,19 +520,6 @@ pub(crate) fn mark_name_step(arguments: usize) -> &'static str {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_a_whole_sort_ends_a_successful_search_for_window_order() {
-        let sort = |offset, fetch| order_step::<u32, _>(OrderSource::Sort { keys: 5, offset, fetch });
-        assert!(matches!(sort(false, false), Some(OrderStep::Check(5))));
-        assert!(sort(false, true).is_none());
-        assert!(sort(true, false).is_none());
-        assert!(matches!(order_step::<_, u32>(OrderSource::Project(9)),
-            Some(OrderStep::Trace { projections: 9, extends: false })));
-        assert!(matches!(order_step::<_, u32>(OrderSource::Extend(9)),
-            Some(OrderStep::Trace { projections: 9, extends: true })));
-        assert!(order_step::<u32, u32>(OrderSource::Other).is_none());
-    }
 
     #[test]
     fn computed_and_missing_inputs_cannot_be_replayed() {

@@ -7,7 +7,7 @@ use crate::{
     AggregateExpr, ApplyKind, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
     OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, ScanPath, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
     WindowFunction, WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit, number_bound::numbered_limit,
-    physical_step::{self, Operand, OrderSource, OrderStep, Replay, ReplaySource}, sorted_prefix::{Key, prefix_width, sorted_by},
+    physical_step::{self, Operand, OrderStep, Replay, ReplaySource}, sorted_prefix::{Key, prefix_width, sorted_by},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -62,7 +62,7 @@ impl WindowInputOrder {
 
         let mut source = input;
         loop {
-            let (projections, extends) = match physical_step::order_step(order_source(source.operator()))? {
+            let (projections, extends) = match physical_step::order_step(source.operator())? {
                 OrderStep::Trace { projections, extends } => (projections, extends),
                 OrderStep::Check(provided) => {
                     return window_order_matches(provided, &columns, partition_by.len(), order_by)?.then_some(Self { keys });
@@ -72,18 +72,6 @@ impl WindowInputOrder {
             trace_keys(&mut columns, projections, extends, child.schema())?;
             source = child;
         }
-    }
-}
-
-fn order_source(operator: PhysicalOperator<'_>) -> OrderSource<&Vec<NamedExpr>, &Vec<SortExpr>> {
-    match operator {
-        PhysicalOperator::Project { expressions } | PhysicalOperator::Rename { expressions, .. } => OrderSource::Project(expressions),
-        PhysicalOperator::Extend { expressions } => OrderSource::Extend(expressions),
-        PhysicalOperator::Sort { order_by } => OrderSource::Sort { keys: order_by, offset: false, fetch: false },
-        PhysicalOperator::SortLimit { order_by, offset, fetch } => OrderSource::Sort {
-            keys: order_by, offset: offset.is_some(), fetch: fetch.is_some(),
-        },
-        _ => OrderSource::Other,
     }
 }
 
@@ -150,7 +138,10 @@ impl WindowRowNumberLimit {
 }
 
 fn projection_source(projections: &[NamedExpr], id: ColumnId) -> Option<ColumnId> {
-    projections.iter().find(|projection| projection.field.id == id)?.expr.direct_column_id()
+    let source = rtdb_value::walks::find(projections.iter(), |named| {
+        crate::column_need::order_source(id.0, named.field.id.0, &named.expr)
+    })?;
+    source.direct_column_id()
 }
 
 /// Whether a second run of `input` gives the same rows. The top-k window opens its input again when its memory runs out, so
@@ -373,6 +364,41 @@ mod tests {
         arguments.push((0, comparison.clone()));
         let correlated = PhysicalOperator::Mark { arguments: &arguments, condition: &None, comparison: &comparison, output: &output };
         assert_eq!(correlated.name(), "apply-mark-join");
+    }
+
+    #[test]
+    fn only_a_whole_sort_ends_a_successful_search_for_window_order() {
+        use physical_step::order_step;
+        let keys = vec![SortExpr { expr: i64_field(1, "key").expression(), descending: true, nulls_first: false }];
+        let bound = Some(Expr::Literal(Value::I64(0)));
+        let full = PhysicalOperator::Sort { order_by: &keys };
+        let limited = PhysicalOperator::SortLimit { order_by: &keys, offset: &None, fetch: &None };
+        for sort in [full, limited] {
+            assert!(matches!(order_step(sort), Some(OrderStep::Check(order)) if std::ptr::eq(order, &keys)));
+        }
+        for (offset, fetch) in [(&bound, &None), (&None, &bound), (&bound, &bound)] {
+            assert!(order_step(PhysicalOperator::SortLimit { order_by: &keys, offset, fetch }).is_none());
+        }
+        assert!(order_step(PhysicalOperator::Distinct).is_none());
+    }
+
+    #[test]
+    fn only_extensions_inherit_order_keys_and_renames_follow_the_written_mapping() {
+        use physical_step::order_step;
+        let input = i64_field(1, "key");
+        let output = i64_field(2, "key");
+        let projections = vec![NamedExpr { field: output.clone(), expr: input.expression() }];
+        let project = PhysicalOperator::Project { expressions: &projections };
+        let rename = PhysicalOperator::Rename { prefix: "p", expressions: &projections };
+        for op in [project, rename] {
+            assert!(matches!(order_step(op), Some(OrderStep::Trace { projections: mapping, extends: false })
+                if std::ptr::eq(mapping, &projections)));
+        }
+        let extend = PhysicalOperator::Extend { expressions: &projections };
+        assert!(matches!(order_step(extend), Some(OrderStep::Trace { projections: mapping, extends: true })
+            if std::ptr::eq(mapping, &projections)));
+        assert_eq!(projection_source(&projections, output.id), Some(input.id));
+        assert_eq!(projection_source(&projections, input.id), None);
     }
 
     #[test]

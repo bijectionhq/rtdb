@@ -1,6 +1,7 @@
 {
   "summary": "An operator asks each input for the columns that it and its reader need, and for every column where it compares or counts whole rows. A projection keeps each output that is read or volatile. A join keeps a witness on otherwise unused inputs.",
   "caller_sources": [
+    "rust/crates/plan/src/physical.rs",
     "rust/crates/plan/src/rules/columns.rs",
     "rust/crates/plan/src/side_index.rs"
   ],
@@ -15,7 +16,7 @@
   },
   "controls": {
     "plan_order_rebinds_an_unrelated_column": {
-      "defect": "A side-index order resolves to an unrelated projection output.",
+      "defect": "A window or side-index order resolves to an unrelated projection output.",
       "mutate": [{"file":"rust/crates/plan/src/column_need.rs","find":"if declared == requested { Some(source) }","replace":"if declared != requested { Some(source) }"}],
       "expect": [{"file":"rust/crates/plan/src/column_need.rs","function":"order_source","category":"postcondition not satisfied"}]
     },

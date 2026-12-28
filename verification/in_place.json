@@ -76610,8 +76610,8 @@
         "physical_project_inherits_an_unmapped_key": {
           "function": "rtdb_plan::physical_step::order_step",
           "file": "rust/crates/plan/src/physical_step.rs",
-          "find": "OrderSource::Project(projections) => Some(OrderStep::Trace { projections, extends: false })",
-          "replace": "OrderSource::Project(projections) => Some(OrderStep::Trace { projections, extends: true })"
+          "find": "Some(OrderStep::Trace { projections, extends: false })",
+          "replace": "Some(OrderStep::Trace { projections, extends: true })"
         },
         "window_reads_float_as_integer": {
           "function": "rtdb_plan::physical::projection_step::numeric_storage_step",

@@ -110,7 +110,7 @@
     },
     "a_sort_with_an_offset_supplies_the_full_order": {
       "defect": "A skipped prefix is treated as if all rows were present.",
-      "mutate": [{"file":"rust/crates/plan/src/physical_step.rs","find":"if is_whole_sort(offset, fetch)","replace":"if is_whole_sort(false, fetch)"}],
+      "mutate": [{"file":"rust/crates/plan/src/physical_step.rs","find":"if is_whole_sort(offset.is_some(), fetch.is_some())","replace":"if is_whole_sort(false, fetch.is_some())"}],
       "expect": [{"file":"rust/crates/plan/src/physical_step.rs","function":"order_step","category":"postcondition not satisfied"}]
     },
     "a_missing_listing_excludes_expiry_entries": {
