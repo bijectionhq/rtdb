@@ -1223,6 +1223,41 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn cancelling_a_waiting_change_page_releases_the_watch_without_another_read() {
+        use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, ChangePage, Changes};
+        use rtdb_typed_engine::changes::Interval;
+        use tokio::time::Instant;
+        use tokio_util::sync::CancellationToken;
+
+        let (head, watch) = watch::channel(applied(1, false));
+        let progress = AppliedProgress::follow(rtdb_effects::system::monotonic(), watch);
+        let after = Basis::new([1; 16], 1);
+        let request = Changes {
+            tables: Default::default(), after: Some(after), until: None,
+            order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 1, wait: READ_CUT_WAIT,
+        };
+        let cancel = CancellationToken::new();
+        let reads = Cell::new(0);
+        let mut waiting = Box::pin(request.poll_attachment(ready(progress), Instant::now, &cancel, crate::serving::interrupted, || {
+            reads.set(reads.get() + 1);
+            ready(Ok(ChangePage {
+                restored: None, groups: Vec::new(), through: after,
+                coverage: Interval::new(1, None, 1, 1, false).unwrap().page(None),
+            }))
+        }));
+        assert!(futures::poll!(&mut waiting).is_pending());
+        assert_eq!(reads.get(), 1);
+        assert!(!head.is_closed());
+
+        cancel.cancel();
+        let error = waiting.as_mut().now_or_never().expect("cancellation must end the wait immediately")
+            .err().expect("the page was cancelled");
+        assert_eq!(error.code, crate::errors::REQUEST_CANCELLED);
+        assert_eq!(reads.get(), 1);
+        assert!(head.is_closed());
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn an_ended_replica_refuses_an_unapplied_statement_cut_without_waiting() {
         let clock = rtdb_effects::system::monotonic();
         let (head, watch) = watch::channel(applied(0, false));

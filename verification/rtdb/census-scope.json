@@ -762,7 +762,7 @@
     },
     "rust/crates/adapter-feeds/src/feeds/feed.rs::poll_attachment": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/host/tests/session_serving.rs::a_waiting_change_page_answers_when_the_next_write_applies"
+      "test": "rust/crates/database/src/replica.rs::cancelling_a_waiting_change_page_releases_the_watch_without_another_read"
     },
     "rust/crates/database/src/lib.rs::spawn_followed": {
       "model": "DatabaseAndSessionConcurrency",
@@ -770,7 +770,7 @@
     },
     "rust/crates/database/src/read_progress.rs::changed": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/database/src/read_progress.rs::a_read_that_an_erase_outran_runs_once_more_and_then_refuses"
+      "test": "rust/crates/database/src/replica.rs::a_feed_waits_for_what_the_replica_publishes_and_not_for_what_the_log_holds"
     },
     "rust/crates/database/src/replica.rs::run": {
       "model": "DatabaseAndSessionConcurrency",
