@@ -23,6 +23,14 @@ fn archive_account_and_head_look_keep_their_boundaries(through: u64, held: u64) 
     assert(unreadable_annex is Err);
 }
 
+/// A creation witness for another database must take the damaged fallback.
+fn a_creation_witness_belongs_to_the_requested_database(created: u128, asked: u128, birth: u64) {
+    let witness = look_step::signed_birth_step::<u64, u8>(birth, Some(created), asked);
+    let step = look_step::birth_decode_immediate(witness);
+    assert(created != asked ==> step == (look_step::BirthStep::InspectHead { damaged: true }));
+    assert(created == asked ==> step == look_step::BirthStep::Signed(birth));
+}
+
 /// Frame headers refuse zero pages, enforce at least one chunk per page, encode non-zero column
 /// codes, and reject record envelopes with unknown format or non-derived mode.
 fn seal_frame_and_record_bounds_hold(pages: u32, chunks: u32, column: u16, ciphertext_len: usize) {

@@ -36,6 +36,27 @@ pub(crate) fn register_value<B, Tag, E>(read: Result<Option<(B, Tag)>, E>) -> Re
     }
 }
 
+/// The store's error category, without its object name or diagnostic text.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum StoreFailure { Denied, Busy, Ambiguous, Lost, Failed, Unprovisioned }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ReadAdvice { Refused, Retry, CheckStore }
+
+/// Only a busy or unanswered read warrants asking the operator to retry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Refused <==> failure is Denied,
+    out is Retry <==> (failure is Busy || failure is Ambiguous),
+    out is CheckStore <==> (failure is Lost || failure is Failed || failure is Unprovisioned),
+))]
+pub(crate) fn read_advice(failure: StoreFailure) -> ReadAdvice {
+    match failure {
+        StoreFailure::Denied => ReadAdvice::Refused,
+        StoreFailure::Busy | StoreFailure::Ambiguous => ReadAdvice::Retry,
+        StoreFailure::Lost | StoreFailure::Failed | StoreFailure::Unprovisioned => ReadAdvice::CheckStore,
+    }
+}
+
 /// A fence names its child, a public record names its log.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum HeadSource<T> {
@@ -109,11 +130,11 @@ pub(crate) fn birth_exit_code(kind: BirthKind) -> u8 {
 
 /// A signed birth from a different database never supplies the witness.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == BirthDecode::SignedOwn(birth) <==> !foreign,
-    out is SignedForeign <==> foreign,
+    out == BirthDecode::SignedOwn(birth) <==> (created is None || created == Some(asked)),
+    out is SignedForeign <==> (created is Some && created != Some(asked)),
 ))]
-pub(crate) fn signed_birth_step<B, E>(birth: B, foreign: bool) -> BirthDecode<B, E> {
-    if foreign { BirthDecode::SignedForeign } else { BirthDecode::SignedOwn(birth) }
+pub(crate) fn signed_birth_step<B, E>(birth: B, created: Option<u128>, asked: u128) -> BirthDecode<B, E> {
+    if birth_names_other(created, asked) { BirthDecode::SignedForeign } else { BirthDecode::SignedOwn(birth) }
 }
 
 /// Preserve a whole but unreadable birth's refusal without trying to reinterpret the head.

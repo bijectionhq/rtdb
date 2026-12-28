@@ -9,7 +9,7 @@ use rtdb_log::refusal::{HeadRefusal, Ruling};
 use rtdb_log::sealed_frame::SealedBirth;
 
 use super::{AskedHead, BirthLook, DurableRoot, EndPlace, HeadReader};
-use super::look_step::{self, BirthDecode, BirthFallback, BirthStep, HeadFault, HeadSource, RegisterFault};
+use super::look_step::{self, BirthDecode, BirthFallback, BirthStep, HeadFault, HeadSource, ReadAdvice, RegisterFault, StoreFailure};
 
 impl<T: Objects + ?Sized> HeadReader for T {
     async fn root(&self, asked: &AskedHead) -> Result<DurableRoot, String> {
@@ -64,8 +64,7 @@ fn decode_birth_step(asked: &AskedHead, bytes: &[u8]) -> BirthDecode<SealedBirth
     match rtdb_log::scoped_head::decode_written_birth(asked.database(), bytes) {
         Ok(Some(birth)) => {
             let created = birth.created().map(|(id, _)| id.uuid().as_u128());
-            let foreign = look_step::birth_names_other(created, asked.database().db.as_u128());
-            look_step::signed_birth_step(birth, foreign)
+            look_step::signed_birth_step(birth, created, asked.database().db.as_u128())
         }
         Ok(None) => BirthDecode::Absent,
         Err(HeadRefusal::Ruled(Ruling::Unread(why))) =>
@@ -90,12 +89,20 @@ fn read_birth(asked: &AskedHead, bytes: &[u8]) -> BirthLook {
 }
 
 fn unread(error: &RegisterError) -> String {
-    match error {
-        RegisterError::Denied { .. } =>
+    let failure = match error {
+        RegisterError::Denied { .. } => StoreFailure::Denied,
+        RegisterError::Busy => StoreFailure::Busy,
+        RegisterError::Ambiguous => StoreFailure::Ambiguous,
+        RegisterError::Lost => StoreFailure::Lost,
+        RegisterError::Failed(_) => StoreFailure::Failed,
+        RegisterError::Unprovisioned { .. } => StoreFailure::Unprovisioned,
+    };
+    match look_step::read_advice(failure) {
+        ReadAdvice::Refused =>
             "The store refused the read. Without the right to list it refuses a missing object in the same way".to_owned(),
-        RegisterError::Busy | RegisterError::Ambiguous => "The store did not answer. Try again".to_owned(),
+        ReadAdvice::Retry => "The store did not answer. Try again".to_owned(),
         // The text of the store names its own requests and hosts, and is no answer to print.
-        RegisterError::Lost | RegisterError::Failed(_) | RegisterError::Unprovisioned { .. } =>
+        ReadAdvice::CheckStore =>
             "The store answered with an error that says nothing about the object. Check the bucket, the region and the endpoint"
                 .to_owned(),
     }
@@ -121,6 +128,20 @@ mod tests {
     }
 
     #[test]
+    fn read_advice_distinguishes_denial_from_retry_without_disclosing_store_details() {
+        let denied = RegisterError::Denied { operation: bijection_object_store::ObjectOperation::Get, object: "private-key".into() };
+        assert!(unread(&denied).starts_with("The store refused the read."));
+        assert!(!unread(&denied).contains("private-key"));
+        for error in [RegisterError::Busy, RegisterError::Ambiguous] {
+            assert_eq!(unread(&error), "The store did not answer. Try again");
+        }
+        let check = unread(&RegisterError::Lost);
+        assert!(check.contains("Check the bucket"));
+        assert_eq!(unread(&RegisterError::Failed("host-7".into())), check);
+        assert_eq!(unread(&RegisterError::Unprovisioned { object: "private-key".into() }), check);
+    }
+
+    #[test]
     fn only_a_readable_annex_can_say_there_is_no_order() {
         let order = look_step::annex_order::<u64>;
         assert!(matches!(order(None), Err(look_step::DamagedAnnex)));
@@ -142,7 +163,7 @@ mod tests {
     #[test]
     fn only_the_requested_witness_or_an_intact_refusal_finishes_immediately() {
         let decide = look_step::birth_decode_immediate::<u8, &str>;
-        let signed = |created| decide(look_step::signed_birth_step(7, look_step::birth_names_other(created, 7)));
+        let signed = |created| decide(look_step::signed_birth_step(7, created, 7));
         assert!(matches!(signed(Some(7)), BirthStep::Signed(7)));
         assert!(matches!(signed(None), BirthStep::Signed(7)));
         assert!(matches!(signed(Some(8)), BirthStep::InspectHead { damaged: true }));

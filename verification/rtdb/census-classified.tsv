@@ -19680,7 +19680,7 @@ rust/crates/head-look/src/registers.rs	read_head	shell	Decodes the fence or publ
 rust/crates/head-look/src/registers.rs	read_register	shell	Fetches the database key once, passes the store result to register_value and formats its typed faults.
 rust/crates/head-look/src/registers.rs	read_root	shell	Decodes a scoped record, passes its annex to annex_order and renders the order alongside head_end and the observed coordinates.
 rust/crates/head-look/src/registers.rs	root	shell	Awaits the register read and forwards its bytes to read_root.
-rust/crates/head-look/src/registers.rs	unread	shell	Renders fixed operator messages for register errors without printing store details.
+rust/crates/head-look/src/registers.rs	unread	shell	Projects each RegisterError to its payload-free StoreFailure and renders the fixed message selected by read_advice.
 rust/crates/history/src/admission.rs	add	shell	Registers the schema as an ordinary write through insert.
 rust/crates/history/src/admission.rs	add_lazy	shell	Registers the schema for admission at first write through insert.
 rust/crates/history/src/admission.rs	admissions	shell	Checks candidate readability and collects changed ordinary write schemas into an optional admission.

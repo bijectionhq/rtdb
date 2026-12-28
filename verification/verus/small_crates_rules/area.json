@@ -17,6 +17,7 @@
   "required_functions": {
     "proof::account_step::covers": "rust/crates/log/src/release_evidence/account_step.rs",
     "proof::look_step::register_value": "rust/crates/head-look/src/look_step.rs",
+    "proof::look_step::read_advice": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::scoped_head": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::signed_birth_step": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::birth_exit_code": "rust/crates/head-look/src/look_step.rs",
@@ -58,6 +59,7 @@
     "proof::feed_step::time_at_window": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::time_at_page_exact": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::laws::archive_account_and_head_look_keep_their_boundaries": "verification/verus/small_crates_rules/laws.rs",
+    "proof::laws::a_creation_witness_belongs_to_the_requested_database": "verification/verus/small_crates_rules/laws.rs",
     "proof::laws::seal_frame_and_record_bounds_hold": "verification/verus/small_crates_rules/laws.rs",
     "proof::laws::crypto_guards_separate_algorithms_and_bound_payloads": "verification/verus/small_crates_rules/laws.rs",
     "proof::laws::pool_feed_classification_and_scan_windows_stay_bounded": "verification/verus/small_crates_rules/laws.rs"
@@ -114,13 +116,47 @@
         }
       ]
     },
+    "denied_register_retry": {
+      "defect": "Advise a retry when the store refused the read.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "StoreFailure::Denied => ReadAdvice::Refused,",
+          "replace": "StoreFailure::Denied => ReadAdvice::Retry,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "function": "read_advice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ambiguous_register_definite": {
+      "defect": "Treat a read with unknown outcome as a definite store error.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "find": "StoreFailure::Busy | StoreFailure::Ambiguous => ReadAdvice::Retry,",
+          "replace": "StoreFailure::Busy => ReadAdvice::Retry,\n        StoreFailure::Ambiguous => ReadAdvice::CheckStore,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/look_step.rs",
+          "function": "read_advice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "foreign_birth_witness": {
       "defect": "Expose another database\u2019s signed birth as the witness.",
       "mutate": [
         {
           "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "if foreign { BirthDecode::SignedForeign }",
-          "replace": "if foreign { BirthDecode::SignedOwn(birth) }"
+          "find": "if birth_names_other(created, asked) { BirthDecode::SignedForeign }",
+          "replace": "if birth_names_other(created, asked) { BirthDecode::SignedOwn(birth) }"
         }
       ],
       "expect": [
