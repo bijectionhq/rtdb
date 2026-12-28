@@ -45,9 +45,9 @@
         "rust/crates/fold-persisted/proto/text_writes.proto": "6206da3f501e0ba56c2fa60e51c66f9ae56fd1eda02c91513db79e6896ad6685",
         "rust/crates/format/proto/trie.proto": "4e914d4ac883f08776ef904ec21c807873871ffe5eba8f5a2f40d300af7968aa",
         "rust/crates/history/proto/admission.proto": "9a6c5661a2f5fb8b8185b1647e97f0e268c5485df1a6e6d130d1949f98fcbe87",
-        "rust/crates/history/proto/birth.proto": "45336cb84cd076e7f22b357a6b9d37d316034fdbf127f59f373d0e880a0609ab",
+        "rust/crates/history/proto/birth.proto": "c569238ab90029e26eedaca071065847e00c64713d1663af4fd266e1069e0fe9",
         "rust/crates/history/proto/entry.proto": "ae009f5e40a08886d3edf326fe5cea1b80281987af3df71b46d812ee215a9818",
-        "rust/crates/history/proto/controls.proto": "3baa4e6c79e0d7e81f2b26770466adc1f847149efd4482f2b6778e9b5fcd10be",
+        "rust/crates/history/proto/controls.proto": "e1536ca1456e53392700437428352620cfe4318f69c90d598b47dfd1dad27ab6",
         "rust/crates/tx-contract/proto/tx_fields.proto": "4b981b742e9e7250da4c81b690e122fe00c5826901e1949fad1eb44bc60cbedc",
         "rust/crates/tx-contract/proto/outcome.proto": "be38bc055471cb37fa2107ef6e03f2e7965fb11d2edb712aaabc12a47691d936"
       },
