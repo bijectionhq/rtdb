@@ -577,6 +577,19 @@ impl ExactSum {
         }
     }
 
+    /// Use the word supplied for this very input, including a nonfinite one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires call_requires(encode, (value,)),
+        ensures
+            exists|bits: u64| #[trigger] call_ensures(encode, (value,), bits)
+                && forall|tally: Tally| #[trigger] old(self).stands(tally)
+                    ==> final(self).stands(tally.plus(Tally::of_float(bits, weight as int))),
+    ))]
+    pub(super) fn add_float_by(&mut self, value: f64, weight: i64, encode: impl FnOnce(f64) -> u64) {
+        let word = encode(value);
+        self.add_bits(word, weight);
+    }
+
     /// Adds the double with these bits with a signed multiplicity. A negative weight retracts.
     #[cfg_attr(verus_keep_ghost, verus_spec(
         ensures forall|tally: Tally| #[trigger] old(self).stands(tally)
@@ -767,6 +780,21 @@ impl LinearSum {
         Self { contributors: 0, floats: 0, integer: 0, fraction: None }
     }
 
+    /// An integer-only partial already counts its rows, regardless of the total.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.counted() == contributors, out.whole() == sum, !out.split(),
+        out.stands(Tally { contributors: contributors as int, integer: sum as int, ..Tally::none() }),
+    ))]
+    pub fn integers(sum: i128, contributors: i128) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(wraps(contributors as int, contributors as int, word(), 0));
+            assert(wraps(sum as int, sum as int, word(), 0));
+            assert(wraps(0, 0, word(), 0));
+        }
+        Self { contributors, floats: 0, integer: sum, fraction: None }
+    }
+
     /// Add an integer contributor with a signed multiplicity.
     #[cfg_attr(verus_keep_ghost, verus_spec(
         ensures
@@ -799,6 +827,20 @@ impl LinearSum {
                 if let Some(fraction) = self.fraction { assert(fraction.stands(tally)); }
             }
         }
+    }
+
+    /// Use the word supplied for this very input, including a nonfinite one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires call_requires(encode, (value,)),
+        ensures
+            final(self).split(),
+            exists|bits: u64| #[trigger] call_ensures(encode, (value,), bits)
+                && forall|tally: Tally| #[trigger] old(self).stands(tally)
+                    ==> final(self).stands(tally.plus(Tally::of_float(bits, weight as int))),
+    ))]
+    pub(super) fn add_float_by(&mut self, value: f64, weight: i64, encode: impl FnOnce(f64) -> u64) {
+        let bits = encode(value);
+        self.add_bits(bits, weight);
     }
 
     /// Adds the double with these bits as a contributor with a signed multiplicity.

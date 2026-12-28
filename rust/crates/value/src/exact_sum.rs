@@ -59,7 +59,7 @@ use std::borrow::Cow;
 
 use num_bigint::BigUint;
 #[cfg(verus_keep_ghost)]
-use vstd::{float::FloatBitsProperties, prelude::*};
+use vstd::prelude::*;
 
 /// Limbs for [`DecimalSum`]: 384 signed two's-complement bits hold every sum of
 /// up to 2^63 38-digit decimals aligned to fixed scale 38 (`< 2^316`) with 67
@@ -80,19 +80,12 @@ impl Default for LinearSum {
     fn default() -> Self { Self::empty() }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ExactSum {
     /// Add `value` with a signed multiplicity. A negative weight retracts.
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        ensures forall|tally: Tally| #[trigger] old(self).stands(tally)
-            ==> final(self).stands(tally.plus(Tally::of_float(value.to_bits_spec(), weight as int))),
-    ))]
     pub fn add_float(&mut self, value: f64, weight: i64) {
-        self.add_bits(value.to_bits(), weight);
+        self.add_float_by(value, weight, f64::to_bits);
     }
-}
 
-impl ExactSum {
     /// The canonical double for the current multiset.
     pub fn value(&self) -> f64 { f64::from_bits(self.bits()) }
 
@@ -135,40 +128,12 @@ pub enum Total {
     Float(f64),
 }
 
-#[cfg(verus_keep_ghost)]
-verus! {
 impl LinearSum {
-    pub closed spec fn integer_partial(self, sum: i128, contributors: i128) -> bool {
-        self.contributors == contributors && self.integer == sum && self.floats == 0 && self.fraction is None
-    }
-}
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl LinearSum {
-    /// An integer-only state from an exact sum and its net contributor count,
-    /// for example a vectorized partial.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out.integer_partial(sum, contributors),
-    ))]
-    pub fn integers(sum: i128, contributors: i128) -> Self {
-        Self { contributors, floats: 0, integer: sum, fraction: None }
-    }
-
     /// Add a floating contributor with a signed multiplicity.
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        ensures
-            final(self).split(),
-            forall|tally: Tally| #[trigger] old(self).stands(tally)
-                ==> final(self).stands(tally.plus(Tally::of_float(value.to_bits_spec(), weight as int))),
-    ))]
     pub fn add_float(&mut self, value: f64, weight: i64) {
-        let bits = value.to_bits();
-        self.add_bits(bits, weight);
+        self.add_float_by(value, weight, f64::to_bits);
     }
-}
 
-impl LinearSum {
     /// The measure's exact value: NULL with no net contributor, else the exact integer sum or, with a net floating
     /// contributor, the exact sum of every contributor rounded once. The integer rule is verified
     /// `sum_total::integer_total` (Lean `Aggregates.measured`, `sum_measured`).

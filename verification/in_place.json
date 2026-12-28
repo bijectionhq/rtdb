@@ -111777,7 +111777,7 @@
         "rtdb_value::exact_sum::product::product_step::middle": "rust/crates/value/src/exact_sum/product_step.rs",
         "rtdb_value::exact_sum::product::product_step::partial": "rust/crates/value/src/exact_sum/product_step.rs",
         "rtdb_value::exact_sum::state::ExactSum::add_bits": "rust/crates/value/src/exact_sum/state.rs",
-        "rtdb_value::exact_sum::state::ExactSum::add_float": "rust/crates/value/src/exact_sum.rs",
+        "rtdb_value::exact_sum::state::ExactSum::add_float_by": "rust/crates/value/src/exact_sum/state.rs",
         "rtdb_value::exact_sum::state::ExactSum::add_integer": "rust/crates/value/src/exact_sum/state.rs",
         "rtdb_value::exact_sum::state::ExactSum::add_units": "rust/crates/value/src/exact_sum/state.rs",
         "rtdb_value::exact_sum::state::ExactSum::copied": "rust/crates/value/src/exact_sum/state.rs",
@@ -111785,11 +111785,11 @@
         "rtdb_value::exact_sum::state::ExactSum::merge": "rust/crates/value/src/exact_sum/state.rs",
         "rtdb_value::exact_sum::state::ExactSum::zero": "rust/crates/value/src/exact_sum/state.rs",
         "rtdb_value::exact_sum::state::LinearSum::add_bits": "rust/crates/value/src/exact_sum/state.rs",
-        "rtdb_value::exact_sum::state::LinearSum::add_float": "rust/crates/value/src/exact_sum.rs",
+        "rtdb_value::exact_sum::state::LinearSum::add_float_by": "rust/crates/value/src/exact_sum/state.rs",
         "rtdb_value::exact_sum::state::LinearSum::add_integer": "rust/crates/value/src/exact_sum/state.rs",
         "rtdb_value::exact_sum::state::LinearSum::contributors": "rust/crates/value/src/exact_sum/state.rs",
         "rtdb_value::exact_sum::state::LinearSum::empty": "rust/crates/value/src/exact_sum/state.rs",
-        "rtdb_value::exact_sum::state::LinearSum::integers": "rust/crates/value/src/exact_sum.rs",
+        "rtdb_value::exact_sum::state::LinearSum::integers": "rust/crates/value/src/exact_sum/state.rs",
         "rtdb_value::exact_sum::state::LinearSum::is_multiset": "rust/crates/value/src/exact_sum/state.rs",
         "rtdb_value::exact_sum::state::LinearSum::merge": "rust/crates/value/src/exact_sum/state.rs",
         "rtdb_value::exact_sum::state::LinearSum::retained_bytes": "rust/crates/value/src/exact_sum/state.rs",
@@ -118098,22 +118098,22 @@
           "replace": "#[trigger] zone(at) == zone(from - 1),"
         },
         "exactsum_forgets_weight": {
-          "function": "rtdb_value::exact_sum::state::ExactSum::add_float",
-          "file": "rust/crates/value/src/exact_sum.rs",
-          "find": "self.add_bits(value.to_bits(), weight);",
-          "replace": "self.add_bits(value.to_bits(), 1);",
+          "function": "rtdb_value::exact_sum::state::ExactSum::add_float_by",
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "self.add_bits(word, weight);",
+          "replace": "self.add_bits(word, 1);",
           "defect": "Counts every floating contribution once, including retractions."
         },
         "linearsum_forgets_weight": {
-          "function": "rtdb_value::exact_sum::state::LinearSum::add_float",
-          "file": "rust/crates/value/src/exact_sum.rs",
+          "function": "rtdb_value::exact_sum::state::LinearSum::add_float_by",
+          "file": "rust/crates/value/src/exact_sum/state.rs",
           "find": "self.add_bits(bits, weight);",
           "replace": "self.add_bits(bits, 1);",
           "defect": "Counts every floating contribution once, including retractions."
         },
         "partial_sum_counts_one": {
           "function": "rtdb_value::exact_sum::state::LinearSum::integers",
-          "file": "rust/crates/value/src/exact_sum.rs",
+          "file": "rust/crates/value/src/exact_sum/state.rs",
           "find": "Self { contributors, floats: 0, integer: sum, fraction: None }",
           "replace": "Self { contributors: 1, floats: 0, integer: sum, fraction: None }",
           "defect": "Forgets the size of the integer partial."
