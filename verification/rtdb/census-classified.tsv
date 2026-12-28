@@ -3020,6 +3020,7 @@ rust/crates/blob/src/contract.rs	exercise	shell	contract suite: runs its parts i
 rust/crates/blob/src/contract.rs	reads_nothing_at	shell	contract suite: asserts what three reads of a missing key answer
 rust/crates/blob/src/contract.rs	replaces_only_its_tag	shell	contract suite: asserts the answers of a current and a stale replace
 rust/crates/blob/src/durable.rs	create	shell	opens the staged file with the options of the caller and pairs it with its live name
+rust/crates/blob/src/durable.rs	opened	shell	keeps the open file with its staging name, its live name and the barriers that will flush them
 rust/crates/blob/src/durable.rs	publish	shell	renames the synced staged file to its live name and hands on what still has to be settled
 rust/crates/blob/src/durable.rs	publish_new	shell	hard-links the synced staged file to its live name; only AlreadyExists answers None and any other error passes on
 rust/crates/blob/src/durable.rs	settle	shell	flushes the directory entry of the live name through the barriers of the caller
