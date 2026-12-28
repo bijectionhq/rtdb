@@ -2044,6 +2044,34 @@ mod tests {
         assert!(Arc::ptr_eq(page_executor(None, &clock), &clock));
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_page_read_submitted_off_runtime_runs_until_its_owner_drops() {
+        let store = std::thread::scope(|scope| scope.spawn(crate::memory::units).join().unwrap());
+        let reads = store.page_reads();
+        let clock = Arc::clone(&reads.executor);
+        let (started, running) = tokio::sync::oneshot::channel();
+        let (mut release, wait) = tokio::sync::oneshot::channel::<()>();
+        std::thread::scope(|scope| {
+            scope.spawn(|| reads.start(async move {
+                started.send(std::thread::current().id()).unwrap();
+                wait.await.unwrap();
+            }));
+        });
+        let thread = bijection_effects::within(clock.as_ref(), Duration::from_secs(1), running).await.unwrap().unwrap();
+        assert_eq!(thread, std::thread::current().id());
+        assert!(!release.is_closed());
+        drop(reads);
+        assert!(bijection_effects::within(clock.as_ref(), Duration::from_secs(1), release.closed()).await.is_some());
+    }
+
+    #[test]
+    fn a_refused_page_read_releases_its_answer_without_running() {
+        let reads = crate::memory::units().page_reads();
+        let (answer, mut received) = tokio::sync::oneshot::channel();
+        reads.start(async move { answer.send(()).unwrap(); });
+        assert_eq!(received.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Closed));
+    }
+
     const LINEAGE: LineageId = LineageId([6; 16]);
 
     #[test]
