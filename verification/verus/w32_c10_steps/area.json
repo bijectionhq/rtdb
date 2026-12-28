@@ -19,7 +19,8 @@
     "proof::replica_step::both": "rust/crates/embedded/src/replica/replica_step.rs",
     "proof::laws::only_the_first_page_defines_the_table": "verification/verus/w32_c10_steps/laws.rs",
     "proof::laws::a_page_from_elsewhere_is_never_installed": "verification/verus/w32_c10_steps/laws.rs",
-    "proof::laws::half_a_row_is_no_position": "verification/verus/w32_c10_steps/laws.rs"
+    "proof::laws::half_a_row_is_no_position": "verification/verus/w32_c10_steps/laws.rs",
+    "proof::replica_step::has_definition": "rust/crates/embedded/src/replica/replica_step.rs"
   },
   "controls": {
     "w32_c10_replica_admission": {
@@ -103,6 +104,23 @@
         {
           "file": "rust/crates/embedded/src/replica/replica_step.rs",
           "function": "both",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_replica_definition": {
+      "defect": "Treats an observed generation as a missing position table.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/replica/replica_step.rs",
+          "find": "if entries[at].1.is_some() { return true; }",
+          "replace": "if entries[at].1.is_some() { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/replica/replica_step.rs",
+          "function": "has_definition",
           "category": "postcondition not satisfied"
         }
       ]

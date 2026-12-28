@@ -420,7 +420,7 @@ impl Standalone {
     /// After an erase this also waits until the log signed that the erased bytes are gone, unless a pin of the history
     /// keeps them.
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionScope) -> Result<Decided, SubmitError> {
-        if replica::is_named(request) { return Err(SubmitError::Reserved); }
+        replica::admit_rows(request)?;
         self.decide(request, principal, visibility)
     }
 

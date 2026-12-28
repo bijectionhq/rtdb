@@ -8,11 +8,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Whether the operations of a page are ones that a replica installs.
+/// Whether caller-supplied operations leave the position table to the replica.
 pub(super) enum Admission {
     Open,
-    /// The page has a second arm.
-    /// The page names the table of the position.
     Reserved,
 }
 
@@ -50,7 +48,7 @@ pub(super) open spec fn paired<T>(cut: Option<T>, cursor: Option<T>) -> Option<(
 
 }
 
-/// A second arm is refused before a reserved table.
+/// Both ordinary submissions and the rows supplied with a page must pass this check.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admitted(reserved)))]
 pub(super) fn admission(reserved: bool) -> Admission {
     if reserved {
@@ -67,6 +65,26 @@ pub(super) fn turn(same: bool, defined: bool) -> Turn {
         return Turn::Elsewhere;
     }
     if defined { Turn::GoOn } else { Turn::Define }
+}
+
+/// A read of the position row is needed exactly when a definition generation was observed.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (forall|i: int| 0 <= i < entries@.len() ==> (#[trigger] entries@[i]).1 is None),
+))]
+pub(super) fn has_definition<K, V>(entries: &[(K, Option<V>)]) -> bool {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= entries@.len(),
+            forall|i: int| 0 <= i < at ==> (#[trigger] entries@[i]).1 is None,
+        decreases entries@.len() - at,
+    ))]
+    while at < entries.len() {
+        if entries[at].1.is_some() { return true; }
+        at += 1;
+    }
+    false
 }
 
 /// Whether the table of the position is there, with a row or without one.

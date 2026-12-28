@@ -46,8 +46,7 @@ pub struct Page {
 pub enum InstallError {
     /// The replica is elsewhere. Nothing was written.
     Elsewhere { position: Option<Position> },
-    /// A page has one outcome, so it cannot have a condition with a second arm.
-    /// The stored position is not one.
+    /// The stored position is not a row with two binary columns.
     Malformed,
     Read(Anomaly),
     Submit(SubmitError),
@@ -68,7 +67,12 @@ impl std::error::Error for InstallError {}
 
 fn table() -> TableName { TableName { schema: "sys".to_owned(), name: "replica_position".to_owned() } }
 
-pub(crate) fn is_named(request: &Submit) -> bool { request.tables().contains(&table()) }
+pub(crate) fn admit_rows(request: &Submit) -> Result<(), crate::SubmitError> {
+    match replica_step::admission(request.tables().contains(&table())) {
+        Admission::Open => Ok(()),
+        Admission::Reserved => Err(crate::SubmitError::Reserved),
+    }
+}
 
 fn definition() -> Mutation {
     let column = |name: &str| ColumnDef { name: name.to_owned(), ty: ColumnType::Binary, nullable: false, backfill: None };
@@ -96,7 +100,7 @@ async fn stored(database: &MemoryDatabase) -> Result<Option<Option<Position>>, I
     let definition = GlobalRef::Definition(table());
     let known = database.global_generations_at(cut.basis, std::slice::from_ref(&definition), &ScopeFilter::Database)
         .map_err(InstallError::Read)?;
-    if known.entries.iter().all(|(_, version)| version.is_none()) { return Ok(None); }
+    if !replica_step::has_definition(&known.entries) { return Ok(None); }
     let query = Query {
         predicate: Predicate {
             table: table(), partition_in: [ROW.to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
@@ -137,10 +141,7 @@ impl Standalone {
     /// The position moves exactly if the page is applied ([`Decided::applied`]). A page that the judge refuses moves nothing.
     pub async fn install_page(&mut self, page: Page, principal: Digest) -> Result<Decided, InstallError> {
         let Page { after, position, mut rows } = page;
-        match replica_step::admission(is_named(&rows)) {
-            Admission::Open => {}
-            Admission::Reserved => return Err(InstallError::Submit(undelivered(crate::SubmitError::Reserved))),
-        }
+        admit_rows(&rows).map_err(undelivered).map_err(InstallError::Submit)?;
         let stored = stored(&self.snapshot().map_err(storage)?).await;
         let defines = {
             let _delivery = self.guard_cut().map_err(storage)?;
@@ -185,5 +186,18 @@ impl EmbeddedDatabase {
                 .map_err(|why| storage(std::io::Error::other(why)))??;
             Decision::of(decided.outcome).map_err(InstallError::Submit)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::replica_step::has_definition;
+
+    #[test]
+    fn a_missing_generation_cannot_hide_a_later_definition() {
+        assert!(!has_definition::<u8, u64>(&[]));
+        assert!(!has_definition::<u8, u64>(&[(1, None), (2, None)]));
+        assert!(has_definition(&[(1, None), (2, Some(0u64))]));
+        assert!(has_definition(&[(1, Some(1u64)), (2, None)]));
     }
 }

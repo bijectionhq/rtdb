@@ -10901,7 +10901,7 @@ rust/crates/embedded/src/database.rs	settle	shell	one call of the local database
 rust/crates/embedded/src/database.rs	snapshot	shell	one call of the local database
 rust/crates/embedded/src/database.rs	source	shell	projects the error or the refusal that a variant holds
 rust/crates/embedded/src/database.rs	stopped	shell	database_w33_step::reopens reads the engine that runs
-rust/crates/embedded/src/database.rs	submit	shell	refuses a submission that replica::is_named finds on the reserved table, and decides any other
+rust/crates/embedded/src/database.rs	submit	shell	Passes the caller's rows through replica::admit_rows before submitting them to decide.
 rust/crates/embedded/src/database.rs	sweep	shell	compacts, draws a nonce and sweeps one page through at_end_of_life
 rust/crates/embedded/src/database.rs	with_budget	shell	Stores the image limit selected by database_w47_step::image_limit for the host and engine budgets.
 rust/crates/embedded/src/inline.rs	fmt	shell	Writes the fixed diagnostic for an exhausted cooperative yield budget.
@@ -10951,16 +10951,16 @@ rust/crates/embedded/src/registered.rs	withhold	shell	discards the answers of a 
 rust/crates/embedded/src/registered.rs	witness	shell	runs one group and marks the writer for a new opening after any error
 rust/crates/embedded/src/registered.rs	witness_group	shell	runs each sample as a turn of one group and releases the answers behind its barrier; the session decides
 rust/crates/embedded/src/registered.rs	witness_one	shell	begins, witnesses and defers one turn; registered_step::clock_work decides who waits for the barrier
+rust/crates/embedded/src/replica.rs	admit_rows	shell	Looks up the position table among the requested tables and maps replica_step::admission to the submission result.
 rust/crates/embedded/src/replica.rs	bytes	shell	one arm for a binary value
 rust/crates/embedded/src/replica.rs	definition	shell	states the two columns of the position table
 rust/crates/embedded/src/replica.rs	fmt	shell	words each refusal of a page
-rust/crates/embedded/src/replica.rs	install_page	shell	replica_step::admission and turn decide; decides the rows of the page and its position at once
-rust/crates/embedded/src/replica.rs	is_named	shell	looks the reserved table up among the tables of the request
+rust/crates/embedded/src/replica.rs	install_page	shell	Checks admit_rows, follows replica_step::turn and submits the rows and position together.
 rust/crates/embedded/src/replica.rs	position	shell	replica_step::position_of names the position; reads the row and guards the cut
 rust/crates/embedded/src/replica.rs	put	shell	writes both columns of the position into its one row
 rust/crates/embedded/src/replica.rs	require_replica_owner	shell	refuses a client whose scope is not the whole database
 rust/crates/embedded/src/replica.rs	storage	shell	words a storage error as the submission failure that undelivered gives it
-rust/crates/embedded/src/replica.rs	stored	shell	replica_step::both decides; reads the row where the table has a definition
+rust/crates/embedded/src/replica.rs	stored	shell	Reads the position row when replica_step::has_definition finds a generation and passes its binary columns to replica_step::both.
 rust/crates/embedded/src/replica.rs	table	shell	names the table of the position
 rust/crates/embedded/src/scrub.rs	copy_tree	shell	Copies regular files and directories through the filesystem and rejects links and special files before replay.
 rust/crates/embedded/src/scrub.rs	inspect	shell	Runs the check on a private temporary copy and propagates cleanup errors before returning its result.
