@@ -50196,8 +50196,8 @@
         "erasure_check_unconfirmed_holds": {
           "function": "rtdb_gc::collector_step::check_unconfirmed_holds",
           "file": "rust/crates/gc/src/collector_step.rs",
-          "find": "pub(super) fn check_unconfirmed_holds(destroys: bool, marked: bool) -> bool {\n    destroys && marked\n}",
-          "replace": "pub(super) fn check_unconfirmed_holds(destroys: bool, marked: bool) -> bool {\n    marked\n}",
+          "find": "fn check_unconfirmed_holds(destroys: bool, marked: bool) -> bool {\n    destroys && marked\n}",
+          "replace": "fn check_unconfirmed_holds(destroys: bool, marked: bool) -> bool {\n    marked\n}",
           "defect": "Attempts to release holds during a waiting verdict."
         },
         "erasure_check_unit_survival": {
@@ -50217,8 +50217,8 @@
         "erasure_hold_released": {
           "function": "rtdb_gc::collector_step::hold_released",
           "file": "rust/crates/gc/src/collector_step.rs",
-          "find": "pub(super) fn hold_released(tombstone: bool, destroyed: bool) -> bool {\n    tombstone || destroyed\n}",
-          "replace": "pub(super) fn hold_released(tombstone: bool, destroyed: bool) -> bool {\n    tombstone && destroyed\n}",
+          "find": "fn hold_released(tombstone: bool, destroyed: bool) -> bool {\n    tombstone || destroyed\n}",
+          "replace": "fn hold_released(tombstone: bool, destroyed: bool) -> bool {\n    tombstone && destroyed\n}",
           "defect": "Requires both forms of release evidence."
         },
         "erasure_inventory_empty": {
@@ -50238,8 +50238,8 @@
         "erasure_lost_inventory": {
           "function": "rtdb_gc::ring_step::lost_inventory",
           "file": "rust/crates/gc/src/ring_step.rs",
-          "find": "pub(super) fn lost_inventory(named: bool, recorded: bool) -> bool {\n    !named && recorded\n}",
-          "replace": "pub(super) fn lost_inventory(named: bool, recorded: bool) -> bool {\n    !named\n}",
+          "find": "fn lost_inventory(named: bool, recorded: bool) -> bool {\n    !named && recorded\n}",
+          "replace": "fn lost_inventory(named: bool, recorded: bool) -> bool {\n    !named\n}",
           "defect": "Reports a missing key for an unrecorded ring."
         },
         "erasure_may_delete_before_roots": {
@@ -50271,8 +50271,8 @@
         "erasure_probe_lost_name": {
           "function": "rtdb_gc::ring_step::probe_lost_name",
           "file": "rust/crates/gc/src/ring_step.rs",
-          "find": "pub(super) fn probe_lost_name(absent: bool, opens: bool) -> bool {\n    absent && opens\n}",
-          "replace": "pub(super) fn probe_lost_name(absent: bool, opens: bool) -> bool {\n    absent\n}",
+          "find": "fn probe_lost_name(absent: bool, opens: bool) -> bool {\n    absent && opens\n}",
+          "replace": "fn probe_lost_name(absent: bool, opens: bool) -> bool {\n    absent\n}",
           "defect": "Probes names the ring cannot open."
         },
         "erasure_reject_image": {
@@ -50304,8 +50304,8 @@
         "erasure_withdraw_beside_claims": {
           "function": "rtdb_gc::ring_step::withdraw_beside_claims",
           "file": "rust/crates/gc/src/ring_step.rs",
-          "find": "pub(super) fn withdraw_beside_claims(named: bool, late: usize) -> bool {\n    named && late != 0\n}",
-          "replace": "pub(super) fn withdraw_beside_claims(named: bool, late: usize) -> bool {\n    late != 0\n}",
+          "find": "fn withdraw_beside_claims(named: bool, late: usize) -> bool {\n    named && late != 0\n}",
+          "replace": "fn withdraw_beside_claims(named: bool, late: usize) -> bool {\n    late != 0\n}",
           "defect": "Withdraws unnamed late uploads beside unresolved claims."
         },
         "forgotten": {
