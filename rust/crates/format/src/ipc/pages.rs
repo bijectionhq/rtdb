@@ -213,6 +213,17 @@ mod tests {
     }
 
     #[test]
+    fn prepared_blocks_require_an_exact_start_and_take_the_first_matching_page() {
+        use pages_step::prepared_page;
+        let starts = [0, 8, 8, u64::MAX];
+        assert_eq!(prepared_page(&[], 0), None);
+        assert_eq!(prepared_page(&starts, 0), Some(0));
+        assert_eq!(prepared_page(&starts, 8), Some(1));
+        assert_eq!(prepared_page(&starts, 9), None);
+        assert_eq!(prepared_page(&starts, u64::MAX), Some(3));
+    }
+
+    #[test]
     fn prepared_blocks_start_pages() {
         let schema = Arc::new(Schema::new(vec![Field::new("a", DataType::Int64, false)]));
         let blocks = [1_i64, 2].map(|value| {

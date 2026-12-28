@@ -17738,8 +17738,8 @@ rust/crates/format/src/ipc/pages.rs	page_chunks	shell	takes the chunks by column
 rust/crates/format/src/ipc/pages.rs	page_of	shell	one span of the whole page
 rust/crates/format/src/ipc/pages.rs	read_at	shell	Seeks to the supplied offset and reads exactly the supplied byte count.
 rust/crates/format/src/ipc/pages.rs	with_a_chunk	shell	pages_step::lacks_chunk says whether the page needs an empty chunk
-rust/crates/format/src/ipc/prepared.rs	encode_padded_page	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
-rust/crates/format/src/ipc/prepared.rs	write_prepared_file	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
+rust/crates/format/src/ipc/prepared.rs	encode_padded_page	shell	Passes the schema, batch, block lengths and budget to canonical::encode_padded_record_batch.
+rust/crates/format/src/ipc/prepared.rs	write_prepared_file	shell	Writes blocks and collects page starts from the Arrow layout, then maps each prepared_page lookup to its page number or the layout anomaly.
 rust/crates/format/src/ipc/projection.rs	append	shell	copies the descriptors of one span and refuses a batch that has none
 rust/crates/format/src/ipc/projection.rs	arrow_reads	shell	layout_step::arrow_projects decides; also asks that the message has the parts that the reader of Arrow needs
 rust/crates/format/src/ipc/projection.rs	bound	shell	Applies copies_body and projection_bound to the retained inventory and the Arrow alignment charge.

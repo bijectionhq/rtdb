@@ -103,6 +103,33 @@ pub(crate) fn divides_by_column(owned: Option<usize>, buffers: usize, columns: u
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> length > 0))]
 pub(crate) fn holds_bytes(length: i64) -> bool { length > 0 }
 
+/// A prepared block names the first page at its exact byte offset, if its page number fits on the wire.
+#[allow(clippy::indexing_slicing, reason = "The search stops at the length of the page table.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(page) ==> (
+            page < starts@.len() && starts@[page as int] == offset
+            && forall|i: int| 0 <= i < page ==> #[trigger] starts@[i] != offset
+        ),
+        out is None ==> forall|i: int| 0 <= i < starts@.len() && i <= u32::MAX ==> #[trigger] starts@[i] != offset,
+))]
+pub(crate) fn prepared_page(starts: &[u64], offset: u64) -> Option<u32> {
+    let mut page = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            page <= starts@.len(),
+            forall|i: int| 0 <= i < page ==> #[trigger] starts@[i] != offset,
+        decreases starts@.len() - page,
+    ))]
+    while page < starts.len() && page <= u32::MAX as usize {
+        if starts[page] == offset {
+            return Some(page as u32);
+        }
+        page += 1;
+    }
+    None
+}
+
 /// The number by which a chunk names its column.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
     Some(number) => number == column,

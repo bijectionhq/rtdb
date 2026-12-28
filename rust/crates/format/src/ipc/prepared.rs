@@ -34,8 +34,7 @@ pub fn write_prepared_file(schema: &Schema, blocks: &[(Vec<u8>, i32, i64)]) -> R
         starts.push(at);
         at += page.iter().map(|chunk| u64::from(chunk.length)).sum::<u64>();
     }
-    let pages = offsets.iter().map(|offset| starts.iter().position(|start| start == offset)
-        .and_then(|page| u32::try_from(page).ok())
+    let pages = offsets.into_iter().map(|offset| super::pages::pages_step::prepared_page(&starts, offset)
         .ok_or_else(|| invalid("A prepared block starts no page of its file"))).collect::<Result<Vec<_>>>()?;
     Ok((bytes, pages))
 }

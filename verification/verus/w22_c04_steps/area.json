@@ -4,6 +4,7 @@
     "rust/crates/typed-memory/src/durable/local.rs",
     "rust/crates/fold-persisted/src/history/schema.rs",
     "rust/crates/format/src/ipc/pages.rs",
+    "rust/crates/format/src/ipc/prepared.rs",
     "rust/crates/writer/src/pipeline/backup.rs",
     "rust/crates/keys/src/service.rs"
   ],
@@ -36,6 +37,7 @@
     "proof::pages_step::holds_frame": "rust/crates/format/src/ipc/pages_step.rs",
     "proof::arrow_tail::tail_start": "rust/crates/ipc/src/arrow_tail.rs",
     "proof::pages_step::lacks_chunk": "rust/crates/format/src/ipc/pages_step.rs",
+    "proof::pages_step::prepared_page": "rust/crates/format/src/ipc/pages_step.rs",
     "proof::pages_step::summed": "rust/crates/format/src/ipc/pages_step.rs",
     "proof::pages_step::total_buffers": "rust/crates/format/src/ipc/pages_step.rs",
     "proof::pages_step::divides_by_column": "rust/crates/format/src/ipc/pages_step.rs",

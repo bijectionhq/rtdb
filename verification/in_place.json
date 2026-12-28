@@ -45299,6 +45299,7 @@
         "rtdb_format::ipc::pages::pages_step::holds_frame": "rust/crates/format/src/ipc/pages_step.rs",
         "rtdb_format::ipc::pages::pages_step::lacks_chunk": "rust/crates/format/src/ipc/pages_step.rs",
         "rtdb_format::ipc::pages::pages_step::one_count_more": "rust/crates/format/src/ipc/pages_step.rs",
+        "rtdb_format::ipc::pages::pages_step::prepared_page": "rust/crates/format/src/ipc/pages_step.rs",
         "rtdb_format::ipc::pages::pages_step::summed": "rust/crates/format/src/ipc/pages_step.rs",
         "rtdb_format::ipc::pages::pages_step::total_buffers": "rust/crates/format/src/ipc/pages_step.rs",
         "rtdb_format::ipc::projection::layout_step::arrow_projects": "rust/crates/format/src/ipc/projection/layout_step.rs",
@@ -48666,6 +48667,13 @@
           "file": "rust/crates/format/src/ipc/pages_step.rs",
           "find": "{ chunks == 0 }",
           "replace": "{ false }"
+        },
+        "w22_c04_pages_prepared_page": {
+          "function": "rtdb_format::ipc::pages::pages_step::prepared_page",
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "find": "return Some(page as u32);",
+          "replace": "return Some(0);",
+          "defect": "Names the schema page for a block that starts on a later page."
         },
         "w22_c04_pages_summed": {
           "function": "rtdb_format::ipc::pages::pages_step::summed",
