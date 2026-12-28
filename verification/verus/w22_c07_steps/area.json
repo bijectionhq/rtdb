@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::router_step::flight_method": "rust/crates/grpc/src/router_step.rs",
     "proof::router_step::missing_ingress": "rust/crates/grpc/src/router_step.rs",
     "proof::router_step::cross_pool_path_refused": "rust/crates/grpc/src/router_step.rs",
     "proof::transaction_step::local_admission": "rust/crates/database/src/transaction_step.rs",
@@ -64,6 +65,23 @@
     "proof::laws::a_late_pass_is_followed": "verification/verus/w22_c07_steps/laws.rs"
   },
   "controls": {
+    "grpc_bare_path_upload": {
+      "defect": "A path without a slash is mistaken for an upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "find": "let Some(start) = method_start(path) else { return Method::Other };",
+          "replace": "let Some(start) = method_start(path) else { return Method::DoPut };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "function": "flight_method",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "grpc_a_prefix_is_no_larger": {
       "defect": "Requires a decimal prefix to be strictly smaller even when it contains every digit.",
       "mutate": [

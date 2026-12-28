@@ -118,7 +118,7 @@ async fn flight_answer<S>(
 where
     S: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible>,
 {
-    let method = flight_method(request.uri().path());
+    let method = router_step::flight_method(request.uri().path().as_bytes(), &STATEMENT_METHODS);
     let limit = router_step::statement_limit(statement_time, router_step::is_statement(method));
     let end = match deadline::of_request(&request, limit, clock.as_ref()) {
         Ok(end) => end,
@@ -130,21 +130,11 @@ where
     let served = service.call(unadmitted.meter(request, false, Arc::clone(&clock)));
     match end {
         None => served.await,
-        Some(end) => deadline::within(clock, end.at, anomaly(stopped(end.stop, flight_write(method))), served).await,
+        Some(end) => {
+            let write = crate::refusal_step::flight_write(router_step::may_write(method));
+            deadline::within(clock, end.at, anomaly(stopped(end.stop, write)), served).await
+        }
     }
-}
-
-/// The Flight method that `path` names.
-fn flight_method(path: &str) -> router_step::Method {
-    let path = path.as_bytes();
-    let name = router_step::method_start(path).and_then(|start| path.get(start..)).unwrap_or_default();
-    router_step::method_at(router_step::position(name, &STATEMENT_METHODS))
-}
-
-/// How far the write of a Flight call of `method` may be, once its handler had the request. An upload or an action may
-/// have committed by then, and Flight SQL has no key to ask about it with.
-fn flight_write(method: router_step::Method) -> WriteState {
-    if router_step::may_write(method) { WriteState::MaybeHeld } else { WriteState::Reads }
 }
 
 impl<B> Service<http::Request<B>> for GrpcPathRouter
@@ -201,6 +191,26 @@ mod tests {
 
         fn call(&mut self, _: http::Request<Body>) -> Self::Future {
             std::future::ready(Ok(http::Response::new(Body::empty())))
+        }
+    }
+
+    #[test]
+    fn only_a_final_upload_or_action_segment_may_have_written() {
+        use router_step::Method::{DoAction, DoGet, DoPut, GetFlightInfo, GetSchema, Other};
+
+        for (path, expected, write) in [
+            ("/rpc/GetFlightInfo", GetFlightInfo, WriteState::Reads),
+            ("/rpc/GetSchema", GetSchema, WriteState::Reads),
+            ("/DoPut/DoGet", DoGet, WriteState::Reads),
+            ("/rpc/DoPut", DoPut, WriteState::MaybeHeld),
+            ("/DoGet/DoAction", DoAction, WriteState::MaybeHeld),
+            ("DoPut", Other, WriteState::Reads),
+            ("/DoAction/", Other, WriteState::Reads),
+            ("/rpc/doput", Other, WriteState::Reads),
+        ] {
+            let method = router_step::flight_method(path.as_bytes(), &STATEMENT_METHODS);
+            assert_eq!(method, expected, "{path}");
+            assert_eq!(crate::refusal_step::flight_write(router_step::may_write(method)), write, "{path}");
         }
     }
 

@@ -39,6 +39,18 @@ pub(crate) open spec fn starts_method(path: Seq<u8>, start: int) -> bool {
     &&& forall|i: int| start <= i < path.len() ==> #[trigger] path[i] != 47
 }
 
+/// The first matching entry of the five statement methods determines the effects of a call.
+pub(super) open spec fn named(name: Seq<u8>, methods: Seq<&[u8]>) -> Method
+    recommends methods.len() == 5,
+{
+    if name == methods[0]@ { Method::GetFlightInfo }
+    else if name == methods[1]@ { Method::GetSchema }
+    else if name == methods[2]@ { Method::DoGet }
+    else if name == methods[3]@ { Method::DoPut }
+    else if name == methods[4]@ { Method::DoAction }
+    else { Method::Other }
+}
+
 pub(crate) open spec fn statement(method: Method) -> bool { !(method is Other) }
 
 /// An upload or an action.
@@ -176,6 +188,27 @@ pub(crate) fn method_at(place: Option<usize>) -> Method {
         Some(4) => Method::DoAction,
         _ => Method::Other,
     }
+}
+
+/// Only the segment after the last slash names a method.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Other && forall|i: int| 0 <= i < path@.len() ==> #[trigger] path@[i] != 47)
+        || (exists|start: int| #[trigger] starts_method(path@, start)
+            && out == named(path@.subrange(start, path@.len() as int), methods@)),
+))]
+pub(super) fn flight_method(path: &[u8], methods: &[&[u8]; 5]) -> Method {
+    let Some(start) = method_start(path) else { return Method::Other };
+    let name = path.split_at(start).1;
+    let place = position(name, methods.as_slice());
+    let method = method_at(place);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(name@ == path@.subrange(start as int, path@.len() as int));
+        assert(method == named(name@, methods@));
+        assert(starts_method(path@, start as int));
+    }
+    method
 }
 
 /// Whether a method prepares, runs or reads a statement.

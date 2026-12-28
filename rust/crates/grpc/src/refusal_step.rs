@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{ending::Stop, error::AnomalyCategory};
+use rtdb_value::{ending::{Stop, WriteState}, error::AnomalyCategory};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -30,6 +30,15 @@ pub(crate) fn login_failure(category: AnomalyCategory) -> LoginFailure {
         AnomalyCategory::Incorrect | AnomalyCategory::NotFound | AnomalyCategory::Forbidden | AnomalyCategory::Conflict =>
             LoginFailure::Rejected,
     }
+}
+
+/// Once the Flight handler has the request, an upload or action may already have committed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is MaybeHeld <==> may_write),
+    (out is Reads <==> !may_write),
+))]
+pub(crate) fn flight_write(may_write: bool) -> WriteState {
+    if may_write { WriteState::MaybeHeld } else { WriteState::Reads }
 }
 
 /// A node shutdown is distinct from exhausting the node's statement allowance.

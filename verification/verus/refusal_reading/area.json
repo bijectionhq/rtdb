@@ -4,12 +4,14 @@
     "rust/crates/value/src/error.rs",
     "rust/crates/value/src/error/facts.rs",
     "rust/crates/grpc/src/admission.rs",
-    "rust/crates/grpc/src/login.rs"
+    "rust/crates/grpc/src/login.rs",
+    "rust/crates/grpc/src/router.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::refusal_step::flight_write": "rust/crates/grpc/src/refusal_step.rs",
     "proof::kind::Kind::overload": "rust/crates/value/src/error/reading.rs",
     "proof::kind::Kind::moved_to": "rust/crates/value/src/error/reading.rs",
     "proof::kind::Kind::erased_unit": "rust/crates/value/src/error/reading.rs",
@@ -39,6 +41,23 @@
     "proof::refusal_step::by_statement_time": "rust/crates/grpc/src/refusal_step.rs"
   },
   "controls": {
+    "grpc_upload_reported_as_read": {
+      "defect": "An expired Flight write that reached its handler is reported as a read.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/refusal_step.rs",
+          "find": "if may_write { WriteState::MaybeHeld } else { WriteState::Reads }",
+          "replace": "if !may_write { WriteState::MaybeHeld } else { WriteState::Reads }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/refusal_step.rs",
+          "function": "flight_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_overload_names_no_dimension": {
       "defect": "An overload names no dimension, so its caller cannot tell which limit refused it.",
       "mutate": [

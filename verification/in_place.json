@@ -55646,6 +55646,8 @@
     },
     "rust/crates/grpc": {
       "required": {
+        "rtdb_grpc::refusal_step::flight_write": "rust/crates/grpc/src/refusal_step.rs",
+        "rtdb_grpc::router::router_step::flight_method": "rust/crates/grpc/src/router_step.rs",
         "rtdb_grpc::request_body::request_body_step::Framing::empty": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::request_body::request_body_step::payload_length": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::request_body::request_body_step::fill_prefix": "rust/crates/grpc/src/request_body_step.rs",
@@ -55736,6 +55738,20 @@
         "rtdb_grpc::traffic_lane_step::lane_named": "rust/crates/grpc/src/traffic_lane_step.rs"
       },
       "controls": {
+        "grpc_upload_reported_as_read": {
+          "function": "rtdb_grpc::refusal_step::flight_write",
+          "file": "rust/crates/grpc/src/refusal_step.rs",
+          "find": "if may_write { WriteState::MaybeHeld } else { WriteState::Reads }",
+          "replace": "if !may_write { WriteState::MaybeHeld } else { WriteState::Reads }",
+          "defect": "An expired Flight write that reached its handler is reported as a read."
+        },
+        "grpc_bare_path_upload": {
+          "function": "rtdb_grpc::router::router_step::flight_method",
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "find": "let Some(start) = method_start(path) else { return Method::Other };",
+          "replace": "let Some(start) = method_start(path) else { return Method::DoPut };",
+          "defect": "A path without a slash is mistaken for an upload."
+        },
         "grpc_framing_starts_mid_prefix": {
           "function": "rtdb_grpc::request_body::request_body_step::Framing::empty",
           "file": "rust/crates/grpc/src/request_body_step.rs",

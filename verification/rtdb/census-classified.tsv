@@ -19844,9 +19844,7 @@ rust/crates/grpc/src/request_body.rs	stalled	shell	Installs or reuses the stall 
 rust/crates/grpc/src/router.rs	admit	shell	Checks missing_ingress before reading headers, then applies cross_pool_path_refused to the certified origin and path feature before dispatch.
 rust/crates/grpc/src/router.rs	call	shell	merges the connection extensions; RelayedCall::takes decides on a relayed session; then admit
 rust/crates/grpc/src/router.rs	dispatch	shell	looks up the service at router_step::service_end and wraps its response in watch_response or returns the missing-service refusal
-rust/crates/grpc/src/router.rs	flight_answer	shell	router_step::statement_limit and deadline::of_request give the end; then the call within it
-rust/crates/grpc/src/router.rs	flight_method	shell	router_step::method_start, router_step::position and router_step::method_at read the method
-rust/crates/grpc/src/router.rs	flight_write	shell	router_step::may_write decides
+rust/crates/grpc/src/router.rs	flight_answer	shell	Uses flight_method to select the statement limit and passes may_write to flight_write only after dispatch.
 rust/crates/grpc/src/router.rs	insert	shell	refuses a second service of one name when the listener is assembled
 rust/crates/grpc/src/router.rs	poll_ready	shell	Reports readiness immediately, leaving per-request routing and admission to call.
 rust/crates/grpc/src/router.rs	register_admitted	shell	boxes the service under the name that it states

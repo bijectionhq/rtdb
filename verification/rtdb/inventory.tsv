@@ -4956,6 +4956,7 @@ rust/crates/grpc/src/refusal_step.rs	refusal_reading	verus	keep	r-w11-adapter	A 
 rust/crates/grpc/src/relayed_call.rs	relayed_call	verus	keep	r-w2-fold	What a node that was let in to relay may still do (no Lean rule)	inferred	active
 rust/crates/grpc/src/request_body.rs	w20_c13_steps	verus	keep	r-w1-core	W20-C13: Slice bounds, deadline sweeps, node settings, gRPC framing and cold-tier selection. (w20_c13_steps)	inferred	active
 rust/crates/grpc/src/request_body_step.rs	w20_c13_steps	verus	keep	r-w1-core	W20-C13: Slice bounds, deadline sweeps, node settings, gRPC framing and cold-tier selection. (w20_c13_steps)	design	active
+rust/crates/grpc/src/router.rs	refusal_reading	verus	keep	r-w11-adapter	A Flight timeout after dispatch preserves the possibility that its handler wrote.	inferred	active
 rust/crates/grpc/src/router.rs	relayed_call	verus	keep	r-w2-fold	What a node that was let in to relay may still do (no Lean rule)	inferred	active
 rust/crates/grpc/src/router.rs	w22_c07_steps	verus	keep	r-w1-core	W22-C07: Call timeouts and ends, the services and methods of call paths, duty rows, forwarded requests and router maintenance passes. (w22_c07_steps)	inferred	active
 rust/crates/grpc/src/router_step.rs	w22_c07_steps	verus	keep	r-w1-core	W22-C07: Call timeouts and ends, the services and methods of call paths, duty rows, forwarded requests and router maintenance passes. (w22_c07_steps)	design	active
