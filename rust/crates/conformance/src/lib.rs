@@ -152,10 +152,7 @@ pub enum Decision {
 impl Decision {
     /// Whether this is `expected`, as far as the runner hears it.
     pub fn refuses(&self, expected: &Refusal) -> bool {
-        match self {
-            Self::Refused(cause) => cause == expected,
-            Self::Applied(_) | Self::Validated => false,
-        }
+        checks::refusal_payload(self) == Some(expected)
     }
 }
 
@@ -406,9 +403,8 @@ impl Observations {
             (Some(stage), [actual]) => {
                 assert_eq!(actual.name, stage.name);
                 assert_eq!(actual.definition_digest, stage.definition_digest);
-                assert_eq!(actual.declared_at_micros, stage.declared_at.0);
-                assert!(checks::named_digest(&actual.identity));
-                assert!(actual.coverage.owners > 0);
+                assert!(checks::stage_identity(&actual.identity, actual.coverage.owners,
+                    actual.declared_at_micros, stage.declared_at.0));
                 if let Coverage::GrowsFrom(previous) = stage.coverage {
                     let (identity, coverage) = self.stages[previous];
                     let counts = |c: SectionCoverage| (c.held, c.missing, c.owners);
@@ -428,7 +424,7 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
     for batch in &vector.setup {
         let result = runner.submit(batch).await?;
         assert!(
-            matches!(result, Decision::Applied(_)),
+            checks::applied_position(&result).is_some(),
             "{} setup: {result:?}",
             vector.name
         );
@@ -499,7 +495,7 @@ impl Observations {
         let read = runner.read(Database::Parent, None, query).await?;
         let sealed = read.recorded_answer.expect("the complete read records its answer");
         let written = runner.submit(intervening).await?;
-        assert!(matches!(written, Decision::Applied(_)), "{written:?}");
+        assert!(checks::applied_position(&written).is_some(), "{written:?}");
         let mut check = check.clone();
         check.guards.push(sealed.guard());
         self.decision(runner.submit(&check).await?, expected);
@@ -530,9 +526,8 @@ impl Observations {
         let Expected::CountContributors { count, rows } = expected else { panic!("expected a count contributor page") };
         let at = self.receipt_position(at);
         let original = runner.read(Database::Parent, Some(at), query).await?;
-        assert_eq!(original.position, at);
-        assert_eq!(original.answer, ReadAnswer::Count(*count));
-        assert!(original.count_contributors.is_none());
+        assert!(checks::count_origin(&original.answer, *count, original.position, at,
+            original.count_contributors.is_some()));
         let held = original.recorded_answer.expect("the count has a recorded answer");
         let mut query = query.clone();
         query.shape = Shape::CountContributors(Request {
@@ -642,17 +637,13 @@ impl Observations {
     }
 
     async fn raise_floor(&self, runner: &mut impl Runner, vector: &Vector, through: Mark, expected: &Expected) -> Result<()> {
-        use rtdb_history::history_pin::{FloorClamp, FloorHolder, RaisedFloor};
+        use rtdb_history::history_pin::{FloorHolder, RaisedFloor};
         let requested = self.receipt_position(through);
         let RaisedFloor { floor, clamp } = runner.raise_floor(requested).await?;
-        assert_eq!(clamp.map(|c| c.at), checks::clamp_at(floor, requested), "{}", vector.name);
-        match expected {
-            Expected::FloorPinnedAt(pinned) => {
-                assert_eq!(floor, self.receipt_position(pinned));
-                assert_eq!(clamp, Some(FloorClamp { at: floor, holder: FloorHolder::ForkBirth }));
-            }
-            _ => panic!("expected a pinned floor"),
-        }
+        let Expected::FloorPinnedAt(pinned) = expected else { panic!("expected a pinned floor") };
+        let birth = self.receipt_position(pinned);
+        assert!(checks::pinned_floor(floor, requested, birth, clamp.map(|c| (c.at, c.holder == FloorHolder::ForkBirth))),
+            "{}: expected fork pin at {birth} below {requested}, received {floor} with {clamp:?}", vector.name);
         Ok(())
     }
 }

@@ -4,10 +4,8 @@ use crate::{Change, vectors::{Fixture, HERE, row, table_unit}};
 use rtdb_typed_model::{changes::ChangeAction, interest::{ChangeProjection, Selection}, submit::{EraseUnits, Mutation}};
 
 fn applied(decision: Decision) -> Result<u64> {
-    match decision {
-        Decision::Applied(receipt) => Ok(receipt.position),
-        other => Err(format!("expected an applied batch, got {other:?}").into()),
-    }
+    crate::checks::applied_position(&decision)
+        .ok_or_else(|| format!("expected an applied batch, got {decision:?}").into())
 }
 
 impl Adapter {

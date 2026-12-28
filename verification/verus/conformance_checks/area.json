@@ -6,7 +6,9 @@
     "rust/crates/conformance/src/adapter/submit.rs",
     "rust/crates/conformance/src/adapter.rs",
     "rust/crates/conformance/src/adapter/work.rs",
-    "rust/crates/conformance/src/adapter/read_limits.rs"
+    "rust/crates/conformance/src/adapter/read_limits.rs",
+    "rust/crates/conformance/src/adapter/erased_address.rs",
+    "rust/crates/conformance/src/adapter/family.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -67,7 +69,12 @@
     "proof::rules::original_seal": "rust/crates/conformance/src/adapter/rules.rs",
     "proof::rules::catalogue_edit": "rust/crates/conformance/src/adapter/rules.rs",
     "proof::rules::target_for": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::checks::after_image": "rust/crates/conformance/src/checks.rs"
+    "proof::checks::after_image": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::applied_position": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::refusal_payload": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::stage_identity": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::count_origin": "rust/crates/conformance/src/checks.rs",
+    "proof::checks::pinned_floor": "rust/crates/conformance/src/checks.rs"
   },
   "controls": {
     "conformance_checks_writes_fence": {
@@ -1018,6 +1025,91 @@
         {
           "file": "rust/crates/conformance/src/checks.rs",
           "function": "after_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_applied_position": {
+      "defect": "Treats validation as a commit at genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "Decision::Validated | Decision::Refused(_) => None,\n    }\n}",
+          "replace": "Decision::Validated => Some(0),\n        Decision::Refused(_) => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "applied_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_refusal_payload": {
+      "defect": "Hides an explicit refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "Decision::Refused(cause) => Some(cause),",
+          "replace": "Decision::Refused(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "refusal_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_stage_identity": {
+      "defect": "Accepts a stage without owners.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "owners != 0 && named_digest(identity)",
+          "replace": "named_digest(identity)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "stage_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_count_origin": {
+      "defect": "Allows contributor redemption to start at a different cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "if *n == count) && observed == requested && !page",
+          "replace": "if *n == count) && !page"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "count_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_pinned_floor": {
+      "defect": "Accepts a clamp held by something other than the fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "find": "Some((_, false)) | None => false,",
+          "replace": "Some((_, false)) => true,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/checks.rs",
+          "function": "pinned_floor",
           "category": "postcondition not satisfied"
         }
       ]

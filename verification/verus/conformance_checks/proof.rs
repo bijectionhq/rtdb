@@ -87,7 +87,10 @@ pub mod interest {
     pub enum ChangeProjection { Full, Ids, Columns(u64) }
 }
 pub enum Database { Parent, Fork }
-pub enum ReadAnswer { Rows(u64), Ranked(u64), Nearest(u64), Fused(u64), InvalidQuery, UnknownTable, Other(u64) }
+pub struct Receipt { pub position: u64 }
+use submit::Refusal;
+pub enum Decision { Applied(Receipt), Validated, Refused(Refusal), }
+pub enum ReadAnswer { Count(u64), Rows(u64), Ranked(u64), Nearest(u64), Fused(u64), InvalidQuery, UnknownTable, Other(u64) }
 
 #[path = "../../../rust/crates/conformance/src/checks.rs"]
 mod checks;

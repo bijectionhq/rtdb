@@ -9786,9 +9786,9 @@ rust/crates/conformance/src/adapter.rs	submit	shell	Forwards the batch to submit
 rust/crates/conformance/src/adapter.rs	submit_on	shell	Supplies only a parent batch to target_for because the shared fixture has no fork writer.
 rust/crates/conformance/src/adapter.rs	subscribe	shell	Sends the open, authority and interest messages and hands back the stream and command sender.
 rust/crates/conformance/src/adapter.rs	wait_until	shell	Sleeps for the interval supplied by delay when present.
-rust/crates/conformance/src/adapter/erased_address.rs	applied	shell	Extracts the receipt position or reports a fixture setup failure.
+rust/crates/conformance/src/adapter/erased_address.rs	applied	shell	Returns applied_position or reports the unexpected setup decision.
 rust/crates/conformance/src/adapter/erased_address.rs	erased_address	shell	Submits a definition, put and erase and compares the positioned feed with the expected erased address.
-rust/crates/conformance/src/adapter/family.rs	applied	shell	Extracts the committed position or reports the setup decision.
+rust/crates/conformance/src/adapter/family.rs	applied	shell	Returns applied_position or reports the unexpected setup decision.
 rust/crates/conformance/src/adapter/family.rs	family	shell	Opens the two targets with features from requires_family and features and installs their scope tables.
 rust/crates/conformance/src/adapter/family.rs	family_scope_keys	shell	Sends writes on the local child around the root erase and compares the exact refused key.
 rust/crates/conformance/src/adapter/family.rs	fixture	shell	Anchors a fixture to the adapter clock.
@@ -9816,27 +9816,27 @@ rust/crates/conformance/src/adapter/work.rs	submit_refusal	shell	Extracts the re
 rust/crates/conformance/src/adapter/work.rs	submit_reports	shell	Checks the absent guard ordinal and applies work_count and guard_work to the reports.
 rust/crates/conformance/src/adapter/work.rs	unwitnessed_read	shell	Replays the count at one cut with the expected evidence from sealed and compares the answers.
 rust/crates/conformance/src/adapter/work.rs	work_row	shell	Copies the table unit and id into a fixed work row.
-rust/crates/conformance/src/adapter/work.rs	work_table	shell	Reuses the named fixture table or submits the definition and two sample rows.
+rust/crates/conformance/src/adapter/work.rs	work_table	shell	Reuses the named fixture table or checks applied_position on its setup batch.
 rust/crates/conformance/src/lib.rs	admitted	shell	Checks Selection admission and matching for the address, prior images and the result of after_image.
 rust/crates/conformance/src/lib.rs	answer	shell	Dispatches the expected answer and compares literal samples or whole typed answers.
-rust/crates/conformance/src/lib.rs	answer_guard	shell	Reads and attaches the held guard after submitting the intervening batch.
+rust/crates/conformance/src/lib.rs	answer_guard	shell	Reads and attaches the held guard after applied_position confirms the intervening write.
 rust/crates/conformance/src/lib.rs	check_read	shell	Supplies the requested position to at_cut and checks row_shape before dispatching the answer.
-rust/crates/conformance/src/lib.rs	contributors	shell	Redeems the count at the original mark, checks contributor_page and compares every occurrence to the fixture.
+rust/crates/conformance/src/lib.rs	contributors	shell	Passes the marked count to count_origin, redeems the handle and compares contributor_page and each occurrence to the fixture.
 rust/crates/conformance/src/lib.rs	decision	shell	Checks named_digest, compares literal receipt fields, saves fresh marks and forwards failures to refusal.
-rust/crates/conformance/src/lib.rs	description	shell	Compares the staged definition, checks named_digest and supplies both coverage samples to progressed.
+rust/crates/conformance/src/lib.rs	description	shell	Compares the staged definition, checks stage_identity and supplies both coverage samples to progressed.
 rust/crates/conformance/src/lib.rs	events	shell	Resolves held interests and marks and compares projected event kinds, ranges and invalidation.
 rust/crates/conformance/src/lib.rs	evidence	shell	Saves the bytes returned by sealed_witness and redeems witnesses or recorded answers by mark.
 rust/crates/conformance/src/lib.rs	evolution	shell	Compares the outcome of TableDef evolution to the supplied schema example.
 rust/crates/conformance/src/lib.rs	execute	shell	Dispatches each operation to its port or observation method.
 rust/crates/conformance/src/lib.rs	fence_lineage	shell	Constructs the canonical lineage only when has_fence finds a fence in the batch.
 rust/crates/conformance/src/lib.rs	images	shell	Compares literal keys or full images and delegates optional evidence checks to transition.
-rust/crates/conformance/src/lib.rs	raise_floor	shell	Compares the reported clamp with clamp_at and the expected fork birth pin.
+rust/crates/conformance/src/lib.rs	raise_floor	shell	Resolves both marks and passes the floor, clamp position and holder to pinned_floor.
 rust/crates/conformance/src/lib.rs	read	shell	Resolves the optional mark, reads from the named database and forwards to check_read.
 rust/crates/conformance/src/lib.rs	receipt_position	shell	Looks up the position of a saved receipt.
 rust/crates/conformance/src/lib.rs	refusal	shell	Projects evidence for failed_guard, moved_generation, building and future_basis or compares the literal cause.
-rust/crates/conformance/src/lib.rs	refuses	shell	Projects the refusal payload and compares it by typed equality.
+rust/crates/conformance/src/lib.rs	refuses	shell	Compares the cause returned by refusal_payload with the expected typed refusal.
 rust/crates/conformance/src/lib.rs	rows	shell	Compares the row addresses and keys and delegates missing column semantics to cell.
-rust/crates/conformance/src/lib.rs	run	shell	Submits setup batches and executes each supplied check on the same observations.
+rust/crates/conformance/src/lib.rs	run	shell	Checks setup receipts with applied_position and executes the supplied steps in order.
 rust/crates/conformance/src/lib.rs	seal	shell	Requires the Done expectation and forwards the terminal seal.
 rust/crates/conformance/src/lib.rs	sealed	shell	Compares the sealed page keys and the registry pin resolved from its mark.
 rust/crates/conformance/src/lib.rs	timeline	shell	Dispatches the requested changes, live interest, wait or floor raise.

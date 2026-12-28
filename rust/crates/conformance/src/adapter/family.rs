@@ -24,10 +24,8 @@ impl Route {
 fn fixture() -> Fixture { Fixture { epoch: now() } }
 
 fn applied(decision: Decision) -> Result<u64> {
-    match decision {
-        Decision::Applied(receipt) => Ok(receipt.position),
-        other => Err(format!("expected a committed decision, got {other:?}").into()),
-    }
+    crate::checks::applied_position(&decision)
+        .ok_or_else(|| format!("expected a committed decision, got {decision:?}").into())
 }
 
 impl Adapter {

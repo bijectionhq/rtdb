@@ -3,8 +3,34 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-use rtdb_typed_model::{changes::ChangeAction, query::Shape, submit::Mutation};
-use crate::ReadAnswer;
+use rtdb_typed_model::{changes::ChangeAction, query::Shape, submit::{Mutation, Refusal}};
+use crate::{Decision, ReadAnswer, Receipt};
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match *decision {
+        Decision::Applied(receipt) => Some(receipt.position),
+        Decision::Validated | Decision::Refused(_) => None,
+    },
+))]
+pub(crate) fn applied_position(decision: &Decision) -> Option<u64> {
+    match decision {
+        Decision::Applied(Receipt { position, .. }) => Some(*position),
+        Decision::Validated | Decision::Refused(_) => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match *decision {
+        Decision::Refused(reason) => out matches Some(cause) && *cause == reason,
+        _ => out.is_none(),
+    },
+))]
+pub(crate) fn refusal_payload(decision: &Decision) -> Option<&Refusal> {
+    match decision {
+        Decision::Refused(cause) => Some(cause),
+        Decision::Applied(_) | Decision::Validated => None,
+    }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (*op is Fence),
@@ -50,6 +76,15 @@ pub(crate) fn named_digest(digest: &[u8; 32]) -> bool {
         at += 1;
     }
     false
+}
+
+/// A named stage has a real identity and at least one owner, even before coverage grows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> owners > 0 && declared == expected
+        && (exists|i: int| 0 <= i < 32 && #[trigger] identity@[i] != 0),
+))]
+pub(crate) fn stage_identity(identity: &[u8; 32], owners: u32, declared: i64, expected: i64) -> bool {
+    declared == expected && owners != 0 && named_digest(identity)
 }
 
 /// An assertion can report a moved generation only in the absence of a competing version.
@@ -106,6 +141,14 @@ pub(crate) fn at_cut(requested: Option<u64>, position: u64) -> bool {
         Some(cut) => position == cut,
         None => true,
     }
+}
+
+/// Redemption starts from the original count, never from another contributor page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> *answer == ReadAnswer::Count(count) && observed == requested && !page,
+))]
+pub(crate) fn count_origin(answer: &ReadAnswer, count: u64, observed: u64, requested: u64, page: bool) -> bool {
+    matches!(answer, ReadAnswer::Count(n) if *n == count) && observed == requested && !page
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -192,6 +235,16 @@ pub(crate) fn transition(
 ))]
 pub(crate) fn clamp_at(floor: u64, requested: u64) -> Option<u64> {
     if floor < requested { Some(floor) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> floor == birth && birth < requested && clamp == Some((birth, true)),
+))]
+pub(crate) fn pinned_floor(floor: u64, requested: u64, birth: u64, clamp: Option<(u64, bool)>) -> bool {
+    match clamp {
+        Some((at, true)) => floor == birth && clamp_at(floor, requested) == Some(at),
+        Some((_, false)) | None => false,
+    }
 }
 
 #[derive(Clone, Copy)]

@@ -10,7 +10,7 @@ use rtdb_typed_model::{
 use rtdb_value::coord::{DatabaseId, LogId};
 
 use super::{Adapter, Result, rules, submit::SubmitTerminal, typed, wire};
-use crate::{Batch, Decision};
+use crate::{Batch, checks};
 use wire::{query_work::AccessPath, Reason};
 
 const PLACE: &[u8] = b"tenant\0work";
@@ -232,10 +232,9 @@ impl Adapter {
                 Mutation::Put { table: table.clone(), row: Self::work_row(&table, 2) },
             ],
         };
-        match self.submit_batch(&batch).await? {
-            Decision::Applied(_) => Ok(table),
-            other => Err(format!("the work table was not written: {other:?}").into()),
-        }
+        let decision = self.submit_batch(&batch).await?;
+        checks::applied_position(&decision).ok_or_else(|| format!("the work table was not written: {decision:?}"))?;
+        Ok(table)
     }
 
     fn work_row(table: &TableName, id: u8) -> PutRow {
