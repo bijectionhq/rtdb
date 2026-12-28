@@ -185,6 +185,32 @@ pub(super) fn audience_stands(members: usize, valid: usize) -> bool {
     members > 0 && valid == members
 }
 
+/// Only the exact lowercase spelling of a birth right grants it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if spelling@ == "erase"@ { Some(Right::Erase) }
+        else if spelling@ == "export"@ { Some(Right::Export) } else { None },
+))]
+pub(super) fn right_named(spelling: &str) -> Option<Right> {
+    if spelling == "erase" {
+        Some(Right::Erase)
+    } else if spelling == "export" {
+        Some(Right::Export)
+    } else {
+        None
+    }
+}
+
+/// Canonical wire order is erase followed by export, omitting each absent right.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == if holds(rights, Right::Erase) { Some("erase") } else { None },
+    out.1 == if holds(rights, Right::Export) { Some("export") } else { None },
+))]
+pub(super) fn right_names(rights: (bool, bool)) -> (Option<&'static str>, Option<&'static str>) {
+    let erase = if rights.0 { Some("erase") } else { None };
+    let export = if rights.1 { Some("export") } else { None };
+    (erase, export)
+}
+
 /// The rights once `right` was named too. One that is named twice is refused.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

@@ -18,6 +18,20 @@ proof fn a_byte_has_one_spelling(high: u8, low: u8, other_high: u8, other_low: u
 {
 }
 
+/// Reading the canonical spellings restores exactly the two rights of the birth.
+fn birth_rights_round_trip(rights: (bool, bool)) {
+    let (erase, export) = tenant_step::right_names(rights);
+    assert((erase is Some) == rights.0 && (export is Some) == rights.1);
+    if let Some(text) = erase {
+        let opened = tenant_step::right_named(text);
+        assert(opened == Some(tenant_step::Right::Erase));
+    }
+    if let Some(text) = export {
+        let opened = tenant_step::right_named(text);
+        assert(opened == Some(tenant_step::Right::Export));
+    }
+}
+
 /// A birth from an inherited birth never widens the rights of the first one.
 proof fn inherited_rights_never_widen(first: (bool, bool), second: (bool, bool), third: (bool, bool))
     requires tenant_step::within(third, second), tenant_step::within(second, first),

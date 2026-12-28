@@ -288,24 +288,16 @@ impl TryFrom<Vec<String>> for ExtendedRights {
     fn try_from(spellings: Vec<String>) -> Result<Self> {
         let mut held = Self::NONE.pair();
         for spelling in spellings {
-            held = right_named(&spelling).and_then(|right| step::take_right(held, right)).ok_or_else(invalid_ceilings)?;
+            held = step::right_named(&spelling).and_then(|right| step::take_right(held, right)).ok_or_else(invalid_ceilings)?;
         }
         Ok(Self::of(held))
     }
 }
 
-fn right_named(spelling: &str) -> Option<step::Right> {
-    match spelling {
-        "erase" => Some(step::Right::Erase),
-        "export" => Some(step::Right::Export),
-        _ => None,
-    }
-}
-
 impl From<ExtendedRights> for Vec<String> {
     fn from(rights: ExtendedRights) -> Self {
-        [(rights.erase, "erase"), (rights.export, "export")].into_iter()
-            .filter_map(|(held, spelling)| held.then(|| spelling.to_owned())).collect()
+        let (erase, export) = step::right_names(rights.pair());
+        erase.into_iter().chain(export).map(str::to_owned).collect()
     }
 }
 

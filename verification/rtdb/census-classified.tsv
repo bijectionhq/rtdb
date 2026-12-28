@@ -10857,7 +10857,7 @@ rust/crates/domain/src/tenant.rs	declared	shell	Builds the grants with try_from 
 rust/crates/domain/src/tenant.rs	deserialize	shell	spells_key and hex_byte decide
 rust/crates/domain/src/tenant.rs	deserialize_present	shell	decodes the audience of a present field
 rust/crates/domain/src/tenant.rs	for_local	shell	makes the selector of the account and passes it to provision
-rust/crates/domain/src/tenant.rs	from	shell	gives the set, or the spelling of each right that is held
+rust/crates/domain/src/tenant.rs	from	shell	Returns the underlying collection, or collects the present spellings from right_names in order.
 rust/crates/domain/src/tenant.rs	from_member	shell	copies the fields of the member; refuses a key that another Cell names
 rust/crates/domain/src/tenant.rs	identity	shell	names each field of the identity by its bytes
 rust/crates/domain/src/tenant.rs	invalid_ceilings	shell	makes the refusal
@@ -10871,10 +10871,9 @@ rust/crates/domain/src/tenant.rs	new	shell	is_nil decides; refuses the root acco
 rust/crates/domain/src/tenant.rs	provision	shell	adds the creator to the audience; try_from judges it
 rust/crates/domain/src/tenant.rs	rebased	shell	rename decides over each selector; try_from judges the ceilings again
 rust/crates/domain/src/tenant.rs	require_within	shell	refuses a ceiling whose identity the audience does not hold
-rust/crates/domain/src/tenant.rs	right_named	shell	names the right of each of the two spellings
 rust/crates/domain/src/tenant.rs	rights_of	shell	extended decides over the ceiling found for the key
 rust/crates/domain/src/tenant.rs	serialize	shell	writes the hexadecimal text of the key
-rust/crates/domain/src/tenant.rs	try_from	shell	audience_stands, take_right and ceiling_stands decide; compares neighbours of the sorted ceilings
+rust/crates/domain/src/tenant.rs	try_from	shell	Delegates admission to audience_stands, right_named and take_right, or ceiling_stands for sorted grant entries.
 rust/crates/domain/src/tenant.rs	valid	shell	subject_stands and issuer_stands decide over the fields of the selector
 rust/crates/domain/src/tenant.rs	within	shell	keeps the ceilings whose identity the audience holds
 rust/crates/domain/src/typed_tables.rs	engine_table	shell	Passes the stem before the first dollar sign to is_typed_storage and the schema facts to is_engine_only.

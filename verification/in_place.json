@@ -26786,6 +26786,8 @@
         "rtdb_domain::tenant::tenant_step::no_right": "rust/crates/domain/src/tenant/tenant_step.rs",
         "rtdb_domain::tenant::tenant_step::position_stands": "rust/crates/domain/src/tenant/tenant_step.rs",
         "rtdb_domain::tenant::tenant_step::recordable": "rust/crates/domain/src/tenant/tenant_step.rs",
+        "rtdb_domain::tenant::tenant_step::right_named": "rust/crates/domain/src/tenant/tenant_step.rs",
+        "rtdb_domain::tenant::tenant_step::right_names": "rust/crates/domain/src/tenant/tenant_step.rs",
         "rtdb_domain::tenant::tenant_step::spells_key": "rust/crates/domain/src/tenant/tenant_step.rs",
         "rtdb_domain::tenant::tenant_step::subject_stands": "rust/crates/domain/src/tenant/tenant_step.rs",
         "rtdb_domain::tenant::tenant_step::take_right": "rust/crates/domain/src/tenant/tenant_step.rs",
