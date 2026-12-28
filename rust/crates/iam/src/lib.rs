@@ -43,6 +43,8 @@ use rtdb_domain::{names::{CellName, DomainName, PoolName}};
 use serde_json::{Map, Value, json};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod grant_types;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod iam_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod iam_w41_step;
@@ -55,11 +57,12 @@ mod witness;
 pub use witness::WitnessFacts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod right_step;
+pub use grant_types::{Principal, Write};
 pub use key_home::KeyHomeFacts;
 pub use log_clients::{LogKeyCopy, LogStores};
 pub use policy_step::{Policy, Root};
-pub use right_step::{Grant, Principal, Reach, Write, grant};
-use iam_step::{self as step, HeadRight, PutTag, SectionPool, WriteForm};
+pub use right_step::{Grant, Reach, grant};
+use iam_step::{self as step, HeadRight, PutTag, SectionPool};
 use iam_w41_step::{CellSection, cell_section, takes_control};
 use right_step::{RegisterScope, RegisterSelection, may_list, protected_reach, scope_of};
 
@@ -300,17 +303,8 @@ fn register_resource(namespace: RegisterNamespace, reach: Reach, selection: Regi
     Resource::Register(RegisterLocator::new(namespace, reach, selection))
 }
 
-fn write_form(write: Write) -> WriteForm {
-    match write {
-        Write::CreateOnly => WriteForm::Create,
-        Write::Conditional => WriteForm::Replace,
-        Write::Swap => WriteForm::Swap,
-        Write::Membership => WriteForm::Presence,
-    }
-}
-
 /// The statements that let a role write `resource`, whose names begin with `stem`.
-fn write_statements(stem: &str, form: WriteForm, resource: Resource) -> Vec<Statement> {
+fn write_statements(stem: &str, form: Write, resource: Resource) -> Vec<Statement> {
     let delete = step::deletes_by_tag(form).then(|| Statement::allow(
         format!("{stem}Delete"), vec!["s3:DeleteObject"], vec![resource.clone()], Some(Condition::TaggedDelete),
     ));
@@ -330,7 +324,7 @@ fn class_statements(principal: Principal, class: GrantClass) -> Vec<Statement> {
     let stem = format!("{}{}", principal.sid(), class_sid(class));
     let records = |reach| register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants);
     let read = grant.read.map(|reach| Statement::allow(format!("{stem}Read"), vec!["s3:GetObject"], vec![records(reach)], None));
-    let write = grant.write.map(|(write, reach)| write_statements(&stem, write_form(write), records(reach)));
+    let write = grant.write.map(|(write, reach)| write_statements(&stem, write, records(reach)));
     read.into_iter().chain(write.into_iter().flatten()).collect()
 }
 
@@ -359,7 +353,7 @@ fn class_prefixes(principal: Principal) -> Vec<Resource> {
 fn role_statements(principal: Principal) -> Vec<Statement> {
     let mut statements = CLASSES.into_iter().flat_map(|class| class_statements(principal, class)).collect::<Vec<_>>();
     statements.push(bucket_profile(principal));
-    let heads = step::head_right(principal == Principal::Node, principal == Principal::Follower);
+    let heads = step::head_right(principal);
     let prefixes = if step::reads_heads(heads) {
         statements.push(Statement::allow(
             format!("{}KeeperSidecarsRead", principal.sid()), vec!["s3:GetObject"], vec![Resource::DomainKeeperSidecars], None,
@@ -374,7 +368,7 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
             Some(Condition::Prefixes(prefixes)),
         ));
     }
-    if principal == Principal::Worker { statements.push(register_access::worker()); }
+    if step::worker_binding(principal) { statements.push(register_access::worker()); }
     if matches!(heads, HeadRight::Write) {
         // The bucket's own policy refuses a put without a condition, and any that would replace evidence.
         statements.push(Statement::allow("NodeKeeperSidecarsWrite".into(), vec!["s3:PutObject"], vec![Resource::DomainKeeperSidecars], None));

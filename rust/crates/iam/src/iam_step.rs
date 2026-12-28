@@ -6,16 +6,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// How a role writes the records of a class.
-#[derive(Clone, Copy)]
-pub(super) enum WriteForm {
-    Create,
-    /// It replaces and deletes. The bucket policy refuses a put without a condition.
-    Replace,
-    Swap,
-    /// It keeps its own presence record, which it deletes only by the tag that it read.
-    Presence,
-}
+use super::grant_types::{Principal, Write};
 
 /// What the condition of a put says of the record that stands.
 #[derive(Clone, Copy)]
@@ -26,7 +17,7 @@ pub(super) enum PutTag {
     Seen,
 }
 
-/// What a role does with the heads of the log.
+/// What the role grants for keeper sidecars beside the log heads.
 #[derive(Clone, Copy)]
 pub(super) enum HeadRight {
     None,
@@ -46,64 +37,71 @@ pub(super) enum SectionPool {
 #[cfg(verus_keep_ghost)]
 verus! {
 /// The put cannot replace a record that the role did not read.
-pub(super) open spec fn tag_of(form: WriteForm) -> Option<PutTag> {
+pub(super) open spec fn tag_of(form: Write) -> Option<PutTag> {
     match form {
-        WriteForm::Create => Some(PutTag::Absent),
-        WriteForm::Swap => Some(PutTag::Seen),
-        WriteForm::Replace | WriteForm::Presence => None,
+        Write::CreateOnly => Some(PutTag::Absent),
+        Write::Swap => Some(PutTag::Seen),
+        Write::Conditional | Write::Membership => None,
     }
 }
 
-pub(super) open spec fn deletes(form: WriteForm) -> bool {
-    form is Replace || form is Presence
+pub(super) open spec fn deletes(form: Write) -> bool {
+    form is Conditional || form is Membership
 }
 
-pub(super) open spec fn right(node: bool, follower: bool) -> HeadRight {
-    if node { HeadRight::Write } else if follower { HeadRight::Read } else { HeadRight::None }
+pub(super) open spec fn right(principal: Principal) -> HeadRight {
+    if principal is Node { HeadRight::Write } else if principal is Follower { HeadRight::Read } else { HeadRight::None }
 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == tag_of(form)))]
-pub(super) fn put_tag(form: WriteForm) -> Option<PutTag> {
+pub(super) fn put_tag(form: Write) -> Option<PutTag> {
     match form {
-        WriteForm::Create => Some(PutTag::Absent),
-        WriteForm::Swap => Some(PutTag::Seen),
-        WriteForm::Replace => None,
-        WriteForm::Presence => None,
+        Write::CreateOnly => Some(PutTag::Absent),
+        Write::Swap => Some(PutTag::Seen),
+        Write::Conditional => None,
+        Write::Membership => None,
     }
 }
 
 /// Whether the statement that lets a role put also lets it delete.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (deletes(form) && !(form is Presence))))]
-pub(super) fn deletes_as_it_puts(form: WriteForm) -> bool {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (deletes(form) && !(form is Membership))))]
+pub(super) fn deletes_as_it_puts(form: Write) -> bool {
     match form {
-        WriteForm::Replace => true,
-        WriteForm::Create => false,
-        WriteForm::Swap => false,
-        WriteForm::Presence => false,
+        Write::Conditional => true,
+        Write::CreateOnly => false,
+        Write::Swap => false,
+        Write::Membership => false,
     }
 }
 
 /// Whether a statement of its own lets a role delete, and only by the tag that it read.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (deletes(form) && !(form is Replace))))]
-pub(super) fn deletes_by_tag(form: WriteForm) -> bool {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (deletes(form) && !(form is Conditional))))]
+pub(super) fn deletes_by_tag(form: Write) -> bool {
     match form {
-        WriteForm::Presence => true,
-        WriteForm::Create => false,
-        WriteForm::Swap => false,
-        WriteForm::Replace => false,
+        Write::Membership => true,
+        Write::CreateOnly => false,
+        Write::Swap => false,
+        Write::Conditional => false,
     }
 }
 
-/// A node writes the heads of its domain, a follower only reads them, and no other role sees them.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == right(node, follower)))]
-pub(super) fn head_right(node: bool, follower: bool) -> HeadRight {
-    if node {
-        HeadRight::Write
-    } else if follower {
-        HeadRight::Read
-    } else {
-        HeadRight::None
+/// A node writes keeper sidecars, a follower only reads them, and no other pool role sees them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == right(principal)))]
+pub(super) fn head_right(principal: Principal) -> HeadRight {
+    match principal {
+        Principal::Node => HeadRight::Write,
+        Principal::Follower => HeadRight::Read,
+        Principal::Worker | Principal::Ingress | Principal::Control => HeadRight::None,
+    }
+}
+
+/// Only the worker gets the extra point reads of its pool binding and domain media.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> principal is Worker))]
+pub(super) fn worker_binding(principal: Principal) -> bool {
+    match principal {
+        Principal::Worker => true,
+        Principal::Node | Principal::Follower | Principal::Ingress | Principal::Control => false,
     }
 }
 

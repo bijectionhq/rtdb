@@ -2,6 +2,8 @@
 
 #[path = "../../../rust/crates/fold-persisted/src/live/state/staged/staged_step.rs"]
 mod staged_step;
+#[path = "../../../rust/crates/iam/src/grant_types.rs"]
+mod grant_types;
 #[path = "../../../rust/crates/iam/src/iam_step.rs"]
 mod iam_step;
 extern crate self as rtdb_plan;

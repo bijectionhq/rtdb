@@ -60833,6 +60833,7 @@
         "rtdb_iam::iam_step::lacks_pool": "rust/crates/iam/src/iam_step.rs",
         "rtdb_iam::iam_step::lists_bucket": "rust/crates/iam/src/iam_step.rs",
         "rtdb_iam::iam_step::put_tag": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::iam_step::worker_binding": "rust/crates/iam/src/iam_step.rs",
         "rtdb_iam::iam_step::reads_heads": "rust/crates/iam/src/iam_step.rs",
         "rtdb_iam::iam_step::section_pool": "rust/crates/iam/src/iam_step.rs",
         "rtdb_iam::iam_step::stands_alone": "rust/crates/iam/src/iam_step.rs",
@@ -60878,20 +60879,20 @@
         "w15_c03_iam_deletes_as_it_puts": {
           "function": "rtdb_iam::iam_step::deletes_as_it_puts",
           "file": "rust/crates/iam/src/iam_step.rs",
-          "find": "        WriteForm::Presence => false,",
-          "replace": "        WriteForm::Presence => true,"
+          "find": "        Write::Membership => false,",
+          "replace": "        Write::Membership => true,"
         },
         "w15_c03_iam_deletes_by_tag": {
           "function": "rtdb_iam::iam_step::deletes_by_tag",
           "file": "rust/crates/iam/src/iam_step.rs",
-          "find": "        WriteForm::Replace => false,",
-          "replace": "        WriteForm::Replace => true,"
+          "find": "        Write::Conditional => false,",
+          "replace": "        Write::Conditional => true,"
         },
         "w15_c03_iam_head_right": {
           "function": "rtdb_iam::iam_step::head_right",
           "file": "rust/crates/iam/src/iam_step.rs",
-          "find": "    } else if follower {\n        HeadRight::Read\n",
-          "replace": "    } else if follower {\n        HeadRight::Write\n"
+          "find": "        Principal::Follower => HeadRight::Read,",
+          "replace": "        Principal::Follower => HeadRight::Write,"
         },
         "w15_c03_iam_hosts_role": {
           "function": "rtdb_iam::iam_step::hosts_role",
@@ -60914,8 +60915,15 @@
         "w15_c03_iam_put_tag": {
           "function": "rtdb_iam::iam_step::put_tag",
           "file": "rust/crates/iam/src/iam_step.rs",
-          "find": "        WriteForm::Presence => None,",
-          "replace": "        WriteForm::Presence => Some(PutTag::Seen),"
+          "find": "        Write::Membership => None,",
+          "replace": "        Write::Membership => Some(PutTag::Seen),"
+        },
+        "w15_c03_iam_worker_binding": {
+          "function": "rtdb_iam::iam_step::worker_binding",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "        Principal::Worker => true,",
+          "replace": "        Principal::Worker => false,",
+          "defect": "Omit the point reads that a worker needs to open its own pool and domain."
         },
         "w15_c03_iam_reads_heads": {
           "function": "rtdb_iam::iam_step::reads_heads",

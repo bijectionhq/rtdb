@@ -1,5 +1,6 @@
 // Which records of the registers bucket a role reaches.
 use crate::family::{creates_only, pool_scoped, GrantClass};
+use crate::grant_types::Principal;
 use crate::right_step::*;
 use vstd::prelude::*;
 

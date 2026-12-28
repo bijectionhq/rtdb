@@ -6,7 +6,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use super::right_step::Principal;
+use super::grant_types::Principal;
 
 /// The Terraform module a section is rendered in.
 #[derive(Clone, Copy)]

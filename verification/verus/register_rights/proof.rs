@@ -12,6 +12,8 @@ pub mod register {
     pub use crate::{family::*, write_discipline::WriteDiscipline};
 }
 
+#[path = "../../../rust/crates/iam/src/grant_types.rs"]
+mod grant_types;
 #[path = "../../../rust/crates/iam/src/right_step.rs"]
 mod right_step;
 #[path = "../../../rust/crates/iam/src/policy_step.rs"]

@@ -1,6 +1,7 @@
 //! Composition laws for the decisions used by the production callers.
 
 use crate::{deployment_step as deployment, expressions_step as expressions, iam_step as iam, logging_step as logging, staged_step as staged};
+use crate::grant_types::{Principal, Write};
 use vstd::prelude::*;
 
 verus! {
@@ -21,16 +22,18 @@ proof fn kept_bytes_ignore_the_order(total: int, one: int, other: int, most: int
 }
 
 /// A role that only creates never deletes, and one whose put has no condition may also delete.
-proof fn an_untagged_put_belongs_to_one_that_deletes(form: iam::WriteForm)
+proof fn an_untagged_put_belongs_to_one_that_deletes(form: Write)
     ensures
         iam::tag_of(form) == Some(iam::PutTag::Absent) ==> !iam::deletes(form),
         iam::tag_of(form) is None <==> iam::deletes(form),
 {
 }
 
-/// No role writes the heads but a node, also where it follows as well.
-proof fn only_a_node_writes_heads(node: bool, follower: bool)
-    ensures iam::right(node, follower) is Write <==> node,
+/// Only a node writes the sidecars beside log heads.
+proof fn only_a_node_writes_heads(principal: Principal)
+    ensures
+        iam::right(principal) is Write <==> principal is Node,
+        iam::right(principal) is Read <==> principal is Follower,
 {
 }
 

@@ -34,6 +34,7 @@
     "proof::iam_step::deletes_as_it_puts": "rust/crates/iam/src/iam_step.rs",
     "proof::iam_step::deletes_by_tag": "rust/crates/iam/src/iam_step.rs",
     "proof::iam_step::head_right": "rust/crates/iam/src/iam_step.rs",
+    "proof::iam_step::worker_binding": "rust/crates/iam/src/iam_step.rs",
     "proof::iam_step::reads_heads": "rust/crates/iam/src/iam_step.rs",
     "proof::iam_step::lists_bucket": "rust/crates/iam/src/iam_step.rs",
     "proof::iam_step::hosts_role": "rust/crates/iam/src/iam_step.rs",
@@ -337,8 +338,8 @@
       "mutate": [
         {
           "file": "rust/crates/iam/src/iam_step.rs",
-          "find": "        WriteForm::Presence => None,",
-          "replace": "        WriteForm::Presence => Some(PutTag::Seen),"
+          "find": "        Write::Membership => None,",
+          "replace": "        Write::Membership => Some(PutTag::Seen),"
         }
       ],
       "expect": [
@@ -354,8 +355,8 @@
       "mutate": [
         {
           "file": "rust/crates/iam/src/iam_step.rs",
-          "find": "        WriteForm::Presence => false,",
-          "replace": "        WriteForm::Presence => true,"
+          "find": "        Write::Membership => false,",
+          "replace": "        Write::Membership => true,"
         }
       ],
       "expect": [
@@ -371,8 +372,8 @@
       "mutate": [
         {
           "file": "rust/crates/iam/src/iam_step.rs",
-          "find": "        WriteForm::Replace => false,",
-          "replace": "        WriteForm::Replace => true,"
+          "find": "        Write::Conditional => false,",
+          "replace": "        Write::Conditional => true,"
         }
       ],
       "expect": [
@@ -388,14 +389,31 @@
       "mutate": [
         {
           "file": "rust/crates/iam/src/iam_step.rs",
-          "find": "    } else if follower {\n        HeadRight::Read\n",
-          "replace": "    } else if follower {\n        HeadRight::Write\n"
+          "find": "        Principal::Follower => HeadRight::Read,",
+          "replace": "        Principal::Follower => HeadRight::Write,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/iam/src/iam_step.rs",
           "function": "head_right",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_iam_worker_binding": {
+      "defect": "Omit the point reads that a worker needs to open its own pool and domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "        Principal::Worker => true,",
+          "replace": "        Principal::Worker => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "function": "worker_binding",
           "category": "postcondition not satisfied"
         }
       ]

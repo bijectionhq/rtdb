@@ -20325,7 +20325,7 @@ rust/crates/iam/src/lib.rs	register_resource	shell	wraps the locator of Register
 rust/crates/iam/src/lib.rs	register_sections	shell	hosts_role and cell_section decide the sections; collects them in order
 rust/crates/iam/src/lib.rs	request	shell	names the constant tests of the request in each condition
 rust/crates/iam/src/lib.rs	resource_expression	shell	writes the expression of a resource
-rust/crates/iam/src/lib.rs	role_statements	shell	head_right, reads_heads and lists_bucket decide; puts the statements of a role in order
+rust/crates/iam/src/lib.rs	role_statements	shell	Orders class grants, bucket statements, keeper sidecar access and worker reads selected by head_right, reads_heads, lists_bucket and worker_binding.
 rust/crates/iam/src/lib.rs	store	shell	names the bucket of each resource
 rust/crates/iam/src/lib.rs	template	shell	writes a statement or a condition as a line of the template
 rust/crates/iam/src/lib.rs	template_binding	shell	names the variable of each scope
@@ -20333,7 +20333,6 @@ rust/crates/iam/src/lib.rs	template_path	shell	renders the object path for resou
 rust/crates/iam/src/lib.rs	terraform_template	shell	Dispatches to the log and witness renderers or joins the statements in each register or key-home section.
 rust/crates/iam/src/lib.rs	typed_registers_path	shell	writes the constant pattern of the typed registers
 rust/crates/iam/src/lib.rs	wrapping	shell	gives the wrapping of a condition that has one
-rust/crates/iam/src/lib.rs	write_form	shell	names the form of each write
 rust/crates/iam/src/lib.rs	write_statements	shell	put_tag, deletes_as_it_puts and deletes_by_tag decide; makes the statements
 rust/crates/iam/src/log_clients.rs	concrete	shell	Binds deployment facts to Logkeeper's client stores and renders each role's statements.
 rust/crates/iam/src/log_clients.rs	log_scope	shell	Constructs the Logkeeper scope from the validated domain name.

@@ -9,24 +9,12 @@ use rtdb_register_schema::register::{GrantClass, RegisterFamily, ScopeKind};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use super::grant_types::{Principal, Write};
 use GrantClass::{
     CellAdmin, CellControlOnly, CellCreateOnly, CellMutable, CellTrustCreateOnly, DomainMutable, PoolCreateOnly, PoolMutable, SelfOwned,
 };
 use Principal::{Control, Follower, Ingress, Node, Worker};
 use Reach::{EveryPool, OwnPool, Scope};
-
-/// The principal classes that touch the registers bucket, one per process role.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum Principal {
-    Node,
-    Worker,
-    /// A read follower: it reads what a node reads and writes membership only in its own pool.
-    Follower,
-    Ingress,
-    Control,
-}
 
 /// Which scopes of a class a grant reaches: a pool-scoped class's own pool or every pool of the cell (the wildcard pool
 /// scope, never a list of pools), or the one cell or domain of a cell- or domain-scoped class.
@@ -63,21 +51,6 @@ pub(super) struct RegisterAccess {
 ))]
 pub(super) const fn cell_family(family: RegisterFamily) -> RegisterAccess {
     RegisterAccess { family, reach: Reach::Scope, selection: RegisterSelection::Descendants }
-}
-
-/// What a principal may write under a class.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum Write {
-    /// `s3:PutObject` only with `s3:if-none-match = "*"`.
-    CreateOnly,
-    /// Put and delete; the bucket policy refuses every unconditional put.
-    Conditional,
-    /// Put subject to the bucket policy and delete under an observed ETag.
-    Membership,
-    /// Put only over an observed ETag: it neither creates nor deletes.
-    Swap,
 }
 
 /// One principal's access to one grant class.

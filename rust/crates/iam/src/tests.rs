@@ -440,6 +440,19 @@ fn the_issuer_holds_no_list_grant_to_infer_a_records_absence() {
 }
 
 #[test]
+fn only_worker_sections_receive_the_extra_binding_reads() {
+    for (pool, names) in [
+        (Some("p1"), &["worker", "node", "follower"][..]),
+        (None, &["member_worker", "member_node", "member_follower", "control", "ingress"][..]),
+    ] {
+        for &name in names {
+            let count = section(pool, name).iter().filter(|s| s["Sid"] == "WorkerReadPoolDomain").count();
+            assert_eq!(count, usize::from(matches!(name, "worker" | "member_worker")), "{name}");
+        }
+    }
+}
+
+#[test]
 fn a_worker_reads_its_own_pools_binding_and_control_lists_the_pools() {
     use rtdb_identity_records::issuer_records::PoolDomainRecord;
 
