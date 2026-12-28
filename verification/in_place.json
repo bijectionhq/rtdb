@@ -61828,6 +61828,153 @@
           "find": "    seen_len <= max_probes\n",
           "replace": "    seen_len > max_probes\n",
           "defect": "Admits a probe past its limit and refuses one within it."
+        },
+        "every_listed_key_counts_as_accounted": {
+          "function": "rtdb_gc::catalog_candidates::unaccounted",
+          "file": "rust/crates/gc/src/catalog_candidates.rs",
+          "find": "Set::<K>::empty()); }\n    keys\n",
+          "replace": "Set::<K>::empty()); }\n    BTreeSet::new()\n",
+          "defect": "Drops every listed key, also those that nothing accounts for."
+        },
+        "a_pack_of_one_generation_is_out_of_order": {
+          "function": "rtdb_gc::coverage::certified::Certified::ordered",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
+          "find": "last < first {",
+          "replace": "last <= first {",
+          "defect": "Refuses the order of packs when one of them holds a single generation."
+        },
+        "the_shorter_prefix_is_certified": {
+          "function": "rtdb_gc::coverage::certified::Certified::prefix",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
+          "find": "if through < self.retired { self.retired } else { through }",
+          "replace": "if through < self.retired { through } else { self.retired }",
+          "defect": "Takes the lower one of the root and the retired prefix."
+        },
+        "the_last_range_is_left_out": {
+          "function": "rtdb_gc::coverage::certified::Certified::ranges",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
+          "find": "self.packs@); }\n        ranges\n",
+          "replace": "self.packs@); }\n        let _ = ranges.pop();\n        ranges\n",
+          "defect": "Leaves the last certified range out of the answer."
+        },
+        "a_prefix_up_to_the_end_is_refused": {
+          "function": "rtdb_gc::coverage::certified::Certified::reaches",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
+          "find": "if self.prefix() > last {",
+          "replace": "if self.prefix() >= last {",
+          "defect": "Takes a prefix that ends at the last generation for one that lies past it."
+        },
+        "the_archive_ends_where_its_last_pack_starts": {
+          "function": "rtdb_gc::coverage::certified::Certified::sealed_through",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
+          "find": "self.packs[self.packs.len() - 1].1 }",
+          "replace": "self.packs[self.packs.len() - 1].0 }",
+          "defect": "Names the first generation of the last pack as the end of the archive."
+        },
+        "released_generations_are_asked_for": {
+          "function": "rtdb_gc::coverage::certified::Certified::stored",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
+          "find": "None => if self.packs.is_empty() { 1 } else { self.packs[0].0 },",
+          "replace": "None => 1,",
+          "defect": "Asks for evidence of the generations below the first pack, which are gone."
+        },
+        "a_held_segment_starts_past_its_end": {
+          "function": "rtdb_gc::coverage::certified::Certified::through_held_end",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
+          "find": "if first == 0 || first > end { return false; }",
+          "replace": "if first == 0 { return false; }",
+          "defect": "Accepts a last segment that starts past the end of the log."
+        },
+        "a_root_at_the_end_is_left_over": {
+          "function": "rtdb_gc::coverage::certified::Certified::through_loss",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
+          "find": "Some(at) => if at > end { Some(at) } else { None },\n                None => None,",
+          "replace": "Some(at) => if at >= end { Some(at) } else { None },\n                None => None,",
+          "defect": "Reports a root at the end of a loss as one that lies past it."
+        },
+        "a_last_segment_of_one_generation_is_missed": {
+          "function": "rtdb_gc::coverage::gaps::last_segment",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
+          "find": "if first != 0 && first <= end {",
+          "replace": "if first != 0 && first < end {",
+          "defect": "Names no range for a last segment that holds only the end."
+        },
+        "a_root_past_the_end_is_overlooked": {
+          "function": "rtdb_gc::coverage::gaps::stays_within",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
+          "find": "sealed_through <= through && root <= through,",
+          "replace": "sealed_through <= through || root <= through,",
+          "defect": "Accepts evidence past the end when only the root or only the archive reaches there."
+        },
+        "an_end_run_reports_a_mark_that_it_did_not_write": {
+          "function": "rtdb_gc::end_run::EndRun::on",
+          "file": "rust/crates/gc/src/end_run.rs",
+          "find": "Told::Read(true)) => Next::Ask(Act::List, EndRun { stage: Stage::Listing { marks: false } })",
+          "replace": "Told::Read(true)) => Next::Ask(Act::List, EndRun { stage: Stage::Listing { marks: true } })",
+          "defect": "Reports the mark although a relative still reads and nothing was written."
+        },
+        "the_first_erase_never_waits": {
+          "function": "rtdb_gc::last_word::waits",
+          "file": "rust/crates/gc/src/last_word.rs",
+          "find": "if matches!(words[at], Word::Wait) { return true; }",
+          "replace": "if matches!(words[at], Word::Wait) { return at > 0; }",
+          "defect": "Drops the ledger while the first erase still needs it."
+        },
+        "a_relative_shares_more_than_its_parent": {
+          "function": "rtdb_gc::retirement_members::shared",
+          "file": "rust/crates/gc/src/retirement_members.rs",
+          "find": "if through < held { through } else { held }",
+          "replace": "if through < held { through } else { through }",
+          "defect": "Ignores how much the other database shares with the issuer."
+        },
+        "a_full_byte_count_is_refused": {
+          "function": "rtdb_gc::ring_step::accumulate_candidate_bytes",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "if bytes <= u64::MAX - total {",
+          "replace": "if bytes < u64::MAX - total {",
+          "defect": "Refuses the sum that is exactly the largest count."
+        },
+        "a_full_entry_budget_is_refused": {
+          "function": "rtdb_gc::ring_step::admit_entry_budget",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "additional <= limit - held {",
+          "replace": "additional < limit - held {",
+          "defect": "Refuses the entries that fill the budget exactly."
+        },
+        "a_conflicting_seal_is_discarded": {
+          "function": "rtdb_gc::ring_step::judge_swap_exclusive",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "if has_owners && all_owned && !seal_conflicts {",
+          "replace": "if has_owners && (all_owned || !seal_conflicts) {",
+          "defect": "Calls a candidate exclusive although its stored seal conflicts or another claim holds it."
+        },
+        "a_claimed_unit_is_probed": {
+          "function": "rtdb_gc::ring_step::lost_since_requires_probe",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "    is_unit && !in_seals && !in_claims && !unfollowed\n",
+          "replace": "    is_unit && !in_seals && !(in_claims && unfollowed)\n",
+          "defect": "Probes an object that a claim still holds."
+        },
+        "a_claim_on_another_object_matches": {
+          "function": "rtdb_gc::ring_step::swap_claim_matches_owned",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "    same_db && same_claimant && same_ring && same_object\n",
+          "replace": "    same_db && same_claimant && (same_ring || same_object)\n",
+          "defect": "Takes a claim on another object of the ring for the owned one."
+        },
+        "the_number_zero_is_not_added": {
+          "function": "rtdb_gc::root_names::number_set::NumberSet::add",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
+          "find": "        let word = (number / 64) as usize;\n        let place = (number % 64) as u64;\n        #[cfg_attr",
+          "replace": "        if number == 0 { return; }\n        let word = (number / 64) as usize;\n        let place = (number % 64) as u64;\n        #[cfg_attr",
+          "defect": "Forgets the number zero."
+        },
+        "a_retirement_at_the_oldest_root_is_held": {
+          "function": "rtdb_gc::withdrawal::falls_under",
+          "file": "rust/crates/gc/src/withdrawal.rs",
+          "find": "-> bool { at <= oldest }",
+          "replace": "-> bool { at < oldest }",
+          "defect": "Holds the objects of a retirement at the oldest root, which shows the erase already."
         }
       }
     },
@@ -131295,6 +131442,153 @@
           "find": "admits(self.is_suspended(), erasure)",
           "replace": "admits(self.is_suspended(), !erasure)",
           "defect": "Lets a suspended seat commit all but erasures."
+        },
+        "a_copied_key_gains_a_namespace": {
+          "function": "rtdb_tx_contract::identity::TxKey::clone",
+          "file": "rust/crates/tx-contract/src/identity.rs",
+          "find": "namespace: self.namespace, key: self.key.clone()",
+          "replace": "namespace: match self.namespace { Some(named) => Some(named), None => Some([0; 32]) }, key: self.key.clone()",
+          "defect": "Puts the copy of a key without a namespace into the zero namespace."
+        },
+        "half_of_the_evidence_owns_a_decision": {
+          "function": "rtdb_tx_contract::identity::TxKey::matches_staged",
+          "file": "rust/crates/tx-contract/src/identity.rs",
+          "find": "            && same_slot(self.key.as_bytes(), self.namespace, receipt.key",
+          "replace": "            || same_slot(self.key.as_bytes(), self.namespace, receipt.key",
+          "defect": "Owns a staged decision when only the cut or only the key and namespace agree."
+        },
+        "half_of_a_transaction_key_matches": {
+          "function": "rtdb_tx_contract::identity::matches_cut",
+          "file": "rust/crates/tx-contract/src/identity.rs",
+          "find": "expected.tx_id.0 == write.tx_id.0 && expected.system_time.0",
+          "replace": "expected.tx_id.0 == write.tx_id.0 || expected.system_time.0",
+          "defect": "Accepts a write whose transaction id or time differs from the cut."
+        },
+        "a_later_receipt_has_the_same_cut": {
+          "function": "rtdb_tx_contract::identity::same_cut",
+          "file": "rust/crates/tx-contract/src/identity.rs",
+          "find": "&& cut.system_time.0 == receipt.system_time.0",
+          "replace": "&& cut.system_time.0 <= receipt.system_time.0",
+          "defect": "Takes a receipt with a later time for one of the same cut."
+        },
+        "a_promotion_ignores_its_predecessor": {
+          "function": "rtdb_tx_contract::receipt::Receipt::promotion_version",
+          "file": "rust/crates/tx-contract/src/identity.rs",
+          "find": "if !same_tx_basis(previous, expected) || !same_cut(",
+          "replace": "if !same_tx_basis(previous, expected) && !same_cut(",
+          "defect": "Promotes a staged batch when only its cut or only its predecessor agrees."
+        },
+        "a_missing_namespace_has_a_byte": {
+          "function": "rtdb_tx_contract::slot_order::scope",
+          "file": "rust/crates/tx-contract/src/slot_order.rs",
+          "find": "        None => &[],\n",
+          "replace": "        None => &[0],\n",
+          "defect": "Gives a key without a namespace the bytes of a named one."
+        },
+        "a_plain_replay_is_an_original": {
+          "function": "rtdb_tx_contract::receipt::Receipt::is_request_local",
+          "file": "rust/crates/tx-contract/src/receipt.rs",
+          "find": "request_only(self.replayed, &self.reservation_guard, transient)",
+          "replace": "request_only(self.replayed && transient, &self.reservation_guard, transient)",
+          "defect": "Takes a replay for an original decision unless its adapter answer was transient."
+        },
+        "half_of_a_cut_makes_an_original": {
+          "function": "rtdb_tx_contract::receipt::Receipt::original_at",
+          "file": "rust/crates/tx-contract/src/receipt.rs",
+          "find": "!self.is_request_local() && self.basis.is_at(",
+          "replace": "!self.is_request_local() || self.basis.is_at(",
+          "defect": "Accepts a replay at the cut, and an original decision at any other cut."
+        },
+        "an_erase_receipt_has_another_time": {
+          "function": "rtdb_tx_contract::receipt::Receipt::timed_cut",
+          "file": "rust/crates/tx-contract/src/receipt.rs",
+          "find": "Cut { basis: self.basis, system_time: self.system_time }",
+          "replace": "Cut { basis: self.basis, system_time: match self.erasure { Some(at) => at, None => self.system_time } }",
+          "defect": "Gives the cut of an erase the time in its erasure field."
+        },
+        "an_uncertain_miss_is_an_empty_lookup": {
+          "function": "rtdb_tx_contract::receipt_status::status::optional",
+          "file": "rust/crates/tx-contract/src/receipt_status/status.rs",
+          "find": "if missing && !uncertain {",
+          "replace": "if missing || uncertain {",
+          "defect": "Answers that nothing was recorded although an earlier attempt may have landed."
+        },
+        "a_failed_guard_reads_as_success": {
+          "function": "rtdb_tx_contract::transaction_api::settlement::Ordered::as_ref",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
+          "find": "Self::Otherwise { failed } => Ordered::Otherwise { failed },",
+          "replace": "Self::Otherwise { .. } => Ordered::Then,",
+          "defect": "Shows a transaction whose guards failed as a successful one."
+        },
+        "an_applied_answer_pairs_with_a_refusal": {
+          "function": "rtdb_tx_contract::transaction_api::settlement::Ordered::paired",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
+          "find": "(Self::Then, Adapter::Applied(value)) =>",
+          "replace": "(_, Adapter::Applied(value)) =>",
+          "defect": "Pairs an applied adapter result with an outcome that did not succeed."
+        },
+        "converted_guards_read_as_success": {
+          "function": "rtdb_tx_contract::transaction_api::settlement::Ordered::try_map",
+          "file": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
+          "find": "Self::Otherwise { failed } => Ordered::Otherwise { failed: guards(failed)? },",
+          "replace": "Self::Otherwise { failed } => { let _ = guards(failed)?; Ordered::Then }",
+          "defect": "Turns an outcome with failed guards into a success once they are converted."
+        },
+        "an_abort_and_a_commit_are_swapped": {
+          "function": "rtdb_tx_contract::transaction_result::outcome::TransactionResult::committed",
+          "file": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
+          "find": "{ matches!(self, Self::Committed { .. }) }",
+          "replace": "{ matches!(self, Self::Aborted { .. }) }",
+          "defect": "Says that an aborted transaction committed and that a committed one did not."
+        },
+        "an_aborted_transaction_loses_its_id": {
+          "function": "rtdb_tx_contract::transaction_result::outcome::TransactionResult::tx_key",
+          "file": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
+          "find": "Self::Aborted { tx_key, .. } => *tx_key,",
+          "replace": "Self::Aborted { tx_key, .. } => TransactionKey { tx_id: TxId(0), system_time: tx_key.system_time },",
+          "defect": "Names the transaction id zero for every aborted transaction."
+        },
+        "a_relative_bound_ignores_its_offset": {
+          "function": "rtdb_tx_contract::valid_time::written::instant",
+          "file": "rust/crates/tx-contract/src/valid_time/written.rs",
+          "find": "Some(micros) => Some(Timestamp(micros)),",
+          "replace": "Some(_) => Some(time),",
+          "defect": "Takes the commit time itself for a bound that lies some time after it."
+        },
+        "an_empty_interval_is_reversed": {
+          "function": "rtdb_tx_contract::valid_time::written::written",
+          "file": "rust/crates/tx-contract/src/valid_time/written.rs",
+          "find": "if from.0 > to.0 {",
+          "replace": "if from.0 >= to.0 {",
+          "defect": "Reports equal bounds as bounds in the wrong order."
+        },
+        "a_grant_forgets_the_suspended_scope": {
+          "function": "rtdb_tx_contract::writer_admission::seat_grant::SeatGrant::from_admission",
+          "file": "rust/crates/tx-contract/src/writer_admission/seat_grant.rs",
+          "find": "Self::ErasureOnly {\n                retired_through,\n                scope: Some(scope),",
+          "replace": "Self::ErasureOnly {\n                retired_through,\n                scope: { let _ = scope; None },",
+          "defect": "Drops the scope of a suspension, so the next writer names its own."
+        },
+        "a_narrowed_grant_loses_its_fence": {
+          "function": "rtdb_tx_contract::writer_admission::seat_grant::SeatGrant::narrow",
+          "file": "rust/crates/tx-contract/src/writer_admission/seat_grant.rs",
+          "find": "{\n                Self::ErasureOnly { retired_through, scope, fence }\n",
+          "replace": "{\n                let _ = fence;\n                Self::ErasureOnly { retired_through, scope, fence: None }\n",
+          "defect": "Drops the fence of a grant that was narrow already."
+        },
+        "an_admission_names_the_asking_writer": {
+          "function": "rtdb_tx_contract::writer_admission::seat_grant::SeatGrant::to_admission",
+          "file": "rust/crates/tx-contract/src/writer_admission/seat_grant.rs",
+          "find": "Some(scope) => scope,\n                    None => ScopeRef { database_id, writer_epoch },",
+          "replace": "Some(_) => ScopeRef { database_id, writer_epoch },\n                    None => ScopeRef { database_id, writer_epoch },",
+          "defect": "Names the writer that asks instead of the scope that was suspended."
+        },
+        "a_suspension_forgets_the_retired_epochs": {
+          "function": "rtdb_tx_contract::writer_admission::seat_grant::WriterAdmission::retired_through",
+          "file": "rust/crates/tx-contract/src/writer_admission/seat_grant.rs",
+          "find": "    pub fn retired_through(self) -> u64 {\n        match self {\n            Self::Serving { retired_through } => retired_through,\n            Self::Suspended { retired_through, .. } => retired_through,",
+          "replace": "    pub fn retired_through(self) -> u64 {\n        match self {\n            Self::Serving { retired_through } => retired_through,\n            Self::Suspended { .. } => 0,",
+          "defect": "Says that a suspended writer retired no epoch."
         }
       },
       "areas_only": [
