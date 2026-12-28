@@ -38,3 +38,21 @@ pub(super) fn mark_fields(mark: Option<(u64, i64)>) -> (u64, Option<i64>) {
         None => (0, None),
     }
 }
+
+/// Only a successful seat read can put a time on the wire.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match result {
+        Ok(Some((version, time))) => (version, Some(time), None::<E>),
+        Ok(None) => (0u64, None::<i64>, None::<E>),
+        Err(error) => (0u64, None::<i64>, Some(error)),
+    },
+))]
+pub(super) fn mark_reply<E>(result: Result<Option<(u64, i64)>, E>) -> (u64, Option<i64>, Option<E>) {
+    match result {
+        Ok(mark) => {
+            let (version, time) = mark_fields(mark);
+            (version, time, None)
+        }
+        Err(error) => (0, None, Some(error)),
+    }
+}

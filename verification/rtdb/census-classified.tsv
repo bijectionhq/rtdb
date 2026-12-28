@@ -2408,7 +2408,7 @@ rust/crates/adapter-services/src/data/service/unary.rs	unary_request	shell	Admit
 rust/crates/adapter-services/src/data/service/unary.rs	unary_write	shell	delegates to unary_writer_write and maps errors through WriteStatus::of_handler
 rust/crates/adapter-services/src/data/service/unary.rs	unary_writer_read	shell	Opens the selected writer, checks the local database and release, and admits peer answers through admit_unary_relay_witness with the original session, egress and anchor
 rust/crates/adapter-services/src/data/service/unary.rs	unary_writer_write	shell	Calls the writer selected by writer with verb_of, rechecks attachment and account after local execution, and delegates peer RPCs to relay_unary with the admitted deadline
-rust/crates/adapter-services/src/idle_owner.rs	call	shell	Restricts the service to Mark, meters the request and encodes the seat’s mark or anomaly in the unary reply.
+rust/crates/adapter-services/src/idle_owner.rs	call	shell	Meters requests admitted by mark_path and passes the seat result through mark_reply after encoding any anomaly.
 rust/crates/adapter-services/src/idle_owner.rs	call_error	shell	Maps the verdict of call_step::call_fault to the peer anomaly and preserves the status detail.
 rust/crates/adapter-services/src/idle_owner.rs	connect_info	shell	Returns the unit connection metadata of the already authenticated peer stream.
 rust/crates/adapter-services/src/idle_owner.rs	mark	shell	Sends the requested version over the budgeted channel and returns the peer’s in-band anomaly or both mark fields.

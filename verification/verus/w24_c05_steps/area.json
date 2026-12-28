@@ -31,7 +31,8 @@
     "proof::laws::progress_ignores_the_order_of_collections": "verification/verus/w24_c05_steps/laws.rs",
     "proof::laws::only_a_replay_carries_its_time_outside_the_decision": "verification/verus/w24_c05_steps/laws.rs",
     "proof::laws::a_failed_read_admits_no_writer": "verification/verus/w24_c05_steps/laws.rs",
-    "proof::laws::no_other_entry_shadows_the_default": "verification/verus/w24_c05_steps/laws.rs"
+    "proof::laws::no_other_entry_shadows_the_default": "verification/verus/w24_c05_steps/laws.rs",
+    "proof::call_step::mark_path": "rust/crates/adapter-services/src/idle_owner/call_step.rs"
   },
   "controls": {
     "w24_c05_transaction_skip_reservation": {
@@ -193,6 +194,23 @@
         {
           "file": "rust/crates/query/src/capture/capture_step.rs",
           "function": "chosen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mark_accepts_other_methods": {
+      "defect": "Admit a method with a different path length.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/idle_owner/call_step.rs",
+          "find": "if path.len() != mark.len() { return false; }",
+          "replace": "if path.len() != mark.len() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/idle_owner/call_step.rs",
+          "function": "mark_path",
           "category": "postcondition not satisfied"
         }
       ]

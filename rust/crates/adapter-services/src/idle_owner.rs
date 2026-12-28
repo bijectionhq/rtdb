@@ -81,7 +81,7 @@ impl Service<http::Request<Body>> for IdleOwnerService {
     }
 
     fn call(&mut self, request: http::Request<Body>) -> Self::Future {
-        if request.uri().path() != IDLE_OWNER_TIME_PATH {
+        if !call_step::mark_path(request.uri().path().as_bytes(), IDLE_OWNER_TIME_PATH.as_bytes()) {
             return Box::pin(async { Ok(non_mark_refusal().into_http()) });
         }
         let request = self.1.meter(request, false, Arc::clone(&self.2));
@@ -106,14 +106,11 @@ impl UnaryService<MarkRequest> for IdleOwnerMark {
         let seat = Arc::clone(&self.0);
         Box::pin(async move {
             let through = Version(request.into_inner().through);
-            let reply = match seat.advance_idle_owner_time(Version(0), through).await {
-                Ok(mark) => {
-                    let (w, time_micros) = idle_owner_step::mark_fields(mark.map(|mark| (mark.at.0, mark.time.0)));
-                    MarkReply { w, time_micros, error: None }
-                }
-                Err(error) => MarkReply { w: 0, time_micros: None, error: Some(encode_anomaly(&error)) },
-            };
-            Ok(Response::new(reply))
+            let result = seat.advance_idle_owner_time(Version(0), through).await
+                .map(|mark| mark.map(|mark| (mark.at.0, mark.time.0)))
+                .map_err(|error| encode_anomaly(&error));
+            let (w, time_micros, error) = idle_owner_step::mark_reply(result);
+            Ok(Response::new(MarkReply { w, time_micros, error }))
         })
     }
 }
@@ -163,16 +160,21 @@ mod tests {
 
     #[test]
     fn mark_preserves_a_zero_time_and_an_error_overrides_both_fields() {
-        use idle_owner_step::{mark_fields, mark_result};
+        use idle_owner_step::{mark_reply, mark_result};
 
-        assert_eq!(mark_fields(None), (0, None));
-        let (w, time) = mark_fields(Some((9, 0)));
-        assert_eq!(mark_result::<u8>(w, time, None), Ok((9, Some(0))));
+        assert_eq!(mark_reply::<u8>(Ok(None)), (0, None, None));
+        assert_eq!(mark_reply(Err(7)), (0, None, Some(7)));
+        let (w, time, error) = mark_reply::<u8>(Ok(Some((9, 0))));
+        assert_eq!(mark_result(w, time, error), Ok((9, Some(0))));
         assert_eq!(mark_result(w, time, Some(7)), Err(7));
     }
 
     #[test]
     fn refuses_every_other_method() {
+        let path = IDLE_OWNER_TIME_PATH.as_bytes();
+        assert!(call_step::mark_path(path, path));
+        assert!(!call_step::mark_path(b"/rtdb.peer.v1.PeerPort/mark", path));
+        assert!(!call_step::mark_path(b"/rtdb.peer.v1.PeerPort/Mark/", path));
         assert_eq!(non_mark_refusal().code(), tonic::Code::PermissionDenied);
     }
 

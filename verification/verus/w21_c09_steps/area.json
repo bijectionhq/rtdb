@@ -40,7 +40,8 @@
     "proof::laws::a_served_range_is_taken": "verification/verus/w21_c09_steps/laws.rs",
     "proof::laws::an_outsider_learns_nothing": "verification/verus/w21_c09_steps/laws.rs",
     "proof::idle_owner_step::mark_result": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
-    "proof::idle_owner_step::mark_fields": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs"
+    "proof::idle_owner_step::mark_fields": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
+    "proof::idle_owner_step::mark_reply": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs"
   },
   "controls": {
     "w21_c09_idle_owner_session_failure": {
@@ -396,6 +397,23 @@
         {
           "file": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
           "function": "mark_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mark_hides_seat_failure": {
+      "defect": "Render a failed seat read as a successful empty mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
+          "find": "Err(error) => (0, None, Some(error)),",
+          "replace": "Err(_) => (0, None, None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/idle_owner/idle_owner_step.rs",
+          "function": "mark_reply",
           "category": "postcondition not satisfied"
         }
       ]
