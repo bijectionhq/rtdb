@@ -2636,6 +2636,7 @@ rust/crates/embedded/src/database/database_w47_step.rs	w47_a19_steps	verus	keep	
 rust/crates/embedded/src/engine.rs	embedded_fold	verus	keep	r-w1-core	Admission, replay and retention decisions of the embedded transaction fold.	inferred	active
 rust/crates/embedded/src/feeds.rs	embedded_fold	verus	keep	r-w1-core	Admission, replay and retention decisions of the embedded transaction fold.	inferred	active
 rust/crates/embedded/src/fold_step.rs	embedded_fold	verus	keep	r-w1-core	Admission, replay and retention decisions of the embedded transaction fold.	design	active
+rust/crates/embedded/src/local.rs	embedded_fold	verus	keep	r-w1-core	Admission, replay and retention decisions of the embedded transaction fold.	inferred	active
 rust/crates/embedded/src/maintenance.rs	w39_c10_steps	verus	keep	r-w1-core	W39-C10: Pure decisions for shared change streams, wakes, placements, the maintenance of embedded images, decoded rows and the slices of a schema image. (w39_c10_steps)	inferred	active
 rust/crates/embedded/src/maintenance/maintenance_step.rs	w39_c10_steps	verus	keep	r-w1-core	W39-C10: Pure decisions for shared change streams, wakes, placements, the maintenance of embedded images, decoded rows and the slices of a schema image. (w39_c10_steps)	design	active
 rust/crates/embedded/src/reference.rs	embedded_fold	verus	keep	r-w1-core	Admission, replay and retention decisions of the embedded transaction fold.	inferred	active

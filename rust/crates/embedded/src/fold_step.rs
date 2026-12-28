@@ -137,3 +137,71 @@ pub(crate) fn scan_window(start: u64, inside: bool, through: Option<u64>, head: 
 pub(crate) fn receipt_index(previous: Option<u64>, at: u64, count: u64) -> Option<u64> {
     if continues_group(previous, at) { count.checked_add(1) } else { Some(1) }
 }
+
+pub(crate) enum Barrier<R, C, L> {
+    Held(bool),
+    Refused(R),
+    Unknown(C),
+    DeclaredLoss(L),
+}
+
+pub(crate) enum Stop<C, L> {
+    Mismatch,
+    Unknown(C),
+    DeclaredLoss(L),
+}
+
+pub(crate) enum Publication<R, C, L> {
+    Install,
+    Reject(R),
+    Stop(Stop<C, L>),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match barrier {
+        Barrier::Held(true) => out is Install,
+        Barrier::Held(false) => out == Publication::Stop(Stop::Mismatch),
+        Barrier::Refused(reason) => out == Publication::Reject(reason),
+        Barrier::Unknown(claim) => out == Publication::Stop(Stop::Unknown(claim)),
+        Barrier::DeclaredLoss(loss) => out == Publication::Stop(Stop::DeclaredLoss(loss)),
+    },
+))]
+pub(crate) fn publication<R, C, L>(barrier: Barrier<R, C, L>) -> Publication<R, C, L> {
+    match barrier {
+        Barrier::Held(true) => Publication::Install,
+        Barrier::Held(false) => Publication::Stop(Stop::Mismatch),
+        Barrier::Refused(reason) => Publication::Reject(reason),
+        Barrier::Unknown(claim) => Publication::Stop(Stop::Unknown(claim)),
+        Barrier::DeclaredLoss(loss) => Publication::Stop(Stop::DeclaredLoss(loss)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (prior_matches && kind_matches)))]
+pub(crate) fn replay_follows(prior_matches: bool, kind_matches: bool) -> bool {
+    prior_matches && kind_matches
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> size <= limit))]
+pub(crate) fn fits(size: u64, limit: u64) -> bool {
+    size <= limit
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (count > 0 && all_remove)))]
+pub(crate) fn removal_only(count: usize, all_remove: bool) -> bool {
+    count != 0 && all_remove
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (if reducing { maximum } else { configured })))]
+pub(crate) fn image_limit(reducing: bool, configured: usize, maximum: usize) -> usize {
+    if reducing { maximum } else { configured }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> references == 1))]
+pub(crate) fn exclusive(references: usize) -> bool {
+    references == 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> match held { Some(old) => old < at, None => true }))]
+pub(crate) fn newer(held: Option<i64>, at: i64) -> bool {
+    match held { Some(old) => at > old, None => true }
+}

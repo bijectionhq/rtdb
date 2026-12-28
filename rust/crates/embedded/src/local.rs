@@ -6,7 +6,7 @@ use bincode::Options;
 use rtdb_domain::scope::{DecisionScope, ScopeFilter};
 use rtdb_fold_persisted::sections::{HistoryFloorRaised, HistoryPin, HistoryPinReleased};
 use rtdb_frame_evidence::{
-    decision_log::{Claim, CreateLog, Decision, DecisionLog, ReplayLog, ReplayedLog, Settled, Tip},
+    decision_log::{Claim, CreateLog, Decision, DecisionLog, DeclaredLoss, Refusal as LogRefusal, ReplayLog, ReplayedLog, Settled, Tip},
     frame_header::DecisionKind,
 };
 use rtdb_history::history_pin::{self, FeedPinRequest, FloorClamp, FloorHolder, PinTerms, RaisedFloor};
@@ -21,6 +21,7 @@ use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::checkpoint::Image;
+use crate::fold_step::{self, Barrier, Publication, Stop};
 use crate::{NodePorts, SubmitError, engine::{Decision as Prepared, Engine, Page, ReadOptions, inline, invalid}};
 
 pub(crate) const DEFAULT_IMAGE_LIMIT: usize = 256 << 20;
@@ -122,7 +123,7 @@ impl Local {
         let mut tip = root;
         let replayed = log.replay(&mut |decision| {
             let entry: Entry = decode(decision.body())?;
-            if decision.prior() != tip || entry.kind() != decision.kind() { return Err(corrupt()); }
+            if !fold_step::replay_follows(decision.prior() == tip, entry.kind() == decision.kind()) { return Err(corrupt()); }
             entry.apply(&mut db).map_err(io::Error::other)?;
             tip = tip.after(decision.kind(), db.cut().basis.version()).ok_or_else(corrupt)?;
             if decision.next() != tip { return Err(corrupt()); }
@@ -157,13 +158,13 @@ impl Local {
 
     fn erase_target(&self) -> io::Result<Option<Version>> {
         let Some(last) = self.db.erases.values().map(|at| at.basis.version()).max() else { return Ok(None) };
-        if last <= self.db.checkpoint_floor { return Ok(None); }
+        if !fold_step::advances(last.0, self.db.checkpoint_floor.0) { return Ok(None); }
         let floor = self.db.plan_floor(last, None).map_err(io::Error::other)?.floor.basis.version();
-        Ok((floor > self.db.checkpoint_floor).then_some(floor))
+        Ok(fold_step::advances(floor.0, self.db.checkpoint_floor.0).then_some(floor))
     }
 
     pub fn checkpoint(&mut self) -> io::Result<()> {
-        if Arc::strong_count(&self.answering) != 1 { return Err(io::ErrorKind::ResourceBusy.into()); }
+        if !fold_step::exclusive(Arc::strong_count(&self.answering)) { return Err(io::ErrorKind::ResourceBusy.into()); }
         if let Some(target) = self.erase_target()? {
             self.reclaim(target)?.map_err(io::Error::other)?;
         }
@@ -182,26 +183,48 @@ impl Local {
 
     fn publish(&mut self, entry: Entry, next: Engine, reducing: bool) -> Result<Tip, SubmitError> {
         let body = encode(&entry).map_err(SubmitError::Storage)?;
-        if body.len() > self.log.append_limit() { return Err(SubmitError::TooLarge); }
+        if !fold_step::fits(body.len() as u64, self.log.append_limit() as u64) { return Err(SubmitError::TooLarge); }
         let decision = Decision::new(self.log.tip(), entry.kind(), next.cut().basis.version(), &body)
             .ok_or_else(|| SubmitError::Storage(corrupt()))?;
         let expected = decision.next();
-        let limit = if reducing { MAX_IMAGE_LIMIT } else { self.limit };
-        if body.len() > limit { return Err(SubmitError::TooLarge); }
-        let snapshot = Image::capture(&next, expected).map_err(|error| SubmitError::Storage(io::Error::other(error)))?;
-        let size = bincode::DefaultOptions::new().serialized_size(&snapshot).map_err(|_| SubmitError::TooLarge)?;
-        if size > limit as u64 { return Err(SubmitError::TooLarge); }
-        drop(snapshot);
+        let limit = fold_step::image_limit(reducing, self.limit, MAX_IMAGE_LIMIT) as u64;
+        if !fold_step::fits(body.len() as u64, limit) { return Err(SubmitError::TooLarge); }
+        Self::check_image(&next, expected, limit)?;
         self.log.append(decision).map_err(SubmitError::Refused)?;
+        self.install_after_barrier(next, expected)
+    }
+
+    fn check_image(next: &Engine, expected: Tip, limit: u64) -> Result<(), SubmitError> {
+        let snapshot = Image::capture(next, expected).map_err(|error| SubmitError::Storage(io::Error::other(error)))?;
+        let size = bincode::DefaultOptions::new().serialized_size(&snapshot).map_err(|_| SubmitError::TooLarge)?;
+        if !fold_step::fits(size, limit) { return Err(SubmitError::TooLarge); }
+        Ok(())
+    }
+
+    fn barrier(&mut self, expected: Tip) -> Barrier<LogRefusal, Box<Claim>, DeclaredLoss> {
         match self.log.barrier() {
-            Settled::Held(tip) if tip == expected => {
+            Settled::Held(tip) => Barrier::Held(tip == expected),
+            Settled::Refused(reason) => Barrier::Refused(reason),
+            Settled::Unknown(claim) => Barrier::Unknown(claim),
+            Settled::DeclaredLoss(loss) => Barrier::DeclaredLoss(loss),
+        }
+    }
+
+    fn install_after_barrier(&mut self, next: Engine, expected: Tip) -> Result<Tip, SubmitError> {
+        match fold_step::publication(self.barrier(expected)) {
+            Publication::Install => {
                 self.db = next;
-                Ok(tip)
+                Ok(expected)
             }
-            Settled::Held(_) => { self.stopped = true; Err(SubmitError::Storage(corrupt())) }
-            Settled::Unknown(claim) => { self.stopped = true; Err(SubmitError::Unknown(claim)) }
-            Settled::DeclaredLoss(loss) => { self.stopped = true; Err(SubmitError::DeclaredLoss(loss)) }
-            Settled::Refused(reason) => Err(SubmitError::Refused(reason)),
+            Publication::Reject(reason) => Err(SubmitError::Refused(reason)),
+            Publication::Stop(cause) => {
+                self.stopped = true;
+                Err(match cause {
+                    Stop::Mismatch => SubmitError::Storage(corrupt()),
+                    Stop::Unknown(claim) => SubmitError::Unknown(claim),
+                    Stop::DeclaredLoss(loss) => SubmitError::DeclaredLoss(loss),
+                })
+            }
         }
     }
 
@@ -224,7 +247,7 @@ impl Local {
     }
 
     pub fn witness_time(&mut self, now: Timestamp) -> io::Result<()> {
-        if self.db.storage_witness().is_none_or(|held| now > held) {
+        if fold_step::newer(self.db.storage_witness().map(|held| held.0), now.0) {
             self.control(Entry::Witness(now.0))?.map_err(io::Error::other)?;
         }
         Ok(())
@@ -244,9 +267,10 @@ impl Local {
         let (outcome, held) = match prepared {
             Prepared::Answer(evidence) => (evidence, None),
             Prepared::Append { next, bytes, evidence } => {
-                let reducing = !request.ops.is_empty() && request.ops.iter().all(|op| matches!(op,
+                let all_remove = request.ops.iter().all(|op| matches!(op,
                     Mutation::Delete { .. } | Mutation::Erase(_) | Mutation::SweepExpired(_) | Mutation::DropTable { .. }
                 ));
+                let reducing = fold_step::removal_only(request.ops.len(), all_remove);
                 let tip = self.publish(Entry::Transaction(bytes), *next, reducing)?;
                 (evidence, Some(tip))
             }
@@ -316,7 +340,7 @@ impl Local {
         };
         let version = raised.floor.basis.version();
         let floor = raised.floor;
-        if version > self.db.retained_floor() {
+        if fold_step::advances(version.0, self.db.retained_floor().0) {
             let section = HistoryFloorRaised { position: version, time: floor.system_time.0 };
             if let Err(error) = self.section(None, Framed::encode(&section))? { return Ok(Err(error)); }
         }
@@ -387,7 +411,7 @@ impl Engine {
     pub(crate) fn register(&mut self, now: Timestamp, bytes: &[u8]) -> Result<(), Anomaly> {
         use rtdb_storage_encoding::{coord::Cut, position::TransactionKey};
         use rtdb_tx::{system_time::{TimeReq, assign, time_refusal}, transact::TransactState};
-        let position = self.cut().basis.position().checked_add(1).ok_or_else(invalid)?;
+        let position = fold_step::successor(self.cut().basis.position()).ok_or_else(invalid)?;
         let time = assign(None, self.cut().predecessor_time().map(|t| t.0), TimeReq::Observed(now.0)).map_err(time_refusal)?;
         let cut = TimedCut { basis: Cut::new(self.id().0, position), system_time: Timestamp(time) };
         let entry = rtdb_history::Entry::try_decode(bytes)?;
@@ -421,12 +445,48 @@ impl Engine {
     }
 
     pub(crate) fn plan_floor(&self, requested: Version, birth: Option<u64>) -> Result<RaisedFloor<TimedCut>, Anomaly> {
-        if requested > self.cut().basis.version() { return Err(crate::session::basis_ahead()); }
+        if fold_step::advances(requested.0, self.cut().basis.position()) { return Err(crate::session::basis_ahead()); }
         let held = self.head().meta.live_pins(None).filter_map(|(_, pin)| pin.after).min();
         let clamp = held.into_iter().map(|at| FloorClamp { holder: FloorHolder::Hold, at })
             .chain(birth.map(|at| FloorClamp { holder: FloorHolder::ForkBirth, at }))
             .filter(|pin| pin.at < requested.0).min_by_key(|pin| pin.at);
         let version = Version(clamp.map_or(requested.0, |pin| pin.at)).max(self.retained_floor());
         Ok(RaisedFloor { floor: inline(self.stamp(version))?, clamp })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::fold_step::*;
+
+    #[test]
+    fn only_a_matching_barrier_installs_the_fold() {
+        type Outcome = Barrier<u8, u16, u32>;
+        assert!(matches!(publication(Outcome::Held(true)), Publication::Install));
+        assert!(matches!(publication(Outcome::Held(false)), Publication::Stop(Stop::Mismatch)));
+        assert!(matches!(publication(Outcome::Refused(3)), Publication::Reject(3)));
+        assert!(matches!(publication(Outcome::Unknown(7)), Publication::Stop(Stop::Unknown(7))));
+        assert!(matches!(publication(Outcome::DeclaredLoss(9)), Publication::Stop(Stop::DeclaredLoss(9))));
+    }
+
+    #[test]
+    fn only_nonempty_removals_get_the_larger_image_limit() {
+        assert_eq!(image_limit(removal_only(0, true), 8, 16), 8);
+        assert_eq!(image_limit(removal_only(2, false), 8, 16), 8);
+        assert_eq!(image_limit(removal_only(1, true), 8, 16), 16);
+        assert!(fits(8, 8));
+        assert!(!fits(9, 8));
+    }
+
+    #[test]
+    fn replay_needs_both_a_matching_tip_and_kind() {
+        assert!(replay_follows(true, true));
+        assert!(!replay_follows(false, true));
+        assert!(!replay_follows(true, false));
+        assert!(exclusive(1));
+        assert!(!exclusive(2));
+        assert!(newer(None, i64::MIN));
+        assert!(!newer(Some(4), 4));
+        assert!(newer(Some(4), 5));
     }
 }
