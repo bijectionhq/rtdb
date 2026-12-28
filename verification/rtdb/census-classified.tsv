@@ -20694,7 +20694,6 @@ rust/crates/iam/src/lib.rs	of	shell	names the root of each role
 rust/crates/iam/src/lib.rs	parse	shell	finds the root of a name
 rust/crates/iam/src/lib.rs	path	shell	writes the parts of a register path in their order
 rust/crates/iam/src/lib.rs	paths	shell	writes the paths of a resource with the facts of a deployment
-rust/crates/iam/src/lib.rs	paths_expression	shell	writes each path behind the variable of its bucket
 rust/crates/iam/src/lib.rs	prefixes	shell	gives the prefixes of a condition that has them
 rust/crates/iam/src/lib.rs	register_resource	shell	wraps the locator of RegisterLocator::new
 rust/crates/iam/src/lib.rs	register_sections	shell	hosts_role and cell_section decide the sections; collects them in order
@@ -20706,6 +20705,7 @@ rust/crates/iam/src/lib.rs	sections	shell	hosts_role decides the roles; puts the
 rust/crates/iam/src/lib.rs	store	shell	names the bucket of each resource
 rust/crates/iam/src/lib.rs	template	shell	writes a statement or a condition as a line of the template
 rust/crates/iam/src/lib.rs	template_binding	shell	names the variable of each scope
+rust/crates/iam/src/lib.rs	template_path	shell	renders the object path for resources inside a store, separating bucket and key-home expressions
 rust/crates/iam/src/lib.rs	terraform_template	shell	joins the lines of each section
 rust/crates/iam/src/lib.rs	typed_registers_path	shell	writes the constant pattern of the typed registers
 rust/crates/iam/src/lib.rs	wrapping	shell	gives the wrapping of a condition that has one
@@ -20971,6 +20971,9 @@ rust/crates/identity/src/renewal.rs	retry_after	shell	converts the verified paus
 rust/crates/identity/src/renewal.rs	standing	shell	returns the watch receiver or maps the renewal stage to a public standing
 rust/crates/identity/src/subject.rs	analytical_reader	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/subject.rs	as_str	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
+rust/crates/identity/src/subject.rs	certificate_process	shell	reads the additional process role URI through names_step
+rust/crates/identity/src/subject.rs	certificate_role	shell	resolves the stated role and enforces the certificate placement rule
+rust/crates/identity/src/subject.rs	certificate_scope	shell	checks the group and keeper role combination before constructing the pool address
 rust/crates/identity/src/subject.rs	control	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/subject.rs	decode	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role
 rust/crates/identity/src/subject.rs	deref	shell	Certificate subject URN codec and type adapter delegating pool, role, placement, and core URI rules to subject_step, names_step, and pool_role

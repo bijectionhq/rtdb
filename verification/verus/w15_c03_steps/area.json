@@ -29,6 +29,7 @@
     "proof::staged_step::blocks_of": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
     "proof::staged_step::add_rows": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
     "proof::staged_step::keep_bytes": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+    "proof::iam_step::path_prefix_step": "rust/crates/iam/src/iam_step.rs",
     "proof::iam_step::put_tag": "rust/crates/iam/src/iam_step.rs",
     "proof::iam_step::deletes_as_it_puts": "rust/crates/iam/src/iam_step.rs",
     "proof::iam_step::deletes_by_tag": "rust/crates/iam/src/iam_step.rs",
@@ -93,6 +94,23 @@
     "proof::expressions_step::constructor_step": "rust/crates/query-operators/src/expressions/expressions_step.rs"
   },
   "controls": {
+    "object_arn_prefix": {
+      "defect": "Prefix bare object paths with the bucket ARN and omit it from ARN lists.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "    if arn { Some(store) } else { None }",
+          "replace": "    if !arn { Some(store) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "function": "path_prefix_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "cell_relative_key_path": {
       "defect": "Bind a movable cell to the absolute path of its local keys.",
       "mutate": [

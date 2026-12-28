@@ -63,6 +63,7 @@
     "proof::oidc_step::device_step_action": "rust/crates/auth/src/oidc/oidc_step.rs",
     "proof::oidc_step::device_slow_down_interval": "rust/crates/auth/src/oidc/oidc_step.rs",
     "proof::oidc_step::token_time_secs_valid": "rust/crates/auth/src/oidc/oidc_step.rs",
+    "proof::subject_step::certificate_placement_step": "rust/crates/identity/src/subject_step.rs",
     "proof::subject_step::pool_tag_from_name": "rust/crates/identity/src/subject_step.rs",
     "proof::subject_step::pool_tag_is_control": "rust/crates/identity/src/subject_step.rs",
     "proof::subject_step::pool_tag_is_ingress": "rust/crates/identity/src/subject_step.rs",
@@ -146,6 +147,23 @@
     "proof::laws::directory_naming_slots_and_balance_sound": "verification/verus/w12_aigabw_steps/laws.rs"
   },
   "controls": {
+    "unplaced_data_certificate": {
+      "defect": "Admit a data process certificate without its storage domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/subject_step.rs",
+          "find": "    !(data && missing)\n}",
+          "replace": "    !data || missing\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/subject_step.rs",
+          "function": "certificate_placement_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "blob_reuses_a_version": {
       "defect": "Reuses the last issued version instead of advancing.",
       "mutate": [

@@ -789,11 +789,17 @@ fn template_binding(scope: RegisterScope) -> &'static str {
     }
 }
 
-/// An HCL list of `paths`, each with the ARN of `store` in front if there is one.
-fn paths_expression(paths: &[String], store: Option<Store>) -> String {
-    let front = store.map(|store| format!("${{{}}}/", store.variable())).unwrap_or_default();
-    let paths = paths.iter().map(|path| format!(r#""{front}{path}""#)).collect::<Vec<_>>().join(", ");
-    format!("[{paths}]")
+fn template_path(resource: &Resource) -> Option<String> {
+    Some(match resource {
+        Resource::Bucket(_) | Resource::KeyHome(_) => return None,
+        Resource::Root(_, path) => literal(path),
+        Resource::TypedRegisters => typed_registers_path(),
+        Resource::Register(locator) => locator.path(template_binding(locator.scope), literal),
+        Resource::DomainKeeperSidecars => keeper_sidecars_path("${domain}/*"),
+        Resource::AllKeeperEvidence => keeper_sidecars_path("*/evidence/*"),
+        Resource::AllHeadObjects => every_head(),
+        Resource::DestroyedStores => destroyed_stores(Part::Symbol("${domain}")),
+    })
 }
 
 /// An HCL expression for the list of strings one resource expands to, with or without the bucket's ARN in front.
@@ -802,21 +808,10 @@ fn resource_expression(resource: &Resource, arn: bool) -> String {
         Ok(store) => store,
         Err(place) => return place.template(),
     };
-    let list = |paths: &[String]| paths_expression(paths, arn.then_some(store));
-    let one = |path: String| list(&[path]);
-    match resource {
-        Resource::Bucket(_) => format!("[{}]", store.variable()),
-        Resource::KeyHome(place) => place.template(),
-        Resource::Root(_, path) => one(literal(path)),
-        Resource::TypedRegisters => one(typed_registers_path()),
-        Resource::Register(locator) => {
-            let binding = template_binding(locator.scope);
-            one(locator.path(binding, literal))
-        }
-        Resource::DomainKeeperSidecars => one(keeper_sidecars_path("${domain}/*")),
-        Resource::AllKeeperEvidence => one(keeper_sidecars_path("*/evidence/*")),
-        Resource::AllHeadObjects => one(every_head()),
-        Resource::DestroyedStores => one(destroyed_stores(Part::Symbol("${domain}"))),
+    let Some(path) = template_path(resource) else { return format!("[{}]", store.variable()); };
+    match step::path_prefix_step(arn, store) {
+        Some(store) => format!(r#"["${{{}}}/{path}"]"#, store.variable()),
+        None => format!(r#"["{path}"]"#),
     }
 }
 

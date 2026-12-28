@@ -139,6 +139,14 @@ pub(super) fn section_pool(member: bool) -> SectionPool {
     if member { SectionPool::Caller } else { SectionPool::Deployed }
 }
 
+/// Object paths carry the store variable only in an ARN list.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if arn { Some(store) } else { None }),
+))]
+pub(super) fn path_prefix_step<T>(arn: bool, store: T) -> Option<T> {
+    if arn { Some(store) } else { None }
+}
+
 /// Whether a list of resources is the expression of its one resource. Every other count is joined, zero as well.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> resources == 1))]
 pub(super) fn stands_alone(resources: usize) -> bool {

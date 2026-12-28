@@ -58900,6 +58900,7 @@
     "rust/crates/iam": {
       "required": {
         "rtdb_iam::acts::Act::right": "rust/crates/iam/src/acts/acts_w43_step.rs",
+        "rtdb_iam::iam_step::path_prefix_step": "rust/crates/iam/src/iam_step.rs",
         "rtdb_iam::iam_step::deletes_as_it_puts": "rust/crates/iam/src/iam_step.rs",
         "rtdb_iam::iam_step::deletes_by_tag": "rust/crates/iam/src/iam_step.rs",
         "rtdb_iam::iam_step::head_right": "rust/crates/iam/src/iam_step.rs",
@@ -58934,6 +58935,13 @@
         "rtdb_iam::right_step::shields": "rust/crates/iam/src/right_step.rs"
       },
       "controls": {
+        "object_arn_prefix": {
+          "function": "rtdb_iam::iam_step::path_prefix_step",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "    if arn { Some(store) } else { None }",
+          "replace": "    if !arn { Some(store) } else { None }",
+          "defect": "Prefix bare object paths with the bucket ARN and omit it from ARN lists."
+        },
         "w15_c03_iam_deletes_as_it_puts": {
           "function": "rtdb_iam::iam_step::deletes_as_it_puts",
           "file": "rust/crates/iam/src/iam_step.rs",
@@ -59237,6 +59245,7 @@
         "rtdb_identity::renewal_step::stage": "rust/crates/identity/src/renewal_step.rs",
         "rtdb_identity::renewal_step::third_long": "rust/crates/identity/src/renewal_step.rs",
         "rtdb_identity::renewal_step::wake_at": "rust/crates/identity/src/renewal_step.rs",
+        "rtdb_identity::subject_step::certificate_placement_step": "rust/crates/identity/src/subject_step.rs",
         "rtdb_identity::subject_step::client_hostname_mode": "rust/crates/identity/src/subject_step.rs",
         "rtdb_identity::subject_step::decoded_core_uris_present": "rust/crates/identity/src/subject_step.rs",
         "rtdb_identity::subject_step::placement_is_domain": "rust/crates/identity/src/subject_step.rs",
@@ -59253,6 +59262,13 @@
         "rtdb_identity::trust::trust_step::starts_later": "rust/crates/identity/src/trust/trust_step.rs"
       },
       "controls": {
+        "unplaced_data_certificate": {
+          "function": "rtdb_identity::subject_step::certificate_placement_step",
+          "file": "rust/crates/identity/src/subject_step.rs",
+          "find": "    !(data && missing)\n}",
+          "replace": "    !data || missing\n}",
+          "defect": "Admit a data process certificate without its storage domain."
+        },
         "a_cell_is_granted_as_a_pool": {
           "function": "rtdb_identity::names_step::client_pool",
           "file": "rust/crates/identity/src/names_step.rs",

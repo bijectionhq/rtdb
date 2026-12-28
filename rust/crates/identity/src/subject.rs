@@ -386,11 +386,7 @@ impl SubjectCodec for UrnSubjectCodec {
             CallerError::Duplicate(_) => "The certificate repeats a URI kind",
             _ => "The certificate carries a Logkeeper URI that names nothing",
         }))?;
-        let others: Vec<&[u8]> = uris.iter().filter(|uri| !uri.starts_with(SAN_PREFIX)).map(|uri| uri.as_bytes()).collect();
-        let named = names_step::process_role(&others).map_err(|refused| invalid(match refused {
-            Unread::Repeated => "The certificate carries more than one URI beside Logkeeper's",
-            Unread::Unknown | Unread::NotGranted => "The certificate carries a URI that names nothing of a process",
-        }))?;
+        let named = certificate_process(&uris)?;
         if !subject_step::decoded_core_uris_present(stated.node.is_some(), stated.cluster.is_some(), stated.group.is_some() || stated.role == Some(RoleSan::Keeper)) {
             return Err(invalid("The certificate lacks a node, cluster or group URI"));
         }
@@ -401,25 +397,44 @@ impl SubjectCodec for UrnSubjectCodec {
             return Err(invalid("The certificate signs what a log keeps for another key, and no peer presents it"));
         }
         let node = NodeId::new(Uuid::from_u128(node.0)).map_err(|_| invalid("A node URI needs a nonzero UUID"))?;
-        let pool = match (&group, access) {
-            (None, Some(RoleSan::Keeper)) => KEEPERS_POOL,
-            (Some(name), None | Some(RoleSan::Writer | RoleSan::Reader)) if name.as_str() != KEEPERS_POOL => name.as_str(),
-            _ => return Err(invalid("A keeper states its role and no group, and any other process the group of its pool")),
-        };
-        let scope = PoolAddress::new(cluster.as_str(), pool)?;
-        let named = named.map(|value| names_step::reading_role(value)
-            .ok_or_else(|| invalid("A role URI names a follower or an analytical reader"))).transpose()?;
-        let role = pool_role::stated(scope.pool.kind(), named, access.map(Access::from))
-            .ok_or_else(|| invalid("The certificate must state its Logkeeper access exactly as its pool role has it"))?;
-        let placement = names_step::placement(scope.pool.kind(), domain.is_some(), zone.is_some())
-            .ok_or_else(|| invalid("A keeper names its zone alone, a data pool's process its domain alone, and any other neither"))?;
-        // An issuer reads the domain of a pool from its binding, so a subject can stand without one until then. A certificate
-        // cannot: Logkeeper derives no caller from it, and two pools of one name would take each other.
-        if scope.is_data() && matches!(placement, Placement::Nothing) {
-            return Err(invalid("A data pool's certificate names the storage domain of its pool"));
-        }
+        let scope = certificate_scope(cluster.as_str(), group.as_ref().map(|name| name.as_str()), &access)?;
+        let (role, placement) = certificate_role(&scope, named, access, domain.is_some(), zone.is_some())?;
         finish_decoded_subject(node, scope, role, placement, domain, zone)
     }
+}
+
+fn certificate_process<'a>(uris: &[&'a str]) -> Result<Option<&'a [u8]>> {
+    let others: Vec<&[u8]> = uris.iter().copied().filter(|uri| !uri.starts_with(SAN_PREFIX)).map(|uri| uri.as_bytes()).collect();
+    names_step::process_role(&others).map_err(|refused| invalid(match refused {
+        Unread::Repeated => "The certificate carries more than one URI beside Logkeeper's",
+        Unread::Unknown | Unread::NotGranted => "The certificate carries a URI that names nothing of a process",
+    }))
+}
+
+fn certificate_scope(cluster: &str, group: Option<&str>, access: &Option<RoleSan>) -> Result<PoolAddress> {
+    let pool = match (group, access) {
+        (None, Some(RoleSan::Keeper)) => KEEPERS_POOL,
+        (Some(name), None | Some(RoleSan::Writer | RoleSan::Reader)) if name != KEEPERS_POOL => name,
+        _ => return Err(invalid("A keeper states its role and no group, and any other process the group of its pool")),
+    };
+    PoolAddress::new(cluster, pool)
+}
+
+fn certificate_role(
+    scope: &PoolAddress, named: Option<&[u8]>, access: Option<RoleSan>, domain: bool, zone: bool,
+) -> Result<(PoolRole, Placement)> {
+    let named = named.map(|value| names_step::reading_role(value)
+        .ok_or_else(|| invalid("A role URI names a follower or an analytical reader"))).transpose()?;
+    let role = pool_role::stated(scope.pool.kind(), named, access.map(Access::from))
+        .ok_or_else(|| invalid("The certificate must state its Logkeeper access exactly as its pool role has it"))?;
+    let placement = names_step::placement(scope.pool.kind(), domain, zone)
+        .ok_or_else(|| invalid("A keeper names its zone alone, a data pool's process its domain alone, and any other neither"))?;
+    // An issuer reads the domain of a pool from its binding, so a subject can stand without one until then. A certificate
+    // cannot: Logkeeper derives no caller from it, and two pools of one name would take each other.
+    if !subject_step::certificate_placement_step(scope.is_data(), matches!(placement, Placement::Nothing)) {
+        return Err(invalid("A data pool's certificate names the storage domain of its pool"));
+    }
+    Ok((role, placement))
 }
 
 fn finish_decoded_subject(

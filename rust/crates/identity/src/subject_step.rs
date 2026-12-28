@@ -157,6 +157,14 @@ pub fn same_home_admitted(same_pool: bool, domains_agree: bool) -> bool {
     same_pool && domains_agree
 }
 
+/// Data certificates must state a placement even when the issuer could derive it later.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!data || !missing),
+))]
+pub(crate) fn certificate_placement_step(data: bool, missing: bool) -> bool {
+    !(data && missing)
+}
+
 /// Whether a decoded certificate URI set carries all three required core URIs (`node`, `cell`, `pool`).
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
