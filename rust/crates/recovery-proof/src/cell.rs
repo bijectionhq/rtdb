@@ -1,7 +1,7 @@
 //! The certified cut of a whole Cell, the loss that spends it and the birth of each replacement.
 
 use rtdb_value::error::public;
-use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
+use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, num::NonZeroU64};
 
 use async_trait::async_trait;
 use rtdb_crypto::{PublicKey, Signer, signed::Signed};
@@ -239,8 +239,11 @@ impl CellBarrier {
         let mut behind = BTreeMap::new();
         let missed: Vec<Uuid> = census.into_iter().filter(|database| !held.contains_key(database)).collect();
         for database in missed {
-            let kept = previous.and_then(|point| point.census_of(database).zip(point.cut_of(database)));
-            behind.insert(database, kept.map(|(census, _)| census));
+            let kept = previous.and_then(|point| {
+                let missed = point.behind.get(&database).map(|time| time.map(|at| at.0));
+                step::retained_cut(missed, point.census.0, point.cut_of(database))
+            });
+            behind.insert(database, kept.map(|(census, _)| Timestamp(census)));
             held.extend(kept.map(|(_, cut)| (database, cut.clone())));
         }
         Ok(CellManifest {
@@ -259,10 +262,14 @@ impl CellBarrier {
     fn certified_cuts(&self, certified: Vec<DatabaseCut>, previous: Option<&CellManifest>) -> Result<BTreeMap<Uuid, DatabaseCut>> {
         let mut held = BTreeMap::new();
         for cut in certified {
-            let admitted = self.asked(cut.bucket.database).is_some_and(|at| self.certifies(at, &cut, previous));
-            if !admitted || held.insert(cut.bucket.database, cut).is_some() {
-                return Err(fault("A regional shipment disagrees with the witnessed Cell barrier"));
-            }
+            let admitted = self.asked(cut.bucket.database).map(|at| self.certifies(at, &cut, previous));
+            let vacant = match held.entry(cut.bucket.database) {
+                Entry::Vacant(slot) => Some(slot),
+                Entry::Occupied(_) => None,
+            };
+            let slot = step::shipment_slot(admitted, vacant)
+                .ok_or_else(|| fault("A regional shipment disagrees with the witnessed Cell barrier"))?;
+            slot.insert(cut);
         }
         Ok(held)
     }

@@ -91982,6 +91982,8 @@
         "rtdb_recovery_proof::cell::cell_step::bucket_time": "rust/crates/recovery-proof/src/cell/cell_step.rs",
         "rtdb_recovery_proof::cell::cell_step::census_member": "rust/crates/recovery-proof/src/cell/cell_step.rs",
         "rtdb_recovery_proof::cell::cell_step::census_time": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+        "rtdb_recovery_proof::cell::cell_step::shipment_slot": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+        "rtdb_recovery_proof::cell::cell_step::retained_cut": "rust/crates/recovery-proof/src/cell/cell_step.rs",
         "rtdb_recovery_proof::cell::cell_step::retention_matches": "rust/crates/recovery-proof/src/cell/cell_step.rs",
         "rtdb_recovery_proof::cell::cell_step::collective_refusal": "rust/crates/recovery-proof/src/cell/cell_step.rs",
         "rtdb_recovery_proof::cell::cell_step::coordinates_named": "rust/crates/recovery-proof/src/cell/cell_step.rs",
@@ -92418,6 +92420,20 @@
           "find": "    behind || has_cut\n",
           "replace": "    has_cut\n",
           "defect": "A database with no earlier cut can be reused as a replacement even though the source census names it."
+        },
+        "recovery_uncertified_shipment": {
+          "function": "rtdb_recovery_proof::cell::cell_step::shipment_slot",
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "find": "Some(true) => vacant,",
+          "replace": "Some(_) => vacant,",
+          "defect": "A requested database fills its slot despite failing certification."
+        },
+        "recovery_miss_redates_cut": {
+          "function": "rtdb_recovery_proof::cell::cell_step::retained_cut",
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "find": "Some((at, held)),",
+          "replace": "Some((census, held)),",
+          "defect": "A missed database takes the time of a later pass that did not certify it."
         },
         "recovery_retained_cut_without_time": {
           "function": "rtdb_recovery_proof::cell::cell_step::retention_matches",

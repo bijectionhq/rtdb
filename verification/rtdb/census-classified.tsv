@@ -28763,7 +28763,7 @@ rust/crates/recovery-proof/src/cell.rs	admits_database	shell	gathers what is kno
 rust/crates/recovery-proof/src/cell.rs	asked	shell	one search of the ordered census
 rust/crates/recovery-proof/src/cell.rs	buckets_by_database	shell	groups the live buckets by their database
 rust/crates/recovery-proof/src/cell.rs	census_of	shell	Passes the missed entry, cut presence and current census to census_time for the requested database.
-rust/crates/recovery-proof/src/cell.rs	certified_cuts	shell	certifies decides on each cut; a second one of the same database is refused
+rust/crates/recovery-proof/src/cell.rs	certified_cuts	shell	Passes the barrier lookup and certification result with the vacant database entry to shipment_slot and inserts the cut only into the returned slot.
 rust/crates/recovery-proof/src/cell.rs	certified_here	shell	gives the cuts that no earlier pass left behind
 rust/crates/recovery-proof/src/cell.rs	certifies	shell	cut_certified decides, from admits_database and the point before
 rust/crates/recovery-proof/src/cell.rs	check	shell	Checks literal prefix depth and unique scopes for a manifest and uses manifest_admitted, loss_declared and birth_bound for the corresponding coordinate checks.
@@ -28780,7 +28780,7 @@ rust/crates/recovery-proof/src/cell.rs	literal_prefix	shell	prefix_byte decides 
 rust/crates/recovery-proof/src/cell.rs	names	shell	Passes the behind entry and cut lookup results for the same database to census_member.
 rust/crates/recovery-proof/src/cell.rs	object_prefix	shell	cuts the locator at its last part; literal_prefix and ObjectKey decide what a prefix may be
 rust/crates/recovery-proof/src/cell.rs	outside_scope	shell	puts one fixed error together
-rust/crates/recovery-proof/src/cell.rs	point	shell	pass_empty decides whether the pass stands; each database keeps the cut of the point before or is named without one
+rust/crates/recovery-proof/src/cell.rs	point	shell	Checks pass_empty and records the time and cut returned by retained_cut for each missed database in the census.
 rust/crates/recovery-proof/src/cell.rs	select_fence	shell	fence_step decides; each step keeps its own answer
 rust/crates/recovery-proof/src/cell.rs	shipment_prefix	shell	one format of the prefix and the barrier
 rust/crates/recovery-proof/src/cell.rs	sign	shell	Checks the birth binding and attaches its detached signature.

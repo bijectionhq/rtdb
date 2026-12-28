@@ -89,5 +89,19 @@
     "find": "out == !adjacent(before, position)",
     "replace": "out == false",
     "theorem": "link_suffix_gap"
+  },
+  {
+    "name": "a_refused_shipment_takes_the_slot",
+    "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "find": "if accepted { vacant } else { None }",
+    "replace": "if accepted { None } else { vacant }",
+    "theorem": "link_shipment_slot_spec"
+  },
+  {
+    "name": "a_second_miss_replaces_the_original_census",
+    "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "find": "Some(time) => Some((time, row)),",
+    "replace": "Some(time) => Some((census, row)),",
+    "theorem": "link_retained_cut_spec"
   }
 ]

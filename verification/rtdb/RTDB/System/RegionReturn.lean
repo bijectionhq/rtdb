@@ -129,6 +129,27 @@ theorem a_missed_database_keeps_its_original_time (kept : Option Int) (held : Bo
 #print axioms a_valid_manifest_dates_exactly_its_cuts
 #print axioms a_missed_database_keeps_its_original_time
 
+/-- A vacant slot can be filled only by a database the barrier requested and certified. -/
+def shipmentSlot {S : Type} (admitted : Option Bool) (vacant : Option S) : Option S :=
+  if admitted = some true then vacant else none
+
+theorem a_shipment_requires_both_certification_and_vacancy {S : Type}
+    (admitted : Option Bool) (vacant : Option S) (slot : S) :
+    shipmentSlot admitted vacant = some slot ↔ admitted = some true ∧ vacant = some slot := by
+  by_cases h : admitted = some true <;> simp [shipmentSlot, h]
+
+/-- A missed database inherits the cut and its original census time together. -/
+def retainedCut {C : Type} (missed : Option (Option Int)) (census : Int) (cut : Option C) : Option (Int × C) :=
+  cut.bind fun row => (censusTime missed true census).map fun time => (time, row)
+
+theorem a_second_miss_preserves_the_original_cut_and_time {C : Type}
+    (original previous : Int) (cut : Option C) :
+    retainedCut (some (some original)) previous cut = retainedCut none original cut := by
+  cases cut <;> rfl
+
+#print axioms a_shipment_requires_both_certification_and_vacancy
+#print axioms a_second_miss_preserves_the_original_cut_and_time
+
 /-- The source and its settled fence bind the grant independently of its expiry. -/
 def settledGrant (source sameFence successor : Bool) : Prop :=
   source = true ∧ sameFence = true ∧ successor = true

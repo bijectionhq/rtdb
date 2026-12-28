@@ -48,6 +48,14 @@ theorem link_census_time_spec (behind : Option (Option Int)) (held : Bool) (cens
     census_time_spec behind held census = censusTime behind held census := by
   cases behind <;> cases held <;> simp [census_time_spec, censusTime]
 
+theorem link_shipment_slot_spec {S : Type} [Nonempty S] (admitted : Option Bool) (vacant : Option S) :
+    shipment_slot_spec admitted vacant = shipmentSlot admitted vacant := by
+  rcases admitted with _ | (_ | _) <;> rfl
+
+theorem link_retained_cut_spec {C : Type} [Nonempty C] (missed : Option (Option Int)) (census : Int) (cut : Option C) :
+    retained_cut_spec missed census cut = retainedCut missed census cut := by
+  rcases missed with _ | (_ | time) <;> cases cut <;> rfl
+
 theorem link_settled_grant_spec (source sameFence successor : Bool) :
     settled_grant_spec source sameFence successor ↔ settledGrant source sameFence successor := by
   simp [settled_grant_spec, settledGrant, and_assoc]
@@ -55,6 +63,8 @@ theorem link_settled_grant_spec (source sameFence successor : Bool) :
 #print axioms link_census_member_spec
 #print axioms link_retention_matches_spec
 #print axioms link_census_time_spec
+#print axioms link_shipment_slot_spec
+#print axioms link_retained_cut_spec
 #print axioms link_settled_grant_spec
 
 theorem link_observed_point_spec {D : Type} [Nonempty D] (database : D) (version : Nat) (openErase : Option Nat) :

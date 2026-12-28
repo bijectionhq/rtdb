@@ -73,6 +73,28 @@ pub open spec fn census_time_spec(behind: Option<Option<i64>>, held: bool, censu
     }
 }
 
+// lean-link: certified_cut = RTDB.System.RegionReturn.shipmentSlot
+pub open spec fn shipment_slot_spec<T>(admitted: Option<bool>, vacant: Option<T>) -> Option<T> {
+    match admitted {
+        Some(accepted) => if accepted { vacant } else { None },
+        None => None,
+    }
+}
+
+// lean-link: certified_cut = RTDB.System.RegionReturn.retainedCut
+pub open spec fn retained_cut_spec<T>(missed: Option<Option<i64>>, census: i64, cut: Option<T>) -> Option<(i64, T)> {
+    match cut {
+        None => None,
+        Some(row) => match missed {
+            None => Some((census, row)),
+            Some(prior) => match prior {
+                None => None,
+                Some(time) => Some((time, row)),
+            },
+        },
+    }
+}
+
 // lean-link: certified_cut = RTDB.System.RegionReturn.settledGrant
 pub open spec fn settled_grant_spec(source: bool, same_fence: bool, successor: bool) -> bool {
     source && same_fence && successor
@@ -186,6 +208,24 @@ pub fn image_admitted(exact: bool, parked: Option<bool>, timely: bool, placed: b
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (admitted || (!parked && unchanged))))]
 pub fn cut_certified(admitted: bool, parked: bool, unchanged: bool) -> bool {
     if parked { admitted } else { admitted || unchanged }
+}
+
+/// Only the first certified shipment of a database requested at the barrier gets its slot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == shipment_slot_spec(admitted, vacant)))]
+pub(crate) fn shipment_slot<T>(admitted: Option<bool>, vacant: Option<T>) -> Option<T> {
+    match admitted {
+        Some(true) => vacant,
+        _ => None,
+    }
+}
+
+/// Keep a missed database's previous cut together with the time that certified it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == retained_cut_spec(missed, census, cut)))]
+pub(crate) fn retained_cut<T>(missed: Option<Option<i64>>, census: i64, cut: Option<T>) -> Option<(i64, T)> {
+    match (census_time(missed, cut.is_some(), census), cut) {
+        (Some(at), Some(held)) => Some((at, held)),
+        _ => None,
+    }
 }
 
 /// Whether a pass certified nothing although its census names a database.
@@ -394,6 +434,25 @@ pub fn manifest_selected(selected: Option<&[u8; 32]>, candidate: &[u8; 32]) -> b
         i += 1;
     }
     true
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_a_requested_certified_shipment_gets_a_vacant_slot() {
+    assert_eq!(shipment_slot(None, Some(7)), None);
+    assert_eq!(shipment_slot(Some(false), Some(7)), None);
+    assert_eq!(shipment_slot(Some(true), None::<u8>), None);
+    assert_eq!(shipment_slot(Some(true), Some(7)), Some(7));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn repeated_misses_never_redate_a_retained_cut() {
+    assert_eq!(retained_cut(None, 11, Some(42)), Some((11, 42)));
+    assert_eq!(retained_cut(Some(Some(7)), 11, Some(42)), Some((7, 42)));
+    assert_eq!(retained_cut(Some(None), 11, Some(42)), None);
+    assert_eq!(retained_cut(Some(Some(7)), 11, None::<u8>), None);
+    assert_eq!(retained_cut(None, 11, None::<u8>), None);
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

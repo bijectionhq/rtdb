@@ -108,6 +108,20 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 
+    def test_cell_shipment_and_retention(self):
+        shipment = "a shipment uses the barrier and vacant slot of the same database"
+        retained = "each missed database retains its own cut and original census together"
+        for law, original, mutant in (
+            (shipment, "self.asked(cut.bucket.database)", "self.asked(Uuid::nil())"),
+            (shipment, "held.entry(cut.bucket.database)", "held.entry(Uuid::nil())"),
+            (shipment, "step::shipment_slot(admitted, vacant)", "step::shipment_slot(Some(true), vacant)"),
+            (retained, "point.behind.get(&database)", "point.behind.get(&Uuid::nil())"),
+            (retained, "missed, point.census.0, point.cut_of(database)", "missed, self.census.0, point.cut_of(database)"),
+            (retained, "point.cut_of(database)", "point.cut_of(Uuid::nil())"),
+            (retained, "behind.insert(database, kept.map(|(census, _)| Timestamp(census)))", "behind.insert(database, None)"),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
+
     def test_retained_census_time_and_cut(self):
         check = "every missed census time is checked against the cut of the same database"
         lookup = "the census lookup uses the requested database for both the missed entry and the cut"

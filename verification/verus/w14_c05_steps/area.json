@@ -66,6 +66,8 @@
     "proof::cell_step::pass_empty": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::census_member": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::census_time": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::shipment_slot": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+    "proof::cell_step::retained_cut": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::retention_matches": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::loss_declared": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::settled_grant": "rust/crates/recovery-proof/src/cell/cell_step.rs",
@@ -122,6 +124,40 @@
         {
           "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
           "function": "census_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_uncertified_shipment": {
+      "defect": "A requested database fills its slot despite failing certification.",
+      "mutate": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "find": "Some(true) => vacant,",
+          "replace": "Some(_) => vacant,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "function": "shipment_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_miss_redates_cut": {
+      "defect": "A missed database takes the time of a later pass that did not certify it.",
+      "mutate": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "find": "Some((at, held)),",
+          "replace": "Some((census, held)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
+          "function": "retained_cut",
           "category": "postcondition not satisfied"
         }
       ]
