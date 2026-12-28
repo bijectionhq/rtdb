@@ -357,7 +357,7 @@ class ReclamationShellTests(ShellCase):
             ("nothing is concluded before the content is gone, and the record names what was missing then",
              "let mut destroyed = word::issuer_destroyed(gone, missing.iter().any(|line| matches!(line, MissingLine::LostRegion { .. })));", "let mut destroyed = gone;"),
             ("content is gone once no object is stored and the last lease on a key of the log is past",
-             "Ok(leased_until.judge(self.time.witness_scope().await?) == DeadlineVerdict::Past)", "Ok(true)"),
+             "Ok(leased_until.judge(self.time.observe().await?) == Verdict::Past)", "Ok(true)"),
             ("a patch with a reader counts as read, and so does one that cannot be judged",
              "                Ok(Reader::Found(_)) => { found.read = true; }\n                Ok(Reader::Absent(_)) => { found.unread.insert(patch); }\n",
              "                Ok(Reader::Found(_)) => {}\n                Ok(Reader::Absent(_)) => { found.unread.insert(patch); }\n"),

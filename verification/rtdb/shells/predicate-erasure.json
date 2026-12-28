@@ -143,7 +143,7 @@
         "rust/crates/database/src/read_progress.rs"
       ],
       "require": {
-        "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one": "(?s)let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return database\\.require_region\\(\\) \\};\\s*let witnessed = match keeper_time \\{\\s*Some\\(time\\) => time\\.witness_scope\\(\\)\\.await,\\s*None => Err\\(Anomaly::from_code\\(rtdb_log::errors::UNWITNESSED, \"no seat\"\\)\\),.*?Ok\\(now\\) => \\{\\s*require_within\\(deadline, now\\.witnessed_upper\\(\\)\\)\\?;\\s*database\\.require_region\\(\\)\\s*\\}\\s*Err\\(error\\) => Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
+        "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one": "(?s)let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return database\\.require_region\\(\\) \\};\\s*let witnessed = match keeper_time \\{\\s*Some\\(time\\) => time\\.time_window\\(\\)\\.await,\\s*None => Err\\(Anomaly::from_code\\(rtdb_log::errors::UNWITNESSED, \"no seat\"\\)\\),.*?Ok\\(now\\) => \\{\\s*require_within\\(deadline, rtdb_domain::lapse::WitnessedUpper::from_widened\\(now\\.upper\\(\\)\\)\\)\\?;\\s*database\\.require_region\\(\\)\\s*\\}\\s*Err\\(error\\) => Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
       }
     },
     {
@@ -151,7 +151,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "the disposal incident uses the keeper interval upper bound or pages unwitnessed": "fn\\s+within_margin\\(time:\\s+&KeeperTime,\\s+erase_by:\\s+Timestamp\\)\\s+->\\s+bool\\s+\\{\\s+deadline::pages\\(Some\\(paging_from\\(erase_by\\)\\.0\\),\\s*time\\.witness_scope\\(\\)\\.await\\.ok\\(\\)\\.map\\(\\|now\\|\\s*now\\.upper\\(\\)\\.0\\)\\)\\s+\\}[\\s\\S]*?Timestamp\\(member_due::before\\(erase_by\\.0,\\s+member_due::MARGIN\\)\\)"
+        "the disposal incident uses the keeper interval upper bound or pages unwitnessed": "fn\\s+within_margin\\(time:\\s+&std::sync::Arc<dyn\\s+rtdb_log::RtdbLog>,\\s+erase_by:\\s+Timestamp\\)\\s+->\\s+bool\\s+\\{\\s+deadline::pages\\(Some\\(paging_from\\(erase_by\\)\\.0\\),\\s*time\\.observe\\(\\)\\.await\\.ok\\(\\)\\.map\\(\\|now\\|\\s*now\\.upper\\(\\)\\.0\\)\\)\\s+\\}[\\s\\S]*?Timestamp\\(member_due::before\\(erase_by\\.0,\\s+member_due::MARGIN\\)\\)"
       }
     },
     {

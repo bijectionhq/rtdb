@@ -957,15 +957,15 @@ class LogShellTests(ShellCase):
             ("let Some(required) = history_floor_step::collection_target(raised.position, history.in_force.position, history.collected_before)",
              "let Some(required) = history_floor_step::collection_target(raised.position, raised.position, history.collected_before)"),
             ("reader.writer_for_root(log, head, &root, history).await", "Ok(HistoryWriter::NotNeeded)"),
-            ("if row.through() >= checkpoint.through { return Ok(HistoryWriter::NotNeeded); }", ""),
-            ("_ => LogCheck::Open { owed: row.is_owed() },", "_ => LogCheck::Open { owed: false },"),
+            ("if row.through() >= through && !row.is_owed() { return Ok(HistoryWriter::NotNeeded); }", ""),
+            ("None => LogCheck::Open { owed: row.is_owed() },", "None => LogCheck::Open { owed: false },"),
             ("LogCheck::Parked { accounted, named }", "LogCheck::Parked { accounted: true, named: true }"),
-            ("candidate.0, already_collected.0, settled.0, bound.0", "candidate.0, already_collected.0, settled.0, candidate.0"),
-            ("Version(required), Version(history.collected_before), settled_lsn, archive_bound,",
-             "Version(required), Version(history.collected_before), settled_lsn, settled_lsn,"),
+            ("candidate.0, already_collected.0, first_retained, archive_bound", "candidate.0, already_collected.0, first_retained, candidate.0"),
+            ("Version(required), Version(history.collected_before), first.position, archive_bound,",
+             "Version(required), Version(history.collected_before), first.position, first.position,"),
             ("root.root_publish.writer_history_floor, position, Some(root.root_publish.reader_lease_floor.0), time.0,",
              "root.root_publish.writer_history_floor, position, None, time.0,"),
-            (".unreadable_through(now).0", ".through().0"),
+            (".first_retained(now);", ".first_retained(Observation { lower: now.upper(), upper: now.upper() });"),
         ):
             self.check_rejected_replacements("restorable-floor",
                 "the collection receipt is bounded by the settled segment frontier", original, (mutant,))
@@ -1235,8 +1235,8 @@ class LogShellTests(ShellCase):
             ("the cell collection bridge forwards the same log and head", "self.reach.collect(&self.erasure_for(floor), log, head).await",
              "self.reach.collect(&self.erasure_for(floor), log, &log.head().await.map_err(rtdb_log::log_error)?).await"),
             ("the collection seam forwards the same log and head",
-             "Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, head)",
-             "Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, &log.head().await.map_err(rtdb_log::log_error)?)"),
+             "Reclamation::over(storage, Arc::clone(&log.log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, head)",
+             "Reclamation::over(storage, Arc::clone(&log.log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, &log.head().await.map_err(rtdb_log::log_error)?)"),
             ("collection gets its database from the log whose head it used, and a damaged loss is never collected as a drop",
              "        log.check_head(&head.value).map_err(rtdb_log::log_error)?;\n        let lost = match", "        let lost = match"),
             ("collection gets its database from the log whose head it used, and a damaged loss is never collected as a drop",
@@ -1573,7 +1573,7 @@ class LogShellTests(ShellCase):
         )
 
     def test_terminal_disposal_cannot_substitute_the_local_clock_for_keeper_time(self):
-        witnessed = "self.time.witness_scope().await.ok().map(|now| Witness { lower: now.lower(), upper: now.upper() })"
+        witnessed = "self.time.observe().await.ok().map(|now| Witness { lower: now.lower(), upper: now.upper() })"
         self.check_rejected_replacements(
             "terminal-disposal", "only a committed disposal or whole-database destroy releases the hold before the time check",
             witnessed, ("Some(Witness { lower: (self.storage.options().clock)(), upper: (self.storage.options().clock)() })",),

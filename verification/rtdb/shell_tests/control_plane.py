@@ -4919,7 +4919,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the restored cut carries the checkpoint LSN to the adapter",
              "pub source_through: Lsn,", "pub source_through: u64,"),
             ("the restored cut carries the checkpoint LSN to the adapter",
-             "self.source_through.next().ok_or_else(rtdb_log::segment_log::log_exhausted)",
+             "self.source_through.next().ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_EXHAUSTED, \"The log has no next position\"))",
              "Ok(self.source_through)"),
             ("the restored cut writes the physical checkpoint and the logical marker into their wire fields",
              "source_through: cut.source_through.0,", "source_through: cut.mark.at.0,"),
