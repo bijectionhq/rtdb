@@ -108,11 +108,14 @@ fn arc_length(p: Pos, q: Pos, work: &mut GeometryWork) -> Result<f64, GeometryRe
     })
 }
 
-/// The longitude turn, in degrees in (−180, 180], from p to q.
+/// The turn between named meridians in (−180, 180] degrees. Away from a
+/// pole only its magnitude is used, since the arc fixes the sign.
 fn turn(p: Pos, q: Pos) -> f64 {
-    let d = (q[0] - p[0]).rem_euclid(360.0);
+    let d = (q[0] - p[0]) % 360.0;
     if d > 180.0 {
         d - 360.0
+    } else if d <= -180.0 {
+        d + 360.0
     } else {
         d
     }
@@ -139,6 +142,8 @@ pub(crate) fn surface_area(frame: &CoordinateFrame) -> f64 {
 /// area differs between the frames. An arc from or to a pole runs along a
 /// meridian; an arc over a pole is two meridians joined by a half turn there.
 pub(crate) fn arc_zone(frame: &CoordinateFrame, p: Pos, q: Pos, work: &mut GeometryWork) -> Result<(f64, f64), GeometryRefusal> {
+    use crate::topology::{arc_turn, ArcTurn};
+
     work.charge(1)?;
     if step::pole_turn(p[1].abs() == 90.0, p[1] == q[1]) {
         // Two longitudes of one pole: the boundary turns there.
@@ -148,36 +153,34 @@ pub(crate) fn arc_zone(frame: &CoordinateFrame, p: Pos, q: Pos, work: &mut Geome
     if step::meridian(p[1].abs() == 90.0, q[1].abs() == 90.0) {
         return Ok((0.0, 0.0));
     }
-    let d = turn(p, q);
-    if d == 0.0 {
-        return Ok((0.0, 0.0));
-    }
-    if d == 180.0 {
-        let pole = if arcs::arc_bounds(p, q)[3] >= 90.0 {
-            90.0_f64
-        } else {
-            -90.0
-        };
-        return Ok((zone_per_radian(frame, pole.to_radians()) * std::f64::consts::PI, d));
-    }
-    swept_zone(frame, p, q, d, work)
+    let (a, b) = (arcs::direction(p), arcs::direction(q));
+    let d = match arc_turn(a, b, work)? {
+        ArcTurn::Meridian => return Ok((0.0, 0.0)),
+        ArcTurn::Pole(pole) => {
+            return Ok((zone_per_radian(frame, pole.to_radians()) * std::f64::consts::PI, 180.0));
+        },
+        ArcTurn::East => turn(p, q).abs(),
+        ArcTurn::West => -turn(p, q).abs(),
+    };
+    swept_zone(frame, a, b, p[0].to_radians(), d, work)
 }
 
-
-fn swept_zone(frame: &CoordinateFrame, p: Pos, q: Pos, d: f64, work: &mut GeometryWork) -> Result<(f64, f64), GeometryRefusal> {
+fn swept_zone(
+    frame: &CoordinateFrame, a: arcs::Vector, b: arcs::Vector, start: f64, d: f64, work: &mut GeometryWork,
+) -> Result<(f64, f64), GeometryRefusal> {
     // On the auxiliary sphere the arc's plane, normal n, gives
     // tan β = −(n_x cos λ + n_y sin λ) / n_z along it; tan φ = tan β / (1 − f).
-    let (a, b) = (arcs::direction(p), arcs::direction(q));
+    // Keep the product residuals as in arcs::arc_normal. Rounding both
+    // products first can erase the nonzero longitude determinant.
+    let minor = |x: f64, y: f64, z: f64, w: f64| {
+        let zw = z * w;
+        libm::fma(x, y, -zw) + libm::fma(-z, w, zw)
+    };
     let n = [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
+        minor(a[1], b[2], a[2], b[1]),
+        minor(a[2], b[0], a[0], b[2]),
+        minor(a[0], b[1], a[1], b[0]),
     ];
-    if n[2] == 0.0 {
-        // A meridian plane: an equator crossing at a fixed longitude.
-        return Ok((0.0, d));
-    }
-    let start = p[0].to_radians();
     let zone = integral(
         start,
         start + d.to_radians(),
@@ -509,6 +512,53 @@ mod tests {
             Coords::Polygons(vec![vec![ring.to_vec()]]),
             GeometrySpace::wgs84_xy(),
         ))
+    }
+
+    #[test]
+    fn near_half_turns_sweep_the_arc_without_adding_a_polar_sector() -> anyhow::Result<()> {
+        let mut work = GeometryWork::default();
+        let frame = CoordinateFrame::Wgs84;
+        let tolerance = 1e-12 * surface_area(&frame);
+        // The split vertex lies on the limiting arc. The second ring keeps both poles on its left.
+        for (p, q, r, split, polar_degrees) in [
+            ([180.0, 0.0], [-1e-14, 0.0], [-90.0, 45.0], [-90.0, 0.0], 0.0),
+            ([180.0, 10.0], [-1e-14, 10.0], [-90.0, 60.0], [0.0, 90.0], 720.0),
+            ([0.0, 10.0], [179.999_999_999_999_5, -10.0], [90.0, 45.0], [90.0, 0.0], 0.0),
+        ] {
+            let (zone, forward) = arc_zone(&frame, p, q, &mut work)?;
+            let (back_zone, backward) = arc_zone(&frame, q, p, &mut work)?;
+            assert!(forward > 0.0 && backward == -forward, "{p:?} {q:?} {forward} {backward}");
+            assert!((zone + back_zone).abs() < tolerance, "{p:?} {q:?} {zone} {back_zone}");
+
+            let expected = measure(&polygon(&[p, split, q, r, p])?, Measurement::Area, &mut work)?;
+            let triangle = polygon(&[p, q, r, p])?;
+            let direct = measure(&triangle, Measurement::Area, &mut work)?;
+            let collection = Geometry::new(
+                crate::Kind::GeometryCollection,
+                Coords::Collection(vec![triangle]),
+                GeometrySpace::wgs84_xy(),
+            );
+            assert_eq!(crate::topology::degrees_at_the_poles(&collection, &mut work)?, polar_degrees);
+            let boundary = measure(&collection, Measurement::Area, &mut work)?;
+            assert!((direct - expected).abs() < tolerance, "{p:?} {q:?} {direct} {expected}");
+            assert!((boundary - direct).abs() < tolerance, "{p:?} {q:?} {boundary} {direct}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn opposite_meridians_turn_at_the_pole_toward_which_the_arc_leaves() -> anyhow::Result<()> {
+        let frame = CoordinateFrame::Wgs84;
+        let quarter = surface_area(&frame) / 4.0;
+        let mut work = GeometryWork::default();
+        for (latitude, expected) in [(80.0, quarter), (-80.0, -quarter)] {
+            let p = [10.0, latitude];
+            let q = [-170.0, 70.0];
+            for (a, b) in [(p, q), (q, p)] {
+                assert_eq!(arc_zone(&frame, a, b, &mut work)?, (expected, 180.0));
+            }
+        }
+        Ok(())
     }
 
     /// The area of a collection is that of its parts less what they share, and

@@ -5,16 +5,12 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::{Pos, boxes::{HALF_TURN, POLE}, float::{at_most, greatest, lowered, raised}};
+use crate::{Pos, boxes::POLE, float::{at_most, greatest, lowered}};
 
 #[cfg(verus_keep_ghost)]
 use crate::{boxes::south_pole, float::{ieee, in_order, number, one_is_at_most, ordered_are_numbers}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// How far from half a turn the longitudes of an edge over a pole may lie: far above the rounding of a longitude, far below
-/// any edge's width.
-const SLACK_DEGREES: f64 = 1e-12;
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -69,8 +65,7 @@ proof fn in_more(runs: Seq<(f64, f64)>, run: (f64, f64), x: f64)
 
 }
 
-/// The latitude of the pole that an edge runs over or ends at, if any: it runs along meridians there. An edge over a pole has
-/// its ends half a turn apart, `turned` being the way east from one to the other, and passes the pole on the ends' side.
+/// The latitude of a polar endpoint, if any. The caller tests the open arc for a crossing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires ieee(),
     ensures exists|south: f64| #[trigger] south_pole(south) && {
@@ -80,19 +75,13 @@ proof fn in_more(runs: Seq<(f64, f64)>, run: (f64, f64), x: f64)
         &&& out is None ==> !at_a_pole(p@[1], south) && !at_a_pole(q@[1], south)
     },
 ))]
-pub(super) fn pole_of(p: Pos, q: Pos, turned: f64) -> Option<f64> {
+pub(super) fn pole_of(p: Pos, q: Pos) -> Option<f64> {
     let south = lowered(0.0, POLE);
     #[cfg(verus_keep_ghost)]
     proof! { assert(south_pole(south)); }
     if at_most(POLE, p[1]) || at_most(p[1], south) { return Some(p[1]); }
     if at_most(POLE, q[1]) || at_most(q[1], south) { return Some(q[1]); }
-    if !at_most(lowered(HALF_TURN, SLACK_DEGREES), turned) || !at_most(turned, raised(HALF_TURN, SLACK_DEGREES)) { return None; }
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(0.0f64.ieee_le(0.0f64) && 0.0f64.ieee_le(90.0f64) && 90.0f64.ieee_le(1e308f64)) by (bit_vector);
-        ordered_are_numbers(south, 0.0f64);
-    }
-    Some(if at_most(raised(p[1], q[1]), 0.0) { south } else { POLE })
+    None
 }
 
 /// Whether an area lies east of the edge by which its boundary reaches a pole, or leaves it. Left of an edge that goes north to
@@ -201,11 +190,9 @@ mod tests {
     }
 
     #[test]
-    fn an_edge_over_a_pole_is_told_by_its_longitudes() {
-        assert_eq!(pole_of([10.0, 80.0], [-170.0, 70.0], 180.0), Some(90.0));
-        assert_eq!(pole_of([10.0, -80.0], [-170.0, 70.0], 180.0), Some(-90.0));
-        assert_eq!(pole_of([10.0, 80.0], [20.0, 90.0], 10.0), Some(90.0));
-        assert_eq!(pole_of([10.0, 80.0], [20.0, 70.0], 10.0), None);
-        assert_eq!(pole_of([10.0, 80.0], [-170.0, 70.0], 180.0 + 2e-12), None);
+    fn polar_endpoints_are_told_by_their_latitudes() {
+        assert_eq!(pole_of([10.0, -90.0], [20.0, 70.0]), Some(-90.0));
+        assert_eq!(pole_of([10.0, 80.0], [20.0, 90.0]), Some(90.0));
+        assert_eq!(pole_of([10.0, 80.0], [-170.0, 70.0]), None);
     }
 }

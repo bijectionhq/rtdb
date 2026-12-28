@@ -838,9 +838,44 @@ pub(crate) struct BoundaryPiece {
     pub twice_area: Rational,
 }
 
+pub(crate) enum ArcTurn {
+    East,
+    West,
+    Meridian,
+    Pole(f64),
+}
+
+/// The minor arc between two nonpolar directions. Even a turn that rounds
+/// to 180 degrees has an east or west side unless the plane contains the axis.
+pub(crate) fn arc_turn(a: Vector, b: Vector, work: &mut GeometryWork) -> Result<ArcTurn, GeometryRefusal> {
+    if a[0] == b[0] && a[1] == b[1] {
+        return Ok(ArcTurn::Meridian);
+    }
+    let eastward = arcs::exact_sign(a, b, [0.0, 0.0, 1.0], work)?;
+    if eastward > 0 {
+        return Ok(ArcTurn::East);
+    }
+    if eastward < 0 {
+        return Ok(ArcTurn::West);
+    }
+    // With exactly collinear horizontal directions, a negative dot product
+    // alone distinguishes opposite meridians from the same meridian.
+    if a[0] * b[0] + a[1] * b[1] < 0.0 {
+        let north = arcs::descent(a, b, a, work)? < 0;
+        return Ok(ArcTurn::Pole(if north { 90.0 } else { -90.0 }));
+    }
+    Ok(ArcTurn::Meridian)
+}
+
 /// The pole an edge runs over or ends at, if any.
-fn pole_of((p, q): (Pos, Pos)) -> Option<f64> {
-    poles::pole_of(p, q, (q[0] - p[0]).rem_euclid(360.0))
+fn pole_of(edge: &Edge, work: &mut GeometryWork) -> Result<Option<f64>, GeometryRefusal> {
+    if let Some(pole) = poles::pole_of(edge.raw.0, edge.raw.1) {
+        return Ok(Some(pole));
+    }
+    Ok(match arc_turn(edge.start, edge.end, work)? {
+        ArcTurn::Pole(pole) => Some(pole),
+        ArcTurn::Meridian | ArcTurn::East | ArcTurn::West => None,
+    })
 }
 
 /// How far, in degrees, the sectors cover a turn: each runs east from its
@@ -883,7 +918,7 @@ fn pole_sides(shape: &Shape, pole: f64, work: &mut GeometryWork) -> Result<Vec<[
     let mut sides: Vec<[Vec<f64>; 2]> = vec![[Vec::new(), Vec::new()]; shape.polygons.len()];
     for (id, edge) in shape.edges.iter().enumerate() {
         let (Some(polygon), Some(left)) = (shape.polygon_of(id), shape.interior_left(id)) else { continue };
-        if pole_of(edge.raw) != Some(pole) {
+        if pole_of(edge, work)? != Some(pole) {
             continue;
         }
         work.allocate(2 * std::mem::size_of::<f64>())?;
@@ -1115,7 +1150,7 @@ fn boundary_piece(
         start,
         end: finish,
         interior_left: sides.left,
-        along_meridians: geographic && pole_of(edge.raw).is_some(),
+        along_meridians: geographic && pole_of(edge, work)?.is_some(),
         rounding_error_m: start_error.max(end_error),
         twice_area,
     })

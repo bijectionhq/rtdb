@@ -19079,7 +19079,7 @@ rust/crates/geometry/src/lib.rs	write_value	shell	writes one `serde_json::Value`
 rust/crates/geometry/src/measure.rs	add_boundary_piece	shell	adds what measure_w29_step::piece_area says of a piece
 rust/crates/geometry/src/measure.rs	arc_frame	shell	takes the frame of an arc and refuses antipodal ends
 rust/crates/geometry/src/measure.rs	arc_length	shell	integrates the line element of the ellipsoid along an arc
-rust/crates/geometry/src/measure.rs	arc_zone	shell	takes polar turns and meridians by measure_step::pole_turn and meridian, and integrates the rest
+rust/crates/geometry/src/measure.rs	arc_zone	shell	handles polar endpoints and integrates the sweep or polar turn selected by topology::arc_turn
 rust/crates/geometry/src/measure.rs	boundary_area	shell	closes a boundary sum by the frame: exact and scaled, or with its poles and clamped to the surface
 rust/crates/geometry/src/measure.rs	boundary_measure	shell	adds the pieces of a boundary and passes the sum through finite
 rust/crates/geometry/src/measure.rs	direct_measure	shell	takes the sum that measure_w29_step::direct_sum names and passes it through finite
@@ -19091,7 +19091,7 @@ rust/crates/geometry/src/measure.rs	line_measure	shell	adds the edges of the lin
 rust/crates/geometry/src/measure.rs	measure	shell	takes the boundary where measure_step::use_boundary says so, else the direct sum
 rust/crates/geometry/src/measure.rs	ring_area	shell	takes the planar shoelace sum or the geographic area by the frame
 rust/crates/geometry/src/measure.rs	surface_area	shell	takes the zone area of both hemispheres over a whole turn
-rust/crates/geometry/src/measure.rs	swept_zone	shell	integrates the zone area below one arc in the plane of its normal
+rust/crates/geometry/src/measure.rs	swept_zone	shell	integrates the zone area in the arc plane using compensated products for its normal
 rust/crates/geometry/src/measure.rs	turn	shell	reduces a difference of longitudes to a half turn either way
 rust/crates/geometry/src/measure.rs	zone_per_radian	shell	takes the zone area of the frame, a sphere or WGS84
 rust/crates/geometry/src/offset.rs	adjust	shell	hands an outer trial to pushed_out and an inner one to pulled_in
@@ -19473,6 +19473,7 @@ rust/crates/geometry/src/topology.rs	add_pole_sides	shell	coordinates exact arc 
 rust/crates/geometry/src/topology.rs	aligned	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	antipodal_edge	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	arc_box	shell	coordinates exact arc predicates and charges the geometry work account
+rust/crates/geometry/src/topology.rs	arc_turn	shell	distinguishes longitude sweeps, meridians and pole crossings by exact orientation and descent
 rust/crates/geometry/src/topology.rs	area	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	area_relation	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	beside	shell	coordinates exact arc predicates and charges the geometry work account
@@ -19506,7 +19507,7 @@ rust/crates/geometry/src/topology.rs	part_contacts	shell	coordinates exact arc p
 rust/crates/geometry/src/topology.rs	parts_overlap	shell	checks contacts then vertex containment before refining intersecting pieces
 rust/crates/geometry/src/topology.rs	piece_middle	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	point_box	shell	coordinates exact arc predicates and charges the geometry work account
-rust/crates/geometry/src/topology.rs	pole_of	shell	coordinates exact arc predicates and charges the geometry work account
+rust/crates/geometry/src/topology.rs	pole_of	shell	checks polar endpoints and the pole crossed by the original edge through arc_turn
 rust/crates/geometry/src/topology.rs	pole_sides	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	polygon_area	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	polygon_defect	shell	drives PolygonCheck with exact ring queries and reports the resulting defect

@@ -8,6 +8,11 @@ use "./read.allium" as read
 -- Native values and ISO WKB are admitted in the declared coordinate space under the same geometry tier.
 -- Admission preserves kind, dimensions, typed empties and the distinction between absent geometry and unknown position accuracy.
 -- Exact evaluation and its portable binding use the same operation arity, operand rules and typed refusals.
+-- Geographic area uses the same edge turns for a polygon and the exposed boundary of a collection.
+-- Between nonpolar endpoints an edge crosses a pole only when its auxiliary directions are exactly coplanar with the polar axis and lie on opposite meridians.
+-- The initial tangent selects the crossed pole.
+-- Otherwise the exact orientation about the axis gives the direction of the longitude sweep even when its magnitude rounds to half a turn.
+-- Such a sweep contributes no boundary sector at either pole.
 -- Request decoding and operand count checks report InvalidGeometry on failure.
 -- A work limit reached during evaluation preserves the bound and usage in the reply.
 -- Raster declarations require a valid coordinate frame and at least one uniquely named band.
