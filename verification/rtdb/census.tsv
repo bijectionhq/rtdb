@@ -1524,14 +1524,14 @@ rust/crates/domain/src/table_versions/expected.rs	rust/crates/domain	kernel	7	6	
 rust/crates/domain/src/table_versions/mask.rs	rust/crates/domain	kernel	6	6	0	0	0	0	0	0	0	0	6	0	table_versions
 rust/crates/domain/src/table_versions/stated_step.rs	rust/crates/domain	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w18_c07_steps
 rust/crates/domain/src/table_versions/table_versions_w41_step.rs	rust/crates/domain	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w41_c04_steps
-rust/crates/domain/src/tenant.rs	rust/crates/domain	kernel+test	53	0	0	10	0	0	0	35	6	2	0	0	-
+rust/crates/domain/src/tenant.rs	rust/crates/domain	kernel+test	52	0	0	10	0	0	0	34	6	2	0	0	-
 rust/crates/domain/src/tenant/layout.rs	rust/crates/domain	kernel	2	0	1	0	0	0	0	0	0	1	1	0	-
 rust/crates/domain/src/tenant/renaming.rs	rust/crates/domain	kernel	4	1	0	0	0	0	0	0	0	3	1	0	audience_renaming
 rust/crates/domain/src/tenant/tenant_step.rs	rust/crates/domain	kernel	18	11	6	0	0	0	0	0	0	1	17	0	w15_c02_steps
 rust/crates/domain/src/typed_tables.rs	rust/crates/domain	kernel	9	0	0	3	0	0	0	6	0	0	0	0	-
 rust/crates/domain/src/typed_tables/declared_name.rs	rust/crates/domain	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	declared_name;named_keys;table_names
 rust/crates/domain/src/typed_tables/table_name.rs	rust/crates/domain	kernel+test	8	6	0	0	0	0	0	0	2	0	6	0	named_keys
-rust/crates/domain/src/typed_tables/table_names.rs	rust/crates/domain	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	named_keys;table_names
+rust/crates/domain/src/typed_tables/table_names.rs	rust/crates/domain	kernel+test	7	5	0	0	0	0	0	0	2	0	5	0	named_keys;table_names
 rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs	rust/crates/domain	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w40_c02_steps
 rust/crates/dr-export/src/image_export.rs	rust/crates/dr-export	kernel	16	0	0	0	0	0	0	16	0	0	0	0	-
 rust/crates/dr-export/src/image_export/cut_step.rs	rust/crates/dr-export	kernel+test	5	1	1	0	0	0	0	0	2	1	2	0	opening_step;w19_c01_steps
