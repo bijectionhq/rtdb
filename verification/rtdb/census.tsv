@@ -429,8 +429,8 @@ rust/crates/blob/src/probe.rs	rust/crates/blob	kernel+test	48	0	0	9	0	0	0	34	5	0
 rust/crates/blob/src/probe_step.rs	rust/crates/blob	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w15_c06_steps
 rust/crates/blob/src/profile.rs	rust/crates/blob	kernel	16	0	0	4	0	0	0	7	0	5	0	0	-
 rust/crates/blob/src/profile_step.rs	rust/crates/blob	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w25_c17_steps
-rust/crates/blob/src/provider.rs	rust/crates/blob	kernel+test	51	0	0	3	0	0	0	39	8	1	0	0	-
-rust/crates/blob/src/provider/provider_w47_step.rs	rust/crates/blob	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w47_a01_steps
+rust/crates/blob/src/provider.rs	rust/crates/blob	kernel+test	54	0	0	3	0	0	0	39	11	1	0	0	-
+rust/crates/blob/src/provider/provider_w47_step.rs	rust/crates/blob	kernel	15	13	0	0	0	0	0	0	0	2	13	0	w47_a01_steps
 rust/crates/blob/src/provider/versions.rs	rust/crates/blob	kernel+test	10	0	0	0	0	0	0	7	3	0	0	0	-
 rust/crates/blob/src/provider/versions/versions_w51_step.rs	rust/crates/blob	kernel	6	5	0	0	0	0	0	0	0	1	5	0	w51_a02_steps
 rust/crates/blob/src/publish.rs	rust/crates/blob	kernel+test	17	0	0	0	0	0	0	14	1	2	0	0	-
@@ -1161,8 +1161,8 @@ rust/crates/client/src/answers/answers_w40_step.rs	rust/crates/client	kernel	5	3
 rust/crates/client/src/arrow/admission.rs	rust/crates/client	kernel+test	8	0	0	0	0	0	0	4	4	0	0	0	-
 rust/crates/client/src/arrow/admission/reply_step.rs	rust/crates/client	kernel	20	0	14	0	0	0	0	0	0	6	14	0	-
 rust/crates/client/src/arrow/arrow_w39_step.rs	rust/crates/client	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w39_c01_steps
-rust/crates/client/src/arrow/refusal.rs	rust/crates/client	kernel	5	0	0	0	0	0	0	4	0	1	0	0	-
-rust/crates/client/src/arrow/refusal/refusal_step.rs	rust/crates/client	kernel+test	13	5	4	0	0	0	0	0	1	3	9	0	analytical_admission
+rust/crates/client/src/arrow/refusal.rs	rust/crates/client	kernel	8	0	0	0	0	0	0	8	0	0	0	0	-
+rust/crates/client/src/arrow/refusal/refusal_step.rs	rust/crates/client	kernel+test	16	6	4	0	0	0	0	0	2	4	10	0	analytical_admission
 rust/crates/client/src/arrow/request_step.rs	rust/crates/client	kernel	4	2	0	0	0	0	0	0	0	2	2	0	analytical_admission
 rust/crates/client/src/arrow/tests.rs	rust/crates/client	test	28	0	0	0	0	0	0	0	28	0	0	0	-
 rust/crates/client/src/caller/caller_w40_step.rs	rust/crates/client	kernel	6	4	0	0	0	0	0	0	0	2	4	0	w40_c05_steps
@@ -1922,9 +1922,9 @@ rust/crates/fold-persisted/src/catalog/pages/section_sizes_w43_step.rs	rust/crat
 rust/crates/fold-persisted/src/catalog/pages/series.rs	rust/crates/fold-persisted	kernel	29	0	0	5	0	0	0	23	0	1	0	0	-
 rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs	rust/crates/fold-persisted	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w39_c04_steps;w40_c02_steps
 rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs	rust/crates/fold-persisted	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w43_a09_steps
-rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	rust/crates/fold-persisted	kernel+test	46	0	0	2	0	0	0	39	4	1	0	0	-
+rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	rust/crates/fold-persisted	kernel+test	47	0	0	2	0	0	0	39	5	1	0	0	-
 rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs	rust/crates/fold-persisted	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w39_c01_steps
-rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs	rust/crates/fold-persisted	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w43_a02_steps
+rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs	rust/crates/fold-persisted	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w43_a02_steps
 rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	rust/crates/fold-persisted	kernel+test	39	0	0	0	0	0	0	36	2	1	0	0	-
 rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs	rust/crates/fold-persisted	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	sketch_drop
 rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs	rust/crates/fold-persisted	kernel	12	10	0	0	0	0	0	0	0	2	10	0	w15_c01_steps

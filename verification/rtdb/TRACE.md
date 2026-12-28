@@ -809,7 +809,7 @@ The table says what is registered. A run record says what passed.
 | [`aggregate_types`](../verus/aggregate_types/area.json) | 7 | 9 | `rust/crates/query-operators/src/aggregate_types.rs`, `rust/crates/sql/src/expression/sum_step.rs` |
 | [`algebra`](../verus/algebra/area.json) | 46 | 18 | `rust/crates/value/src/algebra/cut.rs`, `rust/crates/value/src/algebra/fold.rs`, `rust/crates/value/src/algebra/heap.rs`, `rust/crates/value/src/algebra/join.rs`, `rust/crates/value/src/algebra/members.rs` |
 | [`aligned_frame`](../verus/aligned_frame/area.json) | 16 | 17 | `rust/crates/value/src/aligned/layout.rs`, `rust/crates/value/src/aligned_step.rs` |
-| [`analytical_admission`](../verus/analytical_admission/area.json) | 37 | 53 | `rust/crates/client/src/arrow/admission/reply_step.rs`, `rust/crates/client/src/arrow/refusal/refusal_step.rs`, `rust/crates/client/src/arrow/request_step.rs`, `rust/crates/wire/src/fields_rule.rs` |
+| [`analytical_admission`](../verus/analytical_admission/area.json) | 38 | 54 | `rust/crates/client/src/arrow/admission/reply_step.rs`, `rust/crates/client/src/arrow/refusal/refusal_step.rs`, `rust/crates/client/src/arrow/request_step.rs`, `rust/crates/wire/src/fields_rule.rs` |
 | [`anchored_request`](../verus/anchored_request/area.json) | 4 | 3 | `rust/crates/tx/src/family/request/placed.rs` |
 | [`angular_sectors`](../verus/angular_sectors/area.json) | 30 | 15 | `rust/crates/geometry/src/topology/sectors.rs` |
 | [`anomaly_kind`](../verus/anomaly_kind/area.json) | 7 | 8 | `rust/crates/value/src/error/kind.rs` |
@@ -2312,7 +2312,7 @@ The table says what is registered. A run record says what passed.
 | [`w42_a18_steps`](../verus/w42_a18_steps/area.json) | 3 | 2 | `rust/crates/adapter-services/src/protocol/decode/data_step.rs` |
 | [`w42_a19_steps`](../verus/w42_a19_steps/area.json) | 5 | 3 | `rust/crates/cell/src/peer/ask_step.rs`, `rust/crates/cell/src/peer/node/node_w42_step.rs` |
 | [`w43_a01_steps`](../verus/w43_a01_steps/area.json) | 11 | 5 | `rust/crates/fold-persisted/src/catalog/pages/section_sizes_w43_step.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/revisions_w43_step.rs`, `rust/crates/typed-memory/src/memory/purge_w43_step.rs` |
-| [`w43_a02_steps`](../verus/w43_a02_steps/area.json) | 14 | 10 | `rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs` |
+| [`w43_a02_steps`](../verus/w43_a02_steps/area.json) | 16 | 12 | `rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs` |
 | [`w43_a03_steps`](../verus/w43_a03_steps/area.json) | 9 | 4 | `rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs`, `rust/crates/typed-engine/src/read/read_w43_step.rs` |
 | [`w43_a04_steps`](../verus/w43_a04_steps/area.json) | 6 | 3 | `rust/crates/cell-registers/src/standing/standing_w43_step.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/records/records_w43_step.rs` |
 | [`w43_a05_steps`](../verus/w43_a05_steps/area.json) | 6 | 6 | `rust/crates/value/src/extension.rs`, `rust/crates/value/src/extension_w43_step.rs` |
