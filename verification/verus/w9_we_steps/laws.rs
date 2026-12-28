@@ -176,11 +176,14 @@ fn writer_submission_intake_and_settle_sound(
     depth: usize,
     has_retries: bool,
     owes_frame: bool,
-) {
+) -> (out: (usize, bool))
+    ensures
+        out.0 == (if is_before_pub { 1usize } else { depth }),
+        !out.1 <==> (has_retries || owes_frame),
+{
     let intake = turn_intake_depth(is_before_pub, depth);
     let fast = settle_parts_fast_path(has_retries, owes_frame);
-    assert(intake == (if is_before_pub { 1usize } else { depth }));
-    assert(!fast <==> (has_retries || owes_frame));
+    (intake, fast)
 }
 
 }

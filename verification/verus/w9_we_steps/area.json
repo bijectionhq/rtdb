@@ -1516,6 +1516,23 @@
         }
       ]
     },
+    "w9_sub_settlement_uses_publication_phase_for_frame": {
+      "defect": "The caller uses the publication phase in place of the typed frame obligation.",
+      "mutate": [
+        {
+          "file": "verification/verus/w9_we_steps/laws.rs",
+          "find": "let fast = settle_parts_fast_path(has_retries, owes_frame);",
+          "replace": "let fast = settle_parts_fast_path(has_retries, is_before_pub);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w9_we_steps/laws.rs",
+          "function": "writer_submission_intake_and_settle_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w9_sub_settle_fast_ignores_owes_frame": {
       "defect": "settle_parts_fast_path ignores owes_frame for typed submissions.",
       "mutate": [
