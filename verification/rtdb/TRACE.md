@@ -863,7 +863,7 @@ The table says what is registered. A run record says what passed.
 | [`births_run`](../verus/births_run/area.json) | 5 | 7 | `rust/crates/writer/src/pipeline/cut_evidence/births_run.rs` |
 | [`bit_lanes`](../verus/bit_lanes/area.json) | 12 | 4 | `rust/crates/format/src/series_pack/bit_lanes.rs`, `rust/crates/scalar/src/word_bits.rs` |
 | [`bit_laws`](../verus/bit_laws/area.json) | 5 | 2 | - |
-| [`bit_run`](../verus/bit_run/area.json) | 12 | 13 | `rust/crates/columnar/src/builders/bit_run.rs` |
+| [`bit_run`](../verus/bit_run/area.json) | 12 | 13 | `rust/crates/columnar/src/bit_run.rs` |
 | [`bit_stream`](../verus/bit_stream/area.json) | 16 | 9 | `rust/crates/format/src/float_xor/bit_stream.rs`, `rust/crates/scalar/src/word_bits.rs` |
 | [`bitmap_layout`](../verus/bitmap_layout/area.json) | 9 | 7 | `rust/crates/format/src/bloom/layout.rs` |
 | [`bits`](../verus/bits/area.json) | 7 | 11 | `rust/crates/lang/src/bits.rs` |

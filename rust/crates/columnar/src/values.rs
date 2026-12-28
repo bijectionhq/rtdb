@@ -836,8 +836,8 @@ fn copy_float_components<T: arrow_array::types::ArrowPrimitiveType>(
     // Owned reads detach from the batch reservation and preserve the zero payload of null float slots.
     let page = crate::parts::page(array)?;
     let mut values = vec![T::Native::default(); page.len()];
-    let mut valid = MutableBuffer::new(crate::builders::bit_run::bytes_for(page.len()));
-    valid.resize(crate::builders::bit_run::bytes_for(page.len()), 0);
+    let mut valid = MutableBuffer::new(crate::bit_run::bytes_for(page.len()));
+    valid.resize(crate::bit_run::bytes_for(page.len()), 0);
     let nulls = page.put(&mut values, valid.as_slice_mut(), 0, |value| value);
     let nulls = values_step::float_nulls_present(nulls).then(|| NullBuffer::new(BooleanBuffer::new(valid.into(), 0, page.len())));
     Ok(arrow_array::PrimitiveArray::new(values.into(), nulls))
@@ -891,6 +891,30 @@ fn copy_union_child_ranges(child: &arrow_data::ArrayData, cells: &CellRanges) ->
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout_error) }
 pub(crate) fn layout_error() -> Anomaly { Anomaly::from_code(crate::errors::ARRAY_LAYOUT, "Arrow array and logical field layout disagree") }
 pub(crate) fn decimal_width() -> Anomaly { Anomaly::from_code(crate::errors::DECIMAL_WIDTH, "Decimal coefficient must fill its declared signed width") }
+/// Encodes the selected values of consecutive runs with the event writer's run-end layout.
+pub fn pack_runs(
+    data_type: &DataType,
+    width: rtdb_storage_encoding::logical::RunEndWidth,
+    ends: Vec<usize>,
+    values: &dyn Array,
+) -> Result<ArrayRef> {
+    let run_ends: ArrayRef = match width {
+        rtdb_storage_encoding::logical::RunEndWidth::I16 => {
+            let ends = ends.into_iter().map(|end| i16::try_from(end).ok()).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
+            Arc::new(arrow_array::Int16Array::from(ends))
+        }
+        rtdb_storage_encoding::logical::RunEndWidth::I32 => {
+            let ends = ends.into_iter().map(|end| i32::try_from(end).ok()).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
+            Arc::new(arrow_array::Int32Array::from(ends))
+        }
+        rtdb_storage_encoding::logical::RunEndWidth::I64 => {
+            let ends = ends.into_iter().map(|end| i64::try_from(end).ok()).collect::<Option<Vec<_>>>().ok_or_else(run_overflow)?;
+            Arc::new(arrow_array::Int64Array::from(ends))
+        }
+    };
+    crate::funded::assemble_run_array(data_type.clone(), run_ends.as_ref(), values)
+}
+
 pub(crate) fn run_overflow() -> Anomaly { Anomaly::from_code(crate::errors::RUN_END_OVERFLOW, "Array length exceeds its run-end index width") }
 
 #[cfg(test)]

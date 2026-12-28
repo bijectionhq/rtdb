@@ -363,7 +363,7 @@ impl TopTables {
 
 /// A short-lived pin of one authenticated body, separate from the current table scalars.
 struct PublicationBody {
-    key: super::read::CacheKey,
+    key: super::cache_key::CacheKey,
     body: Arc<TableBody>,
 }
 

@@ -59,6 +59,8 @@ use rtdb_fold_core::publish::{accepts_erase_position, covers_cut};
 use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
 mod absorb_read;
+mod cache_key;
+mod page_names;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floor_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

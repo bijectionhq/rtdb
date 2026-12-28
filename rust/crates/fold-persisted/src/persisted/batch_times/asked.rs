@@ -182,7 +182,7 @@ pub(super) fn cached_answer<T>(cached: Option<Option<T>>, undone: Option<u64>) -
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match first { Some(position) => position, None => cut },
 ))]
-pub(super) fn written_at(first: Option<u64>, cut: u64) -> u64 {
+pub(crate) fn written_at(first: Option<u64>, cut: u64) -> u64 {
     match first { Some(at) => at, None => cut }
 }
 

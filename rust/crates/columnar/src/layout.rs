@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, MapArray, StructArray, UnionArray};
 use arrow_schema::{DataType, Field as ArrowField, UnionMode};
-use crate::copy_selected_cells;
-use rtdb_storage_encoding::{column_type::ColumnKind, scalar_table::{is_flat, is_nested}};
+use crate::{copy_selected_cells, scalar_layout};
+use rtdb_storage_encoding::{column_type::ColumnKind, scalar_table::is_nested};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::error::Result};
 
@@ -48,11 +48,6 @@ pub fn flat(data_type: &DataType) -> bool {
         _ => None,
     };
     step::flat_layout(scalar_layout(data_type), dense)
-}
-
-/// Layouts with no child arrays, whose cells interleave without any validation that could reject them.
-pub fn scalar_layout(data_type: &DataType) -> bool {
-    step::known_layout(ColumnKind::of(data_type).map(is_flat))
 }
 
 pub fn nested_layout(data_type: &DataType) -> bool {

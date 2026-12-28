@@ -15,14 +15,13 @@ use crate::lifecycle::{acts::WakeBasis, dispatch_unavailable};
 use crate::peer::{Answer, Dialer, MaintenanceProgress, NodeRef, Request, Verdict};
 use crate::seat::SeatKind;
 
-use super::{NodePresence, asked_passes::{AskedPasses, Begun, PASS_ANSWERED_WITHIN, due_kind}, key_watch::QUESTIONS_AT_ONCE, pass_step::{Fires, Left, fires, left_when}, residency::{InUse, NodeServing, WakeKind, not_held}};
+use super::{NodePresence, asked_passes::{AskedPasses, Begun, PASS_ANSWERED_WITHIN, due_kind}, pass_step::{Fires, Left, fires, left_when}, residency::{InUse, NodeServing, WakeKind, not_held}, seat_watch_types::{QUESTIONS_AT_ONCE, TAKEOVER_WITHIN}};
 
 #[path = "mover_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mover_step;
 use mover_step as step;
 
-pub(super) const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
 /// How long a move waits for one target while another can still be asked.
 const TARGET_WITHIN: Duration = Duration::from_secs(10);
 /// How many databases a drain moves to one node at once. That node admits each by its own memory and open slots.

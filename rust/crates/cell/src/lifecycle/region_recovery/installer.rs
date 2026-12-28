@@ -18,13 +18,10 @@ use rtdb_cell_records::records::ControlFamily;
 use rtdb_cell_registers::records::{Cell, ControlRecords, Db, PoolReference};
 use rtdb_crypto::{PublicKey, Signer};
 use rtdb_effects::plan::drive;
-use rtdb_history::lineage::ForkPoint;
 use rtdb_recovery_proof::{
     cell::{CellRecoveryView, DeclaredLossBirth}, verified::VerifiedCellCut, failover::{Failover, SignedFailover},
-    replaced::{CertifiedControl, DestroyedRegion, ReplacedRegion, SignedDestroyedRegion},
+    replaced::{CertifiedControl, DestroyedRegion, SignedDestroyedRegion},
 };
-use rtdb_dr_recovery::family_head::recovery::image::{CertifiedImage, ImageBinding};
-use rtdb_keys::keyrings::LineageKey;
 use rtdb_register_schema::register::RegisterKey;
 use rtdb_store::register::{CasOutcome, Expected, Register, RegisterStore, Tag, Tagged};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp};
@@ -33,10 +30,11 @@ use uuid::Uuid;
 
 use super::{
     ImportIntent,
-    history::BornReplacement,
     import_run::{self, Found, Given, Told, Why},
     release_run,
+    types::BornReplacement,
 };
+pub use super::types::{ReleaseOrder, ReplacementBirth};
 
 /// The replacement's birth records in this Cell's Control.
 #[async_trait]
@@ -78,21 +76,6 @@ pub trait ReplacementHistory: Send + Sync {
 
     /// Let the born replacement serve once its signed receipt is durable. Idempotent.
     async fn admit(&self, source: rtdb_storage_encoding::coord::TimedCut, proof: &DeclaredLossBirth) -> Result<()>;
-}
-
-/// One birth in the designated recovery node's storage plane.
-pub struct ReplacementBirth<'a> {
-    pub source: Uuid,
-    /// The lost Cell, whose own copies of the family no pass of this Cell can reach.
-    pub lost: &'a ReplacedRegion,
-    pub replacement: Uuid,
-    /// The certified logical cut of the lost database, which the replacement's history begins from.
-    pub point: ForkPoint,
-    /// The database certificate, inventoried base and certified cut the checked image was opened against.
-    pub binding: ImageBinding,
-    pub image: &'a CertifiedImage,
-    /// The source fork family's lineage key, which the replacement inherits under this Cell's key home.
-    pub lineage: &'a LineageKey,
 }
 
 /// A signed birth receipt and the Control that signed it. An import can be retried after that Control's key was replaced,
@@ -420,16 +403,6 @@ impl RegionImports {
             None => Err(outcome.err().unwrap_or_else(unsettled)),
         }
     }
-}
-
-/// An operator's order to free `source` from `replacement`, to which an import under the loss `operation` bound it.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ReleaseOrder {
-    pub source_cell: String,
-    pub operation: Uuid,
-    pub source: Uuid,
-    pub replacement: Uuid,
 }
 
 impl ReleaseOrder {

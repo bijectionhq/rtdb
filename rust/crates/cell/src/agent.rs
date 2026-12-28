@@ -15,6 +15,7 @@ mod queue_step;
 pub mod residency;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod residency_step;
+mod seat_watch_types;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod wait_step;
 

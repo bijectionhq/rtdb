@@ -10,7 +10,6 @@
 use rtdb_value::error::public;
 use std::{convert::Infallible, time::Duration};
 
-use logkeeper_contract::KeyDigest;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_log::errors::HEAD_MOVED;
 use rtdb_store::register::{Db, Pool};
@@ -32,7 +31,9 @@ use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::head_evidence::{self, NameGone};
 use crate::lifecycle::dispatch_unavailable;
 use crate::lifecycle::tenure::Permit;
-use crate::lifecycle::seats::{KeptLook, Reopening, Rolled, Seats, seat_grant, seat_kind, standing_floor};
+use crate::lifecycle::seat_types::{KeptLook, Reopening, Rolled};
+pub use crate::lifecycle::seat_types::Handed;
+use crate::lifecycle::seats::{Seats, seat_grant, seat_kind, standing_floor};
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 
@@ -46,13 +47,6 @@ use turn_step::Note;
 /// How many times a wake reads the head again after another seal moved it. A wait out of the keepers' `NotSilent`
 /// on this node's own segment is not an attempt; [`decide::SILENCE_WAITS`] bounds those.
 const WAKE_ATTEMPTS: usize = 4;
-
-/// The pinned Open head a handoff left after fencing its segment.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Handed {
-    pub version: u64,
-    pub last_writer: KeyDigest,
-}
 
 /// What a wake may seal over besides a parked head or this node's own `Open` head.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -18,26 +18,6 @@ use wake_w50_step::Opening;
 mod seating_step;
 use seating_step::{Gate, Link, Outside};
 
-/// What a look before the seal read: the database that holds the replayed prefix, the way down from the head, and that head.
-pub(super) struct Looked {
-    database: WriterHandle,
-    way: Way,
-    head: Head,
-    /// The root that a parked head stands on, read back.
-    parked: Option<RootImage>,
-}
-
-/// The look of a seat that was refused because the old writer is not silent, for the next try over the same head. It lives as
-/// long as the attempts of one wake.
-#[derive(Default)]
-pub struct KeptLook(Option<Looked>);
-
-impl KeptLook {
-    fn take_at(&mut self, version: HeadVersion) -> Option<Looked> {
-        self.0.take().filter(|looked| looked.way.is_of(version))
-    }
-}
-
 /// What a seat was asked for: the standing that its caller decided on, and the grant that this standing admits.
 struct Asked<'a> {
     db: Db,

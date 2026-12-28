@@ -24,8 +24,16 @@
       ],
       "note": "SHARD-v2 \u00a76 V11 looks up time on the version line.",
       "require": {
-        "shared time lookup accepts only a logical version": "async fn recorded_batch\\(\\s*head: &crate::HeadState, storage: &Arc<BufferPool>, version: Version,\\s*\\) -> Result<Option<\\(Version, Timestamp\\)>>",
-        "shared time selectors return logical versions": "pub async fn batch_written_at\\(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp\\) -> Result<Version> \\{\\s*let first = super::first_surviving_version_at_or_after\\(head, storage, time\\)\\.await\\?;\\s*Ok\\(Version\\(asked::written_at\\(first\\.map\\(\\|at\\| at\\.0\\), head\\.cut\\(\\)\\.basis\\.version\\(\\)\\.0\\)\\)\\)"
+        "shared time lookup accepts only a logical version": "async fn recorded_batch\\(\\s*head: &crate::HeadState, storage: &Arc<BufferPool>, version: Version,\\s*\\) -> Result<Option<\\(Version, Timestamp\\)>>"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/open_basis.rs"
+      ],
+      "note": "SHARD-v2 \u00a76 V11 looks up time on the version line.",
+      "require": {
+        "shared time selectors return logical versions": "pub async fn batch_written_at\\(head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp\\) -> Result<Version> \\{\\s*let first = first_surviving_version_at_or_after\\(head, storage, time\\)\\.await\\?;\\s*Ok\\(Version\\(super::batch_times::asked::written_at\\(first\\.map\\(\\|at\\| at\\.0\\), head\\.cut\\(\\)\\.basis\\.version\\(\\)\\.0\\)\\)\\)"
       }
     },
     {
@@ -111,6 +119,7 @@
     {
       "paths": [
         "rust/crates/fold-persisted/src/persisted/batch_times.rs",
+        "rust/crates/fold-persisted/src/persisted/open_basis.rs",
         "rust/crates/fold-persisted/src/persisted/mod.rs",
         "rust/crates/adapter-feeds/src/read_files.rs",
         "rust/crates/writer/src/pipeline/backup.rs",

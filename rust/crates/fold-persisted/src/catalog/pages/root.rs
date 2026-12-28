@@ -106,6 +106,14 @@ pub(super) struct RootImage {
     registers: SectionSizes,
 }
 
+impl super::page_names::PageNames for RootImage {
+    fn database_id(&self) -> SpaceId { self.database_id }
+
+    fn name_bytes(&mut self, bytes: &[u8]) -> PageAllocation<PageRef> {
+        RootImage::name_bytes(self, bytes)
+    }
+}
+
 impl RootImage {
     pub(super) fn empty(database_id: SpaceId) -> Self {
         #[cfg(any(test, feature = "test-support"))]

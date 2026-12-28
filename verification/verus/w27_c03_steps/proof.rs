@@ -26,7 +26,7 @@ pub mod actor { pub use crate::exclusive; }
 #[path = "../../../rust/crates/telemetry/src/metric_export/stepping.rs"]
 mod stepping;
 
-#[path = "../../../rust/crates/columnar/src/builders/bit_run.rs"]
+#[path = "../../../rust/crates/columnar/src/bit_run.rs"]
 pub mod bit_run;
 pub mod builders { pub use crate::bit_run; }
 #[path = "../../../rust/crates/columnar/src/page.rs"]

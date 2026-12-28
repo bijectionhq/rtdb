@@ -33,8 +33,7 @@ use rtdb_cell_registers::pool_logs::ScopedLog;
 use rtdb_log::{RootBasis, State, MutationError, StorageRefusal};
 use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};
 
-use super::history::ReplacementRoot;
-use super::installer::ReplacementBirth;
+use super::types::{ReplacementBirth, ReplacementRoot};
 use super::replacement_run::{self, Act, Told, Unfinished};
 use crate::{databases::WriterDatabases, lifecycle::{birth_maintenance, seats::{BIRTH_BOUND, BIRTH_IN_FLIGHT, arm_late_birth}}};
 

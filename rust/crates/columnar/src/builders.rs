@@ -33,9 +33,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::{funded::{FundedAllocation, FundedColumn, builder_overflow}, page::Page};
 
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod bit_run;
+pub use crate::bit_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod builder_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

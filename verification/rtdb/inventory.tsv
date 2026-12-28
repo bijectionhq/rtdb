@@ -1882,12 +1882,12 @@ rust/crates/columnar/src/builders.rs	bit_run	verus	keep	r-w1-core	the bits, the 
 rust/crates/columnar/src/builders.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	inferred	active
 rust/crates/columnar/src/builders.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
 rust/crates/columnar/src/builders.rs	w8_ffc_steps	verus	keep	r-w1-core	Pure state-machine steps carved from columnar/builders, format/{event,batch_ipc}, and fold-persisted/{head,timeseries_store,snapshot} (w8_ffc_steps)	inferred	active
-rust/crates/columnar/src/builders/bit_run.rs	arrow_allocation	verus	keep	r-w1-core	What is reserved for an Arrow message covers what its lengths make the decoder allocate (arrow_allocation)	design	active
-rust/crates/columnar/src/builders/bit_run.rs	bit_run	verus	keep	r-w1-core	the bits, the byte count and the clear count of a bitmap that a column builder appends to; no Lean statement (bit_run)	design	active
-rust/crates/columnar/src/builders/bit_run.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
-rust/crates/columnar/src/builders/bit_run.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	design	active
-rust/crates/columnar/src/builders/bit_run.rs	under_null	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active
-rust/crates/columnar/src/builders/bit_run.rs	w27_c03_steps	verus	keep	r-w1-core	W27-C03: Pure decisions for float fields and signs, collection unions, the states of the metric exporter and namespace identities, and the shipped cuts of floats and checks of live items. (w27_c03_steps)	design	active
+rust/crates/columnar/src/bit_run.rs	arrow_allocation	verus	keep	r-w1-core	What is reserved for an Arrow message covers what its lengths make the decoder allocate (arrow_allocation)	design	active
+rust/crates/columnar/src/bit_run.rs	bit_run	verus	keep	r-w1-core	the bits, the byte count and the clear count of a bitmap that a column builder appends to; no Lean statement (bit_run)	design	active
+rust/crates/columnar/src/bit_run.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
+rust/crates/columnar/src/bit_run.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	design	active
+rust/crates/columnar/src/bit_run.rs	under_null	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active
+rust/crates/columnar/src/bit_run.rs	w27_c03_steps	verus	keep	r-w1-core	W27-C03: Pure decisions for float fields and signs, collection unions, the states of the metric exporter and namespace identities, and the shipped cuts of floats and checks of live items. (w27_c03_steps)	design	active
 rust/crates/columnar/src/builders/builder_step.rs	w8_ffc_steps	verus	keep	r-w1-core	Pure state-machine steps carved from columnar/builders, format/{event,batch_ipc}, and fold-persisted/{head,timeseries_store,snapshot} (w8_ffc_steps)	design	active
 rust/crates/columnar/src/builders/row_ends.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
 rust/crates/columnar/src/cell.rs	byte_sum	verus	keep	r-w2-fold	Caller of byte_sum: the sum of byte counts that an allocation is funded with is refused once it exceeds addressable memory	inferred	active

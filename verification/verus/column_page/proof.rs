@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/columnar/src/builders/bit_run.rs"]
+#[path = "../../../rust/crates/columnar/src/bit_run.rs"]
 pub mod bit_run;
 
 pub mod builders {

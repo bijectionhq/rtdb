@@ -10,7 +10,7 @@ pub mod word_bits;
 #[path = "../../../rust/crates/scalar/src/packed_bits.rs"]
 pub mod packed_bits;
 
-#[path = "../../../rust/crates/columnar/src/builders/bit_run.rs"]
+#[path = "../../../rust/crates/columnar/src/bit_run.rs"]
 pub mod bit_run;
 
 pub mod builders {

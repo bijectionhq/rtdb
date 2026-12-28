@@ -5,6 +5,10 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 #[doc(hidden)]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod bit_run;
+#[doc(hidden)]
 pub mod builders;
 mod cell;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -127,13 +131,13 @@ pub use funded::{
 pub use memory::{ChargedColumn, Selection};
 pub use schema::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, ExtensionType, build_struct_array, from_field, leg_name, to_field};
 pub use text::{TextCell, binary_cell, selected_cell, text_cell};
-pub use values::{ColumnReader, build_list_array, read_execution_entity_id_as, read_value, read_value_as, repack_numeric_list, repack_scalar_list, struct_field_cell};
+pub use values::{ColumnReader, build_list_array, pack_runs, read_execution_entity_id_as, read_value, read_value_as, repack_numeric_list, repack_scalar_list, struct_field_cell};
 #[cfg(test)]
 pub use values::read_execution_owned_entity_id;
 pub use values_funded::{
     build_array, build_array_refs, build_funded_column, build_funded_column_refs,
     copy_array, copy_array_refs, copy_evaluated_cells, copy_evaluated_funded_column,
-    copy_funded_column, copy_funded_column_refs, pack_funded_runs, pack_runs,
+    copy_funded_column, copy_funded_column_refs, pack_funded_runs,
 };
 
 use rtdb_value::error::Anomaly;
@@ -161,6 +165,7 @@ pub fn size_error() -> Anomaly {
 mod float_vector;
 mod float_vectors;
 mod layout;
+mod scalar_layout;
 mod selection;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every selection index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -188,8 +193,9 @@ pub use float_vectors::{PackedFloatColumn, float_vector_kind, pack_float_vectors
 pub use join_positions::{JoinPositions, ProbeRunSpans, ProbeRuns};
 pub use layout::{
     can_interleave_layout, captured_list_child, compact_arrow_rows, flat, may_have_date64,
-    nested_layout, primitive_numeric, readable_numeric_union, scalar_layout,
+    nested_layout, primitive_numeric, readable_numeric_union,
 };
+pub use scalar_layout::scalar_layout;
 pub use selection::PredicateSelection;
 
 /// Run worker zero and up to `additional` siblings, joining them before returning.

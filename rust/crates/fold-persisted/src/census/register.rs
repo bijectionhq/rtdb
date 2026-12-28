@@ -3,17 +3,15 @@
 use std::collections::BTreeMap;
 
 use prost::Message;
-use rtdb_history::{Register, Section, SectionFamily};
-use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId};
+use rtdb_storage_encoding::schema::{Schema, SchemaId};
 use rtdb_storage_encoding::id::Iid;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{Aggregate, Totals, census_step};
 use crate::{
-    history::IndexHead,
     proto,
     schemas::{CENSUS_FOLD_SNAPSHOT_ID, CENSUS_FOLD_SNAPSHOT_NAME},
-    sections::{CensusSnapshot, PersistedCensus, persisted_from_proto, persisted_to_proto},
+    sections::{PersistedCensus, persisted_from_proto, persisted_to_proto},
 };
 
 #[path = "register_step.rs"]
@@ -30,26 +28,6 @@ pub struct CensusHostRegister {
 impl CensusHostRegister {
     /// The persisted census pages that hold the rows, one per shard.
     pub fn persisted(&self) -> &[PersistedCensus] { &self.persisted }
-}
-
-impl Register<IndexHead> for CensusHostRegister {
-    const FAMILIES: &'static [&'static str] = &[CensusSnapshot::NAME];
-    const SNAPSHOT: &'static str = CENSUS_FOLD_SNAPSHOT_NAME;
-
-    fn fold(&self, section: &Section, _: &IndexHead) -> Result<Self> {
-        match SectionFamily::of(section.family()) {
-            Some(SectionFamily::CensusSnapshot) => {
-                Ok(Self { persisted: section.decode::<CensusSnapshot>()?.entries })
-            }
-            _ => Err(Anomaly::from_code(
-                crate::errors::INVALID_FOLD, format!("The census register does not claim {}", section.family()),
-            )),
-        }
-    }
-
-    fn snapshot(&self, _: &IndexHead) -> Result<Section> { Ok(Framed::encode(self)?) }
-
-    fn restore(snapshot: &Section, _: &IndexHead) -> Result<Self> { snapshot.decode() }
 }
 
 impl Schema for CensusHostRegister {

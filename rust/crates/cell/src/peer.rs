@@ -155,7 +155,7 @@ pub enum Request {
         proof: crate::lifecycle::placed_caller::CallerProof,
     },
     /// The control process asks its Cell's designated recovery node to open or bear a declared regional loss.
-    PartnerRecovery(crate::lifecycle::region_recovery::partner::PartnerRequest),
+    PartnerRecovery(crate::lifecycle::region_recovery::messages::PartnerRequest),
     /// The Cell's designated recovery node asks the node holding a barrier database's writer seat to capture, seal and
     /// publish it at its barrier cut under that seat's writer tenure.
     ShipRecoveryImage(crate::lifecycle::region_recovery::shipping::HeldShipment),
@@ -287,7 +287,7 @@ pub enum Answer {
     Read(crate::lifecycle::desk::LifecycleReadAnswer),
     Refused(Anomaly),
     RoutesAppended(rtdb_cell_registers::records::JournalReply),
-    PartnerRecovery(crate::lifecycle::region_recovery::partner::PartnerAnswer),
+    PartnerRecovery(crate::lifecycle::region_recovery::messages::PartnerAnswer),
     RecoveryImageShipped(rtdb_recovery_proof::cell::DatabaseCut),
     Maintenance { progress: MaintenanceProgress },
     ScopeJob(HoldCloseOutcome),

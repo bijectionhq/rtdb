@@ -24,6 +24,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::*;
 use crate::lifecycle::region_recovery::partner::{PartnerCertificate, PartnerCertificateRequest, ReplacementPlane};
+use crate::lifecycle::region_recovery::types::ReplacementBirth;
 
 const SOURCE: Uuid = Uuid::from_u128(1);
 const REPLACEMENT: Uuid = Uuid::from_u128(20);

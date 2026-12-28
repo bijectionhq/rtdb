@@ -5,7 +5,6 @@ use bijection_effects::Monotonic;
 use {logkeeper_proto::{Head, Cause, Versioned}, logkeeper_contract::{Lsn, NO_ROOT}};
 use rtdb_cell_bridge::standing_admission::StandingAdmission;
 use rtdb_domain::placement::DbRef;
-use rtdb_fold_persisted::durable_roots::{ColdRoot, StoredRoots};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::{DatabaseLog, FreshProbe, ended::HeadEnd, refusal::is_retired_unborn, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_store::register::Cell;
@@ -58,9 +57,10 @@ use ended::{OwnHead, ReadThrough};
 mod remote_idle_beacon;
 pub use remote_idle_beacon::RemoteIdleBeacon;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod head_access_step;
+pub(crate) mod head_access_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_access_w34_step;
+pub(crate) mod observed_line;
 mod route_view;
 pub use route_view::RouteViewFollower;
 use route_view::RouteView;
@@ -200,44 +200,7 @@ pub enum CommittedEnd {
     Ended { address: DbRef, observed: Box<HeadObservation> },
 }
 
-/// The line of the database whose head is `observed` ([`HeadAccess::version_line`]). `roots` holds the root objects of its pool.
-pub(crate) async fn observed_line(
-    log: &DatabaseLog, observed: &HeadObservation, roots: Option<&UnitStore>,
-) -> Result<Option<FrameCoordinates>> {
-    let birth = observed.birth(&log.db).map_err(keeper_refusal)?;
-    match (head_access_step::observed_line_source(birth.is_some(), head_line_kind(&observed.head.value)), birth, &observed.head.value) {
-        (head_access_step::ObservedLineSource::SignedBirth, Some(birth), _) => birth.version_line(log.facts()).map(Some),
-        (head_access_step::ObservedLineSource::FirstFrame, _, Head::Open { genesis, .. }) => log.first_frame_line(genesis).await,
-        (head_access_step::ObservedLineSource::DecodeRoot, ..) => {
-            let roots = roots.ok_or_else(|| Anomaly::from_code(
-                rtdb_erasure::errors::SEAL_UNAVAILABLE, "The root that the database was born on is not readable here",
-            ))?;
-            let image = StoredRoots(roots).image_of_head(&log.db, &observed.head).await?
-                .ok_or_else(|| keeper_refusal(Cause::Corrupted))?;
-            birth_root_line(&image.decode()?).map(Some)
-        }
-        _ => Ok(None),
-    }
-}
-
-fn head_line_kind(head: &Head) -> head_access_step::HeadLineKind {
-    match head {
-        Head::Open { .. } => head_access_step::HeadLineKind::Hot,
-        Head::Sealed { .. } => head_access_step::HeadLineKind::Cold,
-        Head::Ended { cut, .. } if cut.opaque_root_digest == NO_ROOT => head_access_step::HeadLineKind::EndWithoutRoot,
-        Head::Ended { .. } => head_access_step::HeadLineKind::EndWithRoot,
-    }
-}
-
-fn birth_root_line(root: &ColdRoot) -> Result<FrameCoordinates> {
-    match root {
-        ColdRoot::Imported(imported) => FrameCoordinates::aligned_at(Lsn(0), imported.birth_version()),
-        ColdRoot::Fork(fork) => fork.line(),
-        ColdRoot::Empty { .. } => Ok(FrameCoordinates::default()),
-        // A flushed root follows a commit, whose writer put the birth into the head first.
-        ColdRoot::Root(_) => Err(keeper_refusal(Cause::Unreachable)),
-    }
-}
+pub(crate) use observed_line::observed_line;
 
 impl HeadAccess {
     async fn ended_or_moved(&self, here: &Pool, db: Db, head: &Versioned<Head>) -> Result<()> {

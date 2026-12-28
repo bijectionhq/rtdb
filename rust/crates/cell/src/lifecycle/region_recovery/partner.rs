@@ -20,17 +20,17 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_blob::{Dated, ObjectKey, Observed};
-use rtdb_history::attachment::tenant_access::TenantAccess;
 use rtdb_domain::names::CellName;
-use rtdb_history::lineage::{AudienceSeed, BirthStatement, BirthTerms, ForkPoint};
+use rtdb_history::attachment::tenant_access::TenantAccess;
+use rtdb_history::lineage::{BirthTerms, ForkPoint};
 use rtdb_recovery_proof::{
-    CertificateReadRefusal, CertificateReadReport, cell::{CellRecoveryRead, DatabaseCut, ReaderGrant, WriterFence},
+    CertificateReadRefusal, cell::{CellRecoveryRead, DatabaseCut, ReaderGrant, WriterFence},
     verified::{VerifiedCellCut, verify_cell_cut, verify_fenced_database_cut},
-    replaced::{DestroyedRegion, ReplacedRegion, SignedDestroyedRegion},
+    replaced::{ReplacedRegion, SignedDestroyedRegion},
 };
 use rtdb_dr_recovery::family_head::recovery::{
     RecoveryActivation, RecoveryImage, RestoreRequest, admit_restore, cell::{admit_reader, keep_after},
-    image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess},
+    image::{CertifiedImage, CertifiedImageBuilder, ImageAccess},
 };
 use rtdb_unit_store::birth_records::{
     RegionDestruction, family_root, lineage_of, record_region_destruction, replaced_regions,
@@ -42,13 +42,16 @@ use rtdb_value::{
     error::{Anomaly, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
     RegionalOpening, RegionalSource, RegionalSourceCut, ScopedReader, SurvivingCertificateRequest,
-    history::ReplacementRoot, installer::{ReleaseOrder, ReplacementBirth}, out_of_scope, recovery_unavailable,
-    require_replacement, require_same_loss_view,
+    out_of_scope, recovery_unavailable, require_replacement, require_same_loss_view,
+    types::{ReleaseOrder, ReplacementBirth, ReplacementRoot},
+};
+pub use super::messages::{
+    PartnerAnswer, PartnerBirth, PartnerBirthRequest, PartnerCertificate, PartnerCertificateRequest,
+    PartnerFounder, PartnerRequest,
 };
 
 /// Control's port to its Cell's designated recovery node.
@@ -81,15 +84,6 @@ pub trait PartnerNode: Send + Sync {
     async fn record_destroyed(&self, database: Uuid, statement: SignedDestroyedRegion) -> Result<RegionDestruction>;
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PartnerCertificateRequest {
-    pub source_cell: String,
-    pub source_database: Uuid,
-    pub manifest_digest: [u8; 32],
-    pub replacement: Option<Uuid>,
-}
-
 impl From<&SurvivingCertificateRequest> for PartnerCertificateRequest {
     fn from(request: &SurvivingCertificateRequest) -> Self {
         Self {
@@ -99,95 +93,6 @@ impl From<&SurvivingCertificateRequest> for PartnerCertificateRequest {
             replacement: request.replacement.as_ref().map(|proof| proof.binding.replacement_database),
         }
     }
-}
-
-/// Only the designated node opens the installed object. Control compares this observation to its register.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PartnerCertificate {
-    pub database: CertificateReadReport,
-    pub checked_root: Option<[u8; 32]>,
-}
-
-/// One replacement's birth from one fenced source database. The source Cell's certificate is the one the fence names.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PartnerBirthRequest {
-    pub fence: WriterFence,
-    pub source: Uuid,
-    pub replacement: Uuid,
-}
-
-/// The facts a born replacement fixed, which Control records, re-establishes the founder from and admits under.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PartnerBirth {
-    pub source: Uuid,
-    pub replacement: Uuid,
-    /// The source's logical version and system time at the certified cut.
-    pub version: u64,
-    pub time: Timestamp,
-    pub committed_birth_digest: [u8; 32],
-    /// The digest of the image binding the birth used, and the database certificate digest it binds.
-    pub binding: [u8; 32],
-    pub database_certificate_digest: [u8; 32],
-    /// The source's tenant access as this Cell names it; `None` when the source served no tenant.
-    pub access: Option<TenantAccess>,
-    /// What the source's birth states, and so the replacement's.
-    pub statement: BirthStatement,
-    /// The seed of the salt under which both sign their audience.
-    pub audience_seed: AudienceSeed,
-    /// The inherited fork family's founder and the stale-work bound the checked image certified for it.
-    pub founder: Uuid,
-    pub founder_bound: PartnerFounder,
-    /// The statements of destroyed regions that the checked image carries. They end no wait here before this Cell's Control
-    /// signed them.
-    pub destroyed: Vec<DestroyedRegion>,
-}
-
-/// [`FounderBound`] on the peer channel.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
-pub enum PartnerFounder {
-    Unregistered,
-    Undeclared,
-    Declared(u64),
-}
-
-impl From<FounderBound> for PartnerFounder {
-    fn from(bound: FounderBound) -> Self {
-        match bound {
-            FounderBound::Unregistered => Self::Unregistered,
-            FounderBound::Undeclared => Self::Undeclared,
-            FounderBound::Declared(micros) => Self::Declared(micros),
-        }
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub enum PartnerRequest {
-    ReadCertificate(PartnerCertificateRequest),
-    Bear(PartnerBirthRequest),
-    OpenWriter { replacement: Uuid, source: rtdb_storage_encoding::coord::TimedCut, root: [u8; 32], terms: BirthTerms },
-    RecordDestroyed { database: Uuid, statement: SignedDestroyedRegion },
-    /// Whether the id is spent.
-    IsSpent { replacement: Uuid },
-    GiveUp(ReleaseOrder),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub enum PartnerAnswer {
-    Certificate(PartnerCertificate),
-    /// The certificate read was refused: unavailable, or with `integrity`, the evidence failed to check.
-    CertificateRefused { integrity: bool, refusal: Anomaly },
-    Born(PartnerBirth),
-    Opened(rtdb_cell_registers::records::ServingScope),
-    /// The statement that stands, which an earlier request may have recorded.
-    Destroyed(RegionDestruction),
-    Spent(bool),
-    /// The replacement that the witness still names.
-    GivenUp { names: Option<Uuid> },
 }
 
 fn check_replacement(birth: &ReplacementBirth<'_>) -> Result<()> {

@@ -20,9 +20,9 @@
 
 use std::ops::Range;
 
-use crate::builders::bit_run;
+use crate::bit_run;
 #[cfg(verus_keep_ghost)]
-use crate::builders::bit_run::bit;
+use crate::bit_run::bit;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -183,18 +183,7 @@ pub struct PageCache {
 /// How many sketch pages an install fetches at once, unless its cache is configured otherwise.
 pub const DEFAULT_SKETCH_FETCHES: usize = 16;
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(super) struct CacheKey {
-    pub(super) page: PageRef,
-    pub(super) lineage: [u8; 32],
-    codec: std::any::TypeId,
-}
-
-impl CacheKey {
-    pub(super) fn new(page: PageRef, lineage: [u8; 32], codec: &'static dyn HeadExtension) -> Self {
-        Self { page, lineage, codec: codec.type_id() }
-    }
-}
+pub(super) use super::cache_key::CacheKey;
 
 const HELD_TABLES: usize = 4096;
 

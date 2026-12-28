@@ -17,7 +17,6 @@ use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
 use rtdb_cell_registers::ended_name::{BoundHead, NameNext, name_next};
 use rtdb_cell_registers::name::DatabaseName;
 use rtdb_cell_registers::records::{ForkSource, LifecycleOutcome, NamedRecord, Rebuildable, RouteClaim};
-use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 use rtdb_cell_registers::standing::{Standing, StandingEvent, TerminalDecision};

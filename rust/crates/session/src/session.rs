@@ -7,10 +7,12 @@ mod commit_result;
 mod option_update;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod session_w35_step;
+mod query_basis;
 mod state;
 pub use commit_result::CommitResult;
 pub use option_update::OptionUpdate;
-pub use state::{FailedBy, FailedTxn, QueryBasis, ReadTxn, SessionState, TxnState, WriteTxn};
+pub use query_basis::QueryBasis;
+pub use state::{FailedBy, FailedTxn, ReadTxn, SessionState, TxnState, WriteTxn};
 
 use std::sync::Arc;
 

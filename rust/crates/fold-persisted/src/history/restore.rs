@@ -12,14 +12,12 @@ use std::sync::Arc;
 
 use rtdb_history::basis::{RestoreLink, UndoneSpan, restored_at};
 use rtdb_history::lineage::RestoreMark;
-use rtdb_history::lineage::restore::RestoreScopeChange;
 
 use {
     rtdb_domain::cut_selection::{FloorHeld, floor_held},
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
     rtdb_storage_encoding::id::TableRef,
 };
-use serde::{Deserialize, Serialize};
 
 use rtdb_storage_encoding::coord::{Cut as Basis, TimedCut};
 
@@ -47,26 +45,7 @@ use restore_cut::{Folded, RestoreCut};
 mod restore_step;
 use restore_step::{FeedReport, StagingEdit, StagingRelease};
 
-/// A restore folded at `at`, the position of its `Restored` record, back to the batch at `position` at system time
-/// `cap`: every batch in `(position, at)` reads as never written, and every file the catalog admitted before `at`
-/// is read under the cap. The restored root is identified by its coverage and digest.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Restore {
-    /// The version of the batch restored to (engine audit A9).
-    pub position: u64,
-    pub cap: Timestamp,
-    /// The R127 instant assigned to the signed marker. Only a synthetic birth has no commit instant.
-    pub marker_commit: Option<Timestamp>,
-    /// The version of the `Restored` record.
-    pub at: u64,
-    /// The log position the restored root covers, its object name. It is compared with versions as the root's coverage,
-    /// which is its frontier once a stream's versions leave its log positions (engine audit A9); at one aligned stream
-    /// they are equal.
-    pub through: u64,
-    pub root: [u8; 32],
-    pub scope_change: Option<RestoreScopeChange>,
-    pub previous_marker: Option<u64>,
-}
+pub use super::restore_record::Restore;
 
 /// The restores a change-feed cursor below the floor missed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -284,9 +263,40 @@ impl Lineage {
     /// Later valid intervals either subsume an earlier interval or start at or beyond its marker.
     pub(super) fn validate_restore_chain(&self) -> Result<()> {
         if !chain::valid(&self.evicted_restore, &self.restores, EvictedRestore::named, Restore::named) {
-            return Err(super::snapshots::invalid("The retained restores do not form a complete history"));
+            return Err(super::invalid("The retained restores do not form a complete history"));
         }
         Ok(())
+    }
+
+    /// The undone intervals a database born from this history inherits: all of them, whatever its cut, since the head's cut
+    /// stays below the marker of a restore no transaction followed. Each marker lies at or below the root the birth opens,
+    /// and the child's own line starts above that root, so none judges a receipt the child records. A nested interval is
+    /// kept as well: it names the cap its own restore left.
+    pub(crate) fn heritable_undone(&self) -> Vec<UndoneSpan> {
+        self.restore_links().map(RestoreLink::span).chain(self.inherited_undone.iter().copied()).collect()
+    }
+
+    /// The restore that a database born from this history at `cut` reports as inherited: the newest of this database whose cap
+    /// the cut reaches, else the one that this database inherited itself.
+    pub(crate) fn heritable_restore(&self, cut: u64) -> Option<UndoneSpan> {
+        self.newest(Asked::ReachedBy(cut)).map(RestoreLink::span).or(self.inherited_restore)
+    }
+
+    /// Whether a restore undid the `rtdb$receipts` row recorded at `position`. The row itself is the evidence that its key
+    /// was used: no restore hides it ([`Self::file_cap`]), and a lookup answers an undone one as a redacted one
+    /// (`spec/history.allium` `UndoneReceiptReadsAsRedacted`).
+    pub(crate) fn receipt_undone(&self, position: u64) -> bool {
+        self.was_restored(Asked::Undone(position))
+    }
+
+    /// Whether a file whose rows lie between `first` and `through` can hold a version that a restore undid.
+    pub(crate) fn may_hold_undone(&self, first: u64, through: u64) -> bool {
+        // Skip the history lookup when neither the feed nor inherited history can supply a span.
+        if !self.undid_versions() { return false; }
+        let asked = Asked::Within { first, through };
+        super::lineage::lineage_step::may_hold(
+            self.was_restored(asked), first, through, self.inherited_restore.map(|span| (span.cap, span.marker)),
+        )
     }
 
     /// The restores this fold keeps, oldest first.

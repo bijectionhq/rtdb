@@ -34,7 +34,7 @@ use crate::maintenance::{due_queue::{DueKind, DueMarker}, due_runner::MIN_TICK};
 use super::{
     AgentOptions,
     admission::{Activation, Admission, Admitted, Load, store_prefix},
-    key_watch::KeySeat,
+    seat_watch_types::KeySeat,
     pass_step::{NextEnd, left_after},
     residency_step,
     NodePresence,

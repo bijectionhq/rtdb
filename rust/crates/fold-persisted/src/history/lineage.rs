@@ -3,7 +3,7 @@
 
 #[path = "lineage_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod lineage_step;
+pub(super) mod lineage_step;
 
 use rtdb_history::basis::{RestoreLink, UndoneSpan};
 use {rtdb_storage_encoding::coord::Version, rtdb_catalog::publish::ForkEdge, rtdb_keys::names::LineageId};
@@ -14,7 +14,7 @@ use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_catalog::ForkCap;
 use crate::meta::Map;
 
-use super::{Restore, restore::Asked};
+use super::restore_record::Restore;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod caps;
@@ -68,41 +68,10 @@ impl Lineage {
         }
     }
 
-    /// The undone intervals a database born from this history inherits: all of them, whatever its cut, since the head's cut
-    /// stays below the marker of a restore no transaction followed. Each marker lies at or below the root the birth opens,
-    /// and the child's own line starts above that root, so none judges a receipt the child records. A nested interval is
-    /// kept as well: it names the cap its own restore left.
-    pub(crate) fn heritable_undone(&self) -> Vec<UndoneSpan> {
-        self.restore_links().map(RestoreLink::span).chain(self.inherited_undone.iter().copied()).collect()
-    }
-
-    /// The restore that a database born from this history at `cut` reports as inherited: the newest of this database whose cap
-    /// the cut reaches, else the one that this database inherited itself.
-    pub(crate) fn heritable_restore(&self, cut: u64) -> Option<UndoneSpan> {
-        self.newest(Asked::ReachedBy(cut)).map(RestoreLink::span).or(self.inherited_restore)
-    }
-
-    /// Whether a restore undid the `rtdb$receipts` row recorded at `position`. The row itself is the evidence that its key
-    /// was used: no restore hides it ([`Self::file_cap`]), and a lookup answers an undone one as a redacted one
-    /// (`spec/history.allium` `UndoneReceiptReadsAsRedacted`).
-    pub(crate) fn receipt_undone(&self, position: u64) -> bool {
-        self.was_restored(Asked::Undone(position))
-    }
-
     /// Whether a restore, of this database or of the history it was born from, undid any version.
     pub(crate) fn undid_versions(&self) -> bool {
         lineage_step::any_restore(
             self.evicted_restore.len(), self.restores.len(), self.inherited_undone.len(), self.inherited_restore.is_some(),
-        )
-    }
-
-    /// Whether a file whose rows lie between `first` and `through` can hold a version that a restore undid.
-    pub(crate) fn may_hold_undone(&self, first: u64, through: u64) -> bool {
-        // Skip the history lookup when neither the feed nor inherited history can supply a span.
-        if !self.undid_versions() { return false; }
-        let asked = Asked::Within { first, through };
-        lineage_step::may_hold(
-            self.was_restored(asked), first, through, self.inherited_restore.map(|span| (span.cap, span.marker)),
         )
     }
 

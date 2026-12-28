@@ -93,14 +93,6 @@ pub fn copy_array_refs(logical: &LogicalType, values: &[&Value]) -> Result<Array
     copy_funded_column_refs(logical, values, &unbounded_value_budget()).map(|column| Arc::clone(column.array()))
 }
 
-/// Encodes the selected values of consecutive runs with the event writer's run-end layout.
-pub fn pack_runs(data_type: &DataType, width: RunEndWidth, ends: Vec<usize>, values: &dyn Array) -> Result<ArrayRef> {
-    let memory = unbounded_value_budget();
-    let credit = Credit::new(&memory);
-    let ends = build_run_ends(width, &ends, &credit)?;
-    crate::funded::assemble_run_array(data_type.clone(), ends.array().as_ref(), values)
-}
-
 // These entry points are used where the caller already accounts for the output or builds fixtures.
 fn unbounded_value_budget() -> Arc<MemoryBudget> {
     MemoryBudget::new(usize::MAX)

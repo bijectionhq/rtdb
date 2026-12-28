@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::census::{CensusFold, CensusSummary, Row, RowId};
-use super::{PageRef, PageStore, census_shape, corrupt, decode, encode, root::RootImage, sha256};
+use super::{PageRef, PageStore, census_shape, corrupt, decode, encode, page_names::PageNames, sha256};
 #[cfg(any(test, feature = "test-support"))]
 use super::{delta_page, walk};
 
@@ -69,7 +69,7 @@ impl CensusPages {
 
     pub(super) fn page(&self) -> Option<PageRef> { self.tree.as_ref().map(|node| node.page) }
 
-    pub(super) fn revised(&self, rows: &OrdMap<RowId, Row>, names: &mut RootImage) -> Result<Self> {
+    pub(super) fn revised(&self, rows: &OrdMap<RowId, Row>, names: &mut impl PageNames) -> Result<Self> {
         let tree = match census_pages_step::revision(self.tree.is_some(), rows.len()) {
             Revision::Empty => None,
             Revision::Pack => Some(Node::pack(names, 0, rows.iter().map(|(&id, row)| (id, row.clone())).collect())?),
@@ -79,7 +79,7 @@ impl CensusPages {
     }
 
     /// The tree after each change from these rows to `rows`.
-    fn edited(&self, rows: &OrdMap<RowId, Row>, names: &mut RootImage) -> Result<Option<Arc<Node>>> {
+    fn edited(&self, rows: &OrdMap<RowId, Row>, names: &mut impl PageNames) -> Result<Option<Arc<Node>>> {
         let mut tree = self.tree.clone();
         for change in self.rows.diff(rows) {
             let (id, after) = match change {
@@ -100,7 +100,7 @@ impl CensusPages {
         Ok(Self { rows, tree })
     }
 
-    pub(super) fn localize(&self, names: &mut RootImage) -> Result<Self> {
+    pub(super) fn localize(&self, names: &mut impl PageNames) -> Result<Self> {
         let tree = self.tree.as_ref().map(|node| Node::localize(node, names)).transpose()?;
         Ok(Self { rows: self.rows.clone(), tree })
     }
@@ -142,18 +142,18 @@ impl CensusPages {
 }
 
 impl Node {
-    fn record(names: &mut RootImage, value: CensusPage, children: BTreeMap<u8, Arc<Self>>) -> Result<Arc<Self>> {
+    fn record(names: &mut impl PageNames, value: CensusPage, children: BTreeMap<u8, Arc<Self>>) -> Result<Arc<Self>> {
         let bytes = encode(&value)?;
         let page = names.name_bytes(&bytes)?;
         Ok(Arc::new(Self { page, bytes, children }))
     }
 
-    fn branch(names: &mut RootImage, children: BTreeMap<u8, Arc<Self>>) -> Result<Arc<Self>> {
+    fn branch(names: &mut impl PageNames, children: BTreeMap<u8, Arc<Self>>) -> Result<Arc<Self>> {
         let wire = children.iter().map(|(&key, node)| (key, node.page)).collect();
         Self::record(names, CensusPage::Branch(wire), children)
     }
 
-    fn pack(names: &mut RootImage, depth: usize, rows: Vec<(RowId, Row)>) -> Result<Arc<Self>> {
+    fn pack(names: &mut impl PageNames, depth: usize, rows: Vec<(RowId, Row)>) -> Result<Arc<Self>> {
         if !census_shape::splits(rows.len()) {
             return Self::record(names, CensusPage::Leaf(rows), BTreeMap::new());
         }
@@ -162,7 +162,7 @@ impl Node {
         Self::branch(names, children)
     }
 
-    fn update(node: Option<&Self>, names: &mut RootImage, depth: usize, id: RowId, after: Option<&Row>) -> Result<Option<Arc<Self>>> {
+    fn update(node: Option<&Self>, names: &mut impl PageNames, depth: usize, id: RowId, after: Option<&Row>) -> Result<Option<Arc<Self>>> {
         let Some(node) = node else {
             return after.map(|row| Self::pack(names, depth, vec![(id, row.clone())])).transpose();
         };
@@ -173,7 +173,7 @@ impl Node {
         }
     }
 
-    fn update_branch(&self, names: &mut RootImage, depth: usize, id: RowId, after: Option<&Row>) -> Result<Option<Arc<Self>>> {
+    fn update_branch(&self, names: &mut impl PageNames, depth: usize, id: RowId, after: Option<&Row>) -> Result<Option<Arc<Self>>> {
         let key = key_at(id, depth);
         let mut children = self.children.clone();
         match Self::update(children.get(&key).map(Arc::as_ref), names, depth + 1, id, after)? {
@@ -183,7 +183,7 @@ impl Node {
         census_pages_step::keeps_page(children.len()).then(|| Self::branch(names, children)).transpose()
     }
 
-    fn update_leaf(&self, names: &mut RootImage, depth: usize, id: RowId, after: Option<&Row>) -> Result<Option<Arc<Self>>> {
+    fn update_leaf(&self, names: &mut impl PageNames, depth: usize, id: RowId, after: Option<&Row>) -> Result<Option<Arc<Self>>> {
         let CensusPage::Leaf(mut rows) = decode(&self.bytes)? else {
             return Err(corrupt("A census branch has no children"));
         };
@@ -225,8 +225,8 @@ impl Node {
         })
     }
 
-    fn localize(node: &Arc<Self>, names: &mut RootImage) -> Result<Arc<Self>> {
-        let owned = node.page.name.space == ObjectSpace::from(names.database_id);
+    fn localize(node: &Arc<Self>, names: &mut impl PageNames) -> Result<Arc<Self>> {
+        let owned = node.page.name.space == ObjectSpace::from(names.database_id());
         match census_pages_step::localizing(owned, node.children.is_empty()) {
             Renaming::Keep => return Ok(Arc::clone(node)),
             Renaming::Rename => {

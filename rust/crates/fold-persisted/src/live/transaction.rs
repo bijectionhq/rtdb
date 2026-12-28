@@ -33,7 +33,7 @@ mod placing_step;
 #[cfg(test)]
 mod tests;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod transaction_step;
+pub(crate) mod transaction_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod write_order;
@@ -66,13 +66,13 @@ pub trait TransactionBase: Clone {
 }
 
 pub struct TransactionBuffer<S> {
-    base: S,
+    pub(crate) base: S,
     tx_key: TransactionKey,
     budget: Arc<MemoryBudget>,
     tables: BTreeMap<TableRef, PendingTable>,
     /// The index edits of the transaction by table and name, in the order of its statements.
     index_changes: Vec<((TableRef, String), SqlIndexEdit)>,
-    sql_tables: Vec<SqlTable>,
+    pub(crate) sql_tables: Vec<SqlTable>,
     next_event_ordinal: u64,
     /// Each table's transaction segment as last read, with the events and declarations it holds; a read appends only what was written since.
     segments: std::sync::Mutex<BTreeMap<TableRef, (Arc<LiveTable>, WritePosition, StructFields<LogicalType>)>>,
@@ -563,13 +563,3 @@ fn event_charge_bytes(table: &TableRef, event: &StoredEvent) -> Result<usize> {
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_LIVE_INDEX, message.to_string()) }
-
-
-impl TransactionBuffer<crate::snapshot::Snapshot> {
-    pub fn primary_key(&self, table: &TableRef) -> &[String] {
-        self.sql_tables.iter().rfind(|created| transaction_step::declares_table(
-            &created.table.schema, &created.table.table, &table.schema, &table.table,
-        ))
-            .map_or_else(|| self.base.primary_key(table), |created| created.primary_key.as_slice())
-    }
-}

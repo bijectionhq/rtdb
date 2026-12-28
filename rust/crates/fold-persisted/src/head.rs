@@ -1042,11 +1042,16 @@ impl HeadState {
     }
 }
 
+/// The lineage erasure masks a read of `root` applies at any cut, for a path that reads events from `root` without a [`crate::read::Read`].
+pub fn masks(root: &HeadState) -> Arc<rtdb_fold_core::erasure::LineageErasures> {
+    Arc::clone(root.snapshot().lineage_erasures())
+}
+
 impl rtdb_fold_core::erasure::EraseBasis for HeadState {
     fn erase_head(&self) -> (rtdb_storage_encoding::coord::Cut, Option<rtdb_storage_encoding::coord::Version>) {
         (self.cut().basis, self.meta.last_restore_marker())
     }
-    fn erase_masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> { crate::read::masks(self) }
+    fn erase_masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> { masks(self) }
 }
 
 /// Each table's oldest live row and flushed position, and the batch times' own, judged at `cut`.

@@ -8,12 +8,12 @@ use std::{sync::Arc, time::Duration};
 
 use bijection_effects::Monotonic;
 use rtdb_cell_membership::dispatch::DispatchBudget;
-use rtdb_cell_registers::records::QuarantineEvidenceRecord;
 use rtdb_store::register::Db;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_domain::pause::next_pause};
 use rtdb_writer::{EquivocationRecorder, EquivocationReport};
 
 use super::{dispatch_unavailable, pool_heads::PoolHeads};
+pub(super) use super::seat_types::equivocation_evidence as evidence;
 
 #[path = "equivocation_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -25,13 +25,6 @@ use equivocation_step::{Judged, judged};
 const RECORD_BUDGET: Duration = Duration::from_secs(5);
 const FIRST_RETRY: Duration = Duration::from_millis(50);
 const LAST_RETRY: Duration = Duration::from_secs(1);
-
-/// The create-only record of `report`, whose digest the quarantine mark names.
-pub(super) fn evidence(database: Db, report: &EquivocationReport) -> QuarantineEvidenceRecord {
-    QuarantineEvidenceRecord {
-        database, genesis: report.genesis.clone(), held: report.held.clone(), sent: report.sent.clone(),
-    }
-}
 
 /// The [`EquivocationRecorder`] of a pool's writers.
 pub struct PoolEquivocations {

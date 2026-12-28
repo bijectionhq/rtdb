@@ -164,7 +164,7 @@
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history/lineage.rs"],
+      "paths": ["rust/crates/fold-persisted/src/history/restore.rs"],
       "require": {
         "a birth inherits the newest restore that its cut reaches, else the one its parent inherited": "self\\.newest\\(Asked::ReachedBy\\(cut\\)\\)\\.map\\(RestoreLink::span\\)\\.or\\(self\\.inherited_restore\\)",
         "the receipts of an inherited history are judged by its restores too": "(?s)fn heritable_undone\\(&self\\) -> Vec<UndoneSpan> \\{\\s*self\\.restore_links\\(\\)\\.map\\(RestoreLink::span\\)\\.chain\\(self\\.inherited_undone\\.iter\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\).*?fn receipt_undone\\(&self, position: u64\\) -> bool \\{\\s*self\\.was_restored\\(Asked::Undone\\(position\\)\\)"
@@ -182,7 +182,7 @@
         "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "checkpoint admission compares every named compact and full restore": "(?s)fn named\\(&self\\) -> chain::Named \\{ \\(self\\.previous_marker, self\\.link\\(\\)\\) \\}.*?fn named\\(&self\\) -> chain::Named \\{ \\(self\\.previous_marker, self\\.link\\) \\}.*?fn validate_restore_chain\\(&self\\) -> Result<\\(\\)> \\{\\s*if !chain::valid\\(&self\\.evicted_restore, &self\\.restores, EvictedRestore::named, Restore::named\\) \\{\\s*return Err\\(super::snapshots::invalid\\(\"The retained restores do not form a complete history\"\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
+        "checkpoint admission compares every named compact and full restore": "(?s)fn named\\(&self\\) -> chain::Named \\{ \\(self\\.previous_marker, self\\.link\\(\\)\\) \\}.*?fn named\\(&self\\) -> chain::Named \\{ \\(self\\.previous_marker, self\\.link\\) \\}.*?fn validate_restore_chain\\(&self\\) -> Result<\\(\\)> \\{\\s*if !chain::valid\\(&self\\.evicted_restore, &self\\.restores, EvictedRestore::named, Restore::named\\) \\{\\s*return Err\\(super::invalid\\(\"The retained restores do not form a complete history\"\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
       }
     },
     {

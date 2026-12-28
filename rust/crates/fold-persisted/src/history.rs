@@ -45,6 +45,7 @@ mod rebuilt;
 pub use principal_revocations::{PrincipalRevocationCheckpoint, TrustRevocations};
 mod reservation;
 pub mod restore;
+mod restore_record;
 mod retention;
 mod schema;
 pub mod settlement;
@@ -73,7 +74,7 @@ mod text_sample;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod value_line;
 
-pub(crate) use {definitions::{Definitions, line::{Line as DefinitionLine, shown as shown_definition}}, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
+pub(crate) use {definitions::{Definitions, line::{Line as DefinitionLine, shown as shown_definition}}, erasure::Erasure, lineage::Lineage, retention::{HeldScope, Retention}};
 pub use retention::RaisedFloor;
 pub(crate) use retention::floor_passes;
 pub use erasure::{KeptCarries, MaskedGroup, MaskedRow};
@@ -106,7 +107,8 @@ use rtdb_history::{SectionFamily, history_pin::HistoryPinState};
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unreadable};
 pub use reservation::{LiveReservation, RedemptionState, ReservationRedemption, ReservationRegister, ReservationSnapshot};
-pub use restore::{MAX_RESTORES, Restore, RestoreCoverage};
+pub use restore::{MAX_RESTORES, RestoreCoverage};
+pub use restore_record::Restore;
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, logical_fields, logical_fields_of};
 pub use witness::{HeadWitness, inherited_bound};
@@ -1900,4 +1902,24 @@ mod tests {
 #[cfg(test)]
 pub(crate) fn fold_series_section(head: &mut DbHead, delta: InstantSeriesDelta, inventory: &SchemaInventory) -> Result<()> {
     head.index_mut().fold_counters_and_series(IndexFamily::InstantSeriesDelta(delta), inventory)
+}
+
+impl Register<IndexHead> for crate::census::CensusHostRegister {
+    const FAMILIES: &'static [&'static str] = &[crate::sections::CensusSnapshot::NAME];
+    const SNAPSHOT: &'static str = crate::schemas::CENSUS_FOLD_SNAPSHOT_NAME;
+
+    fn fold(&self, section: &Section, _: &IndexHead) -> Result<Self> {
+        match SectionFamily::of(section.family()) {
+            Some(SectionFamily::CensusSnapshot) => {
+                Ok(Self { persisted: section.decode::<crate::sections::CensusSnapshot>()?.entries })
+            }
+            _ => Err(Anomaly::from_code(
+                crate::errors::INVALID_FOLD, format!("The census register does not claim {}", section.family()),
+            )),
+        }
+    }
+
+    fn snapshot(&self, _: &IndexHead) -> Result<Section> { Ok(Framed::encode(self)?) }
+
+    fn restore(snapshot: &Section, _: &IndexHead) -> Result<Self> { snapshot.decode() }
 }

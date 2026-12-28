@@ -67,6 +67,13 @@ pub async fn first_surviving_version_at_or_after(
     })
 }
 
+/// The position of the batch that wrote a surviving event that recorded only its system time.
+/// Such events have unique times. Events written at a tie record their position.
+pub async fn batch_written_at(head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version> {
+    let first = first_surviving_version_at_or_after(head, storage, time).await?;
+    Ok(Version(super::batch_times::asked::written_at(first.map(|at| at.0), head.cut().basis.version().0)))
+}
+
 struct BasisTimes<'a> {
     head: &'a HeadState,
     buffers: &'a Arc<BufferPool>,

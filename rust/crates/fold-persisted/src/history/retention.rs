@@ -7,10 +7,11 @@ use rtdb_storage_encoding::coord::Version;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use rtdb_history::history_pin::{ClosedPins, HistoryPinState, MAX_HISTORY_WINDOW};
+use serde::{Deserialize, Serialize};
 
-use crate::meta::Map;
+use crate::{meta::Map, scoped_hold::{HoldFloor, ScopedHold}};
 
-use super::{DbHead, HeldScope};
+use super::DbHead;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floor;
@@ -24,6 +25,13 @@ pub use floor::RaisedFloor;
 pub(crate) use floor::{BadOrigin, floor_passes, pin_origin};
 use floor::{NotRaised, floor_position};
 use rtdb_history::restored_claims::{hold_stays, pin_stays};
+
+/// A folded scoped hold, with the history floor when it was decided.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct HeldScope {
+    pub(crate) hold: ScopedHold,
+    pub(crate) floor: HoldFloor,
+}
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Retention {

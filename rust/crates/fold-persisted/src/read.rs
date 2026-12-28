@@ -202,10 +202,7 @@ pub fn with_own_writes(base: &Read, buffer: &TransactionBuffer<Snapshot>) -> Res
     Ok(Read { head: base.head.clone().with_snapshot(snapshot), cut: base.cut })
 }
 
-/// The lineage erasure masks a read of `root` applies at any cut, for a path that reads events from `root` without a [`Read`].
-pub fn masks(root: &HeadState) -> Arc<LineageErasures> {
-    Arc::clone(root.snapshot().lineage_erasures())
-}
+pub use crate::head::masks;
 
 /// A table-wide reader may use the published text statistics of this place at the selected cut.
 /// A hidden table, an uncovered erase or a mismatched visibility declaration leaves no published answer.

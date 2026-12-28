@@ -168,7 +168,7 @@ fn copy_bound(field: &Field, column: &ArrayRef) -> Result<usize> {
         if cells.is_ok() { return cells; }
     }
     // A slice of a flat column pays for its rows, not for the column that it was cut from.
-    let held = if crate::layout::scalar_layout(field.data_type()) {
+    let held = if crate::scalar_layout(field.data_type()) {
         column.to_data().get_slice_memory_size().map_err(crate::arrow_error)?
     } else {
         column.get_array_memory_size()

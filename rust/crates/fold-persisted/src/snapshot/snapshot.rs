@@ -1120,3 +1120,12 @@ fn project_masks(history: &DbHead, masks: Arc<LineageErasures>) -> Arc<LineageEr
     };
     projected.unwrap_or(masks)
 }
+
+impl crate::live::TransactionBuffer<Snapshot> {
+    pub fn primary_key(&self, table: &TableRef) -> &[String] {
+        self.sql_tables.iter().rfind(|created| crate::live::transaction::transaction_step::declares_table(
+            &created.table.schema, &created.table.table, &table.schema, &table.table,
+        ))
+            .map_or_else(|| self.base.primary_key(table), |created| created.primary_key.as_slice())
+    }
+}

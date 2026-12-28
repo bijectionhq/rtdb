@@ -17,10 +17,10 @@ mod asked_passes_step;
 use asked_passes_step::{Asked, AskedBy, Slot};
 
 /// How long an asker waits for the end of a pass. It is well below the time that the asker gives its whole question
-/// ([`super::mover::TAKEOVER_WITHIN`]), so that the answer still arrives.
+/// ([`super::seat_watch_types::TAKEOVER_WITHIN`]), so that the answer still arrives.
 pub(super) const PASS_ANSWERED_WITHIN: Duration = Duration::from_secs(15);
 
-const _: () = assert!(asked_passes_step::answers_in_time(PASS_ANSWERED_WITHIN.as_secs(), super::mover::TAKEOVER_WITHIN.as_secs()));
+const _: () = assert!(asked_passes_step::answers_in_time(PASS_ANSWERED_WITHIN.as_secs(), super::seat_watch_types::TAKEOVER_WITHIN.as_secs()));
 
 fn asked(work: &MaintenanceWork) -> Asked {
     match work {

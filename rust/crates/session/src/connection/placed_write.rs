@@ -1,14 +1,12 @@
 //! A session's writes to a placed Multi database: resolved at one tracked read of it, then decided by its writer as one
 //! `rtdb.v1.Transact` guarded by that read's claim, through the path a client's `Transact` takes.
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_database::read_progress::InflightBasis;
-use rtdb_adapter_feeds::read_capture::DatabaseCapture;
 use rtdb_query::HeldJudgement;
 use rtdb_database::transaction::ResolvedEffects;
-use rtdb_database::resolution::ResolutionBatch;
-use rtdb_tx_contract::{returned_rows::ReturnedRows, write_intent::{WriteIntent, intent_fingerprint}};
+use rtdb_tx_contract::write_intent::{WriteIntent, intent_fingerprint};
 use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
 use rtdb_tx_contract::transaction_result::TransactionResult;
 use rtdb_tx_contract::values::TxOp;
@@ -17,10 +15,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::connection::{ClaimedWrite, FirstAttempt, OpenWrite, ResolveAttempt, SubmitClocks, complete_write, failed_unsent};
 use crate::txn::Submitting;
-use crate::session::QueryBasis;
 use crate::node_runtime::Database;
 use crate::serving::Attachment;
-use crate::{QueryCapture, TransactionCapture, capture::HeldTransactionRead, txn::basis::{JudgedAt, settled}};
+use crate::{capture::HeldTransactionRead, txn::basis::{JudgedAt, settled}};
+
+use super::staged_write::{PlacedWrite, Staged};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod found_step;
@@ -31,21 +30,6 @@ use found_step::{Came, Start, first_mode, resolution_basis, staged_failure, take
 /// Whether resolving `operation` may draw a value, such as a random number. No is certain.
 pub(crate) fn may_draw(operation: &TxOp) -> bool {
     matches!(operation, TxOp::Sql { sql, .. } if rtdb_lang::FunctionCatalog::shared_builtins().may_draw(sql))
-}
-
-/// A session's write staged on its placed database, resolving as its statements run.
-pub struct PlacedWrite {
-    attachment: Weak<Database>,
-    staged: Staged,
-    held: Arc<HeldTransactionRead<Database>>,
-}
-
-struct Staged {
-    batch: Box<dyn ResolutionBatch>,
-    /// What the batch's read is judged under while the transaction holds it.
-    inflight: InflightBasis,
-    visibility: DecisionScope,
-    confirmed: bool,
 }
 
 pub async fn open_placed_write(
@@ -61,43 +45,6 @@ pub async fn open_placed_write(
     };
     let held = Arc::new(HeldTransactionRead::new(Arc::downgrade(database), staged.inflight.clone(), judgement));
     Ok(OpenWrite::new(PlacedWrite { attachment: Arc::downgrade(database), staged, held }))
-}
-
-impl PlacedWrite {
-    pub(crate) fn is_confirmed(&self) -> bool {
-        self.staged.confirmed
-    }
-    pub(crate) fn held_read(&self) -> &Arc<HeldTransactionRead<Database>> { &self.held }
-    pub(crate) async fn apply(&mut self, operation: TxOp) -> Result<()> {
-        self.staged.batch.apply(operation).await
-    }
-
-    pub(crate) async fn apply_returning(&mut self, operation: &TxOp) -> Result<ReturnedRows> {
-        let TxOp::Sql { sql, args, binding: Some(binding) } = operation else {
-            return Err(Anomaly::from_code(crate::errors::STATEMENT_KIND, "RETURNING requires a SQL mutation"));
-        };
-        self.staged.batch.apply_returning(sql, binding, args.as_ref()).await
-    }
-
-    pub(crate) fn capture(&self, timezone: String, search_path: Vec<String>, floor: Option<&crate::portable::ReadFloor>) -> Result<QueryBasis<QueryCapture<Database>>> {
-        let database = self.attachment.upgrade().ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ATTACHMENT, "The database was detached during the transaction"))?;
-        let batch = self.staged.batch.as_ref();
-        let read = batch.read()?;
-        let key = read.snapshot().tx_basis().ok_or_else(|| Anomaly::from_code(
-            crate::errors::TRANSACTION_STATE, "The transaction read has no staged transaction key",
-        ))?;
-        let capture = TransactionCapture {
-            attachment: self.attachment.clone(),
-            capture: DatabaseCapture::from_read(read, Arc::clone(database.storage().engine_files()))?,
-            claim_reads: Arc::clone(batch.claim_reads()),
-        };
-        Ok(QueryBasis {
-            snapshot: rtdb_storage_encoding::position::TimeBasis::default(), current_time: key.system_time.into(),
-            capture: Some(QueryCapture::Transaction(Arc::new(capture))),
-            resume_token: None, await_floor: floor.and_then(|floor| floor.basis_for(&database.database_id())),
-            snapshot_time: None, timezone, search_path,
-        })
-    }
 }
 
 /// Resolves `operations` against a linearizable read of `database`, or takes `open`'s resolution of them, and has its

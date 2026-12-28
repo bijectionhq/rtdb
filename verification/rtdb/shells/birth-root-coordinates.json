@@ -95,7 +95,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/head_access.rs"
+        "rust/crates/cell/src/head_access/observed_line.rs"
       ],
       "require": {
         "the version line of an unborn fork is the line of its birth root": "ColdRoot::Fork\\(fork\\)\\s*=>\\s*fork\\.line\\(\\),"

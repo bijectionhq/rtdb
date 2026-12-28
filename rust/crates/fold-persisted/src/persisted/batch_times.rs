@@ -14,7 +14,7 @@ use rtdb_catalog::{Limits, UnpublishedBudget};
 use super::page_reader::trie_predecessor;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod asked;
+pub(super) mod asked;
 
 /// The stored row of the batch applied at `at`. A live batch is not a row of any segment, so whoever writes the
 /// batch-time table forms its rows here: a flush cut, and a root rebuilt from a whole state.
@@ -86,13 +86,6 @@ async fn recorded_batch(
 /// lookup reads only resident files.
 async fn with_batches(head: &crate::HeadState) -> Result<crate::HeadState> {
     head.make_resident(&[batches_table()]).await
-}
-
-/// The position of the batch that wrote a surviving event that recorded only its system time.
-/// Such events have unique times. Events written at a tie record their position.
-pub async fn batch_written_at(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version> {
-    let first = super::first_surviving_version_at_or_after(head, storage, time).await?;
-    Ok(Version(asked::written_at(first.map(|at| at.0), head.cut().basis.version().0)))
 }
 
 fn segment_clock(snapshot: &Snapshot, table: &rtdb_storage_encoding::id::TableRef, target: rtdb_storage_encoding::id::Iid) -> Result<asked::Evidence> {
@@ -194,7 +187,7 @@ mod tests {
             ).await.unwrap();
             assert_eq!(selected.cut().version(), Version(expected));
         }
-        assert_eq!(batch_written_at(&head, &pool, Timestamp(20)).await.unwrap(), Version(42));
+        assert_eq!(super::super::batch_written_at(&head, &pool, Timestamp(20)).await.unwrap(), Version(42));
         assert_eq!(super::super::first_surviving_version_at_or_after(&head, &pool, Timestamp(20)).await.unwrap(), Some(Version(42)));
         assert_eq!(super::super::surviving_data_time(&head, &pool, Version(43)).await.unwrap(), Some(Timestamp(20)));
         assert_eq!(super::super::surviving_data_time(&head, &pool, Version(3)).await.unwrap(), None);

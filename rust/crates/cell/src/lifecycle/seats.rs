@@ -65,14 +65,15 @@ mod retire_run;
 mod roll_run;
 mod seat_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod seats_step;
+pub(super) mod seats_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod seats_w41_step;
 #[cfg(test)]
 mod look_tests;
 mod wake;
-pub use wake::KeptLook;
-use super::acts::{Handed, RestoreFrontier, SealOutcome, WriterSeat};
+pub use super::seat_types::{KeptLook, Reopening, Rolled, no_reopening, seat_refused, seat_refused_with_rate};
+use super::seat_types::{Handed, Looked};
+use super::acts::{RestoreFrontier, SealOutcome, WriterSeat};
 use super::{move_fence::MoveFence, own_write};
 use super::succession::{Landing, MoveStep};
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
@@ -205,19 +206,6 @@ pub fn erase_only_refusal(grant: SeatGrant, db: &rtdb_domain::placement::DbRef) 
     rtdb_writer::WriterAdmission::Suspended { scope, fence, retired_through }.require_unsuspended(db).err()
 }
 
-/// What a writer's roll did (SPEC r4 §3.3; storage's `SeatStatus::needs_reseal`).
-pub enum Rolled {
-    /// Nothing was due, or nothing is held here.
-    Kept,
-    /// The writer rolled in place, keeping its seat and every append in flight.
-    InPlace,
-    /// The writer was torn down and a fresh writer of the same tenure seated above its fenced segment. Carries what
-    /// [`Reopening`] returned: it is held until the fresh writer serves, so a session waits through the whole gap.
-    Reseated(Box<dyn Send>),
-    /// The writer is gone and no writer is held: the head stays `Open{me}` for the next wake to seal onward.
-    Released,
-}
-
 fn head_moved(db: Db, detail: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved: {detail}"))
 }
@@ -235,50 +223,6 @@ fn not_held(db: Db) -> Anomaly {
 fn ended(db: Db) -> Anomaly {
     Anomaly::from_code(STANDING_STATE, format!("{db} has ended"))
 }
-
-/// The anomaly a definite refusal of a `Open` seal answers. A moved or ended head is read again by the act. A writer
-/// the keepers still hear (S1) answers [`WRITER_NOT_SILENT`](rtdb_cell_registers::errors::WRITER_NOT_SILENT), with
-/// Logkeeper's wait before a fence can land as its `retry_after`: the wake decides from where the head is whether that
-/// writer is another node's or a process of this node's own ([`crate::decide::wake_refused`]).
-pub fn seat_refused(db: Db, refusal: Cause) -> Anomaly {
-    seat_refused_with_rate(db, refusal, rtdb_domain::lapse::DEFAULT_MAX_RATE_PPM)
-}
-
-fn log_refusal_tag(refusal: &Cause) -> seats_step::LogRefusalTag {
-    match refusal {
-        Cause::HeadMoved { .. } => seats_step::LogRefusalTag::HeadMoved,
-        Cause::Ended { .. } => seats_step::LogRefusalTag::Ended,
-        Cause::NotSilent { .. } => seats_step::LogRefusalTag::NotSilent,
-        Cause::NotWriter | Cause::Fenced => seats_step::LogRefusalTag::NotWriterOrFenced,
-        _ => seats_step::LogRefusalTag::Other,
-    }
-}
-
-/// Rate-parameterized counterpart of [`seat_refused`], sizing the `NotSilent`
-/// `retry_after` wait with the pool's actual `ClockBounds::max_rate_ppm` (never
-/// shorter than Logkeeper's baseline [`logkeeper_proto::fence_retry_after`]).
-pub fn seat_refused_with_rate(db: Db, refusal: Cause, max_rate_ppm: u32) -> Anomaly {
-    match (seats_step::seat_refusal_class(log_refusal_tag(&refusal)), refusal) {
-        (seats_step::SeatRefusalClass::HeadMoved, Cause::HeadMoved { current }) => {
-            head_moved(db, format!("found version {}", current.version.0))
-        }
-        (seats_step::SeatRefusalClass::EndedHeadMoved, Cause::Ended { .. }) => head_moved(db, "it ended"),
-        (seats_step::SeatRefusalClass::NotSilent, Cause::NotSilent { remaining_ms }) => {
-            Anomaly::from_code(rtdb_cell_registers::errors::WRITER_NOT_SILENT,
-                format!("{db}: the keepers heard its segment's writer within q; a fence lands in {remaining_ms} ms at the earliest"))
-                .with_retry_after(logkeeper_proto::fence_retry_after_with_rate(remaining_ms, max_rate_ppm))
-        }
-        (seats_step::SeatRefusalClass::NotHeld, _) => not_held(db),
-        (_, refusal) => log_error(refusal),
-    }
-}
-
-/// What a fenced roll holds while it tears the writer down and seats a fresh one: the agent's reopen of the
-/// database's serving attachment, so a session reads on across the roll. A roll in place reopens nothing.
-pub type Reopening = Box<dyn FnOnce() -> Box<dyn Send> + Send>;
-
-/// A roll that reopens nothing: one inside a park, whose writer ends anyway.
-pub fn no_reopening() -> Reopening { Box::new(|| Box::new(())) }
 
 /// The construction parts of [`Seats`].
 pub struct SeatsParts {
@@ -486,7 +430,7 @@ impl Seats {
         &self, log: &DatabaseLog, observed: &HeadObservation,
     ) -> Result<Option<rtdb_frame_evidence::frame_header::FrameCoordinates>> {
         let buffers = self.databases.opener().buffers();
-        crate::head_access::observed_line(log, observed, Some(buffers.object_store().as_ref())).await
+        crate::head_access::observed_line::observed_line(log, observed, Some(buffers.object_store().as_ref())).await
     }
 
     /// What survives `db`: its newest checkpoint, else its birth basis (Logkeeper's ruling 5).

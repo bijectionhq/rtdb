@@ -14,7 +14,7 @@ use {rtdb_storage_encoding::instant_text::Instant, rtdb_value::timestamp::Timest
     out == (requested.since_epoch() <= i64::MIN * 1_000
         || (head matches Some(head) && requested.since_epoch() <= head.system_time.0 * 1_000)),
 ))]
-pub(super) fn head_covers(head: Option<TransactionKey>, requested: Instant) -> bool {
+pub(crate) fn head_covers(head: Option<TransactionKey>, requested: Instant) -> bool {
     if requested.at_or_before(Timestamp(i64::MIN)) { return true; }
     match head {
         Some(head) => requested.at_or_before(head.system_time),

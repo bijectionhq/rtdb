@@ -36,10 +36,9 @@ use rtdb_cell_registers::records::{
 use rtdb_log::EvidenceDigest;
 use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::{HeadView, IdClaim, LostErases};
-use crate::lifecycle::pool_heads::RetireOutcome;
 use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_cell_records::restore_points::RestorePoints;
-use crate::lifecycle::seats::{KeptLook, Reopening, Rolled};
+use super::seat_types::{Handed, KeptLook, Reopening, Rolled};
 use crate::lifecycle::started::StartedActs;
 use crate::lifecycle::tenure::Permit;
 use crate::peer::node::lifecycle_read::HostLifecycleRead;
@@ -48,6 +47,14 @@ use rtdb_cell_registers::standing::{
     CompletedResume, ExpectedHead, KeptSeal, Quarantine, ResumeOrder, ResumeSelection, ResumeTarget, Service, Standing, StandingEvent, SuspensionCut, SuspensionParty,
     SuspensionId, TerminalDecision, quarantined,
 };
+
+/// Result of retiring a reserved fork child: either the keepers fenced it unborn with a receipt,
+/// or a head already exists for it (so its discard verifies the birth and ends it by drop).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RetireOutcome {
+    Unborn(Vec<u8>),
+    Occupied,
+}
 
 /// The ONLY way to plan a seal (Pass C §1.6, §2, §3.3, T11a-C): every seal is bracketed by an
 /// optional pre-seal cover report (`standing ⊔ exact`) and a mandatory post-seal exact report.
@@ -618,7 +625,8 @@ pub(super) fn left_this_pool(error: &Anomaly) -> bool {
 }
 
 pub use terminal::{ImportEnd, UnboundEnd};
-pub use wake::{Handed, WakeBasis};
+pub use super::seat_types::Handed;
+pub use wake::WakeBasis;
 
 /// A terminal seal needs its caller's read authority before it can inspect conflicting evidence.
 pub(crate) struct TerminalSeal {
@@ -710,7 +718,7 @@ impl LifecycleActs {
         // The writer had it recorded before it answered. An operator may have resolved the incident since, and marking it
         // again would undo that.
         if !report.recorded {
-            let evidence = super::equivocation::evidence(db, report);
+            let evidence = super::seat_types::equivocation_evidence(db, report);
             let digest = evidence.digest();
             let key = self.records.quarantine_evidence_key(&self.cell, db, &digest)?;
             let _ = self.records.quarantine_evidence().create(&key, &evidence).await?;

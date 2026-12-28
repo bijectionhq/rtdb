@@ -8,7 +8,7 @@ pub mod coverage;
 mod event_revision;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod install;
-mod transaction;
+pub(crate) mod transaction;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod relation;
 mod rows;

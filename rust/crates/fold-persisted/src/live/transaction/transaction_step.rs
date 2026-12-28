@@ -139,6 +139,6 @@ pub fn placement_requires_declaration(is_home: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> schema@ == wanted_schema@ && name@ == wanted_name@,
 ))]
-pub(super) fn declares_table(schema: &str, name: &str, wanted_schema: &str, wanted_name: &str) -> bool {
+pub(crate) fn declares_table(schema: &str, name: &str, wanted_schema: &str, wanted_name: &str) -> bool {
     schema == wanted_schema && name == wanted_name
 }

@@ -39,6 +39,7 @@ pub mod quarantine_bound;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod receipt_step;
 pub mod region_recovery;
+mod seat_types;
 pub mod seats;
 mod started;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

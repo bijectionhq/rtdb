@@ -10,7 +10,9 @@ use std::{collections::BTreeMap, time::Duration};
 
 use futures::StreamExt;
 use bijection_effects::Tick;
-use {rtdb_keys::keyrings::{KEY_WATCH, L_KEY}, logkeeper_contract::SegmentId};
+use rtdb_keys::keyrings::{KEY_WATCH, L_KEY};
+#[cfg(test)]
+use logkeeper_contract::SegmentId;
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::WriterPeer};
 use rtdb_observe::Incident;
 use rtdb_store::register::Db;
@@ -18,7 +20,7 @@ use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Code, Result};
 use tokio_util::sync::CancellationToken;
 
-use super::{mover::{Mover, TAKEOVER_WITHIN}, wait_step};
+use super::{mover::Mover, seat_watch_types::{KeySeat, QUESTIONS_AT_ONCE, TAKEOVER_WITHIN}, wait_step};
 use crate::lifecycle::{acts::MoveFenceTarget, dispatch_unavailable, succession::{KeyAct, KeyQuestion, key_act}};
 use rtdb_cell_registers::passes::{Due, Job, run_job};
 use crate::passes::stopped_by;
@@ -57,9 +59,6 @@ const LEAVING_WAITS_US: u64 = 0;
 /// How many seats one look tests, all at once and the longest untested first. It bounds what a node asks of the key home
 /// when very many of its writers owe a roll together, as after an outage of that key home.
 const TESTS_A_LOOK: usize = 64;
-/// How many questions and moves run at once.
-pub(super) const QUESTIONS_AT_ONCE: usize = 16;
-
 /// Seats that this node kept although it cannot use its segment keys, because no successor proved that it can or because the
 /// longer wait after earlier moves still runs.
 pub const SEAT_WITHOUT_KEY_TOTAL: &str = "rtdb_seat_without_key_total";
@@ -72,13 +71,6 @@ pub const METRICS: [(&str, Code); 2] = [
     (SEAT_WITHOUT_KEY_TOTAL, rtdb_log::errors::SEGMENT_KEY_UNAVAILABLE),
     (SEAT_MOVED_OFTEN_TOTAL, rtdb_log::errors::SEGMENT_KEY_UNAVAILABLE),
 ];
-
-/// A held writer and the segment whose key it needs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct KeySeat {
-    pub(super) writer_epoch: u64,
-    pub(super) segment: SegmentId,
-}
 
 /// What this node remembers of one database between two looks.
 #[derive(Clone, Default)]

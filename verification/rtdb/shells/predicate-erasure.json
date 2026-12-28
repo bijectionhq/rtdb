@@ -95,7 +95,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "the applied head supplies read masks": "impl\\s+rtdb_fold_core::erasure::EraseBasis\\s+for\\s+HeadState\\s+\\{[^}]*\\}\\s+fn\\s+erase_masks\\(&self\\)\\s+->\\s+Arc<rtdb_fold_core::erasure::LineageErasures>\\s+\\{\\s+crate::read::masks\\(self\\)\\s+\\}",
+        "the applied head supplies read masks": "impl\\s+rtdb_fold_core::erasure::EraseBasis\\s+for\\s+HeadState\\s+\\{[^}]*\\}\\s+fn\\s+erase_masks\\(&self\\)\\s+->\\s+Arc<rtdb_fold_core::erasure::LineageErasures>\\s+\\{\\s+masks\\(self\\)\\s+\\}",
         "the applied head supplies folded own erases beyond the captured position": "(?s)pub fn erases_since\\(.*?self\\.meta\\.require_applied\\(held\\)\\?;\\s*if self\\.meta\\.last_restore_marker\\(\\) != restore \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,.*?\\}\\s*self\\.meta\\.erasure\\(\\)\\.erases_above\\(held\\.position\\(\\)\\)"
       }
     },

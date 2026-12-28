@@ -46,10 +46,12 @@ mod pass_step;
 mod release_run;
 mod replacement_run;
 pub mod installer;
+pub mod messages;
 pub mod partner;
 pub mod root;
 pub mod shipping;
 pub mod source;
+pub mod types;
 
 pub use enrollment::CellWriterEnrollment;
 

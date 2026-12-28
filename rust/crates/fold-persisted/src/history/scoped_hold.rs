@@ -8,22 +8,13 @@ use crate::scoped_hold::{HoldFloor, ScopedHold, ScopedHoldCommand};
 #[cfg(test)]
 use crate::scoped_hold::PublicationRow;
 use {rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}};
-use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use rtdb_storage_encoding::id::{EntityId, TableRef};
 
 use crate::history::DbHead;
 
-use super::{Addresses, HoldChange, Retention, ScopedHoldEdit};
+use super::{Addresses, HeldScope, HoldChange, Retention, ScopedHoldEdit};
 use rtdb_format::event::written_basis;
-
-
-/// A folded scoped hold, with the history floor when it was decided.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct HeldScope {
-    pub(crate) hold: ScopedHold,
-    pub(crate) floor: HoldFloor,
-}
 
 fn cut(basis: Basis) -> (u128, u64) {
     (u128::from_be_bytes(basis.database_id()), basis.position())

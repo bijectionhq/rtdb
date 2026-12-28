@@ -23,7 +23,8 @@ use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version};
 use super::drop_park_step::{AfterFailedPark, after_failed_park};
 use super::ledger_loss::LedgerReads;
-use super::pool_heads::{PoolHeads, ResumeWrite, RetireOutcome};
+use super::pool_heads::{PoolHeads, ResumeWrite, waits_for_counters};
+use super::acts::RetireOutcome;
 use super::seats::{KeptLook, Reopening, Rolled, Seats, can_pass, counters_pending, counters_unread};
 use super::tenure::Permit;
 use rtdb_cell_registers::pool_logs::PoolLogs;
@@ -113,15 +114,6 @@ impl NodeHeads {
             }
             told => told,
         }
-    }
-}
-
-/// Whether an ordered Drop waits until the database owes no owner counter. The owner of the database can say that they are given
-/// up. Nobody is asked about a discarded fork or a database that no caller was told of, since none had one to write to.
-pub(super) fn waits_for_counters(evidence: &super::acts::DropEvidence) -> bool {
-    match evidence {
-        super::acts::DropEvidence::Named { record, .. } => !record.counters.abandoned,
-        super::acts::DropEvidence::Unbound { .. } => false,
     }
 }
 

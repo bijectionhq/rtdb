@@ -59,7 +59,6 @@ use super::drop_judge_step::{
 };
 use super::end_run::{self, Settlement};
 use super::move_fence::{MoveFence, move_id};
-use super::node_heads::waits_for_counters;
 use super::place_run::{self, At};
 use super::pool_heads_step;
 use super::succession::{EndRoute, MoveRefusal, MoveStep, end_route, move_refusal};
@@ -474,7 +473,7 @@ async fn corroborated_batch(log: &DatabaseLog, genesis: &SegmentGenesis, held: &
 /// Fences `segment` and answers its end, with the batch that ends there unless nothing was appended.
 async fn fenced_tail(log: &DatabaseLog, db: Db, segment: &SegmentRef) -> Result<(Lsn, Option<BatchSeal>)> {
     let certificate = log.fence(segment).await.map_err(|error| match error {
-        WriteFailure::Definite(refusal) => super::seats::seat_refused(db, refusal),
+        WriteFailure::Definite(refusal) => super::seat_types::seat_refused(db, refusal),
         unknown => rtdb_log::write_error(unknown),
     })?;
     let (end, chain) = rtdb_log::fenced_end(log.verifier.as_ref(), segment, certificate)?;
@@ -519,7 +518,7 @@ async fn disputed_tails(
         // The keepers disagree about the last position, or one of them cannot take the longest history. A quorum
         // may still hold one batch.
         Err(WriteFailure::Unknown(_) | WriteFailure::Definite(Cause::InvalidFence | Cause::Equivocated { .. })) => false,
-        Err(WriteFailure::Definite(refusal)) => return Err(super::seats::seat_refused(db, refusal)),
+        Err(WriteFailure::Definite(refusal)) => return Err(super::seat_types::seat_refused(db, refusal)),
     };
     if empty { return Ok(place_run::Told::Bare); }
     let latest = log.segments().latest_seal(&segment).await.ok().flatten();
@@ -728,12 +727,15 @@ impl BirthSlot {
     pub fn is_over(self) -> bool { matches!(self, Self::Fenced | Self::Dropped) }
 }
 
-/// Result of retiring a reserved fork child: either the keepers fenced it unborn with a receipt,
-/// or a head already exists for it (so its discard verifies the birth and ends it by drop).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RetireOutcome {
-    Unborn(Vec<u8>),
-    Occupied,
+pub use super::acts::RetireOutcome;
+
+/// Whether an ordered Drop waits until the database owes no owner counter. The owner of the database can say that they are given
+/// up. Nobody is asked about a discarded fork or a database that no caller was told of, since none had one to write to.
+pub(super) fn waits_for_counters(evidence: &super::acts::DropEvidence) -> bool {
+    match evidence {
+        super::acts::DropEvidence::Named { record, .. } => !record.counters.abandoned,
+        super::acts::DropEvidence::Unbound { .. } => false,
+    }
 }
 
 /// Passive head-register authority of one pool node (Pass C §3.2: the acting node owns head
@@ -1344,7 +1346,7 @@ impl PoolHeads {
 
     /// Records `report` and the quarantine it causes. The create-only evidence lands first, and repeating it is harmless.
     pub(super) async fn record_equivocation(&self, db: Db, report: &rtdb_writer::EquivocationReport) -> Result<()> {
-        let evidence = super::equivocation::evidence(db, report);
+        let evidence = super::seat_types::equivocation_evidence(db, report);
         let evidence_digest = evidence.digest();
         let key = self.records.quarantine_evidence_key(&self.cell, db, &evidence_digest)?;
         self.records.quarantine_evidence().create(&key, &evidence).await?;
