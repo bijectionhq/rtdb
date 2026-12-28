@@ -4,38 +4,48 @@ use std::{sync::Arc, time::Duration};
 use bijection_effects::{Monotonic, Tick};
 use parking_lot::Mutex;
 use rtdb_client_api::{Anomaly, CursorEnd, Cut, ReadAt, ReadRequest, Version, ViewPage, ViewRequest};
-use rtdb_effects::task::TaskGroup;
+use rtdb_effects::{HeldSince, task::TaskGroup};
 use rtdb_value::error::public;
 
 use super::{InterestHub, Subscription, Wake, interests_step as step};
 use step::{HeadReply, PriorHead, Refresh, SampleAge, ViewCut};
 use crate::answers::{invalid, malformed};
 
+const VIEW_WATCH: Duration = Duration::from_secs(5);
+
+async fn expired(clock: &dyn Monotonic, started: HeldSince, lifetime: Duration) {
+    while let Some(end) = started.until(lifetime, clock) {
+        clock.sleep_until(end.min(clock.now().saturating_add(VIEW_WATCH))).await;
+    }
+}
+
 /// The timer and the reader enforce the same exclusive deadline. An outstanding reader keeps its own reference.
 pub struct Perishable<T> {
     value: Arc<Mutex<Option<Arc<T>>>>,
     clock: Arc<dyn Monotonic>,
-    ends: Tick,
+    started: HeldSince,
+    lifetime: Duration,
     _timer: TaskGroup,
 }
 
 impl<T: Send + Sync + 'static> Perishable<T> {
     fn new(clock: Arc<dyn Monotonic>, value: Arc<T>, lifetime: Duration) -> Result<Self, Anomaly> {
         let timer = TaskGroup::capture().ok_or_else(|| invalid("Expiring copies require a runtime"))?;
-        let ends = deadline(clock.now(), lifetime)?;
+        let started = HeldSince::now(clock.as_ref());
+        deadline(started.tick(), lifetime)?;
         let value = Arc::new(Mutex::new(Some(value)));
         let weak = Arc::downgrade(&value);
         let wait = clock.clone();
         timer.start(async move {
-            wait.sleep_until(ends).await;
+            expired(wait.as_ref(), started, lifetime).await;
             if let Some(cell) = weak.upgrade() { cell.lock().take(); }
         });
-        Ok(Self { value, clock, ends, _timer: timer })
+        Ok(Self { value, clock, started, lifetime, _timer: timer })
     }
 
     pub fn current(&self) -> Option<Arc<T>> {
         let mut held = self.value.lock();
-        if !step::live_interval(self.ends.saturating_duration_since(self.clock.now()).as_nanos()) { held.take(); }
+        if self.started.until(self.lifetime, self.clock.as_ref()).is_none() { held.take(); }
         held.clone()
     }
 }
@@ -96,7 +106,7 @@ impl ViewSubscription {
         };
         let reason = tokio::select! {
             biased;
-            () = clock.sleep_until(copy.ends) => Refresh::Deadline,
+            () = expired(clock.as_ref(), copy.started, copy.lifetime) => Refresh::Deadline,
             wake = self.subscription.wake() => match wake? {
                 Wake::Touched(touched) => Refresh::Touched(touched.at.basis.version().0),
                 Wake::Ended(CursorEnd::Restored(marker)) => Refresh::Restored(marker.at.0),

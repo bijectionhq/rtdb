@@ -739,7 +739,8 @@ entity PublicationReceipt {
 -- When the last member's lineage and leases have been removed, destroying the family lineage secret retires the empty fork-fence slot under its observed tag.
 -- A hold instance, a queued waiter or a lease of a stream whose id is not spent prevents family fence retirement.
 -- A lease that a stale writer opened after the disposal of its database has a stream with a spent id, and the retirement removes it.
--- The descendant gate measures lease age and idle expiry on its injected monotonic clock.
+-- The descendant gate measures cached lease age from immediately before the slot read, including host suspend and the entire renewal exchange.
+-- It measures stream idle expiry on its injected monotonic clock.
 -- Definite renewal refusals retain their typed kind, and retryable renewal failures fence the append.
 -- A family or collection register CAS retry waits with bounded jitter before rereading.
 -- A sealed log record occupies one puncturable page.

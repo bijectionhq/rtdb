@@ -1862,7 +1862,8 @@ entity TypedChangeFeed {
     -- Cancellation preserves pending pages, buffered touches and any refresh required by a consumed wake.
     -- Row watches replace their snapshot at one cut after history loss, restoration or an unidentifiable edit.
     -- View subscriptions rearm at the actual read cut after a matching change, restore, history loss or expiry.
-    -- At the exclusive deadline an idle copy leaves the cache and no new reader can acquire it.
+    -- A cached answer's exclusive lifetime includes host suspend and every acquisition checks it.
+    -- The idle reaper and a waiting view check again within five seconds of running time or at the earlier deadline.
     -- Head watches share samples and reject a lower version or a contradictory timestamp at the same version.
     -- Interests are charged to the feed's memory, CHANGE_FEED_BYTES (64 MiB) at most; a registration past it is
     -- refused Overloaded{CHANGE_FEED_BYTES} and the feed goes on. A refusal or a restore marker ends the feed.

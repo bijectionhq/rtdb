@@ -12862,3 +12862,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - fix(cell): watch due claims through suspend and recheck settlement (unverified)
   Run `cargo test --locked -p rtdb-cell maintenance::due_runner` and recheck the control-plane claim and lease proofs, including delayed renewal, drain and simultaneous completion.
+
+- fix(read): count suspension and renewal I/O against cache lifetimes (unverified)
+  Run `cargo test --locked -p rtdb-client interests::tests` and `cargo test --locked -p rtdb-unit-store lineage::fork_fence::gate`.
+  Recheck the read expiry and fork-fence admission proofs against the suspend-aware elapsed inputs and pre-read stamp.

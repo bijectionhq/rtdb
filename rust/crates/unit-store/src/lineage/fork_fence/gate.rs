@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use tokio::sync::{OwnedRwLockReadGuard, RwLock, watch};
 use bijection_effects::{Monotonic, Tick};
+use rtdb_effects::HeldSince;
 use rtdb_value::outcome::Turn;
 
 
@@ -86,7 +87,7 @@ struct GateState {
     masks: BTreeMap<Uuid, AncestorMask>,
     /// The ended ancestors whose retention holds wait for no decision any more ([`UnconfirmedHolds::is_final`]).
     final_holds: BTreeSet<Uuid>,
-    read_at: Option<Tick>,
+    read_at: Option<HeldSince>,
     lease: LeaseStand,
 }
 
@@ -318,7 +319,7 @@ impl FenceGate {
     }
 
     fn current(&self, state: &GateState) -> bool {
-        let age = state.read_at.map(|read_at| (self.monotonic.now() - read_at).as_nanos());
+        let age = state.read_at.map(|read_at| read_at.elapsed(self.monotonic.as_ref()).as_nanos());
         let is_open = state.lease.held().is_some_and(|(lease, _)| matches!(lease.state, FenceLeaseState::Open { .. }));
         gate_w33_step::view_current(age, self.interval.as_nanos(), is_open)
     }
@@ -449,6 +450,7 @@ impl FenceGate {
             self.open_lease(state).await?;
         }
         // H.19 G5: the slot first, then each ancestor's mark, in order and never in parallel.
+        let begun = HeldSince::now(self.monotonic.as_ref());
         let slot = SlotRecord::current(&self.store, self.family).await?;
         let now = self.monotonic.now();
         let mut standing: Vec<FenceInstance> =
@@ -468,7 +470,7 @@ impl FenceGate {
         state.view = view;
         state.masks = masks;
         state.draining = waiting;
-        state.read_at = Some(self.monotonic.now());
+        state.read_at = Some(begun);
         Ok(())
     }
 
@@ -660,6 +662,50 @@ mod tests {
             Arc::new(crate::memory::units()), FAMILY, Uuid::from_u128(2), vec![FAMILY], STREAM, 1, Lsn(0),
             interval, Arc::new(Unmarked), rtdb_effects::system::monotonic(),
         ).unwrap()
+    }
+
+    use rtdb_effects::deterministic::SuspendClock;
+
+    fn watched_gate(clock: Arc<SuspendClock>, marks: Arc<dyn FenceMarks>) -> Arc<FenceGate> {
+        FenceGate::descendant(
+            Arc::new(crate::memory::units()), FAMILY, Uuid::from_u128(2), vec![FAMILY], STREAM, 1, Lsn(0),
+            FENCE_LEASE, marks, clock,
+        ).unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn suspend_expires_the_cached_fence_view() {
+        let clock = Arc::new(SuspendClock::default());
+        let gate = watched_gate(clock.clone(), Arc::new(Unmarked));
+        gate.renew().await.unwrap();
+        let state = gate.state.read().await;
+        assert!(gate.current(&state));
+        clock.suspend(FENCE_LEASE);
+        assert!(!gate.current(&state));
+    }
+
+    struct SlowMark(Arc<SuspendClock>);
+
+    #[async_trait::async_trait]
+    impl FenceMarks for SlowMark {
+        async fn mark(&self, ancestor: Uuid) -> Result<ReadMark> {
+            self.0.suspend(FENCE_LEASE);
+            Unmarked.mark(ancestor).await
+        }
+        async fn closes(&self, ancestor: Uuid, mark: Option<u64>) -> Result<Closes> {
+            Unmarked.closes(ancestor, mark).await
+        }
+        fn unit_erased(&self) -> Anomaly { fenced() }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn renewal_io_cannot_grant_a_fresh_interval_to_an_old_slot() {
+        let clock = Arc::new(SuspendClock::default());
+        let gate = watched_gate(clock.clone(), Arc::new(SlowMark(clock)));
+        gate.renew().await.unwrap();
+        let state = gate.state.read().await;
+        assert!(state.lease.held().is_some());
+        assert!(!gate.current(&state));
     }
 
     /// A lost issuer whose mark stands at 4, open until the test closes it.

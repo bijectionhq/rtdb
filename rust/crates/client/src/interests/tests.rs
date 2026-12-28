@@ -486,6 +486,34 @@ async fn overlapping_selections_deliver_each_fragment_once_in_a_whole_commit() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn suspend_expires_a_copy_immediately_and_wakes_the_idle_reaper_and_view() {
+    use rtdb_client_api::{ReadAt, Verify, ViewDef, ViewKind, ViewRequest};
+    use rtdb_effects::deterministic::SuspendClock;
+    let clock = Arc::new(SuspendClock::default());
+    let database = Arc::new(Listed::default());
+    database.heads.lock().extend([3, 5]);
+    let hub = InterestHub::new(database, Effects { clock: clock.clone(), entropy: Arc::new(NoDraw) });
+    let lifetime = Duration::from_secs(60);
+    let value = hub.perishable(3, lifetime).unwrap();
+    let idle = hub.perishable(4, lifetime).unwrap();
+    let weak = Arc::downgrade(&idle.current().unwrap());
+    let mut view = hub.subscribe_view(ViewRequest {
+        at: ReadAt::Head, selected: selection("notes").predicate(), scope: vec![], expect_versions: None, verify: Verify::No,
+        view: ViewDef { name: "newest".into(), scope: vec![], kind: ViewKind::TopK { order: vec!["at".into()], descending: true, limit: 3 } },
+    }, lifetime).unwrap();
+    assert_eq!(view.next().await.unwrap().cut, cut(3));
+    let refresh = view.next();
+    tokio::pin!(refresh);
+    assert!(poll!(&mut refresh).is_pending());
+    tokio::task::yield_now().await;
+    clock.suspend(lifetime);
+    assert!(value.current().is_none());
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert!(weak.upgrade().is_none());
+    assert_eq!(refresh.now_or_never().unwrap().unwrap().cut, cut(5));
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_idle_copy_is_reaped_without_another_read() {
     let setup = Setup::new();
     let value = setup.hub.perishable(vec![3], Duration::from_secs(1)).unwrap();
