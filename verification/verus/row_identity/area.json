@@ -603,6 +603,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "origin_database_available_to_users": {
+      "defect": "The origin database becomes available as an application column.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+          "find": "|| column == \"_origin\" || column == \"_origin_database\"",
+          "replace": "|| column == \"_origin\""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+          "function": "reserved_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

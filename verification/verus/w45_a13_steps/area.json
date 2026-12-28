@@ -50,6 +50,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "retained_floor_changes_database": {
+      "defect": "A retained floor lookup claims its database differs from the one requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service_w45_step.rs",
+          "find": "ensures out == identity(result),",
+          "replace": "ensures (out == identity(result)) <==> !(result is RetainedFloor),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service_w45_step.rs",
+          "function": "database_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

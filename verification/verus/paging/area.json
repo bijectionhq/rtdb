@@ -398,6 +398,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "empty_page_claims_a_row": {
+      "defect": "The default page promises one row despite having no input.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/page_merge.rs",
+          "find": "ensures out.rows@.len() == 0, out.stop is None",
+          "replace": "ensures out.rows@.len() == 1, out.stop is None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/page_merge.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
