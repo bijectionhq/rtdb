@@ -73,6 +73,13 @@
     "proof::cover::prefix": "rust/crates/log/src/segment_log/cover.rs",
     "proof::cover::extend": "rust/crates/log/src/segment_log/cover.rs",
     "proof::cover::advance_index": "rust/crates/log/src/segment_log/cover.rs",
+    "proof::batch::VerifiedBatch::chain": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+    "proof::batch::VerifiedBatch::commits_through": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+    "proof::batch::VerifiedBatch::committed": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+    "proof::batch::VerifiedBatch::end": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+    "proof::batch::VerifiedBatch::holds": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+    "proof::batch::VerifiedBatch::previous_end": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+    "proof::batch::VerifiedBatch::relation_to": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
     "proof::path::same_answers": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
     "proof::path::path_residual": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
     "proof::path::VerifiedSeal::checked": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
@@ -192,6 +199,16 @@
     "proof::carried::carried_end_is_carried": "rust/crates/log/src/segment_continuity/carried.rs"
   },
   "controls": {
+    "batch_ends_at_predecessor": {"defect": "The batch ends at the preceding position.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "find": "self.seal.seal().last.0", "replace": "self.seal.seal().previous_last.0"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "function": "end", "category": "postcondition not satisfied"}]},
+    "batch_returns_previous_chain": {"defect": "The previous chain replaces the signed endpoint.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "find": "self.seal.seal().chain", "replace": "self.seal.seal().previous"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "function": "chain", "category": "postcondition not satisfied"}]},
+    "batch_starts_at_its_end": {"defect": "The predecessor includes the entire batch.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "find": "self.seal.seal().previous_last.0", "replace": "self.seal.seal().last.0"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "function": "previous_end", "category": "postcondition not satisfied"}]},
+    "batch_inverts_commit": {"defect": "A batch lacking a full commit appears committed.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "find": "self.seal.committed()", "replace": "!self.seal.committed()"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "function": "committed", "category": "postcondition not satisfied"}]},
+    "batch_holds_the_tip_instead": {"defect": "The reader checks the batch tip instead of the requested position.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "find": "self.seal.holds(Lsn(position))", "replace": "self.seal.holds(Lsn(self.end()))"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "function": "holds", "category": "postcondition not satisfied"}]},
+    "batch_ignores_membership": {"defect": "A commit is credited for a position outside this batch.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "find": "self.holds(position), position, self.seal.seal().commit.0", "replace": "true, position, self.seal.seal().commit.0"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "function": "commits_through", "category": "postcondition not satisfied"}]},
+    "batch_uses_end_as_commit": {"defect": "Every held position appears committed.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "find": "self.holds(position), position, self.seal.seal().commit.0", "replace": "self.holds(position), position, self.end()"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "function": "commits_through", "category": "postcondition not satisfied"}]},
+    "batch_compares_other_segments": {"defect": "Two different segments count as a reseal.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "find": "return BatchRelation::Unproved;", "replace": "return BatchRelation::Reseal;"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "function": "relation_to", "category": "postcondition not satisfied"}]},
+    "batch_conflict_is_a_link": {"defect": "Incompatible seals count as a direct link.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "find": "after.equivocates(before) {\n            BatchRelation::Equivocation", "replace": "after.equivocates(before) {\n            BatchRelation::Links"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "function": "relation_to", "category": "postcondition not satisfied"}]},
+    "batch_accepts_a_gap": {"defect": "A later batch with a missing predecessor counts as a direct link.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "find": "after.links_onto(before)", "replace": "after.last.0 > before.last.0"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs", "function": "relation_to", "category": "postcondition not satisfied"}]},
     "a_signed_batch_is_always_committed": {
       "defect": "The borrowed seal promises commitment even for a signed batch ahead of the commit position.",
       "mutate": [

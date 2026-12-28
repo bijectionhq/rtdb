@@ -50001,6 +50001,13 @@
         "rtdb_frame_evidence::unborn::unborn_step::length_bytes": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
         "rtdb_frame_evidence::unborn::unborn_step::length_of": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
         "rtdb_frame_evidence::unborn::unborn_step::put": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+        "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::chain": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+        "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::commits_through": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+        "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::committed": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+        "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::end": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+        "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::holds": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+        "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::previous_end": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+        "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::relation_to": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
         "rtdb_frame_evidence::writer_evidence::check::CommitEvidence::is_committed": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::writer_evidence::check::admit_segment": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::writer_evidence::check::at_cut": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
@@ -50034,6 +50041,76 @@
         "rust/crates/frame-evidence/src/writer_evidence/path.rs"
       ],
       "controls": {
+        "batch_ends_at_predecessor": {
+          "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::end",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+          "find": "self.seal.seal().last.0",
+          "replace": "self.seal.seal().previous_last.0",
+          "defect": "The batch ends at the preceding position."
+        },
+        "batch_returns_previous_chain": {
+          "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::chain",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+          "find": "self.seal.seal().chain",
+          "replace": "self.seal.seal().previous",
+          "defect": "The previous chain replaces the signed endpoint."
+        },
+        "batch_starts_at_its_end": {
+          "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::previous_end",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+          "find": "self.seal.seal().previous_last.0",
+          "replace": "self.seal.seal().last.0",
+          "defect": "The predecessor includes the entire batch."
+        },
+        "batch_inverts_commit": {
+          "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::committed",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+          "find": "self.seal.committed()",
+          "replace": "!self.seal.committed()",
+          "defect": "A batch lacking a full commit appears committed."
+        },
+        "batch_holds_the_tip_instead": {
+          "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::holds",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+          "find": "self.seal.holds(Lsn(position))",
+          "replace": "self.seal.holds(Lsn(self.end()))",
+          "defect": "The reader checks the batch tip instead of the requested position."
+        },
+        "batch_ignores_membership": {
+          "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::commits_through",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+          "find": "self.holds(position), position, self.seal.seal().commit.0",
+          "replace": "true, position, self.seal.seal().commit.0",
+          "defect": "A commit is credited for a position outside this batch."
+        },
+        "batch_uses_end_as_commit": {
+          "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::commits_through",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+          "find": "self.holds(position), position, self.seal.seal().commit.0",
+          "replace": "self.holds(position), position, self.end()",
+          "defect": "Every held position appears committed."
+        },
+        "batch_compares_other_segments": {
+          "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::relation_to",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+          "find": "return BatchRelation::Unproved;",
+          "replace": "return BatchRelation::Reseal;",
+          "defect": "Two different segments count as a reseal."
+        },
+        "batch_conflict_is_a_link": {
+          "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::relation_to",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+          "find": "after.equivocates(before) {\n            BatchRelation::Equivocation",
+          "replace": "after.equivocates(before) {\n            BatchRelation::Links",
+          "defect": "Incompatible seals count as a direct link."
+        },
+        "batch_accepts_a_gap": {
+          "function": "rtdb_frame_evidence::writer_evidence::batch::VerifiedBatch::relation_to",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/batch.rs",
+          "find": "after.links_onto(before)",
+          "replace": "after.last.0 > before.last.0",
+          "defect": "A later batch with a missing predecessor counts as a direct link."
+        },
         "local_header_discards_the_ordinal": {
           "function": "rtdb_frame_evidence::frame_header::local::LocalHeader::new",
           "file": "rust/crates/frame-evidence/src/frame_header/local.rs",

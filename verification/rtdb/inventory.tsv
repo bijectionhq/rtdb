@@ -4535,6 +4535,7 @@ rust/crates/frame-evidence/src/frame_header.rs	system_time	verus	keep	r-w6-tenur
 rust/crates/frame-evidence/src/frame_header.rs	w22_c08_steps	verus	keep	r-w1-core	W22-C08: Pure decisions for step meters, local write cuts, restore openings, bound ledgers and geodesic encounters. (w22_c08_steps)	inferred	active
 rust/crates/frame-evidence/src/frame_header/commitment.rs	header_commitment	verus	keep	r-w10-system	RTDB.System.Compose.SignedLog.Signer.own: a header names exactly the commitment of the decision its body records [spec/rtdb.allium]	design	active
 rust/crates/frame-evidence/src/frame_header/commitment.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/frame-evidence/src/frame_header/commitment.rs	packet_cover	verus	keep	r-w1-log-link	A reported commit covers a position only inside the signed batch.	design	active
 rust/crates/frame-evidence/src/frame_header/commitment.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
 rust/crates/frame-evidence/src/frame_header/coordinates.rs	birth_image	verus	retire	r-w1-core	Area no longer reads this source. Former target: The signed bytes of a birth say that birth and no other (birth_image)	design	retired
 rust/crates/frame-evidence/src/frame_header/coordinates.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
@@ -4586,6 +4587,7 @@ rust/crates/frame-evidence/src/unborn/unborn_step.rs	w39_c09_steps	verus	keep	r-
 rust/crates/frame-evidence/src/writer_evidence.rs	codec	verus	keep	r-w2-fold	Caller input for codec Verus contract	design	active
 rust/crates/frame-evidence/src/writer_evidence.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment writer evidence input	design	active
 rust/crates/frame-evidence/src/writer_evidence.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path and replay residuals	design	active
+rust/crates/frame-evidence/src/writer_evidence/batch.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover positions, commitment and the relation between two verified writer batches.	design	active
 rust/crates/frame-evidence/src/writer_evidence/check.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.CommitEvidence.shown_in_journal: the verdict on a reply that states a decision (at_cut, certifies, admit_segment, check)	design	active
 rust/crates/frame-evidence/src/writer_evidence/commit.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.CommitEvidence.shown_in_journal: a commit shown by signatures, and the decision a reply may claim from it (shown, settle, attests)	design	active
 rust/crates/frame-evidence/src/writer_evidence/path.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path and replay residuals	design	active

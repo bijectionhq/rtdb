@@ -483,3 +483,42 @@ impl BatchEnd {
         exact
     }
 }
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+    use crate::writer_evidence::{BatchRelation, VerifiedBatch};
+    use logkeeper_contract::Signature;
+
+    fn batch(segment: u128, start: u64, end: u64, previous: u8, commit: u64) -> VerifiedBatch {
+        let seal = BatchSeal {
+            previous_last: Lsn(start), last: Lsn(end), commit: Lsn(commit),
+            previous: [previous; 32], chain: [2; 32], plain_root: [3; 32], signature: Signature([4; 64]),
+        };
+        VerifiedBatch { database: [5; 16], seal: VerifiedSeal { segment: SegmentId(segment), seal } }
+    }
+
+    #[test]
+    fn a_partial_commit_covers_only_held_positions_up_to_the_watermark() {
+        let held = batch(7, 4, 8, 1, 6);
+        assert_eq!((held.previous_end(), held.end(), held.chain()), (4, 8, [2; 32]));
+        assert!(!held.committed());
+        assert!(!held.commits_through(4));
+        assert!(held.commits_through(5));
+        assert!(held.commits_through(6));
+        assert!(held.holds(8));
+        assert!(!held.commits_through(8));
+        assert!(!batch(7, 4, 8, 1, 10).commits_through(9));
+    }
+
+    #[test]
+    fn a_reseal_may_advance_commit_but_a_link_needs_the_same_segment_and_chain() {
+        let held = batch(7, 4, 8, 1, 6);
+        assert_eq!(held.relation_to(&batch(7, 4, 8, 1, 8)), BatchRelation::Reseal);
+        assert_eq!(held.relation_to(&batch(7, 4, 8, 9, 8)), BatchRelation::Equivocation);
+        assert_eq!(held.relation_to(&batch(7, 8, 9, 2, 8)), BatchRelation::Links);
+        assert_eq!(held.relation_to(&batch(7, 8, 9, 1, 8)), BatchRelation::Equivocation);
+        assert_eq!(held.relation_to(&batch(7, 9, 10, 2, 8)), BatchRelation::Unproved);
+        assert_eq!(held.relation_to(&batch(8, 8, 9, 2, 8)), BatchRelation::Unproved);
+    }
+}

@@ -72,6 +72,11 @@ mod selection;
 mod clock_envelope;
 #[path = "../../../../rust/crates/log/src/segment_continuity/carried.rs"]
 mod carried;
+#[path = "../../../../rust/crates/frame-evidence/src/frame_header/commitment.rs"]
+pub(crate) mod commitment;
+mod frame_header { pub(crate) use crate::commitment; }
+#[path = "../../../../rust/crates/frame-evidence/src/writer_evidence/batch.rs"]
+mod batch;
 #[path = "../../../../rust/crates/frame-evidence/src/writer_evidence/path.rs"]
 mod path;
 use path as writer_evidence;

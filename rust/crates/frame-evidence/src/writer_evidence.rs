@@ -24,12 +24,15 @@ pub(crate) fn authenticate_frame(
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod batch;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod check;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod commit;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod path;
+pub use batch::{BatchRelation, VerifiedBatch};
 pub use check::{CommitEvidence, TimedVersion, admit_segment, at_cut, check, open_at_cut};
 pub(crate) use check::{certifies, sealed_at};
 pub use commit::{Continuation, Standing, Unsettled, attests, settle, shown};
@@ -61,20 +64,6 @@ pub(crate) fn segment_replication(genesis: &SegmentGenesis) -> Result<Replicatio
 
 /// A segment admitted under the caller's cell authority and database identity.
 pub struct WriterSegment(SegmentGenesis, Replication);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VerifiedBatch {
-    database: [u8; 16],
-    seal: VerifiedSeal,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BatchRelation {
-    Reseal,
-    Links,
-    Equivocation,
-    Unproved,
-}
 
 impl WriterSegment {
     /// Authenticate a historical segment in the caller's cell and database.
@@ -195,46 +184,9 @@ impl VerifiedBatch {
     pub fn segment(&self) -> [u8; 16] {
         self.seal.segment_id().0.to_be_bytes()
     }
-    pub fn end(&self) -> u64 {
-        self.seal.seal().last.0
-    }
-    pub fn chain(&self) -> [u8; 32] {
-        self.seal.seal().chain
-    }
-    pub fn previous_end(&self) -> u64 {
-        self.seal.seal().previous_last.0
-    }
-    pub fn committed(&self) -> bool {
-        self.seal.committed()
-    }
-    pub fn holds(&self, position: u64) -> bool {
-        self.seal.holds(Lsn(position))
-    }
-    pub fn commits_through(&self, position: u64) -> bool {
-        crate::frame_header::commitment::commits_through_position(
-            self.holds(position), position, self.seal.seal().commit.0,
-        )
-    }
-
     pub fn signed_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
         self.seal.seal().put(&mut bytes);
         bytes
-    }
-
-    pub fn relation_to(&self, next: &Self) -> BatchRelation {
-        if self.seal.segment_id() != next.seal.segment_id() {
-            return BatchRelation::Unproved;
-        }
-        let (before, after) = (self.seal.seal(), next.seal.seal());
-        if after.reseals(before) {
-            BatchRelation::Reseal
-        } else if after.last == before.last || after.equivocates(before) {
-            BatchRelation::Equivocation
-        } else if after.links_onto(before) {
-            BatchRelation::Links
-        } else {
-            BatchRelation::Unproved
-        }
     }
 }
