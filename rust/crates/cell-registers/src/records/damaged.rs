@@ -13,6 +13,11 @@ pub fn undecoded(error: &Anomaly) -> Option<Undecoded> {
     step::decode_failure(error.code == rtdb_store::errors::CODEC, error.code == rtdb_store::errors::FORMAT_UNSUPPORTED)
 }
 
+/// A sweep can also pass a malformed register key without claiming to have read its bytes.
+pub(super) fn is_of_one_row(error: &Anomaly) -> bool {
+    step::row_failure(undecoded(error).is_some(), error.code == rtdb_store::errors::KEY)
+}
+
 /// The answer of one read, with a damaged record apart from a read that failed.
 pub(super) fn told_apart<T>(read: Result<Option<T>>) -> Result<Apart<T, (Undecoded, Anomaly)>> {
     let why = read.as_ref().err().and_then(undecoded);
@@ -22,6 +27,19 @@ pub(super) fn told_apart<T>(read: Result<Option<T>>) -> Result<Apart<T, (Undecod
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_bad_key_or_undecodable_row_lets_a_sweep_continue() {
+        use rtdb_store::errors::{CODEC, FORMAT_UNSUPPORTED, KEY, OUTCOME_UNKNOWN, STORE};
+
+        for code in [KEY, CODEC, FORMAT_UNSUPPORTED] {
+            assert!(is_of_one_row(&Anomaly::from_code(code, "read")));
+        }
+        for code in [STORE, OUTCOME_UNKNOWN] {
+            assert!(!is_of_one_row(&Anomaly::from_code(code, "read")));
+        }
+        assert_eq!(undecoded(&Anomaly::from_code(KEY, "read")), None);
+    }
 
     #[test]
     fn a_damaged_record_is_neither_absent_nor_an_error_of_the_store() {

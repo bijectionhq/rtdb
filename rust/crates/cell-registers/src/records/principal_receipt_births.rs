@@ -677,7 +677,7 @@ impl ControlRecords {
             Ok(Some(row)) if stands_under(cell, &row.value, key) =>
                 Told::Row { over: lapsed(row.value.issued_key.horizon(), Some(lease.floor)), row },
             Ok(Some(_)) => Told::Unreadable,
-            Err(error) if crate::errors::is_of_one_row(&error) => Told::Unreadable,
+            Err(error) if super::damaged::is_of_one_row(&error) => Told::Unreadable,
             Err(error) => return Err(error),
         })
     }

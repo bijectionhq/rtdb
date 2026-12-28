@@ -8,13 +8,12 @@
   "flags": [
     "--no-external-by-default",
     "--verify-module",
-    "feed_step",
-    "--verify-module",
     "step",
     "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::step::row_failure": "rust/crates/cell-registers/src/records/damaged/step.rs",
     "proof::step::decode_failure": "rust/crates/cell-registers/src/records/damaged/step.rs",
     "proof::laws::another_format_remains_unknown": "verification/verus/record_apart/laws.rs",
     "proof::step::told_apart": "rust/crates/cell-registers/src/records/damaged/step.rs",
@@ -25,6 +24,23 @@
     "proof::laws::a_damaged_route_is_not_elsewhere": "verification/verus/record_apart/laws.rs"
   },
   "controls": {
+    "a_store_failure_defers_one_row": {
+      "defect": "A store failure with no evidence of a bad key or damaged bytes lets the sweep continue.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/damaged/step.rs",
+          "find": "    bad_key || undecodable",
+          "replace": "    !bad_key || undecodable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/damaged/step.rs",
+          "function": "row_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "incompatible_bytes_are_corrupt": {
       "defect": "Names a record from another format as damaged.",
       "mutate": [

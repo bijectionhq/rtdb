@@ -732,7 +732,7 @@ impl ControlRecords {
             Ok(Some(row)) => Ok(Told::Row {
                 over: is_over(row.value.issued_at_millis, &row.value.outcome, place.watermark), row,
             }),
-            Err(error) if crate::errors::is_of_one_row(&error) => Ok(Told::Unreadable),
+            Err(error) if super::damaged::is_of_one_row(&error) => Ok(Told::Unreadable),
             Err(error) => Err(error),
         }
     }
@@ -744,7 +744,7 @@ impl ControlRecords {
             Ok(true) => Ok(Told::Referred),
             Ok(false) => Ok(Told::Unreferred(row)),
             // It may refer to the receipt, so the receipt stays, and it keeps no other receipt of the pool.
-            Err(error) if crate::errors::is_of_one_row(&error) => Ok(Told::Unreadable),
+            Err(error) if super::damaged::is_of_one_row(&error) => Ok(Told::Unreadable),
             Err(error) => Err(error),
         }
     }

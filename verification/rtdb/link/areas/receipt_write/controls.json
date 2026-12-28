@@ -7,6 +7,13 @@
     "theorem": "link_decode_failure"
   },
   {
+    "name": "a_bad_key_aborts_the_whole_sweep",
+    "file": "rust/crates/cell-registers/src/records/damaged/step.rs",
+    "find": "out == (undecodable || bad_key)",
+    "replace": "out == undecodable",
+    "theorem": "link_row_failure"
+  },
+  {
     "name": "a_later_stamp_replaces_the_original",
     "file": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
     "find": "out == (decoded == recorded)",

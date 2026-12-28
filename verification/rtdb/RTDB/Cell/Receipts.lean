@@ -35,6 +35,14 @@ theorem only_a_format_refusal_reports_another_format (codec unsupported : Bool) 
     decodeFailure codec unsupported = some .otherFormat ↔ codec = false ∧ unsupported = true := by
   cases codec <;> cases unsupported <;> simp [decodeFailure]
 
+/-- A receipt sweep can defer a single bad key even when no bytes were decoded. -/
+def rowFailure (codec unsupported badKey : Bool) : Prop :=
+  decodeFailure codec unsupported ≠ none ∨ badKey = true
+
+theorem a_store_failure_stops_the_sweep (codec unsupported badKey : Bool) :
+    ¬ rowFailure codec unsupported badKey ↔ codec = false ∧ unsupported = false ∧ badKey = false := by
+  cases codec <;> cases unsupported <;> cases badKey <;> simp [rowFailure, decodeFailure]
+
 /-- Which observations a node needs, and what it can learn about a bound retry key. -/
 def readsPool (proved bound : Bool) : Prop :=
   proved = false ∧ bound = true

@@ -27,6 +27,13 @@ pub fn decode_failure(codec: bool, unsupported: bool) -> Option<Undecoded> {
     if unsupported { Some(Undecoded::OtherFormat) } else { None }
 }
 
+/// A row with unreadable bytes or a malformed key defers only that row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (undecodable || bad_key)))]
+// lean-link: receipt_write = RTDB.Cell.Receipts.rowFailure
+pub fn row_failure(undecodable: bool, bad_key: bool) -> bool {
+    bad_key || undecodable
+}
+
 /// What stands under one key, once the store answered.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

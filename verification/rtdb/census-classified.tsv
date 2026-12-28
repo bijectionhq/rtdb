@@ -4832,6 +4832,7 @@ rust/crates/cell-registers/src/records/control_members.rs	visit_map	shell	reads 
 rust/crates/cell-registers/src/records/control_members.rs	withdraw	shell	withdrawal decides; removes the seat or the tagged record
 rust/crates/cell-registers/src/records/control_members.rs	write_record	shell	record_expectation decides what the one compare-and-set expects
 rust/crates/cell-registers/src/records/control_members.rs	write_seat	shell	names the write and builds its lease; held_seat decides what the caller holds
+rust/crates/cell-registers/src/records/damaged.rs	is_of_one_row	shell	Passes the presence of a decode failure and the store key comparison to row_failure.
 rust/crates/cell-registers/src/records/damaged.rs	told_apart	shell	passes the read and its exact refusal reason to step::told_apart
 rust/crates/cell-registers/src/records/damaged.rs	undecoded	shell	projects the two store code comparisons for decode_failure
 rust/crates/cell-registers/src/records/domain_media.rs	bind_media	shell	bind_once decides; its refusal is put into words; open callees: bind_once (cell-registers/src/records.rs)

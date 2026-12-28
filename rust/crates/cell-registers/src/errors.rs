@@ -251,12 +251,6 @@ pub const WORKER_UNREACHABLE: Code =
 pub const WRITER_UNSEEN: Code = Code::new("rtdb.jobs/writer-unseen", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FENCE_ENROLLED_CELL_MOVE: Code = public::FENCE_ENROLLED_CELL_MOVE.named("rtdb/fence-enrolled-cell-move");
 
-/// Whether a scan met one row that does not decode. It says nothing of the other rows of its page.
-pub(crate) fn is_of_one_row(error: &rtdb_value::error::Anomaly) -> bool {
-    use rtdb_store::errors::{CODEC, FORMAT_UNSUPPORTED, KEY};
-    error.code.is_one_of(&[FORMAT_UNSUPPORTED, CODEC, KEY])
-}
-
 pub const CELL: Code = Code::new("rtdb.multi/cell", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CERTIFICATE_ROLE: Code = Code::new("rtdb.host/certificate-role", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const KEY_HOME: Code = Code::new("rtdb.server/key-home", Kind::Unavailable(UnavailableKind::Unavailable));

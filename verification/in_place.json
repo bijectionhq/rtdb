@@ -124371,6 +124371,7 @@
         "rtdb_cell_registers::records::create_row_run::begin": "rust/crates/cell-registers/src/records/create_row_run.rs",
         "rtdb_cell_registers::records::cut_step::activating": "rust/crates/cell-registers/src/records/cut_step.rs",
         "rtdb_cell_registers::records::cut_step::beginning": "rust/crates/cell-registers/src/records/cut_step.rs",
+        "rtdb_cell_registers::records::damaged::step::row_failure": "rust/crates/cell-registers/src/records/damaged/step.rs",
         "rtdb_cell_registers::records::damaged::step::decode_failure": "rust/crates/cell-registers/src/records/damaged/step.rs",
         "rtdb_cell_registers::records::damaged::step::indexed": "rust/crates/cell-registers/src/records/damaged/step.rs",
         "rtdb_cell_registers::records::damaged::step::start_over": "rust/crates/cell-registers/src/records/damaged/step.rs",
@@ -124732,6 +124733,12 @@
           "file": "rust/crates/cell-registers/src/ended_name.rs",
           "find": "NameHeld::Bound { ours } | NameHeld::Dropped { ours } => ours,",
           "replace": "NameHeld::Bound { ours } => ours, NameHeld::Dropped { .. } => false,"
+        },
+        "a_damaged_receipt_aborts_the_sweep": {
+          "function": "rtdb_cell_registers::records::damaged::step::row_failure",
+          "file": "rust/crates/cell-registers/src/records/damaged/step.rs",
+          "find": "    bad_key || undecodable",
+          "replace": "    bad_key && undecodable"
         },
         "a_format_mismatch_is_corruption": {
           "function": "rtdb_cell_registers::records::damaged::step::decode_failure",
