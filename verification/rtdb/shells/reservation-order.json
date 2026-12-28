@@ -165,8 +165,8 @@
     {
       "paths": [
         "rust/crates/typed-model/src/reservation.rs",
-        "rust/crates/typed-model/src/reservation/book.rs",
-        "rust/crates/typed-model/src/reservation/stock.rs"
+        "rust/crates/typed-model/src/reservation_step.rs",
+        "rust/crates/typed-model/src/reservation/**/*.rs"
       ],
       "require": {},
       "forbid": {
@@ -178,7 +178,7 @@
         "rust/crates/typed-model/src/reservation.rs"
       ],
       "require": {
-        "a decision defers to the first rival whose footprint it would change, at the earlier of the two lapses (SHARD-v2 R40)": "self\\.rivals\\.iter\\(\\)\\.find\\(\\|rival\\| rival\\.footprint\\.iter\\(\\)\\.any\\(\\|footprint\\| footprint\\.changed\\(changes, delta, occupied\\)\\)\\)\\s*\\.map\\(\\|rival\\| self\\.lapse\\.map_or\\(rival\\.lapse, \\|lapse\\| lapse\\.min\\(rival\\.lapse\\)\\)\\)"
+        "a decision defers to the first rival whose footprint it would change, at the earlier of the two lapses (SHARD-v2 R40)": "self\\.rivals\\.iter\\(\\)\\.find\\(\\|rival\\| rival\\.footprint\\.iter\\(\\)\\.any\\(\\|footprint\\| footprint\\.changed\\(changes, delta\\)\\)\\)\\s*\\.map\\(\\|rival\\| self\\.lapse\\.map_or\\(rival\\.lapse, \\|lapse\\| lapse\\.min\\(rival\\.lapse\\)\\)\\)"
       }
     },
     {
