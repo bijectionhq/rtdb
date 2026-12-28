@@ -154,6 +154,16 @@ pub(super) fn ranges_fit(rows: usize) -> bool {
     rows <= i32::MAX as usize / 2
 }
 
+/// The largest uniform read allowance per event, absent for an empty batch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> rows == 0,
+        out matches Some(limit) ==> rows > 0 && limit == usize::MAX / rows,
+))]
+pub(super) fn row_allowance(rows: usize) -> Option<usize> {
+    if rows == 0 { None } else { Some(usize::MAX / rows) }
+}
+
 /// The gather plan keeps one cell descriptor per event.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

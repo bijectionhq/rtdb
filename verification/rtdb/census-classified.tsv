@@ -17412,7 +17412,7 @@ rust/crates/format/src/batch/selected.rs	column	shell	Requests preflight from de
 rust/crates/format/src/batch/selected.rs	compatible_kind	shell	cells_meet decides over the two kinds
 rust/crates/format/src/batch/selected.rs	copies_extension	shell	lists the extension types that are copied as lists
 rust/crates/format/src/batch/selected.rs	copy_bound	shell	Folds Arrow payload and padding estimates with layout_bytes and with_cell.
-rust/crates/format/src/batch/selected.rs	deferred_sizing	shell	Reads stored fields and passes row validity and repeated-field ceilings to plain_row and defers_size.
+rust/crates/format/src/batch/selected.rs	deferred_sizing	shell	Reads stored fields and passes row_allowance, plain_row and repeated-field ceilings to defers_size.
 rust/crates/format/src/batch/selected.rs	dense_lengths	shell	counts the rows of each leg while they stand in order
 rust/crates/format/src/batch/selected.rs	exact_packed_children	shell	PackedSpans decides the spans; the shell copies them
 rust/crates/format/src/batch/selected.rs	finish_list	shell	Uses complete_keys for map validity and attaches offsets only to variable-width Arrow layouts.

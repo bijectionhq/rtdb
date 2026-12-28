@@ -88,7 +88,7 @@ pub(super) fn column<E: EncodedEvent>(
 fn deferred_sizing<E: EncodedEvent>(events: &[&E], target: &Field, reserved: bool) -> Option<bool> {
     let mut defer_read_size = reserved;
     let mut previous = None;
-    let limit = usize::MAX.checked_div(events.len())?;
+    let limit = selected_step::row_allowance(events.len())?;
     for event in events {
         let column = event.put_column(target.name())?;
         if defer_read_size && let PutColumn::Stored(field, array, row) = column {
@@ -1094,7 +1094,11 @@ mod tests {
 
     #[test]
     fn gather_reservations_reject_the_first_unrepresentable_size() {
-        use selected_step::{field_bytes, plan_bytes};
+        use selected_step::{field_bytes, plan_bytes, row_allowance};
+        assert_eq!(row_allowance(0), None);
+        assert_eq!(row_allowance(1), Some(usize::MAX));
+        assert_eq!(row_allowance(2), Some(usize::MAX / 2));
+        assert_eq!(row_allowance(usize::MAX), Some(1));
         assert_eq!(plan_bytes(usize::MAX, 1), Some(usize::MAX));
         assert_eq!(plan_bytes(usize::MAX / 2 + 1, 2), None);
         assert_eq!(field_bytes(usize::MAX / 8 + 1, FieldUse::Reader), None);

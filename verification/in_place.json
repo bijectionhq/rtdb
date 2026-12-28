@@ -44285,6 +44285,7 @@
         "rtdb_format::batch::selected::selected_step::plain_row": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::plan_bytes": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::ranges_fit": "rust/crates/format/src/batch/selected_step.rs",
+        "rtdb_format::batch::selected::selected_step::row_allowance": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::same_slot": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::sequence_ceiling": "rust/crates/format/src/batch/selected_step.rs",
         "rtdb_format::batch::selected::selected_step::tells_fault": "rust/crates/format/src/batch/selected_step.rs",
@@ -45522,6 +45523,13 @@
           "find": "    rows.checked_mul(descriptor)",
           "replace": "    rows.checked_add(descriptor)",
           "defect": "Adds the descriptor size only once."
+        },
+        "format_selected_row_allowance": {
+          "function": "rtdb_format::batch::selected::selected_step::row_allowance",
+          "file": "rust/crates/format/src/batch/selected_step.rs",
+          "find": "    if rows == 0 { None } else { Some(usize::MAX / rows) }",
+          "replace": "    if rows == 0 { None } else { Some(usize::MAX) }",
+          "defect": "Gives each row the entire batch allowance."
         },
         "format_selected_same_slot": {
           "function": "rtdb_format::batch::selected::selected_step::same_slot",
