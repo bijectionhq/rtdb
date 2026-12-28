@@ -323,6 +323,7 @@ fn both_transports_keep_the_exact_busy_name_separate_from_the_message() {
 
 #[test]
 fn flight_status_preserves_a_proxied_refusal_without_inferring_it_from_the_message() {
+    assert_eq!(ReadStatus::decode(&[0]), Err(ReadError::Protocol("unread RTDB error detail")));
     let bytes = ReadStatus::encode_busy(ERASED_SINCE_BASIS, "basis changed");
     assert_eq!(ReadStatus::decode(&bytes), Ok(ReadStatus::ErasedSinceBasis { message: Some("basis changed".into()) }));
     let ordinary = ReadStatus::encode_busy("rtdb.error/busy", ERASED_SINCE_BASIS);

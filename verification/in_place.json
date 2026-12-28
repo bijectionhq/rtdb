@@ -20060,6 +20060,7 @@
         "rtdb_client::arrow::refusal::refusal_step::read_limit": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::smaller_page": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::status": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+        "rtdb_client::arrow::refusal::refusal_step::status_detail_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::request_step::required_features": "rust/crates/client/src/arrow/request_step.rs",
         "rtdb_client::arrow::request_step::write_term": "rust/crates/client/src/arrow/request_step.rs",
         "rtdb_client::caller::caller_w40_step::gives_everywhere": "rust/crates/client/src/caller/caller_w40_step.rs",
@@ -20385,6 +20386,20 @@
           "find": "Some(name) => matches!(lex::compare(name, erased), Ordering::Equal),",
           "replace": "Some(name) => matches!(lex::compare(name, erased), Ordering::Less),",
           "defect": "Interpret lexical ordering as the erasure diagnostic instead of exact equality."
+        },
+        "primary_rows_misreports_field_failure": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::status_detail_step",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Err(_) => Err(ReadError::Protocol(\"unread RTDB error detail\")),",
+          "replace": "Err(_) => Err(ReadError::Protocol(\"invalid RTDB error detail\")),",
+          "defect": "Report a decoder failure when the wire field walk refused the message."
+        },
+        "primary_rows_retries_malformed_detail": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::status_detail_step",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Ok(Err(_)) => Err(ReadError::Protocol(\"invalid RTDB error detail\")),",
+          "replace": "Ok(Err(_)) => Err(ReadError::Transient(\"unavailable\")),",
+          "defect": "Retry a malformed proxy status as a transient outage."
         },
         "primary_rows_loses_missing_database": {
           "function": "rtdb_client::arrow::refusal::refusal_step::status",

@@ -106,8 +106,8 @@ impl ReadStatus {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, ReadError> {
-        fields::check::<Error>(bytes).map_err(|_| ReadError::Protocol("unread RTDB error detail"))?;
-        let error = decode_error_bytes(bytes).map_err(|_| ReadError::Protocol("invalid RTDB error detail"))?;
+        let detail = fields::check::<Error>(bytes).map(|()| decode_error_bytes(bytes));
+        let error = refusal_step::status_detail_step(detail)?;
         let error = crate::answers::logical(error);
         let busy_code = error.busy_code();
         match refusal_step::status(&error.kind, error.code.detail, busy_code.map(str::as_bytes), ERASED_SINCE_BASIS.as_bytes()) {

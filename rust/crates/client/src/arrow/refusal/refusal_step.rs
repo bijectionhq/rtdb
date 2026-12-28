@@ -253,6 +253,22 @@ pub open spec fn oversized(kind: Kind) -> bool {
 }
 }
 
+/// The field walk gates decoding. Only a fully decoded detail can supply a logical status.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match detail {
+        Err(_) => out == Err::<T, ReadError>(ReadError::Protocol("unread RTDB error detail")),
+        Ok(Err(_)) => out == Err::<T, ReadError>(ReadError::Protocol("invalid RTDB error detail")),
+        Ok(Ok(value)) => out == Ok::<T, ReadError>(value),
+    },
+))]
+pub(super) fn status_detail_step<T, F, D>(detail: Result<Result<T, D>, F>) -> Result<T, ReadError> {
+    match detail {
+        Err(_) => Err(ReadError::Protocol("unread RTDB error detail")),
+        Ok(Err(_)) => Err(ReadError::Protocol("invalid RTDB error detail")),
+        Ok(Ok(value)) => Ok(value),
+    }
+}
+
 /// A typed selection or work refusal takes precedence over an erasure diagnostic.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -275,5 +291,18 @@ pub(super) fn status(kind: &Kind, detail: Option<public::Detail>, code: Option<&
         Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Status::RowPageUnbounded,
         Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MessageSize)) => Status::MessageSize,
         _ => if erased_since_basis(code, erased) { Status::Erased } else { Status::Other },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_detail_keeps_the_first_failed_stage_and_the_decoded_value() {
+        let classify = status_detail_step::<u64, (), ()>;
+        assert_eq!(classify(Err(())), Err(ReadError::Protocol("unread RTDB error detail")));
+        assert_eq!(classify(Ok(Err(()))), Err(ReadError::Protocol("invalid RTDB error detail")));
+        assert_eq!(classify(Ok(Ok(17))), Ok(17));
     }
 }
