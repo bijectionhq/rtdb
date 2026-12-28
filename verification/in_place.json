@@ -12972,6 +12972,13 @@
           "replace": "    extra\n",
           "defect": "Omits the initial interval before reporting pressure."
         },
+        "cell_due_review_omits_revocation": {
+          "function": "rtdb_cell::maintenance::due_runner::director::starts",
+          "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+          "find": "        started.push(DirectorStart::Revoke(shard));",
+          "replace": "        let _ = shard;",
+          "defect": "Consumes a revoked shard without telling its worker to stop."
+        },
         "cell_due_revoke_ignores_lost_shard": {
           "function": "rtdb_cell::maintenance::due_runner::director::revokes_worker",
           "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",

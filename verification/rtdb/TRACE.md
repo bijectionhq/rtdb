@@ -1048,7 +1048,7 @@ The table says what is registered. A run record says what passed.
 | [`due_backoff`](../verus/due_backoff/area.json) | 11 | 6 | `rust/crates/cell/src/maintenance/backoff.rs` |
 | [`due_bucket`](../verus/due_bucket/area.json) | 8 | 6 | `rust/crates/cell/src/maintenance/bucket_bits.rs` |
 | [`due_claim`](../verus/due_claim/area.json) | 9 | 7 | `rust/crates/cell/src/maintenance/due_runner/claim_step.rs` |
-| [`due_director`](../verus/due_director/area.json) | 8 | 7 | `rust/crates/cell/src/maintenance/due_runner/director.rs`, `rust/crates/effects/src/actor/contract.rs`, `rust/crates/effects/src/actor/passes.rs` |
+| [`due_director`](../verus/due_director/area.json) | 8 | 8 | `rust/crates/cell/src/maintenance/due_runner/director.rs`, `rust/crates/effects/src/actor/contract.rs`, `rust/crates/effects/src/actor/passes.rs` |
 | [`due_kind`](../verus/due_kind/area.json) | 14 | 8 | `rust/crates/cell/src/maintenance/due_kind.rs` |
 | [`due_lease`](../verus/due_lease/area.json) | 4 | 3 | `rust/crates/cell/src/maintenance/due_runner/lease_step.rs` |
 | [`due_leave`](../verus/due_leave/area.json) | 4 | 2 | `rust/crates/cell/src/maintenance/due_runner/leave_step.rs` |

@@ -32,6 +32,14 @@ fn a_review_during_a_read_starts_the_next_read() {
 }
 
 #[test]
+fn a_followup_read_precedes_every_revocation_in_reverse_review_order() {
+    let actions: Vec<Start> = starts(true, vec!["a", "b"]);
+    assert_eq!(actions, [Start::Read, Start::Revoke("b"), Start::Revoke("a")]);
+    let actions: Vec<Start> = starts(false, vec!["a", "b"]);
+    assert_eq!(actions, [Start::Revoke("b"), Start::Revoke("a")]);
+}
+
+#[test]
 fn shards_get_slots_in_order_through_one_wait_at_a_time() {
     let (desk, starts) = told(Director::new(), [DirectorNews::Review, listed(&["b", "a"])]);
     assert_eq!(starts, [DirectorStart::Read, DirectorStart::Admit]);

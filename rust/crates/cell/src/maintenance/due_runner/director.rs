@@ -314,9 +314,13 @@ pub(super) fn review<K: Ord + Clone, H>(
     revoked
 }
 
-/// A directory read where one starts, and then a revocation of each shard.
+/// A directory read where one starts, then one revocation per shard in reverse review order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out@.len() == one(read) + revoked@.len(),
+        read ==> out@[0] is Read,
+        forall|i: int| one(read) <= i < out@.len() ==>
+            #[trigger] out@[i] == DirectorStart::Revoke(revoked@[out@.len() - 1 - i]),
         tally(out@.to_multiset(), reads()) == one(read),
         tally(out@.to_multiset(), admits()) == 0,
         forall|k: K| tally(out@.to_multiset(), #[trigger] serves(k)) == 0,
@@ -324,6 +328,8 @@ pub(super) fn review<K: Ord + Clone, H>(
 fn starts<K: Ord, H, S>(read: bool, revoked: Vec<K>) -> Vec<DirectorStart<K, H, S>> {
     #[cfg(verus_keep_ghost)]
     proof! { broadcast use {tally_of_none, tally_of_push}; }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost requested = revoked@; }
     let mut revoked = revoked;
     let mut started = Vec::new();
     if read {
@@ -331,6 +337,12 @@ fn starts<K: Ord, H, S>(read: bool, revoked: Vec<K>) -> Vec<DirectorStart<K, H, 
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            started@.len() + revoked@.len() == one(read) + requested.len(),
+            one(read) <= started@.len(),
+            read ==> started@[0] is Read,
+            forall|i: int| 0 <= i < revoked@.len() ==> #[trigger] revoked@[i] == requested[i],
+            forall|i: int| one(read) <= i < started@.len() ==>
+                #[trigger] started@[i] == DirectorStart::Revoke(requested[one(read) + requested.len() - 1 - i]),
             tally(started@.to_multiset(), reads()) == one(read),
             tally(started@.to_multiset(), admits()) == 0,
             forall|k: K| tally(started@.to_multiset(), #[trigger] serves(k)) == 0,

@@ -20,6 +20,23 @@
     "proof::laws::no_run_serves_a_shard_twice_at_a_time": "verification/verus/due_director/laws.rs"
   },
   "controls": {
+    "withdraw_instead_of_revoking": {
+      "defect": "Withdraws a slot request instead of revoking the named worker.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+          "find": "started.push(DirectorStart::Revoke(shard));",
+          "replace": "started.push(DirectorStart::Withdraw);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+          "function": "starts",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "changed_split_keeps_worker": {
       "defect": "A worker keeps splitting after its grant loses split permission.",
       "mutate": [
