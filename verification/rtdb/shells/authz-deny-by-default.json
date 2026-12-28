@@ -63,10 +63,10 @@
     },
     {
       "paths": [
-        "rust/crates/trust/src/capability.rs"
+        "rust/crates/trust/src/session.rs"
       ],
       "require": {
-        "creator membership stays pinned to the first verified delegator": "fn\\s+signed\\(\\&self,\\s+root_rule:\\s+\\&RootRule\\)\\s+\\->\\s+Result<Vec<Delegation>>\\s+\\{\\s+let\\s+mut\\s+links\\s+=\\s+Vec::with_capacity\\(self\\.len\\(\\)\\);\\s+let\\s+mut\\s+link\\s+=\\s+root_rule\\.verify\\(\\&self\\.first\\)\\.ok_or_else\\(invalid_capability\\)\\?;\\s+for\\s+signed\\s+in\\s+\\&self\\.rest\\s+\\{\\s+let\\s+child\\s+=\\s+signed\\.verify\\(\\&link\\.delegate\\)\\.map_err\\(\\|_\\|\\s+invalid_capability\\(\\)\\)\\?;\\s+links\\.push\\(std::mem::replace\\(\\&mut\\s+link,\\s+child\\)\\);\\s+\\}\\s+links\\.push\\(link\\);\\s+Ok\\(links\\)\\s+\\}[\\s\\S]*?let\\s+\\(links,\\s+leaf\\)\\s+=\\s+match\\s+\\&self\\.links\\s+\\{\\s+Links::Leaf\\(leaf\\)\\s+=>\\s+\\(Vec::new\\(\\),\\s+root_rule\\.verify\\(leaf\\)\\.ok_or_else\\(invalid_capability\\)\\?\\),\\s+Links::Delegated\\s+\\{\\s+delegations,\\s+leaf\\s+\\}\\s+=>\\s+\\{\\s+let\\s+links\\s+=\\s+delegations\\.signed\\(\\&root_rule\\)\\?;\\s+let\\s+last\\s+=\\s+links\\.last\\(\\)\\.ok_or_else\\(invalid_capability\\)\\?;\\s+let\\s+leaf\\s+=\\s+leaf\\.verify\\(\\&last\\.delegate\\)\\.map_err\\(\\|_\\|\\s+invalid_capability\\(\\)\\)\\?;\\s+\\(links,\\s+leaf\\)\\s+\\}\\s+\\};[\\s\\S]*?let\\s+member\\s+=\\s+match\\s+self\\.root\\(\\)\\s+\\{\\s+RootRef::Operator\\(_\\)\\s+=>\\s+Some\\(links\\.first\\(\\)\\.map_or\\(proved_key,\\s+\\|first\\|\\s+first\\.delegate\\.digest\\(\\)\\)\\),\\s+RootRef::PoolSigner\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+None,\\s+\\};\\s+Ok\\(\\(leaf,\\s+member\\)\\)"
+        "a direct role supplies its signed subject key for membership": "pub fn subject_key\\(&self\\) -> KeyDigest \\{\\s*self\\.role\\.subject_key\\s*\\}"
       }
     },
     {
@@ -292,10 +292,10 @@
     },
     {
       "paths": [
-        "rust/crates/trust/src/capability.rs"
+        "rust/crates/trust/src/acl.rs"
       ],
       "require": {
-        "Read without ReadProtected is public only even with all labels": "fn reader_scope\\(&self, rights: RightSet\\) -> ScopeFilter \\{\\s*if !rights\\.contains\\(Right::ReadProtected\\) \\{\\s*return ScopeFilter::PublicOnly;\\s*\\}\\s*match self \\{\\s*Self::All => ScopeFilter::Unrestricted,\\s*Self::Only\\(labels\\) => ScopeFilter::scoped\\(labels\\.clone\\(\\)\\),"
+        "a reader without Read receives no database scope": "pub fn reader_scope\\(self\\) -> ScopeFilter \\{\\s*if self\\.contains\\(Right::Read\\) \\{ ScopeFilter::Database \\} else \\{ ScopeFilter::Denied \\}\\s*\\}"
       }
     },
     {

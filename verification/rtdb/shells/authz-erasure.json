@@ -74,10 +74,10 @@
     },
     {
       "paths": [
-        "rust/crates/trust/src/capability.rs"
+        "rust/crates/trust/src/access/bits.rs"
       ],
       "require": {
-        "the assignment root admits only Erase and Export beyond its ceiling, as birth-gated rights": "(?s)pub const BIRTH_GATED: RightSet = RightSet::only\\(Right::Erase\\)\\.with\\(Right::Export\\);.*?let rights = if assigned \\{ ceiling\\.rights\\.union\\(BIRTH_GATED\\) \\} else \\{ ceiling\\.rights \\};"
+        "only Erase and Export wait for explicit birth extensions and neither bypasses signed access": "(?s)let gated = RightSet::only\\(Right::Erase\\)\\.with\\(Right::Export\\);\\s*Self \\{ signed, access, gated \\}.*?fn at_birth\\([^{]*\\{\\s*let mut waiting = self\\.gated;\\s*if erase \\{ waiting = waiting\\.without\\(RightSet::only\\(Right::Erase\\)\\); \\}\\s*if export \\{ waiting = waiting\\.without\\(RightSet::only\\(Right::Export\\)\\); \\}\\s*self\\.within_access\\(self\\.signed\\.without\\(waiting\\)\\)"
       }
     },
     {

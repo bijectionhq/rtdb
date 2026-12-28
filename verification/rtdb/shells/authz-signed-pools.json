@@ -1,14 +1,30 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/trust/src/capability.rs"],
+      "paths": [
+        "rust/crates/trust/src/acl.rs"
+      ],
       "require": {
-        "every signed link intersects its parent's pool ceiling": "(?s)fn names\\(&self\\) -> Option<Vec<&\\[u8\\]>> \\{\\s*match self \\{\\s*Self::CellWide => None,\\s*Self::Pools \\{ pools \\} => Some\\(pools\\.0\\.iter\\(\\)\\.map\\(\\|pool\\| pool\\.as_str\\(\\)\\.as_bytes\\(\\)\\)\\.collect\\(\\)\\),.*?fn join_delegations\\(.*?let\\s+bounds\\s+=\\s+Listed::root\\(ceiling,\\s+self\\.assigned\\(\\)\\);\\s+let\\s+checked\\s+=\\s+Checked::every\\(links\\);\\s+let\\s+checked:\\s+Vec<chain_step::Link<'_>>\\s+=\\s+checked\\.iter\\(\\)\\.map\\(Checked::link\\)\\.collect\\(\\);\\s+if\\s+!chain_step::delegations_join\\(self\\.assigned\\(\\),\\s+self\\.under_root\\(\\&bounds\\),\\s+\\&checked,\\s+now\\.0\\)\\s+\\{\\s+return\\s+Err\\(invalid_capability\\(\\)\\);\\s+\\}.*?signer:\\s+self\\.root\\.signer\\(\\),\\s+root_version:\\s+self\\.root_version,\\s+parent:\\s+\\&NO_PARENT,\\s+\\};\\s+chain_step::Root\\s+\\{\\s+at,\\s+grant:\\s+bounds\\.grant\\(\\)\\s+\\}.*?static\\s+NO_PARENT:\\s+\\[u8;\\s+32\\]\\s+=\\s+\\[0;\\s+32\\];.*?let\\s+rights\\s+=\\s+if\\s+assigned\\s+\\{\\s+ceiling\\.rights\\.union\\(BIRTH_GATED\\)\\s+\\}\\s+else\\s+\\{\\s+ceiling\\.rights\\s+\\};\\s+Self::new\\(\\&ceiling\\.pool_ceiling,\\s+\\&ceiling\\.coverage,\\s+Passed\\s+\\{\\s+rights,\\s+access:\\s+None,\\s+expires_at:\\s+i64::MAX\\s+\\}\\).*?Self\\s+\\{\\s+pools:\\s+pool_ceiling\\.names\\(\\),\\s+extent:\\s+coverage\\.extent\\(\\),\\s+labels:\\s+coverage\\.labels\\(\\)\\.listed\\(\\),\\s+passed\\s+\\}.*?at:\\s+Place\\s+\\{\\s+cell:\\s+link\\.cell\\.as_str\\(\\)\\.as_bytes\\(\\),\\s+signer:\\s+link\\.root\\.signer\\(\\),\\s+root_version:\\s+link\\.root_version,\\s+parent:\\s+\\&link\\.parent_digest,\\s+\\},\\s+bounds:\\s+Listed::new\\(\\&link\\.pool_ceiling,\\s+\\&link\\.coverage,\\s+link\\.passed\\(\\)\\),.*?fn\\s+every\\(links:\\s+\\&'a\\s+\\[Delegation\\]\\)\\s+\\->\\s+Vec<Self>\\s+\\{\\s+links\\.iter\\(\\)\\.map\\(Self::delegation\\)\\.collect\\(\\)\\s+\\}.*?chain_step::Link\\s+\\{\\s+at:\\s+self\\.at,\\s+digest:\\s+\\&self\\.digest,\\s+grant:\\s+self\\.bounds\\.grant\\(\\)\\s+\\}.*?fn verify_links\\(.*?let\\s+root\\s+=\\s+Listed::root\\(\\&ceiling,\\s+assigned\\);\\s+let\\s+checked\\s+=\\s+Checked::every\\(\\&links\\);\\s+let\\s+checked:\\s+Vec<chain_step::Link<'_>>\\s+=\\s+checked\\.iter\\(\\)\\.map\\(Checked::link\\)\\.collect\\(\\);\\s+let\\s+bounds\\s+=\\s+Listed::new\\(\\&leaf\\.pool_ceiling,\\s+\\&leaf\\.coverage,\\s+leaf\\.passed\\(\\)\\);",
-        "a root is found only through the rule of who answers for it": "(?s)fn resolve\\(&self, root: &RootRef\\).*?match self\\.installed\\(root\\)\\? \\{.*?fn installed\\(&self, root: &RootRef\\).*?match \\(chain_step::answers_for\\(root\\.signer\\(\\), self\\.pool\\.as_str\\(\\)\\.as_bytes\\(\\)\\), root\\) \\{\\s*\\(Answers::OwnSigner, _\\) => self\\.signer\\.as_ref\\(\\)\\.map\\(Installed::Signer\\),\\s*\\(Answers::RootSet, RootRef::Operator\\(id\\)\\) => self\\.roots\\.roots\\.get\\(id\\)\\.map\\(Installed::Root\\),\\s*\\(Answers::RootSet \\| Answers::Nobody, _\\) => None,",
-        "labels reach the comparison in ascending order": "(?s)fn in_order\\(names: &BTreeSet<Vec<u8>>\\) -> Vec<&\\[u8\\]> \\{\\s*names\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\.collect\\(\\)\\s*\\}",
-        "the presented pool must belong to both the root and the final leaf": "(?s)fn verify_at_root<T>\\(.*?if self\\.root_version == observed_version && ceiling\\.pool_ceiling\\.admits\\(roots\\.pool\\(\\)\\).*?fn verify_member\\(.*?verified\\.0\\.pool_ceiling\\.admits\\(roots\\.pool\\(\\)\\)\\.then_some\\(verified\\)",
-        "a pool signer issues a leaf fixed to its one logical pool": "(?s)fn ceiling\\(&self, pool: PoolName\\).*?pool_ceiling: PoolCeiling::only\\(pool\\).*?fn issue\\(.*?RootRef::PoolSigner \\{ pool: pool\\.clone\\(\\) \\}.*?pool_ceiling: PoolCeiling::only\\(pool\\.clone\\(\\)\\)",
-        "the signed root ceiling requires version one and canonical nonempty pool sets": "(?s)fn decode_ceiling\\(.*?decoder\\.array\\(\\)\\? != 4 \\|\\| decoder\\.u8\\(\\)\\? != 1.*?let pool_ceiling = decode_pool_ceiling\\(decoder\\)\\?;.*?fn decode_pool_ceiling\\(.*?decoder\\.array\\(\\)\\?\\)\\.ok\\(\\)\\?;\\s*if count == 0 \\{.*?pools\\.last\\(\\)\\.is_some_and\\(\\|prior\\| prior >= &pool\\)"
+        "an explicit pool list must be nonempty and strictly ordered after sorting": "pools\\.sort_unstable\\(\\);\\s*if !coverage::pool_set_valid\\(pools\\.len\\(\\), pools\\.is_sorted_by\\(\\|left, right\\| left < right\\)\\) \\{\\s*return Err\\(crate::session::invalid_grant\\(\\)\\);\\s*\\}\\s*Ok\\(Self\\(pools\\)\\)",
+        "a single pool stays restricted to that pool": "pub fn only\\(pool: PoolName\\) -> Self \\{\\s*Self::Pools \\{ pools: NonemptyPools\\(vec!\\[pool\\]\\) \\}",
+        "only a cell-wide pool ceiling omits the membership check": "coverage::pool_allowed\\(match self \\{\\s*Self::CellWide => None,\\s*Self::Pools \\{ pools \\} => Some\\(pools\\.0\\.contains\\(pool\\)\\),\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/authorization.rs"
+      ],
+      "require": {
+        "database admission checks the requested pool and the signed pool ceiling together": "if !decision::authorize\\(\\s*role\\.pool\\(\\)\\.as_str\\(\\) == pool, role\\.pool_ceiling\\(\\)\\.admits\\(role\\.pool\\(\\)\\),",
+        "feed and route pages use their own pool coordinates and the journal requires a cell-wide ceiling": "(?s)DirectoryRead::Feed \\{ pool, ranges \\} => DirectoryFacts::Feed \\{\\s*same_pool: pool == role\\.pool\\(\\)\\.as_str\\(\\),.*?DirectoryRead::Route \\{ pool, id, birth_key \\} => DirectoryFacts::Route \\{\\s*pool_allowed: role\\.pool_ceiling\\(\\)\\.admits\\(pool\\),.*?DirectoryRead::Journal => DirectoryFacts::Journal \\{\\s*cell_wide: matches!\\(role\\.pool_ceiling\\(\\), PoolCeiling::CellWide\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/session.rs"
+      ],
+      "require": {
+        "the pool ceiling comes from the authenticated role": "pub fn pool_ceiling\\(&self\\) -> &crate::acl::PoolCeiling \\{\\s*&self\\.role\\.pool_ceiling\\s*\\}"
       }
     },
     {
