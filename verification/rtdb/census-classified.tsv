@@ -32028,6 +32028,13 @@ rust/crates/storage-encoding/src/exact_sum.rs	text	shell	writes each limb with t
 rust/crates/storage-encoding/src/exact_sum.rs	to_decimal_128	shell	zeros_after, narrowed_digits and signed_number choose the digits, the scale and the number
 rust/crates/storage-encoding/src/exact_sum.rs	total	shell	names the case that the proved chosen gives
 rust/crates/storage-encoding/src/exact_sum.rs	unscaled_at	shell	Forwards an exact rescale to the coefficient narrowing operation.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	add	shell	Decodes both operands and wraps the result of limbs::add_modulo.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	coefficient	shell	Constructs the physical coefficient from limbs::encode without changing its bytes.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	narrow	shell	Passes the four decoded limbs to read_integer for the sign-extension check.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	negate	shell	Wraps the two’s-complement limbs returned by magnitude::negated.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	negative	shell	Passes the decoded coefficient to limbs::sign_bit.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	widen	shell	Wraps the sign-extended limbs from wide_integer as a coefficient.
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	words	shell	Passes the physical coefficient bytes to limbs::decode.
 rust/crates/storage-encoding/src/exact_sum/wide.rs	at_least	shell	compares two whole numbers by one num_bigint call; the exact_sum area states its result as trusted
 rust/crates/storage-encoding/src/exact_sum/wide.rs	bits	shell	reads the bit length by one num_bigint call; the exact_sum area states its result as trusted
 rust/crates/storage-encoding/src/exact_sum/wide.rs	of	shell	passes the four digits of wide_step::halves to of_halves

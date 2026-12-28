@@ -97631,7 +97631,8 @@
         "rust/crates/storage-encoding/src/hash.rs",
         "rust/crates/storage-encoding/src/order.rs",
         "rust/crates/storage-encoding/src/coord.rs",
-        "rust/crates/storage-encoding/src/object.rs"
+        "rust/crates/storage-encoding/src/object.rs",
+        "rust/crates/storage-encoding/src/exact_sum/coefficient.rs"
       ],
       "left_out": {
         "rust/crates/storage-encoding/src/keyed.rs": 2
@@ -98218,7 +98219,13 @@
         "rtdb_storage_encoding::coord::LogId::bytes": "rust/crates/storage-encoding/src/coord.rs",
         "rtdb_storage_encoding::object::ObjectSpace::from_bytes": "rust/crates/storage-encoding/src/object.rs",
         "rtdb_storage_encoding::object::ObjectSpace::bytes": "rust/crates/storage-encoding/src/object.rs",
-        "rtdb_storage_encoding::id::placement_rule::reserved_column": "rust/crates/storage-encoding/src/id/placement_rule.rs"
+        "rtdb_storage_encoding::id::placement_rule::reserved_column": "rust/crates/storage-encoding/src/id/placement_rule.rs",
+        "rtdb_storage_encoding::exact_sum::coefficient::limbs::read_word": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+        "rtdb_storage_encoding::exact_sum::coefficient::limbs::decode": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+        "rtdb_storage_encoding::exact_sum::coefficient::limbs::write_word": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+        "rtdb_storage_encoding::exact_sum::coefficient::limbs::encode": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+        "rtdb_storage_encoding::exact_sum::coefficient::limbs::sign_bit": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+        "rtdb_storage_encoding::exact_sum::coefficient::limbs::add_modulo": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs"
       },
       "controls": {
         "sketch_shape_blames_rank": {
@@ -99753,6 +99760,42 @@
           "file": "rust/crates/storage-encoding/src/id/placement_rule.rs",
           "find": "|| column == \"_units\" || column == \"_valid_from\"",
           "replace": "|| column == \"_valid_from\""
+        },
+        "coefficient_drops_limb_bit": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient::limbs::read_word",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+          "find": "u64::from_le_bytes(part)",
+          "replace": "u64::from_le_bytes(part) & !1u64"
+        },
+        "coefficient_repeats_low_word": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient::limbs::decode",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+          "find": "read_word(&bytes, 8)",
+          "replace": "read_word(&bytes, 0)"
+        },
+        "coefficient_writes_zero_word": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient::limbs::write_word",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+          "find": "        part\n    }",
+          "replace": "        [0u8; 8]\n    }"
+        },
+        "coefficient_loses_high_word": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient::limbs::encode",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+          "find": "let d = write_word(words[3]);",
+          "replace": "let d = write_word(words[2]);"
+        },
+        "coefficient_uses_low_sign": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient::limbs::sign_bit",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+          "find": "sum_step::is_negative(words[3])",
+          "replace": "sum_step::is_negative(words[0])"
+        },
+        "coefficient_doubles_left": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient::limbs::add_modulo",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient.rs",
+          "find": "add_limbs(&mut result, &right);",
+          "replace": "add_limbs(&mut result, &left);"
         }
       }
     },
