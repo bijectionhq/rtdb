@@ -11761,6 +11761,7 @@
         "rtdb_cell::maintenance::due_runner::tenure::Tenure::repair_at": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
         "rtdb_cell::maintenance::due_runner::tenure::Tenure::scanned": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
         "rtdb_cell::maintenance::due_runner::tenure::Tenure::settling": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+        "rtdb_cell::maintenance::due_runner::tenure::Tenure::step": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
         "rtdb_cell::maintenance::due_runner::tenure::Tenure::swept": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
         "rtdb_cell::maintenance::due_runner::tenure::Tenure::turn": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
         "rtdb_cell::maintenance::due_runner::tenure::tenure_step::after_fire": "rust/crates/cell/src/maintenance/due_runner/tenure_step.rs",
@@ -12537,6 +12538,13 @@
           "find": "    (at == 0 || delayed) && pays_all\n",
           "replace": "    at == 0 && pays_all\n",
           "defect": "Misses work signalled by a delayed arm."
+        },
+        "cell_due_step_merges_unsplit": {
+          "function": "rtdb_cell::maintenance::due_runner::tenure::Tenure::step",
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "find": "        self.turn(message)\n",
+          "replace": "        Self { phase: Phase::Merging, split: false, ..self.turn(message) }\n",
+          "defect": "The driver orders a merge of an unsplit shard after the transition."
         },
         "cell_due_waits_after_fire": {
           "function": "rtdb_cell::maintenance::due_runner::claim_step::waits_after_fire",

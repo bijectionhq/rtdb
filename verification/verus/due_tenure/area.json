@@ -11,7 +11,14 @@
   ],
   "required_functions": {
     "proof::exclusive::every_turn_keeps_the_invariant": "rust/crates/effects/src/actor/exclusive.rs",
+    "proof::tenure::Tenure::new": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+    "proof::tenure::Tenure::scanned": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+    "proof::tenure::Tenure::swept": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+    "proof::tenure::Tenure::repair_at": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+    "proof::tenure::Tenure::relisting": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+    "proof::tenure::Tenure::settling": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
     "proof::tenure::Tenure::turn": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+    "proof::tenure::Tenure::step": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
     "proof::laws::no_sweep_works_on_the_queue": "verification/verus/due_tenure/laws.rs",
     "proof::tenure::Tenure::batch_news": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
     "proof::tenure::Tenure::priority": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
@@ -65,6 +72,23 @@
         {
           "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
           "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_driver_pages_during_a_sweep": {
+      "defect": "The driver starts a page read even when the transition leaves the tenure sweeping.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "find": "        self.turn(message)\n",
+          "replace": "        Self { phase: Phase::Paging, ..self.turn(message) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "function": "step",
           "category": "postcondition not satisfied"
         }
       ]

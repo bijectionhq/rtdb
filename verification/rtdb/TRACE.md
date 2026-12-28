@@ -1058,7 +1058,7 @@ The table says what is registered. A run record says what passed.
 | [`due_report`](../verus/due_report/area.json) | 22 | 17 | `rust/crates/history/src/attachment/due/first_step.rs`, `rust/crates/history/src/attachment/due/purpose.rs`, `rust/crates/history/src/attachment/due/report_step.rs` |
 | [`due_room`](../verus/due_room/area.json) | 8 | 11 | `rust/crates/tx/src/index_derive/due_room.rs` |
 | [`due_route`](../verus/due_route/area.json) | 6 | 4 | `rust/crates/cell/src/maintenance/route_step.rs` |
-| [`due_tenure`](../verus/due_tenure/area.json) | 6 | 15 | `rust/crates/cell/src/maintenance/due_runner/tenure.rs`, `rust/crates/effects/src/actor/exclusive.rs` |
+| [`due_tenure`](../verus/due_tenure/area.json) | 13 | 16 | `rust/crates/cell/src/maintenance/due_runner/tenure.rs`, `rust/crates/effects/src/actor/exclusive.rs` |
 | [`due_tries`](../verus/due_tries/area.json) | 6 | 6 | `rust/crates/cell/src/maintenance/attempt_step.rs` |
 | [`due_units`](../verus/due_units/area.json) | 6 | 8 | `rust/crates/file-rewrite/src/unit_search/held_step.rs` |
 | [`due_wait`](../verus/due_wait/area.json) | 14 | 10 | `rust/crates/cell/src/maintenance/wait_step.rs` |
