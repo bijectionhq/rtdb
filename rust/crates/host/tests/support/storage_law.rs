@@ -16,8 +16,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use rtdb_domain::time::DeadlineVerdict;
 use {logkeeper_law::{
-    DeadlineVerdict, Stamp, arm_deadline, claim_survives_loss, judge_witness, meet_ceiling, meet_floor, lease_holds_us,
+    Stamp, arm_deadline, claim_survives_loss, meet_ceiling, meet_floor, lease_holds_us,
     rate_max_elapsed_us, stamp, witness_before, witness_passed,
 }, bijection_effects::{Observed, Verdict as Settled, observe_verdict}};
 
@@ -70,7 +71,7 @@ impl Law {
             }
             Self::SplitReads => "RTDB.System.Sim.splitReads (RTDB.System.Sim.split_invariant, Logkeeper.Fold.Fold.read_split, offload_preserves)",
             Self::WitnessedTime => {
-                "RTDB.System.Sim.timeWatch (Logkeeper.WitnessedTime.passed_true_at_decision, BeforeSound, passed_run_monotone, Stamp.cutoff_not_early; logkeeper_law::judge_witness, stamp)"
+                "RTDB.System.Sim.timeWatch (Logkeeper.WitnessedTime.passed_true_at_decision, BeforeSound, passed_run_monotone, Stamp.cutoff_not_early; DeadlineVerdict::at, stamp)"
             }
             Self::ReclamationLiveness => "RTDB.System.Sim.reclaimed (spec/rtdb.allium ReclamationProgress, liveness under X-17 and X-20)",
             Self::Lease => {
@@ -504,7 +505,7 @@ pub struct TimeJudgement {
     pub origin: Option<(i64, u64)>,
 }
 
-/// `RTDB.System.Sim.timeWatch`: each verdict is the shipped rule (`logkeeper_law::judge_witness`), `Past` only once true
+/// `RTDB.System.Sim.timeWatch`: each verdict is the shipped rule (`DeadlineVerdict::at`), `Past` only once true
 /// time reached the deadline (`Logkeeper.WitnessedTime.passed_true_at_decision`), `NotYet` only for a deadline after the
 /// witness's span began (`BeforeSound`), a deadline armed `n` after a stamp is `Past` only once true time reached `n`
 /// after the stamp's span began (`Stamp.cutoff_not_early`: a stamp taken below the witness ceiling arms an early
@@ -518,7 +519,7 @@ pub struct TimeWatch {
 impl TimeWatch {
     pub fn observe(&mut self, label: &str, judgement: &TimeJudgement) -> Verdict {
         let TimeJudgement { holder, deadline, floor, ceiling, verdict, begun, decided_at, origin } = judgement;
-        let rule = judge_witness(*floor, *ceiling, *deadline);
+        let rule = DeadlineVerdict::at(*floor, *ceiling, *deadline);
         if rule != *verdict {
             return violated(
                 Law::WitnessedTime,
@@ -626,7 +627,7 @@ impl DeadlineProbe {
                 deadline,
                 floor: held.0,
                 ceiling: held.1,
-                verdict: judge_witness(held.0, held.1, deadline),
+                verdict: DeadlineVerdict::at(held.0, held.1, deadline),
                 begun: held.2,
                 decided_at,
                 origin: Some(origin),
@@ -1146,7 +1147,7 @@ mod controls {
     #[test]
     fn a_probe_over_honest_witnesses_is_lawful_and_one_that_lapses_early_is_not() {
         let mut probe = DeadlineProbe::default();
-        let rule = |floor: i64, ceiling: i64| move |deadline: i64| judge_witness(Some(floor), Some(ceiling), deadline);
+        let rule = |floor: i64, ceiling: i64| move |deadline: i64| DeadlineVerdict::at(Some(floor), Some(ceiling), deadline);
         assert_eq!(law_of(probe.observe("s", 100, 110, 100, 111, rule(100, 110))), None);
         assert_eq!(law_of(probe.observe("t", 600_000, 600_010, 600_000, 600_011, rule(600_000, 600_010))), None);
         let mut lying = DeadlineProbe::default();

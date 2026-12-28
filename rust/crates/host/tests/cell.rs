@@ -1105,7 +1105,7 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
     drop(session);
 
     let erasure = node.collection().erasure_for(&node.storage().domain_floor());
-    let collector = node.collection().reclamation(&erasure, rtdb_log::KeeperTime::new(&node.log().database(db.0)));
+    let collector = node.collection().reclamation(&erasure, node.log().log.clone());
     let mut collected = false;
     let mut last_release = String::new();
     for round in 0..60 {
@@ -1217,7 +1217,7 @@ async fn a_loss_of_two_segments_keeps_both_keys_until_its_cut_is_recorded_at_the
     assert_eq!(session_after_handoff(&node, successor).await.docs(None).await.unwrap(), docs(&[(1, "kept")]));
 
     let erasure = node.collection().erasure_for(&node.storage().domain_floor());
-    let collector = node.collection().reclamation(&erasure, rtdb_log::KeeperTime::new(&log));
+    let collector = node.collection().reclamation(&erasure, node.log().log.clone());
     let units = node.storage().store();
     let records = CollectionRecords::new(units.as_ref());
     let mut recorded = None;
@@ -1278,7 +1278,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     let erased = cut().await;
     drop(session);
 
-    let outcomes = Collector::over(&node.collection().erasure_for(&node.storage().domain_floor()), rtdb_log::KeeperTime::new(&node.log().database(parent.0))).run_erasures(parent.0).await.unwrap();
+    let outcomes = Collector::over(&node.collection().erasure_for(&node.storage().domain_floor()), node.log().log.clone()).run_erasures(parent.0).await.unwrap();
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert!(outcome.reached.contains(&parent.0) && outcome.reached.contains(&child.0), "{outcome:?}");
     assert!(outcome.punctured > 0, "{outcome:?}");
@@ -1341,7 +1341,7 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
     assert!(searched, "the writer's jobs build a search file within 30s");
     let (child, _) = node.fork(parent, "zebranamechild", None).await.unwrap();
     node.erase(parent, &[1]).await.unwrap();
-    let outcomes = Collector::over(&node.collection().erasure_for(&node.storage().domain_floor()), rtdb_log::KeeperTime::new(&node.log().database(parent.0))).run_erasures(parent.0).await.unwrap();
+    let outcomes = Collector::over(&node.collection().erasure_for(&node.storage().domain_floor()), node.log().log.clone()).run_erasures(parent.0).await.unwrap();
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert!(outcome.reached.contains(&child.0) && outcome.punctured > 0, "{outcome:?}");
 
@@ -4287,7 +4287,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
     let current = reader.applied_head().await.unwrap();
     let pending = reader.erase_status(erased, &current).await.unwrap();
     assert!(matches!(pending, ErasureState::Pending { family_masked: true, .. }));
-    let time = rtdb_log::KeeperTime::new(&node.log().database(parent.0));
+    let time = node.log().log.clone();
     Collector::over(&node.collection().erasure_for(&node.storage().domain_floor()), time).run_erasures(parent.0).await.unwrap();
     assert!(matches!(head(&node, parked).await, Head::Sealed { .. }), "the pass woke no member");
     assert!(matches!(head(&node, suspended).await, Head::Sealed { .. }), "the pass woke no member");

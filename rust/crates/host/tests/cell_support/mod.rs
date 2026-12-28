@@ -646,7 +646,7 @@ impl Cell {
             self.keepers.identities(), segment_keys, log_ports)
             .map_err(|error| Anomaly::from_code(LOG_TIER_2, error.to_string()))?
             .with_frame_facts(rtdb_host::database_runtime::install().frame_facts());
-        let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, verifier: self.keepers.identities() });
+        let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier });
 
         let yaml = format!("compactor: {{threads: 0}}\nauthn: !SingleRootUser {{password: {PGWIRE_PASSWORD}}}");
         let configuration = NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(&yaml)?, std::time::UNIX_EPOCH)?;
@@ -1041,15 +1041,15 @@ fn fixture_scope(pool: &str) -> Result<Scope> {
 
 struct TierLogs {
     tier: LogTier,
-    verifier: Arc<logkeeper_testkit::TestIdentities>,
 }
 
 #[async_trait::async_trait]
 impl PoolLogs for TierLogs {
-    async fn of(&self, pool: &Pool) -> Result<PoolLog> {
+    async fn of(&self, pool: &Pool) -> Result<rtdb_cell_registers::pool_logs::ScopedLog> {
         let scope = fixture_scope(pool.as_str())?;
         let log = self.tier.log().map_err(|error| Anomaly::from_code(LOG_TIER, error.to_string()))?;
-        Ok(PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::EvidenceVerifier>, LIMITS, scope).with_scoped_heads(self.tier.scoped_heads()))
+        let adapter = rtdb_log::Adapter::hosted(log.as_ref().clone(), &scope).map_err(rtdb_log::StorageRefusal::anomaly)?;
+        Ok(rtdb_cell_registers::pool_logs::ScopedLog { log: Arc::new(adapter), scope })
     }
 }
 
@@ -1429,7 +1429,7 @@ impl Node {
     pub fn seats(&self) -> &Arc<Seats> { self.agent.seats() }
 
     /// This node's Logkeeper log for its own pool.
-    pub fn log(&self) -> &PoolLog { self.agent.seats().pool_log() }
+    pub fn log(&self) -> &rtdb_cell_registers::pool_logs::ScopedLog { self.agent.seats().pool_log() }
 
     /// This node's registers handle.
     pub fn registers(&self) -> &DueStore { self.agent.seats().registers() }

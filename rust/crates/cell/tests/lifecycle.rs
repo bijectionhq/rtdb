@@ -897,7 +897,6 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
     use rtdb_history::attachment::due::AfterErase;
     use rtdb_cell::maintenance::due_runner::FireOutcome;
     use rtdb_erasure::{Collector, Reclamation, progress::EraseProgressRecords};
-    use rtdb_log::KeeperTime;
     use rtdb_typed_model::{
         model::{ColumnDef, ColumnType, TableDef, TableName, Value},
         submit::{EraseScope, Evidence, Mutation, PutRow, Submit, Term},
@@ -949,7 +948,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
 
     let erasure = storage.erasure();
     let log = x.log.database(db.0);
-    let outcomes = Collector::over(&erasure, KeeperTime::new(&log)).run_erasures(db.0).await.unwrap();
+    let outcomes = Collector::over(&erasure, x.log.log.clone()).run_erasures(db.0).await.unwrap();
     let (position, _) = outcomes.into_iter().next().expect("the erase has a ledger entry");
     let due = DuePurpose::AfterErase(AfterErase::destroy_frames(db.0, position, db.0, rtdb_value::timestamp::Timestamp(now)));
     let fire = async || {
@@ -970,7 +969,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
         // Past the collection grace and every key lease, and far before the deadline of the erase.
         now += 40_000_000_000;
         shared.set_time(now);
-        Reclamation::over(&erasure, KeeperTime::new(&log)).collect_db(&log).await.unwrap();
+        Reclamation::over(&erasure, x.log.log.clone()).collect_db(&log).await.unwrap();
         gone = fire().await;
         if gone == (true, true) { break; }
     }

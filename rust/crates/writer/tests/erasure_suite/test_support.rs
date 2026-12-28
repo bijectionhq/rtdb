@@ -581,12 +581,12 @@ impl Cell {
         self.logs.committed(db_id).await.unwrap()
     }
 
-    pub fn keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
-        self.logs.keeper_time(db_id)
+    pub fn observer_log(&self) -> Arc<dyn rtdb_log::RtdbLog> {
+        self.logs.observer_log()
     }
 
-    pub fn unwitnessed_keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
-        self.logs.unwitnessed_keeper_time(db_id)
+    pub fn partitioned_log(&self) -> Arc<dyn rtdb_log::RtdbLog> {
+        self.logs.partitioned_log()
     }
 
     /// Sets the keepers' clocks so their verified witnessed interval is `[lower, upper]`.
@@ -634,7 +634,7 @@ pub async fn collect_all(cell: &Cell) -> rtdb_erasure::Collected {
     let mut collected = rtdb_erasure::Collected::default();
     let storage = cell.erasure();
     for db in [DATABASE, CHILD, SIBLING, OTHER] {
-        let pass = rtdb_erasure::Reclamation::over(&storage, cell.keeper_time(db)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(db)).await.unwrap();
+        let pass = rtdb_erasure::Reclamation::over(&storage, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(db)).await.unwrap();
         collected.deleted += pass.deleted;
         collected.pending += pass.pending;
     }

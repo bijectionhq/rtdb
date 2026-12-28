@@ -268,7 +268,7 @@ impl World {
         let marks = cell.storage.masking_marks().unwrap();
         for _ in 0..10 {
             for &db in self.members.iter().filter(|db| !without_passes.contains(db)) {
-                Collector::over(&cell.passes, cell.keeper_time(db)).run_erasures(db).await.unwrap();
+                Collector::over(&cell.passes, cell.observer_log()).run_erasures(db).await.unwrap();
             }
             for &db in &self.members {
                 let mut writer = cell.writer(db, 1).await;
@@ -281,7 +281,7 @@ impl World {
             cell.at(cell.time.load(Ordering::SeqCst) + 100_000_000_000);
             cell.past_lease();
             for &db in &self.members {
-                Reclamation::over(&cell.passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement)
+                Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement)
                     .collect_db(&cell.logs.observer(db)).await.unwrap();
             }
             for &issuer in &self.members {
@@ -289,7 +289,7 @@ impl World {
                 let reached = if issuer == DATABASE { self.members.clone() } else { vec![issuer] };
                 for at in rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", issuer).await.unwrap() {
                     for &member in &reached {
-                        let collector = Collector::over(&cell.passes, cell.keeper_time(issuer));
+                        let collector = Collector::over(&cell.passes, cell.observer_log());
                         let log = cell.logs.observer(member);
                         collector.review_frames(&log, issuer, at).await.unwrap();
                         collector.review_images(&log, issuer, at).await.unwrap();
@@ -317,8 +317,8 @@ impl World {
             cell.at(cell.time.load(Ordering::SeqCst) + 100_000_000_000);
             cell.past_lease();
             for &db in &self.members {
-                Collector::over(&cell.passes, cell.keeper_time(db)).run_erasures(db).await.unwrap();
-                Reclamation::over(&cell.passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement)
+                Collector::over(&cell.passes, cell.observer_log()).run_erasures(db).await.unwrap();
+                Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement)
                     .collect_db(&cell.logs.observer(db)).await.unwrap();
             }
             let settled = rtdb_erase_ledger::settled::frontier(cell.store.as_ref(), "test", DATABASE).await.unwrap();
@@ -332,7 +332,7 @@ impl World {
         use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
 
         let cell = &self.cell;
-        Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+        Collector::over(&cell.passes, cell.observer_log()).run_erasures(DATABASE).await.unwrap();
         let writer = cell.writer(DATABASE, 1).await;
         let tag = rtdb_unit_store::publication::UploadTag::erase_job(cell.store.clone(), DATABASE, position);
         let (keys, marking) = writer.options.units.publication(tag);
@@ -351,7 +351,7 @@ impl World {
     async fn held(&self, position: u64) -> String {
         let mut held = String::new();
         for &member in &self.members {
-            let collector = Collector::over(&self.cell.passes, self.cell.keeper_time(DATABASE));
+            let collector = Collector::over(&self.cell.passes, self.cell.observer_log());
             let log = self.cell.logs.observer(member);
             held += &format!("{member}: frames {:?}, images {:?}; ",
                 collector.review_frames(&log, DATABASE, position).await, collector.review_images(&log, DATABASE, position).await);
@@ -654,7 +654,7 @@ async fn the_receipt_of_an_erase_by_row_id_waits_for_a_model_that_a_fork_trained
     world.park(child).await;
     world.park(root).await;
     assert!(!Box::pin(world.settle(position, &[CHILD])).await, "the receipt would be wrong");
-    let collector = Collector::over(&world.cell.passes, world.cell.keeper_time(DATABASE));
+    let collector = Collector::over(&world.cell.passes, world.cell.observer_log());
     let standing = collector.review_images(&world.cell.logs.observer(CHILD), DATABASE, position).await.unwrap();
     assert!(matches!(standing, ImageStanding::Owed { held: ImagesHeld::Model { database, .. }, .. } if database == CHILD), "{standing:?}");
 

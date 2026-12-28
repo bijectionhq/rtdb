@@ -20,7 +20,8 @@ mod storage_law;
 use std::collections::BTreeMap;
 
 use history_law::{Act, Answer, Attempt, Clause, CutObservation, History, Linearized, Read, Receipt, Row, Version};
-use {logkeeper_law::{DeadlineVerdict, Lease, Stamp, judge_witness, stamp, witness_before}, bijection_effects::Verdict as Settled};
+use rtdb_domain::time::DeadlineVerdict;
+use {logkeeper_law::{Lease, Stamp, stamp, witness_before}, bijection_effects::Verdict as Settled};
 use storage_law::{Law, LeaseJudgement, LeaseSide, LeaseWatch, SettlementWatch, SplitReads, TimeJudgement, TimeWatch};
 
 /// SplitMix64: the whole schedule of a run is a function of its seed and its control.
@@ -823,7 +824,7 @@ fn time_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
     };
     for (index, sample) in samples.iter().enumerate() {
         for (deadline, origin) in &deadlines {
-            let verdict = judge_witness(Some(sample.floor), Some(sample.ceiling), *deadline);
+            let verdict = DeadlineVerdict::at(Some(sample.floor), Some(sample.ceiling), *deadline);
             let judged = judge(&mut watch, sample, *deadline, Some(*origin), verdict);
             if judged.is_err() {
                 return Judged::one(judged);
@@ -861,7 +862,7 @@ fn time_run(rng: &mut Rng, plant: Option<Fault>) -> Judged {
                     deadline: *deadline,
                     floor: None,
                     ceiling: None,
-                    verdict: judge_witness(None, None, *deadline),
+                    verdict: DeadlineVerdict::at(None, None, *deadline),
                     begun: last.begun,
                     decided_at: last.decided_at + 1,
                     origin: Some(*origin),

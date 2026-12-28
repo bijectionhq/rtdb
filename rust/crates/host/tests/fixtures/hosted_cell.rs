@@ -364,14 +364,14 @@ impl HostedCell {
         self.logs.set_keeper_interval(lower, upper);
     }
 
-    pub fn keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
-        self.logs.keeper_time(db_id)
+    pub fn observer_log(&self) -> Arc<dyn rtdb_log::RtdbLog> {
+        self.logs.observer_log()
     }
 
     /// The collection, disposal and erase passes over the cell's domain, deleting through the leaf's retirement.
     pub fn collector(&self) -> Collector {
         let storage = self.collection.erasure_for(&self.logs.storage().domain_floor());
-        Collector::over(&storage, self.logs.keeper_time(Uuid::from_u128(1)))
+        Collector::over(&storage, self.logs.observer_log())
     }
 
     /// Run the same held-answer traversal with the domain collector's authority.
@@ -389,14 +389,14 @@ impl HostedCell {
     /// The domain's collection audit of `db_id`, read at once: it never deletes or starts a pass.
     pub async fn audit(&self, db_id: Uuid) -> Result<rtdb_erasure::Audit> {
         let storage = self.collection.erasure_for(&self.logs.storage().domain_floor());
-        rtdb_erasure::Reclamation::over(&storage, self.logs.keeper_time(db_id)).audit_for_test(db_id).await
+        rtdb_erasure::Reclamation::over(&storage, self.logs.observer_log()).audit_for_test(db_id).await
     }
 
     /// One collection pass of `db_id` over the cell's domain ([`rtdb_erasure::Reclamation::collect_db`]), read through the
     /// observer's log: what the reclamation liveness oracle runs to quiescence.
     pub async fn collect(&self, db_id: Uuid) -> Result<rtdb_erasure::Collected> {
         let storage = self.collection.erasure_for(&self.logs.storage().domain_floor());
-        self.collection.reclamation(&storage, self.logs.keeper_time(db_id)).collect_db(&self.logs.observer(db_id)).await
+        self.collection.reclamation(&storage, self.logs.observer_log()).collect_db(&self.logs.observer(db_id)).await
     }
 
     /// Runs what a cell runs after the erase at `position` of `db_id`, which has no fork, until the frames and the images from
@@ -413,7 +413,7 @@ impl HostedCell {
             writer.seal_parked(parked).await.unwrap();
             drop(writer);
             // Longer than every lease. All rounds together stay inside the history window.
-            let now = self.keeper_time(db_id).witness_scope().await.unwrap().upper().0;
+            let now = self.observer_log().time_window().await.unwrap().upper().0;
             self.logs.set_time(now + 100_000_000_000);
             self.past_lease();
             self.collect(db_id).await.unwrap();

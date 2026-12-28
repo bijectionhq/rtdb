@@ -197,14 +197,14 @@ impl HostedCell {
         self.logs.set_keeper_interval(lower, upper);
     }
 
-    pub fn keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
-        self.logs.keeper_time(db_id)
+    pub fn observer_log(&self) -> Arc<dyn rtdb_log::RtdbLog> {
+        self.logs.observer_log()
     }
 
     /// The collection, disposal and erase passes over the cell's domain, deleting through the leaf's retirement.
     pub fn collector(&self) -> Collector {
         let storage = self.collection.erasure_for(&self.logs.storage().domain_floor());
-        Collector::over(&storage, self.logs.keeper_time(Uuid::from_u128(1)))
+        Collector::over(&storage, self.logs.observer_log())
     }
 
     /// The cell's databases' heads and segments, for their keepers' clocks and for a node that calls them through a

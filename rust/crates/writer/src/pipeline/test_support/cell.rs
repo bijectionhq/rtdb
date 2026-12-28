@@ -430,8 +430,8 @@ impl Cell {
         self.logs.committed(db_id).await.unwrap()
     }
 
-    pub fn keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
-        self.logs.keeper_time(db_id)
+    pub fn observer_log(&self) -> Arc<dyn rtdb_log::RtdbLog> {
+        self.logs.observer_log()
     }
 
     pub fn set_keeper_interval(&self, lower: i64, upper: i64) {
@@ -594,7 +594,7 @@ impl rtdb_fold_persisted::catalog::roots::SuccessorSource for FixtureCollection 
 pub async fn collect_all(cell: &Cell) -> Collected {
     let mut collected = Collected::default();
     for db in [DATABASE, CHILD, SIBLING, OTHER] {
-        let pass = Reclamation::over(&cell.passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(db)).await.unwrap();
+        let pass = Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(db)).await.unwrap();
         collected.deleted += pass.deleted;
         collected.pending += pass.pending;
     }

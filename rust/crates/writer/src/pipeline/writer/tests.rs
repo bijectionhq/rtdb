@@ -1370,7 +1370,7 @@ async fn staged_payload_retirement_respects_the_home_root_and_writer_epoch() {
 
     super::publication::retire_unheld_payloads(
         &store, DATABASE, bind.epoch.checked_sub(1).unwrap(), writer.options.units.lineage(), &StagingRoot::EMPTY,
-        &cell.keeper_time(DATABASE),
+        &cell.observer_log(),
     ).await.unwrap();
     assert!(store.read_object(&object, rtdb_store::ObjectRead::Fresh).await.is_ok());
 

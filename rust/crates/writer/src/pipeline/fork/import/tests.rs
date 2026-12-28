@@ -794,7 +794,7 @@ async fn collection_never_collects_imported_objects_while_they_are_reachable() {
     let before = rows_at(&reader, docs(), reader.head().cut()).await;
     // Collection walks the replacement's imported catalog as its current root, so none of its objects goes.
     for _ in 0..2 {
-        rtdb_erasure::Reclamation::over(&cell.passes, cell.keeper_time(REPLACEMENT)).with_retirement(&cell.key_retirement)
+        rtdb_erasure::Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement)
             .collect_db(&cell.logs.observer(REPLACEMENT)).await.unwrap();
     }
     let replacement = cell.reader(REPLACEMENT).await;
@@ -819,7 +819,7 @@ async fn collection_keeps_the_imported_files_of_an_awake_replacement_and_of_its_
     let imported = imported_files(&cell, &imported).await;
     assert!(!imported.is_empty());
     let collected = async |database: Uuid| {
-        rtdb_erasure::Reclamation::over(&cell.passes, cell.keeper_time(database)).with_retirement(&cell.key_retirement)
+        rtdb_erasure::Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement)
             .collect_db(&cell.logs.observer(database)).await.unwrap();
         for key in &imported { assert!(cell.stored(key).await, "a pass over {database} deleted {key}"); }
     };
@@ -1610,7 +1610,7 @@ async fn an_erase_of_a_lost_replacement_reaches_every_unflushed_successor_and_it
         let mut chain = vec![(REPLACEMENT, at)];
         for successor in [first, second] {
             let predecessor = chain[0].0;
-            let witnessed = cell.logs.keeper_time(predecessor).witness().await.unwrap();
+            let witnessed = cell.logs.observer_log().time_window().await.unwrap();
             let born = put_unflushed_loss_successor(cell.store.as_ref(), predecessor, successor, witnessed).await.unwrap();
             cell.logs.bear(successor, &born).await.unwrap();
             let mut writer = cell.writer(successor, 1).await;
@@ -1665,14 +1665,14 @@ async fn a_lost_replacement_without_a_root_keeps_its_files_for_the_successor_tha
         let point = durable_point(store, REPLACEMENT).await.unwrap().unwrap();
         assert!(matches!(point.basis, rtdb_log::RootBasis::Empty), "no root object stands for the imported catalog");
 
-        let witnessed = cell.logs.keeper_time(REPLACEMENT).witness().await.unwrap();
+        let witnessed = cell.logs.observer_log().time_window().await.unwrap();
         let born = put_unflushed_loss_successor(store, REPLACEMENT, CHILD, witnessed).await.unwrap();
         cell.logs.bear(CHILD, &born).await.unwrap();
         let lost = cell.logs.declare_loss(REPLACEMENT, CHILD, 0).await.unwrap();
         drop(cell.writer(CHILD, 1).await);
         assert!(records.has_registered_root(CHILD).await.unwrap() && !records.has_published_root(CHILD).await.unwrap());
 
-        let release = async || Reclamation::over(&cell.passes, cell.keeper_time(REPLACEMENT))
+        let release = async || Reclamation::over(&cell.passes, cell.observer_log())
             .with_retirement(&cell.key_retirement).release_lost(lost).await;
         assert_eq!(release().await.unwrap_err(),
             LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::SuccessorUnrooted { successor: CHILD }));

@@ -166,8 +166,8 @@ impl CellLogs {
         self.keepers.scoped_handle(node)
     }
 
-    pub fn keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
-        rtdb_log::KeeperTime::new(&self.observer(db_id))
+    pub fn observer_log(&self) -> Arc<dyn rtdb_log::RtdbLog> {
+        Arc::new(rtdb_log::Adapter::bind(self.handle(OBSERVER)))
     }
 
     /// Sets the keepers' clocks so their verified witnessed interval is `[lower, upper]`, neither bound before the one
@@ -210,7 +210,7 @@ impl CellLogs {
         let frontier = source.root_publish.frontier;
         let depth = inherited.depth()? + 1;
         let basis = RootBasis::Fork { parent: checkpoint };
-        let birth_time = self.keeper_time(parent).witness().await?.upper();
+        let birth_time = self.observer_log().time_window().await?.upper();
         let fork = ForkRoot { parent, at, frontier, root, cut, depth, window: rtdb_fold_persisted::durable_roots::birth_window(window)?, birth_time, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), shared: None, owed: Vec::new(), witnessed_floor: None };
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis)?;
         rtdb_fold_persisted::durable_roots::put_birth_root(self.store.as_ref(), child, &cold, None).await?;
@@ -253,7 +253,7 @@ impl CellLogs {
         };
         let keepers: Vec<_> = genesis.members[..2].iter().map(|member| member.keeper).collect();
         let log = self.scoped_log(OBSERVER, lost);
-        let now = self.keeper_time(lost).witness().await?.lower().0;
+        let now = self.observer_log().trusted_time().await?.bound_us();
         // An answer of a keeper that the evidence names refutes it, so the lost ones are silent while the head is sealed. Fresh
         // ones take their places after it.
         for &keeper in &keepers {

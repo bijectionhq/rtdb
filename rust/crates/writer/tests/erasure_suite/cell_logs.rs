@@ -206,8 +206,8 @@ impl CellLogs {
         self.database_log(Arc::new(self.handle(OBSERVER)), db_id)
     }
 
-    pub fn keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
-        rtdb_log::KeeperTime::new(&self.observer(db_id))
+    pub fn observer_log(&self) -> Arc<dyn rtdb_log::RtdbLog> {
+        Arc::new(rtdb_log::Adapter::bind(self.handle(OBSERVER)))
     }
 
     /// Sets the keepers' clocks so their verified witnessed interval is `[lower, upper]`, neither bound before the one
@@ -216,17 +216,15 @@ impl CellLogs {
         self.keepers.set_interval(lower, upper);
     }
 
-    /// A [`rtdb_log::KeeperTime`] whose clock always returns `Refusal::Unreachable`.
-    pub fn unwitnessed_keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
-        struct UnreachableClock;
-        impl Clock for UnreachableClock {
-            fn witness<'a>(&'a self, _scope: &'a rtdb_log::physical::GroupRef) -> rtdb_log::physical::BoxFuture<'a, rtdb_log::physical::ReadResult<rtdb_log::physical::Witnessed>> {
-                Box::pin(async { Err(rtdb_log::physical::Cause::Unreachable) })
-            }
+    pub fn partitioned_log(&self) -> Arc<dyn rtdb_log::RtdbLog> {
+        use logkeeper_testkit::{Node, TestCluster};
+
+        let cluster = TestCluster::builder().build();
+        let observer = Node(0);
+        for replica in cluster.replicas() {
+            cluster.partition(observer, replica);
         }
-        let mut log = self.observer(db_id);
-        log.set_fixture_clock(Arc::new(UnreachableClock));
-        rtdb_log::KeeperTime::new(&log)
+        Arc::new(rtdb_log::Adapter::bind(cluster.log(observer)))
     }
 
     pub async fn head(&self, db_id: Uuid) -> Result<Versioned<Head>> {

@@ -3404,8 +3404,8 @@ pub(crate) mod tests {
                 [10, 11, 12, 13, 14, 15].map(Uuid::from_u128);
             let [imp_succ, imp_high, imp_high_succ, imp_lowered] =
                 [20, 21, 22, 23].map(Uuid::from_u128);
-            let (store, log, writer) = seven_records(parent).await;
-            let witnessed = rtdb_log::KeeperTime::new(&log).witness().await.unwrap();
+            let (store, _log, writer) = seven_records(parent).await;
+            let witnessed = rtdb_domain::time::TimeWindow::from_bound(100, 1_000).unwrap();
             assert!(witnessed.lower().timestamp() > Timestamp(10));
 
             let root = root_at(7, 3);

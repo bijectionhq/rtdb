@@ -30,8 +30,8 @@ pub enum DeadlineVerdict {
 }
 
 impl DeadlineVerdict {
-    pub fn at(lower: i64, upper: Option<i64>, deadline: i64) -> Self {
-        if lower >= deadline { Self::Past }
+    pub fn at(lower: Option<i64>, upper: Option<i64>, deadline: i64) -> Self {
+        if lower.is_some_and(|lo| lo >= deadline) { Self::Past }
         else if upper.is_some_and(|hi| hi < deadline) { Self::NotYet }
         else { Self::Undetermined }
     }
@@ -39,7 +39,7 @@ impl DeadlineVerdict {
 
 impl TimeWindow {
     pub fn judge(self, deadline: Timestamp) -> DeadlineVerdict {
-        DeadlineVerdict::at(self.lower.bound_us(), Some(self.upper.0), deadline.0)
+        DeadlineVerdict::at(Some(self.lower.bound_us()), Some(self.upper.0), deadline.0)
     }
 
     /// Logkeeper already applied the clock allowances to this bound.

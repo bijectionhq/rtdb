@@ -8,7 +8,7 @@ use rtdb_erasure::{
     ArchiveVisit, Collector, Drive, FramesHeld, HistoryWriter, ImagesHeld, Standing, progress::{EraseProgress, EraseProgressRecords},
 };
 use rtdb_recovery_proof::replaced::ReplacedRegion;
-use rtdb_log::{DatabaseLog, KeeperTime, log_error};
+use rtdb_log::{DatabaseLog, log_error};
 use rtdb_maintenance::jobs::{PlanningTurns, ReceiptWork};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_domain::typed_tables::IndexActivation;
@@ -134,7 +134,7 @@ impl DutyRunner {
     }
 
     async fn erase(&self) -> Result<Left> {
-        let time = KeeperTime::new(&self.log());
+        let time = Arc::clone(&self.storage.pool.log);
         let collector = self.storage.collection.erase_collector(&self.storage.opener.domain_floor(), &time);
         let erased = collector.run_erasures(self.database()).await.map(|outcomes| outcomes.values().all(|outcome| !outcome.unsearched));
         Ok(if self.arming_damaged(erased).await? { Left::Nothing } else { self.later() })
@@ -225,7 +225,7 @@ impl DutyRunner {
 
     async fn review_archive(&self, position: u64, turn: u64) -> Result<Left> {
         let Storage { opener, collection, .. } = self.storage.as_ref();
-        let collector = collection.erase_collector(&opener.domain_floor(), &KeeperTime::new(&self.log()));
+        let collector = collection.erase_collector(&opener.domain_floor(), &self.storage.pool.log);
         match collector.resume_archive(self.database(), position, turn).await? {
             ArchiveVisit::Done => Ok(Left::Nothing),
             ArchiveVisit::Pending => {
@@ -255,7 +255,7 @@ impl DutyRunner {
         let retired = seated.writer.retire_erased_routers(Version(position), models).await?;
         if !retired.is_empty() {
             // Read after the commit, so that the retirement is dated no earlier than it happened.
-            let at_micros = KeeperTime::new(&self.log()).witness().await?.upper().0;
+            let at_micros = self.storage.pool.log.time_window().await?.upper().0;
             for retirement in retired {
                 progress.write(self.database(), position, &EraseProgress::RouterRetired { retirement, at_micros }).await?;
             }
@@ -294,7 +294,7 @@ impl DutyRunner {
         }
         let log = self.log();
         let storage = self.storage.collection.erasure_for(&self.storage.opener.domain_floor());
-        let collector = Collector::over(&storage, KeeperTime::new(&log));
+        let collector = Collector::over(&storage, Arc::clone(&self.storage.pool.log));
         let reviewed = self.review_surfaces(&collector, &log, position).await;
         let (frames, images, regions) = self.arming_damaged(reviewed).await?;
         let reviews = [review_of(&frames), review_of(&images), review_of(&regions)];
@@ -337,7 +337,7 @@ impl DutyRunner {
         };
         match held_late {
             Some(error) => Err(error),
-            None if lost => Ok(Left::At(KeeperTime::new(log).witness().await?.lower().0.saturating_add(REMINDER))),
+            None if lost => Ok(Left::At(self.storage.pool.log.trusted_time().await?.bound_us().saturating_add(REMINDER))),
             None => Ok(Left::Nothing),
         }
     }

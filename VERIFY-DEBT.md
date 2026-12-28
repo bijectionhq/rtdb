@@ -13003,3 +13003,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Check absent seats, writerless terminal readers, retry admission, staging and upload retirement, erase acknowledgement and in-flight reads.
   Exercise reservation grants and recorded lapses on wall jumps and fresh lower bounds, then verify the timing proofs.
   Complete the writer seat, head, register and append handoff before integration.
+
+- test(log): drive scoped time consumers from observer clients (unverified)
+  Check the writer testkit dependency and lockfile, replica partitions, simulated keeper replacement, monotonic expiry, loss successors and key-lease waits.
+  Complete porting the surrounding physical fixtures and memory engine bootstrap before exercising them.

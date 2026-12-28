@@ -1107,46 +1107,46 @@ impl World {
     /// (`Logkeeper.Lease.monotonic_use_precedes_end`).
     async fn judge_time(&self, phase: &str) {
         let begun = self.keeper_clock_us.load(Ordering::SeqCst);
-        let Ok(witness) = self.placed.cell.keeper_time(self.placed.database_id(DB)).witness().await else { return };
+        let Ok(witness) = self.placed.cell.observer_log().time_window().await else { return };
         let decided_at = self.keeper_clock_us.load(Ordering::SeqCst).saturating_add(1);
         let host = i64::try_from(self.started.elapsed().as_micros()).unwrap_or(i64::MAX);
         let verdict = self.time.lock().unwrap().observe(
             phase,
-            witness.lower().0,
+            witness.lower().bound_us(),
             witness.upper().0,
             begun,
             decided_at,
-            |deadline| rtdb_reclaim_ledger::deadline::Deadline::from_micros(deadline).judge(witness),
+            |deadline| witness.judge(Timestamp(deadline)),
         );
         self.verdict(phase, verdict);
         let verdict = self.lease.lock().unwrap().observe(
             phase,
             "generation",
-            witness.lower().0,
+            witness.lower().bound_us(),
             witness.upper().0,
             host,
             begun,
             decided_at,
-            |fence| rtdb_domain::lapse::before(Timestamp(fence), witness.witnessed_upper()),
-            |fence| rtdb_reclaim_ledger::deadline::Deadline::from_micros(fence).judge(witness) == logkeeper_law::DeadlineVerdict::Past,
+            |fence| rtdb_domain::lapse::before(Timestamp(fence), rtdb_domain::lapse::WitnessedUpper::from_widened(witness.upper())),
+            |fence| witness.judge(Timestamp(fence)) == rtdb_domain::time::DeadlineVerdict::Past,
         );
         self.verdict(phase, verdict);
         let verdict = self.lease.lock().unwrap().observe(
             phase,
             "pin",
-            witness.lower().0,
+            witness.lower().bound_us(),
             witness.upper().0,
             host,
             begun,
             decided_at,
-            |fence| rtdb_domain::lapse::before(Timestamp(fence), witness.witnessed_upper()),
+            |fence| rtdb_domain::lapse::before(Timestamp(fence), rtdb_domain::lapse::WitnessedUpper::from_widened(witness.upper())),
             |fence| {
                 let settling = rtdb_history::history_pin::PinSettling {
                     request: [0; 32],
                     on: rtdb_history::history_pin::SettlesOn::Refusal,
                     fence: Timestamp(fence),
                 };
-                rtdb_history::history_pin::past_fence(settling, Some(witness.witnessed_lower()))
+                rtdb_history::history_pin::past_fence(settling, Some(witness.lower().into()))
             },
         );
         self.verdict(phase, verdict);

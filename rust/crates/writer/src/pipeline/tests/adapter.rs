@@ -140,7 +140,7 @@ async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_n
 
     // A second loss before the first successor wrote a root of its own.
     let next = Uuid::from_u128(0x3002);
-    let witnessed = cell.keeper_time(CHILD).witness().await.unwrap();
+    let witnessed = cell.observer_log().time_window().await.unwrap();
     let cold = put_unflushed_loss_successor(cell.store.as_ref(), CHILD, next, witnessed).await.unwrap();
     let reopened = rtdb_tx::replay::Committed::from_cold(
         next, lost.catalogs(), lost.options.adapter_receipt_retention, &cold.opened().unwrap(),
@@ -408,7 +408,7 @@ async fn a_fork_whose_evidence_is_gone_records_the_mask_and_tells_an_operator_on
         let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(UNIT)]);
         assert!(matches!(submit(&mut parent, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
         parent.forks().retained_root(None).await.unwrap();
-        let waits = rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
+        let waits = rtdb_erasure::Collector::over(&cell.passes, cell.observer_log()).run_erasures(DATABASE).await.unwrap_err();
         assert_eq!(waits.code, rtdb_erasure::errors::ERASE_MEMBER_UNRESOLVED, "the rows are rewritten, and the postings wait for the fork");
 
         let mut child = cell.writer(CHILD, 1).await;
@@ -2442,7 +2442,7 @@ async fn collect_past_uploads(cell: &Cell, log: &rtdb_log::DatabaseLog) {
     let lapse = i64::try_from(crate::pipeline::flush::WRITER_UPLOAD_LEASE.as_micros()).unwrap() + CLOCK_BOUND;
     for _ in 0..3 {
         cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + lapse);
-        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(log).await.unwrap();
+        Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(log).await.unwrap();
     }
 }
 
@@ -2464,7 +2464,7 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
     let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
     submit(&mut writer, epoch, erase).await;
     writer.forks().retained_root(None).await.unwrap();
-    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
+    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.observer_log());
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     assert!(writer.head().meta.reservation_register().holds_turn_from(position));
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
@@ -2603,7 +2603,7 @@ async fn a_live_pin_from_before_an_erase_does_not_hold_its_review() {
     let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
     submit(&mut writer, epoch, erase).await;
     writer.forks().retained_root(None).await.unwrap();
-    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
+    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.observer_log());
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
@@ -2656,7 +2656,7 @@ async fn a_conflict_from_before_an_erase_redeems_for_a_turn_that_names_no_key() 
 
     writer.forks().retained_root(None).await.unwrap();
     let log = cell.logs.observer(DATABASE);
-    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
+    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.observer_log());
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     assert_eq!(position, erased);
     collect_past_uploads(&cell, &log).await;
@@ -5226,7 +5226,7 @@ async fn a_pass_leaves_the_posting_until_a_sleeping_fork_has_named_its_own_versi
     root.forks().retained_root(None).await.unwrap();
     let position = newest_erase(&root, DATABASE).await;
 
-    let pass = async || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await;
+    let pass = async || rtdb_erasure::Collector::over(&cell.passes, cell.observer_log()).run_erasures(DATABASE).await;
     let evidence = async || rtdb_erasure::progress::EraseProgressRecords::new(cell.store.as_ref(), &root.options.domain)
         .evidence(DATABASE, position).await.unwrap();
     let waits = pass().await.unwrap_err();
@@ -5274,7 +5274,7 @@ async fn a_pass_for_an_ended_successor_leaves_the_posting_for_a_fork_from_before
     let position = newest_erase(&successor, CHILD).await;
     let domain = successor.options.domain.clone();
     drop(successor);
-    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(CHILD));
+    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.observer_log());
     collector().dispose(&cell.key_retirement, &cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     let roots = rtdb_fold_persisted::durable_roots::roots_prefix_key(CHILD).unwrap();
     assert!(cell.store.list(Some(&roots)).await.unwrap().is_empty(), "the pass runs without an image of the issuer");
@@ -5355,7 +5355,7 @@ async fn a_fork_names_a_version_that_a_restore_undid_and_a_pass_emptied_before_i
         assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
         root.forks().retained_root(None).await.unwrap();
         let position = newest_erase(&root, DATABASE).await;
-        let pass = async || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await;
+        let pass = async || rtdb_erasure::Collector::over(&cell.passes, cell.observer_log()).run_erasures(DATABASE).await;
         assert_eq!(pass().await.unwrap_err().code, rtdb_erasure::errors::ERASE_MEMBER_UNRESOLVED, "under way: {under_way}");
         assert_eq!(stored_in(&cell, &root, &[adapter_table().table_ref()], UNIT).await, 0, "no value waits for the fork");
 
@@ -5545,7 +5545,7 @@ async fn a_section_beside_a_version_that_a_fork_ended_before_its_mask_is_punctur
     assert!(fork.apply_lineage_masks().await.unwrap());
     fork.forks().retained_root(None).await.unwrap();
     parent.forks().retained_root(None).await.unwrap();
-    let outcomes = rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+    let outcomes = rtdb_erasure::Collector::over(&cell.passes, cell.observer_log()).run_erasures(DATABASE).await.unwrap();
     assert!(outcomes[&position].audit.as_ref().is_some_and(|audit| !audit.failed()), "{:?}", outcomes[&position]);
     for object in &late {
         let read = cell.store.read_object(object, rtdb_store::ObjectRead::Range(0..1)).await;
@@ -6461,7 +6461,7 @@ async fn named_versions(writer: &WriterCore, database: Uuid, position: u64) -> V
 /// One erase pass of the root's newest erase, which must report the data gone.
 async fn purge_newest(cell: &Cell, root: &WriterCore) {
     let position = newest_erase(root, DATABASE).await;
-    let outcomes = rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+    let outcomes = rtdb_erasure::Collector::over(&cell.passes, cell.observer_log()).run_erasures(DATABASE).await.unwrap();
     let audit = outcomes[&position].audit.as_ref().expect("the pass reached the root");
     assert!(!audit.failed() && !audit.unfinished, "{audit:?}");
 }
@@ -6731,7 +6731,7 @@ async fn a_forks_resolution_names_the_rows_of_a_table_the_fork_dropped() {
         assert_eq!(named_versions(&fork, CHILD, resolved).await, [own.basis.position()], "defined again: {defined_again}");
         root.forks().retained_root(None).await.unwrap();
         fork.forks().retained_root(None).await.unwrap();
-        rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap();
+        rtdb_erasure::Collector::over(&cell.passes, cell.observer_log()).run_erasures(CHILD).await.unwrap();
         assert_eq!(stored_with_unit(&cell, &fork, UNIT).await, 0, "defined again: {defined_again}");
     }
 }
@@ -6875,7 +6875,7 @@ async fn the_audit_of_an_erase_finds_a_row_that_the_unit_index_missed() {
     assert!(named_versions(&root, DATABASE, position).await.is_empty(), "no index posts the unit");
     root.forks().retained_root(None).await.unwrap();
 
-    let refused = rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
+    let refused = rtdb_erasure::Collector::over(&cell.passes, cell.observer_log()).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(refused.code, rtdb_erasure::errors::ERASE_AUDIT_FAILED);
     let audit = ErasureAudit::over(&cell.passes).audit_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
     assert_eq!(audit, EraseAudit { unnamed_files: 1, ..EraseAudit::default() });
@@ -6901,7 +6901,7 @@ async fn an_erase_is_searched_only_over_a_root_past_it() {
     let position = newest_erase(&root, DATABASE).await;
     let evidence = async || EraseProgressRecords::new(root.store.as_ref(), &root.options.domain).evidence(DATABASE, position).await.unwrap();
     for _ in 0..2 {
-        let outcomes = Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+        let outcomes = Collector::over(&cell.passes, cell.observer_log()).run_erasures(DATABASE).await.unwrap();
         assert!(outcomes[&position].unsearched, "{outcomes:?}");
         assert_eq!(evidence().await.searched, None);
     }
@@ -6909,7 +6909,7 @@ async fn an_erase_is_searched_only_over_a_root_past_it() {
     assert!(!records.purge_landed(position).await.unwrap());
 
     root.forks().retained_root(None).await.unwrap();
-    let refused = Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
+    let refused = Collector::over(&cell.passes, cell.observer_log()).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(refused.code, ERASE_AUDIT_FAILED);
     let evidence = EraseProgressRecords::new(root.store.as_ref(), &root.options.domain).evidence(DATABASE, position).await.unwrap();
     assert!(evidence.searched.is_none() && evidence.audits.still_reached());
@@ -7211,9 +7211,9 @@ async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
     let enabled = EnabledRetirement::for_test(Windows { witness: second, decision: second, skew: second });
     let late = entry.inflight().unwrap().duration() + 10 * second;
     cell.reach(entry.t_e.0 + i64::try_from(late.as_micros()).unwrap());
-    let now = cell.keeper_time(DATABASE).witness().await.unwrap();
+    let now = cell.observer_log().time_window().await.unwrap();
     let previous = retirement::frontier(&cell.store, domain, DATABASE).await.unwrap();
-    let eligible = retirement::retire_through(DATABASE, position, &entry, &subjects, Some(&archive), enabled, now.witnessed_lower(), previous)
+    let eligible = retirement::retire_through(DATABASE, position, &entry, &subjects, Some(&archive), enabled, now.lower().into(), previous)
         .expect("the erase has settled and its windows are over");
     retirement::publish(&cell.store, domain, eligible).await.unwrap();
 }

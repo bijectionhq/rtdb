@@ -163,8 +163,8 @@ impl CellLogs {
         self.observer(Uuid::nil()).pool()
     }
 
-    pub fn keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
-        rtdb_log::KeeperTime::new(&self.observer(db_id))
+    pub fn observer_log(&self) -> Arc<dyn rtdb_log::RtdbLog> {
+        Arc::new(rtdb_log::Adapter::bind(self.handle(OBSERVER)))
     }
 
     /// Sets the keepers' clocks so their verified witnessed interval is `[lower, upper]`, neither bound before the one
@@ -173,18 +173,6 @@ impl CellLogs {
         self.keepers.set_interval(lower, upper);
     }
 
-    /// A [`rtdb_log::KeeperTime`] whose clock always returns `Cause::Unreachable`.
-    pub fn unwitnessed_keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
-        struct UnreachableClock;
-        impl Clock for UnreachableClock {
-            fn witness<'a>(&'a self, _group: &'a logkeeper_contract::GroupRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::Witnessed>> {
-                Box::pin(async { Err(logkeeper_proto::Cause::Unreachable) })
-            }
-        }
-        let mut log = self.observer(db_id);
-        log.set_fixture_clock(Arc::new(UnreachableClock));
-        rtdb_log::KeeperTime::new(&log)
-    }
 
     /// The head of `db_id` as the register holds it.
     pub async fn head_bytes(&self, db_id: Uuid) -> bytes::Bytes {

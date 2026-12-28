@@ -256,7 +256,7 @@ async fn a_fork_arms_the_erase_job_of_each_issuer_of_its_chain_that_erased_anyth
 async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_masking_record() {
     use rtdb_storage_encoding::schema::Schema;
     let (cell, mut parent, mut child) = erased_in_a_family().await;
-    let outcome = Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    let outcome = Collector::over(&cell.passes, cell.observer_log()).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "{outcome:?}");
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let logged = |database: &WriterCore| database.state().entry_sections.iter().any(|entry| {
@@ -540,7 +540,7 @@ async fn a_loss_successor_that_was_born_empty_enters_its_erases_and_opens_again(
     cell.at(1_000);
     cell.create(DATABASE).await;
     drop(cell.writer(DATABASE, 1).await);
-    let witnessed = cell.logs.keeper_time(DATABASE).witness().await.unwrap();
+    let witnessed = cell.logs.observer_log().time_window().await.unwrap();
     let born = rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(
         cell.store.as_ref(), DATABASE, CHILD, witnessed,
     ).await.unwrap();

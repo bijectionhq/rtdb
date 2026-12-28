@@ -267,7 +267,7 @@ impl World {
     }
 
     async fn collect(&self, passes: &rtdb_erasure::ErasureStorage, log: &DatabaseLog) -> Stopped {
-        rtdb_erasure::Reclamation::over(passes, self.cell.keeper_time(DATABASE)).with_retirement(&self.cell.key_retirement)
+        rtdb_erasure::Reclamation::over(passes, self.cell.observer_log()).with_retirement(&self.cell.key_retirement)
             .collect_db(log).await.map(drop).map_err(told)
     }
 
@@ -412,10 +412,10 @@ async fn a_disposal_that_stops_between_any_two_key_series_is_finished_by_the_nex
             now += 100_000_000_000;
             cell.at(now);
             cell.past_lease();
-            rtdb_erasure::Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(retirement)
+            rtdb_erasure::Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(retirement)
                 .collect_disposed(&log).await
         };
-        let first = rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&stopped, &log, ended).await;
+        let first = rtdb_erasure::Collector::over(&cell.passes, cell.observer_log()).dispose(&stopped, &log, ended).await;
         assert!(first.is_ok() || refused(), "{case}: nothing stopped it, but {first:?}");
         for _ in 0..4 {
             if refused() { break; }
