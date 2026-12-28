@@ -44,12 +44,17 @@ async fn a_held_trim_preserves_the_suffix_until_retry_on_the_same_admin_handle()
     let AppendOutcome::Committed(receipt) = writer.append_on(generation, packet).await else {
         panic!("the initial append must commit");
     };
-    let before = log.durable_root(database).await.unwrap();
-    let admin = log.admin();
     let digest = root_digest(b"image");
+    assert_eq!(writer.park(Lsn(1), [0; 32]).await, Err(MutationError::Refused(StorageRefusal::Invalid)));
+    writer.park(receipt.cursor().through(), digest).await.unwrap();
+    let before = log.durable_root(database).await.unwrap().unwrap();
+    assert_eq!(before.cursor(), receipt.cursor());
+    assert_eq!(before.digest(), digest);
+    assert_eq!(log.state(database).await.unwrap(), Some(rtdb_log::State::Parked { through: Lsn(1), digest }));
+    let admin = log.admin();
     let refused = admin.trim(receipt.cursor(), digest).await.unwrap_err();
     assert_eq!(refused, MutationError::Refused(StorageRefusal::StillNeeded { through: Lsn(1) }));
-    assert_eq!(log.durable_root(database).await.unwrap(), before);
+    assert_eq!(log.durable_root(database).await.unwrap(), Some(before));
     let read = log.read(database, Lsn(1), Lsn(1)).unwrap().try_collect::<Vec<_>>().await.unwrap();
     assert_eq!(read, vec![(Lsn(1), frame)]);
 

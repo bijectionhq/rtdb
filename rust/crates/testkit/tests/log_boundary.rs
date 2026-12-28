@@ -49,3 +49,35 @@ async fn hosted_proof_binds_the_database_position_and_every_control() {
     assert!(root.matches(b"image"));
     assert_eq!(log.durable_root(db).await.unwrap(), Some(root));
 }
+
+#[tokio::test]
+async fn losing_contact_with_every_replica_cannot_confirm_retirement() {
+    use rtdb_domain::time::TimeOracle;
+
+    let cluster = TestCluster::builder().build();
+    let node = Node(0);
+    let backend = Adapter::bind(cluster.log(node));
+    let database = DatabaseId([9; 16]);
+    backend.birth(database, rtdb_log::root_digest(b"birth")).await.unwrap();
+    let writer = backend.open_writer(database).await.unwrap();
+    let generation = writer.generation();
+    let frame = Frame { cut: Cut::new(database.0, 1), epoch: generation.epoch(), body: "to retire".into() };
+    let packet = AppendBatch::new(Lsn(1), std::slice::from_ref(&frame)).unwrap();
+    assert!(matches!(writer.append_on(generation, packet).await, AppendOutcome::Committed(_)));
+    let before = backend.state(database).await.unwrap().unwrap();
+    let admin = Adapter::bind(cluster.log(Node(1))).admin();
+    for replica in cluster.replicas() {
+        cluster.partition(node, replica);
+        cluster.partition(Node(1), replica);
+    }
+    assert!(backend.trusted_time().await.is_err());
+    assert!(admin.retire_log(database).await.is_err());
+    cluster.heal_all();
+    assert_eq!(backend.state(database).await.unwrap(), Some(before));
+    assert!(backend.trusted_time().await.is_ok());
+    let records = backend.read(database, Lsn(1), Lsn(1)).unwrap().try_collect::<Vec<_>>().await.unwrap();
+    assert_eq!(records, vec![(Lsn(1), frame)]);
+    drop(writer);
+    admin.retire_log(database).await.unwrap();
+    admin.retire_log(database).await.unwrap();
+}

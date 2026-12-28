@@ -105,6 +105,19 @@ impl Writer {
     }
     pub fn leads(&self) -> bool { self.0.leads() }
 
+    /// Relinquish this writer at the last acknowledged position.
+    /// The caller has persisted the image and must observe its installed root before releasing history.
+    pub async fn park(&self, through: Lsn, digest: [u8; 32]) -> Result<(), MutationError> {
+        if digest == [0; 32] || through.0 == u64::MAX {
+            return Err(MutationError::Refused(StorageRefusal::Invalid));
+        }
+        let parked = self.0.park(logkeeper::Lsn(through.0), digest, None).await?;
+        match parked.phase {
+            logkeeper::Phase::Sealed { through: position, root } if position.0 == through.0 && root == digest => Ok(()),
+            _ => Err(MutationError::Unknown),
+        }
+    }
+
     /// A generation-bound decision must be reconsidered by the caller after a roll.
     pub async fn append_on(&self, expected: Generation, batch: AppendBatch) -> AppendOutcome {
         if batch.database != self.database() { return AppendOutcome::Refused(StorageRefusal::Invalid); }

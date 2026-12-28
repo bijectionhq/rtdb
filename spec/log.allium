@@ -166,6 +166,8 @@ rule RecoverProjection {
 }
 
 rule InstallDurableRoot {
+    -- Parking relinquishes the current writer on an exact end and nonzero image digest.
+    -- The caller checks the installed cursor and digest before releasing any history.
     -- Stage, persist and read back the image before trim.
     -- A lost reply requires observing the installed root before releasing any previous image or key.
     -- The backend admits the exact cursor and digest together.

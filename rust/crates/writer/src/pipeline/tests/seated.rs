@@ -7480,35 +7480,6 @@ async fn a_rewind_is_finished_from_its_receipt_when_its_segment_lost_every_keepe
     }
 }
 
-#[tokio::test]
-async fn losing_contact_with_every_replica_cannot_confirm_retirement() {
-    use logkeeper_testkit::{Node, TestCluster};
-    use rtdb_domain::time::TimeOracle;
-    use rtdb_log::{Adapter, RtdbLog};
-    use rtdb_storage_encoding::coord::DatabaseId;
-
-    let cluster = TestCluster::builder().build();
-    let node = Node(0);
-    let backend = Adapter::bind(cluster.log(node));
-    let database = DatabaseId::from(DATABASE);
-    backend.birth(database, rtdb_log::root_digest(b"birth")).await.unwrap();
-    let writer = backend.open_writer(database).await.unwrap();
-    let before = backend.state(database).await.unwrap().unwrap();
-    let admin = Adapter::bind(cluster.log(Node(1))).admin();
-    for replica in cluster.replicas() {
-        cluster.partition(node, replica);
-        cluster.partition(Node(1), replica);
-    }
-    assert!(backend.trusted_time().await.is_err());
-    assert!(admin.retire_log(database).await.is_err());
-    cluster.heal_all();
-    assert_eq!(backend.state(database).await.unwrap(), Some(before));
-    assert!(backend.trusted_time().await.is_ok());
-    drop(writer);
-    admin.retire_log(database).await.unwrap();
-    admin.retire_log(database).await.unwrap();
-}
-
 /// Two nodes finish one rewind at once. One head is shown, and the one that comes second changes nothing.
 #[tokio::test]
 async fn two_finishers_of_one_receipt_show_one_head() {
