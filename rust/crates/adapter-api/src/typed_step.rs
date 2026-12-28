@@ -292,3 +292,11 @@ pub fn change_projection_kind(
         _ => ChangeProjectionKind::Invalid,
     }
 }
+
+/// The relation tag must use its canonical decimal spelling and name an origin.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (canonical && origin_bytes > 0),
+))]
+pub(crate) fn spatial_origin(canonical: bool, origin_bytes: usize) -> bool {
+    origin_bytes != 0 && canonical
+}

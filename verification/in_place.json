@@ -444,6 +444,7 @@
         "rtdb_adapter_api::typed::work::work_step::required": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::strategy_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::supports_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed_step::spatial_origin": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::change_projection_kind": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::decoded_entries_unique": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::describe_query_shape_valid": "rust/crates/adapter-api/src/typed_step.rs",
@@ -463,6 +464,13 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "adapter_spatial_origin": {
+          "function": "rtdb_adapter_api::typed_step::spatial_origin",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "origin_bytes != 0 && canonical",
+          "replace": "origin_bytes != 0",
+          "defect": "A noncanonical relation tag can alias the canonical spatial origin."
+        },
         "adapter_statement_alone": {
           "function": "rtdb_adapter_api::message_step::statement_alone",
           "file": "rust/crates/adapter-api/src/message_step.rs",

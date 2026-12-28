@@ -156,16 +156,16 @@ fn fused_leg(leg: &FuseComponent) -> Component<'_> {
 fn join_left(
     query: &Query, def: &TableDef, page: &RankedPage<AdapterRow, Bytes>, resume: Option<&JoinLeft>, cut: Cut,
 ) -> Option<u32> {
-    let query = &query.join_selection().ok()?;
-    match &query.shape {
-        Shape::Rows { limit, .. } => ordered_left(query, def, page, resume, cut).then_some(*limit),
+    let Ok(selection) = query.join_selection() else { return None };
+    match &selection.shape {
+        Shape::Rows { limit, .. } => ordered_left(&selection, def, page, resume, cut).then_some(*limit),
         Shape::Text { limit, .. } | Shape::Spatial { limit, .. } | Shape::Vector { limit, .. } => {
             let next = match resume {
                 Some(JoinLeft::Ranked(cursor)) => Some(cursor),
                 Some(JoinLeft::Rows(_)) => return None,
                 None => None,
             };
-            ranked_rows(query, page, cut, next).then_some(*limit)
+            ranked_rows(&selection, page, cut, next).then_some(*limit)
         }
         _ => None,
     }

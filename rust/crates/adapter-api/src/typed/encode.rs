@@ -632,26 +632,30 @@ fn join_shape(query: &Query) -> Result<Option<proto::query::Shape>, Status> {
         Shape::CorrelatedSpatialJoin { left, origin, right, relation, distance_m, limit, after } => {
             if origin.is_empty() { return Err(invalid("missing correlated spatial origin")); }
             let code = spatial_relation_to_wire(*relation, *distance_m)?;
-            q::Shape::NearestJoin(q::NearestJoin {
-                left: Some(join_selection_to_wire(query, left)?),
-                origin: format!("{}{code}:{origin}", super::JOIN_REGION),
-                right: Some(join_right_to_wire(right)?),
-                radius_m: distance_m.map(|distance| distance.0),
-                per: *limit,
-                after: after.as_ref().map(join_cursor_to_wire),
-            })
+            correlated_join_to_wire(
+                query, left, format!("{}{code}:{origin}", super::JOIN_REGION), right,
+                *distance_m, *limit, after.as_ref(),
+            )?
         }
         Shape::NearestJoin { origin, .. } if origin.starts_with(super::JOIN_REGION) =>
             return Err(invalid("reserved correlated spatial origin")),
-        Shape::NearestJoin { left, origin, right, radius_m, per, after } => q::Shape::NearestJoin(q::NearestJoin {
-            left: Some(join_selection_to_wire(query, left)?),
-            origin: origin.clone(),
-            right: Some(join_right_to_wire(right)?),
-            radius_m: radius_m.map(|radius| radius.0),
-            per: *per,
-            after: after.as_ref().map(join_cursor_to_wire),
-        }),
+        Shape::NearestJoin { left, origin, right, radius_m, per, after } =>
+            correlated_join_to_wire(query, left, origin.clone(), right, *radius_m, *per, after.as_ref())?,
         _ => return Ok(None),
+    }))
+}
+
+fn correlated_join_to_wire(
+    query: &Query, left: &Shape, origin: String, right: &JoinRight,
+    radius: Option<super::F64>, per: u32, after: Option<&rtdb_typed_model::query::JoinCursor>,
+) -> Result<proto::query::Shape, Status> {
+    Ok(proto::query::Shape::NearestJoin(proto::query::NearestJoin {
+        left: Some(join_selection_to_wire(query, left)?),
+        origin,
+        right: Some(join_right_to_wire(right)?),
+        radius_m: radius.map(|distance| distance.0),
+        per,
+        after: after.map(join_cursor_to_wire),
     }))
 }
 

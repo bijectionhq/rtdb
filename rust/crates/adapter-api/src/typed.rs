@@ -1063,7 +1063,7 @@ const JOIN_ROWS: &str = "\0rtdb.rows.v1";
 // selects a spatial relation, with pair limit in per and distance in radius_m.
 const JOIN_REGION: &str = "\0rtdb.spatial.v1:";
 
-fn decode_nearest_join_shape(join: &proto::query::NearestJoin) -> Result<Shape, Status> {
+fn decode_join_selection(join: &proto::query::NearestJoin) -> Result<Shape, Status> {
     use proto::query::nearest_join::Left;
     let left = match join.left.as_ref().ok_or_else(|| invalid("a correlated join names its left page"))? {
         Left::Text(text) if text.index == JOIN_ROWS => {
@@ -1078,14 +1078,23 @@ fn decode_nearest_join_shape(join: &proto::query::NearestJoin) -> Result<Shape, 
         Left::Spatial(spatial) => spatial_shape(spatial)?,
     };
     left.join_left_limit().map_err(Status::invalid_argument)?;
-    let left = Box::new(left);
+    Ok(left)
+}
+
+fn correlated_origin(tagged: &str) -> Result<(i32, &str), Status> {
+    let malformed = || invalid("invalid correlated spatial origin");
+    let (tag, origin) = tagged.split_once(':').ok_or_else(malformed)?;
+    let code = tag.parse::<i32>().map_err(|_| malformed())?;
+    if !step::spatial_origin(tag == code.to_string(), origin.len()) { return Err(malformed()); }
+    Ok((code, origin))
+}
+
+fn decode_nearest_join_shape(join: &proto::query::NearestJoin) -> Result<Shape, Status> {
+    let left = Box::new(decode_join_selection(join)?);
     let right = join_right(join.right.as_ref().ok_or_else(|| invalid("a correlated join names its right side"))?)?;
     let after = join.after.as_ref().map(join_cursor).transpose()?;
     if let Some(tagged) = join.origin.strip_prefix(JOIN_REGION) {
-        let malformed = || invalid("invalid correlated spatial origin");
-        let (tag, origin) = tagged.split_once(':').ok_or_else(malformed)?;
-        let code = tag.parse::<i32>().map_err(|_| malformed())?;
-        if tag != code.to_string() || origin.is_empty() { return Err(malformed()); }
+        let (code, origin) = correlated_origin(tagged)?;
         return Ok(Shape::CorrelatedSpatialJoin {
             left, origin: origin.into(), right, relation: spatial_relation(Some(code), join.radius_m)?,
             distance_m: join.radius_m.map(F64), limit: join.per, after,

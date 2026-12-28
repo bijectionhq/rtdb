@@ -38,6 +38,7 @@
     "proof::adapter_changes_step::batch_time_source": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
     "proof::adapter_changes_step::owner_time_fallback": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
     "proof::adapter_changes_step::erased_label_reader_may_have_read": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+    "proof::typed_step::spatial_origin": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::stage_failure_shape": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::decoded_entries_unique": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::index_options_consistent": "rust/crates/adapter-api/src/typed_step.rs",
@@ -115,6 +116,23 @@
     "proof::serving_step::premise_reached": "rust/crates/database/src/serving/serving_step.rs"
   },
   "controls": {
+    "adapter_spatial_origin": {
+      "defect": "A noncanonical relation tag can alias the canonical spatial origin.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "origin_bytes != 0 && canonical",
+          "replace": "origin_bytes != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "spatial_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "change_cursor_ignores_named_erases": {
       "defect": "The feed ignores a named erase floor above the live floor.",
       "mutate": [

@@ -424,6 +424,7 @@ rust/crates/adapter-api/src/typed.rs	column_type_to_wire	shell	thin wire-codec w
 rust/crates/adapter-api/src/typed.rs	composite_column_type_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	composite_value_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	continues	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	correlated_origin	shell	Parses the relation code and passes its canonical spelling and remaining byte count to spatial_origin.
 rust/crates/adapter-api/src/typed.rs	coverage	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	coverage_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	covered_by_box	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -440,8 +441,9 @@ rust/crates/adapter-api/src/typed.rs	decode_fuse_projection	shell	thin wire-code
 rust/crates/adapter-api/src/typed.rs	decode_fuse_rank	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decode_fuse_shape	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decode_index_def	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	decode_join_selection	shell	Decodes the tagged row order or single ranking and applies join_left_limit to the selected shape.
 rust/crates/adapter-api/src/typed.rs	decode_keyset_filter	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	decode_nearest_join_shape	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	decode_nearest_join_shape	shell	Decodes the shared operands and cursor and dispatches tagged spatial origins to spatial_relation.
 rust/crates/adapter-api/src/typed.rs	decode_query_shape	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decode_ranked_or_join_shape	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	decode_shape_meta_or_agg	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -676,6 +678,7 @@ rust/crates/adapter-api/src/typed/encode.rs	column_filter	shell	Uses comparison_
 rust/crates/adapter-api/src/typed/encode.rs	column_to_wire	shell	projects each column variant into the matching protobuf oneof
 rust/crates/adapter-api/src/typed/encode.rs	component_to_wire	shell	maps the parts of a component
 rust/crates/adapter-api/src/typed/encode.rs	compound_filter	shell	Projects keyset bounds, recursive Boolean terms and membership residuals.
+rust/crates/adapter-api/src/typed/encode.rs	correlated_join_to_wire	shell	Packs the checked left selection and right operand with the serialized origin, bounds and cursor.
 rust/crates/adapter-api/src/typed/encode.rs	data_query	shell	Uses outer_predicate for fusion and attaches the original staged edits and sealed cursor.
 rust/crates/adapter-api/src/typed/encode.rs	describe_query	shell	describes_alone decides; words the refusal
 rust/crates/adapter-api/src/typed/encode.rs	filter_area	shell	Copies all coordinates, geometry bytes and optional distance to the spatial oneof.
@@ -692,7 +695,7 @@ rust/crates/adapter-api/src/typed/encode.rs	keyset_bound_to_wire	shell	Projects 
 rust/crates/adapter-api/src/typed/encode.rs	measure_to_wire	shell	one wire form for each measure
 rust/crates/adapter-api/src/typed/encode.rs	membership_range_to_wire	shell	maps the two optional endpoints through membership_tuple_to_wire
 rust/crates/adapter-api/src/typed/encode.rs	membership_tuple_to_wire	shell	maps each tuple element through value_to_wire
-rust/crates/adapter-api/src/typed/encode.rs	nearest_rank_to_wire	shell	Projects ranked_shape into the three single-ranking variants of a nearest left input.
+rust/crates/adapter-api/src/typed/encode.rs	nearest_rank_to_wire	shell	Checks join_left_limit and projects ranked_shape into a single ranking for the shared join envelope.
 rust/crates/adapter-api/src/typed/encode.rs	nearness_to_wire	shell	packs the exact marker or supplied recall value into the vector oneof
 rust/crates/adapter-api/src/typed/encode.rs	order_to_wire	shell	copies each column and sort direction into a protobuf order key
 rust/crates/adapter-api/src/typed/encode.rs	predicate_to_wire	shell	passes the encoded table, places, families, time and filter to guarded_message
@@ -743,7 +746,7 @@ rust/crates/adapter-api/src/typed/read_admission/materialized.rs	fused_leg	shell
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	geometry_cell	shell	Prepares the join probe scorer on first use and extracts the spatial cell from the scored row.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	groups_answer	shell	pairs a group shape with its answer for the page_admission rules
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	hides_key	shell	asks the projection for each sort key
-rust/crates/adapter-api/src/typed/read_admission/materialized.rs	join_left	shell	Dispatches the typed left continuation to ordinary ordered or ranked page admission.
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	join_left	shell	Obtains the shared join selection and dispatches its continuation to ordered or ranked page admission.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	joined_row	shell	joins the origin and the projection of one row
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	keyed_rows	shell	pushes each row in the ordered page that decides on their order
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	materialized	shell	picks the check for the shape of a request and words its refusal

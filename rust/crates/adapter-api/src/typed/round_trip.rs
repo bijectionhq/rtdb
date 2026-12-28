@@ -1481,6 +1481,14 @@ fn nearest_rows_preserve_order_projection_and_the_outer_keyset_through_protobuf(
 }
 
 #[test]
+fn spatial_origin_preserves_delimiters_after_the_canonical_relation_tag() {
+    assert_eq!(correlated_origin("2:place:point").unwrap(), (2, "place:point"));
+    for tagged in ["2:", "02:point", "+2:point", "-0:point", "2"] {
+        assert!(correlated_origin(tagged).is_err());
+    }
+}
+
+#[test]
 fn correlated_spatial_pages_preserve_the_left_selector_and_both_positions() {
     use rtdb_typed_model::query::JoinCursor;
 
