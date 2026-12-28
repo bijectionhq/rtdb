@@ -2053,7 +2053,7 @@ class TransactionShellTests(ShellCase):
             ("a family member's read of its chain's ledgers closes every unit their entries name (R5b)",
              "entry.read_into(&mut ledger.masks, *db, position, &subjects)?;", "let _ = (&entry, &subjects);"),
             ("a remask past a moved ancestor's mark closes the units its new entries name (R5b)",
-             "entry.read_into(&mut delta, db, position, &subjects)?;", "let _ = (&entry, &subjects);"),
+             "entry.read_into(delta, db, position, &subjects)?;", "let _ = (&entry, &subjects);"),
             ("an entry read masks its versions, closes its units, and owes or resolves its family erase (R5c)",
              "erased.close_units(self.units.iter().copied(), deadline);\n        erased.close_generations(&self.purged_generations);",
              "erased.close_generations(&self.purged_generations);"),
