@@ -6,7 +6,7 @@
       ],
       "require": {
         "the verified account passes its credential proof into configured admission": "fn configured_proved\\(&self, account: ProvedAccount\\)[\\s\\S]+?self\\.configured_with_proof\\(account\\.identity, AccountProof::Proved, account\\.refresh, account\\.entry\\)",
-        "chain admission renews credential proof after waiting for roots": "let roots = lookup\\.roots_for\\(chain\\.cell\\(\\)\\.as_str\\(\\), RootVersions::naming\\(chain\\.root\\(\\), chain\\.root_version\\(\\)\\)\\)\\.await\\?;\\s*if let ChainBearer::Account\\(ProvedAccount \\{ identity, refresh: Some\\(credentials\\), \\.\\. \\}\\) = &bearer \\{\\s*credentials\\.revalidate\\(identity\\.subject\\(\\)\\)\\.await\\?;\\s*\\}\\s*let admitted = roots\\.admit\\(&chain, proved_key, now\\)\\?;"
+        "direct bearer admission waits for cell policy and constructs a keyed principal only from the verified role": "pub async fn admit_bearer\\([^{]+\\{\\s*let token = DatabaseToken::decode_base64url\\(token\\)\\.map_err\\(\\|_\\| invalid_bearer\\(\\)\\)\\?;\\s*let keys = roots\\.policy_for\\(token\\.cell\\(\\)\\.as_str\\(\\), PolicyVersions::default\\(\\)\\)\\.await\\?;\\s*let verified = keys\\.admit\\(&token, token\\.subject\\(\\), now\\)\\?;\\s*Principal::keyed\\(verified, &self\\.memory\\)\\s*\\}"
       }
     },
     {
@@ -20,10 +20,10 @@
     },
     {
       "paths": [
-        "rust/crates/auth/src/chain.rs"
+        "rust/crates/auth/src/oidc.rs"
       ],
       "require": {
-        "subscription renewal checks the current principal before reusing its proof": "pub async fn subscription\\([\\s\\S]+?admitted\\.revalidate\\(rtdb_value::timestamp::Timestamp\\(now\\.as_micros\\(\\)\\)\\)\\.await\\?;\\s*let bearer = match admitted\\.proved_account\\(\\)"
+        "the proved issuer subject retains the token and grant used to renew its proof": "async fn authenticate_token\\([^{]+\\{\\s*let sub = self\\.prove\\(&mut token, self\\.client_for\\(&grant\\)\\)\\.await\\?;\\s*let identity = AccountIdentity::Oidc \\{ issuer: self\\.issuer\\.clone\\(\\), sub \\};\\s*let refresh = Arc::new\\(Credentials \\{\\s*provider: Arc::clone\\(self\\), grant, proof: Mutex::new\\(Proof \\{ token, failed: None \\}\\), failures: AtomicU64::new\\(0\\),\\s*\\}\\);\\s*Ok\\(ProvedAccount \\{ identity, refresh: Some\\(refresh\\), entry: None \\}\\)"
       }
     }
   ]

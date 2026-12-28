@@ -183,6 +183,11 @@ class TrustShellTests(ShellCase):
 
     def test_authz_deny_by_default_mutants(self):
         for law, original, mutants in (
+            ("the embedding's fixed owner is admitted as itself",
+             "if !auth_step::embedded_owner(self.auth_mode_kind())", ("if false",)),
+            ("whoever is let in passes the login rules under the name that was proved, by every method",
+             "auth_step::rule_name(entry.by == Method::ClientCredentials, entry.asked.as_deref())",
+             ("entry.asked.as_deref()",)),
             ("whoever is let in passes the login rules under the name that was proved, by every method",
              "self.configured_proved(self.let_account_in(login)?),", ("self.configured_proved(login.who),",)),
             ("a certificate and a key are read by the proved steps",
@@ -687,7 +692,7 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-receipt-f2", law, original, (mutant,))
 
-    def test_oidc_proof_is_preserved_in_login_and_chain_mutants(self):
+    def test_oidc_proof_is_preserved_in_login_and_bearer_mutants(self):
         for law, original, mutant in (
             ("the verified account passes its credential proof into configured admission",
              "self.configured_with_proof(account.identity, AccountProof::Proved, account.refresh, account.entry)",
@@ -702,13 +707,11 @@ class TrustShellTests(ShellCase):
             ("account role renewal checks the lease before and after credential refresh",
              "credentials.revalidate(identity.subject()).await?;\n                    role.check(WallTime::from_micros(now.0))?;",
              "credentials.revalidate(identity.subject()).await?;"),
-            ("chain admission renews credential proof after waiting for roots",
-             "            credentials.revalidate(identity.subject()).await?;\n"
-             "        }\n        let admitted = roots.admit(&chain, proved_key, now)?;",
-             "        }\n        let admitted = roots.admit(&chain, proved_key, now)?;"),
-            ("subscription renewal checks the current principal before reusing its proof",
-             "admitted.revalidate(rtdb_value::timestamp::Timestamp(now.as_micros())).await?;",
-             ""),
+            ("direct bearer admission waits for cell policy and constructs a keyed principal only from the verified role",
+             "keys.admit(&token, token.subject(), now)?", "keys.admit(&token, [0; 32], now)?"),
+            ("the proved issuer subject retains the token and grant used to renew its proof",
+             "Ok(ProvedAccount { identity, refresh: Some(refresh), entry: None })",
+             "Ok(ProvedAccount { identity, refresh: None, entry: None })"),
         ):
             self.check_rejected_replacements("oidc-proof-lifetime", law, original, (mutant,))
 
