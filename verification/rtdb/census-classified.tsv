@@ -35431,7 +35431,7 @@ rust/crates/typed-engine/src/judge.rs	record	shell	thin judge shell over verifie
 rust/crates/typed-engine/src/judge.rs	record_define	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	record_drop	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	replace	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	require_guards	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed-engine/src/judge.rs	require_guards	shell	Classifies guards in submission order, stops on a terminal result and offsets the guard index returned by judge_step::fold_guards.
 rust/crates/typed-engine/src/judge.rs	require_read	shell	Maps a DecisionScope::require_read refusal to ProtectedRowUnreadable.
 rust/crates/typed-engine/src/judge.rs	require_write	shell	Translates DecisionScope::may_write into success or ProtectedRowUnreadable.
 rust/crates/typed-engine/src/judge.rs	required_sum	shell	Maps an absent atomic_add::checked result to CounterBound at the supplied mutation.

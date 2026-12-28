@@ -251,7 +251,7 @@ class TransactionShellTests(ShellCase):
         posting = "indexed puts, deletes and erases lower mandatory entries independently of guard seeks"
         edges = "a guard's images are the slices of one history that its two ends do not share, at the change that moved each"
         told = "a guard's history is told only where the erases before and after its basis explain every mask"
-        condition = "a condition holds or fails as its guards do together"
+        condition = "the judge requires every submitted guard before selecting writes"
         basis = "the hosted image pass resolves one basis and refuses an ambiguous or regressing edit"
         for law, original, mutant in (
             (posting, "rtdb_typed_engine::seek::put_row(batch, table, row, edit(valid, stored), note)", "Some(batch)"),
@@ -265,8 +265,8 @@ class TransactionShellTests(ShellCase):
             (basis, "at: at.map(|at| at.0), written: event", "at: None, written: event"),
             (basis, "if !row_images(changes, self.defined, id, since, self.basis.system_time, &stored, rows_w41_step::gap_covered(superseded, erased_since))? { return Ok(Err(untold)); }",
              "let _ = row_images(changes, self.defined, id, since, self.basis.system_time, &stored, rows_w41_step::gap_covered(superseded, erased_since))?;"),
-            (condition, "Ok(()) => Ok(Some(vec![])),", "Ok(()) => Ok(None),"),
-            (condition, "Err(Refusal::AssertFailed { .. }) => Ok(None)", "Err(_) => Ok(None)"),
+            (condition, "require_guards(judged, head, 0, &submit.guards, &WrittenKeys::of(judged, submit))?;", ""),
+            (condition, "0, &submit.guards, &WrittenKeys::of(judged, submit)", "0, &[], &WrittenKeys::of(judged, submit)"),
             (edges, "changed_slices(stored, clock.0, since.0, superseded)", "changed_slices(stored, clock.0, since.0, true)"),
         ):
             self.check_rejected_replacements("adapter-judge-step", law, original, (mutant,))
@@ -384,8 +384,10 @@ class TransactionShellTests(ShellCase):
             ("a fenced record carries each exact bound put payload once",
              "&& *cells == expected => Ok(()),", ("=> Ok(()),", "&& *cells == expected => Ok(()),\n        (None, None) => Ok(()),")),
             ("commit-position terms use the granted position when it skips the predecessor",
-             "let position = granted;",
-             ("let _ = granted;",)),
+             "Ok(granted)",
+             ("Ok(position)",)),
+            ("commit-position terms use the granted position when it skips the predecessor",
+             "mutation_policy::regresses_position(granted.0, position.0)", ("false",)),
             ("the hosted resolver supplies the append position to the same judge",
              "Some(Version(position)), adapter.work.as_ref(),",
              ("None, adapter.work.as_ref(),",)),
@@ -4654,7 +4656,7 @@ class TransactionShellTests(ShellCase):
                 "if let Err(predecessor) = Ok::<(), u64>(()) {",
             ),
             (
-                "selected delegates primary guard folding to judge_step::fold_guards",
+                "ordered guard folding preserves each refusal and its submission index",
                 "judge_step::fold_guards(&checks)",
                 "Ok(())",
             ),
@@ -4681,6 +4683,10 @@ class TransactionShellTests(ShellCase):
     def test_indexed_guards_use_one_retained_selection(self):
         shell = "adapter-judge-step"
         for law, original, replacement in (
+            ("the owners' parts of one indexed guard fold into one deduplicated destination set (SHARD-v2 R43)",
+             "data.partition_in.extend(more.partition_in)", "data.partition_in = more.partition_in"),
+            ("ordered guard folding preserves each refusal and its submission index",
+             "guard: first_index + guard,\n            competitor: Some(competitor)", "guard,\n            competitor: Some(competitor)"),
             ("indexed absence checks only the resolved data destinations",
              "Places::Registry(indexed_guard(view, predicate, registry_at(claim).map(Version), index)?.data.as_ref())", "Places::Own(predicate)"),
             ("indexed absence checks only the resolved data destinations",
@@ -4725,9 +4731,10 @@ class TransactionShellTests(ShellCase):
             ("submit work counts only reached guards and mutations",
              "if let Some(work) = view.work { work.guard_checked(); }", ""),
             ("submit work counts only reached guards and mutations",
-             " && !matches!(op, Mutation::Observe(_))", ""),
+             "for (mutation, op) in ops.iter().enumerate() {\n        mutation_starts.push((op, writes.len()));",
+             "for (mutation, op) in ops.iter().enumerate().skip(1) {\n        mutation_starts.push((op, writes.len()));"),
             ("submit work counts only reached guards and mutations",
-             "if let Some(work) = judged.work && !matches!(op, Mutation::Observe(_)) { work.mutation_checked(); }", ""),
+             "if let Some(work) = judged.work { work.mutation_checked(); }", ""),
             ("ordered failure recovery precedes a definitive refusal of versions and receipt disclosure cannot settle a key",
              "authority_step::submit_failure(rtdb_database::errors::erase_acknowledged_late(&error), error.prior_use_unknown())",
              "authority_step::submit_failure(false, error.prior_use_unknown())"),
@@ -6110,14 +6117,14 @@ class TransactionShellTests(ShellCase):
 
     def test_the_batch_view_admits_only_a_live_permitted_row(self):
         for law, original, mutants in (
-            ("the batch view admits only a row live at the commit's time under a permitted label",
+            ("the batch view checks database read access before returning a live row",
              "let row = stored.filter(|row| row.live_at(self.time));",
              ("let row = stored;", "let row = stored.filter(|row| row.live_at(i64::MIN));",)),
-            ("the batch view admits only a row live at the commit's time under a permitted label",
-             ("if let Some(row) = &row { self.require_label(column, row)?; }\n"
-              "        Ok(row)"),
-             ("Ok(row)", ("if let Some(row) = &row { let _ = self.require_label(column, row); }\n"
-               "        Ok(row)"),)),
+            ("the batch view checks database read access before returning a live row",
+             "if row.is_some() { self.require_read()?; }",
+             ("", "if row.is_none() { self.require_read()?; }", "if row.is_some() { let _ = self.require_read(); }")),
+            ("the batch's overlay answers a row only live at the commit's time",
+             "self.view.live_row(stored)", ("Ok(stored)",)),
         ):
             self.check_rejected_replacements("row-lifetime", law, original, mutants)
 
