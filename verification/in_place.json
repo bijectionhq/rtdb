@@ -55009,10 +55009,12 @@
         "rtdb_grpc::request_body::request_body_step::reset_timer": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::request_body::request_body_step::small_budget": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::request_body::request_body_step::with_frame": "rust/crates/grpc/src/request_body_step.rs",
+        "rtdb_grpc::router::router_step::cross_pool_path_refused": "rust/crates/grpc/src/router_step.rs",
         "rtdb_grpc::router::router_step::is_statement": "rust/crates/grpc/src/router_step.rs",
         "rtdb_grpc::router::router_step::may_write": "rust/crates/grpc/src/router_step.rs",
         "rtdb_grpc::router::router_step::method_at": "rust/crates/grpc/src/router_step.rs",
         "rtdb_grpc::router::router_step::method_start": "rust/crates/grpc/src/router_step.rs",
+        "rtdb_grpc::router::router_step::missing_ingress": "rust/crates/grpc/src/router_step.rs",
         "rtdb_grpc::router::router_step::position": "rust/crates/grpc/src/router_step.rs",
         "rtdb_grpc::router::router_step::same_name": "rust/crates/grpc/src/router_step.rs",
         "rtdb_grpc::router::router_step::service_end": "rust/crates/grpc/src/router_step.rs",
@@ -55055,6 +55057,12 @@
           "find": "if was_large == large => Charge::Settle(held)",
           "replace": "if was_large != large => Charge::Settle(held)"
         },
+        "grpc_cross_pool_path_refused": {
+          "function": "rtdb_grpc::router::router_step::cross_pool_path_refused",
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "find": "authorized_pool.is_some() && feature.is_none()",
+          "replace": "authorized_pool.is_some() && feature.is_some()"
+        },
         "grpc_cross_pool_writer": {
           "function": "rtdb_grpc::admission::admission_step::cross_pool_refused",
           "file": "rust/crates/grpc/src/admission_step.rs",
@@ -55084,6 +55092,12 @@
           "file": "rust/crates/grpc/src/admission_step.rs",
           "find": "    available != 0",
           "replace": "    available > 1"
+        },
+        "grpc_missing_ingress": {
+          "function": "rtdb_grpc::router::router_step::missing_ingress",
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "find": "directory && ingress.is_none()",
+          "replace": "directory && ingress.is_some()"
         },
         "grpc_origin_checks_home_instead_of_target": {
           "function": "rtdb_grpc::origin::origin_step::pool_route",

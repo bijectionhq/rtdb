@@ -19939,7 +19939,7 @@ rust/crates/grpc/src/request_body.rs	poll_frame	shell	Settles the partial charge
 rust/crates/grpc/src/request_body.rs	release	shell	drops the held decode reservation under the lock
 rust/crates/grpc/src/request_body.rs	size_hint	shell	forwards the size hint of the inner body
 rust/crates/grpc/src/request_body.rs	stalled	shell	Installs or reuses the stall timer only when needs_timer requests it and returns its poll readiness.
-rust/crates/grpc/src/router.rs	admit	shell	ingress_only_path, take_routed_client and authorized_pool_feature decide; then the refusal or dispatch
+rust/crates/grpc/src/router.rs	admit	shell	Checks missing_ingress before reading headers, then applies cross_pool_path_refused to the certified origin and path feature before dispatch.
 rust/crates/grpc/src/router.rs	call	shell	merges the connection extensions; RelayedCall::takes decides on a relayed session; then admit
 rust/crates/grpc/src/router.rs	dispatch	shell	looks up the service at router_step::service_end and wraps its response in watch_response or returns the missing-service refusal
 rust/crates/grpc/src/router.rs	flight_answer	shell	router_step::statement_limit and deadline::of_request give the end; then the call within it

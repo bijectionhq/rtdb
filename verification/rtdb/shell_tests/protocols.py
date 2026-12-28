@@ -3213,8 +3213,10 @@ class ProtocolsShellTests(ShellCase):
              "Some(PoolName::try_from(client.authorized_pool).map_err(|_| routed_origin_refused())?)", "None"),
             ("the relay decodes the certified home when it differs from the target",
              "listener: ListenerAuth::Tls, remote", "listener: ListenerAuth::Plain, remote"),
+            ("a directory call requires ingress before reading routing headers",
+             "router_step::missing_ingress(ingress_only_path(request.uri().path()), &ingress)", "false"),
             ("a cross-pool origin reaches only an allowlisted path",
-             "origin.authorized_pool.is_some() && authorized_pool_feature(request.uri().path()).is_none()", "false"),
+             "router_step::cross_pool_path_refused(&origin.authorized_pool, authorized_pool_feature(request.uri().path()))", "false"),
             ("a cross-pool origin requires a scoped handler",
              "admission_step::cross_pool_refused(route, origin.authorized_pool.is_some())", "false"),
         ):

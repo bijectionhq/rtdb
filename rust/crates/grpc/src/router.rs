@@ -71,11 +71,11 @@ impl GrpcPathRouter {
         B::Error: Into<tonic::codegen::StdError>,
     {
         let ingress = request.extensions().get::<CellIngressConnection>().cloned();
-        if ingress_only_path(request.uri().path()) && ingress.is_none() {
+        if router_step::missing_ingress(ingress_only_path(request.uri().path()), &ingress) {
             return Box::pin(async { Ok(routed_origin_refused().into_http()) });
         }
         match take_routed_client(request.headers_mut(), ingress) {
-            Ok(Some(origin)) if origin.authorized_pool.is_some() && authorized_pool_feature(request.uri().path()).is_none() => {
+            Ok(Some(origin)) if router_step::cross_pool_path_refused(&origin.authorized_pool, authorized_pool_feature(request.uri().path())) => {
                 return Box::pin(async { Ok(routed_origin_refused().into_http()) });
             }
             Ok(Some(origin)) => { request.extensions_mut().insert(origin); }
@@ -353,6 +353,26 @@ mod tests {
         }
         let handshake = tokio::time::timeout(Duration::from_secs(60), router.call(request("Handshake"))).await;
         assert!(handshake.is_err(), "a login is no statement");
+    }
+
+    #[tokio::test]
+    async fn only_the_owner_feed_accepts_a_distinct_authorizing_pool() {
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
+        let target = rtdb_domain::names::PoolName::try_from("owner".to_owned()).unwrap();
+        let home = rtdb_domain::names::PoolName::try_from("home".to_owned()).unwrap();
+        let feed = rtdb_wire::rtdb_paths::CHANGES;
+        let other = format!("{feed}/");
+        for (path, authorized, code) in [
+            (feed, &home, tonic::Code::Unimplemented),
+            (other.as_str(), &home, tonic::Code::PermissionDenied),
+            (other.as_str(), &target, tonic::Code::Unimplemented),
+        ] {
+            let mut request = http::Request::post(path).body(Body::empty()).unwrap();
+            request.extensions_mut().insert(CellIngressConnection(target.clone()));
+            crate::origin::set_routed_client(request.headers_mut(), &target, authorized, [7; 32], None);
+            let response = router.call(request).await.unwrap();
+            assert_eq!(Status::from_header_map(response.headers()).unwrap().code(), code, "{path}");
+        }
     }
 
     #[tokio::test]

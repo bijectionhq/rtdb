@@ -15,6 +15,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::router_step::missing_ingress": "rust/crates/grpc/src/router_step.rs",
+    "proof::router_step::cross_pool_path_refused": "rust/crates/grpc/src/router_step.rs",
     "proof::transaction_step::local_admission": "rust/crates/database/src/transaction_step.rs",
     "proof::transaction_step::scoped_visibility": "rust/crates/database/src/transaction_step.rs",
     "proof::laws::receipt_names_do_not_change_visibility": "verification/verus/w22_c07_steps/laws.rs",
@@ -62,6 +64,40 @@
     "proof::laws::a_late_pass_is_followed": "verification/verus/w22_c07_steps/laws.rs"
   },
   "controls": {
+    "grpc_missing_ingress": {
+      "defect": "Admits directory requests on a direct connection.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "find": "directory && ingress.is_none()",
+          "replace": "directory && ingress.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "function": "missing_ingress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_cross_pool_path_refused": {
+      "defect": "Accepts a distinct authorizing pool on a path without an owner feature.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "find": "authorized_pool.is_some() && feature.is_none()",
+          "replace": "authorized_pool.is_some() && feature.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/router_step.rs",
+          "function": "cross_pool_path_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "write_omits_receipt_namespace": {
       "defect": "Admitting an explicit visibility loses the principal's receipt namespace.",
       "mutate": [

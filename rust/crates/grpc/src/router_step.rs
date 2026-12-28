@@ -46,6 +46,22 @@ pub(crate) open spec fn writes(method: Method) -> bool { method is DoPut || meth
 
 }
 
+/// A directory request needs a transport extension before any routing header is read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (directory && (*ingress) is None),
+))]
+pub(super) fn missing_ingress<T>(directory: bool, ingress: &Option<T>) -> bool {
+    directory && ingress.is_none()
+}
+
+/// Only paths with an owner feature can carry a distinct authorizing pool.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> ((*authorized_pool) is Some && feature is None),
+))]
+pub(super) fn cross_pool_path_refused<P, F>(authorized_pool: &Option<P>, feature: Option<F>) -> bool {
+    authorized_pool.is_some() && feature.is_none()
+}
+
 /// Where the service of a path ends, which starts behind its first slash.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(end) ==> ends_service(path@, end as int),
