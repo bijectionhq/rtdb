@@ -1235,7 +1235,7 @@ impl RtdbService {
     fn admit_program<T>(&self, request: &Request<T>, verb: Verb) -> Result<(Admitted, RequestControls), Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(request)?;
-        let controls = self.admit_controls(&admitted, request.metadata(), verb == Verb::Query)?;
+        let controls = self.admit_controls(&admitted, request.metadata(), verb.needs_scan_permit())?;
         Ok((admitted, controls))
     }
 

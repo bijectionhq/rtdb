@@ -111,3 +111,9 @@ pub(crate) fn is_mutating(verb: Verb) -> bool {
         Work::Reads => false,
     }
 }
+
+/// Both query frontends share the scan lane for the lifetime of the response.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> verb is Query))]
+pub(crate) fn needs_scan_permit(verb: Verb) -> bool {
+    matches!(verb, Verb::Query)
+}

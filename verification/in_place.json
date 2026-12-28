@@ -4154,6 +4154,7 @@
         "rtdb_adapter_services::protocol::verb::table::is_mutating": "rust/crates/adapter-services/src/protocol/verb/table.rs",
         "rtdb_adapter_services::protocol::verb::table::is_order": "rust/crates/adapter-services/src/protocol/verb/table.rs",
         "rtdb_adapter_services::protocol::verb::table::is_repeatable": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+        "rtdb_adapter_services::protocol::verb::table::needs_scan_permit": "rust/crates/adapter-services/src/protocol/verb/table.rs",
         "rtdb_adapter_services::protocol::verb::table::order_is_open": "rust/crates/adapter-services/src/protocol/verb/table.rs",
         "rtdb_adapter_services::protocol::verb::table::work": "rust/crates/adapter-services/src/protocol/verb/table.rs",
         "rtdb_adapter_services::verbs::acknowledge_step::covers": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs",
@@ -4239,6 +4240,12 @@
         "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
       },
       "controls": {
+        "scan_lane_skips_queries": {
+          "function": "rtdb_adapter_services::protocol::verb::table::needs_scan_permit",
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+          "find": "    matches!(verb, Verb::Query)",
+          "replace": "    matches!(verb, Verb::Changes)"
+        },
         "operator_unknown_rpc": {
           "function": "rtdb_adapter_services::admin::operator::operator_step::method_index",
           "file": "rust/crates/adapter-services/src/admin/operator_step.rs",

@@ -48,6 +48,7 @@
     "proof::table::is_order": "rust/crates/adapter-services/src/protocol/verb/table.rs",
     "proof::table::order_is_open": "rust/crates/adapter-services/src/protocol/verb/table.rs",
     "proof::table::is_repeatable": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+    "proof::table::needs_scan_permit": "rust/crates/adapter-services/src/protocol/verb/table.rs",
     "proof::laws::a_keyed_write_is_a_change": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::before_handoff_only_a_keyed_write_or_an_order_is_open": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_lost_change_is_never_settled": "verification/verus/refusal_effect/laws.rs",
@@ -73,6 +74,23 @@
     "proof::laws::an_open_order_says_so_in_its_detail": "verification/verus/refusal_effect/laws.rs"
   },
   "controls": {
+    "scan_lane_skips_queries": {
+      "defect": "Acquire scan capacity for the changes stream instead of the query stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+          "find": "    matches!(verb, Verb::Query)",
+          "replace": "    matches!(verb, Verb::Changes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
+          "function": "needs_scan_permit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "violate_status_preserves_key_uncertainty": {
       "defect": "Treat transaction status as an unkeyed read.",
       "mutate": [

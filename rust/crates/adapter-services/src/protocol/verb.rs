@@ -68,6 +68,8 @@ impl Verb {
     /// Whether a refusal of this verb speaks of every attempt at the same write or order.
     pub fn is_repeatable(self) -> bool { table::is_repeatable(self) }
 
+    pub(crate) fn needs_scan_permit(self) -> bool { table::needs_scan_permit(self) }
+
     /// Whether this verb can mutate durable state.
     pub fn is_mutating(self) -> bool { table::is_mutating(self) }
 }
@@ -75,6 +77,13 @@ impl Verb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_query_programs_hold_scan_capacity() {
+        for &verb in Verb::ALL {
+            assert_eq!(verb.needs_scan_permit(), verb == Verb::Query);
+        }
+    }
 
     #[test]
     fn every_refusal_verb_round_trips_only_as_a_complete_method() {
