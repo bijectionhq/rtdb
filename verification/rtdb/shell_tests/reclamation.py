@@ -63,6 +63,18 @@ class ReclamationShellTests(ShellCase):
             ("Ok(lower)", "Ok(predecessor.max(lower))"),
         )
 
+    def test_retirement_requires_detachment_from_current_stages_and_retained_definitions(self):
+        for original, mutant in (
+            ("protected.extend(staged_projections(&current.def, stage).map(|p| p.identity()));",
+             "let _ = stage;"),
+            ("protected.extend(section_keys(&defined.def, 0).map(|(.., key)| key.identity));", ""),
+            ("candidates.difference(&protected).copied().collect()", "candidates"),
+        ):
+            self.check_rejected_replacements(
+                "ordered-stage-time", "retirement excludes current stages and every retained active definition",
+                original, (mutant,),
+            )
+
     def test_live_summary_keeps_the_two_clocks_separate(self):
         for law, original, mutant in (
             ("the live clocks take distinct coordinates from the same fold",
@@ -1313,8 +1325,8 @@ class ReclamationShellTests(ShellCase):
              "rtdb_maintenance::jobs::lineage_chain(self.options.domain_objects.as_ref(), self.options.database, descent).await",
              ("Ok(vec![self.options.database])", "rtdb_maintenance::jobs::lineage_chain(self.store.as_ref(), self.options.database, descent).await")),
             ("a lineage chain follows every declared loss link",
-             "rtdb_lineage::lineage::chain_of(store, db_id, descent).await",
-             ("Ok(vec![db_id])", "rtdb_lineage::lineage::chain_of(store, db_id, rtdb_lineage::lineage::Descent::unfolded(Vec::new())).await")),
+             "rtdb_unit_store::lineage::chain_of(store, db_id, descent).await",
+             ("Ok(vec![db_id])", "rtdb_unit_store::lineage::chain_of(store, db_id, rtdb_unit_store::lineage::Descent::unfolded(Vec::new())).await")),
             ("a chain walks from the database and every ancestor, refuses a lost register, and is the closure of the links",
              "Loss::Broken => return Err(unrecorded()),", ("Loss::Broken => {}",)),
             ("a chain walks from the database and every ancestor, refuses a lost register, and is the closure of the links",
@@ -2444,8 +2456,8 @@ class ReclamationShellTests(ShellCase):
         shell = "owner-catalog-maintenance"
         for law, original, mutants in (
             ("a Home job reads its root under the database catalog id",
-             "rtdb_catalog::page_names::database_id(db_id), rtdb_value::coord::Lsn(self.through)",
-             ("rtdb_catalog::page_names::database_id(Uuid::nil()), rtdb_value::coord::Lsn(self.through)",)),
+             "rtdb_catalog::page_names::database_id(db_id), rtdb_storage_encoding::coord::Lsn(self.through)",
+             ("rtdb_catalog::page_names::database_id(Uuid::nil()), rtdb_storage_encoding::coord::Lsn(self.through)",)),
             ("a job pass plans at the newest Home root",
              "passed = self.pass_at(db_id, &db_writer, root, turns, cancellation).await;", ("passed = Ok(false);",)),
             ("a built job is published against the root it was planned at (SHARD-v2 §2)",

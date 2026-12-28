@@ -224,7 +224,7 @@
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "a lineage chain follows every declared loss link": "rtdb_lineage::lineage::chain_of\\(store,\\s+db_id,\\s+descent\\)\\.await\\s*\\}"
+        "a lineage chain follows every declared loss link": "rtdb_unit_store::lineage::chain_of\\(store,\\s+db_id,\\s+descent\\)\\.await\\s*\\}"
       }
     },
     {

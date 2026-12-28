@@ -32,7 +32,7 @@
     {
       "paths": ["rust/crates/maintenance/src/typed_projections.rs"],
       "require": {
-        "historical retirement candidates have elapsed under the shared predicate": "defined\\.staged\\.iter\\(\\)\\.filter\\(\\|stage\\| !rtdb_index::lifecycle::stage_live_at\\(now\\.0, stage\\.expires_at_micros\\)\\)"
+        "retirement excludes current stages and every retained active definition": "(?s)fn detached_stage_identities\\([^{}]*\\{.*?if let Some\\(current\\) = current \\{\\s*(?://[^\\n]*\\n\\s*)?for stage in &current\\.staged \\{\\s*protected\\.extend\\(staged_projections\\(&current\\.def, stage\\)\\.map\\(\\|p\\| p\\.identity\\(\\)\\)\\);\\s*\\}\\s*\\}\\s*let mut candidates = BTreeSet::new\\(\\);\\s*for defined in history \\{\\s*protected\\.extend\\(section_keys\\(&defined\\.def, 0\\)\\.map\\(\\|\\(\\.\\., key\\)\\| key\\.identity\\)\\);\\s*for stage in &defined\\.staged \\{\\s*candidates\\.extend\\(staged_projections\\(&defined\\.def, stage\\)\\.map\\(\\|p\\| p\\.identity\\(\\)\\)\\);\\s*\\}\\s*\\}\\s*candidates\\.difference\\(&protected\\)\\.copied\\(\\)\\.collect\\(\\)\\s*\\}"
       }
     },
     {
