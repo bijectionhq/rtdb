@@ -19775,7 +19775,6 @@ rust/crates/grpc/src/admission.rs	call	shell	admits the call and runs its handle
 rust/crates/grpc/src/admission.rs	carrying	shell	puts the admission into the request and meters its body by the memory that admitted it
 rust/crates/grpc/src/admission.rs	check_capacity	shell	passes the available permit count to has_capacity and renders the full status on refusal
 rust/crates/grpc/src/admission.rs	drop	shell	one cancellation
-rust/crates/grpc/src/admission.rs	ends_by_node_time	shell	tells whether the time of the node ends the call
 rust/crates/grpc/src/admission.rs	entered	shell	runs the admission until the end of the call
 rust/crates/grpc/src/admission.rs	full	shell	encodes the concurrent-call limit as a connection overload
 rust/crates/grpc/src/admission.rs	header_space	shell	folds header_bytes over the headers
@@ -19821,7 +19820,7 @@ rust/crates/grpc/src/egress.rs	release_unread	shell	tries the answer lock, passe
 rust/crates/grpc/src/egress.rs	size_hint	shell	passes the call to the held body
 rust/crates/grpc/src/egress.rs	watch_response	shell	Wraps whole_answer with the initial idle timestamp and an abort-on-drop watcher tied to the answer connection.
 rust/crates/grpc/src/egress.rs	without_body	shell	drops the body behind a poisoned lock
-rust/crates/grpc/src/login.rs	auth_error	shell	maps anomaly categories to gRPC status without disclosing faults
+rust/crates/grpc/src/login.rs	auth_error	shell	Renders the login_failure decision as a redacted fault, unsupported method, original anomaly or rejected grant.
 rust/crates/grpc/src/login.rs	basic_login	shell	invokes the selected trust or password method and renders the refusals for incompatible or missing methods
 rust/crates/grpc/src/login.rs	bearer	shell	borrows the bearer token if present
 rust/crates/grpc/src/login.rs	configured	shell	passes the listener outcome to configured admission

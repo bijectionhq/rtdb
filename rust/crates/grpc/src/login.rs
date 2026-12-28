@@ -6,6 +6,7 @@
 mod login_step;
 pub(super) use login_step::{BearerRoute, bearer_route};
 use login_step::{Pair, Scheme};
+use crate::refusal_step::{LoginFailure, login_failure};
 
 use std::{future::Future, net::{IpAddr, Ipv6Addr, SocketAddr}, sync::Arc};
 
@@ -13,7 +14,7 @@ use base64::{Engine, engine::general_purpose::{STANDARD, STANDARD_NO_PAD}};
 use rtdb_auth::{Authenticator, ListenerAuth, Method, MethodOutcome, Principal};
 use futures::FutureExt;
 use rtdb_budget::shares::Shares;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Overload};
+use rtdb_value::error::{Anomaly, Overload};
 use rtdb_wire::grpc::anomaly;
 use tokio::sync::Semaphore;
 use tonic::Status;
@@ -172,16 +173,14 @@ pub async fn configured(
 }
 
 
-/// The status an authentication anomaly answers with: a fault discloses nothing, a login that could not be judged keeps
-/// its own status, and every other refusal is `UNAUTHENTICATED` with its message.
+/// A fault discloses nothing and an unsupported method gets its own status.
+/// A login that could not be judged keeps its status and a rejected credential gets `UNAUTHENTICATED`.
 pub fn auth_error(error: Anomaly) -> Status {
-    match error.category() {
-        AnomalyCategory::Fault => Status::internal("authentication failed"),
-        AnomalyCategory::Unsupported => Status::unimplemented(error.message.unwrap_or_default()),
-        AnomalyCategory::Busy | AnomalyCategory::Unavailable | AnomalyCategory::Interrupted => anomaly(error),
-        AnomalyCategory::Incorrect | AnomalyCategory::NotFound | AnomalyCategory::Forbidden | AnomalyCategory::Conflict => {
-            rejected_login(error)
-        },
+    match login_failure(error.category()) {
+        LoginFailure::Redact => Status::internal("authentication failed"),
+        LoginFailure::Unsupported => Status::unimplemented(error.message.unwrap_or_default()),
+        LoginFailure::Preserve => anomaly(error),
+        LoginFailure::Rejected => rejected_login(error),
     }
 }
 
@@ -226,6 +225,14 @@ mod tests {
         assert!(places.run(from("192.0.2.1"), wait()).await.is_ok(), "another source has the last place");
         waiting.pop();
         assert!(places.run(from("2001:db8::9"), wait()).await.is_ok());
+    }
+
+    #[test]
+    fn a_login_fault_discloses_neither_its_message_nor_its_detail() {
+        let status = auth_error(Anomaly::from_code(crate::errors::STATUS_FAULT, "private cause"));
+        assert_eq!(status.code(), tonic::Code::Internal);
+        assert_eq!(status.message(), "authentication failed");
+        assert!(status.metadata().get_bin("rtdb-error-bin").is_none());
     }
 
     #[test]

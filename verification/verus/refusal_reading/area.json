@@ -2,7 +2,9 @@
   "summary": "What a refusal in rtdb_value::error tells: which dimension, pool or unit it names, whether the request is to blame, its retry, effect and fate under a doubt about an earlier use of the key, and which name of it is told. A doubt is only ever added, and wins over the kind. A cancellation or deadline that a peer reports is never told as a refusal. The kinds themselves are proved in area anomaly_kind.",
   "caller_sources": [
     "rust/crates/value/src/error.rs",
-    "rust/crates/value/src/error/facts.rs"
+    "rust/crates/value/src/error/facts.rs",
+    "rust/crates/grpc/src/admission.rs",
+    "rust/crates/grpc/src/login.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -32,7 +34,9 @@
     "proof::laws::a_doubt_stays": "verification/verus/refusal_reading/laws.rs",
     "proof::laws::a_reply_claims_no_more": "verification/verus/refusal_reading/laws.rs",
     "proof::laws::a_reported_cancellation_is_unknown": "verification/verus/refusal_reading/laws.rs",
-    "proof::laws::a_move_is_no_end": "verification/verus/refusal_reading/laws.rs"
+    "proof::laws::a_move_is_no_end": "verification/verus/refusal_reading/laws.rs",
+    "proof::refusal_step::login_failure": "rust/crates/grpc/src/refusal_step.rs",
+    "proof::refusal_step::by_statement_time": "rust/crates/grpc/src/refusal_step.rs"
   },
   "controls": {
     "an_overload_names_no_dimension": {
@@ -478,6 +482,40 @@
         {
           "file": "rust/crates/value/src/error/reading.rs",
           "function": "told_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_discloses_login_fault": {
+      "defect": "Exposes an internal login fault as a credential rejection.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/refusal_step.rs",
+          "find": "AnomalyCategory::Fault => LoginFailure::Redact,",
+          "replace": "AnomalyCategory::Fault => LoginFailure::Rejected,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/refusal_step.rs",
+          "function": "login_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_blames_statement_for_caller_deadline": {
+      "defect": "Attributes the caller deadline to the node statement limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/refusal_step.rs",
+          "find": "matches!(stop, Some(Stop::StatementTime))",
+          "replace": "matches!(stop, Some(Stop::CallDeadline))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/refusal_step.rs",
+          "function": "by_statement_time",
           "category": "postcondition not satisfied"
         }
       ]

@@ -55364,6 +55364,8 @@
         "rtdb_grpc::origin::origin_step::read_key": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::route_header": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::unique": "rust/crates/grpc/src/origin_step.rs",
+        "rtdb_grpc::refusal_step::by_statement_time": "rust/crates/grpc/src/refusal_step.rs",
+        "rtdb_grpc::refusal_step::login_failure": "rust/crates/grpc/src/refusal_step.rs",
         "rtdb_grpc::relayed_call::Opening::takes": "rust/crates/grpc/src/relayed_call.rs",
         "rtdb_grpc::request_body::request_body_step::after_fragment": "rust/crates/grpc/src/request_body_step.rs",
         "rtdb_grpc::request_body::request_body_step::body_left": "rust/crates/grpc/src/request_body_step.rs",
@@ -55433,6 +55435,13 @@
           "find": "return BearerRoute::Refused(error);",
           "replace": "return BearerRoute::MissingIssuer;"
         },
+        "grpc_blames_statement_for_caller_deadline": {
+          "function": "rtdb_grpc::refusal_step::by_statement_time",
+          "file": "rust/crates/grpc/src/refusal_step.rs",
+          "find": "matches!(stop, Some(Stop::StatementTime))",
+          "replace": "matches!(stop, Some(Stop::CallDeadline))",
+          "defect": "Attributes the caller deadline to the node statement limit."
+        },
         "grpc_charge_for": {
           "function": "rtdb_grpc::request_body::request_body_step::charge_for",
           "file": "rust/crates/grpc/src/request_body_step.rs",
@@ -55456,6 +55465,13 @@
           "file": "rust/crates/grpc/src/admission_step.rs",
           "find": "Route::Writer | Route::Watch => cross_pool,",
           "replace": "Route::Watch => cross_pool,\n        Route::Writer => false,"
+        },
+        "grpc_discloses_login_fault": {
+          "function": "rtdb_grpc::refusal_step::login_failure",
+          "file": "rust/crates/grpc/src/refusal_step.rs",
+          "find": "AnomalyCategory::Fault => LoginFailure::Redact,",
+          "replace": "AnomalyCategory::Fault => LoginFailure::Rejected,",
+          "defect": "Exposes an internal login fault as a credential rejection."
         },
         "grpc_fragment": {
           "function": "rtdb_grpc::request_body::request_body_step::fragment",

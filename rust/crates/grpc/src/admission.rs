@@ -124,7 +124,7 @@ impl Admitted {
 
     /// Whether [`Self::deadline`] is the time that this node gives the call, and not the one that its caller states.
     pub fn ends_by_node_time(&self) -> bool {
-        self.end.is_some_and(|end| matches!(end.stop, Stop::StatementTime))
+        crate::refusal_step::by_statement_time(self.end.map(|end| end.stop))
     }
 
     /// The memory scope the call charges: the node's, or the bounded watch scope for a watch session.
