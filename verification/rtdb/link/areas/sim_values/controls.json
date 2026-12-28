@@ -63,6 +63,13 @@
     "theorem": "link_survives_work"
   },
   {
+    "name": "require_previous_session",
+    "file": "rust/crates/sim/src/trace.rs",
+    "find": "running || succeeded",
+    "replace": "running && succeeded",
+    "theorem": "link_live_after_open"
+  },
+  {
     "name": "rewind_clock",
     "file": "rust/crates/sim/src/clock/step.rs",
     "find": "if target > now { target } else { now }",

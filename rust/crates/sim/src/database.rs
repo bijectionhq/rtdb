@@ -13,7 +13,7 @@ use tokio::sync::watch;
 
 use crate::{
     clock::{SimClock, SimWall}, faults::{FaultProfile, PerMille}, handle::SimHandle, link::{self, Lost},
-    trace::{Call, Effect, EffectKind, EffectTrace, crash_effect, follow_effect, link_effect, power_effect, restart_effect},
+    trace::{Call, Effect, EffectKind, EffectTrace, crash_effect, follow_effect, link_effect, opened_effect, power_effect, profile_effect, restart_effect},
 };
 
 /// The streams that the seed is split into, so that a change to one draw leaves the others as they were.
@@ -231,8 +231,8 @@ impl SimDatabase {
         machine.disk.set_faults(config.faults.disk.on_disk());
         {
             let mut state = machine.state.lock();
-            state.running = Some(session);
-            machine.record(&mut state, EffectKind::Opened);
+            let kind = opened_effect(&mut state.running, session);
+            machine.record(&mut state, kind);
         }
         Ok(Self { machine: Arc::new(machine) })
     }
@@ -288,9 +288,9 @@ impl FaultController {
 
     pub fn set_profile(&self, faults: FaultProfile) {
         let mut state = self.machine.state.lock();
-        state.faults = faults;
-        self.machine.disk.set_faults(faults.disk.on_disk());
-        self.machine.record(&mut state, EffectKind::ProfileSet);
+        let (rates, kind) = profile_effect(&mut state.faults, faults);
+        self.machine.disk.set_faults(rates);
+        self.machine.record(&mut state, kind);
     }
 
     /// Ends all chance. What already happened stays.

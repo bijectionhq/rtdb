@@ -41,6 +41,10 @@ theorem link_survives_work (running lostPower : Bool) :
     survives_work running lostPower ↔ stillRunning running lostPower := by
   cases running <;> cases lostPower <;> simp [survives_work, stillRunning]
 
+theorem link_live_after_open (running succeeded : Bool) :
+    live_after_open running succeeded ↔ liveAfterOpen running succeeded := by
+  cases running <;> cases succeeded <;> simp [live_after_open, liveAfterOpen]
+
 theorem link_wake_through (now target : Nat) :
     wake_through now target = wakeThrough now target := by
   unfold wake_through wakeThrough

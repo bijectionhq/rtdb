@@ -14,6 +14,19 @@ pub open spec fn valid_chance(value: u32) -> bool { value <= 1000 }
 impl PerMille {
     pub closed spec fn amount(self) -> u32 { self.0 }
 }
+
+impl DiskFaults {
+    pub open spec fn applied(self, rates: rtdb_embedded::DiskFaults) -> bool {
+        rates.failed_write == self.failed_write.amount()
+        && rates.partial_write == self.torn_write.amount()
+        && rates.failed_sync == self.failed_sync.amount()
+        && rates.power_loss == self.power_loss.amount()
+        && rates.failed_read == self.failed_read.amount()
+        && rates.misdirected == self.misdirected.amount()
+        && rates.torn_by_crash == self.crash_tears.amount()
+        && rates.reordered_by_crash == self.crash_reorders.amount()
+    }
+}
 }
 
 /// A chance in thousandths.
@@ -85,17 +98,7 @@ impl DiskFaults {
         Self { power_loss: PerMille::ALWAYS, ..self }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            out.failed_write == self.failed_write.amount(),
-            out.partial_write == self.torn_write.amount(),
-            out.failed_sync == self.failed_sync.amount(),
-            out.power_loss == self.power_loss.amount(),
-            out.failed_read == self.failed_read.amount(),
-            out.misdirected == self.misdirected.amount(),
-            out.torn_by_crash == self.crash_tears.amount(),
-            out.reordered_by_crash == self.crash_reorders.amount(),
-    ))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures self.applied(out)))]
     pub(crate) fn on_disk(self) -> rtdb_embedded::DiskFaults {
         rtdb_embedded::DiskFaults {
             failed_write: self.failed_write.0,

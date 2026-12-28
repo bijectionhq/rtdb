@@ -43,6 +43,15 @@ theorem power_loss_blocks_calls (running live cut : Bool)
   have kept := step.mp connected.1
   simp [stillRunning] at kept
 
+def liveAfterOpen (running succeeded : Bool) : Prop :=
+  succeeded = true ∨ running = true
+
+/-- Restart detaches the old session before opening the disk and leaves the link alone. -/
+theorem restart_reachable (cut succeeded live : Bool)
+    (step : live = true ↔ liveAfterOpen false succeeded) :
+    reachable cut live ↔ succeeded = true ∧ cut = false := by
+  simp [reachable, step, liveAfterOpen]
+
 def answered (requestLost answerLost : Bool) : Prop :=
   requestLost = false ∧ answerLost = false
 

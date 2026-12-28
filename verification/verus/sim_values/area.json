@@ -40,7 +40,9 @@
     "proof::trace::restart_effect": "rust/crates/sim/src/trace.rs",
     "proof::clock_step::wake_boundary": "rust/crates/sim/src/clock/step.rs",
     "proof::Duration::as_nanos": "verification/verus/sim_values/proof.rs",
-    "proof::trace::crash_effect": "rust/crates/sim/src/trace.rs"
+    "proof::trace::crash_effect": "rust/crates/sim/src/trace.rs",
+    "proof::trace::opened_effect": "rust/crates/sim/src/trace.rs",
+    "proof::trace::profile_effect": "rust/crates/sim/src/trace.rs"
   },
   "controls": {
     "sim_new": {
@@ -575,8 +577,8 @@
       "mutate": [
         {
           "file": "rust/crates/sim/src/trace.rs",
-          "find": "*running = Some(session);",
-          "replace": "*running = None;"
+          "find": "            *running = Some(session);",
+          "replace": "            *running = None;"
         }
       ],
       "expect": [
@@ -736,6 +738,91 @@
         {
           "file": "rust/crates/sim/src/trace.rs",
           "function": "crash_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_opened_session": {
+      "defect": "Reports the first open without installing its session.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "    *running = Some(session);\n    EffectKind::Opened",
+          "replace": "    *running = None;\n    EffectKind::Opened"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "opened_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_opened_event": {
+      "defect": "Reports the initial creation as a restart.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "    EffectKind::Opened\n}",
+          "replace": "    EffectKind::Restarted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "opened_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_profile_state": {
+      "defect": "Keeps the old link and disk profile after publishing the change.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "    *current = requested;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "profile_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_profile_rates": {
+      "defect": "Arms the disk for a crash during an ordinary profile change.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "current.disk.on_disk(), EffectKind::ProfileSet",
+          "replace": "current.disk.at_crash().on_disk(), EffectKind::ProfileSet"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "profile_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_profile_event": {
+      "defect": "Records a profile change as a healed link.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "current.disk.on_disk(), EffectKind::ProfileSet",
+          "replace": "current.disk.on_disk(), EffectKind::LinkHealed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "profile_effect",
           "category": "postcondition not satisfied"
         }
       ]

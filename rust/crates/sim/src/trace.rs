@@ -1,6 +1,8 @@
 //! What a simulation did, in order.
 #![allow(unexpected_cfgs)]
 
+use crate::faults::FaultProfile;
+
 #[cfg(not(verus_keep_ghost))]
 use std::time::Duration;
 #[cfg(verus_keep_ghost)]
@@ -16,6 +18,11 @@ pub open spec fn end_mismatch(common: usize, left: usize, right: usize) -> Optio
 // lean-link: sim_values = RTDB.Serve.SimValues.stillRunning
 pub open spec fn survives_work(running: bool, lost_power: bool) -> bool {
     running && !lost_power
+}
+
+// lean-link: sim_values = RTDB.Serve.SimValues.liveAfterOpen
+pub open spec fn live_after_open(running: bool, succeeded: bool) -> bool {
+    running || succeeded
 }
 }
 
@@ -74,6 +81,29 @@ pub struct Effect {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        *final(running) == Some(session),
+        crate::link::can_reach(false, final(running).is_some()),
+        out == EffectKind::Opened,
+))]
+pub(crate) fn opened_effect<T>(running: &mut Option<T>, session: T) -> EffectKind {
+    *running = Some(session);
+    EffectKind::Opened
+}
+
+/// The link and disk must use the same profile when the change becomes visible.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        *final(current) == requested,
+        final(current).disk.applied(out.0),
+        out.1 == EffectKind::ProfileSet,
+))]
+pub(crate) fn profile_effect(current: &mut FaultProfile, requested: FaultProfile) -> (rtdb_embedded::DiskFaults, EffectKind) {
+    *current = requested;
+    (current.disk.on_disk(), EffectKind::ProfileSet)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
         *final(current) == cut,
         (out == EffectKind::LinkHealed) <==> crate::link::can_reach(*final(current), true),
         out == if cut { EffectKind::LinkCut } else { EffectKind::LinkHealed },
@@ -113,10 +143,12 @@ pub(crate) fn power_effect<T>(running: &mut Option<T>, lost_power: bool) -> Opti
 
 /// Only a successful reopen publishes a session and a restart event.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match opened {
-        Ok(session) => *final(running) == Some(session) && out == Ok(EffectKind::Restarted),
-        Err(error) => *final(running) == *old(running) && out == Err(error),
-    },
+    ensures
+        final(running).is_some() <==> live_after_open(old(running).is_some(), opened.is_ok()),
+        match opened {
+            Ok(session) => *final(running) == Some(session) && out == Ok(EffectKind::Restarted),
+            Err(error) => *final(running) == *old(running) && out == Err(error),
+        },
 ))]
 pub(crate) fn restart_effect<T, E>(running: &mut Option<T>, opened: Result<T, E>) -> Result<EffectKind, E> {
     match opened {
@@ -201,6 +233,20 @@ impl EffectTrace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn initial_open_and_profile_changes_publish_the_installed_values() {
+        let mut running = None;
+        assert_eq!(opened_effect(&mut running, 7), EffectKind::Opened);
+        assert_eq!(running, Some(7));
+        let mut current = FaultProfile::calm();
+        for requested in [FaultProfile::rough(), FaultProfile::calm()] {
+            let (rates, event) = profile_effect(&mut current, requested);
+            assert_eq!(current, requested);
+            assert_eq!(rates, requested.disk.on_disk());
+            assert_eq!(event, EffectKind::ProfileSet);
+        }
+    }
 
     #[test]
     fn a_failed_reopen_after_power_loss_keeps_the_session_down() {
