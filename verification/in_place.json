@@ -22583,6 +22583,27 @@
           "find": "            Self::RowExpiry => true,\n            _ => false,",
           "replace": "            Self::RowExpiry => true,\n            _ => true,",
           "defect": "An arm for any kind moves the item that stands to its own time."
+        },
+        "an_erasure_due_follows_its_database": {
+          "function": "rtdb_cell::maintenance::due_kind::DueKind::follows_database",
+          "file": "rust/crates/cell/src/maintenance/due_kind.rs",
+          "find": "Self::ScopeJob | Self::IndexActivation => true,",
+          "replace": "Self::ScopeJob | Self::IndexActivation => false,",
+          "defect": "Leaves the work of a database behind when it moves."
+        },
+        "a_register_disposal_outlives_the_disposal": {
+          "function": "rtdb_cell::maintenance::due_kind::DueKind::outlives_disposal",
+          "file": "rust/crates/cell/src/maintenance/due_kind.rs",
+          "find": "Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => true,",
+          "replace": "Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => false,",
+          "defect": "Drops the clean-up that follows a disposal."
+        },
+        "a_failure_is_told_at_its_first_time": {
+          "function": "rtdb_cell::maintenance::due_kind::Told::tells",
+          "file": "rust/crates/cell/src/maintenance/due_kind.rs",
+          "find": "if failing < self.after {",
+          "replace": "if failing <= self.after {",
+          "defect": "Tells of a failure only after its first time to tell has passed."
         }
       }
     },
@@ -22918,6 +22939,20 @@
           "find": "    !fences\n",
           "replace": "    true\n",
           "defect": "Give out the feed key of an id that is only fenced."
+        },
+        "an_exit_that_was_not_won_says_so": {
+          "function": "rtdb_cell_custody::pools::give_up::GiveUp::on",
+          "file": "rust/crates/cell-custody/src/pools/give_up.rs",
+          "find": "(Stage::Winning, Told::NotWon) => Next::Done(Err(Stays::NotWon))",
+          "replace": "(Stage::Winning, Told::NotWon) => Next::Done(Ok(()))",
+          "defect": "Ends a node whose exit another node won."
+        },
+        "a_break_that_lasted_long_enough_is_asked_about": {
+          "function": "rtdb_cell_custody::pools::give_up::begin",
+          "file": "rust/crates/cell-custody/src/pools/give_up.rs",
+          "find": "if failing >= GIVE_UP_AFTER_MILLIS {\n        Next::Ask",
+          "replace": "if failing > GIVE_UP_AFTER_MILLIS {\n        Next::Ask",
+          "defect": "Stays although the break lasted exactly long enough."
         }
       }
     },
@@ -27744,6 +27779,27 @@
           "find": "    pub fn at(self) -> u64 {\n        match self {\n            FeedEnd::Retired { floor } => floor,\n            FeedEnd::Cut { head } => head,",
           "replace": "    pub fn at(self) -> u64 {\n        match self {\n            FeedEnd::Retired { floor } => floor,\n            FeedEnd::Cut { .. } => 0,",
           "defect": "Sends the reader of a cut feed back to the start."
+        },
+        "an_erased_series_that_is_gone_has_no_name": {
+          "function": "rtdb_changes::changes::told::names_series",
+          "file": "rust/crates/changes/src/changes/told.rs",
+          "find": "(seen.stands || !seen.erased) }",
+          "replace": "(seen.stands || seen.erased) }",
+          "defect": "Names a series that was erased and stands no more."
+        },
+        "an_end_in_part_is_not_told": {
+          "function": "rtdb_changes::changes::told::told_of_end",
+          "file": "rust/crates/changes/src/changes/told.rs",
+          "find": "pub fn told_of_end(visible: bool, ended: bool, whole: bool) -> bool { ended || (visible && whole) }",
+          "replace": "pub fn told_of_end(visible: bool, ended: bool, whole: bool) -> bool { ended || visible || whole }",
+          "defect": "Tells of an end that was seen only in part."
+        },
+        "a_row_that_ended_is_deleted": {
+          "function": "rtdb_changes::changes::told::told_of_put",
+          "file": "rust/crates/changes/src/changes/told.rs",
+          "find": "seen.ended { PutTold::Delete }",
+          "replace": "seen.ended { PutTold::Erased }",
+          "defect": "Tells of a row that ended as one that was erased."
         }
       }
     },
@@ -33465,6 +33521,34 @@
           "find": "    len <= MAX_RAW_KEY_BYTES\n}",
           "replace": "    len < MAX_RAW_KEY_BYTES\n}",
           "defect": "Refuses the uncompressed point of a P-256 key."
+        },
+        "a_head_ends_with_its_number": {
+          "function": "rtdb_crypto::cbor::put_head",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "proof! { assert(out@ =~= old(out)@ + head(kind, n)); }\n}",
+          "replace": "proof! { assert(out@ =~= old(out)@ + head(kind, n)); }\n    out.push(0);\n}",
+          "defect": "Leaves a stray byte behind a head."
+        },
+        "a_part_ends_with_its_bytes": {
+          "function": "rtdb_crypto::cbor::put_part",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "proof! { assert(out@ =~= old(out)@ + part(kind, bytes@)); }\n}",
+          "replace": "proof! { assert(out@ =~= old(out)@ + part(kind, bytes@)); }\n    out.push(0);\n}",
+          "defect": "Leaves a stray byte behind a part."
+        },
+        "a_header_names_its_algorithm_and_domain": {
+          "function": "rtdb_crypto::envelope_step::header_of",
+          "file": "rust/crates/crypto/src/envelope_step.rs",
+          "find": "domain.spec_bytes())); }\n    out\n",
+          "replace": "domain.spec_bytes())); }\n    Vec::new()\n",
+          "defect": "Protects an empty header."
+        },
+        "a_short_digest_keeps_its_order": {
+          "function": "rtdb_crypto::keyed_message::first_sixteen",
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "digest@.take(16)); }\n    first\n}",
+          "replace": "digest@.take(16)); }\n    [\n        two[0], two[1], two[2], two[3], one[0], one[1], one[2], one[3],\n        three[0], three[1], three[2], three[3], digest[12], digest[13], digest[14], digest[15],\n    ]\n}",
+          "defect": "Changes the first two words of a digest."
         }
       }
     },
@@ -72279,6 +72363,48 @@
           "file": "rust/crates/identity-records/src/issuer_records/accounts_step.rs",
           "find": "    limit <= MAX_PAGE_SIZE\n",
           "replace": "    limit < MAX_PAGE_SIZE\n"
+        },
+        "the_second_log_has_a_key_of_its_own": {
+          "function": "rtdb_identity_records::issuer_records::pool_domain::pool_domain_step::memory_log_keys",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
+          "find": "if replica { \"memory:log-secondary\" }",
+          "replace": "if replica { \"memory:log-primary\" }",
+          "defect": "Gives the second log the key of the first."
+        },
+        "the_log_registers_have_a_name_of_their_own": {
+          "function": "rtdb_identity_records::issuer_records::pool_domain::pool_domain_step::memory_log_registers",
+          "file": "rust/crates/identity-records/src/issuer_records/pool_domain_step.rs",
+          "find": "    \"memory:logkeeper\"\n",
+          "replace": "    \"memory:log-primary\"\n",
+          "defect": "Names the registers of the log after its first key."
+        },
+        "a_foreign_name_is_not_understood": {
+          "function": "rtdb_identity_records::names_step::all_understood",
+          "file": "rust/crates/identity-records/src/names_step.rs",
+          "find": "assert(names@[at as int] is Foreign || names@[at as int] is Unreadable); }\n            return false;",
+          "replace": "assert(names@[at as int] is Foreign || names@[at as int] is Unreadable); }\n            return true;",
+          "defect": "Takes a list with a foreign name for one that it understands."
+        },
+        "a_text_with_a_slash_has_two_parts": {
+          "function": "rtdb_identity_records::names_step::at_slash",
+          "file": "rust/crates/identity-records/src/names_step.rs",
+          "find": "return Some((before, rest));",
+          "replace": "return None;",
+          "defect": "Finds no slash in a text that has one."
+        },
+        "a_data_pool_with_a_domain_is_placed_in_it": {
+          "function": "rtdb_identity_records::names_step::placement",
+          "file": "rust/crates/identity-records/src/names_step.rs",
+          "find": "(PoolKind::Data, true, false) => Some(Placement::Domain)",
+          "replace": "(PoolKind::Data, true, false) => Some(Placement::Nothing)",
+          "defect": "Places a data pool nowhere although it has a domain."
+        },
+        "an_ingress_name_makes_an_ingress_pool": {
+          "function": "rtdb_identity_records::subject_step::pool_tag_from_name",
+          "file": "rust/crates/identity-records/src/subject_step.rs",
+          "find": "PoolTag::Ingress\n    } else {",
+          "replace": "PoolTag::Control\n    } else {",
+          "defect": "Takes an ingress pool for the control pool."
         }
       }
     },
@@ -99357,6 +99483,34 @@
           "file": "rust/crates/read-token/src/token_place.rs",
           "find": "now < expires_at }",
           "replace": "now <= expires_at }"
+        },
+        "a_token_of_another_place_has_no_rest": {
+          "function": "rtdb_read_token::token_place::after",
+          "file": "rust/crates/read-token/src/token_place.rs",
+          "find": "!= head@[at as int]); }\n            return None;",
+          "replace": "!= head@[at as int]); }\n            return Some(bytes);",
+          "defect": "Takes bytes that begin otherwise for bytes behind the head."
+        },
+        "the_reader_it_was_sealed_for_is_its_reader": {
+          "function": "rtdb_read_token::token_place::of_reader",
+          "file": "rust/crates/read-token/src/token_place.rs",
+          "find": "            true\n        }\n        None => {",
+          "replace": "            false\n        }\n        None => {",
+          "defect": "Refuses the reader that the token was sealed for."
+        },
+        "a_token_reads_its_generation": {
+          "function": "rtdb_read_token::token_place::read",
+          "file": "rust/crates/read-token/src/token_place.rs",
+          "find": "    Some((generation, record))\n}",
+          "replace": "    Some((0, record))\n}",
+          "defect": "Reads every token as one of the first generation."
+        },
+        "a_written_token_holds_its_parts": {
+          "function": "rtdb_read_token::token_place::written",
+          "file": "rust/crates/read-token/src/token_place.rs",
+          "find": "    bytes\n}",
+          "replace": "    Vec::new()\n}",
+          "defect": "Writes an empty token."
         }
       }
     },
@@ -102665,6 +102819,48 @@
           "find": "matches!(self, Self::Cas | Self::CasThenDelete)",
           "replace": "matches!(self, Self::Cas)",
           "defect": "Refuses to replace a record that may be deleted later."
+        },
+        "an_owner_keeps_its_segment": {
+          "function": "rtdb_register_schema::register::family::Owner::__from_macro_segment",
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "        Self { segment }\n",
+          "replace": "        Self { segment: \"\" }\n",
+          "defect": "Drops the key segment of an owner."
+        },
+        "a_family_tells_its_name": {
+          "function": "rtdb_register_schema::register::family::RegisterFamily::family",
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "{ self.family }",
+          "replace": "{ \"\" }",
+          "defect": "Gives every register family one empty name."
+        },
+        "a_family_tells_its_format": {
+          "function": "rtdb_register_schema::register::family::RegisterFamily::format",
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "pub const fn format(self) -> u32 { self.format }",
+          "replace": "pub const fn format(self) -> u32 { 0 }",
+          "defect": "Tells format version zero of every family."
+        },
+        "a_family_tells_its_grant_class": {
+          "function": "rtdb_register_schema::register::family::RegisterFamily::grant_class",
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "pub const fn grant_class(self) -> GrantClass { self.grant_class }",
+          "replace": "pub const fn grant_class(self) -> GrantClass { GrantClass::DomainMutable }",
+          "defect": "Lets a grant for domains stand for every family."
+        },
+        "a_family_tells_its_owner": {
+          "function": "rtdb_register_schema::register::family::RegisterFamily::owner",
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "pub const fn owner(self) -> Owner { self.owner }",
+          "replace": "pub const fn owner(self) -> Owner { Owner { segment: \"\" } }",
+          "defect": "Names no owner for any family."
+        },
+        "a_scope_ends_before_what_follows": {
+          "function": "rtdb_register_schema::register::key_step::scope_end",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "key[rest] == b'/' { Some(end) } else { None }",
+          "replace": "key[rest] == b'/' { None } else { Some(end) }",
+          "defect": "Finds the scope only where the key goes on otherwise."
         }
       }
     },
@@ -105416,6 +105612,27 @@
           "find": "Self { next: 0 }",
           "replace": "Self { next: u64::MAX }",
           "defect": "Starts the nonces of a frame at the last one."
+        },
+        "a_nonce_ends_with_its_ordinal": {
+          "function": "rtdb_seal::chunk_nonce::chunk_nonce",
+          "file": "rust/crates/seal/src/chunk_nonce.rs",
+          "find": "    out\n}",
+          "replace": "    [word[0], word[1], word[2], word[3], word[4], word[5], word[6], word[7], 0, 0, 0, 0]\n}",
+          "defect": "Puts the ordinal of a chunk before the padding of its nonce."
+        },
+        "a_part_ends_where_its_length_says": {
+          "function": "rtdb_seal::place::Place::push",
+          "file": "rust/crates/seal/src/place.rs",
+          "find": "framed_layout(part@));\n        }\n    }",
+          "replace": "framed_layout(part@));\n        }\n        self.encoded.push(0);\n    }",
+          "defect": "Leaves a stray byte behind a framed part."
+        },
+        "a_chunk_is_sealed_at_its_place": {
+          "function": "rtdb_seal::place::chunk_place",
+          "file": "rust/crates/seal/src/place.rs",
+          "find": "    place.encoded\n}",
+          "replace": "    Vec::new()\n}",
+          "defect": "Seals every chunk at one empty place."
         }
       }
     },
@@ -110652,6 +110869,55 @@
           "find": " || (byte >= b'0' && byte <= b'9') || byte == b'_'\n",
           "replace": " || (byte >= b'0' && byte <= b'9')\n",
           "defect": "Leaves the underscore out of the bytes of an unquoted name."
+        },
+        "two_equal_spellings_are_not_distinct": {
+          "function": "rtdb_sql_ident::lexicon::spellings_distinct",
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "                return false;\n            }\n            b += 1;",
+          "replace": "                return true;\n            }\n            b += 1;",
+          "defect": "Accepts a list that spells one word twice."
+        },
+        "a_strict_name_ends_the_text": {
+          "function": "rtdb_sql_ident::qualified::parse_qualified_bytes",
+          "file": "rust/crates/sql-ident/src/qualified.rs",
+          "find": "bytes.len() && strict {\n            return None;",
+          "replace": "bytes.len() && strict {\n            return Some(names);",
+          "defect": "Accepts a strict name with other text behind it."
+        },
+        "a_quoted_name_ends_behind_its_quote": {
+          "function": "rtdb_sql_ident::quoting::read_quoted",
+          "file": "rust/crates/sql-ident/src/quoting.rs",
+          "find": "return Some((name, i + 1));",
+          "replace": "return Some((name, i));",
+          "defect": "Ends a quoted name before its closing quote."
+        },
+        "a_folded_word_keeps_its_bytes": {
+          "function": "rtdb_sql_ident::unquoted::fold",
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "assert(out@ =~= folded(raw@));\n    }\n    out\n",
+          "replace": "assert(out@ =~= folded(raw@));\n    }\n    Vec::new()\n",
+          "defect": "Folds every word to nothing."
+        },
+        "a_folded_range_keeps_its_bytes": {
+          "function": "rtdb_sql_ident::unquoted::fold_range",
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "end as int)));\n    }\n    out\n",
+          "replace": "end as int)));\n    }\n    Vec::new()\n",
+          "defect": "Folds every range to nothing."
+        },
+        "spaces_are_passed_over": {
+          "function": "rtdb_sql_ident::unquoted::skip_spaces",
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "is_space(text[at]) {\n        at += 1;\n    }\n    at\n",
+          "replace": "is_space(text[at]) {\n        at += 1;\n    }\n    from\n",
+          "defect": "Stays in front of the spaces."
+        },
+        "a_word_goes_on_to_its_end": {
+          "function": "rtdb_sql_ident::unquoted::word_end",
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "is_in_word(text[at]) {\n        at += 1;\n    }\n    at\n",
+          "replace": "is_in_word(text[at]) {\n        at += 1;\n    }\n    from + 1\n",
+          "defect": "Ends every word behind its first letter."
         }
       }
     },
@@ -118978,6 +119244,13 @@
           "find": "Ruling::Keep => Judged::Kept(held),",
           "replace": "Ruling::Keep => Judged::Kept(None),",
           "defect": "Loses the record that the step keeps."
+        },
+        "a_refusal_is_not_a_missing_answer": {
+          "function": "rtdb_store::register::answer_step::Answer::is_missing",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "{ matches!(self, Self::Unanswered) }",
+          "replace": "{ matches!(self, Self::Unanswered | Self::Refused) }",
+          "defect": "Takes a refused send for one that nobody answered."
         }
       }
     },
@@ -121271,6 +121544,20 @@
           "file": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs",
           "find": "Kind::Gauge | Kind::Timer | Kind::Summary => false,",
           "replace": "Kind::Gauge | Kind::Timer | Kind::Summary => true,"
+        },
+        "an_exporter_that_finishes_is_closing": {
+          "function": "rtdb_telemetry::metric_export::stepping::Stepping::is_closing",
+          "file": "rust/crates/telemetry/src/metric_export/stepping.rs",
+          "find": "matches!(self, Self::Finishing | Self::Closing)",
+          "replace": "matches!(self, Self::Closing)",
+          "defect": "Does not count the last partial step as a part of the close."
+        },
+        "the_last_step_is_followed_by_the_close": {
+          "function": "rtdb_telemetry::metric_export::stepping::Stepping::turn",
+          "file": "rust/crates/telemetry/src/metric_export/stepping.rs",
+          "find": "(Self::Finishing, SteppingEvent::Done) => Self::Closing",
+          "replace": "(Self::Finishing, SteppingEvent::Done) => Self::Ended",
+          "defect": "Ends the exporter before it is closed."
         }
       }
     },
@@ -123434,6 +123721,34 @@
           "find": "ceiling.0 & self.0 == self.0",
           "replace": "ceiling.0 & self.0 != 0",
           "defect": "Takes a set that shares one right with the ceiling for one below it."
+        },
+        "an_access_shows_all_its_bits": {
+          "function": "rtdb_trust::access::bits::Access::bits",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "pub const fn bits(self) -> u16 { self.0 }",
+          "replace": "pub const fn bits(self) -> u16 { 0 }",
+          "defect": "Shows every access as one without rights."
+        },
+        "a_right_set_shows_all_its_bits": {
+          "function": "rtdb_trust::rights::set::RightSet::bits",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "pub const fn bits(self) -> u16 { self.0 }",
+          "replace": "pub const fn bits(self) -> u16 { self.0 & 1 }",
+          "defect": "Shows no right of a set but the first."
+        },
+        "a_set_of_one_right_is_not_empty": {
+          "function": "rtdb_trust::rights::set::RightSet::is_empty",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "pub const fn is_empty(self) -> bool { self.0 == 0 }",
+          "replace": "pub const fn is_empty(self) -> bool { self.0 <= 1 }",
+          "defect": "Takes a set with the first right alone for an empty one."
+        },
+        "an_operator_write_is_a_write": {
+          "function": "rtdb_trust::operator_step::OperatorEffect::is_write",
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "find": "        matches!(self, Self::Write)\n",
+          "replace": "        !matches!(self, Self::Write)\n",
+          "defect": "Takes a write of an operator for a read, and a read for a write."
         }
       },
       "areas_only": [
@@ -129577,6 +129892,34 @@
           "find": "    } else if tag == 4 {\n        Fixed::Lapsed\n",
           "replace": "    } else if tag == 4 {\n        Fixed::Ticket\n",
           "defect": "Tells a caller whose turn lapsed that its ticket was never good."
+        },
+        "a_suspended_writer_admits_erasure": {
+          "function": "rtdb_tx_contract::writer_admission::scope_step::admits",
+          "file": "rust/crates/tx-contract/src/writer_admission/scope_step.rs",
+          "find": "    erasure || !suspended\n",
+          "replace": "    erasure && !suspended\n",
+          "defect": "Refuses an erasure while the writer is suspended."
+        },
+        "an_erasure_needs_the_grant_for_it": {
+          "function": "rtdb_tx_contract::writer_admission::scope_step::grant_covers",
+          "file": "rust/crates/tx-contract/src/writer_admission/scope_step.rs",
+          "find": "    !uses_erasure || erases\n",
+          "replace": "    uses_erasure || erases\n",
+          "defect": "Lets a grant without erasure cover one."
+        },
+        "a_scope_in_force_is_not_stale_while_suspended": {
+          "function": "rtdb_tx_contract::writer_admission::scope_step::scope_verdict",
+          "file": "rust/crates/tx-contract/src/writer_admission/scope_step.rs",
+          "find": "if admits(suspended, erasure) { ScopeVerdict::Admitted } else { ScopeVerdict::Suspended }",
+          "replace": "if admits(suspended, erasure) { ScopeVerdict::Admitted } else { ScopeVerdict::Stale }",
+          "defect": "Calls the scope in force stale while its writer is suspended."
+        },
+        "a_suspended_seat_commits_erasures_alone": {
+          "function": "rtdb_tx_contract::writer_admission::seat_grant::WriterAdmission::allows_commit",
+          "file": "rust/crates/tx-contract/src/writer_admission/seat_grant.rs",
+          "find": "admits(self.is_suspended(), erasure)",
+          "replace": "admits(self.is_suspended(), !erasure)",
+          "defect": "Lets a suspended seat commit all but erasures."
         }
       },
       "areas_only": [
@@ -136955,6 +137298,20 @@
           "find": "None => Err(Outside::NoField),",
           "replace": "None => Err(Outside::Extension),",
           "defect": "Calls an unknown field an extension."
+        },
+        "a_copy_holds_the_bytes": {
+          "function": "rtdb_wire::error_codec::table::copied",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "proof! { assert(out@ =~= bytes@); }\n    out\n",
+          "replace": "proof! { assert(out@ =~= bytes@); }\n    Vec::new()\n",
+          "defect": "Copies nothing."
+        },
+        "a_charge_stops_at_the_greatest": {
+          "function": "rtdb_wire::fields_rule::charge_each",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "memory.saturating_add(each)",
+          "replace": "memory.wrapping_add(each)",
+          "defect": "Starts the charged memory again from zero past the greatest number."
         }
       },
       "features": [
@@ -142416,6 +142773,48 @@
           "find": "        (Some(now), Some(then)) => now == then,",
           "replace": "        (Some(now), Some(then)) => now >= then,",
           "defect": "Accepts a newer inherited birth as the original one."
+        },
+        "a_lane_raised_to_the_fence_is_fenced": {
+          "function": "rtdb_writer_retention::floor_step::fenced_lane",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "Some(raised) => raised <= fence,",
+          "replace": "Some(raised) => raised < fence,",
+          "defect": "Frees a lane that was raised only to its fence."
+        },
+        "a_recorded_time_holds_the_time_back": {
+          "function": "rtdb_writer_retention::floor_step::held_time",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "if let Some(at) = recorded {\n        if at < floor",
+          "replace": "if let Some(at) = recorded {\n        if at > floor",
+          "defect": "Lets the held time pass a recorded time."
+        },
+        "an_opening_is_not_held_at_itself": {
+          "function": "rtdb_writer_retention::floor_step::holds_opening",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "floor <= at && at < opening",
+          "replace": "floor <= at && at <= opening",
+          "defect": "Holds an opening for a time recorded at it."
+        },
+        "a_raised_floor_does_not_fall": {
+          "function": "rtdb_writer_retention::floor_step::kept_floor",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "        i += 1;\n    }\n    match raised {\n        Some(raised) => if held < raised { raised } else { held }",
+          "replace": "        i += 1;\n    }\n    match raised {\n        Some(raised) => if held < raised { held } else { raised }",
+          "defect": "Lets the kept floor fall below the raised one."
+        },
+        "a_birth_lowers_the_lane": {
+          "function": "rtdb_writer_retention::floor_step::lowest_lane",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "    held\n}",
+          "replace": "    after\n}",
+          "defect": "Passes over every birth when it looks for the lowest lane."
+        },
+        "a_position_is_past_its_birth_too": {
+          "function": "rtdb_writer_retention::floor_step::past_opening",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "position > opening && position > birth",
+          "replace": "position > opening || position > birth",
+          "defect": "Takes a position before the birth for one of its own."
         }
       }
     },
