@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for joins over held relations, the pages of a series catalog, series checkpoints, kept views, instant series reads and refused scan pages.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/query/join_read.rs",
     "rust/crates/typed-model/src/query/join_read.rs",
     "rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs",

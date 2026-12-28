@@ -1,10 +1,9 @@
-//! Cross-step algebraic laws for the four typed & typed-memory decision state machines.
+//! Cross-step algebraic laws for typed reads, submits and memory tables.
 
 use crate::memory_step::{
     FeedBoundsVerdict, GlobalGenGate, MaskedDeleteAction, MaskedPutAction, PutOriginDecision,
     SliceFastPath,
 };
-use crate::ranked_state_step::{ClearRowVerdict, KeyColumnKind, PageGate, PartnerCapacity};
 use crate::read_step::{FailureSeverity, JoinProbeStep, MembershipTableCheck};
 use vstd::prelude::*;
 
@@ -45,54 +44,6 @@ pub fn drop_preserves_declarations(placed: bool, put: bool) {
     assert(!move_table);
     assert(relabel is Refuse);
     assert(first is Refuse);
-}
-
-/// In ranked-state page stepping, a poisoned state always takes priority over a restore.
-pub proof fn poisoned_beats_restore(poisoned: bool, restored: bool, gate: PageGate)
-    requires
-        poisoned ==> gate is Poisoned,
-        !poisoned && restored ==> gate is Restored,
-        !poisoned && !restored ==> gate is Proceed,
-    ensures
-        gate is Proceed ==> !poisoned && !restored,
-        gate is Restored ==> !poisoned && restored,
-{
-}
-
-/// Erasure units always invalidate a ranked row before any temporal check.
-pub proof fn units_invalidate_before_temporal(has_units: bool, is_always: bool, has_expiry: bool, v: ClearRowVerdict)
-    requires
-        has_units ==> v is ErasureInvalidated,
-        !has_units && (!is_always || has_expiry) ==> v is IndexVersionChanged,
-        !has_units && is_always && !has_expiry ==> v is Clear,
-    ensures
-        v is Clear ==> !has_units && is_always && !has_expiry,
-{
-}
-
-/// Join-key kind compatibility is symmetric across left and right key columns.
-pub proof fn join_key_compatibility_is_symmetric(left: KeyColumnKind, right: KeyColumnKind)
-    ensures
-        !(
-            (left is Utf8Id && (right is Id || right is Place))
-            || ((left is Id || left is Place) && right is Utf8Id)
-        ) == !(
-            (right is Utf8Id && (left is Id || left is Place))
-            || ((right is Id || right is Place) && left is Utf8Id)
-        ),
-{
-}
-
-/// Partner capacity degrades whenever either total rows or per-key fanout reaches its bound.
-pub proof fn partner_capacity_enforces_both_bounds(
-    total: usize, max_total: usize, fanout: usize, max_fanout: usize, cap: PartnerCapacity,
-)
-    requires
-        (total >= max_total || fanout >= max_fanout) ==> cap is Degrade,
-        (total < max_total && fanout < max_fanout) ==> cap is Admit,
-    ensures
-        cap is Admit ==> total < max_total && fanout < max_fanout,
-{
 }
 
 /// A final stage failure is never displaced by a waiting or absent failure.

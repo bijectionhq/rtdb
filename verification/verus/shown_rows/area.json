@@ -1,8 +1,6 @@
 {
-  "summary": "The rows and tuples of a live join, each held under the bytes that its columns show. The order of the bytes is proved lawful, so the contracts of the bags (`adjust`, `foreseen`, `consolidate_entry`) speak of the rows that ship, and two rows are one entry exactly where they show the same bytes. That two rows show the same bytes exactly where they are alike is proved in the area `value_bytes` (`equal_bytes_are_equal_rows`). Each kept tuple holds its columns once more as bytes, which are charged to `max_bytes`, so a view near its bound refuses earlier than one without them.",
+  "summary": "A stored row retains its bytes and value. The comparison of two shown rows depends only on their bytes and gives a lawful order.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/operators/maintained.rs",
-    "rust/crates/typed-engine/src/operators/maintained/relational.rs",
     "rust/crates/typed-model/src/count_contributors/row.rs"
   ],
   "flags": [
@@ -17,7 +15,6 @@
     "proof::shown::Shown::eq": "rust/crates/typed-model/src/maintained/shown.rs",
     "proof::shown::Shown::partial_cmp": "rust/crates/typed-model/src/maintained/shown.rs",
     "proof::shown::Shown::cmp": "rust/crates/typed-model/src/maintained/shown.rs",
-    "proof::laws::a_bag_counts_rows_by_their_bytes": "verification/verus/shown_rows/laws.rs",
     "proof::laws::a_row_comes_back_with_its_bytes": "verification/verus/shown_rows/laws.rs",
     "proof::laws::shown_rows_are_ordered": "verification/verus/shown_rows/laws.rs"
   },
@@ -136,7 +133,7 @@
       "expect": [
         {
           "file": "verification/verus/shown_rows/laws.rs",
-          "function": "a_bag_counts_rows_by_their_bytes",
+          "function": "shown_rows_are_ordered",
           "category": "assertion failed"
         }
       ]

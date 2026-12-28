@@ -6,7 +6,6 @@ verification/verus/attachment_access/proof.rs	carried::CellName	carrier	crate	Th
 verification/verus/attachment_access/proof.rs	carried::ExplicitCeilings	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/attachment_access/proof.rs	carried::TenantMember	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/attachment_access/proof.rs	carried::TenantSelectors	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
-verification/verus/byte_budget/proof.rs	top_k::RefillReason	model	crate	The real type has more reasons. The mounted code gives only this one
 verification/verus/conformance_checks/proof.rs	Applied	carrier	crate	The complete applied payload passes unchanged to receipt comparison.
 verification/verus/conformance_checks/proof.rs	ChangeEvent	carrier	crate	Each event retains its tag. Only a row supplies a change and the replacement metadata is opaque.
 verification/verus/conformance_checks/proof.rs	ChangePage	carrier	crate	The page passes through feed admission unchanged for the client to validate its cursor.

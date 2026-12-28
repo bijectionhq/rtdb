@@ -4,7 +4,6 @@
     "rust/crates/storage-encoding/src/tighter_limit.rs",
     "rust/crates/fold-persisted/src/read/capture.rs",
     "rust/crates/typed-model/src/operators/algebra.rs",
-    "rust/crates/typed-engine/src/temporal_join.rs",
     "rust/crates/log/src/database_scope.rs",
     "rust/crates/session/src/snapshot_token.rs"
   ],

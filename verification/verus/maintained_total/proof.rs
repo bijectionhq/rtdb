@@ -18,9 +18,6 @@ pub mod counts;
 #[path = "../../../rust/crates/storage-encoding/src/exact_sum.rs"]
 pub mod exact_sum;
 
-#[path = "../../../rust/crates/typed-engine/src/operators/maintained/publication.rs"]
-pub mod publication;
-
 pub(crate) mod maintained {
     pub(crate) use crate::counts::Refusal;
 }
