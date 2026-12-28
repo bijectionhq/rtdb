@@ -27,7 +27,7 @@ use rtdb_pool_feed::{COMMIT_POLL_PERIOD, DatabasePage, FeedChange, HEAD_READ_PER
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
-use commit_reads_step::{lands, next_flight, still_ends};
+use commit_reads_step::{absent_from_pass, clear_feed_keys, lands, next_flight, remaining_seats, still_ends};
 use commit_reads_w49_step::{Progress, advance};
 
 /// How many feed keys are kept. A key never changes, so they are only dropped for room.
@@ -108,7 +108,7 @@ impl CommitReads {
 
     pub(super) fn keep_feed_key(&self, db: Uuid, feed_key: Bytes) {
         let mut kept = self.feed_keys.lock();
-        if kept.len() >= FEED_KEYS {
+        if clear_feed_keys(kept.len(), FEED_KEYS) {
             kept.clear();
         }
         kept.insert(db, feed_key);
@@ -193,9 +193,9 @@ impl Known {
     fn leave(&mut self, keepers: &[KeeperId]) {
         for keeper in keepers {
             if let Some(held) = self.seats.get_mut(keeper) {
-                *held = held.saturating_sub(1);
-                if *held == 0 {
-                    self.seats.remove(keeper);
+                match remaining_seats(*held) {
+                    Some(left) => *held = left,
+                    None => { self.seats.remove(keeper); }
                 }
             }
         }
@@ -203,7 +203,7 @@ impl Known {
 
     /// Ends the pass. A database that neither it nor a subscriber came across is no longer in the pool.
     fn end(&mut self, complete: bool) {
-        let gone: Vec<Uuid> = self.open.iter().filter(|(_, seen)| seen.pass < self.pass).map(|(db, _)| *db).collect();
+        let gone: Vec<Uuid> = self.open.iter().filter(|(_, seen)| absent_from_pass(seen.pass, self.pass)).map(|(db, _)| *db).collect();
         for db in gone {
             self.learn(db, None);
         }

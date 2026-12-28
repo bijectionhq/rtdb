@@ -4103,15 +4103,15 @@ rust/crates/cell-custody/src/logkeeper_logs.rs	settle_open_claims	shell	reads th
 rust/crates/cell-custody/src/logkeeper_logs.rs	sources	shell	settling_pause decides how long the settler waits; the core decides what each piece of news does
 rust/crates/cell-custody/src/logkeeper_logs.rs	tier_error	shell	tells an input error of the tier from any other
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	drop	shell	removes the shared read only when lands identifies this flight
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	end	shell	forgets databases unseen in the pass and stores its completion verdict
+rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	end	shell	Forgets databases selected by absent_from_pass and records the pass verdict.
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	feed_key	shell	clones the cached feed key under its map lock
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	head	shell	shares reads of the same commit and gives the observed open members to the roster
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	join	shell	shares an existing read or registers a weak handle under next_flight's identifier
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	keep	shell	marks an unreadable database seen in this pass without replacing its keepers
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	keep_feed_key	shell	clears the cache at its capacity before inserting the feed key
+rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	keep_feed_key	shell	Applies clear_feed_keys under the cache lock before inserting the key.
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	keepers	shell	takes a turn when due and returns the roster after any page read
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	learn	shell	replaces a database's membership and adjusts the seat counts under the roster lock
-rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	leave	shell	decrements each departing keeper's seat count and removes empty entries
+rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	leave	shell	Updates or removes each keeper's entry according to remaining_seats.
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	new	shell	initializes empty shared reads, the roster locks and the in-flight map
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	open_members	shell	projects keeper IDs from an open head and returns none for sealed or ended heads
 rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs	page	shell	checks the cached end with still_ends, joins the keeper read and records a current page

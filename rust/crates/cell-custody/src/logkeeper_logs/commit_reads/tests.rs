@@ -190,6 +190,27 @@ fn unread() -> Anomaly { Anomaly::from_code(rtdb_cell_registers::errors::LOG_TIE
 
 fn told(keepers: &[KeeperId], complete: bool) -> KeeperRoster { KeeperRoster { keepers: keepers.to_vec(), complete } }
 
+#[test]
+fn feed_keys_clear_at_capacity() {
+    assert!(!clear_feed_keys(FEED_KEYS - 1, FEED_KEYS));
+    assert!(clear_feed_keys(FEED_KEYS, FEED_KEYS));
+    assert!(clear_feed_keys(FEED_KEYS + 1, FEED_KEYS));
+}
+
+#[test]
+fn forgetting_one_database_keeps_a_shared_keeper_until_the_last_seat_leaves() {
+    let mut known = Known::default();
+    known.learn(A, Some(vec![FIRST, SECOND]));
+    known.learn(B, Some(vec![FIRST]));
+    known.pass += 1;
+    known.keep(B);
+    known.end(false);
+    assert_eq!(known.roster(), told(&[FIRST], false));
+    assert_eq!(known.seats.get(&FIRST), Some(&1));
+    known.learn(B, None);
+    assert_eq!(known.roster(), told(&[], false));
+}
+
 #[tokio::test]
 async fn the_roster_is_complete_only_once_every_head_was_read() {
     let (roster, clock) = (Roster::new(), Moved::new());
