@@ -68,6 +68,7 @@
     "proof::cold_manifest_step::source_matches_entry": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
     "proof::cold_manifest_step::str_len_fits": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
     "proof::cold_manifest_step::time_bounds_valid": "rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs",
+    "proof::fold_meta_step::rewrite_cap_first": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
     "proof::fold_meta_step::carried_is_empty": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
     "proof::fold_meta_step::census_floor_timestamp": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
     "proof::fold_meta_step::closing_in_resolved_window": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
@@ -135,6 +136,23 @@
     "proof::zone_map_step::stored_events_is_empty": "rust/crates/format/src/zone_map/zone_map_step.rs"
   },
   "controls": {
+    "w10_fm_restore_units_priority": {
+      "defect": "A unit index jumps ahead of ordinary compaction without a restore, and a restore promotes unrelated tables.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "find": "accelerators || restored && units",
+          "replace": "accelerators || restored || units"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "function": "rewrite_cap_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_sliced_count_is_always_empty": {
       "defect": "The exclusive end of the count slice never advances.",
       "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs","find":"Some((at, end))","replace":"Some((at, at))"}],

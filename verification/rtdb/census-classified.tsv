@@ -15901,7 +15901,7 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	table	shell	gives back what `ta
 rust/crates/fold-persisted/src/meta/fold_meta.rs	tables	shell	gives back what `tables` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	tables_at_version	shell	gives back what `tables`, `new`, `head`, `database_id` answer for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	unaddressed	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/meta/fold_meta.rs	uncaps_first	shell	asks for an accelerator, or for an index of units after a restore
+rust/crates/fold-persisted/src/meta/fold_meta.rs	uncaps_first	shell	passes accelerator declarations, lineage restore evidence and unit table identity to rewrite_cap_first
 rust/crates/fold-persisted/src/meta/fold_meta.rs	uses_byte_keys	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	visibility	shell	gives the builtin rule or else the one of the definition at the head
 rust/crates/fold-persisted/src/meta/fold_meta.rs	visibility_columns	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds

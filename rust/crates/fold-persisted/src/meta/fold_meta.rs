@@ -584,7 +584,9 @@ impl DbHead {
     /// each capped file of unit index entries whole, since such a file carries no unit filter: behind compaction, which a busy
     /// database never finishes, that would have no end.
     pub fn uncaps_first(&self, table: &TableRef) -> bool {
-        self.declares_accelerators(table) || self.index.lineage.undid_versions() && rtdb_domain::typed_tables::is_units(table)
+        fold_meta_step::rewrite_cap_first(
+            self.declares_accelerators(table), self.index.lineage.undid_versions(), rtdb_domain::typed_tables::is_units(table),
+        )
     }
 
     pub fn ancestors(&self) -> &[Ancestor] { self.index.lineage.ancestors() }

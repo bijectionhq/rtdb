@@ -36157,6 +36157,7 @@
         "rtdb_fold_persisted::meta::clock::latest": "rust/crates/fold-persisted/src/meta/clock.rs",
         "rtdb_fold_persisted::meta::clock::order_time": "rust/crates/fold-persisted/src/meta/clock.rs",
         "rtdb_fold_persisted::meta::clock::predecessor": "rust/crates/fold-persisted/src/meta/clock.rs",
+        "rtdb_fold_persisted::meta::fold_meta_step::rewrite_cap_first": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
         "rtdb_fold_persisted::meta::fold_meta_step::carried_is_empty": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
         "rtdb_fold_persisted::meta::fold_meta_step::census_floor_timestamp": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
         "rtdb_fold_persisted::meta::fold_meta_step::closing_in_resolved_window": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
@@ -38466,6 +38467,13 @@
           "file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
           "find": "=> Ok((event, mark, refusal)),",
           "replace": "=> Err(refusal),"
+        },
+        "w10_fm_restore_units_priority": {
+          "function": "rtdb_fold_persisted::meta::fold_meta_step::rewrite_cap_first",
+          "file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+          "find": "accelerators || restored && units",
+          "replace": "accelerators || restored || units",
+          "defect": "A unit index jumps ahead of ordinary compaction without a restore, and a restore promotes unrelated tables."
         },
         "w10_fm_carried_empty_or": {
           "function": "rtdb_fold_persisted::meta::fold_meta_step::carried_is_empty",

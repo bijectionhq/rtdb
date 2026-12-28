@@ -4,7 +4,7 @@
 //! index-run propagation, `DefinedWire` variant routing, definition reachability
 //! and history windows, own-erase birth gates, ledger-erase reachability,
 //! erase-history equality, grouped-constraint sighting modes, census floor max,
-//! and register limit exceedance.
+//! cap rewrite priority, and register limit exceedance.
 //!
 //! `verification/verus/w10_ffcv_steps` mounts this file and `rust/crates/fold-persisted` verifies it in place.
 
@@ -57,6 +57,17 @@ pub fn count_range_check_verdict(
     } else {
         CountRangeVerdict::Ok
     }
+}
+
+/// Accelerators always need their capped files rewritten first.
+/// Unit indexes without accelerators need this priority only after a restore.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        accelerators ==> out,
+        !accelerators ==> (out <==> (restored && units)),
+))]
+pub(super) fn rewrite_cap_first(accelerators: bool, restored: bool, units: bool) -> bool {
+    accelerators || restored && units
 }
 
 /// Whether a `Carried` eviction record holds neither index runs nor count epochs.
@@ -224,4 +235,13 @@ pub fn census_floor_timestamp(witnessed_lo: Option<i64>, moment_time: i64) -> i6
 ))]
 pub fn register_limit_exceeded(count: usize, limit: usize) -> bool {
     count > limit
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn accelerators_have_priority_even_without_a_restore_or_a_unit_index() {
+    assert!(rewrite_cap_first(true, false, false));
+    assert!(!rewrite_cap_first(false, false, true));
+    assert!(!rewrite_cap_first(false, true, false));
+    assert!(rewrite_cap_first(false, true, true));
 }

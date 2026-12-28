@@ -106,7 +106,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "after a restore the files of unit index entries are rid of their caps before compaction": "self\\.declares_accelerators\\(table\\) \\|\\| self\\.undid_versions\\(\\) && rtdb_domain::typed_tables::is_units\\(table\\)"
+        "after a restore the files of unit index entries are rid of their caps before compaction": "fn uncaps_first\\(&self, table: &TableRef\\) -> bool \\{\\s*fold_meta_step::rewrite_cap_first\\(\\s*self\\.declares_accelerators\\(table\\),\\s*self\\.index\\.lineage\\.undid_versions\\(\\),\\s*rtdb_domain::typed_tables::is_units\\(table\\),\\s*\\)\\s*\\}"
       }
     },
     {
