@@ -7856,6 +7856,7 @@
         "rtdb_blob::object::walked::Walked::may_hold": "rust/crates/blob/src/object/walked.rs",
         "rtdb_blob::object::walked::Walked::new": "rust/crates/blob/src/object/walked.rs",
         "rtdb_blob::object::walked::Walked::seen": "rust/crates/blob/src/object/walked.rs",
+        "rtdb_blob::object::walked::Walked::seen_mut": "rust/crates/blob/src/object/walked.rs",
         "rtdb_blob::object::walked::Walked::whole": "rust/crates/blob/src/object/walked.rs",
         "rtdb_blob::object::walked::Walked::without_cause": "rust/crates/blob/src/object/walked.rs",
         "rtdb_blob::probe::probe_step::add_count": "rust/crates/blob/src/probe_step.rs",

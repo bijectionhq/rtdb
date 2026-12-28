@@ -17,6 +17,7 @@
     "proof::walked::Walked::whole": "rust/crates/blob/src/object/walked.rs",
     "proof::walked::Walked::is_gapped": "rust/crates/blob/src/object/walked.rs",
     "proof::walked::Walked::seen": "rust/crates/blob/src/object/walked.rs",
+    "proof::walked::Walked::seen_mut": "rust/crates/blob/src/object/walked.rs",
     "proof::walked::Walked::map": "rust/crates/blob/src/object/walked.rs",
     "proof::walked::Walked::without_cause": "rust/crates/blob/src/object/walked.rs",
     "proof::walked::Walked::may_hold": "rust/crates/blob/src/object/walked.rs",
@@ -33,6 +34,23 @@
     "proof::laws::an_accepted_range_is_the_asked_one": "verification/verus/blob_evidence/laws.rs"
   },
   "controls": {
+    "editing_names_repairs_a_gap": {
+      "defect": "The mutable loan promises that adding names makes even a gapped walk whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "final(self).gap() == old(self).gap()",
+          "replace": "final(self).gap() is None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "function": "seen_mut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "another_object_is_taken_as_published": {
       "defect": "An object of the same size with other bytes is taken as the publication of the caller.",
       "mutate": [

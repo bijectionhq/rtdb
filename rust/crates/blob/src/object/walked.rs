@@ -50,14 +50,6 @@ impl<T: Default, G> Default for Walked<T, G> {
     fn default() -> Self { Self::new(T::default(), None) }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-impl<T, G> Walked<T, G> {
-    pub fn seen_mut(&mut self) -> &mut T {
-        match self { Self::Whole(seen) | Self::Gapped(seen, _) => seen }
-    }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T, G> Walked<T, G> {
     /// What was collected, followed as far as `gap` allowed.
@@ -91,6 +83,19 @@ impl<T, G> Walked<T, G> {
         match self { Self::Whole(seen) | Self::Gapped(seen, _) => seen }
     }
 
+    /// Editing the collected names cannot repair a missing link or change its cause.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        *out == old(self).names(),
+        final(self).names() == *final(out),
+        final(self).gap() == old(self).gap(),
+    ))]
+    pub fn seen_mut(&mut self) -> &mut T {
+        match self {
+            Self::Whole(seen) => seen,
+            Self::Gapped(seen, _) => seen,
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires derive.requires((self.names(),)),
         ensures out.gap() == self.gap(), derive.ensures((self.names(),), out.names()),
@@ -121,6 +126,16 @@ impl<G> Walked<bool, G> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editing_names_preserves_the_original_gap() {
+        let mut whole = Walked::<u32, &str>::Whole(2);
+        let mut gapped = Walked::Gapped(2, "missing");
+        *whole.seen_mut() += 1;
+        *gapped.seen_mut() += 1;
+        assert_eq!(whole.whole(), Ok(3));
+        assert_eq!(gapped, Walked::Gapped(3, "missing"));
+    }
 
     #[test]
     fn a_gap_never_proves_an_absence() {
