@@ -1,10 +1,42 @@
-//! The length passed to register validation after a nonempty body chunk.
+//! Register read failures, cumulative chunk sizes and final length agreement.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+pub(super) enum ReadFailure {
+    Denied,
+    Absent,
+    Unavailable,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Denied <==> denied,
+        out is Absent <==> !denied && status == Some(404) && no_such_key,
+        out is Unavailable <==> !denied && (status != Some(404) || !no_such_key),
+))]
+pub(super) fn read_failure(status: Option<u16>, denied: bool, no_such_key: bool) -> ReadFailure {
+    if denied {
+        ReadFailure::Denied
+    } else if matches!(status, Some(404)) && no_such_key {
+        ReadFailure::Absent
+    } else {
+        ReadFailure::Unavailable
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (declared matches Some(size) && size as int == received as int),
+))]
+pub(super) fn complete_length(declared: Option<i64>, received: usize) -> bool {
+    match declared {
+        Some(size) => size as i128 == received as i128,
+        None => false,
+    }
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {

@@ -1,5 +1,5 @@
 {
-  "summary": "Cumulative S3 register lengths across nonempty chunks and both representation limits.",
+  "summary": "S3 register denial and absence, cumulative chunk sizes and exact final length.",
   "caller_sources": [
     "rust/crates/s3/src/registers.rs"
   ],
@@ -11,7 +11,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::registers_w44_step::complete_length": "rust/crates/s3/src/registers/registers_w44_step.rs",
     "proof::registers_w44_step::extended_size": "rust/crates/s3/src/registers/registers_w44_step.rs",
+    "proof::registers_w44_step::read_failure": "rust/crates/s3/src/registers/registers_w44_step.rs",
     "proof::laws::split_preserves_length": "verification/verus/w44_a08_steps/laws.rs",
     "proof::laws::overflow_persists": "verification/verus/w44_a08_steps/laws.rs"
   },
@@ -29,6 +31,40 @@
         {
           "file": "rust/crates/s3/src/registers/registers_w44_step.rs",
           "function": "extended_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "s3-complete-length": {
+      "defect": "Accepts a truncated register body.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/registers/registers_w44_step.rs",
+          "find": "Some(size) => size as i128 == received as i128,",
+          "replace": "Some(size) => size as i128 >= received as i128,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/registers/registers_w44_step.rs",
+          "function": "complete_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "s3-read-failure": {
+      "defect": "Reports NoSuchKey as absence even when the response is an outage.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/registers/registers_w44_step.rs",
+          "find": "matches!(status, Some(404)) && no_such_key",
+          "replace": "matches!(status, Some(404) | Some(503)) && no_such_key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/registers/registers_w44_step.rs",
+          "function": "read_failure",
           "category": "postcondition not satisfied"
         }
       ]

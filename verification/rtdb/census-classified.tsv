@@ -29090,10 +29090,10 @@ rust/crates/s3/src/open.rs	probe_lifecycle	shell	Folds SDK lifecycle rules with 
 rust/crates/s3/src/open.rs	sdk_status	shell	Reads the HTTP status from the raw SDK response when present.
 rust/crates/s3/src/registers.rs	bounded	shell	applies the SDK timeout defaults only to limits absent from the client configuration
 rust/crates/s3/src/registers.rs	new	shell	stores the bounded client with its bucket, owner and monotonic clock
-rust/crates/s3/src/registers.rs	read	shell	requests a complete owner-bound object, checks the supplied size policy and compares the timed body with its declared length
+rust/crates/s3/src/registers.rs	read	shell	Reads the owner-bound object, applies the supplied size policy and checks the timed body with complete_length.
 rust/crates/s3/src/registers.rs	unavailable	shell	wraps a displayed provider failure in the remote storage anomaly
-rust/crates/s3/src/registers.rs	unread	shell	maps s3_denied to permission denial and only a provider NoSuchKey at HTTP 404 to absence
-rust/crates/s3/src/registers.rs	whole_record	shell	feeds each nonempty chunk length from registers_w44_step::extended_size to the supplied validator before extending the buffer
+rust/crates/s3/src/registers.rs	unread	shell	Passes HTTP status, s3_denied and NoSuchKey to read_failure and translates its verdict into the issuer result.
+rust/crates/s3/src/registers.rs	whole_record	shell	Validates each nonempty chunk with the supplied policy on extended_size before extending the buffer.
 rust/crates/scalar/src/decimal128.rs	at	shell	spells the coefficient as limbs for decimal_row::at_more_places and decimal_row::fits
 rust/crates/scalar/src/decimal128.rs	fits	shell	decimal128_step::precision_valid beside one power of ten
 rust/crates/scalar/src/decimal128.rs	held	shell	applies decimal128_step::decimal_fits

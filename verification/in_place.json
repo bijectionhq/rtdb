@@ -95838,7 +95838,9 @@
         "rtdb_s3::open::open_w47_step::strong_etag": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::tag_byte": "rust/crates/s3/src/open/open_w47_step.rs",
         "rtdb_s3::open::open_w47_step::valid_endpoint": "rust/crates/s3/src/open/open_w47_step.rs",
-        "rtdb_s3::registers::registers_w44_step::extended_size": "rust/crates/s3/src/registers/registers_w44_step.rs"
+        "rtdb_s3::registers::registers_w44_step::complete_length": "rust/crates/s3/src/registers/registers_w44_step.rs",
+        "rtdb_s3::registers::registers_w44_step::extended_size": "rust/crates/s3/src/registers/registers_w44_step.rs",
+        "rtdb_s3::registers::registers_w44_step::read_failure": "rust/crates/s3/src/registers/registers_w44_step.rs"
       },
       "controls": {
         "w44-a08-registers-extended-size": {
@@ -95888,6 +95890,18 @@
           "file": "rust/crates/s3/src/open/open_w47_step.rs",
           "find": "    https && host && !(username || password || query || fragment)",
           "replace": "    https && host && !(username || password || fragment)"
+        },
+        "s3-complete-length": {
+          "function": "rtdb_s3::registers::registers_w44_step::complete_length",
+          "file": "rust/crates/s3/src/registers/registers_w44_step.rs",
+          "find": "Some(size) => size as i128 == received as i128,",
+          "replace": "Some(size) => size as i128 >= received as i128,"
+        },
+        "s3-read-failure": {
+          "function": "rtdb_s3::registers::registers_w44_step::read_failure",
+          "file": "rust/crates/s3/src/registers/registers_w44_step.rs",
+          "find": "matches!(status, Some(404)) && no_such_key",
+          "replace": "matches!(status, Some(404) | Some(503)) && no_such_key"
         }
       }
     },

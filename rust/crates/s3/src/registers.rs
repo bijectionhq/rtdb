@@ -2,6 +2,7 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod registers_w44_step;
+use registers_w44_step::{self as step, ReadFailure};
 
 use std::sync::Arc;
 use bijection_effects::Monotonic;
@@ -67,7 +68,7 @@ impl IssuerRegisterStore for RegisterReader {
         }
         let record = bijection_effects::within(self.clock.as_ref(), BODY_LIMIT, whole_record(object.body, valid_size)).await
             .ok_or_else(|| unavailable("The register's body did not end in time"))??;
-        if i64::try_from(record.len()).ok() != declared {
+        if !step::complete_length(declared, record.len()) {
             return Err(unavailable("The register body differs from its declared length"));
         }
         Ok(Some(record))
@@ -82,7 +83,7 @@ async fn whole_record(mut body: ByteStream, valid_size: fn(Option<i64>) -> bool)
         if chunk.is_empty() {
             continue;
         }
-        if !valid_size(registers_w44_step::extended_size(record.len(), chunk.len())) {
+        if !valid_size(step::extended_size(record.len(), chunk.len())) {
             return Err(unavailable("Invalid register size"));
         }
         record.extend_from_slice(&chunk);
@@ -97,12 +98,12 @@ async fn whole_record(mut body: ByteStream, valid_size: fn(Option<i64>) -> bool)
 /// retryable issuance outage.
 fn unread(error: &SdkError<GetObjectError, HttpResponse>, key: &str) -> Result<Option<Vec<u8>>> {
     let status = error.raw_response().map(|response| response.status().as_u16());
-    if bijection_object_store::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {
-        return Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() }));
-    }
-    match status {
-        Some(404) if matches!(error.as_service_error(), Some(GetObjectError::NoSuchKey(_))) => Ok(None),
-        _ => Err(unavailable(error)),
+    let service = error.as_service_error();
+    let denied = bijection_object_store::s3_denied(status, service.and_then(ProvideErrorMetadata::code));
+    match step::read_failure(status, denied, matches!(service, Some(GetObjectError::NoSuchKey(_)))) {
+        ReadFailure::Denied => Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() })),
+        ReadFailure::Absent => Ok(None),
+        ReadFailure::Unavailable => Err(unavailable(error)),
     }
 }
 
@@ -150,6 +151,23 @@ mod tests {
             assert_eq!(denied.code, rtdb_blob::error::PERMISSION_DENIED, "{status} {code}");
         }
         assert_eq!(unread(&failed(400, coded("InvalidRequest")), KEY).unwrap_err().code, rtdb_blob::error::REMOTE);
+    }
+
+    #[test]
+    fn denial_overrides_even_a_not_found_status_and_body() {
+        assert!(matches!(step::read_failure(Some(404), true, true), ReadFailure::Denied));
+        assert!(matches!(step::read_failure(None, false, true), ReadFailure::Unavailable));
+        let unnamed = GetObjectError::generic(ErrorMetadata::builder().code("NotFound").build());
+        assert_eq!(unread(&failed(404, unnamed), KEY).unwrap_err().code, rtdb_blob::error::REMOTE);
+    }
+
+    #[test]
+    fn a_complete_body_requires_an_exact_signed_length() {
+        assert!(step::complete_length(Some(6), 6));
+        assert!(!step::complete_length(Some(6), 5));
+        assert!(!step::complete_length(Some(6), 7));
+        assert!(!step::complete_length(Some(-1), usize::MAX));
+        assert!(!step::complete_length(None, 0));
     }
 
     #[test]

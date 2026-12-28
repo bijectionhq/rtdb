@@ -2315,18 +2315,28 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "a denied issuer point read is the typed storage denial, never absence",
-                "if bijection_object_store::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {\n        return Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() }));",
-                "if bijection_object_store::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {\n        return Ok(None);",
+                "ReadFailure::Denied => Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() })),",
+                "ReadFailure::Denied => Ok(None),",
             ),
             (
                 "a denied issuer point read is the typed storage denial, never absence",
-                "if bijection_object_store::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {\n        return Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() }));",
-                "if bijection_object_store::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {\n        return Err(unavailable(error));",
+                "ReadFailure::Denied => Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() })),",
+                "ReadFailure::Denied => Err(unavailable(error)),",
+            ),
+            (
+                "a denied issuer point read is the typed storage denial, never absence",
+                "let denied = bijection_object_store::s3_denied(status, service.and_then(ProvideErrorMetadata::code));",
+                "let denied = false;",
             ),
             (
                 "only a 404 with NoSuchKey proves an issuer record is absent",
-                "Some(404) if matches!(error.as_service_error(), Some(GetObjectError::NoSuchKey(_))) => Ok(None),",
-                "_ if matches!(error.as_service_error(), Some(GetObjectError::NoSuchKey(_))) => Ok(None),",
+                "match step::read_failure(status, denied, matches!(service, Some(GetObjectError::NoSuchKey(_)))) {",
+                "match step::read_failure(Some(404), denied, matches!(service, Some(GetObjectError::NoSuchKey(_)))) {",
+            ),
+            (
+                "only a 404 with NoSuchKey proves an issuer record is absent",
+                "match step::read_failure(status, denied, matches!(service, Some(GetObjectError::NoSuchKey(_)))) {",
+                "match step::read_failure(status, denied, true) {",
             ),
             (
                 "the issuer requests a complete S3 record",
