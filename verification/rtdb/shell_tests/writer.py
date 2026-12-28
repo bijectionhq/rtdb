@@ -1129,7 +1129,7 @@ class WriterShellTests(ShellCase):
             ("AD1 mint admission reads the keeper lower bound independently of the horizon",
              "self.witnessed_lower.is_some_and(|lower|", "self.horizon_micros.is_some_and(|lower|"),
             ("the embedded predecessor takes its mask, family, principal and clock from the admitted submission",
-             'at, cover, (family, &erased, &reflected))?;', 'at, cover, (family, &BTreeSet::new(), &reflected))?;'),
+             'at, (family, &erased, &reflected))?;', 'at, (family, &BTreeSet::new(), &reflected))?;'),
             ("the embedded predecessor takes its mask, family, principal and clock from the admitted submission",
              'family, visibility, principal, time)?;', 'family, visibility, principal, Timestamp(0))?;'),
             ("AD1 hosted creation carries its own witness even with retirement disabled",

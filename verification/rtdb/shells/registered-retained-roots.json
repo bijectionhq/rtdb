@@ -199,7 +199,7 @@
         "rust/crates/typed-memory/src/memory/family.rs"
       ],
       "require": {
-        "a historical fork takes its child stamp and state from the admitted parent cut": "let basis = self\\.open_retained\\(rtdb_history::basis::BasisSelector::Exact\\(rtdb_value::coord::Version\\(at\\)\\)\\)\\?;\\s+let retained = basis\\.into_coverage\\(\\);\\s+let inherited = retained\\.as_ref\\(\\)\\.time;\\s+let stamp = retention_step::child_stamp\\(inherited\\.map\\(\\|time\\| time\\.0\\), self\\.state\\.time\\.map\\(\\|time\\| time\\.0\\)\\)\\s+\\.map\\(Timestamp\\)\\.ok_or_else\\(\\|\\| invalid\\(\"Child birth time exhausted\"\\)\\)\\?;\\s+let position = rtdb_history::basis::line_start\\(1, Some\\(self\\.head\\)\\)\\s+\\.ok_or_else\\(\\|\\| invalid\\(\"Child birth position exhausted\"\\)\\)\\?;\\s+let mut child = self\\.fork_locked\\(id, at, token_key, retained, family, now\\)\\?;"
+        "a historical fork takes its child stamp and state from the admitted parent cut": "let basis = self\\.open_retained\\(rtdb_history::basis::BasisSelector::Exact\\(rtdb_storage_encoding::coord::Version\\(at\\)\\)\\)\\?;\\s+let retained = basis\\.into_coverage\\(\\);\\s+let inherited = retained\\.as_ref\\(\\)\\.time;\\s+let stamp = retention_step::child_stamp\\(inherited\\.map\\(\\|time\\| time\\.0\\), self\\.state\\.time\\.map\\(\\|time\\| time\\.0\\)\\)\\s+\\.map\\(Timestamp\\)\\.ok_or_else\\(\\|\\| invalid\\(\"Child birth time exhausted\"\\)\\)\\?;\\s+let position = rtdb_history::basis::line_start\\(1, Some\\(self\\.head\\)\\)\\s+\\.ok_or_else\\(\\|\\| invalid\\(\"Child birth position exhausted\"\\)\\)\\?;\\s+let mut child = self\\.fork_locked\\(id, at, token_key, retained, family, now\\)\\?;"
       }
     },
     {

@@ -1744,7 +1744,7 @@ class TransactionShellTests(ShellCase):
             ("LW replay requires the exact recorded anchor-owner verdict",
              "if recorded != expected { return Err(invalid_record()); }", "if false { return Err(invalid_record()); }"),
             ("embedded unit evidence follows the requested postings and excludes masked versions",
-             'data.posted_keys(&rtdb_typed_engine::seek::unit_entries(unit))', 'BTreeSet::new()'),
+             'data.posted_keys(&rtdb_query::sections::seek::unit_entries(unit))', 'BTreeSet::new()'),
             ("embedded unit evidence follows the requested postings and excludes masked versions",
              'units.extend(events.iter().filter(|event| !event.erased(erased))', 'units.extend(events.iter()'),
             ("embedded unit evidence follows the requested postings and excludes masked versions",
@@ -2565,7 +2565,7 @@ class TransactionShellTests(ShellCase):
             ("every other erase, a native one included, withholds its receipt",
              "            _ => false,", "            _ => true,"),
             ("the embedded host keeps no digest of an erase it withholds",
-             "let receipt = if decided.withheld {", "let receipt = if false {"),
+             "let receipt = if redact {", "let receipt = if false {"),
             ("the embedded host keeps no digest of an erase it withholds",
              "decided.withheld = decided.erases() && !Evidence::from(decided.recorded.clone()).acknowledges_only(request);", ""),
         ):
@@ -5830,11 +5830,11 @@ class TransactionShellTests(ShellCase):
                 REPOSITORY.root, {**sources, changed: sources[changed].replace(original, replacement, 1)}, "form", form))
 
         writer, submit, model = form["writer"], "rust/crates/typed-model/src/submit.rs", "rust/crates/typed-model/src/model.rs"
-        table, floor = "rust/crates/storage-encoding/src/id/table.rs", "rust/crates/typed-model/src/generation_floor/floor.rs"
+        table, recorded = "rust/crates/storage-encoding/src/id/table.rs", "rust/crates/typed-model/src/submit/recorded.rs"
         # What decides no byte may change under one name.
         for path, original, replacement in (
             (submit, "/// A whole row version, commit terms filled.", "/// Another comment."),
-            (floor, "derive(Debug, Eq, PartialEq, serde", "derive(Debug, Eq, PartialEq, PartialOrd, serde"),
+            (recorded, "pub closed: BTreeSet<KeyId>,", "pub(crate) closed: BTreeSet<KeyId>,"),
             (table, "    pub schema: String,", "    pub(crate) schema: String,"),
         ):
             with self.subTest(harmless=replacement):
@@ -5842,12 +5842,12 @@ class TransactionShellTests(ShellCase):
         for item, path, original, replacement in (
             ("Write", submit, "    Drop(TableName),\n    /// A whole row version", "    /// A whole row version"),
             ("Write", submit, "expiries: BTreeSet<i64>,\n    },\n    SetGlobal", "expiries: BTreeSet<i64>,\n        at: u64,\n    },\n    SetGlobal"),
-            ("Row", model, "    pub place: Vec<u8>,\n    pub units: BTreeSet<Vec<u8>>,", "    pub units: BTreeSet<Vec<u8>>,\n    pub place: Vec<u8>,"),
+            ("Row", model, "    pub key: PrimaryKey,\n    pub units: BTreeSet<Vec<u8>>,", "    pub units: BTreeSet<Vec<u8>>,\n    pub key: PrimaryKey,"),
             ("encode", writer, "self.predecessor.0, self.principal,", "self.principal, self.predecessor.0,"),
             ("DeleteValidTime", submit, "pub enum DeleteValidTime {\n    FromCommit,", "pub enum DeleteValidTime {\n    FromCommit(u64),"),
-            ("GenerationFloor", floor, "    AtLeast(u64),\n    Exhausted,", "    Exhausted,\n    AtLeast(u64),"),
-            ("GenerationFloor", floor, "AtLeast(u64),", "AtLeast(u32),"),
-            ("GenerationFloor", floor, "PartialEq, serde::Serialize, serde::Deserialize))]", "PartialEq, serde::Deserialize))]"),
+            ("PrimaryKey", model, "    pub prefix: Vec<u8>,\n    pub suffix: Vec<u8>,", "    pub suffix: Vec<u8>,\n    pub prefix: Vec<u8>,"),
+            ("ArmEffects", recorded, "pub closed: BTreeSet<KeyId>,", "pub closed: Vec<KeyId>,"),
+            ("ArmEffects", recorded, "Serialize, Deserialize)]\npub struct ArmEffects", "Deserialize)]\npub struct ArmEffects"),
             ("TableRef", table, "    pub schema: String,", "    #[serde(default)]\n    pub schema: String,"),
             ("TableRef", table, "Hash, serde::Serialize, serde::Deserialize))]", 'Hash, serde::Serialize, serde::Deserialize), serde(into = "String"))]'),
         ):
@@ -5884,11 +5884,11 @@ class TransactionShellTests(ShellCase):
              "return Ok(OrderedDecision::Deferred { until });", ""),
             ("a deferred attempt publishes neither a receipt nor the candidate state",
              "        let (state, effects) = self.stage(&decided, &advance, reflected, &erased)?;\n",
-             "        let (state, effects) = self.stage(&decided, &advance, reflected, &erased)?;\n        self.commit(&decided, state.clone(), effects.clone(), &mut family, &erased)?;\n"),
+             "        let (state, effects) = self.stage(&decided, &advance, reflected, &erased)?;\n        self.commit(&decided, state.clone(), effects.clone(), &mut family)?;\n"),
             ("a deferred attempt publishes neither a receipt nor the candidate state",
              "let check = self.reservations.check(turn);", "let check = reservation::Check::default();"),
             ("the folded bound dominates absence and occupied slots bypass reservation admission",
-             "RetryRoute::Retained => return unrecorded(self.replay_ordered(request, principal, cover)),",
+             "RetryRoute::Retained => return unrecorded(self.replay_ordered(request, principal)),",
              "RetryRoute::Retained => {}"),
             ("the folded bound dominates absence and occupied slots bypass reservation admission",
              "self.state.table_versions.require(expected, family.independent(id))?;", ""),
@@ -5908,6 +5908,11 @@ class TransactionShellTests(ShellCase):
              "self.receipts.contains_key(&decided.receipt_key())", "false"),
             ("an installed record is of this database, of the next position and under a free key",
              "evidence_step::successor(self.head, head.cut.through.0)", "true"),
+            ("the issuer records erasures before publication and settles at the decision time after storing the receipt",
+             "erasures.is_some(), decided.withheld,", "erasures.is_some(), false,"),
+            ("the issuer records erasures before publication and settles at the decision time after storing the receipt",
+             "if let Some(time) = settle_at { self.settle_issued(family, position, Timestamp(time)); }",
+             "if let Some(time) = settle_at.filter(|_| !redact) { self.settle_issued(family, position, Timestamp(time)); }"),
             ("an installed record continues the log it was decided on",
              "decided.predecessor == self.state.ancestry", "true"),
             ("each position takes its name from the one before it and from what took it",
@@ -5915,7 +5920,7 @@ class TransactionShellTests(ShellCase):
             ("a record opens whole or not at all, and its fingerprint is that of its own parts",
              "        if !input.is_empty() { return Err(invalid()); }\n", ""),
             ("a record opens whole or not at all, and its fingerprint is that of its own parts",
-             "self.request.fingerprint(self.cover).is_ok_and(|fingerprint| fingerprint == self.fingerprint)", "true"),
+             "self.request.fingerprint().is_ok_and(|fingerprint| fingerprint == self.fingerprint)", "true"),
             ("an embedded receipt depends on the units of the arm its bound denied",
              "        units.extend(request.denied_units(prepared.outcome()).iter().map(|unit| KeyId::of(unit)));\n", ""),
             ("the embedded commitments are taken under the blinding of their own part",
