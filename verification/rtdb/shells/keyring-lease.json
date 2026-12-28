@@ -254,6 +254,16 @@
     },
     {
       "paths": [
+        "rust/crates/keys/src/keyrings/lineage_secrets.rs"
+      ],
+      "require": {
+        "only a puncture becomes a tombstone on key home reads": "leases::read_slot\\(read\\.map_err\\(\\|error\\| match error \\{\\s*Error::Punctured => leases::ReadFailure::Punctured,\\s*other => leases::ReadFailure::Other\\(other\\),\\s*\\}\\)\\)",
+        "a lease uses the same slot classification as the primary": "home_slot\\(secrets\\.home\\(\\)\\.read\\(&path\\(self\\.lineage\\)\\)\\.await\\)",
+        "only a primary absence reaches the bounded secondary lookup": "match home_slot\\(self\\.primary\\.read\\(path\\)\\.await\\)\\? \\{\\s*leases::Held::Live\\(key\\) => return Ok\\(home\\.commit\\(path, Change::Create\\(key\\.payload\\(\\)\\)\\)\\.await\\?\\.held\\),\\s*leases::Held::Absent => \\{\\}\\s*leases::Held::Destroyed => return Ok\\(Held::Retired\\),\\s*\\}\\s*let kept = tokio::select! \\{\\s*biased;\\s*kept = home\\.commit\\(path, Change::Keep\\) => kept,\\s*\\(\\) = async \\{ home\\.runtime\\(\\)\\.monotonic\\.sleep\\(SECONDARY_LIMIT\\)\\.await \\} => return Ok\\(Held::Absent\\),\\s*\\};\\s*kept\\.map\\(\\|settled\\| settled\\.held\\)\\.or_else\\(secondary_failure\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/keys/src/session_state.rs"
       ],
       "require": {

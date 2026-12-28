@@ -4,6 +4,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod leases_step;
 pub(crate) use leases_step::Held;
+pub(super) use leases_step::{ReadFailure, read_slot};
 
 use std::{
     collections::{BTreeMap, BTreeSet},

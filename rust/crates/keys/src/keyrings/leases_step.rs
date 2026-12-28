@@ -14,6 +14,30 @@ pub(crate) enum Held<R> {
     Live(R),
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
+pub(crate) enum ReadFailure<E> {
+    Punctured,
+    Other(E),
+}
+
+/// A tombstone is conclusive even though the key home reports it as a refusal.
+/// Only a successful empty read can authorize a search for a lost primary key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Ok(Held::Absent) <==> read == Ok(None),
+        out == Ok(Held::Destroyed) <==> read == Err(ReadFailure::Punctured),
+        read matches Ok(Some(stored)) ==> out == Ok(Held::Live(stored)),
+        read matches Err(ReadFailure::Other(error)) ==> out == Err(error),
+))]
+pub(crate) fn read_slot<T, E>(read: Result<Option<T>, ReadFailure<E>>) -> Result<Held<T>, E> {
+    match read {
+        Ok(Some(stored)) => Ok(Held::Live(stored)),
+        Ok(None) => Ok(Held::Absent),
+        Err(ReadFailure::Punctured) => Ok(Held::Destroyed),
+        Err(ReadFailure::Other(error)) => Err(error),
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn reusable(short_term: bool, attempted: bool) -> bool {

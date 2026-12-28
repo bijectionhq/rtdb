@@ -64647,6 +64647,7 @@
         "rtdb_keys::keyrings::leases::leases_step::after_eviction": "rust/crates/keys/src/keyrings/leases_step.rs",
         "rtdb_keys::keyrings::leases::leases_step::can_reuse": "rust/crates/keys/src/keyrings/leases_step.rs",
         "rtdb_keys::keyrings::leases::leases_step::cleared_deadline": "rust/crates/keys/src/keyrings/leases_step.rs",
+        "rtdb_keys::keyrings::leases::leases_step::read_slot": "rust/crates/keys/src/keyrings/leases_step.rs",
         "rtdb_keys::keyrings::leases::leases_step::evict_due": "rust/crates/keys/src/keyrings/leases_step.rs",
         "rtdb_keys::keyrings::leases::leases_step::fallback": "rust/crates/keys/src/keyrings/leases_step.rs",
         "rtdb_keys::keyrings::leases::leases_step::filled": "rust/crates/keys/src/keyrings/leases_step.rs",
@@ -64956,6 +64957,12 @@
           "file": "rust/crates/keys/src/keyrings/leases_step.rs",
           "find": "    match lease { Some((_, until)) => Some(until), None => None }\n}",
           "replace": "    match lease { Some(_) | None => None }\n}"
+        },
+        "w19_c18_leases_read_slot": {
+          "function": "rtdb_keys::keyrings::leases::leases_step::read_slot",
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "find": "Err(ReadFailure::Punctured) => Ok(Held::Destroyed),",
+          "replace": "Err(ReadFailure::Punctured) => Ok(Held::Absent),"
         },
         "w19_c18_leases_evict_due": {
           "function": "rtdb_keys::keyrings::leases::leases_step::evict_due",

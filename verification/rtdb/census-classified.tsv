@@ -21713,6 +21713,7 @@ rust/crates/keys/src/keyrings/lineage_secrets.rs	erasure_assurance	shell	forward
 rust/crates/keys/src/keyrings/lineage_secrets.rs	held	shell	asks the key home whether the family key is live
 rust/crates/keys/src/keyrings/lineage_secrets.rs	held_state	shell	names the state of a held entry for the steps that decide
 rust/crates/keys/src/keyrings/lineage_secrets.rs	home	shell	borrows the storage of the publication key home
+rust/crates/keys/src/keyrings/lineage_secrets.rs	home_slot	shell	Tags the key home puncture and passes other errors intact to read_slot for both primary and lease reads.
 rust/crates/keys/src/keyrings/lineage_secrets.rs	judged	shell	is_attested decides; words the drift
 rust/crates/keys/src/keyrings/lineage_secrets.rs	keep	shell	drives the verified run over the key home
 rust/crates/keys/src/keyrings/lineage_secrets.rs	key	shell	gives the key of a family, leased or read from the replica
@@ -21728,11 +21729,11 @@ rust/crates/keys/src/keyrings/lineage_secrets.rs	open_under	shell	reads the sett
 rust/crates/keys/src/keyrings/lineage_secrets.rs	opened_for_recovery	shell	names the opened key by its founder
 rust/crates/keys/src/keyrings/lineage_secrets.rs	opening_assurance	shell	Initializes the cell from opening_evidence and maps a definite refusal to the key home error.
 rust/crates/keys/src/keyrings/lineage_secrets.rs	opening_key	shell	gives the leased key of a family
-rust/crates/keys/src/keyrings/lineage_secrets.rs	read	shell	reads the entry of a family and names its state
+rust/crates/keys/src/keyrings/lineage_secrets.rs	read	shell	Passes the family key read to home_slot, preserving the lifetime of the stored envelope.
 rust/crates/keys/src/keyrings/lineage_secrets.rs	retired	shell	asks the key home whether the family is retired
 rust/crates/keys/src/keyrings/lineage_secrets.rs	revoke_custody	shell	passes one retirement to the key home; open callees: commit (dr-recovery/src/family_head.rs), hex (keys/src/bucket.rs)
 rust/crates/keys/src/keyrings/lineage_secrets.rs	secondary_failure	shell	projects lookup errors into lineage_secrets_w49_step::resolve with the primary absence
-rust/crates/keys/src/keyrings/lineage_secrets.rs	standing	shell	reads the primary, and asks the secondary with a time limit where the primary has no key
+rust/crates/keys/src/keyrings/lineage_secrets.rs	standing	shell	Confirms a live primary through Create, returns a tombstone unchanged and races Keep against the secondary deadline only for an absence from read_slot.
 rust/crates/keys/src/keyrings/lineage_secrets.rs	unordered	shell	names the refusal of an unordered answer
 rust/crates/keys/src/keyrings/lineage_secrets.rs	with_clock	shell	makes a keyring with a given clock
 rust/crates/keys/src/keyrings/lineage_secrets.rs	wrapped	shell	wraps a key for its family

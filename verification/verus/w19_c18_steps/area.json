@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for lease renewal, maintenance dispatch, row addresses, second bucket observations and recovery buckets.",
   "caller_sources": [
+    "rust/crates/keys/src/keyrings/lineage_secrets.rs",
     "rust/crates/keys/src/keyrings/leases.rs",
     "rust/crates/maintenance/src/jobs/dispatch.rs",
     "rust/crates/fold-persisted/src/sections/addresses.rs",
@@ -15,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::leases_step::read_slot": "rust/crates/keys/src/keyrings/leases_step.rs",
     "proof::leases_step::evict_due": "rust/crates/keys/src/keyrings/leases_step.rs",
     "proof::leases_step::after_eviction": "rust/crates/keys/src/keyrings/leases_step.rs",
     "proof::leases_step::needs_attempt": "rust/crates/keys/src/keyrings/leases_step.rs",
@@ -237,6 +239,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
           "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c18_leases_read_slot": {
+      "defect": "A primary tombstone permits looking for an absent key and drawing it again.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "find": "Err(ReadFailure::Punctured) => Ok(Held::Destroyed),",
+          "replace": "Err(ReadFailure::Punctured) => Ok(Held::Absent),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/leases_step.rs",
+          "function": "read_slot",
           "category": "postcondition not satisfied"
         }
       ]

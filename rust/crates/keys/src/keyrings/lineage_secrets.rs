@@ -174,11 +174,10 @@ impl PublicationKeyHome {
     /// - A tombstone at the primary alone is enough to make no key. It is no evidence that the key is retired in both.
     pub async fn standing(&self, path: &str) -> Result<Held<'_>> {
         let home = self.storage();
-        match self.primary.read(path).await {
-            Ok(Some(key)) => return Ok(home.commit(path, Change::Create(key.payload())).await?.held),
-            Ok(None) => {}
-            Err(Error::Punctured) => return Ok(Held::Retired),
-            Err(error) => return Err(error),
+        match home_slot(self.primary.read(path).await)? {
+            leases::Held::Live(key) => return Ok(home.commit(path, Change::Create(key.payload())).await?.held),
+            leases::Held::Absent => {}
+            leases::Held::Destroyed => return Ok(Held::Retired),
         }
         let kept = tokio::select! {
             biased;
@@ -187,6 +186,13 @@ impl PublicationKeyHome {
         };
         kept.map(|settled| settled.held).or_else(secondary_failure)
     }
+}
+
+fn home_slot<T>(read: Result<Option<T>>) -> Result<leases::Held<T>> {
+    leases::read_slot(read.map_err(|error| match error {
+        Error::Punctured => leases::ReadFailure::Punctured,
+        other => leases::ReadFailure::Other(other),
+    }))
 }
 
 fn secondary_failure<'a>(error: Error) -> Result<Held<'a>> {
@@ -298,12 +304,7 @@ impl<'a> KeyReads for LineageReads<'a> {
 
     async fn read(&self) -> Result<leases::Held<keyhome::StoredKey<'a>>> {
         let secrets: &'a LineageSecrets = self.secrets;
-        match secrets.home().read(&path(self.lineage)).await {
-            Ok(Some(stored)) => Ok(leases::Held::Live(stored)),
-            Ok(None) => Ok(leases::Held::Absent),
-            Err(Error::Punctured) => Ok(leases::Held::Destroyed),
-            Err(error) => Err(error),
-        }
+        home_slot(secrets.home().read(&path(self.lineage)).await)
     }
 
     async fn open(&self, stored: keyhome::StoredKey<'a>) -> Result<(Key32, Duration)> {
@@ -519,6 +520,16 @@ mod tests {
     use tokio::sync::Notify;
 
     use super::*;
+
+    #[test]
+    fn only_a_successful_empty_read_reports_an_absent_slot() {
+        assert!(matches!(home_slot(Ok(Some(7))), Ok(leases::Held::Live(7))));
+        assert!(matches!(home_slot::<u8>(Ok(None)), Ok(leases::Held::Absent)));
+        assert!(matches!(home_slot::<u8>(Err(Error::Punctured)), Ok(leases::Held::Destroyed)));
+        for error in [Error::NotFound("lost".into()), Error::Busy("busy".into()), Error::Unsettled("late".into())] {
+            assert!(matches!(home_slot::<u8>(Err(error.clone())), Err(kept) if kept == error));
+        }
+    }
 
     struct DelayedCreateFollow {
         bucket: MemoryKeyBucket,
