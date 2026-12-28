@@ -28623,13 +28623,13 @@ rust/crates/record-payload/src/lib.rs	stage_fork_filter	shell	passes the split f
 rust/crates/record-payload/src/lib.rs	unit_seal	shell	is_record decides whether the header names a record of this lineage
 rust/crates/record-payload/src/lib.rs	unseal	shell	opens the unit and answers none for a punctured key; decode reads it
 rust/crates/record-payload/src/lib.rs	with_salt	shell	puts the plain text behind the salt
-rust/crates/recovery-proof/src/bucket.rs	available_region_settlement_bound	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/recovery-proof/src/bucket.rs	check	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/recovery-proof/src/bucket.rs	check_live_bucket	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/bucket.rs	available_region_settlement_bound	shell	Passes the window, width and deletion delay to settlement_bound_micros and reports an invalid bucket on overflow.
+rust/crates/recovery-proof/src/bucket.rs	check	shell	Checks the storage domain and key generations, obtains the term and passes the founder, class, expiry and admission time to bucket_fields_valid.
+rust/crates/recovery-proof/src/bucket.rs	check_live_bucket	shell	Checks that the opened bucket is the expected one and maps admission to success, an unsettled read or an expired key.
 rust/crates/recovery-proof/src/bucket.rs	checked_generations	shell	Projects key coordinates into bucket_step::generations_match and translates its verdict into generations or a fault.
 rust/crates/recovery-proof/src/bucket.rs	end	shell	reads the end of the term that bucket_step::term gives
-rust/crates/recovery-proof/src/bucket.rs	invalid_bucket	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/recovery-proof/src/bucket.rs	term	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/bucket.rs	invalid_bucket	shell	Constructs the fixed recovery fault for invalid bucket coordinates or policy.
+rust/crates/recovery-proof/src/bucket.rs	term	shell	Passes the start and policy durations to bucket_step::term and maps a missing term to invalid_bucket.
 rust/crates/recovery-proof/src/cell.rs	admit	shell	writer_serves decides, from the generation of a serving Cell
 rust/crates/recovery-proof/src/cell.rs	admits_database	shell	gathers what is known of the cut; image_admitted decides
 rust/crates/recovery-proof/src/cell.rs	asked	shell	one search of the ordered census
@@ -28638,14 +28638,13 @@ rust/crates/recovery-proof/src/cell.rs	census_of	shell	census_time decides, from
 rust/crates/recovery-proof/src/cell.rs	certified_cuts	shell	certifies decides on each cut; a second one of the same database is refused
 rust/crates/recovery-proof/src/cell.rs	certified_here	shell	gives the cuts that no earlier pass left behind
 rust/crates/recovery-proof/src/cell.rs	certifies	shell	cut_certified decides, from admits_database and the point before
-rust/crates/recovery-proof/src/cell.rs	check	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/recovery-proof/src/cell.rs	check_coordinates	shell	coordinates_named decides on the names; two scans tell the order of the databases and the kept times
+rust/crates/recovery-proof/src/cell.rs	check	shell	Checks literal prefix depth and unique scopes for a manifest and uses manifest_admitted, loss_declared and birth_bound for the corresponding coordinate checks.
+rust/crates/recovery-proof/src/cell.rs	check_coordinates	shell	Scans the database order and retained cuts and passes both results and the regional names to manifest_admitted.
 rust/crates/recovery-proof/src/cell.rs	check_live	shell	check_live_bucket, cut_settled and cut_retained decide; each refusal keeps its own answer
 rust/crates/recovery-proof/src/cell.rs	checked_scope	shell	gathers where the prefixes and regions stand; place_admitted decides
 rust/crates/recovery-proof/src/cell.rs	cut_of	shell	one search of the ordered cuts
 rust/crates/recovery-proof/src/cell.rs	digest	shell	hashes the canonical manifest after check, which decides
-rust/crates/recovery-proof/src/cell.rs	fence	shell	lacks and select_fence decide; an admission that this call sent makes each later error keep a possible prior use
-rust/crates/recovery-proof/src/cell.rs	from	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/cell.rs	fence	shell	Projects the writer fence from the grant returned for a retired Cell.
 rust/crates/recovery-proof/src/cell.rs	grant	shell	gives the grant of a retired Cell
 rust/crates/recovery-proof/src/cell.rs	holding	shell	gives the cut of the database when it is exactly the one asked for
 rust/crates/recovery-proof/src/cell.rs	lacks	shell	loss_unrecorded decides, from the loss that the generation holds
@@ -28656,18 +28655,18 @@ rust/crates/recovery-proof/src/cell.rs	outside_scope	shell	puts one fixed error 
 rust/crates/recovery-proof/src/cell.rs	point	shell	pass_empty decides whether the pass stands; each database keeps the cut of the point before or is named without one
 rust/crates/recovery-proof/src/cell.rs	select_fence	shell	fence_step decides; each step keeps its own answer
 rust/crates/recovery-proof/src/cell.rs	shipment_prefix	shell	one format of the prefix and the barrier
-rust/crates/recovery-proof/src/cell.rs	sign	shell	signs the binding after check, which decides; open callees: check (this file), into_detached (crypto/src/signed.rs)
+rust/crates/recovery-proof/src/cell.rs	sign	shell	Checks the birth binding and attaches its detached signature.
 rust/crates/recovery-proof/src/cell.rs	under_prefix	shell	one comparison of a locator with a prefix
-rust/crates/recovery-proof/src/cell.rs	verify	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/cell.rs	verify	shell	Checks the loss and matches the witness Cell, grant fence and successor generation. Birth verification checks the binding, fence and installation.
 rust/crates/recovery-proof/src/cell.rs	verify_installation	shell	installation_bound decides on the coordinates and Signed on the signature
 rust/crates/recovery-proof/src/cell.rs	writer_fenced	shell	puts one fixed error together
-rust/crates/recovery-proof/src/certificate.rs	check	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/recovery-proof/src/certificate.rs	check_body_header	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/certificate.rs	check	shell	Checks the bucket and header, walks the certificate and object names under one prefix, rejects registrations and repeats, then checks the suffix.
+rust/crates/recovery-proof/src/certificate.rs	check_body_header	shell	Maps cut_time_within_bucket, open_erase_within_cut and certificate_base_valid failures to their corresponding recovery faults.
 rust/crates/recovery-proof/src/certificate.rs	check_image_cut	shell	Passes the database and version match from Cut::is_at, both log positions and both times to image_cut_matches and maps a mismatch to a recovery fault.
-rust/crates/recovery-proof/src/certificate.rs	check_suffix_continuity	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/recovery-proof/src/certificate.rs	describe	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/recovery-proof/src/certificate.rs	from	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/recovery-proof/src/certificate.rs	verify	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/certificate.rs	check_suffix_continuity	shell	Passes adjacent extent coordinates to suffix_extent_contiguous and requires the last position to reach the certified cut.
+rust/crates/recovery-proof/src/certificate.rs	describe	shell	Converts the plaintext length, checks object_size_nonzero and records the digest and supplied extent.
+rust/crates/recovery-proof/src/certificate.rs	from	shell	Passes the anomaly kind and missing-object detail to refusal_is_integrity and wraps the original anomaly in the selected refusal.
+rust/crates/recovery-proof/src/certificate.rs	verify	shell	Computes the plaintext length and digest and passes their matches against the inventory to object_plaintext_matches.
 rust/crates/recovery-proof/src/cose.rs	array	shell	cose_step::has_fields decides on the count
 rust/crates/recovery-proof/src/cose.rs	decode_bucket	shell	reads the fields in their fixed order; part checks their count
 rust/crates/recovery-proof/src/cose.rs	decode_cbor	shell	reads the fields in their fixed order and refuses bytes behind them
@@ -28695,11 +28694,11 @@ rust/crates/recovery-proof/src/failover.rs	latest	shell	Passes each live manifes
 rust/crates/recovery-proof/src/failover.rs	new	shell	Encodes the header with the width from fields and hashes it followed by each database ID and big-endian version in iterator order.
 rust/crates/recovery-proof/src/failover.rs	sign	shell	Detaches the failover signature and records the signer’s public key.
 rust/crates/recovery-proof/src/failover.rs	verify	shell	Attaches the detached observation or failover signature and asks Signed to verify it under the supplied key.
-rust/crates/recovery-proof/src/issuer_chain.rs	after	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/recovery-proof/src/issuer_chain.rs	verify_issuer_interval	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/issuer_chain.rs	after	shell	Checks closure_advances_position before hashing the previous issuer mark, new position and effect in domain order.
+rust/crates/recovery-proof/src/issuer_chain.rs	verify_issuer_interval	shell	Walks the supplied links from the base, matching each predecessor before calling after and comparing the resulting mark with the target.
 rust/crates/recovery-proof/src/lib.rs	canonical	shell	one serde_json call after the domain
 rust/crates/recovery-proof/src/lib.rs	checked_name	shell	maps the verified object path predicate is_name to the borrowed name or a recovery fault
-rust/crates/recovery-proof/src/lib.rs	fault	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/lib.rs	fault	shell	Wraps the supplied message with the recovery evidence error code.
 rust/crates/recovery-proof/src/replaced.rs	admits	shell	places_ascend decides over the places of complete statements
 rust/crates/recovery-proof/src/replaced.rs	check	shell	states_destruction and carried_from_another decide
 rust/crates/recovery-proof/src/replaced.rs	checked	shell	refuses the statement of another Cell, and verifies the signature
@@ -28720,10 +28719,7 @@ rust/crates/recovery-proof/src/replaced.rs	verify	shell	checks the statement, an
 rust/crates/recovery-proof/src/replaced.rs	write	shell	writes the fields in order
 rust/crates/recovery-proof/src/verified.rs	certified	shell	Adds the witness time of this view to the verified cut and bucket end returned by entry.
 rust/crates/recovery-proof/src/verified.rs	database	shell	Projects the cut returned by entry. The other database accessor reads the fenced cut.
-rust/crates/recovery-proof/src/verified.rs	digest	shell	hashes the canonical manifest after check, which decides
 rust/crates/recovery-proof/src/verified.rs	entry	shell	Looks up the manifest slot through found and passes both rows at that index to pair and image.
-rust/crates/recovery-proof/src/verified.rs	fence	shell	lacks and select_fence decide; an admission that this call sent makes each later error keep a possible prior use
-rust/crates/recovery-proof/src/verified.rs	grant	shell	gives the grant of a retired Cell
 rust/crates/recovery-proof/src/verified.rs	live_end	shell	passes the first two exact matches to opening, then asks check_live and the selected window for its exclusive end
 rust/crates/recovery-proof/src/verified.rs	living	shell	Passes each successful row to with_census with the time of its own database.
 rust/crates/recovery-proof/src/verified.rs	one_lives	shell	Clones the refusal selected by collective_refusal or returns success.
