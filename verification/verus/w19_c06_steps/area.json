@@ -73,9 +73,27 @@
     "proof::schema_step::call_result_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::value_type_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::merge_declaration": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::resolved_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
+    "proof::schema_step::resolved_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::emit_child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
   },
   "controls": {
+    "emitted_child_is_not_retained": {
+      "defect": "A successful emission returns the schema but loses the corresponding runtime child.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "children.push(runtime);\n    Ok(schema)",
+          "replace": "Ok(schema)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "emit_child_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "schema_arrow_takes_execution_type": {
       "defect": "Arrow output loses its declared field type.",
       "mutate": [

@@ -166,9 +166,45 @@
     "proof::laws::flight_sql_ticket_and_slice_guards_hold": "verification/verus/protocol_parser_steps/laws.rs",
     "proof::laws::sql_planner_type_and_window_guards_hold": "verification/verus/protocol_parser_steps/laws.rs",
     "proof::sql_step::type_name_step": "rust/crates/sql/src/sql_step.rs",
-    "proof::sql_step::widening_step": "rust/crates/sql/src/sql_step.rs"
+    "proof::sql_step::widening_step": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::subquery_step": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::in_list_item_step": "rust/crates/sql/src/sql_step.rs"
   },
   "controls": {
+    "sql_in_list_reports_window_before_subquery": {
+      "defect": "A window call masks a subquery in its arguments.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if subquery { return Err(ListRefusal::Subquery); }",
+          "replace": "if subquery && !window { return Err(ListRefusal::Subquery); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "in_list_item_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_inline_list_skips_nested_subquery": {
+      "defect": "A short inline list hides a subquery in one of its children.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "in_list_uses_subquery(len, has_row) || descend()",
+          "replace": "in_list_uses_subquery(len, has_row)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "subquery_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "sql_parameter_drops_declaration": {
       "defect": "A parameter loses the declared type of its slot.",
       "mutate": [

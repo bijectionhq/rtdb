@@ -14,9 +14,63 @@
     "proof::lease_edit_run::begin": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
     "proof::lease_edit_run::LeaseEditRun::on": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
     "proof::lease_edit_run::LeaseEditRun::step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
-    "proof::laws::a_row_that_moved_is_read_again": "verification/verus/lease_edit_run/laws.rs"
+    "proof::laws::a_row_that_moved_is_read_again": "verification/verus/lease_edit_run/laws.rs",
+    "proof::lease_edit_run::edit_step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+    "proof::lease_edit_run::store_step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+    "proof::lease_edit_run::retry_step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs"
   },
   "controls": {
+    "lease_retry_loses_failure": {
+      "defect": "Retries a failed act whose write may already have landed.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "Err(Unfinished::Failed(error)) => Some(Err(Stop::Failed(error))),",
+          "replace": "Err(Unfinished::Failed(_)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "function": "retry_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lease_store_credits_lost_compare": {
+      "defect": "Credits a lease write that lost its comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "if stored { Told::Stored } else { Told::Moved }",
+          "replace": "if stored { Told::Moved } else { Told::Stored }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "function": "store_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lease_edit_discards_change": {
+      "defect": "Reports a changed lease row as already stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "if same { Told::Same } else { Told::Changed(row) }",
+          "replace": "if same { Told::Changed(row) } else { Told::Same }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "function": "edit_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "plan_acknowledges_unstored_lease": {
       "defect": "The plan reports success before the lease row stands.",
       "mutate": [

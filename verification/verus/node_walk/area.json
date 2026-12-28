@@ -30,9 +30,45 @@
     "proof::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::edges::parent_step": "rust/crates/plan/src/rewrite/edges.rs",
-    "proof::edges::map_inputs_step": "rust/crates/plan/src/rewrite/edges.rs"
+    "proof::edges::map_inputs_step": "rust/crates/plan/src/rewrite/edges.rs",
+    "proof::projection_step::inputs_step": "rust/crates/plan/src/physical/projection_step.rs",
+    "proof::edges::install_step": "rust/crates/plan/src/rewrite/edges.rs"
   },
   "controls": {
+    "plan_rewrite_drops_changed_operator": {
+      "defect": "A changed operator is reported as unchanged and its rewritten inputs are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "find": "Some(edges) => Some(install(edges)),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "function": "install_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "physical_join_reverses_child_roles": {
+      "defect": "The join applies build evidence to the opposite input by swapping its children.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/physical/projection_step.rs",
+          "find": "Some(Shape::Join { inputs: [children.pop()?, right], evidence })",
+          "replace": "Some(Shape::Join { inputs: [right, children.pop()?], evidence })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/physical/projection_step.rs",
+          "function": "inputs_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "rank_nodes_by_immediate_arity": {
       "defect": "Counting only immediate children gives two consecutive unary nodes the same height.",
       "mutate": [{

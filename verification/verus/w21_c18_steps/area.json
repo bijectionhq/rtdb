@@ -88,9 +88,45 @@
     "proof::laws::both_restore_endpoints_still_consult_the_ancestor": "verification/verus/w21_c18_steps/laws.rs",
     "proof::literals_step::pending_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::evaluate_step": "rust/crates/query-operators/src/literals/literals_step.rs",
-    "proof::literals_step::cell_type_step": "rust/crates/query-operators/src/literals/literals_step.rs"
+    "proof::literals_step::cell_type_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::pack_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::gather_step": "rust/crates/query-operators/src/literals/literals_step.rs"
   },
   "controls": {
+    "values_gather_swallows_size_error": {
+      "defect": "An overflow is treated as a recoverable gather decline.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Gather::Overflow => Err(overflow()),",
+          "replace": "Gather::Overflow => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "gather_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "null_array_uses_copy_reservation": {
+      "defect": "The null array builder receives the copy reservation despite accepting only the null reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Packing::Null => null(256),",
+          "replace": "Packing::Null => null(512),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "pack_step",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
     "literal_skips_preparation": {
       "defect": "A compatible layout bypasses expression preparation and hides its errors.",
       "mutate": [
