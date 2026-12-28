@@ -197,7 +197,7 @@ fn region_order(
     let Some(project) = query.join_projection() else { return false };
     if !right.project.keeps(other) { return true; }
     fn position(cursor: &RankedCursor) -> (u64, &[u8], &[u8]) {
-        (cursor.position.cell, &cursor.position.key.suffix, &cursor.position.key.prefix)
+        materialized_w40_step::region_prefix(cursor.position.cell, &cursor.position.key.prefix, &cursor.position.key.suffix)
     }
     let mut previous = prior.map(position);
     let end = page.resume.as_ref().map(position);
@@ -208,7 +208,7 @@ fn region_order(
             RegionCell::Invalid => return false,
             RegionCell::Visible(cell) => cell,
         };
-        let current = (cell, row.key.suffix.as_slice(), row.key.prefix.as_slice());
+        let current = materialized_w40_step::region_prefix(cell, &row.key.prefix, &row.key.suffix);
         if !materialized_w40_step::region_position(previous.map(|p| p > current), end.map(|p| p < current)) {
             return false;
         }
@@ -422,6 +422,15 @@ mod tests {
         assert!(!visible_ties(false, None, None));
         assert!(!visible_ties(true, Some(false), None));
         assert!(!visible_ties(true, Some(true), Some(false)));
+    }
+
+    #[test]
+    fn region_order_uses_place_only_to_break_an_id_tie_in_the_same_cell() {
+        use materialized_w40_step::region_prefix;
+        let hit = region_prefix(7, b"b", b"y");
+        assert!(hit < region_prefix(8, b"a", b"x"));
+        assert!(hit < region_prefix(7, b"a", b"z"));
+        assert!(hit < region_prefix(7, b"c", b"y"));
     }
 
     #[test]

@@ -78,6 +78,14 @@ pub(super) fn visible_ties(id_matches: bool, place: Option<bool>, start: Option<
     id_matches && !matches!(place, Some(false)) && !matches!(start, Some(false))
 }
 
+/// Spatial hits compare by cell, then row id, then place, even though a storage key starts with place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == cell, out.1@ == id@, out.2@ == place@,
+))]
+pub(super) fn region_prefix<'a>(cell: u64, place: &'a [u8], id: &'a [u8]) -> (u64, &'a [u8], &'a [u8]) {
+    (cell, id, place)
+}
+
 /// The visible prefix lies between the previous hit and the page resume, inclusive.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (before_previous != Some(true) && beyond_end != Some(true)),

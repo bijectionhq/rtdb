@@ -324,6 +324,7 @@
         "rtdb_adapter_api::typed::encode::encode_step::series_direction": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::visible_ties": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+        "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::region_prefix": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
         "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::region_position": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
         "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::is_as_sent": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
         "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::is_committed": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
@@ -493,6 +494,13 @@
           "find": " && !matches!(start, Some(false))",
           "replace": " && true",
           "defect": "A hidden sort field allows the cursor to change the valid start."
+        },
+        "adapter_region_prefix": {
+          "function": "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::region_prefix",
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "find": "    (cell, id, place)\n}",
+          "replace": "    (cell, place, id)\n}",
+          "defect": "Compare place before row id within a spatial cell."
         },
         "adapter_region_position": {
           "function": "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::region_position",

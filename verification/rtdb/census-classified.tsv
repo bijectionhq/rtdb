@@ -760,13 +760,14 @@ rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ordered_rows	sh
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ordered_storage_rows	shell	Streams projected primary keys and valid starts through StoragePage.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	origin	shell	reads the staged edits of a row for materialized_w40_step::is_untouched and as_sent
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	payload	shell	checks the limit and the projection of a page
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	position	shell	Passes the cursor cell and both primary key components to region_prefix in storage order.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	primary_rows	shell	joins the limit, the query check and the storage order of a primary page
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	projected	shell	asks the projection for each column of a row
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ranked_answer	shell	pairs a ranked shape with its answer for ranked_page
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ranked_page	shell	Checks a standalone ranked page using its own continuation.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ranked_rows	shell	Admits the visible hit order, resume, origins and projection of a ranked page.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	region_cell	shell	Projects the point leaf or geometry score and distinguishes hidden operands from invalid cells.
-rust/crates/adapter-api/src/typed/read_admission/materialized.rs	region_order	shell	Streams observable cell and key prefixes through region_position against the previous and resume prefixes.
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	region_order	shell	Builds row and cursor bounds with region_prefix and submits both comparisons to region_position.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	resume_ties	shell	Projects the cursor identity and optional key ties into visible_ties.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	row_page	shell	joins the origin of each row with the rules of the page
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	rows_answer	shell	pairs a row shape with its answer for row_page

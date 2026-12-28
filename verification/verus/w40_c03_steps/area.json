@@ -36,6 +36,7 @@
     "proof::in_place_w40_step::followed": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
     "proof::in_place_w40_step::is_settled": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
     "proof::materialized_w40_step::visible_ties": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "proof::materialized_w40_step::region_prefix": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::region_position": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::is_committed": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::is_untouched": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
@@ -67,6 +68,23 @@
         {
           "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
           "function": "visible_ties",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_region_prefix": {
+      "defect": "Compare place before row id within a spatial cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "find": "    (cell, id, place)\n}",
+          "replace": "    (cell, place, id)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "function": "region_prefix",
           "category": "postcondition not satisfied"
         }
       ]
