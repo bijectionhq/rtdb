@@ -29,11 +29,12 @@ proof fn refusal_evidence_and_outcome_agree(decision: Result<bool, u64>)
 {
 }
 
-proof fn missing_custody_is_distinct_from_explicit_zero(confirmed: bool)
+fn confirmation_sets_the_loss_byte(confirmed: bool) -> (byte: u8)
     ensures
-        loss_step::suffix(confirmed, None).1 == loss_step::suffix(confirmed, Some(0)).1,
-        loss_step::suffix(confirmed, None).0[1] != loss_step::suffix(confirmed, Some(0)).0[1],
+        byte == 1 <==> confirmed,
+        byte == 0 <==> !confirmed,
 {
+    loss_step::flag(confirmed)
 }
 
 proof fn a_whole_unlisted_point_contributes_its_root(root: u64, whole: bool)

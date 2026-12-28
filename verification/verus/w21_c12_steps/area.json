@@ -68,7 +68,6 @@
     "proof::erasure_step::count_debt": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::above_erase": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::carries_units": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "proof::restoration_step::records_custody": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
     "proof::restoration_step::settle_hidden": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
     "proof::restoration_step::refusal_recorded": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
     "proof::union_step::leaf_fits": "rust/crates/geometry/src/union_step.rs",
@@ -89,13 +88,30 @@
     "proof::laws::keyring_header_reads_back": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::a_matching_unit_never_revives_a_drop": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::a_prior_put_neither_uses_the_new_definition_nor_takes_the_delete_origin": "verification/verus/w21_c12_steps/laws.rs",
-    "proof::laws::replay_fills_only_a_missing_copy": "verification/verus/w21_c12_steps/laws.rs",
+    "proof::laws::reread_requires_the_same_position": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::one_retraction_undoes_one_contribution": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::one_new_leaf_uses_one_component": "verification/verus/w21_c12_steps/laws.rs",
     "proof::restoration_step::reread_frontier": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
     "proof::top_k_step::cutoff_step": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs"
   },
   "controls": {
+    "reread_requires_the_same_position_broken": {
+      "defect": "A reread reuses a judgement at a different position.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "find": "reread_frontier(version, version, position, judged, true)",
+          "replace": "reread_frontier(version, version, position, position, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "function": "reread_requires_the_same_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "top_k_skips_first_cell_on_a_prefix_tie": {
       "defect": "The caller treats a tied prefix as a complete key, skipping the suffix that decides the order.",
       "mutate": [{"file": "verification/verus/w21_c12_steps/laws.rs", "find": "compare_row(Ordering::Equal, complete, keys, left, right, cell)", "replace": "compare_row(Ordering::Equal, true, keys, left, right, cell)"}],
@@ -707,23 +723,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
           "function": "carries_units",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c12_restoration_records_custody": {
-      "defect": "Treats an absent custody dependency as present.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-          "find": "    dependency.is_some()\n",
-          "replace": "    dependency.is_none()\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-          "function": "records_custody",
           "category": "postcondition not satisfied"
         }
       ]

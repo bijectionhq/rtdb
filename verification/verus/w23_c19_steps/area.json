@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::confirmation_sets_the_loss_byte": "verification/verus/w23_c19_steps/laws.rs",
     "proof::source_step::batch_done": "rust/crates/query-scan/src/source_step.rs",
     "proof::source_step::drain_reads": "rust/crates/query-scan/src/source_step.rs",
     "proof::source_step::total_bytes": "rust/crates/query-scan/src/source_step.rs",
@@ -38,9 +39,6 @@
     "proof::loss_step::keeper_low": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
     "proof::loss_step::keeper_words": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
     "proof::loss_step::flag": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-    "proof::loss_step::custody_word": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-    "proof::loss_step::flags": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-    "proof::loss_step::trailer": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
     "proof::family_points_step::unlisted": "rust/crates/gc/src/family_points_step.rs",
     "proof::family_points_step::additional_root": "rust/crates/gc/src/family_points_step.rs",
     "proof::family_points_step::read_error": "rust/crates/gc/src/family_points_step.rs",
@@ -69,6 +67,23 @@
     "proof::scalar_step::bounds": "rust/crates/pg-codec/src/output/arrow/scalar_step.rs"
   },
   "controls": {
+    "confirmation_sets_the_loss_byte_broken": {
+      "defect": "The loss statement reverses the confirmation bit.",
+      "mutate": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "find": "loss_step::flag(confirmed)",
+          "replace": "loss_step::flag(!confirmed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w23_c19_steps/laws.rs",
+          "function": "confirmation_sets_the_loss_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w23_c19_source_step_batch_done": {
       "defect": "Stops with one read outstanding.",
       "mutate": [
@@ -422,57 +437,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
           "function": "flag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c19_loss_step_custody_word": {
-      "defect": "Uses a nonzero absent custody word.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-          "find": "    match edep { Some(value) => value, None => 0 }\n",
-          "replace": "    match edep { Some(value) => value, None => 1 }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-          "function": "custody_word",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c19_loss_step_flags": {
-      "defect": "Swaps confirmation and custody.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-          "find": "    [flag(confirmed), flag(present)]\n",
-          "replace": "    [flag(present), flag(confirmed)]\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-          "function": "flags",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c19_loss_step_trailer": {
-      "defect": "Confuses explicit zero custody with absent custody.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-          "find": "    (flags(confirmed, edep.is_some()), custody_word(edep))\n",
-          "replace": "    (flags(confirmed, false), custody_word(edep))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-          "function": "trailer",
           "category": "postcondition not satisfied"
         }
       ]

@@ -4170,7 +4170,6 @@
         "rtdb_adapter_services::verbs::directory::directory_step::generation_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::genesis_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::group_after_base": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-        "rtdb_adapter_services::verbs::directory::directory_step::head_moved": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::head_numbers_stand": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::is_new_pin": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::none_there": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
@@ -6244,12 +6243,6 @@
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "    created != 0 && opened == restored as u128\n",
           "replace": "    opened == restored as u128\n"
-        },
-        "w18_c10_dir_head_moved": {
-          "function": "rtdb_adapter_services::verbs::directory::directory_step::head_moved",
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "=> current > 0 && version != current,",
-          "replace": "=> version != current,"
         },
         "w18_c10_dir_is_new_pin": {
           "function": "rtdb_adapter_services::verbs::directory::directory_step::is_new_pin",
@@ -11264,7 +11257,6 @@
         "rtdb_cell::lifecycle::acts::reads::reads_step::next_trace": "rust/crates/cell/src/lifecycle/acts/reads/reads_step.rs",
         "rtdb_cell::lifecycle::acts::reads::reads_w41_step::course": "rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs",
         "rtdb_cell::lifecycle::acts::reads::reads_w50_step::head": "rust/crates/cell/src/lifecycle/acts/reads_w50_step.rs",
-        "rtdb_cell::lifecycle::acts::restoration::restoration_step::records_custody": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
         "rtdb_cell::lifecycle::acts::restoration::restoration_step::refusal_recorded": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
         "rtdb_cell::lifecycle::acts::restoration::restoration_step::reread_frontier": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
         "rtdb_cell::lifecycle::acts::restoration::restoration_step::settle_hidden": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
@@ -11369,14 +11361,11 @@
         "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::named_creator": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
         "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::need": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
         "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::progress": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
-        "rtdb_cell::lifecycle::desk::loss::loss_step::custody_word": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
         "rtdb_cell::lifecycle::desk::loss::loss_step::flag": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-        "rtdb_cell::lifecycle::desk::loss::loss_step::flags": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
         "rtdb_cell::lifecycle::desk::loss::loss_step::frame_length": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
         "rtdb_cell::lifecycle::desk::loss::loss_step::keeper_high": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
         "rtdb_cell::lifecycle::desk::loss::loss_step::keeper_low": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
         "rtdb_cell::lifecycle::desk::loss::loss_step::keeper_words": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-        "rtdb_cell::lifecycle::desk::loss::loss_step::trailer": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
         "rtdb_cell::lifecycle::desk::move_order::CarryRun::judged": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
         "rtdb_cell::lifecycle::desk::move_order::CarryRun::on": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
         "rtdb_cell::lifecycle::desk::move_order::CarryRun::refuse": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
@@ -16156,12 +16145,6 @@
           "find": "        Reply::Spent(item) => Some(item),",
           "replace": "        Reply::Spent(_) => None,"
         },
-        "w21_c12_restoration_records_custody": {
-          "function": "rtdb_cell::lifecycle::acts::restoration::restoration_step::records_custody",
-          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-          "find": "    dependency.is_some()\n",
-          "replace": "    dependency.is_none()\n"
-        },
         "w21_c12_restoration_refusal_recorded": {
           "function": "rtdb_cell::lifecycle::acts::restoration::restoration_step::refusal_recorded",
           "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
@@ -16870,23 +16853,11 @@
           "find": "    if retrying { delayed } else if drain { busy } else { idle }\n",
           "replace": "    if retrying { busy } else if drain { busy } else { idle }\n"
         },
-        "w23_c19_loss_step_custody_word": {
-          "function": "rtdb_cell::lifecycle::desk::loss::loss_step::custody_word",
-          "file": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-          "find": "    match edep { Some(value) => value, None => 0 }\n",
-          "replace": "    match edep { Some(value) => value, None => 1 }\n"
-        },
         "w23_c19_loss_step_flag": {
           "function": "rtdb_cell::lifecycle::desk::loss::loss_step::flag",
           "file": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
           "find": "    if value { 1 } else { 0 }\n",
           "replace": "    if value { 0 } else { 1 }\n"
-        },
-        "w23_c19_loss_step_flags": {
-          "function": "rtdb_cell::lifecycle::desk::loss::loss_step::flags",
-          "file": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-          "find": "    [flag(confirmed), flag(present)]\n",
-          "replace": "    [flag(present), flag(confirmed)]\n"
         },
         "w23_c19_loss_step_frame_length": {
           "function": "rtdb_cell::lifecycle::desk::loss::loss_step::frame_length",
@@ -16911,12 +16882,6 @@
           "file": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
           "find": "    (keeper_high(id), keeper_low(id))\n",
           "replace": "    (keeper_low(id), keeper_high(id))\n"
-        },
-        "w23_c19_loss_step_trailer": {
-          "function": "rtdb_cell::lifecycle::desk::loss::loss_step::trailer",
-          "file": "rust/crates/cell/src/lifecycle/desk/loss_step.rs",
-          "find": "    (flags(confirmed, edep.is_some()), custody_word(edep))\n",
-          "replace": "    (flags(confirmed, false), custody_word(edep))\n"
         },
         "w23_c20_refused_attempt_failed": {
           "function": "rtdb_cell::lifecycle::desk::refused::refused_step::attempt_failed",

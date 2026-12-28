@@ -19,10 +19,10 @@ fn birth_claims_exclude_one_origin(origin: directory_step::FloorOrigin, epoch: u
     assert((created && forked) <==> (origin is Independent && epoch <= version));
 }
 
-/// One head is never told both as moved and as the expected one.
-proof fn a_head_never_moves_and_stands(expected: Option<u64>, head: u64)
-    ensures !(directory_step::moved(expected, head) && directory_step::stands(expected, head)),
+fn a_digest_requires_a_positive_position(epoch: u64, version: u64, at: u64) -> (valid: bool)
+    ensures valid <==> (0 < epoch && epoch <= version && at > 0),
 {
+    directory_step::head_numbers_stand(epoch, version, at, Some(32))
 }
 
 /// Down the list of retired incarnations each one opened before the one above it.

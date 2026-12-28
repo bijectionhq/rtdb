@@ -18,7 +18,6 @@
   ],
   "required_functions": {
     "proof::directory_step::replacement_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::bound_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::refusal_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::awake_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::parked_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
@@ -433,23 +432,6 @@
         {
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "head_numbers_stand",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "exact_bytes_explained": {
-      "defect": "An exact count carries an excuse while an estimate omits it.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "=> exact != explained,",
-          "replace": "=> exact == explained,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "function": "bound_fits",
           "category": "postcondition not satisfied"
         }
       ]

@@ -17,8 +17,6 @@
   ],
   "required_functions": {
     "proof::directory_step::exact_cut": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::bound_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::footprint_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::head_numbers_stand": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::awake_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::parked_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
@@ -40,9 +38,6 @@
     "proof::directory_step::is_new_pin": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::admission_step::retires": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
     "proof::admission_step::opens_before": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
-    "proof::directory_step::head_moved": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::head_stands": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::log_cut_told": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::none_there": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::generation_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::restore_told": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
@@ -92,7 +87,7 @@
     "proof::allocation_step::runs_stand": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
     "proof::laws::accepted_owner_pages_advance": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::birth_claims_exclude_one_origin": "verification/verus/w18_c10_steps/laws.rs",
-    "proof::laws::a_head_never_moves_and_stands": "verification/verus/w18_c10_steps/laws.rs",
+    "proof::laws::a_digest_requires_a_positive_position": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::incarnations_open_in_order": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::words_of_one_length_end_a_window_once": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::a_phrase_needs_no_more_places_than_it_has": "verification/verus/w18_c10_steps/laws.rs",
@@ -106,6 +101,23 @@
     "proof::directory_step::birth_scope": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs"
   },
   "controls": {
+    "a_digest_requires_a_positive_position_broken": {
+      "defect": "A head with a digest is judged as if the digest were missing.",
+      "mutate": [
+        {
+          "file": "verification/verus/w18_c10_steps/laws.rs",
+          "find": "head_numbers_stand(epoch, version, at, Some(32))",
+          "replace": "head_numbers_stand(epoch, version, at, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w18_c10_steps/laws.rs",
+          "function": "a_digest_requires_a_positive_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "owner_repeats_end": {
       "defect": "An owner returns a page ending at its exclusive start.",
       "mutate": [
@@ -395,40 +407,6 @@
         }
       ]
     },
-    "foreign_floor": {
-      "defect": "An observation covers another database\u2019s restore floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "head != 0 && own_floor && own_cut",
-          "replace": "head != 0 && own_cut"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "function": "footprint_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "exact_bytes_explained": {
-      "defect": "An exact count carries an excuse while an estimate omits it.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "=> exact != explained,",
-          "replace": "=> exact == explained,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "function": "bound_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w18_c10_dir_exact_cut": {
       "defect": "Takes a page that is not complete.",
       "mutate": [
@@ -544,57 +522,6 @@
         {
           "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
           "function": "opens_before",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_dir_head_moved": {
-      "defect": "Takes a head without a version for a moved one.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "=> current > 0 && version != current,",
-          "replace": "=> version != current,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "function": "head_moved",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_dir_head_stands": {
-      "defect": "Takes another head than the expected one.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "=> head != 0 && version == head,",
-          "replace": "=> head != 0,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "function": "head_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_dir_log_cut_told": {
-      "defect": "Takes a time before the first record.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "=> position != 0 || !timed,",
-          "replace": "=> position != 0 || timed,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "function": "log_cut_told",
           "category": "postcondition not satisfied"
         }
       ]

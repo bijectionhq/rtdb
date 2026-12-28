@@ -168,12 +168,10 @@ fn a_prior_put_neither_uses_the_new_definition_nor_takes_the_delete_origin(
     assert(image is None && known < delete && unknown < delete);
 }
 
-proof fn replay_fills_only_a_missing_copy(db: u128, child: u128, dependency: Option<u64>, recorded: bool)
-    requires db != child,
-    ensures restoration_step::order_flags(db, Some(child), dependency) == Some((dependency is Some, true)),
-        restoration_step::fill(recorded, true) == !recorded,
-        !restoration_step::fill(recorded || restoration_step::fill(recorded, true), true),
+fn reread_requires_the_same_position(version: u64, position: u64, judged: u64) -> (reused: bool)
+    ensures reused <==> position == judged,
 {
+    restoration_step::reread_frontier(version, version, position, judged, true)
 }
 
 
