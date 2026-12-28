@@ -211,23 +211,23 @@ impl World {
                     within: flight_support::any_time(),
                     database: MAIN.into(),
                     retry_identity: flight_support::native_retry_key(3),
-                    ops: vec![
-                        native::Op {
-                            op: Some(native::op::Op::Declare(native::Declare {
+                    mutations: vec![
+                        rtdb_adapter_api::v1::tables::Mutation {
+                            op: Some(rtdb_adapter_api::v1::tables::mutation::Op::Declare(native::Declare {
                                 table: format!("public.{GOVERNED}"),
                                 change: Some(native::declare::Change::Schema(native::Schema { arrow_schema_ipc })),
                             })),
                         },
-                        native::Op {
-                            op: Some(native::op::Op::Declare(native::Declare {
+                        rtdb_adapter_api::v1::tables::Mutation {
+                            op: Some(rtdb_adapter_api::v1::tables::mutation::Op::Declare(native::Declare {
                                 table: format!("public.{GOVERNED}"),
                                 change: Some(native::declare::Change::Visibility(native::Visibility {
                                     column: "label".into(),
                                 })),
                             })),
                         },
-                        native::Op {
-                            op: Some(native::op::Op::Put(native::Put {
+                        rtdb_adapter_api::v1::tables::Mutation {
+                            op: Some(rtdb_adapter_api::v1::tables::mutation::Op::PutRows(native::Put {
                                 table: format!("public.{GOVERNED}"),
                                 rows,
                                 if_absent: Some(false),
@@ -302,7 +302,7 @@ impl World {
             within: flight_support::any_time(),
             database: MAIN.into(),
             retry_identity: flight_support::native_retry_key(id + 16),
-            ops: vec![native::Op { op: Some(native::op::Op::Put(native::Put {
+            mutations: vec![rtdb_adapter_api::v1::tables::Mutation { op: Some(rtdb_adapter_api::v1::tables::mutation::Op::PutRows(native::Put {
                 table: format!("public.{GOVERNED}"),
                 rows: vec![protected_row(i64::from(id), label, body, 1, None)],
                 if_absent: Some(false),

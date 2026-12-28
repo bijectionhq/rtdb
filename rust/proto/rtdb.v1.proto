@@ -227,7 +227,7 @@ message TransactRequest {
   // A retry sends the same value. Another value, or its absence where the original had one, is another request under the
   // same key. Absent, the request keeps commitments that a guess of a whole part can be tested against.
   optional bytes blinding = 37;
-  // How many conditions the request has: the entries of guards, require, checks and requires together. A request that lost one of them would write without it, so
+  // How many conditions the request has: the entries of guards, require and requires together. A request that lost one of them would write without it, so
   // one that holds another number is refused. Zero, or absent, says that there is none.
   uint64 conditions = 40;
   // Require independently verifiable keeper votes for a recorded decision, including on retry.
@@ -242,10 +242,10 @@ message TransactRequest {
   // refuses the whole submit.
   .rtdb.v1.tables.VersionExpectation expect_versions = 42;
   repeated string require = 52;
-  repeated sql.Guard checks = 54;
-  repeated sql.Op ops = 55;
-  repeated sql.Op otherwise = 56;
-  repeated sql.Guard requires = 57;
+  reserved 54, 55, 56, 57;
+  // A failed guard selects this branch. A failed prerequisite refuses the entire transaction.
+  repeated tables.Mutation otherwise = 62;
+  repeated tables.Guard requires = 63;
   sql.Anchor anchor = 60;
   // A pin order is exclusive of every other field.
   tables.HistoryPinOrder history_pin = 61;

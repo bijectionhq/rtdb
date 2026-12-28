@@ -6,6 +6,9 @@ Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RT
 
 The adapter owns the single v1 transaction request, status request and receipt.
 The database, retry identity, time window and count of conditions cross the boundary once.
+All callers populate the same guard list and ordered mutation list.
+Prerequisites reuse the same guard message, and the alternative branch uses the same mutation message.
+The dispatcher classifies operations before execution, including the alternative branch, and rejects a missing operation or a mixture that neither executor can lower.
 The dispatcher rejects mixed programs before routing and each decoder checks its input before lowering it.
 The session executor still plans statement operations and the structured executor still lowers row mutations.
 A history pin occupies a transaction by itself.

@@ -2230,6 +2230,8 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- Statement transactions and status require a bounded key.
 -- A structured transaction may also name a perpetual key.
 -- Both transaction forms use within for their time window and conditions for the number of submitted conditions.
+-- The same guards and mutations lists carry every transaction, including version checks and ordered row operations.
+-- The server inspects prerequisites and alternative mutations even when no guard could select that branch.
 -- Admission refuses a request mixing structured fields and statement fields, or combining a history pin with transaction fields.
 -- A publication is part of the decision receipt and can advance progress only after the outcome has been checked.
 -- Native Transact and TxStatus and SQL accept no key without a horizon, so each receipt and birth binding of a client's key ends by itself.

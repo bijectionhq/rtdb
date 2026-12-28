@@ -1877,6 +1877,7 @@ pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed_model::submit::Guard, Sta
         Some(Guard::Query(witness)) => Ok(rtdb_typed_model::read::QueryWitness {
             sealed: witness.token.to_vec(), recipe: witness.recipe.to_vec(),
         }.guard()),
+        Some(Guard::Claim(_) | Guard::Version(_) | Guard::CountAtMost(_)) => Err(invalid("Unexpected statement guard")),
         None => Err(invalid("missing adapter guard")),
     }
 }

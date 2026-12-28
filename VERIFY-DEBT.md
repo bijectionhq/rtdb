@@ -12371,3 +12371,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run static checks, vocabulary and dependency lints, stored-name and wire surface checks and regenerate the affected inventories, telemetry, source counts and proof traces.
     Reconcile and run the affected Verus areas and controls, Lean and TLA+ checks, Allium checks and shell laws, including the retired caller and census adapters, the relocated executor, loss, suspension and reclamation.
     Only source inspection, edits and diff review were performed before landing.
+
+- [ ] refactor(transaction): use one ordered operation and guard vocabulary (unverified)
+  - [ ] Regenerate v1 bindings and the crate-graph snapshot. Compile and lint adapters, native API and host consumers. Run targeted field admission, transaction branches, guard counts, erasure authority, SQL declaration, retry and mixed-operation regressions. Recheck Verus told obligations and protocol controls.

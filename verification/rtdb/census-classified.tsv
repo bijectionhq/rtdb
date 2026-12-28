@@ -609,7 +609,6 @@ rust/crates/adapter-api/src/typed/append.rs	admitted_bytes	shell	erases_fit and 
 rust/crates/adapter-api/src/typed/append.rs	admitted_records	shell	names the charge of each kind of choice; record_counts adds up and SubmitRecords::within decides
 rust/crates/adapter-api/src/typed/append.rs	answer_recipe_bytes	shell	copies the fields of one form to the other
 rust/crates/adapter-api/src/typed/append.rs	arm_erases	shell	selects the erases of both arms
-rust/crates/adapter-api/src/typed/append.rs	change_shape	shell	exhaustive table of the edits of what a row holds; each check refuses by name
 rust/crates/adapter-api/src/typed/append.rs	charge_named_rows	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	charge_named_rows_columnar	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	charge_named_rows_with	shell	projects both arms and looks up each put's row for charge_row, leaving missing references to transaction lowering
@@ -627,13 +626,10 @@ rust/crates/adapter-api/src/typed/append.rs	operation	shell	charges each mutatio
 rust/crates/adapter-api/src/typed/append.rs	operation_bytes	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	permit	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	require	shell	refuses by name what append_step does not admit
-rust/crates/adapter-api/src/typed/append.rs	row_shape	shell	exhaustive table of the writes of whole rows; each check refuses by name
-rust/crates/adapter-api/src/typed/append.rs	schema_shape	shell	exhaustive table of the edits of tables and indexes; each check refuses by name
 rust/crates/adapter-api/src/typed/append.rs	submission	shell	forwards the encoded length and shared meter to measure in submission mode
 rust/crates/adapter-api/src/typed/append.rs	submit_append_bytes	shell	sums answer recipe lengths across the guard group and both arms for operation_fits and submission_bytes
 rust/crates/adapter-api/src/typed/append.rs	table	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	unique	shell	refuses by name what append_step does not admit
-rust/crates/adapter-api/src/typed/append.rs	upkeep_shape	shell	exhaustive table of what ends rows or waits for them; each check refuses by name
 rust/crates/adapter-api/src/typed/append.rs	well_formed	shell	refuses a mutation without an operation and runs the four tables of shapes
 rust/crates/adapter-api/src/typed/changes.rs	admit_event	shell	Projects the row action and wire claims for admit_delivery and changes_step::event_evidence.
 rust/crates/adapter-api/src/typed/changes.rs	admit_invalidation	shell	Requires the registered witness, explicit row obligation and decoded cut before passing told_through coverage to notice_admitted.
@@ -2793,10 +2789,7 @@ rust/crates/adapter-services/src/protocol/native.rs	lower_hold	shell	builds hold
 rust/crates/adapter-services/src/protocol/native.rs	lower_mutations	shell	collects one decoded operation per mutation in wire order and rejects missing operations
 rust/crates/adapter-services/src/protocol/native.rs	lower_put	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	lower_retract	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-services/src/protocol/native.rs	lower_row_op	shell	decodes row carriers using the admitted batches and typed row edit decoders
-rust/crates/adapter-services/src/protocol/native.rs	lower_schema_op	shell	decodes schema operations and uses native_step::definition to retain coverage and visibility
 rust/crates/adapter-services/src/protocol/native.rs	lower_unique	shell	puts each value in the field that names it; open callees: table (adapter-services/src/protocol/fields.rs)
-rust/crates/adapter-services/src/protocol/native.rs	lower_upkeep_op	shell	decodes erase, deadline and interest carriers and returns RequiresOrderedControl for floor changes
 rust/crates/adapter-services/src/protocol/native.rs	permit	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	reason	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-services/src/protocol/native.rs	receipt_submit	shell	projects receipt and validation decisions to wire replies, reading stored decisions through Evidence::recorded and decoding admission only for applied records

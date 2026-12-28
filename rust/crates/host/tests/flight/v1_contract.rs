@@ -288,8 +288,8 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
         let request = rtdb_adapter_api::v1::TransactRequest {
             within: support::any_time(),
             retry_identity: v1_retry_key(key_byte),
-            ops: vec![v1::Op {
-                op: Some(v1::op::Op::Put(v1::Put {
+            mutations: vec![rtdb_adapter_api::v1::tables::Mutation {
+                op: Some(rtdb_adapter_api::v1::tables::mutation::Op::PutRows(v1::Put {
                                         table: "items".into(),
                     rows: vec![v1::Row {
                         cells: [
@@ -364,12 +364,12 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     let protected = |key, id, label: &'static [u8]| rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
         retry_identity: v1_retry_key(key),
-        ops: vec![
-            v1::Op { op: Some(v1::op::Op::Declare(v1::Declare {
+        mutations: vec![
+            rtdb_adapter_api::v1::tables::Mutation { op: Some(rtdb_adapter_api::v1::tables::mutation::Op::Declare(v1::Declare {
                 table: "public.protected_rows".into(),
                 change: Some(v1::declare::Change::Visibility(v1::Visibility { column: "label".into() })),
             })) },
-            v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+            rtdb_adapter_api::v1::tables::Mutation { op: Some(rtdb_adapter_api::v1::tables::mutation::Op::PutRows(v1::Put {
                 table: "public.protected_rows".into(),
                 rows: vec![v1::Row { cells: [
                     ("_id".into(), integer_cell(id)),
@@ -383,7 +383,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     };
     assert!(matches!(writer.transact(protected(10, 10, b"a")).await.unwrap().outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(_))));
     let mut hidden = protected(11, 11, b"b");
-    hidden.ops.remove(0);
+    hidden.mutations.remove(0);
     let hidden = writer.transact(hidden).await.unwrap();
     assert!(matches!(hidden.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(_))));
 
@@ -720,8 +720,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         let request = rtdb_adapter_api::v1::TransactRequest {
             within: support::any_time(),
             retry_identity: v1_retry_key(key_byte),
-            ops: vec![v1::Op {
-                op: Some(v1::op::Op::Put(v1::Put {
+            mutations: vec![rtdb_adapter_api::v1::tables::Mutation {
+                op: Some(rtdb_adapter_api::v1::tables::mutation::Op::PutRows(v1::Put {
                                         table: "items".into(),
                     rows: vec![v1::Row {
                         cells: [
@@ -925,10 +925,10 @@ async fn an_account_that_its_provider_withdraws_ends_a_query_at_the_next_frame()
         let rows = [1, 2].map(|id| v1::Row {
             cells: [("_id".into(), integer_cell(id)), ("n".into(), integer_cell(id * 10))].into(), ..Default::default()
         });
-        let put = v1::op::Op::Put(v1::Put { table: "items".into(), rows: rows.into(), if_absent: Some(false) });
+        let put = rtdb_adapter_api::v1::tables::mutation::Op::PutRows(v1::Put { table: "items".into(), rows: rows.into(), if_absent: Some(false) });
         let written = writer.transact(rtdb_adapter_api::v1::TransactRequest {
             within: support::any_time(),
-            retry_identity: v1_retry_key(1), ops: vec![v1::Op { op: Some(put) }], ..Default::default()
+            retry_identity: v1_retry_key(1), mutations: vec![rtdb_adapter_api::v1::tables::Mutation { op: Some(put) }], ..Default::default()
         }).await.unwrap().basis.unwrap();
 
         let mut reader = V1::naming(&running.server, Some("login:secret"), "replica-only").await;
@@ -1835,8 +1835,8 @@ async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_g
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
-    let put = |table: &str, ids: &[i64]| v1::Op {
-        op: Some(v1::op::Op::Put(v1::Put {
+    let put = |table: &str, ids: &[i64]| rtdb_adapter_api::v1::tables::Mutation {
+        op: Some(rtdb_adapter_api::v1::tables::mutation::Op::PutRows(v1::Put {
                         table: table.into(),
             rows: ids.iter().map(|&id| v1::Row {
                 cells: [("_id".into(), integer_cell(id))].into(),
@@ -1848,7 +1848,7 @@ async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_g
     let request = |key, ops| rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
         retry_identity: v1_retry_key(key),
-        ops,
+        mutations: ops,
         ..Default::default()
     };
     let start = transact_wire(&mut client, request(1, vec![put("public.wire_a", &[0]), put("public.wire_z", &[0])])).await.unwrap();
@@ -2005,8 +2005,8 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
         ("ranked_embedding", v1::IndexKind::Vector, "embedding", Some(v1::index::Options::Vector(
             v1::VectorIndexOptions { method: "ivf".into(), dimensions: 2, recall: 0.9 },
         ))),
-    ].into_iter().map(|(name, kind, column, options)| v1::Op {
-        op: Some(v1::op::Op::Declare(v1::Declare {
+    ].into_iter().map(|(name, kind, column, options)| rtdb_adapter_api::v1::tables::Mutation {
+        op: Some(rtdb_adapter_api::v1::tables::mutation::Op::Declare(v1::Declare {
             table: "public.ranked_rows".into(),
             change: Some(v1::declare::Change::Index(v1::Index {
                 name: name.into(), kind: kind as i32, columns: vec![column.into()], options,
@@ -2015,7 +2015,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     }).collect();
     let defined = transact_wire(&mut client, rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
-        retry_identity: v1_retry_key(3), require: vec!["declare.ranked-index".into()], conditions: 1, ops: declarations, ..Default::default()
+        retry_identity: v1_retry_key(3), require: vec!["declare.ranked-index".into()], conditions: 1, mutations: declarations, ..Default::default()
     }).await.unwrap();
     assert!(matches!(defined.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(()))), "{defined:?}");
     let geometry = [0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -2034,7 +2034,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     let put = |key: u8, rows| rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
         retry_identity: v1_retry_key(key),
-        ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+        mutations: vec![rtdb_adapter_api::v1::tables::Mutation { op: Some(rtdb_adapter_api::v1::tables::mutation::Op::PutRows(v1::Put {
             table: "public.ranked_rows".into(), rows, if_absent: Some(false),
         })) }],
         ..Default::default()
@@ -2171,8 +2171,8 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     ).await;
     let basic = format!("rtdb:{}", crate::fixtures::authz::CATALOG_PASSWORD);
     let mut client = V1::connect(&running.server, Some(&basic)).await;
-    let declare_index = |name: &str, columns: &[&str]| v1::Op {
-        op: Some(v1::op::Op::Declare(v1::Declare {
+    let declare_index = |name: &str, columns: &[&str]| rtdb_adapter_api::v1::tables::Mutation {
+        op: Some(rtdb_adapter_api::v1::tables::mutation::Op::Declare(v1::Declare {
             table: "public.events".into(),
             change: Some(v1::declare::Change::Index(v1::Index {
                 name: name.into(),
@@ -2185,7 +2185,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     let first = transact_wire(&mut client, rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
         retry_identity: v1_retry_key(1),
-        ops: vec![declare_index("events_by_partition", &["partition_key", "sequence_no"])],
+        mutations: vec![declare_index("events_by_partition", &["partition_key", "sequence_no"])],
         ..Default::default()
     }).await.unwrap();
     assert!(matches!(first.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(()))), "{first:?}");
@@ -2197,8 +2197,8 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     assert_eq!(trailer.basis, first.basis);
 
     use v1::{IndexKind, index::Options};
-    let ranked_index = |name: &str, kind: IndexKind, columns: &[&str], options| v1::Op {
-        op: Some(v1::op::Op::Declare(v1::Declare {
+    let ranked_index = |name: &str, kind: IndexKind, columns: &[&str], options| rtdb_adapter_api::v1::tables::Mutation {
+        op: Some(rtdb_adapter_api::v1::tables::mutation::Op::Declare(v1::Declare {
             table: "public.events".into(),
             change: Some(v1::declare::Change::Index(v1::Index {
                 name: name.into(), kind: kind as i32,
@@ -2218,7 +2218,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     ];
     let ranked = transact_wire(&mut client, rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
-        retry_identity: v1_retry_key(20), require: vec!["declare.ranked-index".into()], conditions: 1, ops: declarations,
+        retry_identity: v1_retry_key(20), require: vec!["declare.ranked-index".into()], conditions: 1, mutations: declarations,
         ..Default::default()
     }).await.unwrap();
     assert!(matches!(ranked.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(()))));
@@ -2236,7 +2236,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     let second = transact_wire(&mut client, rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
         retry_identity: v1_retry_key(2),
-        ops: vec![declare_index("events_by_sequence", &["sequence_no", "partition_key"])],
+        mutations: vec![declare_index("events_by_sequence", &["sequence_no", "partition_key"])],
         ..Default::default()
     }).await.unwrap();
     assert!(matches!(second.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(()))), "{second:?}");
@@ -2246,8 +2246,8 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     read.source.as_mut().unwrap().at = Some(v1::At { selection: first.basis.map(Selection::Exactly) });
     assert_eq!(ints(&query(&mut client, read).await.0), [1]);
 
-    let constraint = |change| v1::Op {
-        op: Some(v1::op::Op::Declare(v1::Declare {
+    let constraint = |change| rtdb_adapter_api::v1::tables::Mutation {
+        op: Some(rtdb_adapter_api::v1::tables::mutation::Op::Declare(v1::Declare {
             table: "public.events".into(),
             change: Some(v1::declare::Change::Constraint(v1::Constraint {
                 name: "event_capacity".into(), expression: String::new(), change: Some(change),
@@ -2258,7 +2258,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         within: support::any_time(),
         retry_identity: v1_retry_key(3),
         require: vec!["declare.constraint.count-range".into()], conditions: 1,
-        ops: vec![constraint(v1::constraint::Change::CountRange(v1::CountRangeConstraint {
+        mutations: vec![constraint(v1::constraint::Change::CountRange(v1::CountRangeConstraint {
             index: "events_by_partition".into(), n: 2, lower: Some(unbounded()), upper: Some(unbounded()), valid_at: Some(at_transaction()),
         }))],
         ..Default::default()
@@ -2271,7 +2271,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     let put = transact_wire(&mut client, rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
         retry_identity: v1_retry_key(4),
-        ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+        mutations: vec![rtdb_adapter_api::v1::tables::Mutation { op: Some(rtdb_adapter_api::v1::tables::mutation::Op::PutRows(v1::Put {
             table: "public.events".into(),
             rows: (1..=3).map(|id| v1::Row {
                 cells: [("_id".into(), integer_cell(id)), ("partition_key".into(), integer_cell(1)),
@@ -2291,7 +2291,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     let dropped = transact_wire(&mut client, rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
         retry_identity: v1_retry_key(5),
-        ops: vec![constraint(v1::constraint::Change::Drop(()))],
+        mutations: vec![constraint(v1::constraint::Change::Drop(()))],
         ..Default::default()
     }).await.unwrap();
     read.source.as_mut().unwrap().at = Some(v1::At { selection: dropped.basis.map(Selection::AtLeast) });
@@ -2309,21 +2309,21 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
 
-    let put = |id, n| v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+    let put = |id, n| rtdb_adapter_api::v1::tables::Mutation { op: Some(rtdb_adapter_api::v1::tables::mutation::Op::PutRows(v1::Put {
         table: "public.wire_owner".into(), if_absent: Some(false),
         rows: vec![v1::Row { cells: [("_id".into(), integer_cell(id)), ("n".into(), integer_cell(n))].into_iter().collect() }],
     })) };
-    let version = |id, expect| v1::Guard { guard: Some(v1::guard::Guard::Version(v1::Version {
+    let version = |id, expect| rtdb_adapter_api::v1::tables::Guard { guard: Some(rtdb_adapter_api::v1::tables::guard::Guard::Version(v1::Version {
         table: "public.wire_owner".into(), id: Some(integer_cell(id)),
         valid_at: Some(at_transaction()), expect: Some(expect),
     })) };
     let owner = transact_wire(&mut client, rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
-        retry_identity: v1_retry_key(1), ops: vec![put(1, 10)], ..Default::default()
+        retry_identity: v1_retry_key(1), mutations: vec![put(1, 10)], ..Default::default()
     }).await.unwrap();
     let successor = transact_wire(&mut client, rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
-        retry_identity: v1_retry_key(2), ops: vec![put(1, 20)], ..Default::default()
+        retry_identity: v1_retry_key(2), mutations: vec![put(1, 20)], ..Default::default()
     }).await.unwrap();
     let read_version = input("SELECT _rtdb_written_basis FROM wire_owner WHERE _id = 1");
     let (versions, _) = query(&mut client, read_version).await;
@@ -2337,8 +2337,8 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
         within: support::any_time(),
         retry_identity: v1_retry_key(3), require: vec!["transact.requires".into()], conditions: 3,
         requires: vec![version(1, Expect::Written(owner.basis.unwrap()))],
-        checks: vec![version(2, Expect::Present(()))],
-        ops: vec![put(2, 30)], otherwise: vec![put(3, 40)], ..Default::default()
+        guards: vec![version(2, Expect::Present(()))],
+        mutations: vec![put(2, 30)], otherwise: vec![put(3, 40)], ..Default::default()
     };
     let refused = transact_wire(&mut client, stale.clone()).await.unwrap();
     let Some(Outcome::Refused(refusal)) = &refused.outcome else { panic!("expected refusal"); };
@@ -2400,7 +2400,7 @@ async fn all_label_native_receipts_are_private_to_the_authenticated_principal() 
     let put = |key, n| rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
         retry_identity: v1_retry_key(key),
-        ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+        mutations: vec![rtdb_adapter_api::v1::tables::Mutation { op: Some(rtdb_adapter_api::v1::tables::mutation::Op::PutRows(v1::Put {
             table: "public.receipt_isolation".into(),
             if_absent: Some(false),
             rows: vec![v1::Row { cells: [("_id".into(), integer_cell(i64::from(key))), ("n".into(), integer_cell(n))].into() }],
@@ -2470,7 +2470,7 @@ async fn while_control_is_silent_a_native_request_gets_only_the_receipt_of_its_o
     let put = |key, n| rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
         retry_identity: v1_retry_key(key),
-        ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+        mutations: vec![rtdb_adapter_api::v1::tables::Mutation { op: Some(rtdb_adapter_api::v1::tables::mutation::Op::PutRows(v1::Put {
             table: "public.silent_control".into(), if_absent: Some(false),
             rows: vec![v1::Row { cells: [("_id".into(), integer_cell(i64::from(key))), ("n".into(), integer_cell(n))].into() }],
         })) }],
@@ -2528,7 +2528,7 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     owner.transact(rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
         retry_identity: v1_retry_key(1),
-        ops: vec![v1::Op { op: Some(v1::op::Op::Declare(v1::Declare {
+        mutations: vec![rtdb_adapter_api::v1::tables::Mutation { op: Some(rtdb_adapter_api::v1::tables::mutation::Op::Declare(v1::Declare {
             table: table.into(), change: Some(v1::declare::Change::Visibility(v1::Visibility { column: "label".into() })),
         })) }],
         ..Default::default()
@@ -2539,7 +2539,7 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     let write = rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
         retry_identity: wire_key.clone(),
-        ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+        mutations: vec![rtdb_adapter_api::v1::tables::Mutation { op: Some(rtdb_adapter_api::v1::tables::mutation::Op::PutRows(v1::Put {
             table: table.into(), if_absent: Some(false),
             rows: vec![v1::Row { cells: [
                 ("_id".into(), integer_cell(1)),
@@ -2561,7 +2561,7 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     let guard_only = rtdb_adapter_api::v1::TransactRequest {
         within: support::any_time(),
         retry_identity: wire_key.clone(),
-        checks: vec![v1::Guard { guard: Some(v1::guard::Guard::Version(v1::Version {
+        guards: vec![rtdb_adapter_api::v1::tables::Guard { guard: Some(rtdb_adapter_api::v1::tables::guard::Guard::Version(v1::Version {
             table: table.into(), id: Some(integer_cell(2)), valid_at: Some(at_transaction()),
             expect: Some(v1::version::Expect::Absent(())),
         })) }],

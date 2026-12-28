@@ -86,19 +86,38 @@ pub mod v1 {
     }
 
     impl TransactRequest {
+        /// Check the submitted count before deduplicating prerequisites.
+        pub fn held_conditions(&self) -> u64 {
+            crate::message_step::guard_count(&self.guards)
+                + crate::message_step::guard_count(&self.requires)
+                + crate::message_step::guard_count(&self.require)
+        }
+
         /// Check every field before routing, including options that would otherwise be ignored.
         pub fn program(&self) -> Option<TransactionProgram> {
             let Self {
                 database, database_id, guards, mutations, within, rows, bound, basis_generation, report_work,
                 incarnation, retry_identity, blinding, conditions, require_keeper_quorum,
-                expect_versions, require, checks, ops, otherwise, requires, anchor, history_pin,
+                expect_versions, require, otherwise, requires, anchor, history_pin,
             } = self;
-            let structured = !database_id.is_empty() || !guards.is_empty() || !mutations.is_empty()
-                || !rows.is_empty() || bound.is_some() || basis_generation.is_some() || *report_work
-                || incarnation.is_some() || blinding.is_some()
+            use tables::{guard::Guard, mutation::Op};
+            let mut structured = !database_id.is_empty() || !rows.is_empty() || bound.is_some()
+                || basis_generation.is_some() || *report_work || incarnation.is_some() || blinding.is_some()
                 || *require_keeper_quorum || expect_versions.is_some();
-            let statement = !require.is_empty() || !checks.is_empty() || !ops.is_empty()
-                || !otherwise.is_empty() || !requires.is_empty() || anchor.is_some();
+            let mut statement = !require.is_empty() || !otherwise.is_empty() || !requires.is_empty() || anchor.is_some();
+            for condition in guards.iter().chain(requires) {
+                match condition.guard.as_ref()? {
+                    Guard::Unchanged(_) | Guard::Absent(_) | Guard::Witnessed(_) | Guard::Query(_) => structured = true,
+                    Guard::Claim(_) | Guard::Version(_) | Guard::CountAtMost(_) => statement = true,
+                }
+            }
+            for mutation in mutations.iter().chain(otherwise) {
+                match mutation.op.as_ref()? {
+                    Op::Define(_) | Op::DropTable(_) | Op::Put(_) | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_)
+                    | Op::Retract(_) | Op::RequireUnique(_) | Op::DeleteRow(_) | Op::InstantSeries(_) => structured = true,
+                    Op::PutRows(_) | Op::DeleteRows(_) | Op::EraseRows(_) | Op::Declare(_) => statement = true,
+                }
+            }
             let common = !database.is_empty() || within.is_some() || retry_identity.is_some() || *conditions != 0;
             match (structured, statement, history_pin.is_some()) {
                 (false, false, true) if !common => Some(TransactionProgram::HistoryPin),
@@ -119,13 +138,21 @@ pub mod v1 {
         request.within = Some(tables::HistoryWindow::open());
         assert_eq!(request.program(), None);
         request.history_pin = None;
-        request.ops.push(Default::default());
+        use tables::{guard::Guard, mutation::Op};
+        request.mutations.push(tables::Mutation { op: Some(Op::PutRows(Default::default())) });
         assert_eq!(request.program(), Some(TransactionProgram::Statement));
-        request.guards.push(Default::default());
+        request.guards.push(tables::Guard { guard: Some(Guard::Absent(Default::default())) });
         assert_eq!(request.program(), None);
-        request.ops.clear();
+        request.mutations.clear();
         assert_eq!(request.program(), Some(TransactionProgram::Structured));
-        request.checks.push(Default::default());
+        request.guards.push(tables::Guard { guard: Some(Guard::Version(Default::default())) });
+        assert_eq!(request.program(), None);
+        request.requires.push(tables::Guard { guard: Some(Guard::Claim(Default::default())) });
+        request.require.extend(["a".into(), "a".into()]);
+        assert_eq!(request.held_conditions(), 5);
+        request.guards.clear();
+        assert_eq!(request.program(), Some(TransactionProgram::Statement));
+        request.otherwise.push(tables::Mutation { op: Some(Op::AtomicAdd(Default::default())) });
         assert_eq!(request.program(), None);
     }
 
@@ -138,11 +165,6 @@ pub mod v1 {
 
         use rtdb_wire::told::field::Refused;
         use rtdb_storage_encoding::reach::{Reach, limit_of, reach};
-
-        impl super::TransactRequest {
-            /// The sender states this count after adding the last guard.
-            pub fn held_conditions(&self) -> u64 { crate::message_step::guard_count(&self.guards) }
-        }
 
         impl HistoryWindow {
             /// The window from `not_before` on and until `before`. An end without a limit is said to have none.

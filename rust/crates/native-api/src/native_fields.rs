@@ -10,10 +10,10 @@
 use vstd::prelude::*;
 
 use rtdb_storage_encoding::reach::Reach;
-use rtdb_adapter_api::v1::{TransactRequest, tables::{RetryKey, HistoryWindow, history_window::{End, Start}}};
+use rtdb_adapter_api::v1::{TransactRequest, tables::{Guard, Mutation, RetryKey, HistoryWindow, history_window::{End, Start}}};
 use rtdb_wire::v1::sql::{
     self as proto, declare::Change, count_bound, group_width, valid_at, Anchor, Basis, Cell, ChangesRestored,
-    CountAtMost, CountBound, CountRangeConstraint, Guard, GroupWidth, Op, ValidAt,
+    CountAtMost, CountBound, CountRangeConstraint, GroupWidth, ValidAt,
 };
 
 /// The range that a guard or a constraint counts. A limit that was left out is `None`, and one that is not there says so.
@@ -57,8 +57,8 @@ pub(crate) struct WriteForm {
     pub(crate) requires: Vec<Guard>,
     /// These choose between the two arms.
     pub(crate) guards: Vec<Guard>,
-    pub(crate) then: Vec<Op>,
-    pub(crate) otherwise: Vec<Op>,
+    pub(crate) then: Vec<Mutation>,
+    pub(crate) otherwise: Vec<Mutation>,
     /// `None` keeps the receipt at Home.
     pub(crate) anchor: Option<Anchor>,
     /// How many entries the caller states for `require`, `requires` and `guards` together.
@@ -189,16 +189,16 @@ fn window(wire: Option<HistoryWindow>) -> WindowForm {
 
 #[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
     out.retry_key == wire.retry_identity, out.require == wire.require, out.window == window_says(wire.within),
-    out.requires == wire.requires, out.guards == wire.checks, out.then == wire.ops, out.otherwise == wire.otherwise,
+    out.requires == wire.requires, out.guards == wire.guards, out.then == wire.mutations, out.otherwise == wire.otherwise,
     out.anchor == wire.anchor, out.conditions == wire.conditions,
 ))]
 pub(crate) fn write(wire: TransactRequest) -> WriteForm {
     let TransactRequest {
-        require, within: times, checks: guards, ops, otherwise, requires, anchor, database: _, retry_identity: retry_key, conditions,
-        guards: _, mutations: _, rows: _, bound: _, basis_generation: _, report_work: _, incarnation: _,
+        require, within: times, guards, mutations, otherwise, requires, anchor, database: _, retry_identity: retry_key, conditions,
+        rows: _, bound: _, basis_generation: _, report_work: _, incarnation: _,
         blinding: _, require_keeper_quorum: _, expect_versions: _, database_id: _, history_pin: _,
     } = wire;
-    WriteForm { retry_key, require, window: window(times), requires, guards, then: ops, otherwise, anchor, conditions }
+    WriteForm { retry_key, require, window: window(times), requires, guards, then: mutations, otherwise, anchor, conditions }
 }
 
 /// A declaration either needs a second decoder or sets a table property directly.
