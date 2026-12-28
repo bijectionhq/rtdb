@@ -65682,6 +65682,8 @@
         "rtdb_lang::types_step::fractional_precision_verdict": "rust/crates/lang/src/types_step.rs",
         "rtdb_lang::types_step::interval_consume_fraction_early": "rust/crates/lang/src/types_step.rs",
         "rtdb_lang::types_step::interval_family_matches": "rust/crates/lang/src/types_step.rs",
+        "rtdb_lang::types_step::interval_name": "rust/crates/lang/src/types_step.rs",
+        "rtdb_lang::types_step::interval_named": "rust/crates/lang/src/types_step.rs",
         "rtdb_lang::types_step::interval_is_year_month": "rust/crates/lang/src/types_step.rs",
         "rtdb_lang::types_step::interval_needs_late_fraction": "rust/crates/lang/src/types_step.rs",
         "rtdb_lang::types_step::interval_result_unit": "rust/crates/lang/src/types_step.rs",
@@ -66919,6 +66921,20 @@
           "file": "rust/crates/lang/src/types_step.rs",
           "find": "        IntervalField::Year => IntervalUnitsVerdict::YearNeedsMonth,",
           "replace": "        IntervalField::Year => IntervalUnitsVerdict::MonthCannotStart,"
+        },
+        "types_month_prints_minute": {
+          "function": "rtdb_lang::types_step::interval_name",
+          "file": "rust/crates/lang/src/types_step.rs",
+          "find": "IntervalField::Month => \"MONTH\",",
+          "replace": "IntervalField::Month => \"MINUTE\",",
+          "defect": "Renders a calendar month as a clock minute."
+        },
+        "types_hour_parses_as_day": {
+          "function": "rtdb_lang::types_step::interval_named",
+          "file": "rust/crates/lang/src/types_step.rs",
+          "find": "if name == interval_name(Hour) { return Some(Hour); }",
+          "replace": "if name == interval_name(Hour) { return Some(Day); }",
+          "defect": "Parses the HOUR qualifier as DAY."
         },
         "types_interval_ym_inverted": {
           "function": "rtdb_lang::types_step::interval_is_year_month",

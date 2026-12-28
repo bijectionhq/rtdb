@@ -59,26 +59,29 @@ pub enum CastTimezone {
 
 impl IntervalField {
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Year => "YEAR",
-            Self::Month => "MONTH",
-            Self::Day => "DAY",
-            Self::Hour => "HOUR",
-            Self::Minute => "MINUTE",
-            Self::Second => "SECOND",
-        }
+        types_step::interval_name(self)
     }
 
     pub fn parse(name: &str) -> Result<Self> {
-        match name {
-            "YEAR" => Ok(Self::Year),
-            "MONTH" => Ok(Self::Month),
-            "DAY" => Ok(Self::Day),
-            "HOUR" => Ok(Self::Hour),
-            "MINUTE" => Ok(Self::Minute),
-            "SECOND" => Ok(Self::Second),
-            _ => Err(Anomaly::from_code(crate::errors::INVALID_INTERVAL_UNITS, format!("Unknown interval field: {name}"))),
-        }
+        types_step::interval_named(name).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::INVALID_INTERVAL_UNITS, format!("Unknown interval field: {name}"))
+        })
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn interval_fields_round_trip_only_their_exact_sql_names() {
+    use IntervalField::{Day, Hour, Minute, Month, Second, Year};
+    for (field, name) in [
+        (Year, "YEAR"), (Month, "MONTH"), (Day, "DAY"),
+        (Hour, "HOUR"), (Minute, "MINUTE"), (Second, "SECOND"),
+    ] {
+        assert_eq!(field.name(), name);
+        assert_eq!(IntervalField::parse(name).unwrap(), field);
+    }
+    for name in ["", "year", " HOURS", "DAY ", "SECONDS", "MILLISECOND"] {
+        assert_eq!(IntervalField::parse(name).unwrap_err().code, crate::errors::INVALID_INTERVAL_UNITS);
     }
 }
 

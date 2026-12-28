@@ -48,6 +48,8 @@
     "proof::explain_step::explain_copy_bound": "rust/crates/plan/src/explain_step.rs",
     "proof::explain_step::list_view_step": "rust/crates/plan/src/explain_step.rs",
     "proof::explain_step::between_op_tag": "rust/crates/plan/src/explain_step.rs",
+    "proof::types_step::interval_name": "rust/crates/lang/src/types_step.rs",
+    "proof::types_step::interval_named": "rust/crates/lang/src/types_step.rs",
     "proof::types_step::interval_is_year_month": "rust/crates/lang/src/types_step.rs",
     "proof::types_step::interval_units_verdict": "rust/crates/lang/src/types_step.rs",
     "proof::types_step::interval_result_unit": "rust/crates/lang/src/types_step.rs",
@@ -731,6 +733,40 @@
         {
           "file": "rust/crates/plan/src/explain_step.rs",
           "function": "between_op_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "types_month_prints_minute": {
+      "defect": "Renders a calendar month as a clock minute.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/types_step.rs",
+          "find": "IntervalField::Month => \"MONTH\",",
+          "replace": "IntervalField::Month => \"MINUTE\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/types_step.rs",
+          "function": "interval_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "types_hour_parses_as_day": {
+      "defect": "Parses the HOUR qualifier as DAY.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/types_step.rs",
+          "find": "if name == interval_name(Hour) { return Some(Hour); }",
+          "replace": "if name == interval_name(Hour) { return Some(Day); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/types_step.rs",
+          "function": "interval_named",
           "category": "postcondition not satisfied"
         }
       ]

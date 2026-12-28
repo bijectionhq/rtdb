@@ -149,6 +149,47 @@ pub(crate) open spec fn valid_unit_pair(start: IntervalField, end: IntervalField
 
 } // verus!
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == match field {
+        IntervalField::Year => "YEAR"@,
+        IntervalField::Month => "MONTH"@,
+        IntervalField::Day => "DAY"@,
+        IntervalField::Hour => "HOUR"@,
+        IntervalField::Minute => "MINUTE"@,
+        IntervalField::Second => "SECOND"@,
+    },
+))]
+pub(crate) fn interval_name(field: IntervalField) -> &'static str {
+    match field {
+        IntervalField::Year => "YEAR",
+        IntervalField::Month => "MONTH",
+        IntervalField::Day => "DAY",
+        IntervalField::Hour => "HOUR",
+        IntervalField::Minute => "MINUTE",
+        IntervalField::Second => "SECOND",
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == "YEAR"@ { Some(IntervalField::Year) }
+        else if name@ == "MONTH"@ { Some(IntervalField::Month) }
+        else if name@ == "DAY"@ { Some(IntervalField::Day) }
+        else if name@ == "HOUR"@ { Some(IntervalField::Hour) }
+        else if name@ == "MINUTE"@ { Some(IntervalField::Minute) }
+        else if name@ == "SECOND"@ { Some(IntervalField::Second) }
+        else { None },
+))]
+pub(crate) fn interval_named(name: &str) -> Option<IntervalField> {
+    use IntervalField::{Day, Hour, Minute, Month, Second, Year};
+    if name == interval_name(Year) { return Some(Year); }
+    if name == interval_name(Month) { return Some(Month); }
+    if name == interval_name(Day) { return Some(Day); }
+    if name == interval_name(Hour) { return Some(Hour); }
+    if name == interval_name(Minute) { return Some(Minute); }
+    if name == interval_name(Second) { return Some(Second); }
+    None
+}
+
 /// Whether an interval qualifier starting with `start` belongs to the Year-Month family.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (start is Year || start is Month),

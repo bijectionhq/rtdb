@@ -22175,7 +22175,7 @@ rust/crates/lang/src/types.rs	malformed	shell	thin type interval/precision/decim
 rust/crates/lang/src/types.rs	missing_interval_fraction	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	names_object	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	number_of	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
-rust/crates/lang/src/types.rs	parse	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
+rust/crates/lang/src/types.rs	parse	shell	Wraps interval_named in the typed INVALID_INTERVAL_UNITS error with the original input spelling.
 rust/crates/lang/src/types.rs	planning	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	promote_non_numeric_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	promote_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
