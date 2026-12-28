@@ -4272,7 +4272,7 @@ rust/crates/reclaim-ledger/src/collection/drop_step.rs	rust/crates/reclaim-ledge
 rust/crates/reclaim-ledger/src/collection/edit.rs	rust/crates/reclaim-ledger	kernel	14	11	0	1	0	0	0	0	0	2	11	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/ending.rs	rust/crates/reclaim-ledger	kernel	5	0	0	3	0	0	0	2	0	0	0	0	-
 rust/crates/reclaim-ledger/src/collection/key_leases.rs	rust/crates/reclaim-ledger	kernel	10	9	0	0	0	0	0	0	0	1	9	0	key_leases
-rust/crates/reclaim-ledger/src/collection/key_step.rs	rust/crates/reclaim-ledger	kernel	15	12	0	0	0	0	0	0	0	3	12	0	collection_steps
+rust/crates/reclaim-ledger/src/collection/key_step.rs	rust/crates/reclaim-ledger	kernel	16	13	0	0	0	0	0	0	0	3	13	0	collection_steps
 rust/crates/reclaim-ledger/src/collection/late_claim.rs	rust/crates/reclaim-ledger	kernel+test	11	2	2	0	0	0	0	0	3	4	4	0	late_claim
 rust/crates/reclaim-ledger/src/collection/late_key.rs	rust/crates/reclaim-ledger	kernel+test	13	0	4	0	0	0	0	0	4	5	4	0	-
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	rust/crates/reclaim-ledger	kernel	12	0	0	0	0	0	0	11	0	1	0	0	-
@@ -4286,7 +4286,7 @@ rust/crates/reclaim-ledger/src/collection/opening.rs	rust/crates/reclaim-ledger	
 rust/crates/reclaim-ledger/src/collection/parked.rs	rust/crates/reclaim-ledger	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/reclaim-ledger/src/collection/parked/identity.rs	rust/crates/reclaim-ledger	kernel	3	2	0	0	0	0	0	0	0	1	2	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/readback.rs	rust/crates/reclaim-ledger	kernel	5	4	0	0	0	0	0	0	0	1	4	0	segment_collection
-rust/crates/reclaim-ledger/src/collection/register.rs	rust/crates/reclaim-ledger	kernel	14	12	0	0	0	0	0	0	0	2	12	0	segment_collection
+rust/crates/reclaim-ledger/src/collection/register.rs	rust/crates/reclaim-ledger	kernel	15	13	0	0	0	0	0	0	0	2	13	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	rust/crates/reclaim-ledger	kernel+test	8	0	0	0	0	0	0	6	2	0	0	0	-
 rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs	rust/crates/reclaim-ledger	kernel	1	0	1	0	0	0	0	0	0	0	1	0	-
 rust/crates/reclaim-ledger/src/collection/trim.rs	rust/crates/reclaim-ledger	kernel	2	0	0	0	0	0	0	1	0	1	0	0	-
