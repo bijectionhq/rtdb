@@ -21,6 +21,29 @@ pub open spec fn loses(counted: bool, incumbent: bool, dearer: bool) -> bool {
 }
 }
 
+/// Opening a posting list is safe only when every version at the selected places is visible.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (unrestricted || admitted_places),
+))]
+pub(super) fn posting_access_step(unrestricted: bool, admitted_places: bool) -> bool {
+    unrestricted || admitted_places
+}
+
+/// Row evidence also covers a count over a fixed set of places without staged edits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rows || (count && unstaged && closed)),
+))]
+pub(super) fn capture_step(rows: bool, count: bool, unstaged: bool, closed: bool) -> bool {
+    rows || (count && unstaged && closed)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (visible && valid && admitted && (membership ==> selected)),
+))]
+pub(super) fn addition_step(visible: bool, valid: bool, admitted: bool, membership: bool, selected: bool) -> bool {
+    visible && valid && admitted && (!membership || selected)
+}
+
 /// How many candidates an ordered page reads at once. It looks one row past its end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires held <= limit, limit < usize::MAX,

@@ -6,6 +6,7 @@
     "rust/crates/deploy/src/config.rs",
     "rust/crates/unit-store/src/lineage/fork_fence/gate.rs",
     "rust/crates/cell/src/lifecycle/seats/restore.rs",
+    "rust/crates/typed-engine/src/read/spatial_filter.rs",
     "rust/crates/typed-engine/src/read.rs"
   ],
   "flags": [
@@ -62,6 +63,9 @@
     "proof::restore_step::settling": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
     "proof::restore_step::after_mark": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
     "proof::restore_step::after_fence": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
+    "proof::answer_step::addition_step": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::answer_step::capture_step": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::answer_step::posting_access_step": "rust/crates/typed-engine/src/read/answer_step.rs",
     "proof::answer_step::batch_rows": "rust/crates/typed-engine/src/read/answer_step.rs",
     "proof::answer_step::selector_fits": "rust/crates/typed-engine/src/read/answer_step.rs",
     "proof::answer_step::column_admits": "rust/crates/typed-engine/src/read/answer_step.rs",
@@ -104,6 +108,57 @@
     "proof::page_policy::reads_group_carry": "rust/crates/typed-engine/src/read/page_policy.rs"
   },
   "controls": {
+    "spatial_posting_labels": {
+      "defect": "Open mixed-label posting lists before filtering individual rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "find": "    unrestricted || admitted_places\n}",
+          "replace": "    unrestricted || !admitted_places\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "function": "posting_access_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_count_erasure": {
+      "defect": "Capture count evidence despite staged edits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "find": "    rows || (count && unstaged && closed)\n}",
+          "replace": "    rows || (count && closed)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "function": "capture_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_membership_gate": {
+      "defect": "Include staged rows outside the selected membership.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "find": "    visible && valid && admitted && (!membership || selected)",
+          "replace": "    visible && valid && admitted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "function": "addition_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w16_c06_steps_batch_mode": {
       "defect": "A batch containing a join alone bypasses dependent query execution.",
       "mutate": [

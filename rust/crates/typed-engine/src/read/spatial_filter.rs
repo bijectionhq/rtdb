@@ -7,8 +7,8 @@ use rtdb_typed_model::{
     read::{invalid_predicate, AccessPath, AdapterOrigin, AdapterRow}, recorded_answer::{AnswerErasure, RowEvidence},
 };
 use super::{
-    held_range_bytes, index, range_footprint, require_point_groups, row_answer_bounded, row_key, Admission, BTreeSet,
-    KeyRanges, QueryWork, RankedAccess, Result, SectionSource, Sought, SpatialProbe, Timestamp, VersionId,
+    answer_step, index, range_footprint, require_point_groups, row_answer_bounded, row_key, spatial_ranges, Admission, BTreeSet,
+    KeyRange, KeyRanges, QueryWork, RankedAccess, Result, SectionKey, SectionSource, SignedEntry, Sought, SpatialProbe, Timestamp, VersionId,
 };
 use std::collections::{BTreeMap, btree_map::Entry};
 
@@ -42,6 +42,72 @@ fn retain_batch(
     Ok(kept)
 }
 
+async fn place_candidates<S: SectionSource>(
+    source: &S, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
+    admits: impl Fn(&Row) -> bool, budget: &mut S::Budget, work: Option<&mut QueryWork>,
+) -> Result<Candidates> {
+    if let Some(work) = work {
+        work.path(AccessPath::PlaceSeek, None);
+        work.set_plan(PlanReceipt::new(PlanDomain::Scan, PhysicalStrategy::PlaceScan, SelectionBasis::OnlyLegalCandidate));
+    }
+    let ranges = places.iter().map(|place| index::place_rows(place)).collect();
+    let mut groups = source.rows(defined, ranges, crate::read::RowTime::Cut, budget).await?;
+    for group in &mut groups {
+        group.retain(|(_, (row, _))| admits(row) && (query.staged.is_empty() || !query.staged.edits(&row.key())));
+    }
+    Ok(groups)
+}
+
+// scan_valid nets slices per version and meets_ring chooses one posting.
+// Multiple versions in the same batch share one point lookup.
+fn nominate<'a>(
+    probe: &SpatialProbe<'_>, query: &Query, entries: impl Iterator<Item = &'a SignedEntry>, budget: &mut impl Admission,
+) -> Result<BTreeMap<Vec<u8>, BTreeSet<VersionId>>> {
+    let mut nominated = BTreeMap::<Vec<u8>, BTreeSet<VersionId>>::new();
+    for entry in entries {
+        let (leaf, id, place) = probe.leaf_order(entry, 0)?;
+        if !probe.meets_ring(entry, &id, leaf)? { continue; }
+        let key = row_key(&place, &id);
+        if query.staged.edits(&key) { continue; }
+        let versions = match nominated.entry(key) {
+            Entry::Vacant(slot) => {
+                budget.charge((slot.key().len() + size_of::<(Vec<u8>, BTreeSet<VersionId>)>()) as u64)?;
+                slot.insert(BTreeSet::new())
+            }
+            Entry::Occupied(slot) => slot.into_mut(),
+        };
+        budget.charge(size_of::<VersionId>() as u64)?;
+        versions.insert(entry.version);
+    }
+    Ok(nominated)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn indexed_candidates<S: SectionSource>(
+    source: &S, defined: &Defined, query: &Query, key: &SectionKey, ranges: &[KeyRange],
+    mut probe: SpatialProbe<'_>, now: Timestamp, admits: impl Fn(&Row) -> bool + Copy, budget: &mut S::Budget,
+) -> Result<Candidates> {
+    let mut groups = Vec::new();
+    if !ranges.is_empty() {
+        let sought = KeyRanges::of(ranges);
+        let sections = source.sections(key, &sought, &[], budget).await?;
+        let held = Sought::new(sought, sections)?;
+        let reads = held.reads();
+        for range in ranges {
+            let mut entries = probe.entries(reads.at(range)?, range, now.0).peekable();
+            while entries.peek().is_some() {
+                let before = budget.charged();
+                let nominated = nominate(&probe, query, entries.by_ref().take(BATCH), budget)?;
+                if nominated.is_empty() { continue; }
+                let points = nominated.keys().map(|key| rtdb_typed_model::seek::row_point(key)).collect();
+                let batch = source.rows(defined, points, crate::read::RowTime::Cut, budget).await?;
+                groups.extend(retain_batch(&mut probe, nominated, batch, admits, budget, before)?);
+            }
+        }
+    }
+    Ok(groups)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn candidates<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
@@ -56,20 +122,12 @@ async fn candidates<S: SectionSource>(
     // Opening a mixed-label section itself charges every posting before any point
     // can be resolved. Read those places through the source's label gate instead.
     let index = index::spatial_filter(&defined.def, predicate)
-        .filter(|_| matches!(access, RankedAccess::Unrestricted | RankedAccess::AdmittedPlaces));
+        .filter(|_| answer_step::posting_access_step(access == RankedAccess::Unrestricted, access == RankedAccess::AdmittedPlaces));
     let Some((index, area)) = index else {
-        if let Some(work) = work {
-            work.path(AccessPath::PlaceSeek, None);
-            work.set_plan(PlanReceipt::new(PlanDomain::Scan, PhysicalStrategy::PlaceScan, SelectionBasis::OnlyLegalCandidate));
-        }
-        let ranges = places.iter().map(|place| index::place_rows(place)).collect();
-        let mut groups = source.rows(defined, ranges, crate::read::RowTime::Cut, budget).await?;
-        for group in &mut groups {
-            group.retain(|(_, (row, _))| admits(row) && (query.staged.is_empty() || !query.staged.edits(&row.key())));
-        }
+        let groups = place_candidates(source, defined, query, places, admits, budget, work).await?;
         return Ok((groups, None));
     };
-    let mut probe = SpatialProbe::for_filter(&defined.def, query, index, area).map_err(invalid_predicate)?;
+    let probe = SpatialProbe::for_filter(&defined.def, query, index, area).map_err(invalid_predicate)?;
     if let Some(work) = work {
         work.path(AccessPath::Spatial, Some(index));
         let strategy = if probe.is_region() { PhysicalStrategy::RankSpatialRegion } else { PhysicalStrategy::RankSpatialDistance };
@@ -77,48 +135,31 @@ async fn candidates<S: SectionSource>(
     }
     let generation = source.generation(&predicate.table.table_ref());
     let key = section_key(&defined.def, index, generation).ok_or_else(|| invalid_predicate("No spatial projection"))?;
-    let mut ranges = Vec::new();
-    for range in places.iter().flat_map(|place| probe.ranges(place)) {
-        budget.charge(held_range_bytes(&range))?;
-        ranges.push(range);
-    }
-    ranges.sort_unstable();
-    let mut groups = Vec::new();
-    if !ranges.is_empty() {
-        let sought = KeyRanges::of(&ranges);
-        let sections = source.sections(&key, &sought, &[], budget).await?;
-        let held = Sought::new(sought, sections)?;
-        let reads = held.reads();
-        for range in &ranges {
-            let mut entries = probe.entries(reads.at(range)?, range, now.0).peekable();
-            while entries.peek().is_some() {
-                // scan_valid nets slices per version and meets_ring chooses one posting.
-                // Multiple versions in the same batch share one point lookup.
-                let before = budget.charged();
-                let mut nominated = BTreeMap::<Vec<u8>, BTreeSet<VersionId>>::new();
-                for entry in entries.by_ref().take(BATCH) {
-                    let (leaf, id, place) = probe.leaf_order(entry, 0)?;
-                    if !probe.meets_ring(entry, &id, leaf)? { continue; }
-                    let key = row_key(&place, &id);
-                    if query.staged.edits(&key) { continue; }
-                    let versions = match nominated.entry(key) {
-                        Entry::Vacant(slot) => {
-                            budget.charge((slot.key().len() + size_of::<(Vec<u8>, BTreeSet<VersionId>)>()) as u64)?;
-                            slot.insert(BTreeSet::new())
-                        }
-                        Entry::Occupied(slot) => slot.into_mut(),
-                    };
-                    budget.charge(size_of::<VersionId>() as u64)?;
-                    versions.insert(entry.version);
-                }
-                if nominated.is_empty() { continue; }
-                let points = nominated.keys().map(|key| rtdb_typed_model::seek::row_point(key)).collect();
-                let batch = source.rows(defined, points, crate::read::RowTime::Cut, budget).await?;
-                groups.extend(retain_batch(&mut probe, nominated, batch, admits, budget, before)?);
-            }
-        }
-    }
+    let ranges = spatial_ranges(places.iter().flat_map(|place| probe.ranges(place)), budget)?;
+    let groups = indexed_candidates(source, defined, query, &key, &ranges, probe, now, admits, budget).await?;
     Ok((groups, Some(range_footprint(predicate, key, ranges))))
+}
+
+fn evidence<'a>(
+    query: &Query, groups: &Candidates, additions: impl Iterator<Item = &'a Row>, budget: &mut impl Admission,
+) -> Result<Option<RowEvidence>> {
+    if !answer_step::capture_step(
+        matches!(query.shape, Shape::Rows { .. }), matches!(query.shape, Shape::Count),
+        query.staged.is_empty(), query.predicate.closed_places().is_some(),
+    ) { return Ok(None); }
+    let table = query.predicate.table.table_ref();
+    let mut erasure = AnswerErasure::default();
+    for (version, (row, _)) in groups.iter().flatten() {
+        erasure.add_version(&table, *version, &row.units, budget)?;
+    }
+    for row in additions { erasure.add_units(row, budget)?; }
+    Ok(Some(erasure.into()))
+}
+
+fn membership_expiry(query: &Query, indexed: bool, groups: &Candidates, now: Timestamp) -> Option<Timestamp> {
+    if indexed || !query.predicate.has_membership() { return None; }
+    let live_at = query.predicate.expiry_instant(now);
+    groups.iter().flatten().filter_map(|(_, (row, _))| row.expires.map(Timestamp)).filter(|expiry| *expiry > live_at).min()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -131,35 +172,23 @@ pub(super) async fn answer<S: SectionSource>(
         source, defined, query, places, (access, visibility), now, budget, work.as_deref_mut(),
     ).await?;
     let predicate = &query.predicate;
-    let table = predicate.table.table_ref();
-    let capture = matches!(query.shape, Shape::Rows { .. })
-        || (matches!(query.shape, Shape::Count) && query.staged.is_empty() && predicate.closed_places().is_some());
-    let mut erasure = capture.then(AnswerErasure::default);
-    let committed = groups.iter().flatten();
-    let additions = additions.iter().copied().filter(|row| {
-        access.rows().admits(visibility.and_then(|column| row.scope_label(column)))
-            && predicate.valid.admits(&row.valid) && predicate.admits_place(&row.place)
-            && (!predicate.has_membership() || places.contains(&row.place))
-    });
-    if let Some(erasure) = &mut erasure {
-        for (version, (row, _)) in committed.clone() {
-            erasure.add_version(&table, *version, &row.units, budget)?;
-        }
-        for row in additions.clone() { erasure.add_units(row, budget)?; }
-    }
+    let membership = predicate.has_membership();
+    let additions = additions.iter().copied().filter(|row| answer_step::addition_step(
+        access.rows().admits(visibility.and_then(|column| row.scope_label(column))),
+        predicate.valid.admits(&row.valid), predicate.admits_place(&row.place), membership, places.contains(&row.place),
+    ));
+    let erasure = evidence(query, &groups, additions.clone(), budget)?;
     if let Some(work) = work {
         work.examined(groups.iter().map(|group| group.len() as u64).sum(), footprint.is_some());
         work.examined(additions.clone().count() as u64, false);
         work.section(work.index_entries > 0);
     }
-    let expiry = if predicate.has_membership() && footprint.is_none() {
-        let live_at = predicate.expiry_instant(now);
-        committed.clone().filter_map(|(_, (row, _))| row.expires.map(Timestamp)).filter(|expiry| *expiry > live_at).min()
-    } else { None };
+    let expiry = membership_expiry(query, footprint.is_some(), &groups, now);
+    let committed = groups.iter().flatten();
     let rows = committed.map(|(_, (row, origin))| (row, origin))
         .chain(additions.map(|row| (row, &AdapterOrigin::Staged)));
     let answer = row_answer_bounded(query, &defined.def, predicate.spans_places(), rows, budget, max_page_bytes)?;
-    Ok((answer, footprint, erasure.map(Into::into), expiry))
+    Ok((answer, footprint, erasure, expiry))
 }
 
 #[cfg(test)]

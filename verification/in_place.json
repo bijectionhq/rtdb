@@ -137010,6 +137010,9 @@
         "rtdb_typed_engine::read::analytics::analytics_step::scalar": "rust/crates/typed-engine/src/read/analytics_step.rs",
         "rtdb_typed_engine::read::analytics::analytics_step::triple": "rust/crates/typed-engine/src/read/analytics_step.rs",
         "rtdb_typed_engine::read::analytics::analytics_step::widest": "rust/crates/typed-engine/src/read/analytics_step.rs",
+        "rtdb_typed_engine::read::answer_step::addition_step": "rust/crates/typed-engine/src/read/answer_step.rs",
+        "rtdb_typed_engine::read::answer_step::capture_step": "rust/crates/typed-engine/src/read/answer_step.rs",
+        "rtdb_typed_engine::read::answer_step::posting_access_step": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::batch_rows": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::can_resume": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::cells_left": "rust/crates/typed-engine/src/read/answer_step.rs",
@@ -137238,6 +137241,27 @@
         "rust/crates/typed-engine/src/submit/erase_only.rs"
       ],
       "controls": {
+        "spatial_posting_labels": {
+          "function": "rtdb_typed_engine::read::answer_step::posting_access_step",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "find": "    unrestricted || admitted_places\n}",
+          "replace": "    unrestricted || !admitted_places\n}",
+          "defect": "Open mixed-label posting lists before filtering individual rows."
+        },
+        "spatial_count_erasure": {
+          "function": "rtdb_typed_engine::read::answer_step::capture_step",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "find": "    rows || (count && unstaged && closed)\n}",
+          "replace": "    rows || (count && closed)\n}",
+          "defect": "Capture count evidence despite staged edits."
+        },
+        "spatial_membership_gate": {
+          "function": "rtdb_typed_engine::read::answer_step::addition_step",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "find": "    visible && valid && admitted && (!membership || selected)",
+          "replace": "    visible && valid && admitted",
+          "defect": "Include staged rows outside the selected membership."
+        },
         "a_block_with_credit_and_spends_is_accepted": {
           "function": "rtdb_typed_engine::judge::bounds::movement::agrees",
           "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
