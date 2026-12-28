@@ -9,7 +9,7 @@ use num_traits::{ToPrimitive, Zero};
 use rtdb_plan::SourceSpan;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Default maximum EDN parse work units, matching `rtdb_sql_syntax::budget::DEFAULT_MAX_WORK`.
 const DEFAULT_MAX_WORK: usize = 250_000;
@@ -74,12 +74,11 @@ impl<'a> Reader<'a> {
     }
 
     fn charge_work(&mut self, units: usize) -> Result<()> {
-        let Some(next) = self.work.checked_add(units).filter(|&next| next <= DEFAULT_MAX_WORK) else {
-            return Err(self.failure("EDN form exceeds parse work budget"));
-        };
-        self.work = next;
+        self.work = edn_step::work_after(self.work, units, DEFAULT_MAX_WORK)
+            .ok_or_else(|| self.failure("EDN form exceeds parse work budget"))?;
         Ok(())
     }
+
     fn failure(&self, message: impl rtdb_value::error::Wording) -> Anomaly {
         super::error(crate::errors::EDN_READER, message).with_context("offset", serde_json::json!(self.offset))
     }
@@ -245,52 +244,25 @@ impl<'a> Reader<'a> {
         Ok(EdnKind::Map(pairs))
     }
 
+    /// Two forms are equal exactly if their keys are: a list equals a vector, and the order of a set or a map does not count.
     fn canonical_key(&mut self, form: &Edn) -> Result<CanonicalKey> {
         self.charge_work(1)?;
         Ok(match &form.kind {
-            EdnKind::Nil => CanonicalKey::Nil,
-            EdnKind::Bool(value) => CanonicalKey::Bool(*value),
-            EdnKind::Integer(value) => CanonicalKey::Integer(value.to_string()),
-            EdnKind::BigInteger(value) => CanonicalKey::Integer(value.clone()),
-            EdnKind::Float(value) => CanonicalKey::Float(rtdb_scalar::float_order::f64_key(*value)),
-            EdnKind::Decimal(value) => {
-                let (negative, digits, exponent) = canonical_decimal(value);
-                CanonicalKey::Decimal(negative, digits, exponent)
-            }
-            EdnKind::String(value) => CanonicalKey::String(value.clone()),
-            EdnKind::Keyword(value) => CanonicalKey::Keyword(value.clone()),
-            EdnKind::Symbol(value) => CanonicalKey::Symbol(value.clone()),
-            EdnKind::Character(value) => CanonicalKey::Character(*value),
-            EdnKind::List(values) | EdnKind::Vector(values) => {
-                let mut items = Vec::with_capacity(values.len());
-                for item in values {
-                    items.push(self.canonical_key(item)?);
-                }
-                CanonicalKey::Sequence(items)
-            }
-            EdnKind::Set(values) => {
-                let mut items = Vec::with_capacity(values.len());
-                for item in values {
-                    items.push(self.canonical_key(item)?);
-                }
-                items.sort();
-                CanonicalKey::Set(items)
-            }
-            EdnKind::Map(entries) => {
-                let mut items = Vec::with_capacity(entries.len());
-                for (key, value) in entries {
-                    items.push((self.canonical_key(key)?, self.canonical_key(value)?));
-                }
-                items.sort();
-                CanonicalKey::Map(items)
-            }
-            EdnKind::Tagged { tag, value } => CanonicalKey::Tagged {
-                tag: tag.clone(),
-                value: Box::new(self.canonical_key(value)?),
-            },
+            EdnKind::List(values) | EdnKind::Vector(values) => CanonicalKey::Sequence(self.canonical_keys(values)?),
+            EdnKind::Set(values) => CanonicalKey::Set(self.canonical_keys(values)?),
+            EdnKind::Map(entries) => CanonicalKey::Map(self.canonical_entries(entries)?),
+            EdnKind::Tagged { tag, value } => CanonicalKey::Tagged { tag: tag.clone(), value: Box::new(self.canonical_key(value)?) },
             EdnKind::AnonymousFunction(body) => CanonicalKey::AnonymousFunction(Box::new(self.canonical_key(body)?)),
-            EdnKind::Ratio(value) => CanonicalKey::Ratio(value.clone()),
+            atom => atom_key(atom)?,
         })
+    }
+
+    fn canonical_keys<Keys: FromIterator<CanonicalKey>>(&mut self, forms: &[Edn]) -> Result<Keys> {
+        forms.iter().map(|form| self.canonical_key(form)).collect()
+    }
+
+    fn canonical_entries(&mut self, entries: &[(Edn, Edn)]) -> Result<BTreeMap<CanonicalKey, CanonicalKey>> {
+        entries.iter().map(|(key, value)| Ok((self.canonical_key(key)?, self.canonical_key(value)?))).collect()
     }
 
     fn sequence(&mut self, end: char) -> Result<Vec<Edn>> {
@@ -541,45 +513,55 @@ enum CanonicalKey {
     Bool(bool),
     Integer(String),
     Float(u64),
-    Decimal(bool, String, i64),
+    /// Whether it is negative, its significant digits, and the power of ten behind them.
+    Decimal(bool, Vec<u8>, i128),
     String(String),
     Keyword(String),
     Symbol(String),
     Character(char),
     Sequence(Vec<CanonicalKey>),
-    Set(Vec<CanonicalKey>),
-    Map(Vec<(CanonicalKey, CanonicalKey)>),
+    Set(BTreeSet<CanonicalKey>),
+    Map(BTreeMap<CanonicalKey, CanonicalKey>),
     Tagged { tag: String, value: Box<CanonicalKey> },
     AnonymousFunction(Box<CanonicalKey>),
     Ratio(String),
 }
 
-/// Canonicalizes a validated ASCII decimal literal into `(negative, significant_digits, exponent)` so
-/// mathematically equal decimals (e.g. `1.0M`, `1.00M`, `1e0M`, and `-0.0M`, `0.00M`) share one key
-/// without parsing `BigDecimal` or expanding exponents.
-fn canonical_decimal(text: &str) -> (bool, String, i64) {
-    let (negative, unsigned) = if let Some(rest) = text.strip_prefix('-') {
-        (true, rest)
-    } else {
-        (false, text.strip_prefix('+').unwrap_or(text))
-    };
-    let (mantissa, exp) = match unsigned.split_once(['e', 'E']) {
-        Some((mantissa, exp_text)) => (mantissa, exp_text.parse::<i64>().unwrap_or(0)),
-        None => (unsigned, 0),
-    };
-    let (whole, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let mut digits = String::with_capacity(whole.len().saturating_add(frac.len()));
-    digits.push_str(whole);
-    digits.push_str(frac);
-    let trimmed_leading = digits.trim_start_matches('0');
-    if trimmed_leading.is_empty() {
-        return (false, String::new(), 0);
+fn atom_key(atom: &EdnKind) -> Result<CanonicalKey> {
+    Ok(match atom {
+        EdnKind::Nil => CanonicalKey::Nil,
+        EdnKind::Bool(value) => CanonicalKey::Bool(*value),
+        EdnKind::String(value) => CanonicalKey::String(value.clone()),
+        EdnKind::Keyword(value) => CanonicalKey::Keyword(value.clone()),
+        EdnKind::Symbol(value) => CanonicalKey::Symbol(value.clone()),
+        EdnKind::Character(value) => CanonicalKey::Character(*value),
+        number => number_key(number)?,
+    })
+}
+
+/// An integer has one key, however wide it is held.
+fn number_key(number: &EdnKind) -> Result<CanonicalKey> {
+    match number {
+        EdnKind::Integer(value) => Ok(CanonicalKey::Integer(value.to_string())),
+        EdnKind::BigInteger(value) => Ok(CanonicalKey::Integer(value.clone())),
+        EdnKind::Float(value) => Ok(CanonicalKey::Float(rtdb_scalar::float_order::f64_key(*value))),
+        EdnKind::Decimal(value) => canonical_decimal(value),
+        EdnKind::Ratio(value) => Ok(CanonicalKey::Ratio(value.clone())),
+        _ => Err(super::error(crate::errors::EDN_READER, "Form has no key to compare it by")),
     }
-    let trimmed = trimmed_leading.trim_end_matches('0');
-    let trailing_zeros = trimmed_leading.len().saturating_sub(trimmed.len()) as i64;
-    let scale = frac.len() as i64;
-    let normalized_exp = exp.saturating_sub(scale).saturating_add(trailing_zeros);
-    (negative, trimmed.to_owned(), normalized_exp)
+}
+
+/// The key of a decimal, which `1.0M`, `1.00M` and `1e0M` share, as `0.00M` and `-0.0M` do.
+/// It expands no exponent.
+fn canonical_decimal(text: &str) -> Result<CanonicalKey> {
+    let scale = rtdb_storage_encoding::decimal_text::decimal_text_scale(text)?;
+    let (negative, unsigned) = signed(text);
+    let mut digits: Vec<u8> = unsigned.bytes().take_while(|byte| !matches!(byte, b'e' | b'E')).filter(|byte| *byte != b'.').collect();
+    let Some((start, end)) = edn_step::significant(&digits) else { return Ok(CanonicalKey::Decimal(false, Vec::new(), 0)); };
+    let power = edn_step::decimal_power(scale, digits.len() - end);
+    digits.truncate(end);
+    digits.drain(..start);
+    Ok(CanonicalKey::Decimal(negative, digits, power))
 }
 
 #[cfg(test)]
@@ -624,6 +606,7 @@ mod credit_tests {
             "#{0.0M -0.00M}",
             "#{1e2M 100M}",
             "#{1E+2147483648M 10E+2147483647M}",
+            "#{+0.0120M 12e-3M}",
             "#{#{1 2} #{2 1}}",
             "#{{:a 1 :b 2} {:b 2 :a 1}}",
         ] {

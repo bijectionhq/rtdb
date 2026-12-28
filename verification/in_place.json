@@ -139764,6 +139764,7 @@
         "rtdb_xtql::cast::cast_step::with_digit": "rust/crates/xtql/src/cast_step.rs",
         "rtdb_xtql::edn::edn_step::char_digits": "rust/crates/xtql/src/edn_step.rs",
         "rtdb_xtql::edn::edn_step::continues_token": "rust/crates/xtql/src/edn_step.rs",
+        "rtdb_xtql::edn::edn_step::decimal_power": "rust/crates/xtql/src/edn_step.rs",
         "rtdb_xtql::edn::edn_step::digits_fit": "rust/crates/xtql/src/edn_step.rs",
         "rtdb_xtql::edn::edn_step::dispatch": "rust/crates/xtql/src/edn_step.rs",
         "rtdb_xtql::edn::edn_step::ends_comment": "rust/crates/xtql/src/edn_step.rs",
@@ -139776,6 +139777,8 @@
         "rtdb_xtql::edn::edn_step::reader_macro": "rust/crates/xtql/src/edn_step.rs",
         "rtdb_xtql::edn::edn_step::separates": "rust/crates/xtql/src/edn_step.rs",
         "rtdb_xtql::edn::edn_step::shifted": "rust/crates/xtql/src/edn_step.rs",
+        "rtdb_xtql::edn::edn_step::significant": "rust/crates/xtql/src/edn_step.rs",
+        "rtdb_xtql::edn::edn_step::work_after": "rust/crates/xtql/src/edn_step.rs",
         "rtdb_xtql::embedded::embedded_w41_step::arity_of": "rust/crates/xtql/src/embedded/embedded_w41_step.rs",
         "rtdb_xtql::literal::literal_step::complete": "rust/crates/xtql/src/literal_step.rs",
         "rtdb_xtql::literal::literal_step::decimal_width": "rust/crates/xtql/src/literal_step.rs",
@@ -139980,6 +139983,12 @@
           "find": "|| (takes_hash && ch == '#'))",
           "replace": "|| ch == '#')"
         },
+        "w23_c03_edn_decimal_power": {
+          "function": "rtdb_xtql::edn::edn_step::decimal_power",
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    zeroes as i128 - scale as i128\n",
+          "replace": "    zeroes as i128 + scale as i128\n"
+        },
         "w23_c03_edn_digits_fit": {
           "function": "rtdb_xtql::edn::edn_step::digits_fit",
           "file": "rust/crates/xtql/src/edn_step.rs",
@@ -140051,6 +140060,18 @@
           "file": "rust/crates/xtql/src/edn_step.rs",
           "find": "value as u64 * 8 + digit as u64 }",
           "replace": "value as u64 * 10 + digit as u64 }"
+        },
+        "w23_c03_edn_significant": {
+          "function": "rtdb_xtql::edn::edn_step::significant",
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    Some((start, end))\n",
+          "replace": "    Some((start, if end < digits.len() { end + 1 } else { end }))\n"
+        },
+        "w23_c03_edn_work_after": {
+          "function": "rtdb_xtql::edn::edn_step::work_after",
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "units > limit - spent {",
+          "replace": "units >= limit - spent {"
         },
         "w23_c04_cast_alias_reads_fraction": {
           "function": "rtdb_xtql::cast::cast_step::alias_reads_fraction",

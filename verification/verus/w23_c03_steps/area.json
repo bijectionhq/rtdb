@@ -28,6 +28,9 @@
     "proof::edn_step::ratio_is_wide": "rust/crates/xtql/src/edn_step.rs",
     "proof::edn_step::radix_text": "rust/crates/xtql/src/edn_step.rs",
     "proof::edn_step::radix_allowed": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::work_after": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::significant": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::decimal_power": "rust/crates/xtql/src/edn_step.rs",
     "proof::points_step::named_bytes": "rust/crates/telemetry/src/metric_export/points_step.rs",
     "proof::points_step::tagged_bytes": "rust/crates/telemetry/src/metric_export/points_step.rs",
     "proof::points_step::takes_tag": "rust/crates/telemetry/src/metric_export/points_step.rs",
@@ -285,6 +288,57 @@
         {
           "file": "rust/crates/xtql/src/edn_step.rs",
           "function": "radix_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_work_after": {
+      "defect": "Refuses the last unit of work that the limit allows.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "units > limit - spent {",
+          "replace": "units >= limit - spent {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "work_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_significant": {
+      "defect": "Keeps one zero behind the digits of a number.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    Some((start, end))\n",
+          "replace": "    Some((start, if end < digits.len() { end + 1 } else { end }))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "significant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_decimal_power": {
+      "defect": "Adds the scale of a decimal to its power.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    zeroes as i128 - scale as i128\n",
+          "replace": "    zeroes as i128 + scale as i128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "decimal_power",
           "category": "postcondition not satisfied"
         }
       ]

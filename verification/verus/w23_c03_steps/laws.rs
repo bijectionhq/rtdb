@@ -29,6 +29,12 @@ proof fn a_comma_opens_no_form()
 {
 }
 
+/// One more zero behind the point raises the scale by one and is cut off again, so `1.0M` and `1.00M` have one power.
+proof fn a_zero_behind_the_point_keeps_the_power(scale: int, zeroes: int)
+    ensures edn::power_of(scale + 1, zeroes + 1) == edn::power_of(scale, zeroes),
+{
+}
+
 /// A value that CloudWatch took is one that it takes unchanged.
 proof fn a_clamped_value_stays(bits: u64, lowest: u64, highest: u64)
     requires 0 < lowest <= highest < points::SIGN,

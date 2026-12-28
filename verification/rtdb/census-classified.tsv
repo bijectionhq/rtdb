@@ -41459,8 +41459,14 @@ rust/crates/xtql/src/cast.rs	unit	shell	thin XTQL EDN/literal/cast shell delegat
 rust/crates/xtql/src/cast.rs	utc_timestamp	shell	names one type
 rust/crates/xtql/src/cast.rs	wrapping_decimal_integer	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
 rust/crates/xtql/src/cast.rs	written_integer	shell	reads an integer form
+rust/crates/xtql/src/edn.rs	atom_key	shell	gives each kind of atom the key of its own kind, and hands a number to number_key
+rust/crates/xtql/src/edn.rs	canonical_decimal	shell	takes the digits off a decimal; significant and decimal_power decide its key
+rust/crates/xtql/src/edn.rs	canonical_entries	shell	makes the key of each key and value of a map
+rust/crates/xtql/src/edn.rs	canonical_key	shell	charges the form and makes the key of each kind of collection
+rust/crates/xtql/src/edn.rs	canonical_keys	shell	makes the key of each form
 rust/crates/xtql/src/edn.rs	character	shell	takes a single character or a named one, else the digits that char_digits allows
 rust/crates/xtql/src/edn.rs	charge	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
+rust/crates/xtql/src/edn.rs	charge_work	shell	spends what work_after allows, else refuses
 rust/crates/xtql/src/edn.rs	collection	shell	reads the collection that form_kind named
 rust/crates/xtql/src/edn.rs	decimal	shell	asks digits_fit and the decimal reader of rtdb-value
 rust/crates/xtql/src/edn.rs	decimal_digits	shell	asks each byte whether it is a decimal digit
@@ -41479,6 +41485,7 @@ rust/crates/xtql/src/edn.rs	named_radix	shell	asks radix_text and radix_allowed 
 rust/crates/xtql/src/edn.rs	namespaced_map	shell	reads the namespace and the map behind it; refuses a namespace with a slash
 rust/crates/xtql/src/edn.rs	narrowest	shell	holds an integer in 64 bits where it fits
 rust/crates/xtql/src/edn.rs	next	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
+rust/crates/xtql/src/edn.rs	number_key	shell	gives each kind of number its key, and both widths of an integer the same one
 rust/crates/xtql/src/edn.rs	numbered_character	shell	folds the digits with shifted and asks char_literal_in_range
 rust/crates/xtql/src/edn.rs	numeric_token	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
 rust/crates/xtql/src/edn.rs	octal_character	shell	reads up to three digits with shifted, while continues_token goes on
@@ -41496,15 +41503,9 @@ rust/crates/xtql/src/edn.rs	read_in	shell	thin XTQL EDN/literal/cast shell deleg
 rust/crates/xtql/src/edn.rs	read_with	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
 rust/crates/xtql/src/edn.rs	reduced	shell	divides both operands by their greatest common divisor with big integers
 rust/crates/xtql/src/edn.rs	rest	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
-rust/crates/xtql/src/edn.rs	same_decimal	shell	compares two decimals by value
-rust/crates/xtql/src/edn.rs	same_form	shell	names the comparison of each pair of kinds
-rust/crates/xtql/src/edn.rs	same_integer	shell	compares an integer with the text of a big one
-rust/crates/xtql/src/edn.rs	same_map	shell	finds each entry in the other map with same_form
-rust/crates/xtql/src/edn.rs	same_sequence	shell	compares element by element with same_form
-rust/crates/xtql/src/edn.rs	same_set	shell	finds each element in the other set with same_form
 rust/crates/xtql/src/edn.rs	separators	shell	steps over each character that separates names
 rust/crates/xtql/src/edn.rs	sequence	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
-rust/crates/xtql/src/edn.rs	set	shell	reads the values and refuses one that same_form finds twice
+rust/crates/xtql/src/edn.rs	set	shell	reads the values and refuses one whose canonical_key is already there
 rust/crates/xtql/src/edn.rs	signed	shell	takes the sign off the text
 rust/crates/xtql/src/edn.rs	since	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
 rust/crates/xtql/src/edn.rs	string	shell	copies characters to the closing quote; escaped reads each escape

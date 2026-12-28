@@ -81,6 +81,9 @@ pub(crate) open spec fn with_digit(value: int, hexadecimal: bool, digit: int) ->
     if hexadecimal { value * 16 + digit } else { value * 8 + digit }
 }
 
+/// The power of ten behind the digits of a decimal whose last `zeroes` digits were cut off.
+pub(crate) open spec fn power_of(scale: int, zeroes: int) -> int { zeroes - scale }
+
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -277,6 +280,58 @@ pub(super) fn radix_allowed(radix: u32) -> bool {
     2 <= radix && radix <= 36
 }
 
+/// The work spent after `units` more, unless that is above the limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> spent + units > limit,
+    out matches Some(total) ==> total == spent + units && total <= limit,
+))]
+pub(super) fn work_after(spent: usize, units: usize, limit: usize) -> Option<usize> {
+    if spent > limit || units > limit - spent { None } else { Some(spent + units) }
+}
+
+/// Where the digits of a number start and end without the zeroes on both sides. Zero itself has none.
+#[allow(clippy::indexing_slicing, reason = "The loop guards bound the indexes.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (forall|i: int| 0 <= i < digits@.len() ==> #[trigger] digits@[i] == 48),
+    out matches Some((start, end)) ==> start < end && end <= digits@.len()
+        && digits@[start as int] != 48 && digits@[end - 1] != 48
+        && (forall|i: int| 0 <= i < start ==> #[trigger] digits@[i] == 48)
+        && (forall|i: int| end <= i < digits@.len() ==> #[trigger] digits@[i] == 48),
+))]
+pub(super) fn significant(digits: &[u8]) -> Option<(usize, usize)> {
+    let mut start = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            start <= digits@.len(),
+            forall|i: int| 0 <= i < start ==> #[trigger] digits@[i] == 48,
+        decreases digits@.len() - start,
+    ))]
+    while start < digits.len() && digits[start] == 48 {
+        start += 1;
+    }
+    if start == digits.len() {
+        return None;
+    }
+    let mut end = digits.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            start < end <= digits@.len(),
+            digits@[start as int] != 48,
+            forall|i: int| end <= i < digits@.len() ==> #[trigger] digits@[i] == 48,
+        decreases end,
+    ))]
+    while digits[end - 1] == 48 {
+        end -= 1;
+    }
+    Some((start, end))
+}
+
+/// The power of ten behind the digits that `significant` keeps, for a decimal of this scale. It never saturates.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == power_of(scale as int, zeroes as int)))]
+pub(super) fn decimal_power(scale: i32, zeroes: usize) -> i128 {
+    zeroes as i128 - scale as i128
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -304,5 +359,26 @@ mod tests {
         for outside in ['ａ' as u32 - 1, 'ｆ' as u32 + 1, 'Ａ' as u32 - 1, 'Ｆ' as u32 + 1, 'a' as u32] {
             assert_eq!(full_width_letter(outside), None);
         }
+    }
+
+    #[test]
+    fn work_may_reach_its_limit_and_not_pass_it() {
+        assert_eq!(work_after(7, 3, 10), Some(10));
+        assert_eq!(work_after(7, 4, 10), None);
+        assert_eq!(work_after(usize::MAX, 1, usize::MAX), None);
+    }
+
+    #[test]
+    fn zeroes_on_both_sides_are_not_significant() {
+        assert_eq!(significant(b"0010200"), Some((2, 5)));
+        assert_eq!(significant(b"7"), Some((0, 1)));
+        assert_eq!(significant(b"000"), None);
+        assert_eq!(significant(b""), None);
+    }
+
+    #[test]
+    fn a_power_at_the_least_scale_does_not_saturate() {
+        assert_eq!(decimal_power(i32::MIN, 1), 2_147_483_649);
+        assert_eq!(decimal_power(2, 2), 0);
     }
 }
