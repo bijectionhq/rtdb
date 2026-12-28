@@ -28,12 +28,15 @@ pub enum DatabaseEnd {
 
 impl DatabaseEnd {
     /// The end that `decision` states, with the recorded `loss` of a lost database.
-    pub fn decided(decision: &TerminalDecision, loss: Option<LossRecord>) -> Self {
-        match decision {
+    ///
+    /// `None` for an id that was retired before any birth, under which no database ended.
+    pub fn decided(decision: &TerminalDecision, loss: Option<LossRecord>) -> Option<Self> {
+        Some(match decision {
+            TerminalDecision::Unborn => return None,
             TerminalDecision::Dropped { .. } => Self::Dropped,
             TerminalDecision::Sealed { .. } => Self::Ended,
             TerminalDecision::Lost { successor, .. } => Self::Lost(loss.unwrap_or_else(|| LossRecord::decided(Db(*successor), None))),
-        }
+        })
     }
 }
 
@@ -308,7 +311,7 @@ mod tests {
         };
         let at = EndedAt { head_version: 4, position: 9, unreadable_by_micros: Some(70), recorded_at_millis: 80, ..EndedAt::default() };
         let selector = |subject: &str| PrincipalIdentity::Oidc { issuer: "https://login.example".into(), subject: subject.into() };
-        let audience = rtdb_domain::tenant::DatabaseAudience::provision(selector("ada"), None).unwrap();
+        let audience = rtdb_domain::tenant::DatabaseAudience::provision(selector("quinn"), None).unwrap();
         let realm = CellName::try_from("c1".to_owned()).unwrap();
         let admitted = AttachmentAccess::from_birth(realm.clone(), TenantAccess::restricted(audience, Default::default()));
         let access = EndedAccess::of(db, &Pool::new("p1"), &admitted);
@@ -326,13 +329,13 @@ mod tests {
         assert!(!hidden.dropped_while_hidden(db, parent, &Pool::new("p2"), b"customer-key"));
         assert!(!ended.was_born_with(db, b"other") && !ended.was_born_with(parent, b"customer-key"));
         let stored = serde_json::to_string(&ended).unwrap();
-        assert!(!stored.contains("orders") && !stored.contains("customer") && !stored.contains("ada") && !stored.contains("login"),
+        assert!(!stored.contains("orders") && !stored.contains("customer") && !stored.contains("quinn") && !stored.contains("login"),
             "it outlives an erase: {stored}");
         assert_eq!(serde_json::from_str::<EndedDatabase>(&stored).unwrap(), ended);
         let member = |subject| Some(TenantMember::Oidc { issuer: "https://login.example", subject });
-        assert_eq!(ended.audience(db, &realm, member("ada")), AudienceRead::Admits);
+        assert_eq!(ended.audience(db, &realm, member("quinn")), AudienceRead::Admits);
         assert_eq!(ended.audience(db, &realm, member("eve")), AudienceRead::Refuses);
-        assert_eq!(ended.audience(parent, &realm, member("ada")), AudienceRead::Refuses, "no digest links two databases");
+        assert_eq!(ended.audience(parent, &realm, member("quinn")), AudienceRead::Refuses, "no digest links two databases");
         assert_eq!(ended.audience(db, &realm, None), AudienceRead::Refuses);
         assert_eq!(records.create_named(&cell, db, &birth).await.unwrap_err().code, crate::errors::PLANNED_ENDED, "a spent id takes no second birth record");
         assert!(records.named(&cell, db).await.unwrap().is_none());

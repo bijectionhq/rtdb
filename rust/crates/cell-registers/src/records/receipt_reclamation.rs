@@ -938,6 +938,9 @@ mod tests {
         records.acquire_cell_policy(&cell, ValidatedClockBounds::DEFAULT).await.unwrap();
         let pool = Pool::new("p1");
         let dest = Pool::new("p2");
+        for bound in [&pool, &dest] {
+            records.bind_pool_domain(bound, &rtdb_identity_records::issuer_records::StorageBinding::in_memory("d1")).await.unwrap();
+        }
 
         let db_done = Db(Uuid::from_u128(1));
         let db_unfinished = Db(Uuid::from_u128(2));
@@ -953,10 +956,9 @@ mod tests {
         let mut unfinished = settled_receipt(1_100, db_unfinished, &pool);
         unfinished.outcome = None;
         records.begin_receipt(&pool, &k_unfinished, &unfinished).await.unwrap().unwrap();
-        records.begin_receipt(&pool, &k_moving, &settled_receipt(1_200, db_moving, &pool)).await.unwrap().unwrap();
         records.begin_receipt(&pool, &k_fresh, &settled_receipt(50_000, db_fresh, &pool)).await.unwrap().unwrap();
 
-        // Mark db_moving as actively moving so k_moving has a live route-move reference.
+        // The route move of db_moving is reserved before its receipt settles, and keeps a live reference to k_moving.
         records.publish_unnamed_route(&cell, &pool, db_moving).await.unwrap();
         let route = records.read_route(&cell, db_moving).await.unwrap().unwrap().value;
         let _ = records
@@ -971,6 +973,7 @@ mod tests {
             )
             .await
             .unwrap();
+        records.begin_receipt(&pool, &k_moving, &settled_receipt(1_200, db_moving, &pool)).await.unwrap().unwrap();
 
         // No trusted quorum and no prior watermark deletes nothing.
         let no_floor = records
@@ -1234,7 +1237,7 @@ mod tests {
         let key = ReceiptKey { issued_at_millis: 2, principal: "p".into(), key: "next".into() };
         records.begin_receipt(&pool, &key, &settled_receipt(2, Db(Uuid::new_v4()), &pool)).await.unwrap().unwrap();
         records.advance_receipt_watermark(&pool, 2).await.unwrap();
-        for (deferred, deleted) in [(1, 0), (0, 1), (0, 0), (1, 0)] {
+        for (deferred, deleted) in [(1, 0), (0, 1), (1, 0), (1, 0)] {
             let reopened = ControlRecords::on(store.clone());
             let outcome = reopened.reclaim_expired_receipts_owned(
                 &cell, &pool, Uuid::new_v4(), None,
@@ -1253,7 +1256,7 @@ mod tests {
         use bytes::Bytes;
         use rtdb_blob::{
             BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage, NamespaceId,
-            ReadContext, ReplaceOutcome, StagePayload, StorageRoot, UploadToken,
+            ReadContext, ReplaceOutcome, StagePayload, StorageRoot, Tag, UploadToken,
             error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
         };
 

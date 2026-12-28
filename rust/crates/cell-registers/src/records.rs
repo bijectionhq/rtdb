@@ -153,7 +153,10 @@ pub use routes::appender::{AppendDispatch, JournalReply, JournalRequest, RouteAp
 pub use names::RoutePublication;
 pub use routes::{MoveAdmission, MovePhase, MoveRecoveryPage, MoveReservation, NamedMove, Relocation, UnfinishedMove};
 mod database_standing;
-pub use database_standing::{LossIntent, Recorded, RetentionEdit, SeatedWriter, StandingRecord};
+pub(crate) use database_standing::EndNeeds;
+mod ending_order;
+pub use ending_order::{DropOrder, EndingOrder};
+pub use database_standing::{LossIntent, ParkedEnd, Recorded, RetentionEdit, SeatedWriter, StandingRecord};
 mod last_restore;
 pub use last_restore::{CommittedRestore, LastRestore};
 mod pending_move;

@@ -888,7 +888,7 @@ mod tests {
             let value = FounderAuthority::birth(CellName::try_from("c1".to_owned()).unwrap(), *late.0.as_bytes(), undeclared).unwrap();
             let signed = FounderRegister {
                 authority: SignedFounder::sign(&value, trust.current().unwrap(), &old).unwrap(),
-                settled: false, receipt_pool: pool.clone(), decisions: Vec::new(),
+                settled: false, receipt_pool: pool.clone(), decisions: Vec::new(), birth_seed: None,
             };
             let roots = new.trust().anchors().iter().map(|anchor| anchor.as_ref().to_vec()).collect();
             let rotated = records.rotate_founder_trust(&cell, NonZeroU64::MIN, roots, &old).await.unwrap();

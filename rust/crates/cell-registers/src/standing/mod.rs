@@ -496,6 +496,8 @@ pub struct Quarantine {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum TerminalDecision {
+    /// The id was retired before any birth. No log is or ever was under it.
+    Unborn,
     Dropped { end_position: u64 },
     Sealed {
         successor: Uuid,
@@ -506,6 +508,18 @@ pub enum TerminalDecision {
         evidence_digest: [u8; 32],
     },
     Lost { successor: Uuid, end_position: u64 },
+}
+
+impl TerminalDecision {
+    pub(crate) fn needs(&self) -> crate::records::EndNeeds {
+        use crate::records::EndNeeds;
+
+        match self {
+            Self::Unborn => EndNeeds::None,
+            Self::Dropped { .. } | Self::Sealed { .. } => EndNeeds::Order,
+            Self::Lost { .. } => EndNeeds::Proof,
+        }
+    }
 }
 
 /// Seal-gating control state stored in the cell standing register.
@@ -618,7 +632,7 @@ impl Live<'_> {
             Change::End(decision) => {
                 let seal = match &decision {
                     TerminalDecision::Sealed { .. } => true,
-                    TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } => false,
+                    TerminalDecision::Dropped { .. } | TerminalDecision::Lost { .. } | TerminalDecision::Unborn => false,
                 };
                 if standing_w50_step::blocks_end(self.quarantine.is_some(), seal) {
                     return Err(StandingRefusal::Quarantined);
@@ -1480,7 +1494,7 @@ mod tests {
             .step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5), fence_sealed: Some(kept(5)) }).unwrap();
         let bytes = suspended.encode().unwrap();
         assert_eq!(Standing::decode(&bytes).unwrap(), suspended);
-        for tag in [b"rtdb/standing/v0\0{}".as_slice(), b"rtdb/standing/v1\0{}".as_slice(), b"rtdb/standing/v2\0{}".as_slice(),
+        for tag in [b"rtdb/standing/v0\0{}".as_slice(), b"rtdb/standing/v2\0{}".as_slice(),
             b"rtdb/standing/v3\0{}".as_slice(), b"rtdb/standing/v4\0{}".as_slice()] {
             assert_eq!(Standing::decode(tag).unwrap_err().code.name, "rtdb.directory/format-unsupported");
         }

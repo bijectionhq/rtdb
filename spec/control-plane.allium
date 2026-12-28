@@ -1367,7 +1367,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- Cell/DatabaseEnd states the end under the signature of the pool that answers, under the same audience checks as PeerPort/Route and to no configured principal. It names the birth key and a challenge, and an unknown database, one that is closed to the caller and one that the grant does not cover answer alike.
 -- The kind that is signed is the kind that the head states, with its version and position. A record that contradicts the head signs nothing and raises an incident, a head that cannot be read asks the caller to try again, and a living database is answered without a signature.
 -- The statement is no permission to delete. Whoever deletes on it also reads the End on the head with credentials of its own, at the version and position that it names.
--- rtdb head-look is that look. It succeeds only for an End at the named version and position. A living database, an id retired before its birth, an End elsewhere and a head that could not be read each have an answer of their own, and a missing object counts as unreadable.
+-- rtdb head-look is that look. It reads the standing record of the database from the cell's registers bucket and asks no keeper.
+-- It succeeds only for an End at the named version and position. A living database, an id retired before its birth, an End elsewhere and a record that could not be read each have an answer of their own, and a missing object counts as unreadable.
 -- rtdb birth-look reads the same object with credentials of its own and prints the signed birth alone. A database whose writer signed none yet, an id retired before its birth and a head that could not be read each have an answer of their own.
 -- rtdb head-look tells the kind that the head alone states, with the successor of a lost database, and says so where the End states no kind.
 -- Dropped is told only for an End that is a drop, or for the kept record of one. A name that is unbound, freed or bound to another database never tells it.
@@ -1387,7 +1388,11 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- RTDB can retire an unpublished birth without a caller order.
 -- The drop record binds the caller label, scoped writer epoch when present and compared revision.
 -- It also keeps the keepers' witnessed time at which the drop was admitted at the earliest. A record from before that has none, and nobody calculates it from the deadline.
--- The head shows the order that made the End of an ordered drop, in the write that ends the database. The register refuses an End that names another order than the record it selects, or that omits it, and it refuses every later write to an ended head. So an End names exactly the order that made it, and a second order for the same database does not change it.
+-- The standing of a database is the one authority for its End. A drop and a terminal decision end it by one compare on a record that was read before the log was seen parked, and that write clears the seat.
+-- A writer that opened the log since then is refused its seat, and it acknowledges nothing before it has one.
+-- The same write stores the order, and the End is derived from the order. So an End names exactly the order that made it, and a second order for the same database does not change it.
+-- A declared loss ends the standing only by the proof that the log gave, up to the reserved cut, and the record keeps the proof.
+-- One record serves both a birth and the retirement of an unborn id, and only the first of the two is written.
 -- The order digest covers the selected named record.
 -- Cell/DatabaseEnd states the same digest, and rtdb head-look prints it. An End of an ordered drop that shows no order is not signed.
 -- What is kept of a disposed database says that time, and whether its drop was ordered or RTDB ended a database that no name served.

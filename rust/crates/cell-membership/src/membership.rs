@@ -768,7 +768,7 @@ fn certificate(peer: &rtdb_identity_records::Certified) -> Certificate {
         PoolRole::Follower => Certificate::Follower,
         PoolRole::AnalyticalReader => Certificate::AnalyticalReader,
         PoolRole::Control => Certificate::Control,
-        PoolRole::Ingress | PoolRole::Keeper => Certificate::Other,
+        PoolRole::Ingress => Certificate::Other,
     }
 }
 

@@ -29,19 +29,21 @@ fn disagreement() -> Anomaly {
 }
 
 /// Where a database ended, and how its feed says so.
-fn ended(terminal: &TerminalDecision) -> (u64, HeadEnd) {
-    match terminal {
+fn ended(terminal: &TerminalDecision) -> Option<(u64, HeadEnd)> {
+    Some(match terminal {
+        // No log is under the id, so no position of one belongs to it.
+        TerminalDecision::Unborn => return None,
         TerminalDecision::Dropped { end_position } => (*end_position, HeadEnd::Dropped),
         TerminalDecision::Sealed { successor, capture_digest, end_position, .. } => (*end_position,
             HeadEnd::Decided { successor: DatabaseId(successor.into_bytes()), capture_digest: *capture_digest }),
         TerminalDecision::Lost { successor, end_position } => (*end_position,
             HeadEnd::Lost { successor: Some(DatabaseId(successor.into_bytes())) }),
-    }
+    })
 }
 
 fn project(standing: &Standing, through: Lsn) -> Result<FeedStanding> {
     if let Standing::Ended(terminal) = standing {
-        let (position, end) = ended(terminal);
+        let (position, end) = ended(terminal).ok_or_else(disagreement)?;
         if !step::ends_at(position, through.0) { return Err(disagreement()); }
         return Ok(FeedStanding::Ended(end));
     }

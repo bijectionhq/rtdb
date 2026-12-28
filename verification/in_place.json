@@ -25265,7 +25265,10 @@
         "rtdb_cell_registers::timing::timing_step::upper_with": "rust/crates/cell-registers/src/timing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::takes": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::proves_loss": "rust/crates/cell-registers/src/records/database_standing_step.rs",
-        "rtdb_cell_registers::records::database_standing::database_standing_step::is_proven": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::is_evidenced": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::same_generation": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::may_seat": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::is_parked_at": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::next_revision": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::is_addressed": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::may_reserve": "rust/crates/cell-registers/src/records/database_standing_step.rs",
@@ -27706,8 +27709,8 @@
         "reserved_loss_admits_another_end": {
           "function": "rtdb_cell_registers::records::database_standing::database_standing_step::takes",
           "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
-          "find": "    !reserved && !declares_loss\n",
-          "replace": "    !declares_loss\n",
+          "find": "    !reserved && !ends\n",
+          "replace": "    !ends\n",
           "defect": "Let a drop end a standing whose declared loss is pending."
         },
         "loss_proven_at_another_cut": {
@@ -27717,11 +27720,18 @@
           "replace": "same_database && through <= reserved && of_loss",
           "defect": "End a database as lost with the proof of an earlier cut than the one its successor continues."
         },
-        "lost_without_a_proof": {
-          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::is_proven",
+        "older_writer_takes_the_seat": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::may_seat",
           "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
-          "find": "    lost == proven\n",
-          "replace": "    lost || !proven\n",
+          "find": "    !ended && last <= next\n",
+          "replace": "    !ended\n",
+          "defect": "Seat a writer after a later one left the seat."
+        },
+        "lost_without_a_proof": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::is_evidenced",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "        EndNeeds::Proof => proven && !ordered,\n",
+          "replace": "        EndNeeds::Proof => !ordered,\n",
           "defect": "Read a lost database whose record holds no proof of the loss."
         },
         "standing_revision_wraps": {

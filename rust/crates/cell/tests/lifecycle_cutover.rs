@@ -269,7 +269,7 @@ impl HeadAuthority for FakeHeads {
 
     async fn database_end(&self, db: Db) -> Result<Option<rtdb_cell_registers::records::DatabaseEnd>> {
         Ok(match self.heads.lock().get(&db) {
-            Some((_, _, _, Standing::Ended(decision))) => Some(rtdb_cell_registers::records::DatabaseEnd::decided(decision, None)),
+            Some((_, _, _, Standing::Ended(decision))) => rtdb_cell_registers::records::DatabaseEnd::decided(decision, None),
             _ => None,
         })
     }

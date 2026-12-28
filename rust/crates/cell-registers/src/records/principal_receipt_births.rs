@@ -905,9 +905,14 @@ mod tests {
     }
 
     async fn publish(records: &ControlRecords, cell: &Cell, pool: &Pool, id: u128, name: &str) -> ReceiptBirth {
+        publish_to(records, cell, pool, id, name, 1).await
+    }
+
+    /// Publishes a database that the account `ada` of this incarnation was given at its birth.
+    async fn publish_to(records: &ControlRecords, cell: &Cell, pool: &Pool, id: u128, name: &str, incarnation: u8) -> ReceiptBirth {
         let database = Db(Uuid::from_u128(id));
         let mut birth = super::super::NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
-        birth.birth_access = Some(TenantAccess::for_local(CellName::try_from("c1".to_owned()).unwrap(), "ada", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])).unwrap());
+        birth.birth_access = Some(TenantAccess::for_local(CellName::try_from("c1".to_owned()).unwrap(), "ada", rtdb_domain::tenant::AccountIncarnation::from_bytes([incarnation; 16])).unwrap());
         records.create_named(cell, database, &birth).await.unwrap().applied().unwrap();
         records.claim_route(cell, name, pool, database, false).await.unwrap();
         ReceiptBirth::new(database, database.0.as_bytes().to_vec(), 7, [1; 32], rtdb_storage_encoding::id::Place::Home).unwrap()
@@ -939,7 +944,8 @@ mod tests {
         let original = publish(&records, &cell, &pool, 1, "orders").await;
         records.bind_receipt_birth(&cell, first.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap();
         assert_eq!(records.receipt_birth(&cell, &second).await.unwrap(), None);
-        let own = publish(&records, &cell, &pool, 2, "accounts").await;
+        assert!(records.bind_receipt_birth(&cell, second.clone(), original.clone(), &pool, Timestamp(0)).await.is_err());
+        let own = publish_to(&records, &cell, &pool, 2, "accounts", 2).await;
         assert_eq!(records.bind_receipt_birth(&cell, second.clone(), own.clone(), &pool, Timestamp(0)).await.unwrap(), own);
         assert_eq!(records.receipt_birth(&cell, &second).await.unwrap(), Some(own));
         assert_eq!(records.receipt_birth(&cell, &first).await.unwrap(), Some(original));
@@ -1540,7 +1546,7 @@ mod tests {
         use bytes::Bytes;
         use rtdb_blob::{
             BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage, NamespaceId,
-            ReadContext, ReplaceOutcome, StagePayload, StorageRoot, UploadToken,
+            ReadContext, ReplaceOutcome, StagePayload, StorageRoot, Tag, UploadToken,
             error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
         };
 
@@ -1577,6 +1583,9 @@ mod tests {
             async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> BlobResult<ListPage> {
                 self.lists.fetch_add(1, Ordering::SeqCst);
                 self.inner.list_page(prefix, continuation, limit, ctx).await
+            }
+            async fn list_children(&self, prefix: &ObjectKey, request: rtdb_blob::ChildRequest, ctx: &ReadContext) -> BlobResult<rtdb_blob::ChildPage> {
+                self.inner.list_children(prefix, request, ctx).await
             }
             async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> BlobResult<UploadToken> { self.inner.stage(key, payload).await }
             async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
@@ -1633,7 +1642,7 @@ mod tests {
         use bytes::Bytes;
         use rtdb_blob::{
             BlobMeta, BlobStore, CreateOutcome, DeleteOutcome, ListContinuation, ListPage, NamespaceId,
-            ReadContext, ReplaceOutcome, StagePayload, StorageRoot, UploadToken,
+            ReadContext, ReplaceOutcome, StagePayload, StorageRoot, Tag, UploadToken,
             error::Result as BlobResult, key::ObjectKey, memory::MemoryBlobStore,
         };
 
@@ -1669,6 +1678,9 @@ mod tests {
             async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> { self.inner.get_tagged(key, ctx).await }
             async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> BlobResult<ListPage> {
                 self.inner.list_page(prefix, continuation, limit, ctx).await
+            }
+            async fn list_children(&self, prefix: &ObjectKey, request: rtdb_blob::ChildRequest, ctx: &ReadContext) -> BlobResult<rtdb_blob::ChildPage> {
+                self.inner.list_children(prefix, request, ctx).await
             }
             async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> BlobResult<UploadToken> { self.inner.stage(key, payload).await }
             async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
