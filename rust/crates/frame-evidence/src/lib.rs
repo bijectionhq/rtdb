@@ -25,5 +25,9 @@ pub mod historical_cut;
 pub mod retained;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retained_step;
+pub mod stored_frame;
 pub mod unborn;
 pub mod writer_evidence;
+
+/// The limits of one append and the name of a segment, for the crates that reach the log through `rtdb-log`.
+pub use logkeeper_contract::{MAX_APPEND_BYTES, MAX_APPEND_RECORDS, SegmentId};

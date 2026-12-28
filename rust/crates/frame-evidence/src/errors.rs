@@ -25,3 +25,5 @@ pub const SHARD_FRAME_UNSUPPORTED: Code = Code { detail: None, name: "rtdb/shard
 pub const STREAM_MISALIGNED: Code = Code { detail: None, name: "rtdb/stream-misaligned", kind: Kind::Fault(FaultKind::Internal) };
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const VERSION_UNMAPPED: Code = Code { detail: None, name: "rtdb/version-unmapped", kind: Kind::Fault(FaultKind::Internal) };
+/// The body of a log record does not hold a frame opening.
+pub const STORED_FRAME: Code = Code::new("rtdb.log/stored-frame", Kind::Fault(FaultKind::Internal));

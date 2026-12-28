@@ -12,12 +12,6 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 /// Aligned header fields supplied by the appender before committing to the payload.
 pub enum HeaderInput {
     Genesis { birth: Birth },
-    Idle {
-        time: Timestamp,
-        floor: rtdb_domain::lapse::ClockBounds,
-        rounds: Vec<IdleRound>,
-        tail: BTreeMap<SegmentId, SegmentHeader>,
-    },
     /// `decision` commits a typed decision's recorded outcome ([`HeaderCommitment::Decision`]).
     Continuing { time: ContinuingTime, decision: Option<[u8; 32]> },
     Restored { fields: RestoredControlFields },

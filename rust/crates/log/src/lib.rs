@@ -18,6 +18,7 @@ mod admin;
 pub mod errors;
 mod frame;
 mod log_address;
+mod packet;
 mod proof;
 mod refusal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -27,9 +28,10 @@ mod writer;
 
 pub use admin::{Admin, Operator, OperatorError, SourceId, StoreAdmin, StoreId, destruction_message};
 pub use frame::{AppendBatch, Frame, FRAME_HEADER_BYTES};
+pub use packet::CommittedPacket;
 pub use proof::{DurableRoot, LogCursor, LostCut, root_digest};
 pub use refusal::{MutationError, StorageRefusal};
-pub use rtdb_frame_evidence::commit_proof::{CommitProof, ProofKind};
+pub use rtdb_frame_evidence::{MAX_APPEND_BYTES, MAX_APPEND_RECORDS, SegmentId, commit_proof::{CommitProof, ProofKind}};
 pub use stream::{CommitHint, CommitPage, CommitStream, FeedCursor};
 pub use writer::{AppendOutcome, Claim, Generation, RollReason, Settlement, VerifiedAppend, Writer};
 
