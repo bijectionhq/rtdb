@@ -110,14 +110,10 @@ impl Slot<'_> {
         let Some(IndexKind::Spatial { column: other, .. }) = right_def.index(&side.index).map(|i| &i.kind) else { return false };
         let mut facts = left.rows.iter();
         query.check_join(self.def.as_ref(), right_def).is_ok()
-            && left.rows.iter().all(|(row, _)| projected(project, row))
-            && query.join_left().is_ok_and(|q| ranked_page(&q, left, cut))
+            && spatial_left(query, project, left, cut)
             && join.spatial(area, after.as_ref(), *limit, |p| (p.rows.len(), p.resume.as_ref()),
                 |page, prior| facts.next().is_some_and(|((row, _), _)| {
-                    RankedPageOrder::SpatialRegion.admits_page(prior,
-                        page.rows.iter().map(|(r, score)| key(r, *score, None)), page.resume.as_ref())
-                        && page.rows.iter().all(|(r, _)| joined_row(cut, side, r))
-                        && region_order(query, (row, column), other, page, prior)
+                    spatial_right(query, side, cut, (row, column), other, page, prior)
                 }))
     }
 
@@ -136,6 +132,21 @@ impl Slot<'_> {
     }
 }
 
+fn spatial_left(query: &Query, project: &Projection, left: &RankedPage<AdapterRow, Bytes>, cut: Cut) -> bool {
+    left.rows.iter().all(|(row, _)| projected(project, row))
+        && query.join_left().is_ok_and(|q| ranked_page(&q, left, cut))
+}
+
+fn spatial_right(
+    query: &Query, side: &JoinRight, cut: Cut, left: (&Row, &str), other: &str,
+    page: &RankedPage<AdapterRow, Bytes>, prior: Option<&RankedCursor>,
+) -> bool {
+    RankedPageOrder::SpatialRegion.admits_page(prior,
+        page.rows.iter().map(|(r, score)| key(r, *score, None)), page.resume.as_ref())
+        && page.rows.iter().all(|(r, _)| joined_row(cut, side, r))
+        && region_order(query, left, other, page, prior)
+}
+
 fn fused_leg(leg: &FuseComponent) -> Component<'_> {
     Component {
         table: &leg.predicate.table, weight: leg.weight,
@@ -152,15 +163,7 @@ fn nearest_left(
     query: &Query, def: &TableDef, page: &RankedPage<AdapterRow, Bytes>, resume: Option<&JoinLeft>, cut: Cut,
 ) -> Option<u32> {
     match &query.shape {
-        Shape::Rows { limit, .. } => {
-            let key = match resume {
-                Some(JoinLeft::Rows(key)) => Some(key),
-                Some(JoinLeft::Ranked(_)) => return None,
-                None => None,
-            };
-            let visible = page.rows.iter().all(|(r, score)| *score == F64(0.0) && origin(cut, &query.predicate, &query.staged, r));
-            (visible && ordered_rows(query, def, page.rows.iter().map(|(r, _)| r), key)).then_some(*limit)
-        }
+        Shape::Rows { limit, .. } => ordered_left(query, def, page, resume, cut).then_some(*limit),
         Shape::Text { limit, .. } | Shape::Spatial { limit, .. } | Shape::Vector { limit, .. } => {
             let next = match resume {
                 Some(JoinLeft::Ranked(cursor)) => Some(cursor),
@@ -171,6 +174,18 @@ fn nearest_left(
         }
         _ => None,
     }
+}
+
+fn ordered_left(
+    query: &Query, def: &TableDef, page: &RankedPage<AdapterRow, Bytes>, resume: Option<&JoinLeft>, cut: Cut,
+) -> bool {
+    let key = match resume {
+        Some(JoinLeft::Rows(key)) => Some(key),
+        Some(JoinLeft::Ranked(_)) => return false,
+        None => None,
+    };
+    page.rows.iter().all(|(r, score)| *score == F64(0.0) && origin(cut, &query.predicate, &query.staged, r))
+        && ordered_rows(query, def, page.rows.iter().map(|(r, _)| r), key)
 }
 
 fn joined_row(cut: Cut, side: &JoinRight, row: &AdapterRow) -> bool {
@@ -184,7 +199,7 @@ fn region_order(
     page: &RankedPage<AdapterRow, Bytes>, prior: Option<&RankedCursor>,
 ) -> bool {
     let Shape::SpatialJoin { project, right, .. } = &query.shape else { return false };
-    if !right.project.keeps(other) || page.rows.is_empty() { return true; }
+    if !right.project.keeps(other) { return true; }
     fn position(cursor: &RankedCursor) -> (u64, &[u8], &[u8]) {
         (cursor.position.cell, &cursor.position.key.suffix, &cursor.position.key.prefix)
     }
@@ -192,28 +207,53 @@ fn region_order(
     let end = page.resume.as_ref().map(position);
     let mut scorer = None;
     for ((row, _), _) in &page.rows {
-        let cell = match row.columns.get(other) {
-            Some(Value::Point { lon, lat }) => rtdb_typed_model::query::spatial::point_leaf([lon.0, lat.0]),
-            Some(Value::Geometry(_)) if !project.keeps(column) => continue,
-            Some(Value::Geometry(_)) => {
-                if scorer.is_none() {
-                    let Ok(Some(probe)) = query.join_right(left, column, None, 1) else { return false };
-                    let Shape::Spatial { area, .. } = probe.shape else { return false };
-                    let Ok(prepared) = SpatialRowScorer::new(&area, other) else { return false };
-                    scorer = Some(prepared);
-                }
-                let Some(prepared) = &scorer else { return false };
-                let Ok(Some(rank)) = prepared.score_row(row) else { return false };
-                Some(rank.cell)
-            }
-            _ => return false,
+        let cell = match region_cell(query, (left, column), project, row, other, &mut scorer) {
+            RegionCell::Hidden => continue,
+            RegionCell::Invalid => return false,
+            RegionCell::Visible(cell) => cell,
         };
-        let Some(cell) = cell else { return false };
         let current = (cell, row.key.suffix.as_slice(), row.key.prefix.as_slice());
-        if previous.is_some_and(|p| p > current) || end.is_some_and(|p| p < current) { return false; }
+        if !materialized_w40_step::region_position(previous.map(|p| p > current), end.map(|p| p < current)) {
+            return false;
+        }
         previous = Some(current);
     }
     true
+}
+
+enum RegionCell {
+    Hidden,
+    Invalid,
+    Visible(u64),
+}
+
+fn region_cell(
+    query: &Query, left: (&Row, &str), project: &Projection, row: &Row, other: &str,
+    scorer: &mut Option<SpatialRowScorer>,
+) -> RegionCell {
+    let cell = match row.columns.get(other) {
+        Some(Value::Point { lon, lat }) => rtdb_typed_model::query::spatial::point_leaf([lon.0, lat.0]),
+        Some(Value::Geometry(_)) if !project.keeps(left.1) => return RegionCell::Hidden,
+        Some(Value::Geometry(_)) => geometry_cell(query, left, row, other, scorer),
+        _ => return RegionCell::Invalid,
+    };
+    match cell {
+        Some(cell) => RegionCell::Visible(cell),
+        None => RegionCell::Invalid,
+    }
+}
+
+fn geometry_cell(
+    query: &Query, (left, column): (&Row, &str), row: &Row, other: &str, scorer: &mut Option<SpatialRowScorer>,
+) -> Option<u64> {
+    if scorer.is_none() {
+        let Ok(Some(probe)) = query.join_right(left, column, None, 1) else { return None };
+        let Shape::Spatial { area, .. } = probe.shape else { return None };
+        let Ok(prepared) = SpatialRowScorer::new(&area, other) else { return None };
+        *scorer = Some(prepared);
+    }
+    let Ok(Some(rank)) = scorer.as_ref()?.score_row(row) else { return None };
+    Some(rank.cell)
 }
 
 fn nearest_page(cut: Cut, side: &JoinRight, page: &RankedPage<AdapterRow, Bytes>, per: u32, radius_m: F64) -> bool {
@@ -280,29 +320,47 @@ fn shaped_rows(query: &Query, def: &TableDef, rows: &[AdapterRow], resume: Optio
 }
 
 fn ordered_rows<'a>(
-    query: &Query, def: &TableDef, mut rows: impl ExactSizeIterator<Item = &'a AdapterRow>, resume: Option<&Keyset>,
+    query: &Query, def: &TableDef, rows: impl ExactSizeIterator<Item = &'a AdapterRow>, resume: Option<&Keyset>,
 ) -> bool {
     let (Shape::Rows { project, limit, order, after }, predicate) = (&query.shape, &query.predicate) else { return false };
     if rows.len() > effective_limit(*limit) || query.check_row_page(def, resume).is_err() { return false; }
     match materialized_w40_step::row_order(primary_order(predicate, order), hides_key(project, order)) {
-        RowOrder::Storage => StoragePage::primary(predicate, order.first().is_some_and(|k| k.descending), after.as_ref(), resume)
-            .is_some_and(|mut page| rows.all(|r| projected(project, r) && page.push(&r.0.key.prefix, &r.0.key.suffix, r.0.valid.from())) && page.finish()),
-        RowOrder::Unseen => {
-            let mut last = None;
-            for row in rows {
-                if !projected(project, row) { return false; }
-                last = Some(&row.0);
-            }
-            // A hidden sort field still leaves the row identity and all retained ties visible.
-            OrderedPage::new(predicate, order, after.as_ref()).is_some_and(|page| page.finish(resume))
-                && resume.is_none_or(|key| last.is_some_and(|row| {
-                    matches!(key.0.get(order.len()), Some(Value::Id(id)) if id == &row.key.suffix)
-                        && key.place(order).is_none_or(|place| place == row.key.prefix.as_slice())
-                        && key.valid_start(order).is_none_or(|start| start == row.valid.from())
-                }))
+        RowOrder::Storage => {
+            let page = StoragePage::primary(predicate, order.first().is_some_and(|k| k.descending), after.as_ref(), resume);
+            ordered_storage_rows(page, project, rows)
         }
+        RowOrder::Unseen => unseen_rows(OrderedPage::new(predicate, order, after.as_ref()), order, project, rows, resume),
         RowOrder::Keyed => keyed_rows(OrderedPage::new(predicate, order, after.as_ref()), order, project, rows, resume),
     }
+}
+
+fn ordered_storage_rows<'a>(
+    page: Option<StoragePage<'_>>, project: &Projection, mut rows: impl Iterator<Item = &'a AdapterRow>,
+) -> bool {
+    page.is_some_and(|mut page| rows.all(|r| projected(project, r)
+        && page.push(&r.0.key.prefix, &r.0.key.suffix, r.0.valid.from())) && page.finish())
+}
+
+fn unseen_rows<'a>(
+    page: Option<OrderedPage<'_>>, order: &[OrderKey], project: &Projection,
+    rows: impl Iterator<Item = &'a AdapterRow>, resume: Option<&Keyset>,
+) -> bool {
+    let mut last = None;
+    for row in rows {
+        if !projected(project, row) { return false; }
+        last = Some(&row.0);
+    }
+    page.is_some_and(|page| page.finish(resume))
+        && resume.is_none_or(|key| last.is_some_and(|row| resume_ties(key, order, row)))
+}
+
+/// A hidden sort field still leaves the row identity and all retained ties visible.
+fn resume_ties(key: &Keyset, order: &[OrderKey], row: &Row) -> bool {
+    materialized_w40_step::visible_ties(
+        matches!(key.0.get(order.len()), Some(Value::Id(id)) if id == &row.key.suffix),
+        key.place(order).map(|place| place == row.key.prefix.as_slice()),
+        key.valid_start(order).map(|start| start == row.valid.from()),
+    )
 }
 
 /// An unprojected sort key is not available for a value comparison.
@@ -359,6 +417,25 @@ fn ranked_rows(query: &Query, page: &RankedPage<AdapterRow, Bytes>, cut: Cut, re
 mod tests {
     use super::*;
     use rtdb_typed_model::{model::ValidTime, query::{ReadFootprint, SpatialArea}};
+
+    #[test]
+    fn hidden_sort_fields_preserve_identity_and_each_retained_tie() {
+        use materialized_w40_step::visible_ties;
+        assert!(visible_ties(true, None, None));
+        assert!(visible_ties(true, Some(true), Some(true)));
+        assert!(!visible_ties(false, None, None));
+        assert!(!visible_ties(true, Some(false), None));
+        assert!(!visible_ties(true, Some(true), Some(false)));
+    }
+
+    #[test]
+    fn region_prefixes_admit_equality_and_missing_bounds() {
+        use materialized_w40_step::region_position;
+        assert!(region_position(None, None));
+        assert!(region_position(Some(false), Some(false)));
+        assert!(!region_position(Some(true), None));
+        assert!(!region_position(None, Some(true)));
+    }
 
     #[test]
     fn spatial_distance_admission_orders_projected_prefixes_and_distinguishes_valid_slices() {

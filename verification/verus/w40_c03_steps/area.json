@@ -35,6 +35,8 @@
     "proof::in_place_w40_step::is_same": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
     "proof::in_place_w40_step::followed": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
     "proof::in_place_w40_step::is_settled": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
+    "proof::materialized_w40_step::visible_ties": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "proof::materialized_w40_step::region_position": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::is_committed": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::is_untouched": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::materialized_w40_step::is_as_sent": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
@@ -52,6 +54,40 @@
     "proof::site_w40_step::marker_for": "rust/crates/local-log/src/site/site_w40_step.rs"
   },
   "controls": {
+    "adapter_visible_ties": {
+      "defect": "A hidden sort field allows the cursor to change the valid start.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "find": " && !matches!(start, Some(false))",
+          "replace": " && true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "function": "visible_ties",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_region_position": {
+      "defect": "A visible hit may pass the resume prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "find": " || matches!(beyond_end, Some(true))",
+          "replace": " || false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "function": "region_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w40-c03-key-home-home-of": {
       "defect": "Files the segment keys and their KEKs under the home of RTDB.",
       "mutate": [

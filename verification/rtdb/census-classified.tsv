@@ -764,15 +764,18 @@ rust/crates/adapter-api/src/typed/read_admission/materialized.rs	contributors	sh
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	fact_answer	shell	pairs a shape that answers one fact with its answer for the admission rules
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	fused_answer	shell	hands the legs and the hits of a fusion to Fusion::admits
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	fused_leg	shell	names the ranking of one leg
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	geometry_cell	shell	Prepares the join probe scorer on first use and extracts the spatial cell from the scored row.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	groups_answer	shell	pairs a group shape with its answer for the page_admission rules
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	hides_key	shell	asks the projection for each sort key
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	joined_row	shell	joins the origin and the projection of one row
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	keyed_rows	shell	pushes each row in the ordered page that decides on their order
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	materialized	shell	picks the check for the shape of a request and words its refusal
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	nearest_join	shell	hands both sides of a nearest join to JoinPage::nearest
-rust/crates/adapter-api/src/typed/read_admission/materialized.rs	nearest_left	shell	Dispatches the typed left continuation to ordinary ordered or ranked page admission.
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	nearest_left	shell	Dispatches ordered and ranked left pages with their corresponding cursor types.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	nearest_page	shell	Checks the whole list, projected origins and RankedSelection distance order, radius and continuation.
-rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ordered_rows	shell	Applies row_order and checks visible keyset ties even when a projected row hides the sort field.
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ordered_left	shell	Unpacks a row cursor and checks unranked scores and origins before ordered_rows.
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ordered_rows	shell	Checks page size and schema before routing row_order to storage, hidden or keyed admission.
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ordered_storage_rows	shell	Streams projected primary keys and valid starts through StoragePage.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	origin	shell	reads the staged edits of a row for materialized_w40_step::is_untouched and as_sent
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	payload	shell	checks the limit and the projection of a page
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	primary_rows	shell	joins the limit, the query check and the storage order of a primary page
@@ -780,13 +783,18 @@ rust/crates/adapter-api/src/typed/read_admission/materialized.rs	projected	shell
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ranked_answer	shell	pairs a ranked shape with its answer for ranked_page
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ranked_page	shell	Checks a standalone ranked page using its own continuation.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	ranked_rows	shell	Admits the visible hit order, resume, origins and projection of a ranked page.
-rust/crates/adapter-api/src/typed/read_admission/materialized.rs	region_order	shell	Checks visible canonical leaf and row prefixes against the pending probe, adjacent hits and the resume position.
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	region_cell	shell	Projects the point leaf or geometry score and distinguishes hidden operands from invalid cells.
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	region_order	shell	Streams observable cell and key prefixes through region_position against the previous and resume prefixes.
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	resume_ties	shell	Projects the cursor identity and optional key ties into visible_ties.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	row_page	shell	joins the origin of each row with the rules of the page
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	rows_answer	shell	pairs a row shape with its answer for row_page
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	series_rows	shell	hands the samples of a page to SeriesPage::admits
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	shaped_rows	shell	picks the page rule for a row shape
-rust/crates/adapter-api/src/typed/read_admission/materialized.rs	spatial_join	shell	hands both sides of a spatial join to JoinPage::spatial
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	spatial_join	shell	Pairs each left fact with its right probe through JoinPage::spatial after schema and left page admission.
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	spatial_left	shell	Checks the projection and passes the left query to ranked_page.
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	spatial_right	shell	Passes each probe to spatial rank, joined row and visible region order admission.
 rust/crates/adapter-api/src/typed/read_admission/materialized.rs	storage	shell	pushes each row in the storage page that decides on their order
+rust/crates/adapter-api/src/typed/read_admission/materialized.rs	unseen_rows	shell	Checks projected rows and passes the last row to resume_ties after OrderedPage admission.
 rust/crates/adapter-api/src/typed/reply_bytes.rs	flush	shell	no buffered sink outside the vector
 rust/crates/adapter-api/src/typed/reply_bytes.rs	into_bytes	shell	hands the vector and its optional reservation to the Bytes owner
 rust/crates/adapter-api/src/typed/reply_bytes.rs	make_room	shell	acquires and transfers the reservation and allocates the buffer as directed by growth and replacement

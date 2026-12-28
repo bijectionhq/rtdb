@@ -325,6 +325,8 @@
         "rtdb_adapter_api::typed::join::join_step::place_of": "rust/crates/adapter-api/src/typed/join/join_step.rs",
         "rtdb_adapter_api::typed::join::join_step::rank_step": "rust/crates/adapter-api/src/typed/join/join_step.rs",
         "rtdb_adapter_api::typed::join::join_step::word": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+        "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::visible_ties": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+        "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::region_position": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
         "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::is_as_sent": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
         "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::is_committed": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
         "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::is_untouched": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
@@ -464,6 +466,20 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "adapter_visible_ties": {
+          "function": "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::visible_ties",
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "find": " && !matches!(start, Some(false))",
+          "replace": " && true",
+          "defect": "A hidden sort field allows the cursor to change the valid start."
+        },
+        "adapter_region_position": {
+          "function": "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::region_position",
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "find": " || matches!(beyond_end, Some(true))",
+          "replace": " || false",
+          "defect": "A visible hit may pass the resume prefix."
+        },
         "adapter_nearest_rows": {
           "function": "rtdb_adapter_api::typed::encode::encode_step::nearest_rows",
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",

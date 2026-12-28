@@ -69,3 +69,19 @@ pub(super) fn row_order(primary: bool, hidden: bool) -> RowOrder {
         RowOrder::Keyed
     }
 }
+
+/// The cursor always identifies the last row, including any ties carried on the wire.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (id_matches && place != Some(false) && start != Some(false)),
+))]
+pub(super) fn visible_ties(id_matches: bool, place: Option<bool>, start: Option<bool>) -> bool {
+    id_matches && !matches!(place, Some(false)) && !matches!(start, Some(false))
+}
+
+/// The visible prefix lies between the previous hit and the page resume, inclusive.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (before_previous != Some(true) && beyond_end != Some(true)),
+))]
+pub(super) fn region_position(before_previous: Option<bool>, beyond_end: Option<bool>) -> bool {
+    !(matches!(before_previous, Some(true)) || matches!(beyond_end, Some(true)))
+}
