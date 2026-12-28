@@ -21,7 +21,7 @@
         "rust/crates/adapter-api/src/evidence/request.rs"
       ],
       "require": {
-        "a request digest hashes the whole encoded request under its domain": "rtdb_value::domain_hash::of\\(SUBMIT,\\s+\\&signed\\.encode_to_vec\\(\\)\\)"
+        "a request digest hashes the whole encoded request under its domain": "rtdb_storage_encoding::domain_hash::of\\(SUBMIT,\\s+\\&signed\\.encode_to_vec\\(\\)\\)"
       }
     }
   ]
