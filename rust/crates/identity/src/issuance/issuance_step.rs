@@ -21,12 +21,17 @@ pub(super) const fn validity_seconds() -> u64 {
     86_400
 }
 
-/// A task has a place in its pool and brings no zone, since the platform alone attests one.
+/// A cell CA can sign exactly the attested subject of a request without a zone.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !zoned && placed,
+    ensures
+        out == Some(subject) <==> requested_zone is None,
+        out is None <==> requested_zone is Some,
 ))]
-pub(super) fn is_task(zoned: bool, placed: bool) -> bool {
-    !zoned && placed
+pub(super) fn signable<S, Z>(subject: S, requested_zone: Option<Z>) -> Option<S> {
+    match requested_zone {
+        None => Some(subject),
+        Some(_) => None,
+    }
 }
 
 /// Nothing follows the request, and no attribute stands in it twice.

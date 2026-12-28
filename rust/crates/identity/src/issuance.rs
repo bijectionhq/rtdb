@@ -41,7 +41,7 @@ impl IssuableSubject {
             return Err(forbidden("The task role does not belong to its certified pool"));
         }
         let placed = names_step::placement(subject.scope.pool.kind(), subject.domain().is_some(), false);
-        if !issuance_step::is_task(false, placed.is_some()) {
+        if placed.is_none() {
             return Err(forbidden("The task placement does not belong to its certified pool"));
         }
         Ok(Self(Subject::Process(subject)))
@@ -94,10 +94,8 @@ impl<A: PlatformAttestation> Issuance<A> {
         let zone = requested_zone(&request.params.subject_alt_names)?;
         let expires_at = now.checked_add(T_CERT).ok_or_else(|| forbidden("Certificate validity is outside the clock range"))?;
         let subject = self.attestation.attest(identity, zone.as_ref()).await?;
-        let attested: Option<&AvailabilityZoneId> = None;
-        if !names_step::both_or_neither(attested.map(|zone| zone.as_str().as_bytes()), zone.as_ref().map(|zone| zone.as_str().as_bytes())) {
-            return Err(forbidden("Only a keeper may request exactly one zone, and it must equal its attested zone"));
-        }
+        let subject = issuance_step::signable(subject, zone)
+            .ok_or_else(|| forbidden("Only a keeper may request exactly one zone, and it must equal its attested zone"))?;
         ca.issue(csr, &subject, expires_at).await
     }
 }
@@ -114,4 +112,40 @@ fn requested_zone(names: &[SanType]) -> Result<Option<AvailabilityZoneId>> {
 
 fn forbidden(message: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::ISSUANCE_REFUSED, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{OperatorSubject, UrnSubjectCodec, local::LocalAuthority};
+
+    struct AttestOperator;
+
+    #[async_trait]
+    impl PlatformAttestation for AttestOperator {
+        type Identity = OperatorSubject;
+
+        async fn attest(&self, identity: &OperatorSubject, _: Option<&AvailabilityZoneId>) -> Result<IssuableSubject> {
+            Ok(IssuableSubject::operator(identity.clone()))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_zone_prevents_signing_even_when_attestation_succeeds() {
+        let ca = LocalAuthority::new(
+            rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), T_CERT, UrnSubjectCodec::logkeeper(),
+        ).unwrap();
+        let issuer = Issuance::new(AttestOperator);
+        let identity = OperatorSubject::new("cell-a", "alice").unwrap();
+        let key = rcgen::KeyPair::generate().unwrap();
+        let mut params = rcgen::CertificateParams::default();
+        let plain = params.serialize_request(&key).unwrap();
+        let now = SystemTime::now();
+        issuer.issue(ca.as_ref(), &identity, plain.der().as_ref(), now).await.unwrap();
+
+        params.subject_alt_names.push(SanType::URI("urn:logkeeper:zone:euw1-az1".try_into().unwrap()));
+        let zoned = params.serialize_request(&key).unwrap();
+        let refused = issuer.issue(ca.as_ref(), &identity, zoned.der().as_ref(), now).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::ISSUANCE_REFUSED);
+    }
 }

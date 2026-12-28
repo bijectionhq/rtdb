@@ -41,7 +41,7 @@
     "proof::pool_step::scan_window": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::selection_step::one_oid_each": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
     "proof::issuance_step::validity_seconds": "rust/crates/identity/src/issuance/issuance_step.rs",
-    "proof::issuance_step::is_task": "rust/crates/identity/src/issuance/issuance_step.rs",
+    "proof::issuance_step::signable": "rust/crates/identity/src/issuance/issuance_step.rs",
     "proof::issuance_step::is_whole": "rust/crates/identity/src/issuance/issuance_step.rs",
     "proof::issuance_step::process_of": "rust/crates/identity/src/issuance/issuance_step.rs",
     "proof::memory_step::descriptor_bytes": "rust/crates/columnar/src/memory/memory_step.rs",
@@ -284,19 +284,19 @@
         }
       ]
     },
-    "w22_c09_issuance_is_task": {
-      "defect": "Signs a zone that the platform did not attest.",
+    "w22_c09_issuance_signable": {
+      "defect": "Signs an attested cell subject despite a zone in the request.",
       "mutate": [
         {
           "file": "rust/crates/identity/src/issuance/issuance_step.rs",
-          "find": "    !zoned && placed\n",
-          "replace": "    placed\n"
+          "find": "        Some(_) => None,\n",
+          "replace": "        Some(_) => Some(subject),\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/identity/src/issuance/issuance_step.rs",
-          "function": "is_task",
+          "function": "signable",
           "category": "postcondition not satisfied"
         }
       ]

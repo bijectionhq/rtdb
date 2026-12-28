@@ -1589,6 +1589,20 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("peer-io-lifetime", law, original, (mutant,))
 
+    def test_cell_certificate_placement(self):
+        for law, original, mutant in (
+            ("the signed CSR supplies the zone claim before attestation and signing",
+             "issuance_step::signable(subject, zone)", "issuance_step::signable(subject, None::<AvailabilityZoneId>)"),
+            ("the task carries only the placement of its own pool",
+             "subject.domain().is_some(), false", "false, false"),
+            ("a cell certificate names the group of its own pool",
+             "OwnerGroup::new(pool.as_str())", 'OwnerGroup::new("other")'),
+            ("a peer supplies its own group and both placement claims for validation",
+             "urn_step::certified_placement(scope.pool.kind(), domain, zone)",
+             "urn_step::certified_placement(scope.pool.kind(), domain, false)"),
+        ):
+            self.check_rejected_replacements("keeper-zone-issuance", law, original, (mutant,))
+
     def test_a_process_runs_and_writes_only_as_its_certificate_says(self):
         for law, original, mutant in (
             ("a process starts only under the role that its kind requires",

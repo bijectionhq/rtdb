@@ -61076,7 +61076,7 @@
         "rtdb_identity::ingress::ingress_step::decoded": "rust/crates/identity/src/ingress_step.rs",
         "rtdb_identity::ingress::ingress_step::has_anchors": "rust/crates/identity/src/ingress_step.rs",
         "rtdb_identity::ingress::ingress_step::issuer": "rust/crates/identity/src/ingress_step.rs",
-        "rtdb_identity::issuance::issuance_step::is_task": "rust/crates/identity/src/issuance/issuance_step.rs",
+        "rtdb_identity::issuance::issuance_step::signable": "rust/crates/identity/src/issuance/issuance_step.rs",
         "rtdb_identity::issuance::issuance_step::is_whole": "rust/crates/identity/src/issuance/issuance_step.rs",
         "rtdb_identity::issuance::issuance_step::process_of": "rust/crates/identity/src/issuance/issuance_step.rs",
         "rtdb_identity::issuance::issuance_step::validity_seconds": "rust/crates/identity/src/issuance/issuance_step.rs",
@@ -61629,11 +61629,11 @@
           "find": "if fence > i64::MAX as u64 { None }",
           "replace": "if fence >= i64::MAX as u64 { None }"
         },
-        "w22_c09_issuance_is_task": {
-          "function": "rtdb_identity::issuance::issuance_step::is_task",
+        "w22_c09_issuance_signable": {
+          "function": "rtdb_identity::issuance::issuance_step::signable",
           "file": "rust/crates/identity/src/issuance/issuance_step.rs",
-          "find": "    !zoned && placed\n",
-          "replace": "    placed\n"
+          "find": "        Some(_) => None,\n",
+          "replace": "        Some(_) => Some(subject),\n"
         },
         "w22_c09_issuance_is_whole": {
           "function": "rtdb_identity::issuance::issuance_step::is_whole",

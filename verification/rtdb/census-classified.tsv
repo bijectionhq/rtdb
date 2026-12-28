@@ -20473,10 +20473,9 @@ rust/crates/identity/src/ingress.rs	tls_verifier	shell	has the handshake admit o
 rust/crates/identity/src/ingress.rs	unauthorized_pool	shell	Constructs the shared refusal for an ungranted pool or an unavailable database.
 rust/crates/identity/src/issuance.rs	common_name	shell	the name of the process or of the operator
 rust/crates/identity/src/issuance.rs	forbidden	shell	wraps a message in the issuance refusal
-rust/crates/identity/src/issuance.rs	issue	shell	is_whole and both_or_neither decide; parses, attests and signs in the order that the keeper zone rule pins
-rust/crates/identity/src/issuance.rs	keeper	shell	NodeSubject::keeper checks the names
-rust/crates/identity/src/issuance.rs	requested_zone	shell	logkeeper_net::Sans::read decides; picks the URIs out of the names
-rust/crates/identity/src/issuance.rs	task	shell	placement and is_task decide
+rust/crates/identity/src/issuance.rs	issue	shell	Parses the signed CSR, checks is_whole, attests the caller and passes only the subject returned by signable to the CA.
+rust/crates/identity/src/issuance.rs	requested_zone	shell	Reads URI SANs with logkeeper_pki::Sans::read and parses any zone as an AvailabilityZoneId.
+rust/crates/identity/src/issuance.rs	task	shell	Wraps a process only after pool_role::held_in and names_step::placement accept its role and domain.
 rust/crates/identity/src/issuance.rs	uris	shell	the URIs of the process or of the operator
 rust/crates/identity-records/src/issuer_records/accounts.rs	account_key	shell	passes the cell and account identifier to the register family
 rust/crates/identity-records/src/issuer_records/accounts.rs	current	shell	one read of the account

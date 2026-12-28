@@ -219,13 +219,13 @@
         }
       ]
     },
-    "a_keeper_with_a_domain": {
-      "defect": "A keeper that names a storage domain is taken, and the domain is lost.",
+    "a_zone_is_ignored_on_a_cell_certificate": {
+      "defect": "A cell certificate naming a zone without a domain is accepted as unplaced.",
       "mutate": [
         {
           "file": "rust/crates/identity-records/src/names_step.rs",
-          "find": "(PoolKind::Keeper, false, true) =>",
-          "replace": "(PoolKind::Keeper, _, true) =>"
+          "find": "(_, false, false) => Some(Placement::Nothing),",
+          "replace": "(_, false, _) => Some(Placement::Nothing),"
         }
       ],
       "expect": [
