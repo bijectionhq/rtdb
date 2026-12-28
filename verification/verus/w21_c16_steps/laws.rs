@@ -5,6 +5,18 @@ use vstd::prelude::*;
 
 verus! {
 
+/// The wire bit means conflict, including when there is no current record.
+fn account_edit_round_trip<T>(result: Result<T, Option<T>>) -> (out: Option<Result<T, Option<T>>>)
+    ensures out == Some(result),
+{
+    let (recorded, record) = operator_step::edit_reply(result);
+    let named = match record {
+        Some(value) => Some((true, value)),
+        None => None,
+    };
+    operator_step::account_edit(!recorded, named)
+}
+
 /// The operator listener passes a credential through only for a singleton header.
 fn flush_requires_one_header(account: Option<u64>, another: bool) {
     let flush = operator_step::flush_account(false, account, another);

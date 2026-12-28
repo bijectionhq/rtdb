@@ -44,6 +44,7 @@
     "proof::operator_step::begin_drain": "rust/crates/adapter-services/src/admin/operator_step.rs",
     "proof::operator_step::retirement": "rust/crates/adapter-services/src/admin/operator_step.rs",
     "proof::operator_step::flush_account": "rust/crates/adapter-services/src/admin/operator_step.rs",
+    "proof::laws::account_edit_round_trip": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::flush_requires_one_header": "verification/verus/w21_c16_steps/laws.rs",
     "proof::laws::retirement_is_independent_of_writers": "verification/verus/w21_c16_steps/laws.rs",
     "proof::operator_step::refusal": "rust/crates/adapter-services/src/admin/operator_step.rs",
@@ -92,6 +93,11 @@
     "proof::laws::one_more_row_costs_one_cell": "verification/verus/w21_c16_steps/laws.rs"
   },
   "controls": {
+    "account_edit_reverses_conflict_bit": {
+      "defect": "A recorded edit is read as a conflict and a conflict as a recorded edit.",
+      "mutate": [{"file": "verification/verus/w21_c16_steps/laws.rs", "find": "operator_step::account_edit(!recorded, named)", "replace": "operator_step::account_edit(recorded, named)"}],
+      "expect": [{"file": "verification/verus/w21_c16_steps/laws.rs", "function": "account_edit_round_trip", "category": "postcondition not satisfied"}]
+    },
     "operator_account_state_defect": {
       "defect": "An explicitly closed account opens.",
       "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "if open_bit { opened } else { closed_state }", "replace": "if open_bit { closed_state } else { opened }"}],

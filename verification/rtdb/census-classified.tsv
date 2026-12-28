@@ -1662,7 +1662,7 @@ rust/crates/adapter-services/src/admin/commands.rs	account	shell	Copies account 
 rust/crates/adapter-services/src/admin/commands.rs	cell_account	shell	Reads the nonzero revision and explicit state bit into a domain account.
 rust/crates/adapter-services/src/admin/commands.rs	db	shell	Wraps the validated UUID as a database.
 rust/crates/adapter-services/src/admin/commands.rs	decode_reply	shell	Decodes required fields and outcome variants using optional, account_edit and first_account for account records and pages.
-rust/crates/adapter-services/src/admin/commands.rs	encode_reply	shell	Maps each typed operator result to its matching envelope, including Gone and moved alternatives.
+rust/crates/adapter-services/src/admin/commands.rs	encode_reply	shell	Maps operator outcomes to the matching envelopes and uses edit_reply to encode the account record and conflict bit.
 rust/crates/adapter-services/src/admin/commands.rs	id	shell	Copies the database UUID bytes.
 rust/crates/adapter-services/src/admin/commands.rs	optional	shell	Passes presence and the nested decode result to optional_field.
 rust/crates/adapter-services/src/admin/commands.rs	pool	shell	Wraps the supplied pool name.

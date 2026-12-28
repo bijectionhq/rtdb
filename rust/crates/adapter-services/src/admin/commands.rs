@@ -229,12 +229,13 @@ fn cell_account(record: p::Account) -> Option<CellAccount> {
 
 impl Answer for p::AccountEdit {
     fn encode_reply(reply: Reply) -> Option<Self> {
-        let (key, moved, record) = match reply {
-            Reply::AccountRecorded { account, record } => (account, false, Some(record)),
-            Reply::AccountMoved { account, current } => (account, true, current),
+        let (key, result) = match reply {
+            Reply::AccountRecorded { account, record } => (account, Ok(record)),
+            Reply::AccountMoved { account, current } => (account, Err(current)),
             _ => return None,
         };
-        Some(Self { current: record.map(|v| account(key.clone(), v)), account: key, moved })
+        let (recorded, record) = step::edit_reply(result);
+        Some(Self { current: record.map(|v| account(key.clone(), v)), account: key, moved: !recorded })
     }
     fn decode_reply(self) -> Option<Reply> {
         let account = self.account;
@@ -297,6 +298,14 @@ mod tests {
     fn recorded_accounts_require_the_named_record_and_pages_reject_duplicates() {
         let record = p::Account { account: "alpha".into(), revision: 1, open: Some(false) };
         let edit = p::AccountEdit { account: "alpha".into(), moved: false, current: Some(record.clone()) };
+        for reply in [
+            edit.clone(),
+            p::AccountEdit { moved: true, ..edit.clone() },
+            p::AccountEdit { moved: true, current: None, ..edit.clone() },
+        ] {
+            let decoded = reply.clone().decode_reply().unwrap();
+            assert_eq!(p::AccountEdit::encode_reply(decoded), Some(reply));
+        }
         assert!(matches!(edit.clone().decode_reply(), Some(Reply::AccountRecorded { .. })));
         assert!(p::AccountEdit { account: "beta".into(), ..edit.clone() }.decode_reply().is_none());
         assert!(p::AccountEdit { current: None, ..edit.clone() }.decode_reply().is_none());
