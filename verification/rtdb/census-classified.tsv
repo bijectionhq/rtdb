@@ -20449,7 +20449,7 @@ rust/crates/identity/src/certificate.rs	from_pem	shell	reads each certificate of
 rust/crates/identity/src/certificate.rs	general_names	shell	gives the alternative names, and refuses a certificate without them
 rust/crates/identity/src/certificate.rs	instant	shell	since_epoch of the verified certificate_step decides
 rust/crates/identity/src/certificate.rs	leaf	shell	gives the first certificate, and refuses an empty chain
-rust/crates/identity/src/certificate.rs	new	shell	parse_certificate decides whether the leaf is a certificate; open callees: parse_certificate (this file), leaf (this file)
+rust/crates/identity/src/certificate.rs	new	shell	Keeps the chain after leaf selects its first certificate and parse_certificate checks the complete DER.
 rust/crates/identity/src/certificate.rs	not_before	shell	valid_from of the leaf
 rust/crates/identity/src/certificate.rs	out_of_time	shell	words the refusal of a bound
 rust/crates/identity/src/certificate.rs	parse_certificate	shell	is_whole of the verified certificate_step decides; the X.509 reader parses
@@ -20463,10 +20463,8 @@ rust/crates/identity/src/contract.rs	exercise	shell	Suite for tests: obtains and
 rust/crates/identity/src/ingress.rs	authorize	shell	passes the certificate cutoff and the grant to peer_step::may_ask_pool, which decides
 rust/crates/identity/src/ingress.rs	client	shell	has the verifier judge the chain and then reads its pools, end and key; refuses a missing leaf and a clock before 1970
 rust/crates/identity/src/ingress.rs	client_pools	shell	names_step::read_client decides on the URIs; refuses a pool that is named twice
-rust/crates/identity/src/ingress.rs	from_pem	shell	decodes the anchors by rustls and passes them to new
-rust/crates/identity/src/ingress.rs	from_pem	shell	folds rustls PEM results through collect_root and reports the first anchor fault
-rust/crates/identity/src/ingress.rs	new	shell	builds the chain verifier on the nonempty anchor set and binds it to the cell
-rust/crates/identity/src/ingress.rs	new	shell	builds the chain verifier over the anchors
+rust/crates/identity/src/ingress.rs	from_pem	shell	Folds rustls PEM results through collect_root, maps the first anchor fault and passes the roots to new.
+rust/crates/identity/src/ingress.rs	new	shell	Builds the verifier over anchor_set and passes its result through issuer and bind_cell.
 rust/crates/identity/src/ingress.rs	tls_verifier	shell	has the handshake admit only a leaf that client_pools takes for this cell
 rust/crates/identity/src/ingress.rs	unauthorized_pool	shell	Constructs the shared refusal for an ungranted pool or an unavailable database.
 rust/crates/identity/src/issuance.rs	common_name	shell	the name of the process or of the operator
@@ -20488,13 +20486,13 @@ rust/crates/identity-records/src/issuer_records/pool_domain.rs	in_memory	shell	f
 rust/crates/identity-records/src/issuer_records/pool_domain.rs	key	shell	passes the domain or the pool and a fixed suffix to its register family
 rust/crates/identity/src/key.rs	algorithm	shell	forwards the process signing key’s signature algorithm
 rust/crates/identity/src/key.rs	csr	shell	serializes an unnamed request with the process key
-rust/crates/identity/src/key.rs	digest	shell	asks the public key for its digest
+rust/crates/identity/src/key.rs	digest	shell	Forwards the digest of the process signing key.
 rust/crates/identity/src/key.rs	ed25519_pkcs8_v1	shell	copies the checked prefix and seed into zeroizing storage
 rust/crates/identity/src/key.rs	fault	shell	maps a provider failure into the key anomaly
 rust/crates/identity/src/key.rs	from_ed25519_seed	shell	passes the zeroizing RFC 8410 key to the PKCS8 parser
 rust/crates/identity/src/key.rs	from_pair	shell	loads the public key and corresponding signing provider
-rust/crates/identity/src/key.rs	from_pkcs8	shell	KeyPair::try_from decides; the pair is then taken over; open callees: from_pair (this file), try_from (identity-records/src/subject.rs)
-rust/crates/identity/src/key.rs	generate	shell	selects seeded simulation entropy or the system key generator
+rust/crates/identity/src/key.rs	from_pkcs8	shell	Parses the DER with rcgen KeyPair::try_from and hands the result to from_pair.
+rust/crates/identity/src/key.rs	generate	shell	Uses the supplied entropy for SigningKey::generate_p256_pkcs8 and loads the DER through from_pkcs8.
 rust/crates/identity/src/key.rs	private_key_der	shell	copies the process DER into the rustls PKCS8 holder
 rust/crates/identity/src/key.rs	private_key_pem	shell	encodes the same DER into zeroizing PEM
 rust/crates/identity/src/key.rs	sign	shell	delegates signing to the process pair and maps its error
@@ -20506,14 +20504,14 @@ rust/crates/identity/src/local.rs	fault	shell	tells an error of the certificate 
 rust/crates/identity/src/local.rs	issue	shell	passes a request to LocalAuthority::sign, for a task with the end of its lifetime
 rust/crates/identity/src/local.rs	key_usages	shell	lists the usages that local_step grants to a holder
 rust/crates/identity/src/local.rs	new	shell	passes its arguments to build without a client domain
-rust/crates/identity/src/local.rs	obtain	shell	passes the key to issue; open callees: issue (this file)
+rust/crates/identity/src/local.rs	obtain	shell	Passes the supplied key to LocalIdentityPort::issue for the first certificate.
 rust/crates/identity/src/local.rs	operator	shell	signs an operator certificate that ends one lifetime from now
-rust/crates/identity/src/local.rs	renew	shell	passes the key to issue; open callees: issue (this file)
+rust/crates/identity/src/local.rs	renew	shell	Passes the same process key to LocalIdentityPort::issue for the replacement certificate.
 rust/crates/identity/src/local.rs	serving	shell	passes its arguments to build with a client domain
 rust/crates/identity/src/local.rs	serving_with_seed	shell	derives the root key from the seed and passes it to build_with_key
 rust/crates/identity/src/local.rs	sign	shell	fills in and signs a leaf; local_step::leaf_holder and the usages say what it grants
 rust/crates/identity/src/local.rs	uris	shell	names the local storage domain for a data pool whose subject states none, and encodes with the codec
-rust/crates/identity/src/local.rs	verify	shell	Trust::verify decides; open callees: verify (identity/src/port.rs)
+rust/crates/identity/src/local.rs	verify	shell	Asks the local authority’s Trust to verify the chain at the supplied time for client usage.
 rust/crates/identity/src/network_caps/cell.rs	admit	shell	may_connect of the verified peer_step decides; reads the presented chain at the paired sample of the handshake
 rust/crates/identity/src/network_caps/cell.rs	check_live	shell	check_peer_lifetime decides; open callees: check_peer_lifetime (net/src/lib.rs)
 rust/crates/identity/src/network_caps/cell.rs	credential_fence_us	shell	fence_micros of the verified cell_step decides; refuses an end before the epoch
@@ -20527,7 +20525,7 @@ rust/crates/identity/src/network_caps/cell.rs	read_relay	shell	may_answer_reads 
 rust/crates/identity/src/network_caps/cell.rs	relay_member	shell	may_answer_as_member of the verified peer_step decides
 rust/crates/identity/src/network_caps/cell.rs	session	shell	fence_micros of the verified cell_step gives the fence
 rust/crates/identity/src/network_caps/gossip.rs	accept	shell	one refusal by protocol and client certificate, whose text the gossip shell law fixes
-rust/crates/identity/src/network_caps/gossip.rs	bind	shell	is_pool_member of the verified peer_step decides; offering of the verified gossip_step adds the protocol
+rust/crates/identity/src/network_caps/gossip.rs	bind	shell	Installs gossip_step::offering on the cell dialer or on the listener admitted by peer_step::is_pool_member.
 rust/crates/identity/src/network_caps/gossip.rs	check_live	shell	check_peer_lifetime decides; open callees: check_peer_lifetime (net/src/lib.rs)
 rust/crates/identity/src/network_caps/gossip.rs	monotonic	shell	forwards the clock of the network
 rust/crates/identity/src/network_caps/gossip.rs	open	shell	may_connect, is_pool_member and is_chosen of the verified peer_step decide; the gossip shell law fixes the check of the protocol
@@ -20535,11 +20533,11 @@ rust/crates/identity/src/network_caps/gossip.rs	refused	shell	refusal_text of th
 rust/crates/identity/src/network_caps/members.rs	admit	shell	members_step::negotiated checks ALPN and peer_step checks membership and the selected node and key before the stream takes the cutoff
 rust/crates/identity/src/network_caps/members.rs	bind	shell	installs peer policy and members_step::only_protocol on both TLS configurations
 rust/crates/identity/src/network_caps/members.rs	check_live	shell	check_peer_lifetime decides; open callees: check_peer_lifetime (net/src/lib.rs)
-rust/crates/identity/src/network_caps/members.rs	chosen	shell	searches in server order for the first offered protocol
+rust/crates/identity/src/network_caps/members.rs	chosen	shell	Uses members_step::offered in server order and clones the TLS configuration of the first matching route.
 rust/crates/identity/src/network_caps/members.rs	dialer	shell	passes the selected timeout to the bound dialer
 rust/crates/identity/src/network_caps/members.rs	invalid	shell	attaches a certificate diagnostic to its typed error
 rust/crates/identity/src/network_caps/members.rs	issue	shell	binds the role to its dialer or acceptor
-rust/crates/identity/src/network_caps/members.rs	negotiated	shell	looks up the route matching the TLS result
+rust/crates/identity/src/network_caps/members.rs	negotiated	shell	Returns the first route for which members_step::negotiated accepts the stream ALPN.
 rust/crates/identity/src/network_caps/members.rs	open	shell	members_step::same_destination checks both cell and pool before the timed dial, handshake and admission
 rust/crates/identity/src/network_caps/members.rs	policy	shell	maps pool member admission to a peer policy or certificate error
 rust/crates/identity/src/network_caps/members.rs	poll_flush	shell	passes the call to the inner stream
@@ -20578,7 +20576,7 @@ rust/crates/identity/src/operator.rs	connect	shell	Trust::verify and operator_st
 rust/crates/identity/src/operator.rs	new	shell	operator_step::may_name_operator, the key comparison and is_control decide; builds the subject, the client credentials or the admission. Text held by shells/operator-authority.json
 rust/crates/identity/src/operator.rs	parse	shell	names_step::read_operator reads the one name; OperatorSubject::new checks it
 rust/crates/identity/src/operator.rs	uri	shell	formats the cell and the name behind the fixed prefix
-rust/crates/identity/src/operator.rs	verify	shell	Trust::validate and OperatorSubject::parse decide; open callees: validate (identity/src/trust.rs), leaf (identity/src/certificate.rs), parse (this file), from_spki (crypto/src/sign.rs), parse_certificate (identity/src/certificate.rs)
+rust/crates/identity/src/operator.rs	verify	shell	Validates the client chain at the given time and joins its cutoff with the parsed operator and leaf public key digest.
 rust/crates/identity/src/port.rs	issue	shell	calls the issuance method selected for the supplied key
 rust/crates/identity/src/port.rs	obtain	shell	forwards a first issuance through the shared port
 rust/crates/identity/src/port.rs	renew	shell	forwards a renewal with the same key through the shared port
@@ -20639,13 +20637,13 @@ rust/crates/identity/src/trust.rs	certifies	shell	validate decides; says whether
 rust/crates/identity/src/trust.rs	client_verifier	shell	hands the admission to the client verifier
 rust/crates/identity/src/trust.rs	from_pem	shell	parses the PEM anchors for new
 rust/crates/identity/src/trust.rs	historical_client	shell	starts_later folds the starts of the chain; verify decides
-rust/crates/identity/src/trust.rs	named	shell	certified decides; open callees: leaf (identity/src/certificate.rs)
+rust/crates/identity/src/trust.rs	named	shell	Passes the handshake leaf and the configured subject codec to certified.
 rust/crates/identity/src/trust.rs	new	shell	has_anchor decides; builds the chain verifier and keeps the anchors
 rust/crates/identity/src/trust.rs	peer_admission	shell	the policy decides; maps its refusal and an unreadable leaf to TLS errors
 rust/crates/identity/src/trust.rs	server_verifier	shell	hands the admission to the server verifier
 rust/crates/identity/src/trust.rs	stated_issuer	shell	last_place picks the certificate; prints its issuer
 rust/crates/identity/src/trust.rs	validate	shell	checks_client picks the verifier and is_valid_until ends the chain
-rust/crates/identity/src/trust.rs	verify	shell	validate and certified decide; open callees: validate (this file), leaf (identity/src/certificate.rs)
+rust/crates/identity/src/trust.rs	verify	shell	Calls validate for the requested usage and sets the decoded peer expiry to the chain cutoff.
 rust/crates/identity/src/urn.rs	certificate_process	shell	Collects the URIs selected by outside_namespace and maps process_role refusals to certificate errors.
 rust/crates/identity/src/urn.rs	certificate_role	shell	Maps the results of reading_role, stated and certified_placement to a role and placement or a certificate error.
 rust/crates/identity/src/urn.rs	decode	shell	Passes parsed SANs to peer_names, constructs the pool address from the returned cluster and group, then reads the role and placement.
