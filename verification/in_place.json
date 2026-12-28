@@ -109155,6 +109155,13 @@
           "find": "!over && !born\n}",
           "replace": "!born\n}"
         },
+        "child_edit_repeats_manifest_read": {
+          "function": "rtdb_unit_store::lineage::child_edit_run::ChildEditRun::step",
+          "file": "rust/crates/unit-store/src/lineage/child_edit_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        Next::Ask(Act::Read, self)",
+          "defect": "The child edit ignores the reply and reads the manifest again without decreasing the remaining work."
+        },
         "chunk_open_continues_skips_punctured_check": {
           "function": "rtdb_unit_store::unit_store_step::chunk_open_continues",
           "file": "rust/crates/unit-store/src/unit_store_step.rs",
