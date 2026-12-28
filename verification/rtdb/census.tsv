@@ -100,6 +100,7 @@ rust/crates/adapter-api/src/typed/encode.rs	rust/crates/adapter-api	kernel+test	
 rust/crates/adapter-api/src/typed/encode/encode_step.rs	rust/crates/adapter-api	kernel	11	7	0	0	0	0	0	0	0	4	7	0	w19_c09_steps
 rust/crates/adapter-api/src/typed/join/join_step.rs	rust/crates/adapter-api	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w39_c09_steps
 rust/crates/adapter-api/src/typed/outcome.rs	rust/crates/adapter-api	kernel+test	9	0	0	0	0	0	0	7	2	0	0	0	-
+rust/crates/adapter-api/src/typed/place_reader.rs	rust/crates/adapter-api	kernel+test	20	0	0	0	0	0	0	9	11	0	0	0	-
 rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs	rust/crates/adapter-api	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w39_c10_steps;w40_c03_steps
 rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs	rust/crates/adapter-api	kernel	6	6	0	0	0	0	0	0	0	0	6	0	w39_c05_steps;w40_c02_steps
 rust/crates/adapter-api/src/typed/read_admission/step.rs	rust/crates/adapter-api	kernel	4	3	0	0	0	0	0	0	0	1	3	0	w14_c01_steps
@@ -130,7 +131,7 @@ rust/crates/adapter-api/src/typed/wire_ipc.rs	rust/crates/adapter-api	kernel	54	
 rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs	rust/crates/adapter-api	kernel	17	16	0	0	0	0	0	0	0	1	16	0	w17_c09_steps
 rust/crates/adapter-api/src/typed/work.rs	rust/crates/adapter-api	kernel+test	33	0	0	0	0	0	0	19	14	0	0	0	-
 rust/crates/adapter-api/src/typed/work/work_step.rs	rust/crates/adapter-api	kernel	24	18	0	0	0	0	0	0	0	6	18	0	query_work_admission;w19_c08_steps
-rust/crates/adapter-api/src/typed_step.rs	rust/crates/adapter-api	kernel	24	18	0	0	0	0	0	0	0	6	18	0	w7_db_cell_sql_steps
+rust/crates/adapter-api/src/typed_step.rs	rust/crates/adapter-api	kernel	30	21	0	0	0	0	0	0	0	9	21	0	w7_db_cell_sql_steps
 rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs	rust/crates/adapter-api	kernel	14	3	4	0	0	0	0	0	0	7	7	0	w50_a02_steps
 rust/crates/adapter-api/tests/database_end.rs	rust/crates/adapter-api	test	13	0	0	0	0	0	0	0	13	0	0	0	-
 rust/crates/adapter-api/tests/decode_memory.rs	rust/crates/adapter-api	test	9	0	0	0	0	0	0	0	9	0	0	0	-
@@ -978,8 +979,8 @@ rust/crates/cell/src/lifecycle/region_recovery/source_step.rs	rust/crates/cell	k
 rust/crates/cell/src/lifecycle/region_recovery/whole_way.rs	rust/crates/cell	test	13	0	0	0	0	0	0	0	13	0	0	0	-
 rust/crates/cell/src/lifecycle/seats.rs	rust/crates/cell	kernel+test	67	0	0	8	0	0	0	49	8	2	0	0	-
 rust/crates/cell/src/lifecycle/seats/adopt_run.rs	rust/crates/cell	kernel	7	2	1	0	0	0	0	0	0	4	2	0	adopt_run
-rust/crates/cell/src/lifecycle/seats/asked_dues.rs	rust/crates/cell	kernel+test	19	0	0	0	0	0	0	14	5	0	0	0	-
-rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs	rust/crates/cell	kernel	14	1	10	0	0	0	0	0	0	3	11	0	w21_c15_steps
+rust/crates/cell/src/lifecycle/seats/asked_dues.rs	rust/crates/cell	kernel+test	17	0	0	0	0	0	0	12	5	0	0	0	-
+rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs	rust/crates/cell	kernel	12	1	8	0	0	0	0	0	0	3	9	0	w21_c15_steps
 rust/crates/cell/src/lifecycle/seats/bear_run.rs	rust/crates/cell	kernel	7	3	0	0	0	0	0	0	0	4	2	0	bear_run
 rust/crates/cell/src/lifecycle/seats/birth.rs	rust/crates/cell	kernel+test	29	0	0	0	0	0	0	28	1	0	0	0	-
 rust/crates/cell/src/lifecycle/seats/birth_step.rs	rust/crates/cell	kernel	8	6	0	0	0	0	0	0	0	2	6	0	w16_c04_steps
@@ -1052,8 +1053,8 @@ rust/crates/cell/src/maintenance/due_runner.rs	rust/crates/cell	kernel	75	0	0	7	
 rust/crates/cell/src/maintenance/due_runner/claim_step.rs	rust/crates/cell	kernel	9	5	0	0	0	0	0	0	0	4	5	0	due_claim
 rust/crates/cell/src/maintenance/due_runner/claims.rs	rust/crates/cell	kernel	6	0	0	0	0	6	0	0	0	0	0	0	-
 rust/crates/cell/src/maintenance/due_runner/claims/claims_step.rs	rust/crates/cell	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w23_c07_steps
-rust/crates/cell/src/maintenance/due_runner/director.rs	rust/crates/cell	kernel	8	3	0	0	1	1	0	0	0	3	3	0	due_director
-rust/crates/cell/src/maintenance/due_runner/director/tests.rs	rust/crates/cell	test	13	0	0	0	0	0	0	0	13	0	0	0	-
+rust/crates/cell/src/maintenance/due_runner/director.rs	rust/crates/cell	kernel	10	6	0	0	1	0	0	0	0	3	6	0	due_director;w28_c10_steps
+rust/crates/cell/src/maintenance/due_runner/director/tests.rs	rust/crates/cell	test	15	0	0	0	0	0	0	0	15	0	0	0	-
 rust/crates/cell/src/maintenance/due_runner/firing.rs	rust/crates/cell	kernel+test	23	0	0	0	0	15	5	0	3	0	0	0	-
 rust/crates/cell/src/maintenance/due_runner/firing/firing_step.rs	rust/crates/cell	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w19_c09_steps
 rust/crates/cell/src/maintenance/due_runner/lease_step.rs	rust/crates/cell	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	due_lease
@@ -2145,8 +2146,8 @@ rust/crates/fold-persisted/src/index/paged.rs	rust/crates/fold-persisted	kernel	
 rust/crates/fold-persisted/src/index/paged/paged_step.rs	rust/crates/fold-persisted	kernel	13	12	0	0	0	0	0	0	0	1	12	0	w20_c08_steps
 rust/crates/fold-persisted/src/index/section_status.rs	rust/crates/fold-persisted	kernel+test	7	1	3	0	0	0	0	0	2	1	4	0	section_group;section_status
 rust/crates/fold-persisted/src/index/section_step.rs	rust/crates/fold-persisted	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w12_fcfvi_steps
-rust/crates/fold-persisted/src/index/sql.rs	rust/crates/fold-persisted	kernel+test	59	0	0	7	0	0	0	37	15	0	0	0	-
-rust/crates/fold-persisted/src/index/sql/sql_step.rs	rust/crates/fold-persisted	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w14_c02_steps
+rust/crates/fold-persisted/src/index/sql.rs	rust/crates/fold-persisted	kernel+test	60	0	0	6	0	0	0	38	16	0	0	0	-
+rust/crates/fold-persisted/src/index/sql/sql_step.rs	rust/crates/fold-persisted	kernel	15	13	0	0	0	0	0	0	0	2	13	0	w14_c02_steps
 rust/crates/fold-persisted/src/index_w50_step.rs	rust/crates/fold-persisted	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w50_a13_steps
 rust/crates/fold-persisted/src/live/boundary.rs	rust/crates/fold-persisted	kernel	14	13	0	0	0	0	0	0	0	1	13	0	own_cut;segment_boundary;system_time
 rust/crates/fold-persisted/src/live/coverage.rs	rust/crates/fold-persisted	kernel+test	32	12	8	1	0	0	0	0	10	1	20	0	live_cut;root_cover
@@ -2204,8 +2205,8 @@ rust/crates/fold-persisted/src/persisted/open_basis.rs	rust/crates/fold-persiste
 rust/crates/fold-persisted/src/persisted/open_basis/open_basis_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c18_steps
 rust/crates/fold-persisted/src/persisted/page_choice.rs	rust/crates/fold-persisted	kernel+test	23	9	2	0	0	0	0	0	10	2	11	0	page_choice
 rust/crates/fold-persisted/src/persisted/page_fetch.rs	rust/crates/fold-persisted	kernel+test	16	9	0	0	0	0	0	0	5	2	9	0	page_fetch
-rust/crates/fold-persisted/src/persisted/page_reader.rs	rust/crates/fold-persisted	kernel+test	256	0	0	11	0	0	1	204	35	5	0	0	-
-rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs	rust/crates/fold-persisted	kernel	27	22	0	0	0	0	0	0	0	5	22	0	fold_tx_engine_steps
+rust/crates/fold-persisted/src/persisted/page_reader.rs	rust/crates/fold-persisted	kernel+test	258	0	0	11	0	0	1	203	38	5	0	0	-
+rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs	rust/crates/fold-persisted	kernel	38	33	0	0	0	0	0	0	0	5	33	0	fold_tx_engine_steps
 rust/crates/fold-persisted/src/persisted/page_routes.rs	rust/crates/fold-persisted	kernel+test	7	4	0	0	0	0	0	0	2	1	4	0	page_routes
 rust/crates/fold-persisted/src/persisted/point_evidence.rs	rust/crates/fold-persisted	kernel+test	12	10	0	0	0	0	0	0	1	1	10	0	point_evidence;w24_c14_steps
 rust/crates/fold-persisted/src/persisted/point_routes.rs	rust/crates/fold-persisted	kernel+test	11	0	0	2	0	0	0	5	4	0	0	0	-
@@ -2248,8 +2249,8 @@ rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs	rust/crates/fold-p
 rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w16_c02_steps;w26_c06_steps
 rust/crates/fold-persisted/src/persisted/read_set/prefetch_w50_step.rs	rust/crates/fold-persisted	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w50_a13_steps
 rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs	rust/crates/fold-persisted	kernel	11	9	0	0	0	0	0	0	0	2	9	0	w16_c02_steps
-rust/crates/fold-persisted/src/persisted/read_set/reader.rs	rust/crates/fold-persisted	kernel+test	157	0	0	9	0	0	0	137	9	2	0	0	-
-rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs	rust/crates/fold-persisted	kernel	18	16	0	0	0	0	0	0	0	2	16	0	w10_ffcv_steps
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	rust/crates/fold-persisted	kernel+test	158	0	0	9	0	0	0	137	10	2	0	0	-
+rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs	rust/crates/fold-persisted	kernel	22	20	0	0	0	0	0	0	0	2	20	0	w10_ffcv_steps
 rust/crates/fold-persisted/src/persisted/read_set/reader_w29_step.rs	rust/crates/fold-persisted	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w29_c15_steps
 rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs	rust/crates/fold-persisted	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w30_c01_steps
 rust/crates/fold-persisted/src/persisted/read_set/reader_w31_step.rs	rust/crates/fold-persisted	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w31_c03_steps
@@ -5606,7 +5607,7 @@ rust/crates/typed-model/src/operators/maintained/window_maps.rs	rust/crates/type
 rust/crates/typed-model/src/operators/maintained/window_step.rs	rust/crates/typed-model	kernel	3	2	0	0	0	0	0	0	0	1	2	0	ranked_window
 rust/crates/typed-model/src/operators/optimizer.rs	rust/crates/typed-model	kernel+test	20	0	0	3	0	0	0	6	8	3	0	0	-
 rust/crates/typed-model/src/operators/optimizer_step.rs	rust/crates/typed-model	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w21_c09_steps
-rust/crates/typed-model/src/operators/planning.rs	rust/crates/typed-model	kernel+test	153	0	0	9	0	0	0	110	23	11	0	0	-
+rust/crates/typed-model/src/operators/planning.rs	rust/crates/typed-model	kernel+test	120	0	0	3	0	0	0	86	24	7	0	0	-
 rust/crates/typed-model/src/operators/query/aggregate.rs	rust/crates/typed-model	kernel+test	25	0	0	0	0	1	0	14	8	2	0	0	-
 rust/crates/typed-model/src/operators/query/aggregate_step.rs	rust/crates/typed-model	kernel+test	9	8	0	0	0	0	0	0	1	0	8	0	w23_c13_steps
 rust/crates/typed-model/src/operators/query/equijoin.rs	rust/crates/typed-model	kernel+test	114	0	0	8	0	0	0	76	26	4	0	0	-
@@ -5644,9 +5645,10 @@ rust/crates/typed-model/src/owner_counter.rs	rust/crates/typed-model	kernel+test
 rust/crates/typed-model/src/owner_counter/address.rs	rust/crates/typed-model	kernel+test	12	10	0	0	0	0	0	0	2	0	10	0	w21_c07_steps
 rust/crates/typed-model/src/owner_counter/address_step.rs	rust/crates/typed-model	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w21_c07_steps
 rust/crates/typed-model/src/owner_counter/admission.rs	rust/crates/typed-model	kernel	5	0	4	0	0	0	0	0	0	1	4	0	-
+rust/crates/typed-model/src/planning.rs	rust/crates/typed-model	kernel	28	0	0	2	0	0	0	23	0	3	0	0	-
 rust/crates/typed-model/src/planning/checked.rs	rust/crates/typed-model	kernel+test	6	3	0	0	0	0	0	0	2	1	3	0	plan_properties
 rust/crates/typed-model/src/planning/join_runs.rs	rust/crates/typed-model	kernel+test	16	12	0	0	0	0	0	0	2	2	12	0	join_frontier;join_runs
-rust/crates/typed-model/src/planning/planning_step.rs	rust/crates/typed-model	kernel+test	35	27	0	0	0	0	0	0	1	7	27	0	w9_typed_mem_steps
+rust/crates/typed-model/src/planning/planning_step.rs	rust/crates/typed-model	kernel+test	39	31	0	0	0	0	0	0	1	7	31	0	w9_typed_mem_steps
 rust/crates/typed-model/src/planning/scope_admitted.rs	rust/crates/typed-model	kernel	10	7	0	0	0	0	0	0	0	3	7	0	plan_properties
 rust/crates/typed-model/src/primary_order.rs	rust/crates/typed-model	kernel	2	2	0	0	0	0	0	0	0	0	2	0	contributor_page;primary_walk;window_rows
 rust/crates/typed-model/src/purge.rs	rust/crates/typed-model	kernel+test	31	0	0	0	0	2	0	19	4	6	0	0	-
