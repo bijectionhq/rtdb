@@ -45,12 +45,21 @@ def tracked_paths(*roots):
     return {path for path in result.split("\0") if path and (ROOT / path).is_file()}
 
 
-def model_inputs():
+def model_inputs(broken=None):
+    """Every (path, area) that a row has to cover. An area that mounts a missing file has no list of inputs: with `broken`
+    its manifest is put there with that file, and without it the error stands."""
     paths = {(path, "-") for path in tracked_paths(*MODEL_ROOTS)}
     for area, manifest in manifests().items():
         # The pins say which release an area is proved against, so the runner hashes them and a moved pin voids a pass.
         # They hold no model and no source, and feed no law that a row could name.
-        paths.update((str(path.relative_to(ROOT)), area) for path in area_inputs(manifest)
+        try:
+            inputs = area_inputs(manifest)
+        except FileNotFoundError as error:
+            if broken is None:
+                raise
+            broken[area] = manifest, Path(error.filename)
+            continue
+        paths.update((str(path.relative_to(ROOT)), area) for path in inputs
                      if path.relative_to(ROOT).as_posix() not in PINS)
     return paths
 

@@ -113,6 +113,16 @@ class Rules(unittest.TestCase):
             self.assertEqual(item.line, 3)
             self.assertIn(reason, item.message)
 
+    def test_an_area_that_mounts_a_missing_file_hides_no_other_finding(self):
+        table = "verification/rtdb/inventory.tsv"
+        self.write(table, FIELDS + row("rust/old.rs", "sample", "verus") + row("rust/old.rs"))
+        found = {item.message: item for item in self.find("inventory")}
+        mount = found[f"area sample mounts {AREA}/gone.rs, which does not exist"]
+        self.assertEqual((mount.file, mount.line), (f"{AREA}/area.json", 1))
+        self.assertTrue({f"{AREA}/gone.rs", f"{AREA}/proof.rs"} <= set(mount.also))
+        self.assertIn("`rust/old.rs` (area -) has an active row, but nothing reads it", found)
+        self.assertFalse(any("(area sample)" in message for message in found))
+
     def test_plan_rules_pair_each_rewrite_with_a_contract_and_a_law(self):
         table, rules = "verification/rtdb/plan_rules.tsv", "rust/crates/plan/src/rules.rs"
         area, lean = "verification/verus/shapes/area.json", "verification/rtdb/RTDB/Query/Plan.lean"

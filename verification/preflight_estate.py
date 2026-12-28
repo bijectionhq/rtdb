@@ -1,6 +1,7 @@
 """What `preflight.py` has to know about RTDB, and the rules that RTDB adds.
 
     inventory    a model, an area input or a shell without an active row in `inventory.tsv`, or the reverse
+                 or an area that mounts a file which does not exist: its rows are not judged then
     fence        a Lean module imports or names what its layer must not reach
     layer        a Lean module imports a layer that does not stand below its own, by the order in `rtdb/lean_layers.py`
     shell        the source holds no text that a required law of `rtdb/shells` matches
@@ -138,8 +139,10 @@ class Repository(Estate):
         except ValueError as error:
             line = re.search(r"inventory\.tsv:(\d+)", str(error))
             return [Finding(table, int(line[1]) if line else 1, "inventory", str(error))]
-        active = {key for key, row in rows.items() if row["state"] == "active"}
-        actual = checker.model_inputs()
+        broken = {}
+        actual = checker.model_inputs(broken)
+        # Nobody can tell which rows of such an area are right, so its one finding stands for them.
+        active = {key for key, row in rows.items() if row["state"] == "active" and key[1] not in broken}
         areas = {name: manifest.parent.relative_to(checker.ROOT).as_posix() + "/"
                  for name, manifest in checker.manifests().items()}
 
@@ -151,7 +154,13 @@ class Repository(Estate):
             return Finding(table, self.line_of(table, f"\n{path}\t{area}\t") + 1 if key in rows else 1, "inventory",
                            message.format(path=path, area=area), (path, *also))
 
-        return [*(finding(key, "`{path}` (area {area}) has no active row") for key in actual - active),
+        def unmounted(area, manifest, missing):
+            gone = missing.relative_to(checker.ROOT).as_posix()
+            return Finding(manifest.relative_to(checker.ROOT).as_posix(), 1, "inventory", f"area {area} mounts {gone}, which does not exist",
+                           (gone, *(file for file in files if file.startswith(areas[area]))))
+
+        return [*(unmounted(area, *what) for area, what in broken.items()),
+                *(finding(key, "`{path}` (area {area}) has no active row") for key in actual - active),
                 *(finding(key, "`{path}` (area {area}) has an active row, but nothing reads it") for key in active - actual)]
 
     def fences(self, files):
