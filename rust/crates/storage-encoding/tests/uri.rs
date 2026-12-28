@@ -16,12 +16,18 @@ fn uri_components_preserve_spelling_and_absent_versus_empty_values() {
         assert_eq!(UriParts::parse(text).unwrap().path().as_deref(),Some(""),"{text}");
     }
     let uri = UriParts::parse("mailto:user@example.com?subject=x#fragment").unwrap();
+    assert_eq!(uri.scheme(), Some("mailto"));
+    assert_eq!(uri.raw_authority(), None);
+    assert_eq!(uri.port(), None);
     assert_eq!(uri.path(),None);
     assert_eq!(uri.query(),None);
     assert_eq!(uri.host(),None);
     assert_eq!(uri.fragment().as_deref(),Some("fragment"));
     assert_eq!(UriParts::parse("file:///tmp/foo").unwrap().path().as_deref(),Some("/tmp/foo"));
     assert_eq!(UriParts::parse("../é/😀").unwrap().scheme(),None);
+    let relative = UriParts::parse("relative?").unwrap();
+    assert_eq!(relative.path().as_deref(), Some("relative"));
+    assert_eq!(relative.query().as_deref(), Some(""));
 }
 
 #[test]

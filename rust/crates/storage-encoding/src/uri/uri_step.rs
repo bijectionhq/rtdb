@@ -6,6 +6,82 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Validated components of a Java URI spelling, borrowed without normalization or name resolution.
+/// Parsing allocates no component storage.
+/// Decoded accessors allocate at most the raw component's byte length.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct UriParts<'a> {
+    pub(super) text: &'a str,
+    pub(super) scheme: Option<&'a str>,
+    pub(super) user_info: Option<&'a str>,
+    pub(super) host: Option<&'a str>,
+    pub(super) port: Option<i32>,
+    pub(super) body: UriBody<'a>,
+    pub(super) fragment: Option<&'a str>,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum UriBody<'a> {
+    Opaque(&'a str),
+    Hierarchical { authority: Option<&'a str>, path: &'a str, query: Option<&'a str> },
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl<'a> UriParts<'a> {
+    pub closed spec fn scheme_text(self) -> Option<&'a str> { self.scheme }
+    pub closed spec fn server_host(self) -> Option<&'a str> { self.host }
+    pub closed spec fn server_port(self) -> Option<i32> { self.port }
+
+    /// The original authority, path and query before decoding.
+    pub closed spec fn hierarchy(self) -> (Option<&'a str>, Option<&'a str>, Option<&'a str>) {
+        match self.body {
+            UriBody::Opaque(_) => (None, None, None),
+            UriBody::Hierarchical { authority, path, query } => (authority, Some(path), query),
+        }
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<'a> UriParts<'a> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.scheme_text()))]
+    pub fn scheme(&self) -> Option<&'a str> { self.scheme }
+
+    /// Borrows the original authority, including a registry authority without a parsed host.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.hierarchy().0))]
+    pub fn raw_authority(&self) -> Option<&'a str> {
+        match self.body { UriBody::Hierarchical { authority, .. } => authority, UriBody::Opaque(_) => None }
+    }
+
+    /// Host spelling is preserved, including IPv6 brackets and scope identifiers.
+    /// Registry authorities have no host.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.server_host()))]
+    pub fn host(&self) -> Option<&'a str> { self.host }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.server_port()))]
+    pub fn port(&self) -> Option<i32> { self.port }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.hierarchy().1))]
+    pub(super) fn raw_path(&self) -> Option<&'a str> {
+        match self.body { UriBody::Hierarchical { path, .. } => Some(path), UriBody::Opaque(_) => None }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.hierarchy().2))]
+    pub(super) fn raw_query(&self) -> Option<&'a str> {
+        match self.body { UriBody::Hierarchical { query, .. } => query, UriBody::Opaque(_) => None }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (has_scheme && !starts_with_slash)))]
+pub(super) fn opaque_body(has_scheme: bool, starts_with_slash: bool) -> bool {
+    has_scheme && !starts_with_slash
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Component {
     Path,

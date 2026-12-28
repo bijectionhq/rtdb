@@ -100145,6 +100145,13 @@
         }
       },
       "required": {
+        "rtdb_storage_encoding::uri::uri_step::UriParts::scheme": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+        "rtdb_storage_encoding::uri::uri_step::UriParts::host": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+        "rtdb_storage_encoding::uri::uri_step::UriParts::port": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+        "rtdb_storage_encoding::uri::uri_step::UriParts::raw_authority": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+        "rtdb_storage_encoding::uri::uri_step::UriParts::raw_path": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+        "rtdb_storage_encoding::uri::uri_step::UriParts::raw_query": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+        "rtdb_storage_encoding::uri::uri_step::opaque_body": "rust/crates/storage-encoding/src/uri/uri_step.rs",
         "rtdb_storage_encoding::temporal_text::temporal_text_step::DurationLiteral::from_parts": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
         "rtdb_storage_encoding::temporal_text::temporal_text_step::DurationLiteral::parts": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
         "rtdb_storage_encoding::temporal_text::temporal_text_step::DurationLiteral::nanoseconds": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
@@ -101560,6 +101567,55 @@
         "rtdb_storage_encoding::zone::zone_w35_step::names_offset": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs"
       },
       "controls": {
+        "uri_reads_host_as_scheme": {
+          "function": "rtdb_storage_encoding::uri::uri_step::UriParts::scheme",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "find": "fn scheme(&self) -> Option<&'a str> { self.scheme }",
+          "replace": "fn scheme(&self) -> Option<&'a str> { self.host }",
+          "defect": "Read the host in place of the scheme."
+        },
+        "uri_reads_user_as_host": {
+          "function": "rtdb_storage_encoding::uri::uri_step::UriParts::host",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "find": "fn host(&self) -> Option<&'a str> { self.host }",
+          "replace": "fn host(&self) -> Option<&'a str> { self.user_info }",
+          "defect": "Expose user information as the server host."
+        },
+        "uri_port_missing": {
+          "function": "rtdb_storage_encoding::uri::uri_step::UriParts::port",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "find": "fn port(&self) -> Option<i32> { self.port }",
+          "replace": "fn port(&self) -> Option<i32> { None }",
+          "defect": "Drop the explicit server port."
+        },
+        "uri_authority_loses_registry": {
+          "function": "rtdb_storage_encoding::uri::uri_step::UriParts::raw_authority",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "find": "UriBody::Hierarchical { authority, .. } => authority",
+          "replace": "UriBody::Hierarchical { authority, .. } => self.host",
+          "defect": "Substitute the host for the complete authority, losing registry authorities."
+        },
+        "uri_opaque_path": {
+          "function": "rtdb_storage_encoding::uri::uri_step::UriParts::raw_path",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "find": "UriBody::Hierarchical { path, .. } => Some(path), UriBody::Opaque(_) => None",
+          "replace": "UriBody::Hierarchical { path, .. } => Some(path), UriBody::Opaque(text) => Some(text)",
+          "defect": "Interpret an opaque scheme-specific part as a path."
+        },
+        "uri_query_reads_fragment": {
+          "function": "rtdb_storage_encoding::uri::uri_step::UriParts::raw_query",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "find": "UriBody::Hierarchical { query, .. } => query",
+          "replace": "UriBody::Hierarchical { query, .. } => self.fragment",
+          "defect": "Read the fragment in place of the query."
+        },
+        "uri_relative_opaque": {
+          "function": "rtdb_storage_encoding::uri::uri_step::opaque_body",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "find": "    has_scheme && !starts_with_slash\n",
+          "replace": "    !starts_with_slash\n",
+          "defect": "Treat relative references without a leading slash as opaque."
+        },
         "duration_wraps_positive_overflow": {
           "function": "rtdb_storage_encoding::temporal_text::temporal_text_step::DurationLiteral::from_parts",
           "file": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",

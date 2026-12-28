@@ -17,6 +17,13 @@
     "silent"
   ],
   "required_functions": {
+    "proof::uri_step::UriParts::scheme": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::UriParts::host": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::UriParts::port": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::UriParts::raw_authority": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::UriParts::raw_path": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::UriParts::raw_query": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::opaque_body": "rust/crates/storage-encoding/src/uri/uri_step.rs",
     "proof::cell_step::manifest_selected": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::collective_refusal": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::regional_generation": "rust/crates/recovery-proof/src/cell/cell_step.rs",
@@ -94,6 +101,125 @@
     "proof::laws::a_cut_needs_one_opening_at_or_above_its_floor": "verification/verus/w14_c05_steps/laws.rs"
   },
   "controls": {
+    "uri_reads_host_as_scheme": {
+      "defect": "Read the host in place of the scheme.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "find": "fn scheme(&self) -> Option<&'a str> { self.scheme }",
+          "replace": "fn scheme(&self) -> Option<&'a str> { self.host }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "function": "scheme",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uri_reads_user_as_host": {
+      "defect": "Expose user information as the server host.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "find": "fn host(&self) -> Option<&'a str> { self.host }",
+          "replace": "fn host(&self) -> Option<&'a str> { self.user_info }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "function": "host",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uri_port_missing": {
+      "defect": "Drop the explicit server port.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "find": "fn port(&self) -> Option<i32> { self.port }",
+          "replace": "fn port(&self) -> Option<i32> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "function": "port",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uri_authority_loses_registry": {
+      "defect": "Substitute the host for the complete authority, losing registry authorities.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "find": "UriBody::Hierarchical { authority, .. } => authority",
+          "replace": "UriBody::Hierarchical { authority, .. } => self.host"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "function": "raw_authority",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uri_opaque_path": {
+      "defect": "Interpret an opaque scheme-specific part as a path.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "find": "UriBody::Hierarchical { path, .. } => Some(path), UriBody::Opaque(_) => None",
+          "replace": "UriBody::Hierarchical { path, .. } => Some(path), UriBody::Opaque(text) => Some(text)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "function": "raw_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uri_query_reads_fragment": {
+      "defect": "Read the fragment in place of the query.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "find": "UriBody::Hierarchical { query, .. } => query",
+          "replace": "UriBody::Hierarchical { query, .. } => self.fragment"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "function": "raw_query",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uri_relative_opaque": {
+      "defect": "Treat relative references without a leading slash as opaque.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "find": "    has_scheme && !starts_with_slash\n",
+          "replace": "    !starts_with_slash\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+          "function": "opaque_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "append_capacity_foreign": {
       "defect": "Spend local append capacity on a foreign pool.",
       "mutate": [

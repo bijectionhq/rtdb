@@ -32152,13 +32152,12 @@ rust/crates/storage-encoding/src/uri.rs	ipv6	shell	side_groups counts the groups
 rust/crates/storage-encoding/src/uri.rs	label	shell	label_byte decides on each byte; the first and the last are letters or digits
 rust/crates/storage-encoding/src/uri.rs	named_host	shell	ipv4 and hostname decide
 rust/crates/storage-encoding/src/uri.rs	opaque	shell	check decides on the part and the fragment
-rust/crates/storage-encoding/src/uri.rs	parse	shell	scheme_part, authority_part and check decide on the parts of the URI
+rust/crates/storage-encoding/src/uri.rs	parse	shell	Splits the scheme and fragment, uses opaque_body to select the grammar and validates the selected components.
 rust/crates/storage-encoding/src/uri.rs	part_groups	shell	group_width, hex_digit and groups_added decide
 rust/crates/storage-encoding/src/uri.rs	partial_cmp	shell	passes the call to cmp
-rust/crates/storage-encoding/src/uri.rs	path	shell	decodes the path of a hierarchical URI
+rust/crates/storage-encoding/src/uri.rs	path	shell	Decodes the borrowed path selected by raw_path, preserving absence for opaque URIs.
 rust/crates/storage-encoding/src/uri.rs	port_number	shell	port_digit decides on each digit
-rust/crates/storage-encoding/src/uri.rs	query	shell	decodes the query of a hierarchical URI
-rust/crates/storage-encoding/src/uri.rs	raw_authority	shell	gives the authority of a hierarchical URI
+rust/crates/storage-encoding/src/uri.rs	query	shell	Decodes the borrowed query selected by raw_query, preserving absent and empty queries.
 rust/crates/storage-encoding/src/uri.rs	scan	shell	unit_width decides how far each unit goes
 rust/crates/storage-encoding/src/uri.rs	scheme_part	shell	scheme_byte decides on each byte after the first letter
 rust/crates/storage-encoding/src/uri.rs	server_parts	shell	check, bracketed_host, named_host and port_number decide on the parts

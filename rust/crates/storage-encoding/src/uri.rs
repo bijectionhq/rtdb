@@ -6,26 +6,8 @@ use rtdb_value::error::{Anomaly, Result};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod uri_step;
-use uri_step::{self as step, AuthorityShape, Component, Fold, Scan};
-
-/// Validated components of a Java URI spelling, borrowed without normalization or name resolution.
-/// Parsing allocates no component storage; decoded accessors allocate at most the raw component's byte length.
-#[derive(Clone, Copy, Debug)]
-pub struct UriParts<'a> {
-    text: &'a str,
-    scheme: Option<&'a str>,
-    user_info: Option<&'a str>,
-    host: Option<&'a str>,
-    port: Option<i32>,
-    body: UriBody<'a>,
-    fragment: Option<&'a str>,
-}
-
-#[derive(Clone, Copy, Debug)]
-enum UriBody<'a> {
-    Opaque(&'a str),
-    Hierarchical { authority: Option<&'a str>, path: &'a str, query: Option<&'a str> },
-}
+pub use uri_step::UriParts;
+use uri_step::{self as step, AuthorityShape, Component, Fold, Scan, UriBody};
 
 impl<'a> UriParts<'a> {
     /// Applies OpenJDK 25 URI(String) syntax, including registry-authority fallback.
@@ -34,7 +16,7 @@ impl<'a> UriParts<'a> {
     pub fn parse(text: &'a str) -> Result<Self> {
         let (body, fragment) = split_off(text, '#');
         let (scheme, rest) = scheme_part(body)?;
-        if scheme.is_some() && !rest.starts_with('/') { return Self::opaque(text, scheme, rest, fragment); }
+        if step::opaque_body(scheme.is_some(), rest.starts_with('/')) { return Self::opaque(text, scheme, rest, fragment); }
         let (authority, (user_info, host, port), rest) = authority_part(rest, fragment)?;
         let (path, query) = split_off(rest, '?');
         check(path, Component::Path)?;
@@ -85,20 +67,12 @@ impl<'a> UriParts<'a> {
         text
     }
 
-    pub fn scheme(&self) -> Option<&'a str> { self.scheme }
-    /// Borrows the original authority, including a registry authority without a parsed host.
-    pub fn raw_authority(&self) -> Option<&'a str> {
-        match self.body { UriBody::Hierarchical { authority, .. } => authority, UriBody::Opaque(_) => None }
-    }
-    /// Host spelling is preserved, including IPv6 brackets and scope identifiers; registry authorities have no host.
-    pub fn host(&self) -> Option<&'a str> { self.host }
-    pub fn port(&self) -> Option<i32> { self.port }
     /// Decodes percent escapes as Java UTF-8, replacing malformed byte sequences; '+' remains literal.
     pub fn user_info(&self) -> Option<Cow<'a, str>> { self.user_info.map(decode) }
     /// Uses the same percent-decoding contract as `user_info`.
-    pub fn path(&self) -> Option<Cow<'a, str>> { match self.body { UriBody::Hierarchical { path, .. } => Some(decode(path)), UriBody::Opaque(_) => None } }
+    pub fn path(&self) -> Option<Cow<'a, str>> { self.raw_path().map(decode) }
     /// Uses the same percent-decoding contract as `user_info`, including escapes inside brackets.
-    pub fn query(&self) -> Option<Cow<'a, str>> { match self.body { UriBody::Hierarchical { query, .. } => query.map(decode), UriBody::Opaque(_) => None } }
+    pub fn query(&self) -> Option<Cow<'a, str>> { self.raw_query().map(decode) }
     /// Uses the same percent-decoding contract as `query`.
     pub fn fragment(&self) -> Option<Cow<'a, str>> { self.fragment.map(decode) }
 
