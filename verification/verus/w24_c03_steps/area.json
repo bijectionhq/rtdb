@@ -47,7 +47,8 @@
     "proof::head_access_step::target": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::lowest_birth": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::head_stood_still": "rust/crates/cell/src/head_access/head_access_step.rs",
-    "proof::laws::room_for_a_retired_incarnation_always_leaves_a_live_slot": "verification/verus/w24_c03_steps/laws.rs"
+    "proof::laws::room_for_a_retired_incarnation_always_leaves_a_live_slot": "verification/verus/w24_c03_steps/laws.rs",
+    "proof::head_access_step::destination_step": "rust/crates/cell/src/head_access/head_access_step.rs"
   },
   "controls": {
     "rebuild_drops_a_changed_sibling": {
@@ -430,6 +431,23 @@
         {
           "file": "rust/crates/cell/src/head_access/head_access_step.rs",
           "function": "head_stood_still",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_live_destination": {
+      "defect": "A live route loses its destination.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "Some((false, destination)) => Some(destination),",
+          "replace": "Some((false, _)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "destination_step",
           "category": "postcondition not satisfied"
         }
       ]

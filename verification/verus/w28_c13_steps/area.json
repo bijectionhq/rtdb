@@ -48,7 +48,9 @@
     "proof::page_step::caught_up": "rust/crates/pool-feed/src/page_step.rs",
     "proof::page_step::page_due": "rust/crates/pool-feed/src/page_step.rs",
     "proof::page_step::wait_page": "rust/crates/pool-feed/src/page_step.rs",
-    "proof::page_step::poll_refusal": "rust/crates/pool-feed/src/page_step.rs"
+    "proof::page_step::poll_refusal": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::floor_step::birth_evidence_step": "rust/crates/cell/src/floor_evidence/floor_step.rs",
+    "proof::floor_step::birth_matches": "rust/crates/cell/src/floor_evidence/floor_step.rs"
   },
   "controls": {
     "w28_c13_page_page_budget": {
@@ -489,6 +491,40 @@
         {
           "file": "rust/crates/pool-feed/src/page_step.rs",
           "function": "poll_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_birth_image_inspection": {
+      "defect": "An unknown birth is treated as unavailable before the image is inspected.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/floor_evidence/floor_step.rs",
+          "find": "(None, _) => BirthEvidence::InspectImage,",
+          "replace": "(None, _) => BirthEvidence::Unavailable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/floor_evidence/floor_step.rs",
+          "function": "birth_evidence_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_foreign_birth": {
+      "defect": "A coincident first position admits another database’s birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/floor_evidence/floor_step.rs",
+          "find": "same_database && first == birth",
+          "replace": "first == birth"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/floor_evidence/floor_step.rs",
+          "function": "birth_matches",
           "category": "postcondition not satisfied"
         }
       ]

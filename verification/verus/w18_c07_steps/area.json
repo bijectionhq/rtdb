@@ -78,7 +78,8 @@
     "proof::laws::one_cut_admits": "verification/verus/w18_c07_steps/laws.rs",
     "proof::laws::only_an_operand_fails_in_a_range": "verification/verus/w18_c07_steps/laws.rs",
     "proof::laws::a_relationship_runs_at_one_place": "verification/verus/w18_c07_steps/laws.rs",
-    "proof::born_step::matches_intent": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs"
+    "proof::born_step::matches_intent": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
+    "proof::head_evidence_step::head_read_step": "rust/crates/cell/src/head_evidence_step.rs"
   },
   "controls": {
     "w18_c07_stated_either": {
@@ -1080,6 +1081,23 @@
         {
           "file": "rust/crates/format/src/batch/selected_step.rs",
           "function": "union_ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hide_departure": {
+      "defect": "A departed head without an end is still read locally.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_evidence_step.rs",
+          "find": "None if left => HeadRead::Departure,",
+          "replace": "None if left => HeadRead::Local,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_evidence_step.rs",
+          "function": "head_read_step",
           "category": "postcondition not satisfied"
         }
       ]

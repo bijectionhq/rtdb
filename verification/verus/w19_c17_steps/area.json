@@ -93,7 +93,8 @@
     "proof::partner_step::image_access": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
     "proof::laws::widened_receipt_keeps_a_marker": "verification/verus/w19_c17_steps/laws.rs",
     "proof::laws::overflowing_counts_never_list_rows": "verification/verus/w19_c17_steps/laws.rs",
-    "proof::laws::named_entries_never_use_a_marker": "verification/verus/w19_c17_steps/laws.rs"
+    "proof::laws::named_entries_never_use_a_marker": "verification/verus/w19_c17_steps/laws.rs",
+    "proof::partner_step::stands_on_birth_root": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs"
   },
   "controls": {
     "blob_lane_free_arrival": {
@@ -1309,6 +1310,23 @@
         {
           "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
           "function": "names_tables",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_unrooted_birth": {
+      "defect": "Position zero alone establishes the birth root.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+          "find": "root && through == 0\n}",
+          "replace": "through == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+          "function": "stands_on_birth_root",
           "category": "postcondition not satisfied"
         }
       ]

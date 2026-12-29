@@ -78,7 +78,12 @@
     "proof::laws::verbs_strict_scan_certificate_and_stop": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::decode_data_bounds_fail_closed": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::pool_heads_terminal_retention_and_header": "verification/verus/w8_acs_steps/laws.rs",
-    "proof::laws::routes_pool_closure_and_position_bound": "verification/verus/w8_acs_steps/laws.rs"
+    "proof::laws::routes_pool_closure_and_position_bound": "verification/verus/w8_acs_steps/laws.rs",
+    "proof::pool_heads_step::incident_stands": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::mark_position_step": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::drop_predecessor": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::terminal_binding": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::loss_order_matches": "rust/crates/cell/src/lifecycle/pool_heads_step.rs"
   },
   "controls": {
     "adapter_erasure_status_defect": {
@@ -1056,6 +1061,91 @@
         {
           "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
           "function": "resume_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retain_ended_incident": {
+      "defect": "An incident still stands after its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "!ended && last <= epoch\n}",
+          "replace": "last <= epoch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "incident_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_read_mark": {
+      "defect": "A successful mark read loses its position.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "match read { Ok(at) => at, Err(_) => 0 }",
+          "replace": "match read { Ok(_) => 0, Err(_) => 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "mark_position_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_drop_predecessor": {
+      "defect": "The drop skips the position immediately before the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "ended.saturating_sub(1)",
+          "replace": "ended.saturating_sub(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "drop_predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_terminal_digest": {
+      "defect": "A matching database admits a different terminal digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "same_database && same_digest",
+          "replace": "same_database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "terminal_binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_loss_standing": {
+      "defect": "A complete order with the right successor can replace the wrong standing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "same_standing && same_successor && complete",
+          "replace": "same_successor && complete"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "loss_order_matches",
           "category": "postcondition not satisfied"
         }
       ]

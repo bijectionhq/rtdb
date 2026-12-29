@@ -18,7 +18,8 @@
     "proof::laws::a_repeat_ends_in_the_one_successor": "verification/verus/resume_run/laws.rs",
     "proof::laws::a_failed_act_is_followed_by_no_write": "verification/verus/resume_run/laws.rs",
     "proof::resume_run::ResumeRun::step": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
-    "proof::laws::a_repeat_beside_a_completion_is_told_of_it": "verification/verus/resume_run/laws.rs"
+    "proof::laws::a_repeat_beside_a_completion_is_told_of_it": "verification/verus/resume_run/laws.rs",
+    "proof::resume_run::unwritten_step": "rust/crates/cell/src/lifecycle/acts/resume_run.rs"
   },
   "controls": {
     "resume_run_repeats_without_progress": {
@@ -280,6 +281,23 @@
         {
           "file": "verification/verus/resume_run/laws.rs",
           "function": "a_repeat_ends_in_the_one_successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "report_definite_refusal_as_failure": {
+      "defect": "A definite refusal is reported as an uncertain failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "find": "if definite { Told::NotDone(error) } else { Told::Failed(error) }",
+          "replace": "if definite { Told::Failed(error) } else { Told::Failed(error) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
+          "function": "unwritten_step",
           "category": "postcondition not satisfied"
         }
       ]
