@@ -44,6 +44,7 @@ proof fn a_comment_ends_within_the_text(bytes: Seq<u8>, at: int, depth: int)
     ensures lexer_step::closed_at(bytes, at, depth) matches Some(end) ==> at <= end <= bytes.len(),
     decreases bytes.len() - at,
 {
+    reveal(lexer_step::closed_at);
     if depth > 0 && at < bytes.len() {
         if lexer_step::stands(bytes, at, 47, 42) {
             a_comment_ends_within_the_text(bytes, at + 2, depth + 1);

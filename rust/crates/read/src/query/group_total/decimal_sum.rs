@@ -48,6 +48,7 @@ impl Clone for DecimalGroup {
 #[cfg(verus_keep_ghost)]
 verus! {
 /// The rows of all scales together.
+#[verifier::opaque]
 pub open spec fn together(rows: Seq<i64>) -> int
     decreases rows.len(),
 {
@@ -117,6 +118,7 @@ proof fn one_changes(rows: Seq<i64>, at: int, next: i64)
     ensures together(rows.update(at, next)) == together(rows) - rows[at] + next,
     decreases rows.len(),
 {
+    reveal(together);
     let changed = rows.update(at, next);
     if at == rows.len() - 1 {
         assert(changed.drop_last() =~= rows.drop_last());
@@ -133,6 +135,7 @@ proof fn nothing_together_is_nothing_apart(rows: Seq<i64>)
         together(rows) == 0 <==> forall|i: int| 0 <= i < rows.len() ==> #[trigger] rows[i] == 0,
     decreases rows.len(),
 {
+    reveal(together);
     if rows.len() > 0 {
         let short = rows.drop_last();
         let last = rows.len() - 1;
@@ -156,6 +159,7 @@ proof fn nothing_above(rows: Seq<i64>, len: int)
     ensures together(rows.take(len)) == together(rows),
     decreases rows.len(),
 {
+    reveal(together);
     if len < rows.len() {
         let short = rows.drop_last();
         assert(rows[rows.len() - 1] == 0);

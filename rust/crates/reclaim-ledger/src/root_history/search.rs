@@ -70,6 +70,7 @@ pub(super) open spec fn partition<T>(s: Seq<T>, at: Position<T>, cut: u64, n: in
 
 // The lower branch leaves exactly floor(n / 2) entries. An opening
 // before the first key realizes that branch on every probe.
+#[verifier::opaque]
 pub(super) open spec fn probes(n: nat) -> nat
     decreases n,
 {
@@ -81,6 +82,7 @@ proof fn monotone(m: nat, n: nat)
     ensures probes(m) <= probes(n),
     decreases n,
 {
+    reveal(probes);
     if m > 0 { monotone(m / 2, n / 2); }
 }
 }
@@ -123,11 +125,14 @@ pub(super) fn past<T, F: Fn(&T) -> u64>(
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(get.ensures((entry,), position));
+            assert(probes((hi - lo) as nat) == 1 + probes((mid - lo) as nat)) by { reveal(probes); }
             *inspected = Ghost(inspected@ + 1);
             monotone((hi - mid - 1) as nat, (mid - lo) as nat);
         }
         if position <= cut { lo = mid + 1; }
         else { hi = mid; }
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(probes(0) == 0) by { reveal(probes); } }
     lo
 }

@@ -68,6 +68,7 @@ pub(crate) open spec fn stands(bytes: Seq<u8>, at: int, first: u8, second: u8) -
 }
 
 /// Where a block comment ends that is `depth` deep at `at`. None where the text ends first.
+#[verifier::opaque]
 pub(crate) open spec fn closed_at(bytes: Seq<u8>, at: int, depth: int) -> Option<int>
     decreases bytes.len() - at,
 {
@@ -213,6 +214,8 @@ pub(crate) fn comment_end(bytes: &[u8], from: usize) -> Option<usize> {
         decreases bytes@.len() - at,
     ))]
     while at < bytes.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(closed_at); }
         if pair_at(bytes, at, 47, 42) {
             at += 2;
             depth += 1;
@@ -228,6 +231,8 @@ pub(crate) fn comment_end(bytes: &[u8], from: usize) -> Option<usize> {
             at += 1;
         }
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(closed_at(bytes@, at as int, depth as int) is None) by { reveal(closed_at); } }
     None
 }
 
