@@ -25,6 +25,50 @@
     "proof::laws::the_first_deadline_stays": "verification/verus/receipt_write/laws.rs"
   },
   "controls": {
+    "fork_grant_allows_a_different_child": {
+      "defect": "A recorded child can authorize a different requested child.",
+      "mutate": [{
+        "file": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
+        "find": "ensures out == (recorded == Some(requested))",
+        "replace": "ensures (recorded == Some(requested) ==> out), (out ==> recorded is Some)"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_write/laws.rs", "function": "a_fork_cannot_be_retimed_or_redirected", "category": "assertion failed"}
+      ]
+    },
+    "fork_stamp_allows_retiming": {
+      "defect": "A retry may claim a later time than the decoded fork stamp.",
+      "mutate": [{
+        "file": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
+        "find": "ensures out == (decoded == recorded)",
+        "replace": "ensures (decoded == recorded ==> out), (out ==> decoded <= recorded)"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_write/laws.rs", "function": "a_fork_cannot_be_retimed_or_redirected", "category": "assertion failed"}
+      ]
+    },
+    "repeat_can_reopen_a_finished_receipt": {
+      "defect": "An attempt can mark a finished receipt as ordered again.",
+      "mutate": [{
+        "file": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
+        "find": "out is Write <==> (held matches Some(receipt) && receipt.same_request && !receipt.finished && !receipt.ordered_again),",
+        "replace": "out is Write ==> (held matches Some(receipt) && receipt.same_request && !receipt.ordered_again),"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_write/laws.rs", "function": "a_finished_receipt_is_final", "category": "assertion failed"}
+      ]
+    },
+    "reservation_can_overwrite_the_first_deadline": {
+      "defect": "A second preparation may replace the first deadline of an unfinished receipt.",
+      "mutate": [{
+        "file": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
+        "find": "out is Write <==> (held matches Some(receipt) && receipt.same_request && !receipt.finished && !receipt.reserved),",
+        "replace": "out is Write ==> (held matches Some(receipt) && receipt.same_request && !receipt.finished),"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_write/laws.rs", "function": "the_first_deadline_stays", "category": "assertion failed"}
+      ]
+    },
     "the_last_fork_timestamp_is_lost": {
       "defect": "A fork key at the last nonnegative millisecond is refused.",
       "mutate": [

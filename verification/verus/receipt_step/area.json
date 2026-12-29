@@ -44,6 +44,162 @@
     "proof::link_projection::receipt_finish_projects_to_the_link": "verification/verus/receipt_step/link_projection.rs"
   },
   "controls": {
+    "standing_claim_read_as_absent": {
+      "defect": "An attach overlooks another request's standing claim when deciding whether to delete its receipt.",
+      "mutate": [{
+        "file": "verification/verus/receipt_step/laws.rs",
+        "find": "let freed = freed_receipt(held, AttachClaim::Another);",
+        "replace": "let freed = freed_receipt(held, AttachClaim::None);"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_step/laws.rs", "function": "a_standing_claim_keeps_its_receipt", "category": "assertion failed"}
+      ]
+    },
+    "expiry_allows_dispatch": {
+      "defect": "Admission may dispatch a key at or below the confirmed watermark.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+        "find": "step is Expired\n    } else if receipt_skewed",
+        "replace": "step is Expired || step is Dispatch\n    } else if receipt_skewed"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_step/laws.rs", "function": "a_key_at_or_below_the_watermark_is_expired", "category": "assertion failed"},
+        {"file": "verification/verus/receipt_step/laws.rs", "function": "dispatch_only_above_the_watermark_on_an_unfinished_receipt_of_the_request", "category": "assertion failed"},
+        {"file": "verification/verus/receipt_step/link_projection.rs", "function": "receipt_admission_projects_to_the_link", "category": "assertion failed"}
+      ]
+    },
+    "skew_allows_dispatch": {
+      "defect": "Admission may dispatch a key beyond the skew ceiling.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+        "find": "step is FutureSkew",
+        "replace": "step is FutureSkew || step is Dispatch"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_step/laws.rs", "function": "a_key_past_the_skew_ceiling_is_refused", "category": "assertion failed"},
+        {"file": "verification/verus/receipt_step/laws.rs", "function": "dispatch_only_above_the_watermark_on_an_unfinished_receipt_of_the_request", "category": "assertion failed"},
+        {"file": "verification/verus/receipt_step/link_projection.rs", "function": "receipt_admission_projects_to_the_link", "category": "assertion failed"}
+      ]
+    },
+    "admission_conflict_allows_expiry": {
+      "defect": "Admission may report a live key as expired when the fingerprint differs.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+        "find": "step is Conflict\n            } else {\n                match held.outcome {\n                    Some(outcome)",
+        "replace": "step is Conflict || step is Expired\n            } else {\n                match held.outcome {\n                    Some(outcome)"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_step/laws.rs", "function": "a_receipt_of_another_request_conflicts", "category": "assertion failed"},
+        {"file": "verification/verus/receipt_step/link_projection.rs", "function": "receipt_admission_projects_to_the_link", "category": "assertion failed"}
+      ]
+    },
+    "replay_loses_outcome_identity": {
+      "defect": "A replay may return a different outcome from the one recorded.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+        "find": "ReceiptAdmissionStep::Replay(replayed) => cloned(outcome, replayed),",
+        "replace": "ReceiptAdmissionStep::Replay(_) => true,"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_step/laws.rs", "function": "a_finished_receipt_replays_its_outcome_and_never_dispatches", "category": "assertion failed"},
+        {"file": "verification/verus/receipt_step/link_projection.rs", "function": "receipt_admission_projects_to_the_link", "category": "assertion failed"}
+      ]
+    },
+    "applied_finish_loses_outcome_identity": {
+      "defect": "An applied finish may record an outcome other than the dispatched one.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+        "find": "step == FinishReceiptStep::Recorded(dispatched)",
+        "replace": "step is Recorded"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_step/laws.rs", "function": "an_applied_finish_records_its_own_outcome", "category": "assertion failed"},
+        {"file": "verification/verus/receipt_step/link_projection.rs", "function": "receipt_finish_projects_to_the_link", "category": "assertion failed"}
+      ]
+    },
+    "finish_conflict_allows_unavailability": {
+      "defect": "A lost finish may conceal a competing fingerprint as a missing outcome.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+        "find": "step is Conflict\n            } else {\n                match held.outcome {\n                    Some(winner)",
+        "replace": "step is Conflict || step is Unavailable\n            } else {\n                match held.outcome {\n                    Some(winner)"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_step/laws.rs", "function": "a_lost_finish_on_a_receipt_of_another_request_conflicts", "category": "assertion failed"},
+        {"file": "verification/verus/receipt_step/link_projection.rs", "function": "receipt_finish_projects_to_the_link", "category": "assertion failed"}
+      ]
+    },
+    "missing_receipt_allows_conflict": {
+      "defect": "A lost finish may claim a fingerprint conflict without a receipt.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+        "find": "match recorded {\n            None => step is Unavailable,",
+        "replace": "match recorded {\n            None => step is Unavailable || step is Conflict,"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_step/laws.rs", "function": "a_lost_finish_without_a_recorded_outcome_is_unavailable", "category": "assertion failed"},
+        {"file": "verification/verus/receipt_step/link_projection.rs", "function": "receipt_finish_projects_to_the_link", "category": "assertion failed"}
+      ]
+    },
+    "outsider_can_deny_a_held_order": {
+      "defect": "A caller outside the audience may be told that an order with a receipt never began.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+        "find": "step is Replay\n    } else if receipt_expired",
+        "replace": "step is Replay || step is NeverAdmitted\n    } else if receipt_expired"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_step/laws.rs", "function": "never_admitted_means_that_no_receipt_was_deleted", "category": "assertion failed"}
+      ]
+    },
+    "unsettled_can_mean_never_admitted": {
+      "defect": "A missing object may deny an order that began or has a receipt elsewhere.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+        "find": "step is Unsettled",
+        "replace": "step is Unsettled || step is NeverAdmitted"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_step/laws.rs", "function": "an_unseen_order_that_is_told_as_never_admitted_did_nothing", "category": "assertion failed"}
+      ]
+    },
+    "reservation_ends_at_its_deadline": {
+      "defect": "An unfinished fork may be released at the last instant of its reservation.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+        "find": "ensures out == no_fork_stands(receipt, issued_at_millis, watermark_millis, now_millis),",
+        "replace": "ensures out ==> no_fork_stands(receipt, issued_at_millis, watermark_millis, now_millis),"
+      }, {
+        "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+        "find": "None => true, Some(at) => at < now",
+        "replace": "None => true, Some(at) => at <= now"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_step/laws.rs", "function": "a_free_fork_key_bore_nothing_that_can_stay", "category": "assertion failed"}
+      ]
+    },
+    "refusal_overlooks_a_parallel_attempt": {
+      "defect": "A refusal may rule out action without excluding another attempt under the same receipt.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+        "find": "ensures out == left_nothing(first, for_certain, unfinished, alone, only_here),",
+        "replace": "ensures out ==> left_nothing(first, for_certain, unfinished, true, only_here),"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_step/laws.rs", "function": "an_unrecorded_order_never_acted", "category": "assertion failed"}
+      ]
+    },
+    "moved_route_allows_local_certainty": {
+      "defect": "The destination pool may claim it holds every receipt after a move.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+        "find": "out <==> route is Pool || route is First",
+        "replace": "out ==> route is Moved || route is Pool || route is First"
+      }],
+      "expect": [
+        {"file": "verification/verus/receipt_step/laws.rs", "function": "a_moved_database_leaves_receipts_behind", "category": "assertion failed"}
+      ]
+    },
     "attach_recovery_ignores_fingerprint": {
       "defect": "A pending attempt can reclaim its own receipt.",
       "mutate": [
