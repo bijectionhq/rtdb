@@ -46576,6 +46576,34 @@
         "rtdb_erase_ledger::purge::purge_w31_step::physical_time": "rust/crates/erase-ledger/src/purge_w31_step.rs"
       },
       "controls": {
+        "gather_repeats_first_unit": {
+          "function": "rtdb_erase_ledger::closed_units::pages::gather",
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "all.push(more[at]);",
+          "replace": "all.push(more[0]);",
+          "defect": "Repeat the first unit instead of appending the remaining units in order."
+        },
+        "unit_word_repeats_second_byte": {
+          "function": "rtdb_erase_ledger::closed_units::pages::word",
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "fn word(unit: &[u8; 32], at: usize) -> u64 {\n    (unit[at] as u64)",
+          "replace": "fn word(unit: &[u8; 32], at: usize) -> u64 {\n    (unit[at + 1] as u64)",
+          "defect": "Use the second byte twice and lose the low byte of the unit word."
+        },
+        "relied_missing_as_moved": {
+          "function": "rtdb_erase_ledger::closed_units::relied::relied_on",
+          "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
+          "find": "Counted::Missing => return Err(Uncounted::Short),",
+          "replace": "Counted::Missing => return Err(Uncounted::Moved),",
+          "defect": "Report a missing ledger entry as a moved retirement boundary even without retirement."
+        },
+        "cover_loses_reached_end": {
+          "function": "rtdb_erase_ledger::closed_units::runs::cover",
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "None => return Cover { runs, entries },",
+          "replace": "None => return Cover { runs, entries: 0 },",
+          "defect": "Reset the covered entry count after chaining nonempty runs."
+        },
         "ledger_trusts_gaps": {
           "function": "rtdb_erase_ledger::masking_mark::ledger::Listing::proved",
           "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
@@ -53137,6 +53165,90 @@
         "rtdb_fold_core::temporal::time_map::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs"
       },
       "controls": {
+        "close_prefers_earlier_bound": {
+          "function": "rtdb_fold_core::erasure::closed_bounds::ClosedDependencies::close",
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "find": "let further_on = match latest { Some(held) => below > held, None => true };",
+          "replace": "let further_on = match latest { Some(held) => below < held, None => true };",
+          "defect": "Keep the earliest erase bound and leave later erases uncovered."
+        },
+        "left_walk_forgets_issuer": {
+          "function": "rtdb_fold_core::erasure::left_walk::all_left",
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "list_positions(&mut list, &left.positions, key.0, &key.1);",
+          "replace": "list_positions(&mut list, &left.positions, [0u8; 16], &key.1);",
+          "defect": "Attribute every outstanding ledger position to the zero issuer."
+        },
+        "position_returns_rejected_entry": {
+          "function": "rtdb_fold_core::erasure::left_walk::first_position",
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "if (*asks)(table, left) { return Some(left); }",
+          "replace": "if !(*asks)(table, left) { return Some(left); }",
+          "defect": "Return a ledger position rejected by the caller."
+        },
+        "listed_position_is_zero": {
+          "function": "rtdb_fold_core::erasure::left_walk::list_positions",
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "list.push((table, LeftInLedger { issuer, position: *position }));",
+          "replace": "list.push((table, LeftInLedger { issuer, position: 0 }));",
+          "defect": "Record position zero for every entry in the issuer's set."
+        },
+        "span_walk_rejects_all_times": {
+          "function": "rtdb_fold_core::erasure::missed_step::each",
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "fn each(_time: &Timestamp, _until: &Timestamp) -> bool { true }",
+          "replace": "fn each(_time: &Timestamp, _until: &Timestamp) -> bool { false }",
+          "defect": "Reject every timestamp pair in the unconditional span predicate."
+        },
+        "span_replaces_existing_unit": {
+          "function": "rtdb_fold_core::erasure::missed_step::never",
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "fn never(_ours: (), _held: ()) -> bool { false }",
+          "replace": "fn never(_ours: (), _held: ()) -> bool { true }",
+          "defect": "Approve replacement when an existing span must be kept."
+        },
+        "named_walk_substitutes_version": {
+          "function": "rtdb_fold_core::erasure::named_walk::all_named",
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "find": "list.push((place, admitted));",
+          "replace": "list.push((place, place.version));",
+          "defect": "Pair a named mark with its own version instead of the admitting erase version."
+        },
+        "named_walk_rejects_every_mark": {
+          "function": "rtdb_fold_core::erasure::named_walk::any",
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "find": "fn any(_place: EraseMark, _admitted: u64) -> bool { true }",
+          "replace": "fn any(_place: EraseMark, _admitted: u64) -> bool { false }",
+          "defect": "Reject every erase mark in the unrestricted named walk."
+        },
+        "least_mark_reverses_filter": {
+          "function": "rtdb_fold_core::erasure::named_walk::first_named",
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "find": "if test(least, admitted) {",
+          "replace": "if !test(least, admitted) {",
+          "defect": "Select the lowest erase mark when it fails the filter."
+        },
+        "ended_lives_excludes_boundary": {
+          "function": "rtdb_fold_core::forget_rule::ended_lives",
+          "file": "rust/crates/fold-core/src/forget_rule.rs",
+          "find": "Some(ended) => ended.0 <= covered.0, None => false",
+          "replace": "Some(ended) => ended.0 < covered.0, None => false",
+          "defect": "Omit a life ending exactly at the covered version."
+        },
+        "shown_piece_ends_at_valid_time": {
+          "function": "rtdb_fold_core::temporal::shown_step::each_shown",
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "let found = piece(asked, from, to, end);",
+          "replace": "let found = piece(asked, from, to, to);",
+          "defect": "Use the valid interval's upper bound as the system time ceiling."
+        },
+        "uncovered_piece_closes_at_minimum": {
+          "function": "rtdb_fold_core::temporal::shown_step::each_uncovered",
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "let found = piece(asked, Timestamp(begins), Timestamp(ends), Timestamp(i64::MAX));",
+          "replace": "let found = piece(asked, Timestamp(begins), Timestamp(ends), Timestamp(i64::MIN));",
+          "defect": "Close an uncovered interval at the earliest system time."
+        },
         "placed_table_changes_reference": {
           "function": "rtdb_fold_core::temporal::table_class::PlacedTable::table",
           "file": "rust/crates/fold-core/src/temporal/table_class.rs",
@@ -85022,6 +85134,27 @@
         "rtdb_geometry::pattern_step::takes": "rust/crates/geometry/src/pattern_step.rs"
       },
       "controls": {
+        "descendants_repeat_first_cell": {
+          "function": "rtdb_geometry::spatial_index::sought::append_below",
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "ranges.push(descendants(class, cover[at]));",
+          "replace": "ranges.push(descendants(class, cover[0]));",
+          "defect": "Emit descendants of the first cover cell for every cell."
+        },
+        "wider_query_uses_exact_cover": {
+          "function": "rtdb_geometry::spatial_index::sought::sought_ranges",
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "append_below(&mut ranges, class as u8, cover.as_slice());",
+          "replace": "append_below(&mut ranges, class as u8, exact);",
+          "defect": "Lose leaves outside the exact cover for a class with wider reach."
+        },
+        "pole_runs_double_count_overlap": {
+          "function": "rtdb_geometry::topology::poles::counted_once",
+          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "find": "pieces.push((from, east));",
+          "replace": "pieces.push((west, east));",
+          "defect": "Count the overlap again when a run extends past the previous eastern end."
+        },
         "geometry_cover_discards_refinement": {
           "function": "rtdb_geometry::cells::cover::refine",
           "file": "rust/crates/geometry/src/cells/cover.rs",
@@ -91993,6 +92126,13 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "hold_excludes_restore_position": {
+          "function": "rtdb_history::restored_claims::hold_stays",
+          "file": "rust/crates/history/src/restored_claims.rs",
+          "find": "foreign || basis <= position",
+          "replace": "foreign || basis < position",
+          "defect": "Drop a local hold at the restore position."
+        },
         "checked_entry_changes_frames": {
           "function": "rtdb_history::entry::placement::Entry::checked",
           "file": "rust/crates/history/src/entry/validation.rs",
@@ -98255,6 +98395,13 @@
         "rtdb_index::total_rule::counts_erased": "rust/crates/index/src/total_rule.rs"
       },
       "controls": {
+        "activate_at_staging_version": {
+          "function": "rtdb_index::router_rules::activated",
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "if !staged || at.0 <= staged_at.0 { return Err(NotActivated::NoStage); }",
+          "replace": "if !staged || at.0 < staged_at.0 { return Err(NotActivated::NoStage); }",
+          "defect": "Allow activation at the staging version itself."
+        },
         "timeline_starts_erased": {
           "function": "rtdb_index::derive::timeline::Timeline::new",
           "file": "rust/crates/index/src/derive/timeline.rs",
@@ -108283,6 +108430,34 @@
         "rtdb_maintenance::walk::walk_step::tag_answer": "rust/crates/maintenance/src/walk_step.rs"
       },
       "controls": {
+        "carry_accepts_missing_section": {
+          "function": "rtdb_maintenance::carry_step::none_lacks",
+          "file": "rust/crates/maintenance/src/carry_step.rs",
+          "find": "if lacks[next] { return false; }",
+          "replace": "if lacks[next] { return true; }",
+          "defect": "Accept a section even when an input lacks it."
+        },
+        "turn_selects_unfit_files": {
+          "function": "rtdb_maintenance::job_step::in_turn",
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "find": "if fits(&files[at]) { out.push(at); }",
+          "replace": "if !fits(&files[at]) { out.push(at); }",
+          "defect": "Choose files that fail the turn's eligibility check."
+        },
+        "placement_reuses_live_ordinal": {
+          "function": "rtdb_maintenance::job_step::place_beside",
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "find": "place.ordinal = one.ordinal + 1;",
+          "replace": "place.ordinal = one.ordinal;",
+          "defect": "Reuse an ordinal held by a file that stays."
+        },
+        "deadline_rejects_exact_finish": {
+          "function": "rtdb_maintenance::jobs::standing_step::all_in_time",
+          "file": "rust/crates/maintenance/src/jobs/standing_step.rs",
+          "find": "now as i128 + micros as i128 > order[at].erase_by as i128",
+          "replace": "now as i128 + micros as i128 >= order[at].erase_by as i128",
+          "defect": "Report a rewrite finishing exactly at its deadline as late."
+        },
         "compact_forgets_readable_cell": {
           "function": "rtdb_maintenance::compact::fate_step::CellsSeen::with",
           "file": "rust/crates/maintenance/src/compact/fate_step.rs",
@@ -113357,6 +113532,41 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "equation_merges_class_with_itself": {
+          "function": "rtdb_plan::equal_columns::classes",
+          "file": "rust/crates/plan/src/equal_columns.rs",
+          "find": "merge(&mut labels, from, to);",
+          "replace": "merge(&mut labels, from, from);",
+          "defect": "Leave the two sides of an equation in distinct classes."
+        },
+        "relabel_unrelated_columns": {
+          "function": "rtdb_plan::equal_columns::merge",
+          "file": "rust/crates/plan/src/equal_columns.rs",
+          "find": "if labels[at] == from { labels[at] = to; }",
+          "replace": "if labels[at] != from { labels[at] = to; }",
+          "defect": "Relabel columns outside the source class and leave its members unchanged."
+        },
+        "constant_crosses_classes": {
+          "function": "rtdb_plan::implied_constants::implied",
+          "file": "rust/crates/plan/src/implied_constants.rs",
+          "find": "if at != column && labels[at] == labels[column] {",
+          "replace": "if at != column && labels[at] != labels[column] {",
+          "defect": "Infer a constant for a column in another equality class."
+        },
+        "join_surplus_repeats_input": {
+          "function": "rtdb_plan::join_order::besides",
+          "file": "rust/crates/plan/src/join_order.rs",
+          "find": "None => further.push(one),",
+          "replace": "None => { further.push(one); further.push(one); }",
+          "defect": "Count each unmatched offered input twice in the surplus."
+        },
+        "join_run_repeats_right_child": {
+          "function": "rtdb_plan::join_order::run_of",
+          "file": "rust/crates/plan/src/join_order.rs",
+          "find": "pending.push(right);\n                pending.push(left);",
+          "replace": "pending.push(right);\n                pending.push(right);",
+          "defect": "Visit the right join input twice and omit the left subtree."
+        },
         "backfill_newer_first": {
           "function": "rtdb_plan::backfill_span::the_lower_version_comes_first",
           "file": "rust/crates/plan/src/backfill_span.rs",
@@ -131088,6 +131298,34 @@
         "rust/crates/read/src/read/point_ids.rs"
       ],
       "controls": {
+        "pair_failure_accepts_read": {
+          "function": "rtdb_read::filter::places::each_pair",
+          "file": "rust/crates/read/src/filter/places.rs",
+          "find": "if !holds(&places[p], &ids[i]) { return false; }",
+          "replace": "if !holds(&places[p], &ids[i]) { return true; }",
+          "defect": "Accept all place and id pairs on the first failed predicate."
+        },
+        "planned_range_ignores_selection": {
+          "function": "rtdb_read::filter::places::plans",
+          "file": "rust/crates/read/src/filter/places.rs",
+          "find": "takes(by, place) && (stood || match by {",
+          "replace": "takes(by, place) || (stood || match by {",
+          "defect": "Plan a range for an enumerated place excluded by the selection."
+        },
+        "request_prefix_repeats_scope": {
+          "function": "rtdb_read::query::binding::before_request",
+          "file": "rust/crates/read/src/query/binding.rs",
+          "find": "out.extend_from_slice(&erasures);",
+          "replace": "out.extend_from_slice(&scope);",
+          "defect": "Repeat the scope bytes in the request prefix where the erasure bytes belong."
+        },
+        "joined_text_repeats_prefix": {
+          "function": "rtdb_read::query::binding::joined",
+          "file": "rust/crates/read/src/query/binding.rs",
+          "find": "out.extend_from_slice(then);",
+          "replace": "out.extend_from_slice(ahead);",
+          "defect": "Append the prefix twice and omit the second part of the text."
+        },
         "decimal_total_changes_sum": {
           "function": "rtdb_read::query::group_total::decimal_sum::DecimalGroup::total",
           "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
@@ -179054,6 +179292,13 @@
         "rtdb_tx_derive::transact_step::version_subjects": "rust/crates/tx-derive/src/transact_step.rs"
       },
       "controls": {
+        "publication_repeats_first_row": {
+          "function": "rtdb_tx_derive::publication::gathered::gathered",
+          "file": "rust/crates/tx-derive/src/publication/gathered.rs",
+          "find": "out.push(&part[j]);",
+          "replace": "out.push(&part[0]);",
+          "defect": "Repeat the first row of each part instead of gathering its rows in sequence."
+        },
         "row_effect_substitutes_table": {
           "function": "rtdb_tx_derive::model::effects::RowEffect::table",
           "file": "rust/crates/tx-derive/src/model/effects.rs",
