@@ -35,6 +35,12 @@ fn point_and_whole_mask_agree<T, J: Fn(T, &T) -> T, F: Fn(&T) -> bool>(
 
 verus! {
 
+fn the_default_deltas_are_empty_at_every_cut(cut: Version) {
+    let deltas = Deltas::<u8>::default();
+    let visible = deltas.seen(cut);
+    assert(visible@.len() == 0);
+}
+
 /// A delta committed at or before the cut is seen, and one committed after it is not.
 pub fn a_delta_is_seen_iff_committed_by_the_cut(deltas: &[(Version, u8)], cut: Version, i: usize)
     requires ascending(deltas@), i < deltas@.len(),

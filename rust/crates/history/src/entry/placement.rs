@@ -8,10 +8,17 @@ use rtdb_storage_encoding::schema::Framed;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Entry {
     pub(super) sections: Vec<Framed>,
+}
+
+#[allow(clippy::derivable_impls, reason = "The mounted proof needs the empty entry contract.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Entry {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.frames().len() == 0))]
+    fn default() -> Self { Self { sections: Vec::new() } }
 }
 
 #[cfg(verus_keep_ghost)]

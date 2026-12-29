@@ -273,7 +273,7 @@ pub fn follows(previous: Option<Version>, version: Version) -> bool {
 
 /// The cut-stamped deltas of one block. Each change keeps them ascending, so no caller can break the order that every read
 /// decides by.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Deltas<T> {
     held: Vec<(Version, T)>,
@@ -393,6 +393,13 @@ verus! {
             }
         }
     }
+}
+
+#[allow(clippy::derivable_impls, reason = "The mounted proof needs the empty delta list contract.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<T: Default> Default for Deltas<T> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.well(), out.list().len() == 0))]
+    fn default() -> Self { Self::new() }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

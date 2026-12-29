@@ -41247,6 +41247,7 @@
         "rtdb_domain::principal_revocation::PrincipalRevocations::get": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::PrincipalRevocations::is_empty": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::PrincipalRevocations::observe": "rust/crates/domain/src/principal_revocation.rs",
+        "rtdb_domain::principal_revocation::RevocationRows::default": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::RevocationRows::get": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::RevocationRows::is_empty": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::RevocationRows::new": "rust/crates/domain/src/principal_revocation.rs",
@@ -42067,8 +42068,8 @@
         "an_empty_list_forgets_its_cell": {
           "function": "rtdb_domain::principal_revocation::PrincipalRevocations::empty",
           "file": "rust/crates/domain/src/principal_revocation.rs",
-          "find": "Self { cell, rows: RevocationRows::new() }",
-          "replace": "{ let _ = cell; Self { cell: String::new(), rows: RevocationRows::new() } }"
+          "find": "Self { cell, rows: RevocationRows::default() }",
+          "replace": "{ let _ = cell; Self { cell: String::new(), rows: RevocationRows::default() } }"
         },
         "an_empty_range_is_taken": {
           "function": "rtdb_domain::cell::interval::CellRange::wide",
@@ -68912,6 +68913,7 @@
         "rtdb_format::timeseries::int_step::follow": "rust/crates/format/src/timeseries/int_step.rs",
         "rtdb_format::timeseries::int_step::step": "rust/crates/format/src/timeseries/int_step.rs",
         "rtdb_format::timeseries::retraction_cut::Deltas::all": "rust/crates/format/src/timeseries/retraction_cut.rs",
+        "rtdb_format::timeseries::retraction_cut::Deltas::default": "rust/crates/format/src/timeseries/retraction_cut.rs",
         "rtdb_format::timeseries::retraction_cut::Deltas::is_empty": "rust/crates/format/src/timeseries/retraction_cut.rs",
         "rtdb_format::timeseries::retraction_cut::Deltas::new": "rust/crates/format/src/timeseries/retraction_cut.rs",
         "rtdb_format::timeseries::retraction_cut::Deltas::push": "rust/crates/format/src/timeseries/retraction_cut.rs",
@@ -89076,6 +89078,7 @@
         "rtdb_history::continuation::same_opening": "rust/crates/history/src/continuation.rs",
         "rtdb_history::entry::placement::Entry::as_frames": "rust/crates/history/src/entry/placement.rs",
         "rtdb_history::entry::placement::Entry::checked": "rust/crates/history/src/entry/validation.rs",
+        "rtdb_history::entry::placement::Entry::default": "rust/crates/history/src/entry/placement.rs",
         "rtdb_history::entry::placement::Entry::is_empty": "rust/crates/history/src/entry/placement.rs",
         "rtdb_history::entry::placement::Entry::join": "rust/crates/history/src/entry/placement.rs",
         "rtdb_history::entry::placement::Entry::on_page": "rust/crates/history/src/entry/placement.rs",

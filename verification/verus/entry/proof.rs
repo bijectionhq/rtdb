@@ -32,6 +32,12 @@ use vstd::prelude::*;
 
 verus! {
 
+fn the_default_entry_has_no_family(key: &str) {
+    let entry = Entry::default();
+    let answer = entry.section(key);
+    assert(answer is None);
+}
+
 // Arbitrary input, including absent keys and repeated names in the selector.
 fn placed(entry: Entry, names: &[&str], key: &str, Ghost(accepts): Ghost<spec_fn(Seq<char>) -> bool>) {
     let (a, b) = entry.split(names);

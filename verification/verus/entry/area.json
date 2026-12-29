@@ -54,12 +54,14 @@
     "proof::placement::excluded": "rust/crates/history/src/entry/placement.rs",
     "proof::placement::admitted_join": "rust/crates/history/src/entry/placement.rs",
     "proof::placement::listed": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::Entry::default": "rust/crates/history/src/entry/placement.rs",
     "proof::placement::Entry::sections": "rust/crates/history/src/entry/placement.rs",
     "proof::placement::Entry::is_empty": "rust/crates/history/src/entry/placement.rs",
     "proof::placement::Entry::section": "rust/crates/history/src/entry/placement.rs",
     "proof::placement::Entry::on_page": "rust/crates/history/src/entry/placement.rs",
     "proof::placement::Entry::split": "rust/crates/history/src/entry/placement.rs",
     "proof::placement::Entry::join": "rust/crates/history/src/entry/placement.rs",
+    "proof::the_default_entry_has_no_family": "verification/verus/entry/proof.rs",
     "proof::placed": "verification/verus/entry/proof.rs",
     "proof::joined": "verification/verus/entry/proof.rs",
     "proof::placement::Entry::as_frames": "rust/crates/history/src/entry/placement.rs",
@@ -88,6 +90,15 @@
     "proof::submessage::sized": "rust/crates/storage-encoding/src/submessage.rs"
   },
   "controls": {
+    "default_entry_permits_a_section": {
+      "defect": "A lookup on the default checkpoint can return a frame.",
+      "mutate": [{
+        "file": "rust/crates/history/src/entry/placement.rs",
+        "find": "ensures out.frames().len() == 0",
+        "replace": "ensures out.frames().len() <= 1"
+      }],
+      "expect": [{"file":"verification/verus/entry/proof.rs","function":"the_default_entry_has_no_family","category":"assertion failed"}]
+    },
     "a_renamed_page_is_refused": {
       "defect": "A page that keeps its place under another name is refused.",
       "mutate": [

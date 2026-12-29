@@ -18,6 +18,7 @@
     "proof::principal_revocation::PrincipalRevocations::empty": "rust/crates/domain/src/principal_revocation.rs",
     "proof::principal_revocation::PrincipalRevocations::get": "rust/crates/domain/src/principal_revocation.rs",
     "proof::principal_revocation::PrincipalRevocations::is_empty": "rust/crates/domain/src/principal_revocation.rs",
+    "proof::principal_revocation::RevocationRows::default": "rust/crates/domain/src/principal_revocation.rs",
     "proof::principal_revocation::RevocationRows::get": "rust/crates/domain/src/principal_revocation.rs",
     "proof::principal_revocation::RevocationRows::is_empty": "rust/crates/domain/src/principal_revocation.rs",
     "proof::principal_revocation::RevocationRows::new": "rust/crates/domain/src/principal_revocation.rs",
@@ -29,6 +30,15 @@
     "proof::principal_revocation::TerminalPrincipalRevocation::unidentified": "rust/crates/domain/src/principal_revocation.rs"
   },
   "controls": {
+    "default_rows_may_already_revoke_a_principal": {
+      "defect": "The initial snapshot admits well-formed rows from before the first observation.",
+      "mutate": [{
+        "file": "rust/crates/domain/src/principal_revocation.rs",
+        "find": "out.stands(), forall|p: Digest| !(#[trigger] out.holds(p)),",
+        "replace": "out.stands(),"
+      }],
+      "expect": [{"file":"rust/crates/domain/src/principal_revocation.rs","function":"empty","category":"postcondition not satisfied"}]
+    },
     "fold_a_principalrevocations_names_no_cell": {
       "defect": "Returns an empty cell name for every snapshot.",
       "mutate": [
@@ -238,8 +248,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/principal_revocation.rs",
-          "find": "Self { cell, rows: RevocationRows::new() }",
-          "replace": "{ let _ = cell; Self { cell: String::new(), rows: RevocationRows::new() } }"
+          "find": "Self { cell, rows: RevocationRows::default() }",
+          "replace": "{ let _ = cell; Self { cell: String::new(), rows: RevocationRows::default() } }"
         }
       ],
       "expect": [

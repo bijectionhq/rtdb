@@ -44,6 +44,8 @@
     "proof::standing_slot::standing": "rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs",
     "proof::retraction_cut::inserted_ascends": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::retraction_cut::follows": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::laws::the_default_deltas_are_empty_at_every_cut": "verification/verus/retraction_cut/laws.rs",
+    "proof::retraction_cut::Deltas::default": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::retraction_cut::Deltas::new": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::retraction_cut::Deltas::seen": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::retraction_cut::Deltas::push": "rust/crates/format/src/timeseries/retraction_cut.rs",
@@ -69,6 +71,15 @@
     "proof::laws::a_refused_input_stores_no_retractions": "verification/verus/retraction_cut/laws.rs"
   },
   "controls": {
+    "default_can_hide_a_row": {
+      "defect": "The initial list may contain a retraction visible at the read cut.",
+      "mutate": [{
+        "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+        "find": "ensures out.well(), out.list().len() == 0",
+        "replace": "ensures out.well(), out.list().len() <= 1"
+      }],
+      "expect": [{"file":"verification/verus/retraction_cut/laws.rs","function":"the_default_deltas_are_empty_at_every_cut","category":"assertion failed"}]
+    },
     "a_join_starts_with_every_row_hidden": {
       "defect": "The prefix law treats the base as hiding every row.",
       "mutate": [{"file": "rust/crates/format/src/timeseries/row_masks.rs", "find": "prefix_masked(names(first), naming(deltas, names), count)", "replace": "prefix_masked(true, naming(deltas, names), count)"}],

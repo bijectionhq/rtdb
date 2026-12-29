@@ -93,6 +93,7 @@
     "proof::placement::excluded": "rust/crates/history/src/entry/placement.rs",
     "proof::placement::admitted_join": "rust/crates/history/src/entry/placement.rs",
     "proof::placement::listed": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::Entry::default": "rust/crates/history/src/entry/placement.rs",
     "proof::placement::Entry::sections": "rust/crates/history/src/entry/placement.rs",
     "proof::placement::Entry::is_empty": "rust/crates/history/src/entry/placement.rs",
     "proof::placement::Entry::section": "rust/crates/history/src/entry/placement.rs",

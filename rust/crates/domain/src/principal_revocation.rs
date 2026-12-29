@@ -377,8 +377,11 @@ impl<At> RevocationRows<At> {
     }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<At: Copy> Default for RevocationRows<At> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.stands(), forall|p: Digest| !(#[trigger] out.holds(p)),
+    ))]
     fn default() -> Self { Self::new() }
 }
 
@@ -388,7 +391,7 @@ impl PrincipalRevocations {
         out.stands(), out.cell_text() == cell@, forall|p: Digest| !(#[trigger] out.held().holds(p)),
     ))]
     pub fn empty(cell: String) -> Self {
-        Self { cell, rows: RevocationRows::new() }
+        Self { cell, rows: RevocationRows::default() }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.cell_text()))]
