@@ -18,6 +18,16 @@
     "proof::laws::overflow_persists": "verification/verus/w44_a08_steps/laws.rs"
   },
   "controls": {
+    "omit_first_chunk": {
+      "defect": "Count only the second chunk when reporting the combined body length.",
+      "mutate": [{"file": "verification/verus/w44_a08_steps/laws.rs", "find": "reported_size(held, (first + second) as usize)", "replace": "reported_size(held, second)"}],
+      "expect": [{"file": "verification/verus/w44_a08_steps/laws.rs", "function": "split_preserves_length", "category": "postcondition not satisfied"}]
+    },
+    "forget_held_bytes": {
+      "defect": "Restart the length counter at zero when retrying with a larger chunk.",
+      "mutate": [{"file": "verification/verus/w44_a08_steps/laws.rs", "find": "reported_size(held, larger) == None", "replace": "reported_size(0, larger) == None"}],
+      "expect": [{"file": "verification/verus/w44_a08_steps/laws.rs", "function": "overflow_persists", "category": "postcondition not satisfied"}]
+    },
     "w44-a08-registers-extended-size": {
       "defect": "Reports the old prefix length after a nonempty chunk.",
       "mutate": [

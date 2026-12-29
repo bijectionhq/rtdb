@@ -19,6 +19,21 @@
     "proof::laws::only_live_reads_refuse_overflow": "verification/verus/w45_a20_steps/laws.rs"
   },
   "controls": {
+    "narrow_empty_group": {
+      "defect": "Pass a narrowing result to the live reader even for an empty group.",
+      "mutate": [{"file": "verification/verus/w45_a20_steps/laws.rs", "find": "live(if occupied(count) { Some(narrowed) } else { None })", "replace": "live(Some(narrowed))"}],
+      "expect": [{"file": "verification/verus/w45_a20_steps/laws.rs", "function": "empty_groups_skip_narrowing", "category": "postcondition not satisfied"}]
+    },
+    "substitute_null_total": {
+      "defect": "Replace a representable snapshot total with the null sentinel.",
+      "mutate": [{"file": "verification/verus/w45_a20_steps/laws.rs", "find": "snapshot(if occupied(count) { Some(Some(value)) } else { None }, null)", "replace": "snapshot(if occupied(count) { Some(Some(null)) } else { None }, null)"}],
+      "expect": [{"file": "verification/verus/w45_a20_steps/laws.rs", "function": "a_present_total_agrees", "category": "postcondition not satisfied"}]
+    },
+    "erase_live_overflow": {
+      "defect": "Report a live narrowing overflow as an empty group.",
+      "mutate": [{"file": "verification/verus/w45_a20_steps/laws.rs", "find": "Some(None) } else { None }) == Live::Overflow", "replace": "Some(None) } else { None }) == Live::Empty"}],
+      "expect": [{"file": "verification/verus/w45_a20_steps/laws.rs", "function": "only_live_reads_refuse_overflow", "category": "postcondition not satisfied"}]
+    },
     "w45-a20-needs-total": {
       "defect": "Skips the sum of a single contributor.",
       "mutate": [

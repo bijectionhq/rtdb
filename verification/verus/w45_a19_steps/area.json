@@ -17,6 +17,16 @@
     "proof::laws::published_row_leaves_scoring_open": "verification/verus/w45_a19_steps/laws.rs"
   },
   "controls": {
+    "publish_before_refusal": {
+      "defect": "Use the pre-evaluation refusal state to decide publication.",
+      "mutate": [{"file": "verification/verus/w45_a19_steps/laws.rs", "find": "!publishable(matched, after)", "replace": "!publishable(matched, before)"}],
+      "expect": [{"file": "verification/verus/w45_a19_steps/laws.rs", "function": "refusal_stops_this_and_next_row", "category": "postcondition not satisfied"}]
+    },
+    "reuse_prior_admission": {
+      "defect": "Admit a row based on the previous refusal state even if evaluation refused this row.",
+      "mutate": [{"file": "verification/verus/w45_a19_steps/laws.rs", "find": "publishable(matched, after),\n    ensures", "replace": "publishable(matched, before),\n    ensures"}],
+      "expect": [{"file": "verification/verus/w45_a19_steps/laws.rs", "function": "published_row_leaves_scoring_open", "category": "postcondition not satisfied"}]
+    },
     "w45-a19-route": {
       "defect": "Scores a prepared row after a prior refusal.",
       "mutate": [

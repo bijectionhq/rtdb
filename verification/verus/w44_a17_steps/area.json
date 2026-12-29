@@ -17,6 +17,16 @@
     "proof::laws::relay_paths_stay_outside_directory": "verification/verus/w44_a17_steps/laws.rs"
   },
   "controls": {
+    "ignore_added_path": {
+      "defect": "Check only the original directory after adding a path.",
+      "mutate": [{"file": "verification/verus/w44_a17_steps/laws.rs", "find": "listed(directory, path) || path == added@", "replace": "listed(directory, path)"}],
+      "expect": [{"file": "verification/verus/w44_a17_steps/laws.rs", "function": "extending_directory", "category": "postcondition not satisfied"}]
+    },
+    "authorize_probe": {
+      "defect": "Claim a probe path is listed even when every directory entry excludes it.",
+      "mutate": [{"file": "verification/verus/w44_a17_steps/laws.rs", "find": "ensures !listed(directory, path),", "replace": "ensures listed(directory, path) <==> path == probe,"}],
+      "expect": [{"file": "verification/verus/w44_a17_steps/laws.rs", "function": "relay_paths_stay_outside_directory", "category": "postcondition not satisfied"}]
+    },
     "w44-a17-relay-length": {
       "defect": "Treats different path lengths as an exact match.",
       "mutate": [

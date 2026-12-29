@@ -18,6 +18,21 @@
     "proof::laws::decimal_payload_does_not_set_precision": "verification/verus/w44_a13_steps/laws.rs"
   },
   "controls": {
+    "sign_unsigned_width": {
+      "defect": "Project an unsigned payload onto the signed type of the same width.",
+      "mutate": [{"file": "verification/verus/w44_a13_steps/laws.rs", "find": "Some(integer(bits, false))", "replace": "Some(integer(bits, true))"}],
+      "expect": [{"file": "verification/verus/w44_a13_steps/laws.rs", "function": "signedness_survives_projection", "category": "postcondition not satisfied"}]
+    },
+    "drop_millisecond_unit": {
+      "defect": "Project a millisecond date as a day count.",
+      "mutate": [{"file": "verification/verus/w44_a13_steps/laws.rs", "find": "day: day as i64, millis: true", "replace": "day: day as i64, millis: false"}],
+      "expect": [{"file": "verification/verus/w44_a13_steps/laws.rs", "function": "calendar_and_physical_types_agree", "category": "postcondition not satisfied"}]
+    },
+    "use_scale_as_precision": {
+      "defect": "Use scale as the precision of the projected decimal type.",
+      "mutate": [{"file": "verification/verus/w44_a13_steps/laws.rs", "find": "ScalarType::Decimal { precision, scale, bit_width: bits }", "replace": "ScalarType::Decimal { precision: scale, scale, bit_width: bits }"}],
+      "expect": [{"file": "verification/verus/w44_a13_steps/laws.rs", "function": "decimal_payload_does_not_set_precision", "category": "postcondition not satisfied"}]
+    },
     "w44-a13-integer-type": {
       "defect": "Reports an unsigned 16-bit cell as signed.",
       "mutate": [

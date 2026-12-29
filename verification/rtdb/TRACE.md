@@ -2201,22 +2201,22 @@ The table says what is registered. A run record says what passed.
 | [`w43_a20_steps`](../verus/w43_a20_steps/area.json) | 3 | 3 | `rust/crates/catalog/src/page_names/page_names_w43_step.rs` |
 | [`w44_a01_steps`](../verus/w44_a01_steps/area.json) | 6 | 3 | `rust/crates/deploy-config/src/secret_step.rs`, `rust/crates/identity-aws/src/accounts_w44_step.rs` |
 | [`w44_a03_steps`](../verus/w44_a03_steps/area.json) | 7 | 4 | `rust/crates/domain/src/endpoint_step.rs` |
-| [`w44_a08_steps`](../verus/w44_a08_steps/area.json) | 5 | 3 | `rust/crates/s3/src/registers/registers_w44_step.rs` |
+| [`w44_a08_steps`](../verus/w44_a08_steps/area.json) | 5 | 5 | `rust/crates/s3/src/registers/registers_w44_step.rs` |
 | [`w44_a10_steps`](../verus/w44_a10_steps/area.json) | 5 | 5 | `rust/crates/cell/src/agent/admission/admission_w44_step.rs` |
 | [`w44_a11_steps`](../verus/w44_a11_steps/area.json) | 3 | 3 | `rust/crates/storage-encoding/src/proto_field_w44_step.rs` |
 | [`w44_a12_steps`](../verus/w44_a12_steps/area.json) | 3 | 3 | `rust/crates/storage-encoding/src/scratch_w44_step.rs` |
-| [`w44_a13_steps`](../verus/w44_a13_steps/area.json) | 5 | 2 | `rust/crates/storage-encoding/src/value/value_w44_step.rs` |
-| [`w44_a14_steps`](../verus/w44_a14_steps/area.json) | 9 | 6 | `rust/crates/query/src/sections/read/answer_step.rs` |
-| [`w44_a15_steps`](../verus/w44_a15_steps/area.json) | 4 | 2 | `rust/crates/submit/src/submit/submit_step.rs` |
-| [`w44_a17_steps`](../verus/w44_a17_steps/area.json) | 4 | 2 | `rust/crates/wire/src/pool_relay/pool_relay_w44_step.rs`, `rust/crates/wire/src/pool_relay_step.rs` |
+| [`w44_a13_steps`](../verus/w44_a13_steps/area.json) | 5 | 5 | `rust/crates/storage-encoding/src/value/value_w44_step.rs` |
+| [`w44_a14_steps`](../verus/w44_a14_steps/area.json) | 9 | 9 | `rust/crates/query/src/sections/read/answer_step.rs` |
+| [`w44_a15_steps`](../verus/w44_a15_steps/area.json) | 4 | 4 | `rust/crates/submit/src/submit/submit_step.rs` |
+| [`w44_a17_steps`](../verus/w44_a17_steps/area.json) | 4 | 4 | `rust/crates/wire/src/pool_relay/pool_relay_w44_step.rs`, `rust/crates/wire/src/pool_relay_step.rs` |
 | [`w45_a04_steps`](../verus/w45_a04_steps/area.json) | 25 | 30 | `rust/crates/history/src/admission/admission_step.rs`, `rust/crates/history/src/proof_w45_step.rs`, `rust/crates/history/src/proto/restore_scope_change.rs`, `rust/crates/history/src/proto/wire.rs` |
 | [`w45_a05_steps`](../verus/w45_a05_steps/area.json) | 7 | 7 | `rust/crates/read/src/query/spatial/spatial_w45_step.rs` |
-| [`w45_a06_steps`](../verus/w45_a06_steps/area.json) | 4 | 2 | `rust/crates/client/src/database/database_w45_step.rs` |
-| [`w45_a13_steps`](../verus/w45_a13_steps/area.json) | 4 | 3 | `rust/crates/adapter-services/src/data/service_w45_step.rs` |
-| [`w45_a15_steps`](../verus/w45_a15_steps/area.json) | 3 | 1 | `rust/crates/crypto/src/signing_key/signing_key_w45_step.rs` |
-| [`w45_a17_steps`](../verus/w45_a17_steps/area.json) | 7 | 4 | `rust/crates/client/src/evidence/verifier/verifier_w45_step.rs`, `rust/crates/client/src/hedge/hedge_w45_step.rs` |
-| [`w45_a19_steps`](../verus/w45_a19_steps/area.json) | 4 | 2 | `rust/crates/read/src/filter/leaf/leaf_w45_step.rs` |
-| [`w45_a20_steps`](../verus/w45_a20_steps/area.json) | 6 | 3 | `rust/crates/read/src/query/group_total/maintained_w45_step.rs` |
+| [`w45_a06_steps`](../verus/w45_a06_steps/area.json) | 4 | 4 | `rust/crates/client/src/database/database_w45_step.rs` |
+| [`w45_a13_steps`](../verus/w45_a13_steps/area.json) | 4 | 4 | `rust/crates/adapter-services/src/data/service_w45_step.rs` |
+| [`w45_a15_steps`](../verus/w45_a15_steps/area.json) | 3 | 3 | `rust/crates/crypto/src/signing_key/signing_key_w45_step.rs` |
+| [`w45_a17_steps`](../verus/w45_a17_steps/area.json) | 7 | 7 | `rust/crates/client/src/evidence/verifier/verifier_w45_step.rs`, `rust/crates/client/src/hedge/hedge_w45_step.rs` |
+| [`w45_a19_steps`](../verus/w45_a19_steps/area.json) | 4 | 4 | `rust/crates/read/src/filter/leaf/leaf_w45_step.rs` |
+| [`w45_a20_steps`](../verus/w45_a20_steps/area.json) | 6 | 6 | `rust/crates/read/src/query/group_total/maintained_w45_step.rs` |
 | [`w45_c04_steps`](../verus/w45_c04_steps/area.json) | 9 | 4 | `rust/crates/adapter-services/src/data/service/feed_codec/feed_codec_w45_step.rs`, `rust/crates/format/src/batch_ipc/slice/slice_w45_step.rs` |
 | [`w45_c07_steps`](../verus/w45_c07_steps/area.json) | 5 | 2 | `rust/crates/adapter-api/src/proof/proof_w45_step.rs` |
 | [`w45_c10_steps`](../verus/w45_c10_steps/area.json) | 8 | 4 | `rust/crates/cell-registers/src/records/domain_media/domain_media_w45_step.rs`, `rust/crates/query/src/catalog_relation/catalog_relation_w45_step.rs` |

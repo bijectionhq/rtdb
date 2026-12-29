@@ -17,6 +17,16 @@
     "proof::laws::quorum_never_falls_back": "verification/verus/w45_a06_steps/laws.rs"
   },
   "controls": {
+    "copy_empty_batch": {
+      "defect": "Check copy eligibility against a synthetic single operation even for empty batches.",
+      "mutate": [{"file": "verification/verus/w45_a06_steps/laws.rs", "find": "requires may_copy(submission, operations),", "replace": "requires may_copy(submission, 1),"}],
+      "expect": [{"file": "verification/verus/w45_a06_steps/laws.rs", "function": "copies_preserve_the_wire_flag", "category": "postcondition not satisfied"}]
+    },
+    "downgrade_unanchored_quorum": {
+      "defect": "Send an unanchored quorum request with the quorum flag cleared.",
+      "mutate": [{"file": "verification/verus/w45_a06_steps/laws.rs", "find": "quorum_flag(submission, false) == None", "replace": "quorum_flag(submission, false) == Some(false)"}],
+      "expect": [{"file": "verification/verus/w45_a06_steps/laws.rs", "function": "quorum_never_falls_back", "category": "postcondition not satisfied"}]
+    },
     "w45-a06-database-hedge": {
       "defect": "Copies a hedged submission even when it has no operations.",
       "mutate": [

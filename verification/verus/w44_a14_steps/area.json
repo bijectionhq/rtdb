@@ -22,6 +22,21 @@
     "proof::answer_step::visible": "rust/crates/query/src/sections/read/answer_step.rs"
   },
   "controls": {
+    "resume_without_work": {
+      "defect": "Allow an in-range cursor to resume after examining zero entries.",
+      "mutate": [{"file": "verification/verus/w44_a14_steps/laws.rs", "find": "progress(examined, inside),\n        debited(left, examined)", "replace": "inside,\n        debited(left, examined)"}],
+      "expect": [{"file": "verification/verus/w44_a14_steps/laws.rs", "function": "resuming_spends_work", "category": "postcondition not satisfied"}]
+    },
+    "grant_extra_unit": {
+      "defect": "Give an exhausted scan one more unit of work.",
+      "mutate": [{"file": "verification/verus/w44_a14_steps/laws.rs", "find": "debited(0, examined).is_some()", "replace": "debited(1, examined).is_some()"}],
+      "expect": [{"file": "verification/verus/w44_a14_steps/laws.rs", "function": "exhausted_budget_cannot_resume", "category": "postcondition not satisfied"}]
+    },
+    "rewind_closed_scan": {
+      "defect": "Allow the cursor to move back inside a completed scan window.",
+      "mutate": [{"file": "verification/verus/w44_a14_steps/laws.rs", "find": "start <= before <= after,", "replace": "start <= before, start <= after,"}],
+      "expect": [{"file": "verification/verus/w44_a14_steps/laws.rs", "function": "a_closed_run_stays_closed", "category": "postcondition not satisfied"}]
+    },
     "w44-a14-can-resume": {
       "defect": "Resumes a window without spending any work.",
       "mutate": [

@@ -21,6 +21,21 @@
     "proof::laws::waiting_preserves_the_strongest_evidence": "verification/verus/w45_a17_steps/laws.rs"
   },
   "controls": {
+    "check_first_cut_twice": {
+      "defect": "Validate the first requested cut twice and leave the second unchecked.",
+      "mutate": [{"file": "verification/verus/w45_a17_steps/laws.rs", "find": "canonical_encoding(second, kept), requested_cut(actual, right)", "replace": "canonical_encoding(second, kept), requested_cut(actual, left)"}],
+      "expect": [{"file": "verification/verus/w45_a17_steps/laws.rs", "function": "a_kept_page_has_one_encoding_and_cut", "category": "postcondition not satisfied"}]
+    },
+    "prefer_loser": {
+      "defect": "Keep an unsettled early reply when the late reply wins.",
+      "mutate": [{"file": "verification/verus/w45_a17_steps/laws.rs", "find": "settled(early) || !later_wins(early, late)", "replace": "settled(early) || later_wins(early, late)"}],
+      "expect": [{"file": "verification/verus/w45_a17_steps/laws.rs", "function": "a_settlement_survives_either_arrival_order", "category": "postcondition not satisfied"}]
+    },
+    "discard_stronger_early_reply": {
+      "defect": "Always use the late reply to preserve the priority of the first reply.",
+      "mutate": [{"file": "verification/verus/w45_a17_steps/laws.rs", "find": "priority(if later_wins(early, late) { late } else { early }) >= priority(early)", "replace": "priority(late) >= priority(early)"}],
+      "expect": [{"file": "verification/verus/w45_a17_steps/laws.rs", "function": "waiting_preserves_the_strongest_evidence", "category": "postcondition not satisfied"}]
+    },
     "w45-a17-verifier-version": {
       "defect": "Accepts a cut older than the one requested.",
       "mutate": [

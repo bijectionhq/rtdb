@@ -17,6 +17,16 @@
     "proof::submit_step::prior_use_unknown": "rust/crates/submit/src/submit/submit_step.rs"
   },
   "controls": {
+    "admit_incarnation_change": {
+      "defect": "Treat an incarnation change as evidence that prior use is known.",
+      "mutate": [{"file": "verification/verus/w44_a15_steps/laws.rs", "find": "requires applied(kind),", "replace": "requires applied(kind) || kind == EvidenceKind::IncarnationChanged,"}],
+      "expect": [{"file": "verification/verus/w44_a15_steps/laws.rs", "function": "applied_has_known_prior_use", "category": "postcondition not satisfied"}]
+    },
+    "omit_refused_evidence": {
+      "defect": "Exclude refused submissions from the cases with known non-application.",
+      "mutate": [{"file": "verification/verus/w44_a15_steps/laws.rs", "find": "kind == EvidenceKind::Refused || kind == EvidenceKind::OtherUnrecorded", "replace": "kind == EvidenceKind::OtherUnrecorded"}],
+      "expect": [{"file": "verification/verus/w44_a15_steps/laws.rs", "function": "neither_applied_nor_uncertain", "category": "postcondition not satisfied"}]
+    },
     "w44-a15-is-applied": {
       "defect": "Reports a validation as an applied submission.",
       "mutate": [

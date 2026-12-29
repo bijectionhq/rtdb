@@ -17,6 +17,16 @@
     "proof::signing_key_w45_step::next_draw": "rust/crates/crypto/src/signing_key/signing_key_w45_step.rs"
   },
   "controls": {
+    "exhaust_one_draw_early": {
+      "defect": "Declare the budget exhausted after the third draw.",
+      "mutate": [{"file": "verification/verus/w45_a15_steps/laws.rs", "find": "(draw_after(draw) is None) <==> rejected == 3", "replace": "(draw_after(draw) is None) <==> rejected == 2"}],
+      "expect": [{"file": "verification/verus/w45_a15_steps/laws.rs", "function": "rejection_spends_one_draw", "category": "postcondition not satisfied"}]
+    },
+    "grant_fifth_draw": {
+      "defect": "Permit a fifth draw after four rejections.",
+      "mutate": [{"file": "verification/verus/w45_a15_steps/laws.rs", "find": "draw_after(4) == None", "replace": "draw_after(4) == Some(5u8)"}],
+      "expect": [{"file": "verification/verus/w45_a15_steps/laws.rs", "function": "four_rejections_exhaust_the_budget", "category": "postcondition not satisfied"}]
+    },
     "w45-a15-signing-key-next-draw": {
       "defect": "Stops after three rejected draws and never offers the last attempt.",
       "mutate": [
