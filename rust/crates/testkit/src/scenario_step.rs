@@ -22,6 +22,20 @@ pub(super) fn member<T>(members: &[T], index: usize) -> Option<&T> {
     members.get(index)
 }
 
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub(super) struct UnknownKeeper;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Ok <==> index < members@.len(),
+        out matches Ok(id) ==> id == members@[index as int],
+))]
+pub(super) fn keeper_id<T: Copy>(members: &[T], index: usize) -> Result<T, UnknownKeeper> {
+    match member(members, index) {
+        Some(id) => Ok(*id),
+        None => Err(UnknownKeeper),
+    }
+}
+
 /// A drain failure matters only if the scenario succeeded.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match scenario {
@@ -42,7 +56,7 @@ pub(super) fn finish<T, E>(scenario: Result<T, E>, drained: Result<(), E>) -> Re
 
 #[cfg(test)]
 mod tests {
-    use super::{finish, member, next_client_port};
+    use super::{UnknownKeeper, finish, keeper_id, member, next_client_port};
 
     #[test]
     fn client_ports_start_at_one_and_stop_at_the_requested_count() {
@@ -62,6 +76,16 @@ mod tests {
         assert_eq!(member(&members, 1), Some(&11));
         assert_eq!(member(&members, members.len()), None);
         assert_eq!(member(&members, usize::MAX), None);
+    }
+
+    #[test]
+    fn keeper_faults_require_an_existing_id() {
+        let ids = [31, 7];
+        assert_eq!(keeper_id(&ids, 0), Ok(31));
+        assert_eq!(keeper_id(&ids, 1), Ok(7));
+        assert_eq!(keeper_id(&ids, ids.len()), Err(UnknownKeeper));
+        assert_eq!(keeper_id(&ids, usize::MAX), Err(UnknownKeeper));
+        assert_eq!(keeper_id::<u8>(&[], 0), Err(UnknownKeeper));
     }
 
     #[test]

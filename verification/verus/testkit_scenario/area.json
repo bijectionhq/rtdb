@@ -1,5 +1,5 @@
 {
-  "summary": "Client ports run from one through the requested node count. A keeper index selects exactly its member when in bounds. A scenario failure survives shutdown. A successful scenario returns its value only after a successful drain.",
+  "summary": "Client ports run from one through the requested node count. Keeper operations receive the exact ID at the requested index and reject every missing index. A scenario failure survives shutdown. A successful scenario returns its value only after a successful drain.",
   "caller_sources": [
     "rust/crates/testkit/src/lib.rs"
   ],
@@ -9,6 +9,7 @@
   "required_functions": {
     "proof::scenario_step::next_client_port": "rust/crates/testkit/src/scenario_step.rs",
     "proof::scenario_step::member": "rust/crates/testkit/src/scenario_step.rs",
+    "proof::scenario_step::keeper_id": "rust/crates/testkit/src/scenario_step.rs",
     "proof::scenario_step::finish": "rust/crates/testkit/src/scenario_step.rs"
   },
   "controls": {
@@ -48,6 +49,32 @@
       "expect": [{
         "file": "rust/crates/testkit/src/scenario_step.rs",
         "function": "member",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "testkit_missing_keeper_fallback": {
+      "defect": "Routes a missing keeper index to the first keeper of a nonempty cluster.",
+      "mutate": [{
+        "file": "rust/crates/testkit/src/scenario_step.rs",
+        "find": "None => Err(UnknownKeeper),",
+        "replace": "None => match member(members, 0) { Some(first) => Ok(*first), None => Err(UnknownKeeper) },"
+      }],
+      "expect": [{
+        "file": "rust/crates/testkit/src/scenario_step.rs",
+        "function": "keeper_id",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "testkit_reject_present_keeper": {
+      "defect": "Refuses a keeper even when its ID was found.",
+      "mutate": [{
+        "file": "rust/crates/testkit/src/scenario_step.rs",
+        "find": "Some(id) => Ok(*id),",
+        "replace": "Some(_) => Err(UnknownKeeper),"
+      }],
+      "expect": [{
+        "file": "rust/crates/testkit/src/scenario_step.rs",
+        "function": "keeper_id",
         "category": "postcondition not satisfied"
       }]
     },

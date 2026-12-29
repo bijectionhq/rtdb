@@ -49,7 +49,10 @@ fn hosted_cut_survives_a_keeper_restart_and_a_client_partition() {
         assert!(first.heal());
         assert_eq!(database.verify_commit(version, &proof)?.cut(), at);
         assert_eq!(database.read(&read).await?.cut, at);
-        assert!(cell.stop_keeper(cell.keeper_count()).is_err());
+        let missing = cell.keeper_count();
+        assert!(cell.stop_keeper(missing).is_err());
+        assert!(cell.lose_keeper_disk(missing).is_err());
+        assert!(cell.slow_keeper(missing, std::time::Duration::from_secs(1)).is_err());
         Ok(())
     }).unwrap();
 }

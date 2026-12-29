@@ -30462,7 +30462,7 @@ rust/crates/telemetry/src/tracing.rs	export	shell	encodes one batch and passes i
 rust/crates/telemetry/src/tracing.rs	open	shell	reserves the checked tracing_step allocation and connects the recorder to its receiver
 rust/crates/telemetry/src/tracing.rs	size_error	shell	reports a checked allocation overflow through invalid
 rust/crates/testkit/src/lib.rs	anchors	shell	wraps the base64 text of the client root in PEM lines and parses it as the anchors of the memory cell
-rust/crates/testkit/src/lib.rs	crash_keeper	shell	crashes the keeper at this index without its unsynced tail and returns the discarded byte count
+rust/crates/testkit/src/lib.rs	crash_keeper	shell	crashes and restarts the selected keeper without its unsynced tail
 rust/crates/testkit/src/lib.rs	create	shell	orders the database from the admin client and returns the client of that database
 rust/crates/testkit/src/lib.rs	database	shell	builds a hosted client with the login and evidence of this endpoint
 rust/crates/testkit/src/lib.rs	delay	shell	installs a delay on the streams of this client process
@@ -30472,12 +30472,15 @@ rust/crates/testkit/src/lib.rs	drain_all	shell	drains each node in order and the
 rust/crates/testkit/src/lib.rs	drop	shell	kills the host and aborts its driver unless the driver has finished
 rust/crates/testkit/src/lib.rs	endpoint	shell	builds the connections, login and evidence of one client over its own faulty link
 rust/crates/testkit/src/lib.rs	heal	shell	removes the stream fault of this client process
+rust/crates/testkit/src/lib.rs	keeper	shell	maps scenario_step::keeper_id refusal to INVALID_NODE_CONFIG
 rust/crates/testkit/src/lib.rs	keeper_count	shell	counts the members of the simulated keepers
+rust/crates/testkit/src/lib.rs	lose_keeper_disk	shell	calls replace_disk only after Cluster::keeper resolves the index
 rust/crates/testkit/src/lib.rs	placeable	shell	awaits the serving node and then the capacity of its pool within the fixed limit
 rust/crates/testkit/src/lib.rs	restart_keeper	shell	starts the keeper at this index on its retained media
 rust/crates/testkit/src/lib.rs	run	shell	starts each node on the port from scenario_step::next_client_port, runs the scenario, heals faults and drains the hosts before passing both results to scenario_step::finish
 rust/crates/testkit/src/lib.rs	serving	shell	awaits the serving state of the host within the fixed limit
 rust/crates/testkit/src/lib.rs	sleep	shell	sleeps on the virtual clock of the runtime
+rust/crates/testkit/src/lib.rs	slow_keeper	shell	forwards the requested delay only after Cluster::keeper resolves the index
 rust/crates/testkit/src/lib.rs	start_control	shell	assembles the control process with the configured access and spawns its driver
 rust/crates/testkit/src/lib.rs	start_node	shell	assembles one serving node on its own cache directory and listener address and spawns its driver
 rust/crates/testkit/src/lib.rs	stop_keeper	shell	stops the keeper at this index

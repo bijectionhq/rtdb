@@ -83,7 +83,8 @@ impl Cluster {
     pub fn keeper_count(&self) -> usize { self.media.logs().keepers().len() }
 
     fn keeper(&self, index: usize) -> Result<SourceId> {
-        scenario_step::member(&self.media.logs().keepers(), index).copied().ok_or_else(|| invalid("Unknown keeper index"))
+        scenario_step::keeper_id(&self.media.logs().keepers(), index)
+            .map_err(|scenario_step::UnknownKeeper| invalid("Unknown keeper index"))
     }
 
     pub fn stop_keeper(&self, index: usize) -> Result<()> {
