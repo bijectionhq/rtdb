@@ -36279,6 +36279,13 @@
           "find": "rest == tail,",
           "replace": "rest.len() < tail.len(),",
           "defect": "Says that the bytes behind the first of two equal references are the shorter ones."
+        },
+        "cow_split_never_fills_a_page": {
+          "function": "rtdb_cow_tree::split_step::balanced_fill",
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "            split_width(count, max) <= max,",
+          "replace": "            split_width(count, max) < max,",
+          "defect": "Says that no page of an even cut is ever full."
         }
       }
     },
@@ -67663,6 +67670,20 @@
           "find": "ensures apart(first, third),",
           "replace": "ensures apart(third, first),",
           "defect": "Puts the last of three ordered parts before the first."
+        },
+        "index_family_is_not_read_back": {
+          "function": "rtdb_format_keys::ordered_index_key::family::reads_back",
+          "file": "rust/crates/format-keys/src/ordered_index_key/family.rs",
+          "find": "    ensures reading(written(family)) == Some(family),",
+          "replace": "    ensures reading(written(family)) is None,",
+          "defect": "Says that no written family can be read."
+        },
+        "index_family_has_a_second_form": {
+          "function": "rtdb_format_keys::ordered_index_key::family::canonical",
+          "file": "rust/crates/format-keys/src/ordered_index_key/family.rs",
+          "find": "    ensures reading(bytes) matches Some(family) ==> written(family) == bytes,",
+          "replace": "    ensures reading(bytes) matches Some(family) ==> written(family) != bytes,",
+          "defect": "Says that a family is read from bytes that it is not written as."
         }
       }
     },
@@ -85067,6 +85088,34 @@
           "find": "ensures !within(ranges, leaf),",
           "replace": "ensures within(ranges, leaf),",
           "defect": "Says that a leaf between two ranges lies in one."
+        },
+        "page_rows_no_keys_keep_an_entry": {
+          "function": "rtdb_index::section::page_rows::each_row_has_an_entry",
+          "file": "rust/crates/index/src/section/page_rows.rs",
+          "find": "    ensures 0 <= rows(kept) <= entries(kept),",
+          "replace": "    ensures 0 <= rows(kept) < entries(kept),",
+          "defect": "Counts an entry although no key was read."
+        },
+        "selection_empty_sum_is_above_its_bound": {
+          "function": "rtdb_index::section::selection::a_sum_is_small",
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "    ensures -(parts.len() * 0x1_0000_0000_0000_0000) <= total(parts) <= parts.len() * 0x1_0000_0000_0000_0000,",
+          "replace": "    ensures -(parts.len() * 0x1_0000_0000_0000_0000) < total(parts) <= parts.len() * 0x1_0000_0000_0000_0000,",
+          "defect": "Puts the sum of no parts strictly above zero."
+        },
+        "selection_no_parts_count_below_zero": {
+          "function": "rtdb_index::section::selection::retractions_add_nothing",
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "    ensures total(parts) <= 0,",
+          "replace": "    ensures total(parts) < 0,",
+          "defect": "Puts the sum of no parts below zero."
+        },
+        "leaf_range_pushed_leaf_needs_both": {
+          "function": "rtdb_index::spatial::leaf_range::pushed",
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "    ensures within(ranges.push(range), leaf) == (within(ranges, leaf) || holds(range, leaf)),",
+          "replace": "    ensures within(ranges.push(range), leaf) == (within(ranges, leaf) && holds(range, leaf)),",
+          "defect": "Covers a leaf only where the old ranges and the new one both hold it."
         }
       }
     },
@@ -111241,6 +111290,41 @@
           "find": "ensures leads(later, a, c),",
           "replace": "ensures !leads(later, a, c),",
           "defect": "Lets a row lead the next one and not the one behind it."
+        },
+        "row_slice_page_spends_no_fetch": {
+          "function": "rtdb_query_operators::row_slice::RowSlice::a_page_moves_the_bounds",
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "            self.after(len).keeps() == fetch_after(self.passes(), self.keeps(), len),",
+          "replace": "            self.after(len).keeps() == self.keeps(),",
+          "defect": "Leaves the whole fetch count after a page took rows of it."
+        },
+        "row_slice_rest_starts_over": {
+          "function": "rtdb_query_operators::row_slice::RowSlice::a_page_and_the_rest",
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "        ensures self.of(page + rest) == self.of(page) + self.after(page.len()).of(rest),",
+          "replace": "        ensures self.of(page + rest) == self.of(page) + self.of(rest),",
+          "defect": "Applies the offset and the fetch count again to the rest of the rows."
+        },
+        "part_merge_last_loser_wins": {
+          "function": "rtdb_query_operators::part_merge::winners_are_transitive",
+          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "find": "        beats(one, third, minimum),",
+          "replace": "        beats(third, one, minimum),",
+          "defect": "Lets the worst of three values win against the best."
+        },
+        "slot_table_counts_a_cell_past_the_prefix": {
+          "function": "rtdb_query_operators::slot_table::counted_one_more",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "    ensures count(cells.update(at, Some(cell)), to) == count(cells, to) + if at < to { 1nat } else { 0 },",
+          "replace": "    ensures count(cells.update(at, Some(cell)), to) == count(cells, to) + if at <= to { 1nat } else { 0 },",
+          "defect": "Counts the new cell in a prefix that ends before it."
+        },
+        "spill_frame_prefix_counts_as_body": {
+          "function": "rtdb_query_operators::spill_frames::what_is_written_is_read",
+          "file": "rust/crates/query-operators/src/spill_frames.rs",
+          "find": "        body_of(extent_of(from, has_marker, length).0, extent_of(from, has_marker, length).1, file) == Some(length),",
+          "replace": "        body_of(extent_of(from, has_marker, length).0, extent_of(from, has_marker, length).1, file) == Some(length + 8),",
+          "defect": "Reads the bytes of the length as a part of the body."
         }
       }
     },
@@ -123136,6 +123220,258 @@
           "find": "ensures encoded_signed(decoded_signed(code)) == code,",
           "replace": "ensures encoded_signed(decoded_signed(code)) != code,",
           "defect": "Says that a signed code changes when it is read and written again."
+        },
+        "lex_first_difference_compares_backwards": {
+          "function": "rtdb_scalar::lex::first_difference",
+          "file": "rust/crates/scalar/src/lex.rs",
+          "find": "    ensures before(a, b) == smaller(a, b, i),",
+          "replace": "    ensures before(a, b) == smaller(b, a, i),",
+          "defect": "Reads the first differing byte with the two keys exchanged."
+        },
+        "lex_three_keys_turn_around": {
+          "function": "rtdb_scalar::lex::transitive",
+          "file": "rust/crates/scalar/src/lex.rs",
+          "find": "    requires before(a, b), before(b, c),\n    ensures before(a, c),",
+          "replace": "    requires before(a, b), before(b, c),\n    ensures before(c, a),",
+          "defect": "Puts the last of three rising keys before the first."
+        },
+        "lex_equal_keys_rise": {
+          "function": "rtdb_scalar::lex::chained",
+          "file": "rust/crates/scalar/src/lex.rs",
+          "find": "    ensures !before(c, a),",
+          "replace": "    ensures before(a, c),",
+          "defect": "Orders the ends of a chain strictly although all its keys may be equal."
+        },
+        "lex_strict_then_equal_is_equal": {
+          "function": "rtdb_scalar::lex::leads",
+          "file": "rust/crates/scalar/src/lex.rs",
+          "find": "    requires before(a, b), !before(c, b),\n    ensures before(a, c), a != c,",
+          "replace": "    requires before(a, b), !before(c, b),\n    ensures before(a, c), a == c,",
+          "defect": "Says that a key and one strictly behind it are the same key."
+        },
+        "lex_equal_then_strict_turns_around": {
+          "function": "rtdb_scalar::lex::trails",
+          "file": "rust/crates/scalar/src/lex.rs",
+          "find": "    requires !before(b, a), before(b, c),\n    ensures before(a, c), a != c,",
+          "replace": "    requires !before(b, a), before(b, c),\n    ensures before(c, a), a != c,",
+          "defect": "Puts the greater key first when only the second step is strict."
+        },
+        "lex_a_prefix_turns_the_order": {
+          "function": "rtdb_scalar::lex::shifted",
+          "file": "rust/crates/scalar/src/lex.rs",
+          "find": "    ensures before(prefix + a, prefix + b) == before(a, b),",
+          "replace": "    ensures before(prefix + a, prefix + b) == before(b, a),",
+          "defect": "Says that a common prefix reverses the order of two keys."
+        },
+        "lex_a_last_byte_turns_the_order": {
+          "function": "rtdb_scalar::lex::before_extends",
+          "file": "rust/crates/scalar/src/lex.rs",
+          "find": "    ensures before(a, b),",
+          "replace": "    ensures before(b, a),",
+          "defect": "Lets the last byte reverse what the bytes before it decided."
+        },
+        "lex_a_key_is_before_itself": {
+          "function": "rtdb_scalar::lex::compare_at",
+          "file": "rust/crates/scalar/src/lex.rs",
+          "find": "    requires shared(a, b, i),\n    ensures\n        before(a, b) == (a != b && !before(b, a)),",
+          "replace": "    requires shared(a, b, i),\n    ensures\n        before(a, b) == !before(b, a),",
+          "defect": "Puts one of two equal keys before the other."
+        },
+        "lex_bytewise_order_is_reversed": {
+          "function": "rtdb_scalar::lex::before_is_precedes",
+          "file": "rust/crates/scalar/src/lex.rs",
+          "find": "    ensures before(a, b) == precedes(a, b),",
+          "replace": "    ensures before(a, b) == precedes(b, a),",
+          "defect": "Equates the byte order with the reverse of the recursive one."
+        },
+        "varint_first_number_past_the_width_fits": {
+          "function": "rtdb_scalar::varint::fits",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "            (bytes(n).len() <= k) == (n < capacity(k)),",
+          "replace": "            (bytes(n).len() <= k) == (n <= capacity(k)),",
+          "defect": "Lets the first number past the capacity of a width fit in it."
+        },
+        "varint_length_counts_a_byte_too_many": {
+          "function": "rtdb_scalar::varint::measured",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "        ensures bytes(n).len() == length(n),",
+          "replace": "        ensures bytes(n).len() == length(n) + 1,",
+          "defect": "Measures each encoding as one byte longer than it is."
+        },
+        "varint_loses_the_tail": {
+          "function": "rtdb_scalar::varint::prepend",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "        ensures parse(bytes(n) + tail, limit) == Ok((n, tail)),",
+          "replace": "        ensures parse(bytes(n) + tail, limit) == Ok((n, Seq::<u8>::empty())),",
+          "defect": "Says that reading a number consumes the bytes behind it."
+        },
+        "varint_cut_number_is_an_overflow": {
+          "function": "rtdb_scalar::varint::interrupted",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "        ensures parse(bytes(n).take(cut), limit) == Err(Issue::Truncated),",
+          "replace": "        ensures parse(bytes(n).take(cut), limit) == Err(Issue::Overflow),",
+          "defect": "Reports a number that is cut short as one that is too large."
+        },
+        "varint_the_limit_is_never_read": {
+          "function": "rtdb_scalar::varint::canonical",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "            n <= limit && input == bytes(n) + tail,",
+          "replace": "            n < limit && input == bytes(n) + tail,",
+          "defect": "Says that no input gives the limit itself."
+        },
+        "varint_wide_code_is_shorter": {
+          "function": "rtdb_scalar::varint::widened",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "        ensures bytes_u128(n as u128) == bytes(n),",
+          "replace": "        ensures bytes_u128(n as u128).len() < bytes(n).len(),",
+          "defect": "Says that a 64-bit number takes fewer bytes at 128 bits."
+        },
+        "varint_u128_loses_the_tail": {
+          "function": "rtdb_scalar::varint::prepend_u128",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "        ensures parse_u128(bytes_u128(n) + tail, limit) == Ok((n, tail)),",
+          "replace": "        ensures parse_u128(bytes_u128(n) + tail, limit) == Ok((n, Seq::<u8>::empty())),",
+          "defect": "Says that reading a 128-bit number consumes the bytes behind it."
+        },
+        "varint_u128_the_limit_is_never_read": {
+          "function": "rtdb_scalar::varint::canonical_u128",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "            n <= limit && input == bytes_u128(n) + tail,",
+          "replace": "            n < limit && input == bytes_u128(n) + tail,",
+          "defect": "Says that no input gives the 128-bit limit itself."
+        },
+        "varint_least_signed_number_does_not_fit": {
+          "function": "rtdb_scalar::varint::signed_width",
+          "file": "rust/crates/scalar/src/varint.rs",
+          "find": "                -capacity(k) <= 2 * n < capacity(k),",
+          "replace": "                -capacity(k) < 2 * n < capacity(k),",
+          "defect": "Excludes the least signed number that a width holds."
+        },
+        "decimal20_twenty_digits_stay_below_the_bound": {
+          "function": "rtdb_scalar::decimal20::room",
+          "file": "rust/crates/scalar/src/decimal20.rs",
+          "find": "    ensures extent(size) <= 100000000000000000000int,",
+          "replace": "    ensures extent(size) < 100000000000000000000int,",
+          "defect": "Keeps the extent of twenty digits strictly below ten to the twentieth."
+        },
+        "decimal20_no_digits_have_two_values": {
+          "function": "rtdb_scalar::decimal20::extent_is_positive",
+          "file": "rust/crates/scalar/src/decimal20.rs",
+          "find": "    ensures extent(size) >= 1,",
+          "replace": "    ensures extent(size) > 1,",
+          "defect": "Gives more than one value to a text without digits."
+        },
+        "decimal20_equal_numbers_are_ordered": {
+          "function": "rtdb_scalar::decimal20::number_order",
+          "file": "rust/crates/scalar/src/decimal20.rs",
+          "find": "    ensures lex::before(a, b) == (number(a) < number(b)), (a == b) == (number(a) == number(b)),",
+          "replace": "    ensures lex::before(a, b) == (number(a) <= number(b)), (a == b) == (number(a) == number(b)),",
+          "defect": "Puts a name before another one of the same number."
+        },
+        "decimal20_spells_one_digit_more": {
+          "function": "rtdb_scalar::decimal20::digits_spell",
+          "file": "rust/crates/scalar/src/decimal20.rs",
+          "find": "    ensures digits(value, size).len() == size, spelled(digits(value, size)), number(digits(value, size)) == value,",
+          "replace": "    ensures digits(value, size).len() == size + 1, spelled(digits(value, size)), number(digits(value, size)) == value,",
+          "defect": "Counts one digit more than a number was given."
+        },
+        "word_bits_zero_has_every_bit": {
+          "function": "rtdb_scalar::word_bits::no_bit_of_zero",
+          "file": "rust/crates/scalar/src/word_bits.rs",
+          "find": "    ensures !one(0, at as int),",
+          "replace": "    ensures one(0, at as int),",
+          "defect": "Says that each bit of zero is set."
+        },
+        "big_endian_word_does_not_read_back": {
+          "function": "rtdb_scalar::big_endian::value_bytes",
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "find": "    ensures value(bytes(n)) == n,",
+          "replace": "    ensures value(bytes(n)) != n,",
+          "defect": "Says that eight bytes never give back the number they hold."
+        },
+        "big_endian_half_takes_the_whole_input": {
+          "function": "rtdb_scalar::big_endian::bytes_value32",
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "find": "    ensures bytes32(value32(data)) == data.take(4),",
+          "replace": "    ensures bytes32(value32(data)) == data,",
+          "defect": "Says that four bytes write the whole input, however long it is."
+        },
+        "big_endian_rest_differs": {
+          "function": "rtdb_scalar::big_endian::ends",
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "find": "    requires bytes(a) + x == bytes(b) + y,\n    ensures a == b, x == y,",
+          "replace": "    requires bytes(a) + x == bytes(b) + y,\n    ensures a == b, x != y,",
+          "defect": "Says that equal strings behind equal words have different rests."
+        },
+        "limbs_no_limbs_are_above_zero": {
+          "function": "rtdb_scalar::limbs::low_is_below_its_place",
+          "file": "rust/crates/scalar/src/limbs.rs",
+          "find": "    ensures 0 <= low(limbs, n) < place(n),",
+          "replace": "    ensures 0 < low(limbs, n) < place(n),",
+          "defect": "Gives a positive value to a number without limbs."
+        },
+        "ordered_hex_sixteen_digits_stay_below_the_bound": {
+          "function": "rtdb_scalar::ordered_hex::fixed::room",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "        ensures extent(size) <= 18446744073709551616int,",
+          "replace": "        ensures extent(size) < 18446744073709551616int,",
+          "defect": "Keeps the extent of sixteen digits strictly below two to the sixty-fourth."
+        },
+        "ordered_hex_equal_digits_name_two_numbers": {
+          "function": "rtdb_scalar::ordered_hex::fixed::unique",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "        requires size >= 0, a < extent(size), b < extent(size), digits(a, size) == digits(b, size),\n        ensures a == b,",
+          "replace": "        requires size >= 0, a < extent(size), b < extent(size), digits(a, size) == digits(b, size),\n        ensures a != b,",
+          "defect": "Says that equal digits stand for different numbers."
+        },
+        "ordered_hex_spells_one_digit_more": {
+          "function": "rtdb_scalar::ordered_hex::fixed::spelling",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "            digits(value, size).len() == size,",
+          "replace": "            digits(value, size).len() == size + 1,",
+          "defect": "Counts one hexadecimal digit more than were asked for."
+        },
+        "ordered_hex_bytes_take_a_digit_more": {
+          "function": "rtdb_scalar::ordered_hex::fixed::width",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "            hex(bytes).len() == 2 * bytes.len(),",
+          "replace": "            hex(bytes).len() == 2 * bytes.len() + 1,",
+          "defect": "Counts one digit beyond the two of each byte."
+        },
+        "ordered_hex_equal_text_of_other_bytes": {
+          "function": "rtdb_scalar::ordered_hex::fixed::equal_bytes",
+          "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
+          "find": "        ensures left == right,",
+          "replace": "        ensures left != right,",
+          "defect": "Says that equal hexadecimal text comes from different bytes."
+        },
+        "whole_float_zero_scale_keeps_a_gap": {
+          "function": "rtdb_scalar::whole_float::grows",
+          "file": "rust/crates/scalar/src/whole_float.rs",
+          "find": "    ensures a * c <= b * c,",
+          "replace": "    ensures a * c < b * c,",
+          "defect": "Orders two products strictly even where the factor is zero."
+        },
+        "whole_float_next_integer_is_below": {
+          "function": "rtdb_scalar::whole_float::beside",
+          "file": "rust/crates/scalar/src/whole_float.rs",
+          "find": "        (n + 1) * one() == n * one() + one(),",
+          "replace": "        (n + 1) * one() == n * one() - one(),",
+          "defect": "Places the next integer one unit below."
+        },
+        "whole_part_fraction_rounds_to_one": {
+          "function": "rtdb_scalar::whole_part::a_fraction_alone",
+          "file": "rust/crates/scalar/src/whole_part.rs",
+          "find": "    ensures whole_of(coefficient, scale) == 0,",
+          "replace": "    ensures whole_of(coefficient, scale) == 1,",
+          "defect": "Gives a coefficient that is all fraction the whole part one."
+        },
+        "whole_part_negative_overflow_is_positive": {
+          "function": "rtdb_scalar::whole_part::past_the_integers",
+          "file": "rust/crates/scalar/src/whole_part.rs",
+          "find": "    ensures whole_of(coefficient, scale) < i128::MIN || whole_of(coefficient, scale) > i128::MAX,",
+          "replace": "    ensures whole_of(coefficient, scale) > i128::MAX,",
+          "defect": "Says that a negative number past the integers is above the greatest one."
         }
       }
     },
@@ -129341,6 +129677,13 @@
           "find": "ensures escaped(ident.push(byte)) == escaped(ident) + escape(byte),",
           "replace": "ensures escaped(ident.push(byte)) == escaped(ident).push(byte),",
           "defect": "Adds a quote to an identifier without its escape."
+        },
+        "lexicon_word_spells_two_entries": {
+          "function": "rtdb_sql_ident::lexicon::first_is_only",
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "    ensures other == at,",
+          "replace": "    ensures other != at,",
+          "defect": "Says that a word spells a second entry of a table without repeats."
         }
       }
     },
@@ -155061,6 +155404,62 @@
           "find": "    Some(if clamp_valid { overlap } else { valid })\n}",
           "replace": "    Some(if clamp_valid { valid } else { overlap })\n}",
           "defect": "Clips a fragment exactly where the whole was asked."
+        },
+        "framing_last_item_is_joined_first": {
+          "function": "rtdb_value::framing::joined_push",
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "    ensures joined_layout(items.push(item)) == joined_layout(items) + item,",
+          "replace": "    ensures joined_layout(items.push(item)) == item + joined_layout(items),",
+          "defect": "Puts the bytes of the last item before all others."
+        },
+        "framing_one_more_item_is_joined_first": {
+          "function": "rtdb_value::framing::each_push",
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "    ensures joined_layout(each(items, one, n + 1)) == joined_layout(each(items, one, n)) + one(items[n as int]),",
+          "replace": "    ensures joined_layout(each(items, one, n + 1)) == one(items[n as int]) + joined_layout(each(items, one, n)),",
+          "defect": "Puts the bytes of one more item before those of the list."
+        },
+        "framing_parted_domains_meet": {
+          "function": "rtdb_value::framing::parted_never_meets",
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "    ensures left + x != right + y,",
+          "replace": "    ensures left + x == right + y,",
+          "defect": "Says that inputs under two parted domains are one input."
+        },
+        "framing_four_bytes_name_two_numbers": {
+          "function": "rtdb_value::framing::half_binds",
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "    requires half(a) == half(b),\n    ensures a == b,",
+          "replace": "    requires half(a) == half(b),\n    ensures a != b,",
+          "defect": "Says that equal bytes stand for different numbers."
+        },
+        "framing_rest_differs": {
+          "function": "rtdb_value::framing::framed_ends",
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "    ensures a == b, x == y,",
+          "replace": "    ensures a == b, x != y,",
+          "defect": "Says that equal strings behind equal framed ones have different rests."
+        },
+        "valid_time_overwrite_leaves_the_edited_part": {
+          "function": "rtdb_value::valid_time::an_overwrite_leaves_the_rest",
+          "file": "rust/crates/value/src/valid_time.rs",
+          "find": "                == (holds(held, at) && !holds(edit, at)),",
+          "replace": "                == holds(held, at),",
+          "defect": "Leaves the held version standing where the edit covers it."
+        },
+        "valid_time_one_more_part_needs_both": {
+          "function": "rtdb_value::valid_time::one_more_part",
+          "file": "rust/crates/value/src/valid_time.rs",
+          "find": "            == (part_of(parts, index, at) || (more.0 as int == index && holds(more.1, at))),",
+          "replace": "            == (part_of(parts, index, at) && (more.0 as int == index && holds(more.1, at))),",
+          "defect": "Lets an instant hold only where both the old parts and the new one hold."
+        },
+        "record_chain_repeats_an_item": {
+          "function": "rtdb_value::record_field::a_chain_repeats_nothing",
+          "file": "rust/crates/value/src/record_field.rs",
+          "find": "    ensures order(items[i], items[j]), items[i] != items[j],",
+          "replace": "    ensures order(items[i], items[j]), items[i] == items[j],",
+          "defect": "Says that a strict chain holds one item twice."
         }
       }
     },
