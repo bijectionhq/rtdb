@@ -80,6 +80,31 @@
     "proof::physical_step::mark_name_step": "rust/crates/plan/src/physical_step.rs"
   },
   "controls": {
+    "prefix_forgets_order_width": {
+      "defect": "The window allocates only the partition prefix and drops the order keys.",
+      "mutate": [{"file": "rust/crates/plan/src/sorted_prefix.rs", "find": "match partition.checked_add(order) {", "replace": "match partition.checked_add(0) {"}],
+      "expect": [{"file": "rust/crates/plan/src/sorted_prefix.rs", "function": "prefix_width", "category": "postcondition not satisfied"}]
+    },
+    "exact_sort_is_too_short": {
+      "defect": "A window rejects a sort that supplies exactly the requested keys.",
+      "mutate": [{"file": "rust/crates/plan/src/sorted_prefix.rs", "find": "if asked.len() > sorted.len() { return false; }", "replace": "if asked.len() >= sorted.len() { return false; }"}],
+      "expect": [{"file": "rust/crates/plan/src/sorted_prefix.rs", "function": "sorted_by", "category": "postcondition not satisfied"}]
+    },
+    "reversed_strict_bound_includes_equality": {
+      "defect": "A strict comparison with the row number on the right keeps the row at the bound.",
+      "mutate": [{"file": "rust/crates/plan/src/number_bound.rs", "find": "(Compared::Less, true) | (Compared::Greater, false) => false,", "replace": "(Compared::Less, true) => false, (Compared::Greater, false) => true,"}],
+      "expect": [{"file": "rust/crates/plan/src/number_bound.rs", "function": "first_rows", "category": "postcondition not satisfied"}]
+    },
+    "partition_assumes_number_first": {
+      "defect": "The heap limit treats a literal on the left as the numbered column.",
+      "mutate": [{"file": "rust/crates/plan/src/number_bound.rs", "find": "match first_rows(test, number_first, bound) {", "replace": "match first_rows(test, true, bound) {"}],
+      "expect": [{"file": "rust/crates/plan/src/number_bound.rs", "function": "partition_limit", "category": "postcondition not satisfied"}]
+    },
+    "unclaimed_points_scan_everything": {
+      "defect": "An unclaimed scan ignores its point restriction.",
+      "mutate": [{"file": "rust/crates/plan/src/access_step.rs", "find": "else if points { ScanPath::Points } else { ScanPath::Full }", "replace": "else { ScanPath::Full }"}],
+      "expect": [{"file": "rust/crates/plan/src/access_step.rs", "function": "scan_path", "category": "postcondition not satisfied"}]
+    },
     "decision_substitutes_for_handoff": {
       "defect": "A decision lets an instance leave the slot without a recorded handoff.",
       "mutate": [{"file":"rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs","find":"{ closed && hold.handed }","replace":"{ closed && (hold.handed || hold.decided) }"}],

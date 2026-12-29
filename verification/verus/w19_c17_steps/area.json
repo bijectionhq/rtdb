@@ -63,6 +63,9 @@
     "proof::attachment_step::count_rows": "rust/crates/fold-core/src/erasure/attachment_step.rs",
     "proof::attachment_step::table_marker": "rust/crates/fold-core/src/erasure/attachment_step.rs",
     "proof::attachment_step::names_tables": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+    "proof::dependency_step::lists_rows": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+    "proof::dependency_step::lists_tables": "rust/crates/fold-core/src/erasure/dependency_step.rs",
+    "proof::dependency_step::coverage": "rust/crates/fold-core/src/erasure/dependency_step.rs",
     "proof::jitter_step::micros": "rust/crates/identity/src/jitter_step.rs",
     "proof::jitter_step::retry_jitter": "rust/crates/identity/src/jitter_step.rs",
     "proof::jitter_step::renewal_jitter": "rust/crates/identity/src/jitter_step.rs",
@@ -104,6 +107,41 @@
     "proof::partner_step::stands_on_birth_root": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs"
   },
   "controls": {
+    "replacement_ignores_occupied_identifier": {
+      "defect": "The replacement check treats the source identifier as available.",
+      "mutate": [{"file": "verification/verus/w19_c17_steps/laws.rs", "find": "partner_step::replacement_spec(replacement, named)", "replace": "partner_step::replacement_spec(replacement, false)"}],
+      "expect": [{"file": "verification/verus/w19_c17_steps/laws.rs", "function": "a_named_source_cannot_be_its_own_replacement", "category": "postcondition not satisfied"}]
+    },
+    "widening_drops_right_scope": {
+      "defect": "A lineage marker supplied only by the incoming receipt disappears.",
+      "mutate": [{"file": "verification/verus/w19_c17_steps/laws.rs", "find": "attachment::merge_scope(left, right)", "replace": "attachment::merge_scope(left, false)"}],
+      "expect": [{"file": "verification/verus/w19_c17_steps/laws.rs", "function": "widened_receipt_keeps_a_marker", "category": "assertion failed"}]
+    },
+    "listing_ignores_previous_rows": {
+      "defect": "The listing decision charges only the incoming rows and misses an overflowing total.",
+      "mutate": [{"file": "verification/verus/w19_c17_steps/laws.rs", "find": "attachment::count_rows(before, rows)", "replace": "attachment::count_rows(0, rows)"}],
+      "expect": [{"file": "verification/verus/w19_c17_steps/laws.rs", "function": "overflowing_counts_never_list_rows", "category": "assertion failed"}]
+    },
+    "aggregate_uses_unresolved_tag": {
+      "defect": "An aggregate entry uses the tag reserved for unresolved erases.",
+      "mutate": [{"file": "verification/verus/w19_c17_steps/laws.rs", "find": "let name = attachment::named_tag(subject);", "replace": "let name = if subject { attachment::named_tag(subject) } else { 3u8 };"}],
+      "expect": [{"file": "verification/verus/w19_c17_steps/laws.rs", "function": "named_entries_never_use_a_marker", "category": "assertion failed"}]
+    },
+    "unbounded_rows_at_zero_budget": {
+      "defect": "A zero row budget permits a nonempty listing.",
+      "mutate": [{"file": "rust/crates/fold-core/src/erasure/dependency_step.rs", "find": "{ rows <= bound }", "replace": "{ bound == 0 || rows <= bound }"}],
+      "expect": [{"file": "rust/crates/fold-core/src/erasure/dependency_step.rs", "function": "lists_rows", "category": "postcondition not satisfied"}]
+    },
+    "table_limit_widens_at_equality": {
+      "defect": "An exact fit widens a table listing to the whole lineage.",
+      "mutate": [{"file": "rust/crates/fold-core/src/erasure/dependency_step.rs", "find": "{ !any && tables <= bound }", "replace": "{ !any && tables < bound }"}],
+      "expect": [{"file": "rust/crates/fold-core/src/erasure/dependency_step.rs", "function": "lists_tables", "category": "postcondition not satisfied"}]
+    },
+    "empty_tables_hide_lineage": {
+      "defect": "A lineage-wide receipt with no named tables gets rows-only coverage.",
+      "mutate": [{"file": "rust/crates/fold-core/src/erasure/dependency_step.rs", "find": "if !lists_tables(any, tables, bound) { Coverage::Lineage }", "replace": "if tables != 0 && !lists_tables(any, tables, bound) { Coverage::Lineage }"}],
+      "expect": [{"file": "rust/crates/fold-core/src/erasure/dependency_step.rs", "function": "coverage", "category": "postcondition not satisfied"}]
+    },
     "replacement_checks_image_twice": {
       "defect": "The replacement checks the image database twice and never checks the cut database.",
       "mutate": [{"file":"verification/verus/w19_c17_steps/laws.rs","find":"whole_source_spec(source, image, replacement, point)","replace":"whole_source_spec(source, image, replacement, image)"}],
