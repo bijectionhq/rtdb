@@ -15,7 +15,7 @@ pub mod coord {
     }
 }
 
-// The area `segment_collection` verifies this one.
+// The index and segment_collection both require the archive's coverage checks.
 #[path = "../../../rust/crates/reclaim-ledger/src/seal_archive/kept.rs"]
 mod kept;
 pub mod seal_archive {

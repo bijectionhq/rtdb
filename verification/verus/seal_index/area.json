@@ -1,5 +1,5 @@
 {
-  "summary": "The index of the archived packs. What it takes in and what it lets go leaves an index that can be read back, in which no two packs hold one position, and the search names the only pack that can hold a position. The writer asks the index for the entire inclusive prefix, so a successful lookup accounts for every position from the segment base through the requested record. Premises: whole_prefix (area segment_collection) says how many packs may be let go, and the index changes by its tag.",
+  "summary": "The archive index keeps packs ordered and disjoint across insertion and collection. A search identifies the only pack that can hold a position. The writer checks the inclusive prefix from birth through the requested record. Collection stops at gaps, and a retention witness covers only ranges within its checked bounds. Index changes depend on matching the stored tag.",
   "flags": [
     "--edition",
     "2024",
@@ -13,6 +13,11 @@
     "rust/crates/writer/src/pipeline/restore.rs"
   ],
   "required_functions": {
+    "proof::kept::first_missing": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+    "proof::kept::whole_prefix": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+    "proof::kept::whole_through": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+    "proof::kept::KeptRecords::of": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+    "proof::kept::KeptRecords::covers": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::index_step::sound": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
     "proof::index_step::seek": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
     "proof::index_step::cut_pack_step": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
@@ -27,6 +32,61 @@
     "proof::laws::writer_prefix_skips_no_gap": "verification/verus/seal_index/laws.rs"
   },
   "controls": {
+    "foreign_database_covers_trim": {
+      "defect": "A different database's archive authorizes a trim at the same position.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs", "find": "    same_database && asked.0 <= through.0\n", "replace": "    asked.0 <= through.0\n"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs", "function": "accounts", "category": "postcondition not satisfied"}]
+    },
+    "trim_excludes_accounted_end": {
+      "defect": "The account refuses a trim exactly at its last covered position.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs", "find": "    same_database && asked.0 <= through.0\n", "replace": "    same_database && asked.0 < through.0\n"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs", "function": "accounts", "category": "postcondition not satisfied"}]
+    },
+    "pack_identity_ignores_birth": {
+      "defect": "An ordinary pack compares equal to a birth pack with the same range and length.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs", "find": "&& a.birth == b.birth && a.bytes == b.bytes", "replace": "&& a.bytes == b.bytes"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs", "function": "same", "category": "postcondition not satisfied"}]
+    },
+    "retired_pack_refused": {
+      "defect": "A repeated placement ending exactly at the retirement mark is refused.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs", "find": "if last <= retired.0 { return Place::Stands; }", "replace": "if last < retired.0 { return Place::Stands; }"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs", "function": "place", "category": "postcondition not satisfied"}]
+    },
+    "empty_collection_reports_mark": {
+      "defect": "Deleting no packs reports a collection mark.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs", "find": "if count == 0 { return None; }", "replace": "if count == 0 { return Some(retired); }"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs", "function": "let_go", "category": "postcondition not satisfied"}]
+    },
+    "retirement_covers_live_tail": {
+      "defect": "Retiring the first position makes the entire requested range appear archived.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "find": "|| range.last.0 <= retired.0 { return None; }", "replace": "|| range.first.0 <= retired.0 { return None; }"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "function": "first_missing", "category": "postcondition not satisfied"}]
+    },
+    "collection_ignores_limit": {
+      "defect": "Collection releases all packs after checking only the requested prefix.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "find": "    limit\n}", "replace": "    packs.len()\n}"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "function": "whole_prefix", "category": "postcondition not satisfied"}]
+    },
+    "empty_archive_covers_live_history": {
+      "defect": "An empty archive accounts for positions above the retirement mark.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "find": "if through.0 <= retired.0 { return true; }", "replace": "if through.0 <= retired.0 || packs.len() == 0 { return true; }"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "function": "whole_through", "category": "postcondition not satisfied"}]
+    },
+    "witness_names_only_last_record": {
+      "defect": "The witness silently drops the beginning of the checked range.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "find": "Some(Self { range })", "replace": "Some(Self { range: PackRange { first: range.last, last: range.last } })"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "function": "of", "category": "postcondition not satisfied"}]
+    },
+    "coverage_ignores_range_start": {
+      "defect": "The witness covers records before the first checked position.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "find": "self.range.first.0 <= range.first.0 && range.last.0 <= self.range.last.0", "replace": "range.last.0 <= self.range.last.0"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "function": "covers", "category": "postcondition not satisfied"}]
+    },
+    "coverage_excludes_last_record": {
+      "defect": "The witness rejects a range ending exactly at the last checked position.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "find": "self.range.first.0 <= range.first.0 && range.last.0 <= self.range.last.0", "replace": "self.range.first.0 <= range.first.0 && range.last.0 < self.range.last.0"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs", "function": "covers", "category": "postcondition not satisfied"}]
+    },
     "archive_cut_skips_first": {
       "defect": "A read at the first position of a pack loses the packet.",
       "mutate": [
