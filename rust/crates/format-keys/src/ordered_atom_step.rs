@@ -8,7 +8,8 @@ use {rtdb_storage_encoding::ordered_hex::fixed as hex, rtdb_value::record_field:
 #[cfg(verus_keep_ghost)]
 use {rtdb_scalar::decimal_order::ten_to, vstd::{prelude::*, utf8::encode_utf8}};
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Scalar<Text, Binary> {
     Bool(bool),

@@ -73,7 +73,7 @@ fn shared_atom_keeps_its_suffix(atom: AtomRef<'_>, tail: &[u8])
     }
 }
 
-/// M59. A retained atom writes exactly the original field, even when appended to a nonempty key.
+/// M59. A retained atom keeps its comparison family and writes the original field after any prefix.
 fn retaining_an_atom_keeps_its_key(atom: AtomRef<'_>, prefix: &[u8]) {
     let mut before = Vec::<u8>::new();
     before.extend_from_slice(prefix);
@@ -81,6 +81,15 @@ fn retaining_an_atom_keeps_its_key(atom: AtomRef<'_>, prefix: &[u8]) {
     let ghost original = key(scalar);
     append_scalar(scalar, &mut before);
     let held = atom.owned();
+    let original_family = atom.family();
+    let retained_family = held.family();
+    assert(retained_family == original_family);
+    if let Some(family) = original_family {
+        let code = family.code();
+        let decoded = Family::of_code(code);
+        proof { crate::family::reads_back(family); }
+        assert(decoded == Some(family));
+    }
     let borrowed = held.borrowed();
     let retained = borrowed.scalar();
     assert(key(retained) == original);

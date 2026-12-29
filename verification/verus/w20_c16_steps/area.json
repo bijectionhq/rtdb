@@ -17,6 +17,7 @@
   ],
   "required_functions": {
     "proof::family::Family::code": "rust/crates/format-keys/src/ordered_index_key/family.rs",
+    "proof::family::Family::of_code": "rust/crates/format-keys/src/ordered_index_key/family.rs",
     "proof::family::reads_back": "rust/crates/format-keys/src/ordered_index_key/family.rs",
     "proof::step::parts": "rust/crates/format-keys/src/ordered_index_key_step.rs",
     "proof::field::append_scalar": "rust/crates/storage-encoding/src/index_key/field.rs",
@@ -125,6 +126,11 @@
       "defect": "Retaining an instant changes its tag to a day.",
       "mutate": [{"file":"rust/crates/format-keys/src/ordered_atom_step.rs","find":"Self::InstantMicros(value) => Scalar::InstantMicros(value),","replace":"Self::InstantMicros(value) => Scalar::Day(value),"}],
       "expect": [{"file":"rust/crates/format-keys/src/ordered_atom_step.rs","function":"owned","category":"postcondition not satisfied"}]
+    },
+    "w20_c16_retained_family_loses_scale": {
+      "defect": "The reader replaces the signed scale byte of a retained decimal family with zero.",
+      "mutate": [{"file":"verification/verus/w20_c16_steps/laws.rs","find":"Family::of_code(code)","replace":"Family::of_code([code[0], code[1], 0])"}],
+      "expect": [{"file":"verification/verus/w20_c16_steps/laws.rs","function":"retaining_an_atom_keeps_its_key","category":"assertion failed"}]
     },
     "w20_c16_retained_value_replaces_prefix": {
       "defect": "Rebuilding a retained key discards the preceding fields.",

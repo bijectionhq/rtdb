@@ -227,7 +227,12 @@ mod tests {
         let atoms = families.into_iter().flatten().collect::<Vec<_>>();
         for atom in &atoms {
             let key = encode(atom);
-            let held = atom.borrowed().owned();
+            let view = atom.borrowed();
+            let held = view.owned();
+            assert_eq!(held.family(), view.family());
+            if let Some(family) = view.family() {
+                assert_eq!(Family::of_code(family.code()), Some(family));
+            }
             assert_eq!(&held, atom);
             assert_eq!(encode(&held), key);
             let mut rest = key.as_slice();
