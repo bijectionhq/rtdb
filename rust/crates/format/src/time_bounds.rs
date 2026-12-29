@@ -7,7 +7,7 @@ use vstd::prelude::*;
 
 /// The least and the greatest of one time of some rows. Both are `None` where there is no row.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Extremes {
     pub least: Option<i64>,
@@ -16,12 +16,33 @@ pub struct Extremes {
 
 /// The extremes of each time of some rows.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RowTimes {
     pub valid_from: Extremes,
     pub valid_to: Extremes,
     pub system_from: Extremes,
+}
+
+#[allow(clippy::derivable_impls, reason = "Mounted proofs need the empty endpoints.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Extremes {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.least is None, out.most is None))]
+    fn default() -> Self { Self { least: None, most: None } }
+}
+
+#[allow(clippy::derivable_impls, reason = "Mounted proofs need the initial bounds on all three axes.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for RowTimes {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.valid_from.least is None, out.valid_from.most is None,
+        out.valid_to.least is None, out.valid_to.most is None,
+        out.system_from.least is None, out.system_from.most is None,
+    ))]
+    fn default() -> Self {
+        let empty = Extremes::default();
+        Self { valid_from: empty, valid_to: empty, system_from: empty }
+    }
 }
 
 #[cfg(verus_keep_ghost)]
@@ -75,6 +96,21 @@ pub fn merged(left: RowTimes, right: RowTimes) -> RowTimes {
         valid_from: joined(left.valid_from, right.valid_from), valid_to: joined(left.valid_to, right.valid_to),
         system_from: joined(left.system_from, right.system_from),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn empty_file_times_are_an_identity_even_for_partial_bounds() {
+    let empty = RowTimes::default();
+    let absent = Extremes { least: None, most: None };
+    assert_eq!(empty, RowTimes { valid_from: absent, valid_to: absent, system_from: absent });
+    let times = RowTimes {
+        valid_from: Extremes { least: Some(4), most: None },
+        valid_to: Extremes { least: None, most: Some(9) },
+        system_from: Extremes { least: Some(-7), most: Some(-2) },
+    };
+    assert_eq!(merged(empty, times), times);
+    assert_eq!(merged(times, empty), times);
 }
 
 #[cfg(test)]

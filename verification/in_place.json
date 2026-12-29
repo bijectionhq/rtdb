@@ -64191,6 +64191,7 @@
         "rtdb_format::page_ids::place_of": "rust/crates/format/src/page_ids.rs",
         "rtdb_format::page_ids::selected_on": "rust/crates/format/src/page_ids.rs",
         "rtdb_format::page_ids::within_both": "rust/crates/format/src/page_ids.rs",
+        "rtdb_format::page_instants::LeafTimes::default": "rust/crates/format/src/page_instants.rs",
         "rtdb_format::page_instants::LeafTimes::extent": "rust/crates/format/src/page_instants.rs",
         "rtdb_format::page_instants::LeafTimes::hold": "rust/crates/format/src/page_instants.rs",
         "rtdb_format::page_instants::LeafTimes::valid": "rust/crates/format/src/page_instants.rs",
@@ -64426,6 +64427,8 @@
         "rtdb_format::statistics::statistics_w46_step::names_children": "rust/crates/format/src/statistics_w46_step.rs",
         "rtdb_format::statistics::statistics_w46_step::scalar_summary": "rust/crates/format/src/statistics_w46_step.rs",
         "rtdb_format::statistics::statistics_w46_step::selects_leg": "rust/crates/format/src/statistics_w46_step.rs",
+        "rtdb_format::time_bounds::Extremes::default": "rust/crates/format/src/time_bounds.rs",
+        "rtdb_format::time_bounds::RowTimes::default": "rust/crates/format/src/time_bounds.rs",
         "rtdb_format::time_bounds::joined": "rust/crates/format/src/time_bounds.rs",
         "rtdb_format::time_bounds::merged": "rust/crates/format/src/time_bounds.rs",
         "rtdb_format::timeline_segments::segments_step::columns_end": "rust/crates/format/src/timeline_segments/segments_step.rs",
@@ -67051,6 +67054,27 @@
           "file": "rust/crates/format/src/zone_map/lattice.rs",
           "find": "Self::Summary => \"Label lattice disagrees with page summary\"",
           "replace": "Self::Summary => \"Unknown label slot\""
+        },
+        "empty_extremes_invent_a_start": {
+          "function": "rtdb_format::time_bounds::Extremes::default",
+          "file": "rust/crates/format/src/time_bounds.rs",
+          "find": "Self { least: None, most: None }",
+          "replace": "Self { least: Some(0), most: None }",
+          "defect": "An empty file contributes an epoch lower bound to a merge."
+        },
+        "empty_file_invents_system_time": {
+          "function": "rtdb_format::time_bounds::RowTimes::default",
+          "file": "rust/crates/format/src/time_bounds.rs",
+          "find": "valid_to: empty, system_from: empty",
+          "replace": "valid_to: empty, system_from: Extremes { least: None, most: Some(0) }",
+          "defect": "An empty file reports a latest system time."
+        },
+        "unknown_page_excludes_early_rows": {
+          "function": "rtdb_format::page_instants::LeafTimes::default",
+          "file": "rust/crates/format/src/page_instants.rs",
+          "find": "least_system_from: None, most_system_from: None",
+          "replace": "least_system_from: Some(Timestamp(0)), most_system_from: None",
+          "defect": "A page with no statistics excludes rows before the epoch."
         },
         "merged_file_drops_the_earlier_start": {
           "function": "rtdb_format::time_bounds::joined",

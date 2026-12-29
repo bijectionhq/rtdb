@@ -36,13 +36,25 @@ impl LeafTimes {
 
 /// The bounds that the statistics of a leaf keep of the times of its rows, as a reader finds them. None where they keep none.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct LeafTimes {
     pub least_valid_from: Option<Timestamp>,
     pub most_valid_to: Option<Timestamp>,
     pub least_system_from: Option<Timestamp>,
     pub most_system_from: Option<Timestamp>,
+}
+
+#[allow(clippy::derivable_impls, reason = "Mounted proofs need the absence of every page bound.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for LeafTimes {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.least_valid_from is None, out.most_valid_to is None,
+        out.least_system_from is None, out.most_system_from is None,
+    ))]
+    fn default() -> Self {
+        Self { least_valid_from: None, most_valid_to: None, least_system_from: None, most_system_from: None }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -140,7 +152,12 @@ mod tests {
         let hold = |times: LeafTimes, from, to, system| times.hold(Timestamp(from), Timestamp(to), Timestamp(system));
         assert!(hold(times, 2, 9, 4) && hold(times, 3, 5, 6));
         for (from, to, system) in [(1, 9, 5), (2, 10, 5), (2, 9, 3), (2, 9, 7)] { assert!(!hold(times, from, to, system)); }
-        assert!(hold(LeafTimes::default(), i64::MIN, i64::MAX, 0));
+        let unknown = LeafTimes::default();
+        assert!(hold(unknown, i64::MIN, i64::MAX, i64::MIN));
+        assert!(hold(unknown, i64::MIN, i64::MAX, 0));
+        assert!(hold(unknown, i64::MIN, i64::MAX, i64::MAX));
+        assert!(unknown.valid().is_none());
+        assert!(unknown.extent().is_none());
     }
 
     #[test]

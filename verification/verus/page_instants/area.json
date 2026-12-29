@@ -12,6 +12,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::page_instants::LeafTimes::default": "rust/crates/format/src/page_instants.rs",
     "proof::page_instants::extremes": "rust/crates/format/src/page_instants.rs",
     "proof::page_instants::enclosed": "rust/crates/format/src/page_instants.rs",
     "proof::laws::a_row_that_is_looked_for_keeps_its_page": "verification/verus/page_instants/laws.rs",
@@ -21,6 +22,23 @@
     "proof::laws::a_page_that_a_scan_skips_by_its_times_shows_no_row": "verification/verus/page_instants/laws.rs"
   },
   "controls": {
+    "unknown_page_excludes_early_rows": {
+      "defect": "A page with no statistics excludes rows before the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "find": "least_system_from: None, most_system_from: None",
+          "replace": "least_system_from: Some(Timestamp(0)), most_system_from: None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_instants.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_search_swaps_the_two_answers_of_a_page": {
       "defect": "the answer for the valid time stands for the one of the system time",
       "mutate": [

@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::time_bounds::Extremes::default": "rust/crates/format/src/time_bounds.rs",
+    "proof::time_bounds::RowTimes::default": "rust/crates/format/src/time_bounds.rs",
     "proof::time_bounds::merged": "rust/crates/format/src/time_bounds.rs",
     "proof::time_bounds::joined": "rust/crates/format/src/time_bounds.rs",
     "proof::grain::coarsen": "rust/crates/format/src/catalog_time/grain.rs",
@@ -22,6 +24,16 @@
     "proof::laws::widening_twice_changes_nothing": "verification/verus/catalog_grain/laws.rs"
   },
   "controls": {
+    "empty_extremes_invent_a_start": {
+      "defect": "An empty file contributes an epoch lower bound to a merge.",
+      "mutate": [{"file": "rust/crates/format/src/time_bounds.rs", "find": "Self { least: None, most: None }", "replace": "Self { least: Some(0), most: None }"}],
+      "expect": [{"file": "rust/crates/format/src/time_bounds.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "empty_file_invents_system_time": {
+      "defect": "An empty file reports a latest system time.",
+      "mutate": [{"file": "rust/crates/format/src/time_bounds.rs", "find": "valid_to: empty, system_from: empty", "replace": "valid_to: empty, system_from: Extremes { least: None, most: Some(0) }"}],
+      "expect": [{"file": "rust/crates/format/src/time_bounds.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "valid_end_uses_start": {
       "defect": "The catalog replaces both end bounds with widened starts.",
       "mutate": [{"file": "rust/crates/format/src/catalog_time/grain.rs", "find": "valid_to: widen(times.valid_to, grain)", "replace": "valid_to: widen(times.valid_from, grain)"}],
