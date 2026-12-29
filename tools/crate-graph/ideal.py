@@ -387,14 +387,12 @@ EMBEDDED_ARTIFACTS = ('rtdb-embedded', 'rtdb-ffi', 'rtdb-ffi-ephemeral', 'rtdb-f
 LOGKEEPER_PORTS = {
     'rtdb-log': {'logkeeper', 'logkeeper-contract', 'logkeeper-testkit'},
     'rtdb-local-log': {'logkeeper', 'logkeeper-local'},
-    'rtdb-engine-memory': {'logkeeper', 'logkeeper-local'},
     # Both take these only behind a feature that no production build enables: `test-support` of the cell and `memory` of the
     # host. They run the keepers of the testkit in the process.
     'rtdb-cell': {'logkeeper', 'logkeeper-contract', 'logkeeper-testkit'},
     'rtdb-host': {'logkeeper', 'logkeeper-contract', 'logkeeper-testkit'},
     'rtdb-testkit': {'logkeeper-testkit'},
     'rtdb-sim': {'logkeeper-testkit'},
-    'rtdb-acceptance': {'logkeeper-testkit'},
 }
 # Band 1 edges outside the designated ports, frozen by dependency kind. Remove each as its owner cuts over.
 LOGKEEPER_BAND_ONE = {
@@ -486,7 +484,7 @@ def permits(src_crate, dst_crate, kind):
     if dst in {'ffi', 'ffi-ephemeral', 'ffi-sql'}:
         return False  # A C library is a leaf, for tests as well.
     if dst == 'local-log':
-        return False  # Only embedded opens this log, including in tests.
+        return src == 'engine-memory' and kind == 'normal'  # The embedded composition is handled above.
     if dst == 'embedded':
         return (src in {'ffi-core', 'sim'} and kind == 'normal'
                 or src in {'host', 'sim'} and kind == 'dev')

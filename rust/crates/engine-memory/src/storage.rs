@@ -3,9 +3,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use bijection_effects::{Entropy, Monotonic};
-use logkeeper::{ClusterId, GroupId, GroupRef, NodePorts, OwnerGroup, ScopeId};
-use logkeeper_local::{Key32, LocalConfig, LocalLog};
+use bijection_effects::{Entropy, Key32, Monotonic};
 use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_erasure::{CollectionParts, DomainCollection};
@@ -18,7 +16,8 @@ use rtdb_keys::{
     lineage::LineageSecrets, memory::LocalKeyService,
 };
 use rtdb_domain::{MEMORY_CELL, MEMORY_DOMAIN, MEMORY_POOL, names::{CellName, DomainName, PoolName}, placement::PoolId, storage_domain::StorageDomain};
-use rtdb_log::{Adapter, RtdbLog};
+use rtdb_local_log::{EphemeralLog, Medium as LogMedium};
+use rtdb_log::RtdbLog;
 use rtdb_maintenance::{MergeConfig, jobs::{DomainJobs, JobDispatcher, JobReply, JobRequest, JobWorkers, Renewals}};
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_store::register::{Cell, RegisterStore};
@@ -51,7 +50,7 @@ pub(super) struct Storage {
     pub(super) dispatcher: JobDispatcher,
     pub(super) entropy: Arc<dyn Entropy>,
     pub(super) monotonic: Arc<dyn Monotonic>,
-    keeper: LocalLog,
+    keeper: EphemeralLog,
 }
 
 /// The keys of the database, which end with the process.
@@ -86,29 +85,20 @@ fn unfit(what: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::INVALID_KEEPERS, format!("The log of a database in memory cannot be built: {what}"))
 }
 
-fn group() -> Result<GroupRef> {
-    let named = || {
-        Some(GroupRef { cluster: ClusterId::new(MEMORY_CELL)?, owner: GroupId::new(ScopeId::new(MEMORY_DOMAIN)?, OwnerGroup::new(MEMORY_POOL)?) })
-    };
-    named().ok_or_else(|| unfit("its names are not valid"))
-}
-
 /// Creates the log. It takes the host's clocks and randomness from `effects` alone.
-async fn create(medium: Medium, effects: &Effects, scratch: &std::path::Path) -> Result<LocalLog> {
-    let mut config = LocalConfig::new(Key32::new(random(effects.entropy().as_ref())?), group()?);
-    config.ports = NodePorts {
-        wall: Arc::clone(effects.wall()), entropy: Arc::clone(effects.entropy()), monotonic: Arc::clone(effects.monotonic()),
-    };
-    let created = match medium {
-        Medium::Scratch => LocalLog::create(&scratch.join("log"), config).await,
+async fn create(medium: Medium, effects: &Effects, scratch: &std::path::Path) -> Result<EphemeralLog> {
+    let key = Key32::new(random(effects.entropy().as_ref())?);
+    let medium = match medium {
+        Medium::Scratch => LogMedium::Directory(scratch.join("log")),
         #[cfg(feature = "sim")]
         Medium::Simulated => {
+            use rtdb_local_log::{DiskFaults, LogDisk};
+
             let seed = u64::from_be_bytes(random(effects.entropy().as_ref())?);
-            let disk = logkeeper_local::FaultDisk::new(seed, logkeeper_local::DiskFaults::NONE);
-            LocalLog::create_memory(&logkeeper_local::LocalMemory::on(Arc::new(disk)), config).await
+            LogMedium::Memory(Arc::new(LogDisk::new(seed, DiskFaults::NONE)), None)
         }
     };
-    created.map_err(|error| Anomaly::from_code(rtdb_log::errors::KEEPER_OPEN, error.to_string()))
+    EphemeralLog::create(medium, key, MEMORY_CELL, MEMORY_DOMAIN, MEMORY_POOL, effects).await
 }
 
 /// Logs each incident. An embedded database has no operator to page.
@@ -144,7 +134,7 @@ impl Storage {
         let database = uuid::Builder::from_random_bytes(random(effects.entropy().as_ref())?).into_uuid();
         let keys = Keys::open(effects).await?;
         let keeper = create(medium, effects, scratch).await?;
-        let log: Arc<dyn RtdbLog> = Arc::new(Adapter::bind(keeper.clone()));
+        let log: Arc<dyn RtdbLog> = Arc::new(keeper.backend());
 
         let domain = StorageDomain::new(MEMORY_DOMAIN)?;
         let incidents: Arc<dyn IncidentSink> = Arc::new(LoggedIncidents);
@@ -212,5 +202,22 @@ impl Storage {
     }
 
     /// Closes the files of the log. No task of the database may run any more.
-    pub(super) async fn close(&self) { self.keeper.yield_keeper().await; }
+    pub(super) async fn close(&self) { self.keeper.close().await; }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_log::RtdbLog;
+
+    use super::{Medium, create};
+
+    #[tokio::test]
+    async fn closing_the_scratch_log_releases_the_keeper_used_by_the_adapter() {
+        let scratch = tempfile::tempdir().unwrap();
+        let keeper = create(Medium::Scratch, &rtdb_effects::system::effects(), scratch.path()).await.unwrap();
+        let log = keeper.backend();
+        assert!(log.readiness().await.keepers.is_ok());
+        keeper.close().await;
+        assert!(log.readiness().await.keepers.is_err());
+    }
 }

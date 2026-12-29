@@ -1,18 +1,17 @@
 //! The client of one local log, on the runtime that drives it.
 //!
 //! The log needs no runtime around its calls, but its writers, its timers and its keeper are tasks that somebody drives. This
-//! crate is synchronous, so it owns that runtime. The caller's thread waits for each call and never polls it: inside another
+//! client is synchronous, so it owns that runtime. The caller's thread waits for each call and never polls it: inside another
 //! runtime a yield there would wake only once the caller returned. So a caller that blocks its runtime stops nothing here.
 use std::{future::Future, io, sync::{Arc, mpsc}};
 
-use bijection_effects::{Monotonic, Pause, Spawned, Task, Tick, WallTime, Work};
-use logkeeper::{ClusterId, GroupId, GroupRef, LogBackend as _, OwnerGroup};
-use logkeeper_local::{Key32, LocalConfig, LocalError, LocalLog};
-use crate::InstallationId;
+use bijection_effects::{Key32, Monotonic, Pause, Spawned, Task, Tick, WallTime, Work};
+use logkeeper::LogBackend as _;
+use logkeeper_local::{LocalError, LocalLog};
 use rtdb_value::timestamp::Timestamp;
 use tokio::runtime::{Builder, Runtime};
 
-use crate::Medium;
+use crate::{InstallationId, Medium};
 
 mod client_w33_step;
 use client_w33_step::counted_on;
@@ -153,10 +152,9 @@ impl Client {
         medium: &Medium, key: Key32, installation: InstallationId, effects: rtdb_effects::Effects, opening: Opening,
     ) -> io::Result<Self> {
         let worker = Arc::new(Worker::for_medium(medium)?);
-        let mut config = LocalConfig::new(key, group(installation)?);
-        config.ports = logkeeper::NodePorts {
-            monotonic: effects.monotonic().clone(), entropy: effects.entropy().clone(), wall: effects.wall().clone(),
-        };
+        // The embedded cluster is reserved and cannot name a hosted database.
+        let group = crate::group("rtdb-embedded", installation, "main").ok_or(io::ErrorKind::InvalidInput)?;
+        let mut config = crate::config(key, group, &effects);
         let (log, monotonic) = match medium {
             Medium::Directory(path) => {
                 let path = path.clone();
@@ -239,17 +237,6 @@ impl Client {
 fn unopened(error: LocalError) -> io::Error {
     let kind = if matches!(error, LocalError::NoSpace { .. }) { io::ErrorKind::StorageFull } else { io::ErrorKind::Other };
     io::Error::new(kind, error)
-}
-
-/// The log of every embedded database is in the one cluster that no hosted database may name.
-fn group(installation: InstallationId) -> io::Result<GroupRef> {
-    let named = || {
-        Some(GroupRef {
-            cluster: ClusterId::new("rtdb-embedded")?,
-            owner: GroupId::new(installation.0, OwnerGroup::new("main")?),
-        })
-    };
-    named().ok_or_else(|| io::ErrorKind::InvalidInput.into())
 }
 
 #[cfg(test)]

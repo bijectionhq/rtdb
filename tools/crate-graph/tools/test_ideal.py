@@ -69,6 +69,12 @@ class Architecture(unittest.TestCase):
                 self.assertFalse(ideal.permits(src, 'rtdb-local-log', kind))
             self.assertTrue(ideal.permits(src, 'rtdb-log', 'dev'))
 
+    def test_memory_engine_opens_the_local_log_only_through_its_normal_port(self):
+        for kind in ('normal', 'dev', 'build'):
+            self.assertEqual(ideal.permits('rtdb-engine-memory', 'rtdb-local-log', kind), kind == 'normal')
+            for dst in ('logkeeper', 'logkeeper-local'):
+                self.assertFalse(ideal.permits('rtdb-engine-memory', dst, kind))
+
     def test_memory_keepers_belong_only_to_log_test_support(self):
         dep = dict(name='logkeeper-testkit', kind=None, optional=True)
         features = {'test-support': ['dep:logkeeper-testkit']}
@@ -850,10 +856,10 @@ class Architecture(unittest.TestCase):
                     packages = {src: dict(dependencies=[dict(name=dst, rename='renamed', kind=kind)])
                                 for src in ideal.MAP.keys() | {'rtdb-future'}}
                     permitted = {
-                        'logkeeper': {'rtdb-log', 'rtdb-local-log', 'rtdb-engine-memory', 'rtdb-cell', 'rtdb-host'},
-                        'logkeeper-local': {'rtdb-local-log', 'rtdb-engine-memory'},
+                        'logkeeper': {'rtdb-log', 'rtdb-local-log', 'rtdb-cell', 'rtdb-host'},
+                        'logkeeper-local': {'rtdb-local-log'},
                         'logkeeper-contract': {'rtdb-log', 'rtdb-cell', 'rtdb-host'},
-                        'logkeeper-testkit': {'rtdb-log', 'rtdb-testkit', 'rtdb-sim', 'rtdb-acceptance', 'rtdb-cell', 'rtdb-host'},
+                        'logkeeper-testkit': {'rtdb-log', 'rtdb-testkit', 'rtdb-sim', 'rtdb-cell', 'rtdb-host'},
                     }.get(dst, set()) if kind != 'build' else set()
                     if kind != 'build':
                         permitted |= {src for src in packages if (kind, src, dst) in declared

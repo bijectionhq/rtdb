@@ -27,9 +27,9 @@ def clean(**extra):
          "rtdb-ffi": ([dep("rtdb-embedded")], {}),
          "rtdb-ffi-sql": ([dep("rtdb-embedded")], {}),
          "rtdb-ffi-ephemeral": ([dep("rtdb-engine-memory")], {}),
-         "rtdb-engine-memory": ([dep("rtdb-log"), dep("logkeeper"), dep("logkeeper-local")], {"sim": ["logkeeper-local/sim"]}),
-         "rtdb-embedded": ([dep("rtdb-local-log"), dep("logkeeper-local")],
-                           {"sim": ["logkeeper-local/sim"], "test-support": []}),
+         "rtdb-engine-memory": ([dep("rtdb-log"), dep("rtdb-local-log")], {"sim": ["rtdb-local-log/sim"]}),
+         "rtdb-embedded": ([dep("rtdb-local-log")], {"sim": ["rtdb-local-log/sim"], "test-support": []}),
+         "rtdb-local-log": ([dep("logkeeper"), dep("logkeeper-local")], {"sim": ["logkeeper-local/sim"]}),
          "rtdb-identity-issuer": ([dep("rtdb-identity")], {}),
          "rtdb-host": ([dep("rtdb-log"), dep("logkeeper", optional=True), dep("logkeeper-testkit", optional=True)],
                        {"cloudwatch": [], "memory": ["dep:logkeeper", "dep:logkeeper-testkit"], "sim": ["memory"]}),
@@ -253,6 +253,7 @@ class ProductionFeatures(unittest.TestCase):
         packages["rtdb-host"][0].append(dep("rtdb-engine-memory"))
         self.assertEqual(production_features.problems(meta(**packages)), [
             "rtdb-cli links the embedded engine package rtdb-engine-memory",
+            "rtdb-cli links the embedded engine package rtdb-local-log",
         ])
 
     def test_a_feature_chain_into_logkeeper_sim_is_refused_for_every_root(self):
@@ -260,6 +261,7 @@ class ProductionFeatures(unittest.TestCase):
         packages["rtdb-engine-memory"][1]["default"] = ["sim"]
         found = production_features.problems(meta(**packages))
         self.assertIn("rtdb-ffi-ephemeral reaches simulation or test feature rtdb-engine-memory/sim", found)
+        self.assertIn("rtdb-ffi-ephemeral reaches simulation or test feature rtdb-local-log/sim", found)
         self.assertIn("rtdb-ffi-ephemeral reaches simulation or test feature logkeeper-local/sim", found)
         self.assertFalse(any(problem.startswith("rtdb-cli") for problem in found))
 

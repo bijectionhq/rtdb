@@ -406,7 +406,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 
   It takes the evidence that a cell's region still answers from `rtdb-domain`, so nothing that checks a release links the log.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes.
-- Only `rtdb-embedded` opens `rtdb-local-log`.
+- Only `rtdb-embedded` and `rtdb-engine-memory` open `rtdb-local-log`.
   The replay and root tests in `rtdb-tx`, `rtdb-fold-persisted` and `rtdb-reclaim-ledger` use `rtdb-log/test-support` to commit and trim against in-memory keepers.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
 - `rtdb-keys-fs`, `rtdb-read-tiers`, `rtdb-store-fs` and `rtdb-ffi-core` use `rtdb-blob::durable` for file publication barriers.
@@ -806,7 +806,8 @@ The sole test exception is the regional recovery fixture in `rtdb-cell`, which u
   It also has the list of the acts that this product sends to storage, keys and witness with the AWS right of each, `acts`, and the table of who sends which, `storage_rights`. It opens no provider and knows no process.
 - `rtdb-engine` opens the session node of a process with the built-in side indexes and their scalars, and owns the stack size and the start-up sweep of temporary directories of such a process.
   It knows no cell, account, listener or provider, and `rtdb-host` serves its node from a cell.
-- `rtdb-engine-memory` opens one database over that node, the local log of `logkeeper-local` in memory and memory objects, with its writer and its erasure and due work, for a process that has no cell.
+- `rtdb-engine-memory` opens one database over that node and memory objects, with its writer and its erasure and due work, for a process that has no cell.
+  It drives `rtdb-local-log` on the caller's runtime over a scratch directory or, in simulation, a virtual disk.
   Only the SQL embedding and tests link it.
 - `rtdb-deploy` supplies the configured node's spec and providers, and `rtdb-host` supplies the node settings of a test cell over its own memory media.
 - `rtdb-host-config` owns the process specification, provider handles, key-home media and engine settings.
@@ -1112,10 +1113,10 @@ No build script may depend on the engine, and a dev edge grants no production ac
 Band 2 leaves only the designated `LOGKEEPER_PORTS` for normal and dev dependencies.
 `rtdb-log` uses `logkeeper` and takes the append limits and segment identifier from `logkeeper-contract`.
 It takes `logkeeper-testkit` only behind `test-support`.
-`rtdb-local-log` and `rtdb-engine-memory` use `logkeeper` and `logkeeper-local`, because each opens a log in its own process.
+`rtdb-local-log` uses `logkeeper` and `logkeeper-local` to open the in-process logs of `rtdb-embedded` and `rtdb-engine-memory`.
 `rtdb-cell` and `rtdb-host` use `logkeeper`, `logkeeper-contract` and `logkeeper-testkit` as optional dependencies: the cell only behind `test-support`, and the host only behind `memory`.
 No production build enables either feature, and `production_features.py` refuses one that links `logkeeper-testkit`.
-The remaining `logkeeper-testkit` ports are `rtdb-testkit`, `rtdb-sim` and `rtdb-acceptance`.
+The remaining `logkeeper-testkit` ports are `rtdb-testkit` and `rtdb-sim`.
 
 **Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-client-api`, `rtdb-database`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-grpc-transport`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-operator-client`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-pool-feed`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-tx-derive`, `rtdb-typed-index`, `rtdb-writer`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-dr-export`, `rtdb-flush-cut`, `rtdb-xtql`.
 
