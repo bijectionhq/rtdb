@@ -83,6 +83,29 @@ pub(super) fn earlier_restore(held: Option<u64>, at: u64) -> bool {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct RestoreMarker {
+    pub(super) cap: u64,
+    pub(super) at: u64,
+    pub(super) cap_time_micros: Option<i64>,
+}
+
+/// Keep the entire earliest marker, including the first scan's time on a tie.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match held {
+        None => out == candidate,
+        Some(first) => if first.at <= candidate.at { out == first } else { out == candidate },
+    },
+))]
+pub(super) fn first_restore(held: Option<RestoreMarker>, candidate: RestoreMarker) -> RestoreMarker {
+    match held {
+        None => candidate,
+        Some(first) => {
+            if earlier_restore(Some(first.at), candidate.at) { candidate } else { first }
+        }
+    }
+}
+
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum RestoreWindow<M> {
@@ -424,6 +447,16 @@ pub(super) fn delivery_count(limit: usize, remaining: usize) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn earliest_restore_keeps_its_own_cap_and_first_reported_time() {
+        let marker = |cap, at, cap_time_micros| RestoreMarker { cap, at, cap_time_micros };
+        let first = first_restore(None, marker(2, 9, Some(11)));
+        let earlier = first_restore(Some(first), marker(4, 7, None));
+        let tied = first_restore(Some(earlier), marker(4, 7, Some(17)));
+        let kept = first_restore(Some(tied), marker(1, 8, Some(5)));
+        assert_eq!((kept.cap, kept.at, kept.cap_time_micros), (4, 7, None));
+    }
 
     #[test]
     fn only_a_mixed_window_retries() {

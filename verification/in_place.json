@@ -6347,6 +6347,7 @@
         "rtdb_adapter_services::protocol::pages::pages_step::cut_time": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::delivery_budget": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::earlier_restore": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::first_restore": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::restore_window": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::last_commit": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::names_one_key": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
@@ -8987,6 +8988,13 @@
           "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "find": "DeliveryBudget::Retry(count / 2)",
           "replace": "DeliveryBudget::Retry(count)"
+        },
+        "pages_first_restore_tie": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::first_restore",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "if earlier_restore(Some(first.at), candidate.at) { candidate } else { first }",
+          "replace": "if candidate.at <= first.at { candidate } else { first }",
+          "defect": "A later scan of the same restore replaces the first scan's cap time."
         },
         "pages_restore_window_mixed_scan": {
           "function": "rtdb_adapter_services::protocol::pages::pages_step::restore_window",

@@ -2536,6 +2536,7 @@ rust/crates/adapter-services/src/protocol/pages.rs	project_typed_changes	shell	R
 rust/crates/adapter-services/src/protocol/pages.rs	query_work	shell	copies the counters of the work to the wire
 rust/crates/adapter-services/src/protocol/pages.rs	read_cut	shell	passes the call on with its own arguments; open callees: timed_cut_to_wire (this file)
 rust/crates/adapter-services/src/protocol/pages.rs	requires_certificate	shell	Looks up the version frame and forwards its header extension requirement or the cut refusal.
+rust/crates/adapter-services/src/protocol/pages.rs	restore_marker	shell	Copies the expired restore's cap, commit and optional timestamp into carried::restored_message.
 rust/crates/adapter-services/src/protocol/pages.rs	row_item_bytes_refusal	shell	builds the refusal of one row that is too large
 rust/crates/adapter-services/src/protocol/pages.rs	same_delivery	shell	compares the positions of two deliveries
 rust/crates/adapter-services/src/protocol/pages.rs	seal_unavailable	shell	Attaches the requested cut to the seal refusal.

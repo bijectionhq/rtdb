@@ -23,7 +23,6 @@ use rtdb_changes::changes::{
     ChangeAction, ChangeGroup, ChangeLimits, FeedEnd, KeyedSelection, LeftOut, Replaced, RowChange,
     WriterChangeCursor, group_limit, owed, retain_latest_rows,
 };
-use rtdb_query::changes::PastRestore;
 use rtdb_schema::model::{Defined, Row, TableName};
 use rtdb_changes::interest::ChangeProjection;
 use rtdb_read::read::TypedAnswer;
@@ -139,7 +138,7 @@ async fn project_change_window<A>(
     let mut touch_memory = Vec::new();
     let mut named_lines = Vec::new();
     let mut times = BTreeMap::new();
-    let mut restored: Option<(PastRestore, Option<rtdb_value::timestamp::Timestamp>)> = None;
+    let mut restored = None;
     let mut scans = Vec::new();
     for name in read.interests.tables() {
         // Each scope reads the table once: a touch it withholds or hides reaches none of that scope's interests.
@@ -186,7 +185,10 @@ async fn project_change_window<A>(
             // Each scan answers for the rows of its own table and scope: the feed passes the restore only if none of them
             // expires, and of two restores it is told the one that every scan passed.
             AdapterChanges::Restored { past, cap_time } => {
-                if pages_step::earlier_restore(restored.map(|(held, _)| held.at()), past.at()) { restored = Some((past, cap_time)); }
+                let marker = pages_step::RestoreMarker {
+                    cap: past.cap(), at: past.at(), cap_time_micros: cap_time.map(|time| time.0),
+                };
+                restored = Some(pages_step::first_restore(restored, marker));
             }
             AdapterChanges::Expired { end, time, restores } => return Err(cursor_expired(to_wire(database), end, time, restores)),
             // A place that moved owners changes where its touches were read, never which touches the page holds: interests
@@ -210,9 +212,9 @@ async fn project_change_window<A>(
     match pages_step::restore_window(restored, touched.len()) {
         RestoreWindow::Project => {}
         RestoreWindow::Retry => return Ok(ProjectedChanges::Restored),
-        RestoreWindow::Publish((past, cap_time)) => {
+        RestoreWindow::Publish(marker) => {
             return Ok(ProjectedChanges::Answer(RowChangeResponse::Restored {
-                cap: past.cap(), at: past.at(), cap_time_micros: cap_time.map(|time| time.0),
+                cap: marker.cap, at: marker.at, cap_time_micros: marker.cap_time_micros,
             }));
         }
     }
