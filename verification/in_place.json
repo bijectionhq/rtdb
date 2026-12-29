@@ -107441,6 +107441,265 @@
           "file": "rust/crates/query-operators/src/row_slice.rs",
           "find": "if requested == 0 { 1 } else { requested }",
           "replace": "if requested == 0 { 0 } else { requested }"
+        },
+        "small_batch_tiles_one_morsel": {
+          "function": "rtdb_query_operators::morsel::config::MorselConfig::balanced_morsel_ranges",
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "return self.morsel_ranges(total_rows);",
+          "replace": "return self.morsel_ranges(self.morsel_rows);",
+          "defect": "Cuts the batch to the configured morsel size even when the batch has more rows."
+        },
+        "morsel_count_uses_thread_limit": {
+          "function": "rtdb_query_operators::morsel::config::MorselConfig::morsel_count",
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "pieces(total_rows, self.step())",
+          "replace": "pieces(total_rows, if self.max_threads == 0 { 1 } else { self.max_threads })",
+          "defect": "Uses the thread limit as the number of rows per morsel."
+        },
+        "morsel_ranges_transpose_dimensions": {
+          "function": "rtdb_query_operators::morsel::config::MorselConfig::morsel_ranges",
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "tiles(total_rows, self.step())",
+          "replace": "tiles(self.step(), if total_rows == 0 { 1 } else { total_rows })",
+          "defect": "Exchanges the batch length and the tile width for nonempty batches."
+        },
+        "serial_has_no_worker": {
+          "function": "rtdb_query_operators::morsel::config::MorselConfig::serial",
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "Self::with_threads(1)",
+          "replace": "Self { max_threads: 0, morsel_rows: DEFAULT_MORSEL_ROWS, min_parallel_rows: DEFAULT_MIN_PARALLEL_ROWS }",
+          "defect": "Omits the calling thread from the serial worker count."
+        },
+        "two_workers_stay_serial": {
+          "function": "rtdb_query_operators::morsel::config::MorselConfig::should_parallelize",
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "self.effective_threads(total_rows) > 1",
+          "replace": "self.effective_threads(total_rows) > 2",
+          "defect": "Keeps a batch with two effective workers on one thread."
+        },
+        "zero_step_uses_default_size": {
+          "function": "rtdb_query_operators::morsel::config::MorselConfig::step",
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "if self.morsel_rows == 0 { 1 } else { self.morsel_rows }",
+          "replace": "if self.morsel_rows == 0 { DEFAULT_MORSEL_ROWS } else { self.morsel_rows }",
+          "defect": "Expands a zero row step to a full default morsel."
+        },
+        "parallel_threshold_resets_morsel_size": {
+          "function": "rtdb_query_operators::morsel::config::MorselConfig::with_min_parallel_rows",
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "morsel_rows: self.morsel_rows, min_parallel_rows }",
+          "replace": "morsel_rows: DEFAULT_MORSEL_ROWS, min_parallel_rows }",
+          "defect": "Resets a custom morsel width when changing the parallel threshold."
+        },
+        "morsel_width_changes_threshold": {
+          "function": "rtdb_query_operators::morsel::config::MorselConfig::with_morsel_rows",
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "min_parallel_rows: self.min_parallel_rows,",
+          "replace": "min_parallel_rows: morsel_rows,",
+          "defect": "Overwrites the parallel threshold with the requested morsel width."
+        },
+        "two_threads_collapse_to_one": {
+          "function": "rtdb_query_operators::morsel::config::MorselConfig::with_threads",
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "max_threads: if max_threads == 0 { 1 } else { max_threads },",
+          "replace": "max_threads: if max_threads <= 2 { 1 } else { max_threads },",
+          "defect": "Collapses an explicit two-worker request to one worker."
+        },
+        "empty_batch_has_a_piece": {
+          "function": "rtdb_query_operators::morsel::config::pieces",
+          "file": "rust/crates/query-operators/src/morsel/config.rs",
+          "find": "if rows == 0 { return 0; }",
+          "replace": "if rows == 0 { return 1; }",
+          "defect": "Counts a morsel for an empty batch."
+        },
+        "unbounded_slice_finishes": {
+          "function": "rtdb_query_operators::row_slice::RowSlice::is_done",
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "Some(fetch) => self.offset == 0 && fetch == 0,\n            None => false,",
+          "replace": "Some(fetch) => self.offset == 0 && fetch == 0,\n            None => self.offset == 0,",
+          "defect": "Reports an unbounded slice complete as soon as its offset is exhausted."
+        },
+        "bounded_slice_starts_at_zero": {
+          "function": "rtdb_query_operators::row_slice::RowSlice::new",
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "Self { Self { offset, fetch } }",
+          "replace": "Self { Self { offset: if fetch.is_some() { 0 } else { offset }, fetch } }",
+          "defect": "Drops the requested offset whenever a fetch count is present."
+        },
+        "slice_offset_reports_limit": {
+          "function": "rtdb_query_operators::row_slice::RowSlice::offset",
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "pub fn offset(self) -> u64 { self.offset }",
+          "replace": "pub fn offset(self) -> u64 { match self.fetch { Some(n) => n, None => self.offset } }",
+          "defect": "Reports the remaining limit as the offset of a bounded slice."
+        },
+        "passing_discards_remaining_offset": {
+          "function": "rtdb_query_operators::row_slice::RowSlice::pass",
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "self.offset = self.offset - rows;",
+          "replace": "self.offset = 0;",
+          "defect": "Clears the entire offset after skipping only part of it."
+        },
+        "equality_uses_greater_flag": {
+          "function": "rtdb_query_operators::truth_rows::Admits::admits",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "pub fn admits(self, order: Order) -> bool {\n        match order {\n            Order::Less => self.less,\n            Order::Equal => self.equal,",
+          "replace": "pub fn admits(self, order: Order) -> bool {\n        match order {\n            Order::Less => self.less,\n            Order::Equal => self.greater,",
+          "defect": "Decides equality using the flag for a greater left operand."
+        },
+        "boolean_less_includes_equal_true": {
+          "function": "rtdb_query_operators::truth_rows::Admits::bools",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "out[word] = (equal & !(a ^ b)) | (less & !a & b) | (greater & a & !b);",
+          "replace": "out[word] = (equal & !(a ^ b)) | (less & b) | (greater & a & !b);",
+          "defect": "Treats true as less than true."
+        },
+        "mirroring_flips_equality": {
+          "function": "rtdb_query_operators::truth_rows::Admits::mirrored",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "Self { less: self.greater, equal: self.equal, greater: self.less }",
+          "replace": "Self { less: self.greater, equal: !self.equal, greater: self.less }",
+          "defect": "Reversing the operands also reverses the decision for equal values."
+        },
+        "relation_uses_less_for_equal": {
+          "function": "rtdb_query_operators::truth_rows::Admits::of",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "equal: matches!(truth::compared(relation, Some(Order::Equal)), Some(true)),",
+          "replace": "equal: matches!(truth::compared(relation, Some(Order::Less)), Some(true)),",
+          "defect": "Builds the equality flag from the relation on strictly ordered operands."
+        },
+        "constant_repeats_known_mask": {
+          "function": "rtdb_query_operators::truth_rows::TruthRows::constant",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "value: filled(value, count),",
+          "replace": "value: filled(known, count),",
+          "defect": "Repeats the validity bits as values, turning constant false into true."
+        },
+        "empty_truth_is_always_definite": {
+          "function": "rtdb_query_operators::truth_rows::TruthRows::is_definite",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "pub fn is_definite(&self) -> bool { self.known.is_none() }",
+          "replace": "pub fn is_definite(&self) -> bool { self.len == 0 || self.known.is_none() }",
+          "defect": "Treats an empty column with a validity bitmap as definite."
+        },
+        "nullable_join_forces_conjunction": {
+          "function": "rtdb_query_operators::truth_rows::TruthRows::joined",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "joined_words(value, known, other, conjunctive);",
+          "replace": "joined_words(value, known, other, true);",
+          "defect": "Uses conjunction for a nullable disjunction."
+        },
+        "truth_length_counts_words": {
+          "function": "rtdb_query_operators::truth_rows::TruthRows::len",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "pub fn len(&self) -> usize { self.len }",
+          "replace": "pub fn len(&self) -> usize { self.value.len() }",
+          "defect": "Reports the number of packed words as the number of rows."
+        },
+        "negation_inverts_result_twice": {
+          "function": "rtdb_query_operators::truth_rows::TruthRows::negated",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "let after = truth::not_words(value[word], known_word(&known, word));",
+          "replace": "let after = !truth::not_words(value[word], known_word(&known, word));",
+          "defect": "Complements the negated word again, leaving known truth values unchanged."
+        },
+        "truth_test_ignores_nulls": {
+          "function": "rtdb_query_operators::truth_rows::TruthRows::passing",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "truth::test_words(value[word], known_word(&known, word), test)",
+          "replace": "truth::test_words(value[word], !0u64, test)",
+          "defect": "Treats every lane as known when evaluating a truth test."
+        },
+        "tested_rows_are_inverted": {
+          "function": "rtdb_query_operators::truth_rows::TruthRows::tested",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "Self::compared(self.passing(test), None, len)",
+          "replace": "Self::compared(self.passing(test), None, len).negated()",
+          "defect": "Returns the complement of the rows passing the test."
+        },
+        "truth_reads_first_lane": {
+          "function": "rtdb_query_operators::truth_rows::TruthRows::truth",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "known_word(&self.known, row / 64), (row % 64) as u64",
+          "replace": "known_word(&self.known, row / 64), 0u64",
+          "defect": "Reads the first lane of the selected word for every row."
+        },
+        "membership_loses_validity": {
+          "function": "rtdb_query_operators::truth_rows::TruthRows::within",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "if !absent { return Self::compared(matched, there, len); }",
+          "replace": "if !absent { return Self::compared(matched, None, len); }",
+          "defect": "Drops input nulls when the membership list has no null."
+        },
+        "intersection_selects_difference": {
+          "function": "rtdb_query_operators::truth_rows::both",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "out[word] = out[word] & right[word];",
+          "replace": "out[word] = out[word] & !right[word];",
+          "defect": "Keeps left rows excluded by the right mask."
+        },
+        "false_branch_uses_true_rows": {
+          "function": "rtdb_query_operators::truth_rows::chosen",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "out[word] = (row & yes) | (!row & no);",
+          "replace": "out[word] = (row & yes) | (row & no);",
+          "defect": "Applies both choices to true rows and discards all false rows."
+        },
+        "fill_complements_word": {
+          "function": "rtdb_query_operators::truth_rows::filled",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "while words.len() < count { words.push(word); }",
+          "replace": "while words.len() < count { words.push(!word); }",
+          "defect": "Fills each slot with the complement of the supplied word."
+        },
+        "definite_join_reuses_left": {
+          "function": "rtdb_query_operators::truth_rows::joined_definite",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "joined_word(conjunctive, sum[word], !0u64, other.value[word], !0u64)",
+          "replace": "joined_word(conjunctive, sum[word], !0u64, sum[word], !0u64)",
+          "defect": "Combines the left word with itself in a definite join."
+        },
+        "disjunction_uses_left_validity": {
+          "function": "rtdb_query_operators::truth_rows::joined_word",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "truth::or_words(value, known, other, other_known)",
+          "replace": "truth::or_words(value, known, other, known)",
+          "defect": "Evaluates both operands of OR with the left validity mask."
+        },
+        "joined_values_become_validity": {
+          "function": "rtdb_query_operators::truth_rows::joined_words",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "sure[word] = out.1;",
+          "replace": "sure[word] = out.0;",
+          "defect": "Marks a known false result as unknown by storing its value as its validity bit."
+        },
+        "known_word_inverts_bitmap": {
+          "function": "rtdb_query_operators::truth_rows::known_word",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "Some(known) => known[word],",
+          "replace": "Some(known) => !known[word],",
+          "defect": "Reverses the meaning of every explicit validity bit."
+        },
+        "packing_inverts_predicate": {
+          "function": "rtdb_query_operators::truth_rows::packed",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "let yes = test(row);",
+          "replace": "let yes = !test(row);",
+          "defect": "Sets a bit for each row rejected by the predicate."
+        },
+        "partial_truth_word_is_lost": {
+          "function": "rtdb_query_operators::truth_rows::words_for",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "if len % 64 == 0 { len / 64 } else { len / 64 + 1 }",
+          "replace": "len / 64",
+          "defect": "Omits the last word when fewer than 64 rows remain."
+        },
+        "placement_erases_prefix": {
+          "function": "rtdb_query_operators::truth_rows::placed",
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "find": "out[low] = out[low] | (word << by);",
+          "replace": "out[low] = word << by;",
+          "defect": "Overwrites rows already packed into the low bits of the destination word."
         }
       }
     },
