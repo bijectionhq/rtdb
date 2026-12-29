@@ -30,7 +30,7 @@
       "require": {
         "a rejected range reports exactly the start passed for validation": "pub fn new\\(start: u64, end: Option<u64>\\) -> Result<Self> \\{\\s*Self::checked\\(start, end\\)\\.map_err\\(\\|error\\| error\\.with_context\\(\"start\", start\\.into\\(\\)\\)\\)\\s*\\}",
         "a rejected bound reports the coordinate of the requested place": "pub fn end_bound\\(place: u32, coordinate: u64\\) -> Result<Option<u64>> \\{\\s*Self::checked_end\\(place, coordinate\\)\\.map_err\\(\\|error\\| error\\.with_context\\(\"coordinate\", coordinate\\.into\\(\\)\\)\\)\\s*\\}",
-        "a decoded hash window goes through the same range constructor": "fn try_from\\(\\(start, end\\): \\(u32, u64\\)\\) -> std::result::Result<Self, Self::Error> \\{\\s*Self::new\\(start, end\\)\\.ok_or\\(\"The hash range is outside the placement coordinate\"\\)\\s*\\}"
+        "a decoded hash window goes through the same range constructor": "fn try_from\\(bounds: \\(u32, u64\\)\\) -> std::result::Result<Self, Self::Error> \\{\\s*match Self::new\\(bounds\\.0, bounds\\.1\\) \\{\\s*Some\\(range\\) => Ok\\(range\\),\\s*None => Err\\(\"The hash range is outside the placement coordinate\"\\),\\s*\\}\\s*\\}"
       }
     },
     {

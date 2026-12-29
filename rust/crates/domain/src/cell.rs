@@ -99,7 +99,12 @@ impl KeyHashRange {
     fn into_bounds(self) -> (u32, u64) { (self.start(), self.end()) }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl From<KeyHashRange> for (u32, u64) {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.0 == range.low(), out.1 == range.high(),
+        range.stands() <==> out.0 < out.1 && out.1 <= 0x1_0000_0000,
+    ))]
     fn from(range: KeyHashRange) -> Self { range.into_bounds() }
 }
 

@@ -302,7 +302,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`reader-refuses-below-cutover-floor`](shells/reader-refuses-below-cutover-floor.json) | 1 | 0 | - | `cell` |
 | [`receipt-extension`](shells/receipt-extension.json) | 13 | 1 | - | `tx-contract`, `tx` |
 | [`receipt-handoff`](shells/receipt-handoff.json) | 8 | 1 | - | `submit`, `tx-contract`, `tx` |
-| [`receipt-namespace-encoding`](shells/receipt-namespace-encoding.json) | 4 | 0 | - | `adapter-api`, `domain`, `query`, `submit`, `trust` |
+| [`receipt-namespace-encoding`](shells/receipt-namespace-encoding.json) | 6 | 0 | - | `adapter-api`, `domain`, `query`, `submit`, `trust` |
 | [`recent-counts`](shells/recent-counts.json) | 5 | 0 | - | `effects` |
 | [`reclaim-kernel-step`](shells/reclaim-kernel-step.json) | 10 | 4 | - | `reclaim` |
 | [`reclaim-wiring`](shells/reclaim-wiring.json) | 30 | 3 | - | `erasure`, `gc`, `unit-store`, every crate |

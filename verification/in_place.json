@@ -42207,7 +42207,13 @@
       "left_out": {
         "rust/crates/domain/src/lib.rs": 1
       },
+      "impl_owners": {
+        "rust/crates/domain/src/cell.rs": {
+          "from": "impl&%3"
+        }
+      },
       "required": {
+        "rtdb_domain::cell::impl&%3::from": "rust/crates/domain/src/cell.rs",
         "rtdb_domain::keystore::key_step::fill_key": "rust/crates/domain/src/keystore/key_step.rs",
         "rtdb_domain::key_home::directory_step::pool_directory": "rust/crates/domain/src/key_home/directory_step.rs",
         "rtdb_domain::audience_step::admits": "rust/crates/domain/src/audience_step.rs",
@@ -45198,6 +45204,12 @@
           "find": "        Some(_) => (None, None),",
           "replace": "        Some(_) => (covered, census_us),",
           "defect": "Brings a region back to a version that an open erase may not have reached."
+        },
+        "hash_range_serializes_wrong_start": {
+          "function": "rtdb_domain::cell::impl&%3::from",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "range.into_bounds()",
+          "replace": "(0, range.end())"
         },
         "hash_range_truncates_upper_bound": {
           "function": "rtdb_domain::cell::hash_range::KeyHashRange::into_bounds",

@@ -240,6 +240,8 @@ impl RetryIdentity {
 impl RetryIdentity {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == Self::Perpetual(value), out.wire() == value.wire(),
+        out.valid() <==> ledger::is_perpetual(value.wire()),
+        out.valid() ==> ledger::deadline(out.wire()) == None,
     ))]
     fn from_perpetual(value: PerpetualIdentity) -> Self {
         Self::Perpetual(value)
@@ -247,6 +249,8 @@ impl RetryIdentity {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == Self::Bounded(value), out.wire() == value.wire(),
+        out.valid() <==> ledger::is_bounded(value.wire()),
+        out.valid() ==> ledger::deadline(out.wire()) == Some(Timestamp(ledger::opens(value.wire()))),
     ))]
     fn from_bounded(value: BoundedIdentity) -> Self {
         Self::Bounded(value)

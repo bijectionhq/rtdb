@@ -5,6 +5,8 @@
         "rust/crates/domain/src/retry_identity.rs"
       ],
       "require": {
+        "the bounded conversion passes the original identity to its constructor": "impl From<BoundedIdentity> for RetryIdentity \\{\\s*fn from\\(value: BoundedIdentity\\) -> Self \\{\\s*Self::from_bounded\\(value\\)\\s*\\}\\s*\\}",
+        "the perpetual conversion passes the original identity to its constructor": "impl From<PerpetualIdentity> for RetryIdentity \\{\\s*fn from\\(value: PerpetualIdentity\\) -> Self \\{\\s*Self::from_perpetual\\(value\\)\\s*\\}\\s*\\}",
         "the receipt binds the original key, domain and principal and translates only ledger refusals": "(?s)fn identity_result\\(result: std::result::Result<RetryIdentity, ledger::Invalid>\\) -> Result<RetryIdentity> \\{\\s*match result \\{\\s*Ok\\(key\\) => Ok\\(key\\),\\s*Err\\(reason\\) => Err\\(invalid\\(reason\\)\\),\\s*\\}\\s*\\}.*?pub fn receipt\\(&self, domain: &\\[u8\\], principal: &rtdb_storage_encoding::hash::Digest\\) -> Result<Self> \\{\\s*identity_result\\(receipt::derived\\(self, domain, principal\\)\\)\\s*\\}"
       }
     },
