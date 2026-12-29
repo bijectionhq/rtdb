@@ -70,6 +70,36 @@
     "proof::laws::present_is_inside_the_straddling_interval": "verification/verus/w24_c20_steps/laws.rs"
   },
   "controls": {
+    "repeat_disposal": {
+      "defect": "Require disposal again for an already disposed member.",
+      "mutate": [{"file": "verification/verus/w24_c20_steps/laws.rs", "find": "!missing_step::needs_disposal(disposed)", "replace": "missing_step::needs_disposal(disposed)"}],
+      "expect": [{"file": "verification/verus/w24_c20_steps/laws.rs", "function": "a_disposed_member_owes_neither_line", "category": "postcondition not satisfied"}]
+    },
+    "draw_by_offset": {
+      "defect": "Use the row offset as the scalar piece identifier.",
+      "mutate": [{"file": "verification/verus/w24_c20_steps/laws.rs", "find": "uniform(places, places[0].0)", "replace": "uniform(places, places[0].1)"}],
+      "expect": [{"file": "verification/verus/w24_c20_steps/laws.rs", "function": "a_scalar_draw_can_use_one_piece", "category": "postcondition not satisfied"}]
+    },
+    "collapse_cursor_headers": {
+      "defect": "Conflate an indexed scan header with a section header.",
+      "mutate": [{"file": "verification/verus/w24_c20_steps/laws.rs", "find": "!= section_step::framed(Some(index), incarnation, scope, erasures)", "replace": "== section_step::framed(Some(index), incarnation, scope, erasures)"}],
+      "expect": [{"file": "verification/verus/w24_c20_steps/laws.rs", "function": "scan_and_section_headers_are_distinct", "category": "postcondition not satisfied"}]
+    },
+    "ignore_series_width_limit": {
+      "defect": "Use the address length as its own series admission limit.",
+      "mutate": [{"file": "verification/verus/w24_c20_steps/laws.rs", "find": "series_admission_step::key_size(bytes, max)", "replace": "series_admission_step::key_size(bytes, bytes)"}],
+      "expect": [{"file": "verification/verus/w24_c20_steps/laws.rs", "function": "arrow_and_series_accept_the_same_address_width", "category": "postcondition not satisfied"}]
+    },
+    "require_finite_window": {
+      "defect": "Reject an open-ended window containing the selected instant.",
+      "mutate": [{"file": "verification/verus/w24_c20_steps/laws.rs", "find": "ensures series_admission_step::before_end(from, end)", "replace": "ensures end is Some && series_admission_step::before_end(from, end)"}],
+      "expect": [{"file": "verification/verus/w24_c20_steps/laws.rs", "function": "every_selected_instant_has_a_nonempty_window", "category": "postcondition not satisfied"}]
+    },
+    "exclude_present_at_start": {
+      "defect": "Exclude the present when it equals the lower endpoint.",
+      "mutate": [{"file": "verification/verus/w24_c20_steps/laws.rs", "find": "ensures series_admission_step::inside(now, prior, Some(next))", "replace": "ensures prior < now && series_admission_step::inside(now, prior, Some(next))"}],
+      "expect": [{"file": "verification/verus/w24_c20_steps/laws.rs", "function": "present_is_inside_the_straddling_interval", "category": "postcondition not satisfied"}]
+    },
     "w24_c20_reset_series_key": {
       "defect": "Treat the third sample as a new key and bypass the two-sample limit.",
       "mutate": [{"file": "verification/verus/w24_c20_steps/laws.rs", "find": "middle < last, true, middle, last", "replace": "middle < last, false, middle, last"}],

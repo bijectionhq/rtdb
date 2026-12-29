@@ -82,6 +82,41 @@
     "proof::laws::framing_preserves_the_signed_body": "verification/verus/w24_c16_steps/laws.rs"
   },
   "controls": {
+    "decode_every_bound_as_zero": {
+      "defect": "Decode every encoded bound as a declared zero.",
+      "mutate": [{"file": "verification/verus/w24_c16_steps/laws.rs", "find": "opened(founder_authority_step::encoded(bound)) == bound", "replace": "opened(founder_authority_step::encoded(bound)) == founder_authority_step::opened(Some(0u64))"}],
+      "expect": [{"file": "verification/verus/w24_c16_steps/laws.rs", "function": "bounds_round_trip", "category": "postcondition not satisfied"}]
+    },
+    "collapse_absent_bound": {
+      "defect": "Identify an undeclared bound with a declared zero.",
+      "mutate": [{"file": "verification/verus/w24_c16_steps/laws.rs", "find": "opened(None) != founder_authority_step::opened", "replace": "opened(None) == founder_authority_step::opened"}],
+      "expect": [{"file": "verification/verus/w24_c16_steps/laws.rs", "function": "no_declaration_is_distinct_from_declared_zero", "category": "postcondition not satisfied"}]
+    },
+    "label_micros_as_nanos": {
+      "defect": "Read the microsecond count as nanoseconds.",
+      "mutate": [{"file": "verification/verus/w24_c16_steps/laws.rs", "find": "wall_step::wall_parts(micros).1 == micros * 1_000", "replace": "wall_step::wall_parts(micros).1 == micros"}],
+      "expect": [{"file": "verification/verus/w24_c16_steps/laws.rs", "function": "wall_labels_recover_the_reading", "category": "postcondition not satisfied"}]
+    },
+    "index_counter_at_add": {
+      "defect": "Schedule a fresh counter at the addition time.",
+      "mutate": [{"file": "verification/verus/w24_c16_steps/laws.rs", "find": "== (Some(closes), true)", "replace": "== (Some(at), true)"}],
+      "expect": [{"file": "verification/verus/w24_c16_steps/laws.rs", "function": "a_new_counter_is_first_due_after_the_add", "category": "postcondition not satisfied"}]
+    },
+    "allow_revision_rollback": {
+      "defect": "Permit an immediate return to the previous revision.",
+      "mutate": [{"file": "verification/verus/w24_c16_steps/laws.rs", "find": "!owner_counters_step::advances(Some(next), first)", "replace": "owner_counters_step::advances(Some(next), first)"}],
+      "expect": [{"file": "verification/verus/w24_c16_steps/laws.rs", "function": "revisions_never_return", "category": "postcondition not satisfied"}]
+    },
+    "replay_without_namespace": {
+      "defect": "Return a replay receipt without a namespace.",
+      "mutate": [{"file": "verification/verus/w24_c16_steps/laws.rs", "find": "in_namespace_spec(None, expected), receipt) is None", "replace": "in_namespace_spec(None, expected), receipt) is Some"}],
+      "expect": [{"file": "verification/verus/w24_c16_steps/laws.rs", "function": "a_missing_namespace_cannot_authorize_replay", "category": "postcondition not satisfied"}]
+    },
+    "omit_revision_width": {
+      "defect": "Omit the eight revision bytes from the framed length.",
+      "mutate": [{"file": "verification/verus/w24_c16_steps/laws.rs", "find": "domain.len() + 8 + body.len()", "replace": "domain.len() + body.len()"}],
+      "expect": [{"file": "verification/verus/w24_c16_steps/laws.rs", "function": "framing_preserves_the_signed_body", "category": "postcondition not satisfied"}]
+    },
     "w24_c16_forget_acquisition": {
       "defect": "Keep timing the first turn after acquiring it.",
       "mutate": [{"file": "verification/verus/w24_c16_steps/laws.rs", "find": "effects_step::timed_wait(true, acquired, waiting)", "replace": "effects_step::timed_wait(true, false, waiting)"}],

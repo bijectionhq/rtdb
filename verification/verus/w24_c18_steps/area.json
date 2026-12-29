@@ -56,6 +56,41 @@
     "proof::laws::an_invalid_region_cannot_survive_as_detail": "verification/verus/w24_c18_steps/laws.rs"
   },
   "controls": {
+    "shared_directory_means_zero": {
+      "defect": "Assume matching directory names always identify partition zero.",
+      "mutate": [{"file": "verification/verus/w24_c18_steps/laws.rs", "find": "ensures a == b", "replace": "ensures a == 0 && b == 0"}],
+      "expect": [{"file": "verification/verus/w24_c18_steps/laws.rs", "function": "the_directory_distinguishes_partitions", "category": "postcondition not satisfied"}]
+    },
+    "keep_foreign_publication": {
+      "defect": "Retain a publication owned by another database.",
+      "mutate": [{"file": "verification/verus/w24_c18_steps/laws.rs", "find": "{ next } else { at }) is None", "replace": "{ next } else { at }) is Some"}],
+      "expect": [{"file": "verification/verus/w24_c18_steps/laws.rs", "function": "a_foreign_publication_is_never_kept", "category": "postcondition not satisfied"}]
+    },
+    "prefer_older_publication": {
+      "defect": "Keep the current publication when the next one is newer.",
+      "mutate": [{"file": "verification/verus/w24_c18_steps/laws.rs", "find": "{ next } else { at }) >= next", "replace": "{ at } else { next }) >= next"}],
+      "expect": [{"file": "verification/verus/w24_c18_steps/laws.rs", "function": "publication_selection_never_goes_back", "category": "postcondition not satisfied"}]
+    },
+    "transpose_clock": {
+      "defect": "Swap the two persisted clock components on read.",
+      "mutate": [{"file": "verification/verus/w24_c18_steps/laws.rs", "find": "== Ok((first, second))", "replace": "== Ok((second, first))"}],
+      "expect": [{"file": "verification/verus/w24_c18_steps/laws.rs", "function": "persisted_clock_round_trips", "category": "postcondition not satisfied"}]
+    },
+    "prefer_second_clock_error": {
+      "defect": "Let the second clock error mask the first.",
+      "mutate": [{"file": "verification/verus/w24_c18_steps/laws.rs", "find": "Err(second)) == Err(first)", "replace": "Err(second)) == Err(second)"}],
+      "expect": [{"file": "verification/verus/w24_c18_steps/laws.rs", "function": "the_first_missing_time_wins", "category": "postcondition not satisfied"}]
+    },
+    "extend_unknown_table": {
+      "defect": "Require an unknown table for an entry admitted at capacity.",
+      "mutate": [{"file": "verification/verus/w24_c18_steps/laws.rs", "find": "candidate == Some((entry, true))", "replace": "candidate == Some((entry, false))"}],
+      "expect": [{"file": "verification/verus/w24_c18_steps/laws.rs", "function": "a_full_claim_can_only_extend_a_known_table", "category": "postcondition not satisfied"}]
+    },
+    "keep_invalid_detail": {
+      "defect": "Keep regional detail after an invalid region forces broad coverage.",
+      "mutate": [{"file": "verification/verus/w24_c18_steps/laws.rs", "find": "!claim_step::broad(whole, true)) is None", "replace": "!claim_step::broad(whole, true)) is Some"}],
+      "expect": [{"file": "verification/verus/w24_c18_steps/laws.rs", "function": "an_invalid_region_cannot_survive_as_detail", "category": "postcondition not satisfied"}]
+    },
     "w24_c18_layout_single_partition": {
       "defect": "Starts the only partition at one.",
       "mutate": [

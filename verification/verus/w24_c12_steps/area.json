@@ -59,6 +59,36 @@
     "proof::kept_packets_step::needs_index": "rust/crates/writer/src/pipeline/kept_packets_step.rs"
   },
   "controls": {
+    "reuse_register_envelope": {
+      "defect": "Assign the same envelope to both registers.",
+      "mutate": [{"file": "verification/verus/w24_c12_steps/laws.rs", "find": "envelope(pool_record) != pool::envelope(!pool_record)", "replace": "envelope(pool_record) == pool::envelope(!pool_record)"}],
+      "expect": [{"file": "verification/verus/w24_c12_steps/laws.rs", "function": "the_two_registers_have_different_envelopes", "category": "postcondition not satisfied"}]
+    },
+    "recover_with_primary_key": {
+      "defect": "Recover objects with the primary key.",
+      "mutate": [{"file": "verification/verus/w24_c12_steps/laws.rs", "find": "== (objects, backup)", "replace": "== (objects, key)"}],
+      "expect": [{"file": "verification/verus/w24_c12_steps/laws.rs", "function": "recovery_uses_the_replica_region", "category": "postcondition not satisfied"}]
+    },
+    "allow_shared_bucket_name": {
+      "defect": "Allow both buckets to use the same name.",
+      "mutate": [{"file": "verification/verus/w24_c12_steps/laws.rs", "find": "!home::separate(name, name)", "replace": "home::separate(name, name)"}],
+      "expect": [{"file": "verification/verus/w24_c12_steps/laws.rs", "function": "checking_both_buckets_cannot_make_one_name_sufficient", "category": "postcondition not satisfied"}]
+    },
+    "evict_exact_fit": {
+      "defect": "Evict a packet even when the incoming bytes fit exactly.",
+      "mutate": [{"file": "verification/verus/w24_c12_steps/laws.rs", "find": "held + incoming > limit", "replace": "held + incoming >= limit"}],
+      "expect": [{"file": "verification/verus/w24_c12_steps/laws.rs", "function": "eviction_is_exactly_the_excess", "category": "postcondition not satisfied"}]
+    },
+    "exclude_pack_end": {
+      "defect": "Exclude the last position of a covered packet at the pack boundary.",
+      "mutate": [{"file": "verification/verus/w24_c12_steps/laws.rs", "find": "ensures packets::holds(start, end, at)", "replace": "ensures packets::holds(start, end, at) && at < end"}],
+      "expect": [{"file": "verification/verus/w24_c12_steps/laws.rs", "function": "a_pack_holds_every_position_of_a_covered_packet", "category": "postcondition not satisfied"}]
+    },
+    "drop_scan_cursor": {
+      "defect": "Discard the cursor of a successful point scan.",
+      "mutate": [{"file": "verification/verus/w24_c12_steps/laws.rs", "find": "Ok(cursor)) == Ok(Some(cursor))", "replace": "Ok(cursor)) == Ok(None)"}],
+      "expect": [{"file": "verification/verus/w24_c12_steps/laws.rs", "function": "a_point_scan_reports_its_cursor", "category": "postcondition not satisfied"}]
+    },
     "w24_c12_pool_domain_media_family": {
       "defect": "Routes the media register into the other namespace.",
       "mutate": [

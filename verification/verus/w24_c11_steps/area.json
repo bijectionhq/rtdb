@@ -70,6 +70,36 @@
     "proof::laws::missing_and_straddling_witnesses_owe_the_same_incident": "verification/verus/w24_c11_steps/laws.rs"
   },
   "controls": {
+    "count_before_first_root": {
+      "defect": "Check the root count before inserting the first decoded root.",
+      "mutate": [{"file": "verification/verus/w24_c11_steps/laws.rs", "find": "can_build(roots.push(root).len() as int)", "replace": "can_build(roots.len() as int)"}],
+      "expect": [{"file": "verification/verus/w24_c11_steps/laws.rs", "function": "the_first_decoded_root_establishes_a_nonempty_set", "category": "postcondition not satisfied"}]
+    },
+    "park_keeps_epoch": {
+      "defect": "Treat parking as retaining the bound reader's epoch.",
+      "mutate": [{"file": "verification/verus/w24_c11_steps/laws.rs", "find": "changed(Some(epoch), None)", "replace": "changed(Some(epoch), Some(epoch))"}],
+      "expect": [{"file": "verification/verus/w24_c11_steps/laws.rs", "function": "parking_invalidates_a_bound_reader", "category": "postcondition not satisfied"}]
+    },
+    "skip_covered_row": {
+      "defect": "Advance two positions for a single covered row.",
+      "mutate": [{"file": "verification/verus/w24_c11_steps/laws.rs", "find": "offset(Some(first), place + 1)", "replace": "offset(Some(first), place + 2)"}],
+      "expect": [{"file": "verification/verus/w24_c11_steps/laws.rs", "function": "a_covered_source_advances_one_row", "category": "postcondition not satisfied"}]
+    },
+    "erase_retains_document": {
+      "defect": "Keep a document for an admitted erase.",
+      "mutate": [{"file": "verification/verus/w24_c11_steps/laws.rs", "find": "retained(false, true) == Some(false)", "replace": "retained(false, true) == Some(true)"}],
+      "expect": [{"file": "verification/verus/w24_c11_steps/laws.rs", "function": "an_admitted_erase_is_retained_without_a_document", "category": "postcondition not satisfied"}]
+    },
+    "late_at_deadline": {
+      "defect": "Report lateness when the lower bound equals the deadline.",
+      "mutate": [{"file": "verification/verus/w24_c11_steps/laws.rs", "find": "<==> lower > deadline", "replace": "<==> lower >= deadline"}],
+      "expect": [{"file": "verification/verus/w24_c11_steps/laws.rs", "function": "a_late_incident_requires_a_strict_lower_bound", "category": "postcondition not satisfied"}]
+    },
+    "missing_is_late": {
+      "defect": "Report a missing witness as definitely late.",
+      "mutate": [{"file": "verification/verus/w24_c11_steps/laws.rs", "find": "judgment(deadline, None), true, false) == Some(false)", "replace": "judgment(deadline, None), true, false) == Some(true)"}],
+      "expect": [{"file": "verification/verus/w24_c11_steps/laws.rs", "function": "missing_and_straddling_witnesses_owe_the_same_incident", "category": "postcondition not satisfied"}]
+    },
     "w24_c11_charge_erase_bytes": {
       "defect": "Charge document bytes for an erase.",
       "mutate": [{"file": "verification/verus/w24_c11_steps/laws.rs", "find": "histories_step::event_charge(overhead, if put { bytes } else { 0 })", "replace": "histories_step::event_charge(overhead, bytes)"}],
