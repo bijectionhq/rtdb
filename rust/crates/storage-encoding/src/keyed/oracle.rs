@@ -6298,3 +6298,212 @@ pub(super) fn pop_step(
 pub(super) fn overshoot(len: usize, counts: (usize, usize, usize)) -> bool {
     counts.0 == len && counts.1 == len && counts.2 == len
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (remaining == opposite && (if skip < len { remaining + skip + 1 == len } else { remaining == 0 })),
+))]
+pub(super) fn cursor_balance(len: usize, skip: usize, remaining: usize, opposite: usize) -> bool {
+    remaining == opposite && remaining == if skip < len { len - skip - 1 } else { 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((current is Some) == (skip < len) && (previous is Some) == (skip + 1 < len)
+        && (previous is Some ==> previous->Some_0 < current->Some_0)),
+))]
+pub(super) fn reverse_neighbor(len: usize, skip: usize, current: Option<u32>, previous: Option<u32>) -> bool {
+    match (current, previous) {
+        (Some(k), Some(p)) => skip < len && len - skip > 1 && p < k,
+        (Some(_), None) => skip < len && len - skip == 1,
+        (None, None) => skip >= len,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (below <= through && through <= below + 1
+        && hit == (if below == through { None } else { Some(key) })
+        && (if below == through { selected is Some ==> key < selected->Some_0 } else { selected == hit })),
+))]
+pub(super) fn singleton_position(
+    key: u32, below: usize, through: usize, selected: Option<u32>, hit: Option<u32>,
+) -> bool {
+    if below == through {
+        return hit.is_none() && match selected { Some(k) => key < k, None => true };
+    }
+    below < through && through - below == 1 && hit == Some(key) && selected == hit
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (fourth is Some ==> first is Some && first->Some_0 + 3 <= fourth->Some_0),
+))]
+pub(super) fn page_distance(first: Option<u32>, fourth: Option<u32>) -> bool {
+    match (first, fourth) {
+        (Some(a), Some(b)) => a < b && b - a >= 3,
+        (_, None) => true,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == after && equal && held is Some && observed == held),
+))]
+pub(super) fn refused_duplicate(
+    before: usize, after: usize, equal: bool, held: Option<u32>, observed: Option<u32>,
+) -> bool {
+    equal && before == after && observed.is_some() && observed == held
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match last { None => visited == 0, Some(k) => visited > 0 && lo as int + visited == k }),
+))]
+pub(super) fn scan_last_rank(lo: i32, visited: usize, last: Option<i32>) -> bool {
+    match last {
+        None => visited == 0,
+        Some(k) => visited > 0 && k as i128 - lo as i128 == visited as i128,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit { None => next is None, Some(k) => k <= hi
+        && (if k == hi { next is None } else { next is Some && next->Some_0 == k + 1 }) }),
+))]
+pub(super) fn scan_successor(hit: Option<i32>, next: Option<i32>, hi: i32) -> bool {
+    match (hit, next) {
+        (None, None) => true,
+        (Some(k), None) => k == hi,
+        (Some(k), Some(n)) => k < hi && n == k + 1,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match (first, last) { (None, None) => true, (Some(a), Some(b)) => low < a && a <= b && b <= high, _ => false }),
+))]
+pub(super) fn interval_edges(low: u32, high: u32, first: Option<u32>, last: Option<u32>) -> bool {
+    match (first, last) {
+        (Some(a), Some(b)) => a > low && b >= a && high >= b,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved is Some && (removed is Some ==> removed == saved)
+        && (removed is None ==> key == u32::MAX && remaining == 2)),
+))]
+pub(super) fn snapshot_take(key: u32, saved: Option<u32>, removed: Option<u32>, remaining: usize) -> bool {
+    saved.is_some() && match removed {
+        Some(_) => removed == saved,
+        None => key == u32::MAX && remaining == 2,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank <= len && (previous is Some) == (rank > 0) && (next is Some) == (rank < len)
+        && (previous is Some ==> previous->Some_0 < key) && (next is Some ==> key < next->Some_0)),
+))]
+pub(super) fn detached_neighbors(
+    key: u32, rank: usize, len: usize, previous: Option<u32>, next: Option<u32>,
+) -> bool {
+    let left = match previous { Some(k) => rank > 0 && k < key, None => rank == 0 };
+    let right = match next { Some(k) => rank < len && k > key, None => rank == len };
+    left && right
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hits { 0 => first is None && second is None && last is None && previous is None,
+        1 => first is Some && first == last && second is None && previous is None,
+        2 => first is Some && second is Some && first == previous && second == last,
+        3 => first == Some(i64::MIN) && second == Some(0i64) && previous == second && last == Some(i64::MAX),
+        _ => false }),
+))]
+pub(super) fn time_reverse_pair(
+    hits: usize, first: Option<i64>, second: Option<i64>, last: Option<i64>, previous: Option<i64>,
+) -> bool {
+    match hits {
+        0 => first.is_none() && second.is_none() && last.is_none() && previous.is_none(),
+        1 => first.is_some() && first == last && second.is_none() && previous.is_none(),
+        2 => first.is_some() && second.is_some() && first == previous && second == last,
+        3 => first == Some(i64::MIN) && second == Some(0) && previous == second && last == Some(i64::MAX),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == left && after == right
+        && (left is Some && right is Some ==> (left->Some_0).0 < (right->Some_0).0)),
+))]
+pub(super) fn split_seam(
+    before: Option<(u32, u32)>, after: Option<(u32, u32)>, left: Option<(u32, u32)>, right: Option<(u32, u32)>,
+) -> bool {
+    let ordered = match (left, right) { (Some(a), Some(b)) => a.0 < b.0, _ => true };
+    ordered && left == before && right == after
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (below + suffix == len && suffix > 0 && selected is Some && selected == held),
+))]
+pub(super) fn alias_position(
+    below: usize, suffix: usize, len: usize, selected: Option<u32>, held: Option<u32>,
+) -> bool {
+    below < len && suffix == len - below && held.is_some() && selected == held
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((previous is Some ==> previous->Some_0 < item)
+        && (if removing { at_rank is Some ==> item < at_rank->Some_0 } else { at_rank == Some(item) })),
+))]
+pub(super) fn set_edit_position(item: u32, removing: bool, at_rank: Option<u32>, previous: Option<u32>) -> bool {
+    let lower = match previous { Some(k) => k < item, None => true };
+    lower && if removing {
+        match at_rank { Some(k) => item < k, None => true }
+    } else { at_rank == Some(item) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == 1 && added && alias && original && !sibling),
+))]
+pub(super) fn tag_reentry(added: bool, size: usize, original: bool, alias: bool, sibling: bool) -> bool {
+    added && original && alias && !sibling && size == 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == 1 && after == before && displaced && equal),
+))]
+pub(super) fn borrowed_displacement(before: usize, after: usize, displaced: bool, equal: bool) -> bool {
+    displaced && equal && before == after && after == 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (tree == shared && native == shared && equal && present == inserting && (present ==> tree > 0)),
+))]
+pub(super) fn set_adapter_state(
+    tree: usize, native: usize, shared: usize, equal: bool, present: bool, inserting: bool,
+) -> bool {
+    equal && tree == native && native == shared && inserting == present && (!present || tree > 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (prior == current && current <= after && before == after + (if removed { 1int } else { 0int })),
+))]
+pub(super) fn set_snapshot_rank(before: usize, after: usize, removed: bool, prior: usize, current: usize) -> bool {
+    prior == current && current <= after && after <= before && before - after == if removed { 1 } else { 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (left == 1 && right == 1 && combined == (if equal { 1int } else { 2int })),
+))]
+pub(super) fn union_snapshot(left: usize, right: usize, combined: usize, equal: bool) -> bool {
+    left == 1 && right == 1 && if equal { combined == 1 } else { combined == 2 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (remaining == 0 && low is Some && last is Some && high is Some
+        && low->Some_0 < last->Some_0 && last->Some_0 < high->Some_0),
+))]
+pub(super) fn pop_order(low: Option<u32>, high: Option<u32>, last: Option<u32>, remaining: usize) -> bool {
+    match (low, high, last) {
+        (Some(a), Some(b), Some(c)) => remaining == 0 && a < c && c < b,
+        _ => false,
+    }
+}
