@@ -85,6 +85,38 @@ pub(crate) fn erase_image(position: u64, floor: u64, units: usize) -> EraseImage
     else { EraseImage::UnitsOnly }
 }
 
+/// Only a put carries an identifier cell to decode.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    is_put ==> out == column,
+    !is_put ==> out is None,
+))]
+pub(crate) fn put_column<T>(column: Option<T>, is_put: bool) -> Option<T> {
+    if is_put { column } else { None }
+}
+
+/// Entries after the floor still have readers even when their row has disappeared.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    at <= floor ==> out == reached,
+    at > floor ==> out is None,
+))]
+pub(crate) fn index_candidate<T>(reached: Option<T>, at: u64, floor: u64) -> Option<T> {
+    if advances(at, floor) { None } else { reached }
+}
+
+/// Look up the decoded row among surviving keys, or the original entry among surviving places.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    row matches Some(key) ==> out == (keys, key),
+    row is None ==> out == (places, entry),
+))]
+pub(crate) fn index_target<S, K>(keys: S, places: S, row: Option<K>, entry: K) -> (S, K) {
+    match row { Some(key) => (keys, key), None => (places, entry) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count > 0))]
+pub(crate) fn checkpoint_stream(count: usize) -> bool {
+    count != 0
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (sequence == expected && ordinal == slot)))]
 pub(crate) fn image_tip(sequence: u64, ordinal: u32, expected: u64, slot: u32) -> bool {
     sequence == expected && ordinal == slot

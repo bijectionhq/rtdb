@@ -65,7 +65,11 @@
     "proof::fold_step::activation_stage": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::activation_batch": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::definition_changed": "rust/crates/embedded/src/fold_step.rs",
-    "proof::fold_step::table_check_version": "rust/crates/embedded/src/fold_step.rs"
+    "proof::fold_step::table_check_version": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::put_column": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::index_candidate": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::index_target": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::checkpoint_stream": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
     "embedded_retained": {
@@ -965,6 +969,74 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "table_check_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_put_column": {
+      "defect": "Reads an identifier cell from a non-put event.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "if is_put { column } else { None }",
+          "replace": "column"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "put_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_index_candidate": {
+      "defect": "Preserves stale entries exactly at the retained floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "if advances(at, floor) { None } else { reached }",
+          "replace": "if at >= floor { None } else { reached }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "index_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_index_target": {
+      "defect": "Checks a decoded row against place entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(key) => (keys, key), None => (places, entry)",
+          "replace": "Some(key) => (places, key), None => (places, entry)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "index_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_checkpoint_stream": {
+      "defect": "Drops the only surviving event from a checkpoint table.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    count != 0\n",
+          "replace": "    count > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "checkpoint_stream",
           "category": "postcondition not satisfied"
         }
       ]

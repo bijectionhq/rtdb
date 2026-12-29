@@ -152,20 +152,19 @@ impl Unnamed {
 
     fn covers(&self, index: &LiveTable, name: &TableRef, event: &PageEvent) -> Result<bool> {
         let Some((kind, indexed)) = Index::named(name) else { return Ok(false) };
-        let Some((keys, places)) = self.kept.get(&indexed.table_ref()) else { return Ok(false) };
-        if fold_step::advances(event.header().version().transaction_version().0, self.floor) { return Ok(false); }
+        let reached = self.kept.get(&indexed.table_ref());
+        let at = event.header().version().transaction_version().0;
+        let Some((keys, places)) = fold_step::index_candidate(reached, at, self.floor) else { return Ok(false) };
         let Some(entry) = put_id(event, index)? else { return Ok(false) };
-        Ok(match kind.row_of(&entry) {
-            Some(row) => !keys.contains(&row),
-            None => !places.contains(&entry),
-        })
+        let (survivors, target) = fold_step::index_target(keys, places, kind.row_of(&entry), entry);
+        Ok(!survivors.contains(&target))
     }
 }
 
 /// The storage key that a put is stored under. A typed table and its indexes store it as bytes.
 fn put_id(event: &PageEvent, table: &LiveTable) -> Result<Option<Vec<u8>>> {
     let header = event.header();
-    let Some(ty) = table.column_types().get("_id").filter(|_| header.op == EventOp::Put) else { return Ok(None) };
+    let Some(ty) = fold_step::put_column(table.column_types().get("_id"), header.op == EventOp::Put) else { return Ok(None) };
     Ok(match event.put_cell("_id", ty)?.into_owned() { Value::Binary(key) => Some(key), _ => None })
 }
 
@@ -178,7 +177,7 @@ impl Table {
                 if !unnamed.covers(table, name, &event)? { events.push(event); }
             }
         }
-        let stream = if events.is_empty() {
+        let stream = if !fold_step::checkpoint_stream(events.len()) {
             None
         } else {
             let rows = IndexBatch::copy_page_events(&events, table.column_types(), memory)?;
@@ -233,7 +232,7 @@ fn table_writes(tables: BTreeMap<TableRef, Table>, version: Version, memory: &Ar
             rows.insert(version.0, vec![]);
         }
         for (position, events) in rows {
-            let batch = if events.is_empty() { None } else {
+            let batch = if !fold_step::checkpoint_stream(events.len()) { None } else {
                 Some(IndexBatch::copy_page_events(&events, &table.types, memory)?)
             };
             let write = TableWrite::new(table.types.clone(), batch).with_declarations(table.declarations.clone())
