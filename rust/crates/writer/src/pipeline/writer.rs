@@ -3341,8 +3341,13 @@ impl Writes<'_> {
     }
 
     pub(super) async fn settle_on_exit(&mut self) -> Result<()> {
-        if self.database.authority().is_err() { return Ok(()); }
-        self.database.erasure_work().finish_owed_erasure().await
+        let Ok(epoch) = self.database.authority() else { return Ok(()) };
+        let erased = self.database.erasure_work().finish_owed_erasure().await;
+        if let Err(error) = self.database.archive_feed(epoch).archive(Lsn(u64::MAX)).await {
+            tracing::warn!(database = %self.database.options.database, code = %error.code.name,
+                "Kept log packets were not archived on writer exit");
+        }
+        erased
     }
 
     fn published_witnessed_lo(&self) -> Result<Option<Timestamp>> {
