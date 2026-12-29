@@ -1382,54 +1382,58 @@ impl Committed {
         let database = codec.database_id();
         let mut next = replay_step::first_unread(verify.map(|at| at.0), self.head.0)
             .map(Lsn).ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Failed)?;
-        let mut fenced_retries = 0u32;
-        let yield_once = || {
-            let mut yielded = false;
-            std::future::poll_fn(move |cx| {
-                if yielded {
-                    std::task::Poll::Ready(())
-                } else {
-                    yielded = true;
-                    cx.waker().wake_by_ref();
-                    std::task::Poll::Pending
-                }
-            })
-        };
-        'scan: loop {
-            let mut frames = match log.read(database, next, end) {
-                Ok(frames) => frames,
-                Err(StorageRefusal::Fenced) if fenced_retries < 32 => {
-                    let stop = stopped(log, database, next, StorageRefusal::Fenced.anomaly()).await;
-                    if matches!(stop, WarmStop::Trimmed(_)) { return Err(stop); }
-                    fenced_retries += 1;
-                    yield_once().await;
-                    continue 'scan;
-                }
-                Err(refusal) => return Err(stopped(log, database, next, refusal.anomaly()).await),
-            };
-            while next <= end {
-                let frame = match next_frame(&mut frames, next, StorageRefusal::Transient).await {
-                    Ok(frame) => frame,
-                    Err(StorageRefusal::Fenced) if fenced_retries < 32 => {
-                        let stop = stopped(log, database, next, StorageRefusal::Fenced.anomaly()).await;
-                        if matches!(stop, WarmStop::Trimmed(_)) { return Err(stop); }
-                        fenced_retries += 1;
-                        yield_once().await;
-                        continue 'scan;
-                    }
-                    Err(refusal) => return Err(stopped(log, database, next, refusal.anomaly()).await),
-                };
-                fenced_retries = 0;
-                if let Some(at) = verify.take() {
-                    self.compare_anchor(LogView { log, codec }, at, &frame, verify).await?;
-                } else {
-                    self.apply_frame(LogView { log, codec }, next, &frame).await?;
-                }
-                if next == end { break; }
-                next = next.next().ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Failed)?;
+        let mut stream = None;
+        while let Some(frame) = Self::scan_frame(log, database, next, end, &mut stream).await? {
+            if let Some(at) = verify.take() {
+                self.compare_anchor(LogView { log, codec }, at, &frame, verify).await?;
+            } else {
+                self.apply_frame(LogView { log, codec }, next, &frame).await?;
             }
-            return Ok(());
+            if next == end { break; }
+            next = next.next().ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Failed)?;
         }
+        Ok(())
+    }
+
+    async fn scan_frame(
+        log: &dyn RtdbLog, database: DatabaseId, next: Lsn, end: Lsn, stream: &mut Option<rtdb_log::Frames>,
+    ) -> std::result::Result<Option<Frame>, WarmStop> {
+        let mut retries = 0;
+        loop {
+            let refusal = match Self::read_scan_frame(log, database, next, end, stream).await {
+                Ok(frame) => return Ok(frame),
+                Err(refusal) => refusal,
+            };
+            let fenced = matches!(refusal, StorageRefusal::Fenced);
+            let stop = stopped(log, database, next, refusal.anomaly()).await;
+            retries = replay_step::retry_scan(fenced, matches!(stop, WarmStop::Trimmed(_)), retries).ok_or(stop)?;
+            Self::yield_once().await;
+            *stream = None;
+        }
+    }
+
+    async fn yield_once() {
+        let mut yielded = false;
+        std::future::poll_fn(move |cx| {
+            if yielded {
+                std::task::Poll::Ready(())
+            } else {
+                yielded = true;
+                cx.waker().wake_by_ref();
+                std::task::Poll::Pending
+            }
+        }).await;
+    }
+
+    async fn read_scan_frame(
+        log: &dyn RtdbLog, database: DatabaseId, next: Lsn, end: Lsn, stream: &mut Option<rtdb_log::Frames>,
+    ) -> std::result::Result<Option<Frame>, StorageRefusal> {
+        let frames = match stream {
+            Some(frames) => frames,
+            None => stream.insert(log.read(database, next, end)?),
+        };
+        if next > end { return Ok(None); }
+        next_frame(frames, next, StorageRefusal::Transient).await.map(Some)
     }
 
     async fn compare_anchor(

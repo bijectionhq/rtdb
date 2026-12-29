@@ -5032,7 +5032,12 @@ class WriterShellTests(ShellCase):
             (release, "ReplayError::extension(state, at, end, kind)", "ReplayError::extension(state, end, end, kind)"),
             (release, "replay_order::resume(self.head.0, end.0, pending_anchor)", "replay_order::Resume::Current"),
             (scan, "replay_step::read_position(next.0, at.0)", "true"),
-            (scan, "next_frame(&mut frames, next, StorageRefusal::Transient)", "next_frame(&mut frames, end, StorageRefusal::Transient)"),
+            (scan, "let mut retries = 0;", "let mut retries = 1;"),
+            (scan, "matches!(refusal, StorageRefusal::Fenced)", "true"),
+            (scan, "matches!(stop, WarmStop::Trimmed(_))", "false"),
+            (scan, "Self::yield_once().await;", ""),
+            (scan, "*stream = None;", ""),
+            (scan, "next_frame(frames, next, StorageRefusal::Transient)", "next_frame(frames, end, StorageRefusal::Transient)"),
             (scan, "self.apply_frame(LogView { log, codec }, next, &frame)", "self.apply_frame(LogView { log, codec }, end, &frame)"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (mutant,))

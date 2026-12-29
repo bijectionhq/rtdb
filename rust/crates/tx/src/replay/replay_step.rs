@@ -11,6 +11,14 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// One budget per unread position, shared by open and poll (RTDB.Recovery.FencedScan.retry_prefix).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if fenced && !trimmed && used < 32 { Some((used + 1) as u32) } else { None },
+))]
+pub(super) fn retry_scan(fenced: bool, trimmed: bool, used: u32) -> Option<u32> {
+    if fenced && !trimmed && used < 32 { Some(used + 1) } else { None }
+}
+
 /// Whether a failed replay carries a seeded state that a later replay can resume from.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

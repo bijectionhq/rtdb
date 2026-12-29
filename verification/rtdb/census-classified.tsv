@@ -31295,7 +31295,9 @@ rust/crates/tx/src/replay.rs	retained_entries	shell	thin orchestration shell del
 rust/crates/tx/src/replay.rs	root_cover	shell	maps the coverage of an admitted cut to the cover of its root
 rust/crates/tx/src/replay.rs	root_reader_pin	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	rooted_catalog	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	read_scan_frame	shell	Reuses the open stream or opens the requested range and polls through next_frame only within the inclusive bound.
 rust/crates/tx/src/replay.rs	scan	shell	Starts at first_unread and sends each ordered frame to anchor comparison or application through the inclusive target.
+rust/crates/tx/src/replay.rs	scan_frame	shell	Checks the installed root on either refusal and yields once before reopening only when retry_scan grants another attempt.
 rust/crates/tx/src/replay.rs	seal	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	section_family	shell	Checks the frame against the prepared transition, segment and genesis evidence before dispatch.
 rust/crates/tx/src/replay.rs	seeded_chain	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
@@ -31314,6 +31316,7 @@ rust/crates/tx/src/replay.rs	undecided_through_head	shell	thin orchestration she
 rust/crates/tx/src/replay.rs	validate_publication	shell	Applies catalog events against the rooted prefix, retry floor and compaction horizon.
 rust/crates/tx/src/replay.rs	verify_branch_prefix	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	verify_unchanged_head	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	yield_once	shell	Performs the wake, pending and ready polls of RTDB.Recovery.FencedScan.turn on the caller's task.
 rust/crates/tx/src/replay/compared.rs	compare_head	shell	Collects the erase sets and formats the head and notice comparisons.
 rust/crates/tx/src/replay/compared.rs	differences	shell	Runs both replay reads from the bounded starting position and propagates uncollected failures.
 rust/crates/tx/src/replay/compared.rs	row_difference	shell	Formats the two ordered set differences with their counts and first examples.

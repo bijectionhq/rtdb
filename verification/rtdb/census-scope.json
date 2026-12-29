@@ -208,7 +208,7 @@
     }
   },
   "schedule": {
-    "rust/crates/tx/src/replay.rs::scan": {
+    "rust/crates/tx/src/replay.rs::yield_once": {
       "test": "rust/crates/tx/src/replay/log_tests/fenced.rs::fenced_scan_yields_once_per_retry_until_trim_or_exhaustion"
     },
     "rust/crates/wire/src/whole_stream.rs::poll": {
