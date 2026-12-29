@@ -2030,14 +2030,14 @@ rust/crates/ffi-core/src/fault.rs	rust/crates/ffi-core	out-of-scope+test	16	0	0	
 rust/crates/ffi-core/src/handles.rs	rust/crates/ffi-core	out-of-scope+test	47	0	0	0	0	0	0	0	47	0	0	0	-
 rust/crates/ffi-core/src/held.rs	rust/crates/ffi-core	out-of-scope+test	9	0	0	0	0	0	0	0	9	0	0	0	-
 rust/crates/ffi-core/src/keystore.rs	rust/crates/ffi-core	out-of-scope+test	18	0	0	0	0	0	0	0	18	0	0	0	-
-rust/crates/ffi-core/src/lib.rs	rust/crates/ffi-core	out-of-scope+test	31	0	0	0	0	0	0	0	31	0	0	0	-
+rust/crates/ffi-core/src/lib.rs	rust/crates/ffi-core	out-of-scope+test	37	0	0	0	0	0	0	0	37	0	0	0	-
 rust/crates/ffi-core/src/region.rs	rust/crates/ffi-core	out-of-scope+test	19	0	0	0	0	0	0	0	19	0	0	0	-
-rust/crates/ffi-core/src/slots.rs	rust/crates/ffi-core	out-of-scope	27	0	0	0	0	0	0	0	27	0	0	0	-
+rust/crates/ffi-core/src/slots.rs	rust/crates/ffi-core	out-of-scope	30	0	0	0	0	0	0	0	30	0	0	0	-
 rust/crates/ffi-core/src/sql.rs	rust/crates/ffi-core	out-of-scope	30	0	0	0	0	0	0	0	30	0	0	0	-
 rust/crates/ffi-core/src/sql/session.rs	rust/crates/ffi-core	out-of-scope	9	0	0	0	0	0	0	0	9	0	0	0	-
 rust/crates/ffi-core/src/sql/settings.rs	rust/crates/ffi-core	out-of-scope+test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/ffi-core/src/statement.rs	rust/crates/ffi-core	out-of-scope+test	35	0	0	0	0	0	0	0	35	0	0	0	-
-rust/crates/ffi-core/src/tests.rs	rust/crates/ffi-core	test	98	0	0	0	0	0	0	0	98	0	0	0	-
+rust/crates/ffi-core/src/tests.rs	rust/crates/ffi-core	test	99	0	0	0	0	0	0	0	99	0	0	0	-
 rust/crates/ffi-core/tests/abi_v8_conformance.rs	rust/crates/ffi-core	test	19	0	0	0	0	0	0	0	19	0	0	0	-
 rust/crates/ffi-core/tests/common/mod.rs	rust/crates/ffi-core	test	35	0	0	0	0	0	0	0	35	0	0	0	-
 rust/crates/ffi-core/tests/directory_sql.rs	rust/crates/ffi-core	test	4	0	0	0	0	0	0	0	4	0	0	0	-
