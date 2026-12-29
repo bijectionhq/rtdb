@@ -363,26 +363,31 @@ fn funded_pages(source: &dyn rtdb_plan::LiteralPageSource) -> Option<&FundedPage
 }
 
 impl rtdb_plan::LiteralPageSource for FundedPages {
-    fn page_count(&self) -> usize { self.0.len() }
+    fn page_count(&self) -> usize { literals_step::page_count(&self.0) }
 
     fn rows(&self, page: usize) -> usize {
-        self.0.get(page).map_or(0, |batch| batch.as_record_batch().num_rows())
+        let batch = literals_step::page_at(&self.0, page);
+        literals_step::page_extent(batch.map(|batch| batch.as_record_batch().num_rows()))
     }
 
     fn columns(&self, page: usize) -> usize {
-        self.0.get(page).map_or(0, |batch| batch.as_record_batch().num_columns())
+        let batch = literals_step::page_at(&self.0, page);
+        literals_step::page_extent(batch.map(|batch| batch.as_record_batch().num_columns()))
     }
 
     fn value(&self, page: usize, row: usize, column: usize) -> Result<Value> {
         let missing = || invalid(crate::errors::PAGE_SOURCE, "Missing literal cell");
-        let batch = self.0.get(page).ok_or_else(missing)?.as_record_batch();
-        let field = batch.schema_ref().fields().get(column).ok_or_else(missing)?;
-        rtdb_columnar::read_value(field, batch.columns().get(column).ok_or_else(missing)?.as_ref(), row)
+        let batch = literals_step::page_at(&self.0, page).ok_or_else(missing)?.as_record_batch();
+        let (field, array) = literals_step::page_column(batch.schema_ref().fields(), batch.columns(), column)
+            .ok_or_else(missing)?;
+        rtdb_columnar::read_value(field, array.as_ref(), row)
     }
 
     fn same_pages(&self, other: &dyn rtdb_plan::LiteralPageSource) -> bool {
-        funded_pages(other).is_some_and(|other| self.0.iter().map(|page| page.as_record_batch())
-            .eq(other.0.iter().map(|page| page.as_record_batch())))
+        literals_step::same_pages_step(funded_pages(other), |other| {
+            self.0.iter().map(|page| page.as_record_batch())
+                .eq(other.0.iter().map(|page| page.as_record_batch()))
+        })
     }
 }
 

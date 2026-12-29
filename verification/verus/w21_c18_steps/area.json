@@ -32,6 +32,11 @@
     "proof::literals_step::literal_offset": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::measure_cell": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::packing": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::page_count": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::page_at": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::page_extent": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::page_column": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::same_pages_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::row_width": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::gather_cell": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::plan_gather": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -448,6 +453,91 @@
         "function": "field_bytes",
         "category": "postcondition not satisfied"
       }]
+    },
+    "literal_page_count": {
+      "defect": "An occupied source reports no pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "    pages.len()\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "page_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "literal_page_at": {
+      "defect": "The first page is inaccessible.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "if page < page_count(pages) {",
+          "replace": "if page > 0 && page < page_count(pages) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "page_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "literal_page_extent": {
+      "defect": "A missing page reports one row or column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "match extent { Some(n) => n, None => 0 }",
+          "replace": "match extent { Some(n) => n, None => 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "page_extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "literal_page_column": {
+      "defect": "Every field reads the first array.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Some((&fields[column], &arrays[column]))",
+          "replace": "Some((&fields[column], &arrays[0]))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "page_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "literal_same_pages_step": {
+      "defect": "A foreign source compares equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Some(source) => compare(source), None => false",
+          "replace": "Some(source) => compare(source), None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "same_pages_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w21_c18_literals_row_width": {
       "defect": "Admits short rows.",

@@ -24638,9 +24638,11 @@ rust/crates/query-operators/src/literals.rs	borrowed_cell	shell	Checks the non-n
 rust/crates/query-operators/src/literals.rs	bound_table_cell	shell	Projects plain Arrow parameters and supplies the declared type comparison to cell_type_step
 rust/crates/query-operators/src/literals.rs	bound_values_nulls	shell	Visits same-type parameter cells with cancellation and returns the null count from measure_cell under the signed offset limit.
 rust/crates/query-operators/src/literals.rs	cell_payload	shell	Reads validity before the Arrow UTF-8 or binary length and reports no variable payload for fixed width cells.
+rust/crates/query-operators/src/literals.rs	columns	shell	Projects the Arrow column count from page_at and applies page_extent for absent pages.
 rust/crates/query-operators/src/literals.rs	compatible_rows	shell	Feeds the Arrow layouts of each row to gather_row and gather_cell with cancellation
 rust/crates/query-operators/src/literals.rs	fill_columns	shell	Prepares cells in row order and follows evaluate_step to retain funded inputs or evaluate and charge the value
 rust/crates/query-operators/src/literals.rs	finish_columns	shell	Packs each gathered or evaluated column or retains the borrowed cell backing and releases scratch before append
+rust/crates/query-operators/src/literals.rs	funded_pages	shell	Downcasts the erased literal source to the concrete funded Arrow page owner.
 rust/crates/query-operators/src/literals.rs	gather_column	shell	Supplies gather_step with funded Arrow builders and appends the column selected by plan_gather
 rust/crates/query-operators/src/literals.rs	gather_measure	shell	Folds measure_cell over admitted cells, polling cancellation before each payload lookup
 rust/crates/query-operators/src/literals.rs	literal_cell	shell	Borrows the value from a literal expression and declines other variants.
@@ -24653,7 +24655,10 @@ rust/crates/query-operators/src/literals.rs	pack_cells	shell	Supplies pack_step 
 rust/crates/query-operators/src/literals.rs	pending_columns	shell	Reserves scratch_bytes_step before probe_step and allocates the scratch capacity and input mode selected by pending_step
 rust/crates/query-operators/src/literals.rs	plain_field	shell	Supplies physical equality, extension metadata and the supported primitive kinds to plain_arrow
 rust/crates/query-operators/src/literals.rs	prepared_rows	shell	Prepares parameters in row order and compares the program result with the declared parameter type
+rust/crates/query-operators/src/literals.rs	rows	shell	Projects the Arrow row count from page_at and applies page_extent for absent pages.
+rust/crates/query-operators/src/literals.rs	same_pages	shell	Supplies the concrete source and ordered Arrow batch comparison to same_pages_step.
 rust/crates/query-operators/src/literals.rs	supports_literal_rows	shell	Checks row_width and literal membership and delegates column compatibility to scalar_result_type
+rust/crates/query-operators/src/literals.rs	value	shell	Maps missing page_at or page_column results to the page source anomaly and delegates row decoding to read_value.
 rust/crates/query-operators/src/mark.rs	absorb_build_key	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
 rust/crates/query-operators/src/mark.rs	append_candidate_batch	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
 rust/crates/query-operators/src/mark.rs	append_keyed_candidate	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step

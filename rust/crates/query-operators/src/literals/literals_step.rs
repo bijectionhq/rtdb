@@ -531,9 +531,78 @@ pub(super) fn pending_step<T>(rows: usize, gathered: Option<usize>) -> (usize, C
     (capacity, input)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == pages@.len(),
+))]
+pub(super) fn page_count<T>(pages: &[T]) -> usize {
+    pages.len()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> page < pages@.len(),
+    out matches Some(batch) ==> page < pages@.len() && *batch == pages@[page as int],
+))]
+pub(super) fn page_at<T>(pages: &[T], page: usize) -> Option<&T> {
+    if page < page_count(pages) { Some(&pages[page]) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    extent is None ==> out == 0,
+    extent matches Some(n) ==> out == n,
+))]
+pub(super) fn page_extent(extent: Option<usize>) -> usize {
+    match extent { Some(n) => n, None => 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (column < fields@.len() && column < arrays@.len()),
+    out matches Some((field, array)) ==> (
+        column < fields@.len() && column < arrays@.len()
+        && *field == fields@[column as int] && *array == arrays@[column as int]
+    ),
+))]
+pub(super) fn page_column<'a, F, A>(
+    fields: &'a [F], arrays: &'a [A], column: usize,
+) -> Option<(&'a F, &'a A)> {
+    if column < fields.len() && column < arrays.len() {
+        Some((&fields[column], &arrays[column]))
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires other matches Some(source) ==> call_requires(compare, (source,)),
+    ensures
+        other is None ==> !out,
+        other matches Some(source) ==> call_ensures(compare, (source,), out),
+))]
+pub(super) fn same_pages_step<T, F: FnOnce(T) -> bool>(other: Option<T>, compare: F) -> bool {
+    match other { Some(source) => compare(source), None => false }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_pages_have_zero_extent_and_no_cells() {
+        let pages = [3, 7];
+        assert_eq!(page_count(&pages), 2);
+        assert_eq!(page_extent(page_at(&pages, 1).copied()), 7);
+        assert_eq!(page_extent(page_at(&pages, 2).copied()), 0);
+        assert_eq!(page_at(&pages, usize::MAX), None);
+        assert_eq!(page_column(&pages, &[5, 9], 1), Some((&7, &9)));
+        assert_eq!(page_column(&pages, &[5], 1), None);
+        assert_eq!(page_column(&[3], &pages, 1), None);
+    }
+
+    #[test]
+    fn only_funded_sources_reach_ordered_page_comparison() {
+        assert!(!same_pages_step(None::<usize>, |_| panic!()));
+        assert!(same_pages_step(Some([1, 2]), |pages| pages == [1, 2]));
+        assert!(!same_pages_step(Some([2, 1]), |pages| pages == [1, 2]));
+    }
 
     #[test]
     fn only_empty_input_skips_inventory_and_live_widths_must_fit() {
