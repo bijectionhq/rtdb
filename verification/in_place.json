@@ -55413,6 +55413,76 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "section_pin_wrong_request": {
+          "function": "rtdb_fold_persisted::sections::plain::HistoryPinRequestRefused::payload",
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "write_one(self.request)",
+          "replace": "write_one([0u8; 32])",
+          "defect": "Encode every refused pin request with the same digest."
+        },
+        "section_pin_loses_digest_tail": {
+          "function": "rtdb_fold_persisted::sections::plain::HistoryPinRequestRefused::read_payload",
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "let request = read_one(bytes)?;",
+          "replace": "let mut request: [u8; 32] = read_one(bytes)?;\n        request[31] = 0;",
+          "defect": "Clear the last byte of a decoded pin request."
+        },
+        "section_window_uses_millis": {
+          "function": "rtdb_fold_persisted::sections::plain::HistoryWindow::payload",
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "write_one(self.micros)",
+          "replace": "write_one(self.micros / 1000)",
+          "defect": "Encode the retention window in milliseconds."
+        },
+        "section_window_truncates": {
+          "function": "rtdb_fold_persisted::sections::plain::HistoryWindow::read_payload",
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "let micros = read_one(bytes)?;",
+          "replace": "let micros = read_one::<u64>(bytes)? % 4_294_967_296u64;",
+          "defect": "Truncate a decoded retention window to 32 bits."
+        },
+        "section_floor_omits_position": {
+          "function": "rtdb_fold_persisted::sections::plain::HistoryFloorRaised::payload",
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "write_two(self.position.0, self.time)",
+          "replace": "write_two(0u64, self.time)",
+          "defect": "Write the floor at position zero regardless of the batch."
+        },
+        "section_floor_loses_time": {
+          "function": "rtdb_fold_persisted::sections::plain::HistoryFloorRaised::read_payload",
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "Ok(Self { position: Version(position), time })",
+          "replace": "Ok(Self { position: Version(position), time: time / 1000 })",
+          "defect": "Scale down the decoded batch time by a factor of a thousand."
+        },
+        "section_puncture_wrong_version": {
+          "function": "rtdb_fold_persisted::sections::plain::Punctured::payload",
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "write_two(self.issuer.0, self.erase.0)",
+          "replace": "write_two(self.issuer.0, 0u64)",
+          "defect": "Record every puncture at erase version zero."
+        },
+        "section_puncture_loses_issuer": {
+          "function": "rtdb_fold_persisted::sections::plain::Punctured::read_payload",
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "let (issuer, erase) = read_two(bytes)?;",
+          "replace": "let (_, erase): ([u8; 16], u64) = read_two(bytes)?;\n        let issuer = [0u8; 16];",
+          "defect": "Attribute a decoded puncture to the zero database identifier."
+        },
+        "section_coverage_swapped_bounds": {
+          "function": "rtdb_fold_persisted::sections::plain::RootCovered::payload",
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "write_three(self.publication, self.through, self.root)",
+          "replace": "write_three(self.through, self.publication, self.root)",
+          "defect": "Exchange the publication and the last covered position on write."
+        },
+        "section_coverage_includes_publication": {
+          "function": "rtdb_fold_persisted::sections::plain::RootCovered::read_payload",
+          "file": "rust/crates/fold-persisted/src/sections/plain.rs",
+          "find": "Ok(Self { publication, through, root })",
+          "replace": "Ok(Self { publication, through: publication, root })",
+          "defect": "Extend decoded coverage to include the publication itself."
+        },
         "read_set_live_runs_drop_wait_charge": {
           "function": "rtdb_fold_persisted::persisted::read_set::live_runs::Charged::of",
           "file": "rust/crates/fold-persisted/src/persisted/read_set/live_runs.rs",
@@ -127156,6 +127226,69 @@
         "rust/crates/read/src/read/point_ids.rs"
       ],
       "controls": {
+        "cursor_reject_leading_zero": {
+          "function": "rtdb_read::query::binding::same_digest",
+          "file": "rust/crates/read/src/query/binding.rs",
+          "find": "    same\n}",
+          "replace": "    same && held[0] != 0\n}",
+          "defect": "Reject equal cursor digests that start with a zero byte."
+        },
+        "cursor_foreign_as_ended": {
+          "function": "rtdb_read::query::binding::at_cut",
+          "file": "rust/crates/read/src/query/binding.rs",
+          "find": "        Taken::OtherDatabase\n",
+          "replace": "        Taken::Ended\n",
+          "defect": "Classify a foreign database cursor as an expired local read."
+        },
+        "cursor_resume_ended": {
+          "function": "rtdb_read::query::binding::goes_on",
+          "file": "rust/crates/read/src/query/binding.rs",
+          "find": "Taken::OtherDatabase | Taken::Ended => false,",
+          "replace": "Taken::OtherDatabase => false,\n        Taken::Ended => same_digest(held.1, read.1),",
+          "defect": "Resume an ended read when its digest still matches."
+        },
+        "cursor_wrong_approximate_seal": {
+          "function": "rtdb_read::query::binding::ranking",
+          "file": "rust/crates/read/src/query/binding.rs",
+          "find": "if same_digest(seal, approximate) { return Ranking::Approximate; }",
+          "replace": "if same_digest(as_asked, approximate) { return Ranking::Approximate; }",
+          "defect": "Compare the approximate ranking against the requested ranking instead of the cursor seal."
+        },
+        "cursor_unbounded_place": {
+          "function": "rtdb_read::query::binding::row_named",
+          "file": "rust/crates/read/src/query/binding.rs",
+          "find": "row.0.len() == 0 || row.0.len() > most || row.1.len() == 0",
+          "replace": "row.0.len() == 0 || row.1.len() == 0",
+          "defect": "Accept a place longer than the key part limit."
+        },
+        "decimal_count_scales": {
+          "function": "rtdb_read::query::group_total::decimal_sum::DecimalGroup::contributors",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "self.total.contributors() as i64",
+          "replace": "self.rows.len() as i64",
+          "defect": "Count allocated scale slots as contributing rows."
+        },
+        "decimal_half_charge": {
+          "function": "rtdb_read::query::group_total::decimal_sum::DecimalGroup::extra_bytes",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "self.rows.len() as u64 * 8",
+          "replace": "self.rows.len() as u64 * 4",
+          "defect": "Charge four bytes for each eight-byte row count."
+        },
+        "decimal_growth_skips_zero": {
+          "function": "rtdb_read::query::group_total::decimal_sum::DecimalGroup::growth",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "else if scale > self.scale { (scale as u64 + 1) * 8 }",
+          "replace": "else if scale > self.scale { scale as u64 * 8 }",
+          "defect": "Omit scale zero when allocating the first table for a finer scale."
+        },
+        "decimal_implicit_rows_everywhere": {
+          "function": "rtdb_read::query::group_total::decimal_sum::DecimalGroup::rows_of",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "if scale == self.scale { self.contributors() } else { 0 }",
+          "replace": "self.contributors()",
+          "defect": "Credit the implicit contributor count to every scale."
+        },
         "names_keyed_allow_decimal": {
           "function": "rtdb_read::query::names::keyed",
           "file": "rust/crates/read/src/query/names.rs",
@@ -166752,6 +166885,55 @@
         "rtdb_tx::record_codec::record_frame::decode": "rust/crates/tx/src/record_codec/record_frame.rs"
       },
       "controls": {
+        "answer_single_returns_envelope": {
+          "function": "rtdb_tx::transact::answer::single",
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "    Some((tag, body))\n}",
+          "replace": "    Some((tag, input))\n}",
+          "defect": "Return the entire tagged field as its own body."
+        },
+        "answer_zero_refusal": {
+          "function": "rtdb_tx::transact::answer::outcome",
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "if code == 0 || code > i32::MAX as u64",
+          "replace": "if code > i32::MAX as u64",
+          "defect": "Admit a refusal with code zero."
+        },
+        "answer_applied_as_refusal": {
+          "function": "rtdb_tx::transact::answer::adapter",
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "(10, body) => Some(Adapter::Applied(body)),",
+          "replace": "(10, body) => Some(Adapter::Refused(body)),",
+          "defect": "Report an applied adapter result as a refusal."
+        },
+        "answer_replays_branch": {
+          "function": "rtdb_tx::transact::answer::open_decision",
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "let (branch, next) = submessage::split(input, 34)?;\n    Some((outcome(branch)?, next))",
+          "replace": "let (branch, _) = submessage::split(input, 34)?;\n    Some((outcome(branch)?, branch))",
+          "defect": "Return the decision body in place of its unconsumed suffix."
+        },
+        "answer_erasure_loses_sign_bit": {
+          "function": "rtdb_tx::transact::answer::erasure",
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "Some((Some(varint::unzigzag(code)), rest))",
+          "replace": "Some((Some((code / 2) as i64), rest))",
+          "defect": "Discard the zigzag sign bit and decode negative erasure times as nonnegative."
+        },
+        "answer_wrong_attachment_tag": {
+          "function": "rtdb_tx::transact::answer::attached",
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "if input.is_empty() || input[0] != 66 {",
+          "replace": "if input.is_empty() || input[0] != 48 {",
+          "defect": "Look for the erasure tag when deciding whether to read an adapter attachment."
+        },
+        "answer_one_trailing_byte": {
+          "function": "rtdb_tx::transact::answer::split",
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "if !tail.is_empty() { return None; }",
+          "replace": "if tail.len() > 1 { return None; }",
+          "defect": "Accept a stray byte after the final receipt field."
+        },
         "tx_visit_head_at_origin": {
           "function": "rtdb_tx::replay::visit::Visited::head",
           "file": "rust/crates/tx/src/replay/visit.rs",
