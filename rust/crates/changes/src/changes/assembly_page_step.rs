@@ -24,8 +24,8 @@ pub enum Refused {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Work {
-    pub(super) bytes: usize,
-    pub(super) items: usize,
+    pub bytes: usize,
+    pub items: usize,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

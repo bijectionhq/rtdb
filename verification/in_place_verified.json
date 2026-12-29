@@ -1197,26 +1197,27 @@
       }
     },
     "rust/crates/changes": {
-      "source": "a278b12500d5332f178179b6d1dccc98e4b0d636fc50a35d74d48ecfffe0a5b5",
+      "source": "d88f9d1c21b716a99566f7f717c0cbdae8c9da600db825e63efebfa25fe7154b",
       "functions": {
         "rust/crates/changes/src/changes/after_erase.rs": {
           "20": "rtdb_changes::changes::after_erase::after_erase"
         },
         "rust/crates/changes/src/changes/assembly_page_step.rs": {
-          "88": "rtdb_changes::changes::assembly::assembly_page_step::counted",
-          "94": "rtdb_changes::changes::assembly::assembly_page_step::range_bytes",
-          "107": "rtdb_changes::changes::assembly::assembly_page_step::within",
-          "120": "rtdb_changes::changes::assembly::assembly_page_step::charge",
-          "132": "rtdb_changes::changes::assembly::assembly_page_step::charge_page",
-          "140": "rtdb_changes::changes::assembly::assembly_page_step::cursor_moves",
-          "151": "rtdb_changes::changes::assembly::assembly_page_step::seam",
-          "164": "rtdb_changes::changes::assembly::assembly_page_step::next_group",
-          "183": "rtdb_changes::changes::assembly::assembly_page_step::pays",
-          "192": "rtdb_changes::changes::assembly::assembly_page_step::closes",
-          "202": "rtdb_changes::changes::assembly::assembly_page_step::continues_tail",
-          "212": "rtdb_changes::changes::assembly::assembly_page_step::meets_tail",
-          "224": "rtdb_changes::changes::assembly::assembly_page_step::tail_work",
-          "230": "rtdb_changes::changes::assembly::assembly_page_step::standing"
+          "34": "rtdb_changes::changes::assembly::assembly_page_step::Work::default",
+          "94": "rtdb_changes::changes::assembly::assembly_page_step::counted",
+          "100": "rtdb_changes::changes::assembly::assembly_page_step::range_bytes",
+          "113": "rtdb_changes::changes::assembly::assembly_page_step::within",
+          "126": "rtdb_changes::changes::assembly::assembly_page_step::charge",
+          "138": "rtdb_changes::changes::assembly::assembly_page_step::charge_page",
+          "146": "rtdb_changes::changes::assembly::assembly_page_step::cursor_moves",
+          "157": "rtdb_changes::changes::assembly::assembly_page_step::seam",
+          "170": "rtdb_changes::changes::assembly::assembly_page_step::next_group",
+          "189": "rtdb_changes::changes::assembly::assembly_page_step::pays",
+          "198": "rtdb_changes::changes::assembly::assembly_page_step::closes",
+          "208": "rtdb_changes::changes::assembly::assembly_page_step::continues_tail",
+          "218": "rtdb_changes::changes::assembly::assembly_page_step::meets_tail",
+          "230": "rtdb_changes::changes::assembly::assembly_page_step::tail_work",
+          "236": "rtdb_changes::changes::assembly::assembly_page_step::standing"
         },
         "rust/crates/changes/src/changes/change_page_step.rs": {
           "27": "rtdb_changes::changes::page::change_page_step::whole_entry",
