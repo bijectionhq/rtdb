@@ -13345,6 +13345,27 @@
         "rtdb_bounds::bound::addresses::block_key_of": "rust/crates/bounds/src/bound/addresses.rs"
       },
       "controls": {
+        "peak_excludes_start": {
+          "function": "rtdb_bounds::bound::timeline::scan::an_instant_stands_as_high",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "ensures scan.from.0 <= t, !scan.is_past(At(t)), quantity(run, t) == scan.answers(),",
+          "replace": "ensures scan.from.0 < t, !scan.is_past(At(t)), quantity(run, t) == scan.answers(),",
+          "defect": "Exclude a peak attained only at the first instant."
+        },
+        "peak_strictly_above_every_instant": {
+          "function": "rtdb_bounds::bound::timeline::scan::no_instant_stands_higher",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "ensures quantity(run + rest, t) <= scan.answers(),",
+          "replace": "ensures quantity(run + rest, t) < scan.answers(),",
+          "defect": "Reject equality at an instant attaining the maximum."
+        },
+        "scan_overstates_peak": {
+          "function": "rtdb_bounds::bound::timeline::scan::scanned",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "ensures greatest(list, scan.from, scan.to, scan.answers()),",
+          "replace": "ensures greatest(list, scan.from, scan.to, scan.answers() + 1),",
+          "defect": "Report a maximum one unit above the attained peak."
+        },
         "timeline_changes_reader": {
           "function": "rtdb_bounds::bound::timeline::tree::Timeline::new",
           "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
@@ -18851,6 +18872,34 @@
         "rtdb_cell::peer::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
       },
       "controls": {
+        "director_rejects_empty_start": {
+          "function": "rtdb_cell::maintenance::due_runner::director::nothing_runs_at_first",
+          "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+          "find": "ensures <Director<K, H> as Law<DirectorNews<K, H, S>, DirectorStart<K, H, S>>>::holds(director, Multiset::empty()),",
+          "replace": "ensures !(<Director<K, H> as Law<DirectorNews<K, H, S>, DirectorStart<K, H, S>>>::holds(director, Multiset::empty())),",
+          "defect": "Reject an empty set of running operations at startup."
+        },
+        "director_requires_active_read": {
+          "function": "rtdb_cell::maintenance::due_runner::director::one_of_each",
+          "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+          "find": "tally(running, reads()) <= 1,",
+          "replace": "tally(running, reads()) == 1,",
+          "defect": "Require a directory read even when the director is idle."
+        },
+        "erase_uses_dot_separator": {
+          "function": "rtdb_cell::maintenance::marker_token::erase_shape",
+          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "find": "token[16] == 45u8,",
+          "replace": "token[16] == 46u8,",
+          "defect": "Separate the position and erase kind with a dot."
+        },
+        "scope_id_one_byte_short": {
+          "function": "rtdb_cell::maintenance::marker_token::scope_shape",
+          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "find": "id.len() == 93,",
+          "replace": "id.len() == 92,",
+          "defect": "Shorten the scope identifier by one byte."
+        },
         "wait_doubles_at_zero": {
           "function": "rtdb_cell::agent::wait_step::twice_is_positive",
           "file": "rust/crates/cell/src/agent/wait_step.rs",
@@ -27168,6 +27217,20 @@
         "rtdb_cell_membership::routing::routing_step::within_ttl": "rust/crates/cell-membership/src/routing_step.rs"
       },
       "controls": {
+        "resting_rejects_empty_rounds": {
+          "function": "rtdb_cell_membership::membership::rounds::nothing_runs_at_first",
+          "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+          "find": "ensures rounds.holds(Multiset::empty()),",
+          "replace": "ensures !rounds.holds(Multiset::empty()),",
+          "defect": "Reject the empty running set for resting membership."
+        },
+        "membership_requires_active_round": {
+          "function": "rtdb_cell_membership::membership::rounds::one_round",
+          "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+          "find": "ensures running.len() <= 1,",
+          "replace": "ensures running.len() == 1,",
+          "defect": "Require a running round even at rest."
+        },
         "a_kept_discovery_is_dropped": {
           "function": "rtdb_cell_membership::membership::rounds::Rounds::turn",
           "file": "rust/crates/cell-membership/src/membership/rounds.rs",
@@ -85134,6 +85197,41 @@
         "rtdb_geometry::pattern_step::takes": "rust/crates/geometry/src/pattern_step.rs"
       },
       "controls": {
+        "swap_preserves_orientation": {
+          "function": "rtdb_geometry::arcs::signs::swapped",
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "ensures (s.turn)(x, z, y) == -(s.turn)(x, y, z),",
+          "replace": "ensures (s.turn)(x, z, y) == (s.turn)(x, y, z),",
+          "defect": "Preserve the turn sign when exchanging two vertices."
+        },
+        "second_turn_keeps_sign": {
+          "function": "rtdb_geometry::arcs::signs::four_turns",
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "(s.turn)(c, b, d) == -(s.turn)(c, d, b),",
+          "replace": "(s.turn)(c, b, d) == (s.turn)(c, d, b),",
+          "defect": "Keep the sign when reversing the second triangle."
+        },
+        "curve_decodes_orientation": {
+          "function": "rtdb_geometry::cells::curve::a_step_is_read_back",
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "find": "quadrant_of(orientation, step_to(orientation, quadrant)) == quadrant,",
+          "replace": "quadrant_of(orientation, step_to(orientation, quadrant)) == orientation,",
+          "defect": "Decode a step to the orientation instead of its quadrant."
+        },
+        "s2_visits_quadrant_two_early": {
+          "function": "rtdb_geometry::cells::curve::the_order_is_that_of_s2",
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "find": "quadrant_of(0, 2) == 3 && quadrant_of(0, 3) == 2,",
+          "replace": "quadrant_of(0, 2) == 2 && quadrant_of(0, 3) == 3,",
+          "defect": "Exchange the last two quadrants in the initial orientation."
+        },
+        "extension_loses_class": {
+          "function": "rtdb_geometry::spatial_index::sought::class_stays_sought",
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "ensures class_sought(after, class, cover),",
+          "replace": "ensures !class_sought(after, class, cover),",
+          "defect": "Lose a covered class when extending the search ranges."
+        },
         "descendants_repeat_first_cell": {
           "function": "rtdb_geometry::spatial_index::sought::append_below",
           "file": "rust/crates/geometry/src/spatial_index/sought.rs",
@@ -140143,6 +140241,27 @@
         "rtdb_restore_plan::word_run::begin": "rust/crates/restore-plan/src/word_run.rs"
       },
       "controls": {
+        "show_unregistered_head": {
+          "function": "rtdb_restore_plan::expose_run::ExposeRun::shows_only_a_registered_head",
+          "file": "rust/crates/restore-plan/src/expose_run.rs",
+          "find": "ensures stored(), registered(),",
+          "replace": "ensures stored(), !registered(),",
+          "defect": "Show a stored head before registration."
+        },
+        "release_before_word": {
+          "function": "rtdb_restore_plan::give_up_run::GiveUpRun::no_mark_goes_before_the_word",
+          "file": "rust/crates/restore-plan/src/give_up_run.rs",
+          "find": "ensures open(), worded(),",
+          "replace": "ensures open(), !worded(),",
+          "defect": "Release the mark before recording the word."
+        },
+        "mark_disarmed_round": {
+          "function": "rtdb_restore_plan::mark_run::MarkRun::no_mark_without_its_due",
+          "file": "rust/crates/restore-plan/src/mark_run.rs",
+          "find": "ensures bare(round), armed(round),",
+          "replace": "ensures bare(round), !armed(round),",
+          "defect": "Mark a round without arming its due."
+        },
         "attempt_releases_before_send": {
           "function": "rtdb_restore_plan::attempt_run::begin",
           "file": "rust/crates/restore-plan/src/attempt_run.rs",
@@ -188637,6 +188756,111 @@
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
       },
       "controls": {
+        "birth_requires_self_edge": {
+          "function": "rtdb_writer::pipeline::cut_evidence::births_run::stays",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "find": "ensures reached(child, child),",
+          "replace": "ensures born(child, child),",
+          "defect": "Require a direct self birth for a zero-step path."
+        },
+        "birth_path_reversed": {
+          "function": "rtdb_writer::pipeline::cut_evidence::births_run::goes_on",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "find": "ensures reached(child, source),",
+          "replace": "ensures reached(source, child),",
+          "defect": "Reverse the extended path from child to ancestor."
+        },
+        "finish_before_decision": {
+          "function": "rtdb_writer::pipeline::erasure::finish_run::the_log_is_judged_after_the_last_append",
+          "file": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+          "find": "ensures decided(),",
+          "replace": "ensures !decided(),",
+          "defect": "Finish erasure while the log is undecided."
+        },
+        "mark_wrong_position": {
+          "function": "rtdb_writer::pipeline::erasure::owed_run::the_mark_comes_last",
+          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
+          "find": "ensures at == run.aim().at, may_mark(run.aim()),",
+          "replace": "ensures at != run.aim().at, may_mark(run.aim()),",
+          "defect": "Place the mark at a different position from the erase."
+        },
+        "close_excludes_exact_mark": {
+          "function": "rtdb_writer::pipeline::erasure::owed_run::a_publication_stands_until_the_mark",
+          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
+          "find": "ensures exists|mark: u64| run.aim().at <= mark && #[trigger] marked(mark),",
+          "replace": "ensures exists|mark: u64| run.aim().at < mark && #[trigger] marked(mark),",
+          "defect": "Exclude a mark at the exact position of the erase."
+        },
+        "append_unpublishable_job": {
+          "function": "rtdb_writer::pipeline::flush::derived_run::only_a_publishable_job_is_appended",
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "ensures publishable(at),",
+          "replace": "ensures !publishable(at),",
+          "defect": "Append a derived job that cannot be published."
+        },
+        "ledgers_before_lease": {
+          "function": "rtdb_writer::pipeline::flush::derived_run::the_ledgers_are_read_last",
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "ensures settled(at), judged(at), sound(at), claimed(at), leased(at),",
+          "replace": "ensures settled(at), judged(at), sound(at), claimed(at), !leased(at),",
+          "defect": "Read the ledgers without a lease."
+        },
+        "drop_without_armed_floor": {
+          "function": "rtdb_writer::pipeline::flush::drain_run::a_segment_goes_only_below_a_published_root",
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "run.aim() is Floor ==> armed(at),",
+          "replace": "run.aim() is Floor ==> !armed(at),",
+          "defect": "Drop a segment under an unarmed floor."
+        },
+        "register_over_lost_floor": {
+          "function": "rtdb_writer::pipeline::flush::root_place::a_root_is_registered_over_its_floor",
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "find": "ensures floor_stands(), outlasts(),",
+          "replace": "ensures !floor_stands(), outlasts(),",
+          "defect": "Register a root after its floor has fallen."
+        },
+        "put_unprotected_ticket": {
+          "function": "rtdb_writer::pipeline::flush::root_place::no_object_goes_before_its_name",
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "find": "ensures protects(ticket),",
+          "replace": "ensures !protects(ticket),",
+          "defect": "Write an object with an unprotected ticket."
+        },
+        "append_overtaken_root": {
+          "function": "rtdb_writer::pipeline::flush::root_run::an_overtaken_root_is_not_appended",
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "find": "ensures exists|root: Named| #[trigger] holds(stored, root) && current(root),",
+          "replace": "ensures exists|root: Named| #[trigger] holds(stored, root) && !current(root),",
+          "defect": "Require an appended root to be stale."
+        },
+        "cover_with_job_owed": {
+          "function": "rtdb_writer::pipeline::flush::root_run::a_root_that_is_owed_a_job_stays_withheld",
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "find": "ensures landed(at, root), !owing(root),",
+          "replace": "ensures landed(at, root), owing(root),",
+          "defect": "Cover a landed root with a job still owed."
+        },
+        "append_erase_without_due": {
+          "function": "rtdb_writer::pipeline::writer::commit_run::an_erase_is_appended_only_under_its_due",
+          "file": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
+          "find": "ensures due_stands(),",
+          "replace": "ensures !due_stands(),",
+          "defect": "Append an erase without its outstanding due."
+        },
+        "checkpoint_from_idle": {
+          "function": "rtdb_writer::pipeline::writer::cut_action::checkpoint_follows_files",
+          "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+          "find": "cut_next(phase, event) == Some(CutPhase::Checkpoint) ==> !(phase is Idle),",
+          "replace": "cut_next(phase, event) == Some(CutPhase::Checkpoint) ==> (phase is Idle),",
+          "defect": "Enter checkpoint directly from idle."
+        },
+        "sparse_misses_matching_slot": {
+          "function": "rtdb_writer::pipeline::writer::stages::sparse::lookup_exact",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
+          "find": "lookup(rows, slot) == Some(rows[i]),",
+          "replace": "lookup(rows, slot) == None,",
+          "defect": "Return no receipt for a matching version slot."
+        },
         "handoff_denies_callback_result": {
           "function": "rtdb_writer::pipeline::writer::asked::handed",
           "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
