@@ -17,7 +17,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`adapter-erase`](shells/adapter-erase.json) | 12 | 0 | - | `adapter-services`, `database`, `query`, `writer` |
 | [`adapter-evidence`](shells/adapter-evidence.json) | 45 | 0 | - | `adapter-api`, `client`, `frame-evidence` |
 | [`adapter-judge-step`](shells/adapter-judge-step.json) | 29 | 0 | - | `adapter-services`, `query`, `submit`, `tx` |
-| [`adapter-read-witness`](shells/adapter-read-witness.json) | 19 | 0 | - | `adapter-api`, `client-api`, `client` |
+| [`adapter-read-witness`](shells/adapter-read-witness.json) | 20 | 0 | - | `adapter-api`, `client-api`, `client` |
 | [`adapter-window`](shells/adapter-window.json) | 4 | 0 | - | `query`, `submit`, `tx` |
 | [`adopted-census`](shells/adopted-census.json) | 16 | 0 | - | `erase-ledger`, `fold-persisted`, `tx`, `writer` |
 | [`adopted-replay`](shells/adopted-replay.json) | 3 | 0 | - | `tx` |
@@ -340,16 +340,16 @@ Every section after this one records what became of an earlier law at the commit
 | [`s3e-typed-refusals`](shells/s3e-typed-refusals.json) | 18 | 0 | - | `cell`, `fold-persisted`, `history`, `rust/proto`, `tx`, `wire`, `writer` |
 | [`scalar-list-reads`](shells/scalar-list-reads.json) | 12 | 0 | - | `storage-encoding` |
 | [`scalar-trace`](shells/scalar-trace.json) | 34 | 1 | - | `cell-membership`, `eval`, `geometry`, `host`, `index`, `lang`, `pgwire`, `plan`, `query-operators`, `query-scan`, `query`, `scalar`, `sql-indexes`, `sql`, `storage-encoding`, `text`, `value`, `verification/rtdb` |
-| [`scan-page-window-proof`](shells/scan-page-window-proof.json) | 1 | 0 | - | `frame-evidence` |
+| [`scan-page-window-proof`](shells/scan-page-window-proof.json) | 2 | 0 | - | `frame-evidence` |
 | [`scan`](shells/scan.json) | 21 | 5 | - | `fold-core`, `fold-persisted`, `query-scan` |
 | [`scope-mail-deleted`](shells/scope-mail-deleted.json) | 1 | 1 | - | `cell`, `rust/**` |
-| [`scoped-delivery`](shells/scoped-delivery.json) | 32 | 1 | - | `adapter-feeds`, `adapter-services`, `auth`, `cell`, `effects`, `head-look`, `session`, `writer` |
+| [`scoped-delivery`](shells/scoped-delivery.json) | 36 | 1 | - | `adapter-feeds`, `adapter-services`, `auth`, `cell-registers`, `cell`, `effects`, `head-look`, `session`, `writer` |
 | [`scoped-erase-publication`](shells/scoped-erase-publication.json) | 1 | 0 | - | `erasure` |
 | [`scoped-erase`](shells/scoped-erase.json) | 5 | 0 | - | `erasure`, `tx`, `writer` |
 | [`scoped-feed-frontier`](shells/scoped-feed-frontier.json) | 7 | 0 | - | `adapter-services`, `host`, `native-api` |
 | [`scoped-progress`](shells/scoped-progress.json) | 8 | 0 | - | `adapter-services`, `native-api`, `session` |
 | [`scoped-text-corpus`](shells/scoped-text-corpus.json) | 11 | 0 | - | `host`, `query`, `read`, `text-epochs`, `tx` |
-| [`seal-evidence`](shells/seal-evidence.json) | 125 | 2 | - | `adapter-api`, `adapter-services`, `cell-custody`, `cell-registers`, `cell`, `erasure`, `frame-evidence`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `submit`, `tx-contract`, `tx`, `unit-store`, `value`, `writer`, every crate |
+| [`seal-evidence`](shells/seal-evidence.json) | 127 | 2 | - | `adapter-api`, `adapter-services`, `cell-custody`, `cell-registers`, `cell`, `erasure`, `frame-evidence`, `host`, `log`, `pool-feed`, `reclaim-ledger`, `rust/proto`, `session`, `submit`, `tx-contract`, `tx`, `unit-store`, `value`, `writer`, every crate |
 | [`sealed-changes`](shells/sealed-changes.json) | 78 | 4 | - | `adapter-feeds`, `adapter-services`, `catalog`, `cell`, `changes`, `flush-cut`, `fold-persisted`, `format`, `host`, `maintenance`, `query`, `writer` |
 | [`search-declaration`](shells/search-declaration.json) | 10 | 0 | - | `text` |
 | [`seat-candidates`](shells/seat-candidates.json) | 1 | 0 | - | `cell-membership` |
