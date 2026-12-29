@@ -4,11 +4,18 @@ use vstd::prelude::*;
 
 verus! {
 
-/// No floor goes on the head that was projected before a pin, a hold, a fork child or a fence came or went.
+/// A projection requires an extension of the same log with the same restore links.
+fn a_projection_requires_the_same_history(frozen: Frozen) {
+    let stands = holds_stand(frozen);
+    assert(stands ==> frozen.same_log && frozen.end <= frozen.now && frozen.same_line);
+}
+
+/// Recheck the window and raise as well as the individual holds.
 fn a_floor_is_dropped_when_any_hold_changed(frozen: Frozen)
 {
     let stands = holds_stand(frozen);
-    assert(!frozen.same_pins || !frozen.same_scoped || !frozen.same_fence ==> !stands);
+    assert(stands ==> frozen.same_window && frozen.same_raise && frozen.same_fence
+        && frozen.same_pins && frozen.same_scoped);
 }
 
 /// Records that only extend the log leave the projection as it is, so a busy writer can raise its floor.

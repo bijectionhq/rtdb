@@ -19,10 +19,13 @@
     "proof::floor_step::fenced_lane": "rust/crates/writer-retention/src/retention/floor_step.rs",
     "proof::floor_step::lowest_lane": "rust/crates/writer-retention/src/retention/floor_step.rs",
     "proof::floor_step::past_opening": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "proof::laws::the_lowest_is_below_each": "verification/verus/retention_floor/laws.rs",
     "proof::laws::only_a_raise_passes_a_hold": "verification/verus/retention_floor/laws.rs",
+    "proof::laws::a_standing_birth_is_held": "verification/verus/retention_floor/laws.rs",
     "proof::laws::the_closing_cut_of_a_split_stays": "verification/verus/retention_floor/laws.rs",
     "proof::laws::a_later_decision_ends_every_birth_hold": "verification/verus/retention_floor/laws.rs",
     "proof::laws::a_raise_stands": "verification/verus/retention_floor/laws.rs",
+    "proof::laws::the_lane_only_falls": "verification/verus/retention_floor/laws.rs",
     "proof::laws::the_fence_of_a_suspension_stays": "verification/verus/retention_floor/laws.rs",
     "proof::laws::an_ordered_raise_ends_the_hold_of_a_fence": "verification/verus/retention_floor/laws.rs",
     "proof::floor_step::holds_opening": "rust/crates/writer-retention/src/retention/floor_step.rs",
@@ -33,6 +36,7 @@
     "proof::laws::a_standing_commit_lowers_no_floor": "verification/verus/retention_floor/laws.rs",
     "proof::floor_step::held_time": "rust/crates/writer-retention/src/retention/floor_step.rs",
     "proof::floor_step::holds_stand": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "proof::laws::a_projection_requires_the_same_history": "verification/verus/retention_floor/laws.rs",
     "proof::laws::a_floor_is_dropped_when_any_hold_changed": "verification/verus/retention_floor/laws.rs",
     "proof::laws::more_records_alone_drop_no_floor": "verification/verus/retention_floor/laws.rs",
     "proof::memory_step::initial": "rust/crates/writer-retention/src/standing/memory_step.rs",
@@ -320,6 +324,62 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "code_and_contract_accept_another_log": {
+      "defect": "A projection survives replacement of the log at the same position.",
+      "mutate": [
+        {"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "frozen.same_log && frozen.end <= frozen.now", "replace": "frozen.end <= frozen.now"},
+        {"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "frozen.same_log && frozen.now >= frozen.end", "replace": "frozen.now >= frozen.end"}
+      ],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_projection_requires_the_same_history", "category": "assertion failed"}]
+    },
+    "code_and_contract_accept_a_shorter_log": {
+      "defect": "A projected floor still applies after the log retreats below the sampled end.",
+      "mutate": [
+        {"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "frozen.end <= frozen.now && frozen.same_line", "replace": "frozen.same_line"},
+        {"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "frozen.now >= frozen.end && frozen.same_line", "replace": "frozen.same_line"}
+      ],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_projection_requires_the_same_history", "category": "assertion failed"}]
+    },
+    "code_and_contract_miss_a_restore": {
+      "defect": "A restore changes the surviving versions but leaves the old projection usable.",
+      "mutate": [
+        {"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "frozen.same_line && same_holds(frozen)", "replace": "same_holds(frozen)"},
+        {"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "frozen.now >= frozen.end && frozen.same_line", "replace": "frozen.now >= frozen.end"}
+      ],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_projection_requires_the_same_history", "category": "assertion failed"}]
+    },
+    "code_and_contract_miss_a_window_change": {
+      "defect": "A floor projected for a shorter readable window survives a window extension.",
+      "mutate": [
+        {"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "\n    frozen.same_window && frozen.same_raise", "replace": "\n    frozen.same_raise"},
+        {"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "&& frozen.same_window && frozen.same_raise", "replace": "&& frozen.same_raise"}
+      ],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_floor_is_dropped_when_any_hold_changed", "category": "assertion failed"}]
+    },
+    "code_and_contract_miss_a_raise": {
+      "defect": "A newly raised floor leaves the earlier projection usable.",
+      "mutate": [
+        {"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "frozen.same_raise && frozen.same_fence && frozen.same_pins", "replace": "frozen.same_fence && frozen.same_pins"},
+        {"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "frozen.same_raise && frozen.same_fence\n", "replace": "frozen.same_fence\n"}
+      ],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_floor_is_dropped_when_any_hold_changed", "category": "assertion failed"}]
+    },
+    "code_and_contract_miss_a_fence": {
+      "defect": "A new suspension fence fails to invalidate the projected floor.",
+      "mutate": [
+        {"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "frozen.same_fence && frozen.same_pins", "replace": "frozen.same_pins"},
+        {"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "frozen.same_raise && frozen.same_fence\n", "replace": "frozen.same_raise\n"}
+      ],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_floor_is_dropped_when_any_hold_changed", "category": "assertion failed"}]
+    },
+    "code_and_contract_miss_a_scoped_hold": {
+      "defect": "A new scoped hold leaves a projection that passes the held version usable.",
+      "mutate": [
+        {"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "frozen.same_fence && frozen.same_pins && frozen.same_scoped", "replace": "frozen.same_fence && frozen.same_pins"},
+        {"file": "rust/crates/writer-retention/src/retention/floor_step.rs", "find": "        && frozen.same_pins && frozen.same_scoped\n}", "replace": "        && frozen.same_pins\n}"}
+      ],
+      "expect": [{"file": "verification/verus/retention_floor/laws.rs", "function": "a_floor_is_dropped_when_any_hold_changed", "category": "assertion failed"}]
     },
     "code_and_contract_miss_a_new_pin": {
       "defect": "A floor that was projected before a pin came goes on the head, over what the pin reads.",
