@@ -64,6 +64,51 @@
     "proof::laws::every_entry_takes_room": "verification/verus/w24_c04_steps/laws.rs"
   },
   "controls": {
+    "close_as_poll": {
+      "defect": "Poll the meter without closing it on the final read.",
+      "mutate": [{"file": "verification/verus/w24_c04_steps/laws.rs", "find": "counter::position_after(position, now, true)", "replace": "counter::position_after(position, now, false)"}],
+      "expect": [{"file": "verification/verus/w24_c04_steps/laws.rs", "function": "a_closed_meter_stands_for_good", "category": "postcondition not satisfied"}]
+    },
+    "repeat_from_old_position": {
+      "defect": "Check the repeated poll against the position before the first poll advanced it.",
+      "mutate": [{"file": "verification/verus/w24_c04_steps/laws.rs", "find": "counter::stands(after, now, false)", "replace": "counter::stands(position, now, false)"}],
+      "expect": [{"file": "verification/verus/w24_c04_steps/laws.rs", "function": "a_poll_repeated_in_one_step_changes_nothing", "category": "postcondition not satisfied"}]
+    },
+    "restart_meter_at_zero": {
+      "defect": "Discard the saved position before polling with a clock that may have moved back.",
+      "mutate": [{"file": "verification/verus/w24_c04_steps/laws.rs", "find": "counter::position_after(position, now, closing)", "replace": "counter::position_after(0, now, closing)"}],
+      "expect": [{"file": "verification/verus/w24_c04_steps/laws.rs", "function": "a_poll_never_goes_back", "category": "postcondition not satisfied"}]
+    },
+    "discard_unshown_count": {
+      "defect": "Clear a kept count when the poll misses its reporting step.",
+      "mutate": [{"file": "verification/verus/w24_c04_steps/laws.rs", "find": "held_after(counter::in_time(position, now, closing), true, counted, empty)", "replace": "held_after(counter::in_time(position, now, closing), false, counted, empty)"}],
+      "expect": [{"file": "verification/verus/w24_c04_steps/laws.rs", "function": "a_kept_count_is_shown_or_goes_on", "category": "postcondition not satisfied"}]
+    },
+    "unread_head_leads": {
+      "defect": "Promote an unread head to the first position in a merge.",
+      "mutate": [{"file": "verification/verus/w24_c04_steps/laws.rs", "find": "merge::led_by(Turn::Unread(at))", "replace": "merge::led_by(Turn::First(at))"}],
+      "expect": [{"file": "verification/verus/w24_c04_steps/laws.rs", "function": "only_a_first_head_leads", "category": "postcondition not satisfied"}]
+    },
+    "spent_head_keeps_bound": {
+      "defect": "Reuse the previous bound after exhausting a head.",
+      "mutate": [{"file": "verification/verus/w24_c04_steps/laws.rs", "find": "merge::stated(Some(Head::<B>::Spent))", "replace": "merge::stated(Some(Head::Bounded(bound)))"}],
+      "expect": [{"file": "verification/verus/w24_c04_steps/laws.rs", "function": "only_a_bounded_head_states_a_bound", "category": "postcondition not satisfied"}]
+    },
+    "reverse_scan_on_swap": {
+      "defect": "Reverse the scan direction when exchanging the two bounds.",
+      "mutate": [{"file": "verification/verus/w24_c04_steps/laws.rs", "find": "covers(descending, right, left)", "replace": "covers(!descending, right, left)"}],
+      "expect": [{"file": "verification/verus/w24_c04_steps/laws.rs", "function": "one_of_two_bounds_covers_the_other", "category": "postcondition not satisfied"}]
+    },
+    "refund_raw_weight": {
+      "defect": "Refund only the raw weight and leak the minimum charge on a zero-weight entry.",
+      "mutate": [{"file": "verification/verus/w24_c04_steps/laws.rs", "find": "as usize - lru::charge(weight)) as usize", "replace": "as usize - weight) as usize"}],
+      "expect": [{"file": "verification/verus/w24_c04_steps/laws.rs", "function": "a_cache_with_room_counts_exactly", "category": "postcondition not satisfied"}]
+    },
+    "skip_minimum_charge": {
+      "defect": "Count raw weight as occupied space even for a zero-weight entry.",
+      "mutate": [{"file": "verification/verus/w24_c04_steps/laws.rs", "find": "lru::charge(weight) >= 1", "replace": "weight >= 1"}],
+      "expect": [{"file": "verification/verus/w24_c04_steps/laws.rs", "function": "every_entry_takes_room", "category": "postcondition not satisfied"}]
+    },
     "w24_c04_ignore_database": {
       "defect": "Credit the head owner with counters from another database.",
       "mutate": [{"file": "verification/verus/w24_c04_steps/laws.rs", "find": "archive::counter_owner(owner, home, database, own);\n    let head = archive::archive_owner(owner, home);\n    assert(counter", "replace": "archive::counter_owner(owner, home, own, own);\n    let head = archive::archive_owner(owner, home);\n    assert(counter"}],

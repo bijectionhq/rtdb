@@ -81,6 +81,51 @@
     "proof::laws::a_tighter_cap_subsumes_a_looser_one": "verification/verus/w24_c14_steps/laws.rs"
   },
   "controls": {
+    "missing_weight_defaults_to_zero": {
+      "defect": "Discard the supplied fallback when the scoring weight is absent.",
+      "mutate": [{"file": "verification/verus/w24_c14_steps/laws.rs", "find": "score_step::known_or(None, bits) ==", "replace": "score_step::known_or(None, 0) =="}],
+      "expect": [{"file": "verification/verus/w24_c14_steps/laws.rs", "function": "absent_scoring_weight_is_the_fallback", "category": "postcondition not satisfied"}]
+    },
+    "count_saturates_early": {
+      "defect": "Expect the occurrence count to saturate one increment too early.",
+      "mutate": [{"file": "verification/verus/w24_c14_steps/laws.rs", "find": "score_step::counted((u32::MAX - 1) as u32)", "replace": "score_step::counted((u32::MAX - 2) as u32)"}],
+      "expect": [{"file": "verification/verus/w24_c14_steps/laws.rs", "function": "counting_reaches_and_stays_at_the_limit", "category": "postcondition not satisfied"}]
+    },
+    "missing_field_loses_width": {
+      "defect": "Drop the required width before classifying a missing fixed-width field.",
+      "mutate": [{"file": "verification/verus/w24_c14_steps/laws.rs", "find": "record_reader_step::checked::<u8>(None, Some(n))", "replace": "record_reader_step::checked::<u8>(None, None)"}],
+      "expect": [{"file": "verification/verus/w24_c14_steps/laws.rs", "function": "absent_fields_keep_the_kind_of_requirement", "category": "postcondition not satisfied"}]
+    },
+    "empty_read_counts_one_row": {
+      "defect": "Record a row claim for an empty read.",
+      "mutate": [{"file": "verification/verus/w24_c14_steps/laws.rs", "find": "claim_step::precision(0usize, 0, limit)", "replace": "claim_step::precision(0usize, 1, limit)"}],
+      "expect": [{"file": "verification/verus/w24_c14_steps/laws.rs", "function": "a_read_of_no_rows_has_no_effect", "category": "postcondition not satisfied"}]
+    },
+    "database_read_becomes_empty_batch": {
+      "defect": "Merge a database-wide read as an empty row batch and lose its scope.",
+      "mutate": [{"file": "verification/verus/w24_c14_steps/laws.rs", "find": "claim_step::joined(Some((0usize, 0usize)), None)", "replace": "claim_step::joined(Some((0usize, 0usize)), Some((0usize, 0usize)))"}],
+      "expect": [{"file": "verification/verus/w24_c14_steps/laws.rs", "function": "database_reads_are_absorbing", "category": "postcondition not satisfied"}]
+    },
+    "second_marker_reuses_start": {
+      "defect": "Start the second marker read at the beginning of the first run.",
+      "mutate": [{"file": "verification/verus/w24_c14_steps/laws.rs", "find": "assert(ids[middle as int] == second)", "replace": "assert(ids[start as int] == second)"}],
+      "expect": [{"file": "verification/verus/w24_c14_steps/laws.rs", "function": "consecutive_marker_reads_advance_to_distinct_ids", "category": "assertion failed"}]
+    },
+    "read_marker_at_exclusive_end": {
+      "defect": "Look up the marker just past the run instead of at the requested interior index.",
+      "mutate": [{"file": "verification/verus/w24_c14_steps/laws.rs", "find": "staged_step::at(ids, i)", "replace": "staged_step::at(ids, end)"}],
+      "expect": [{"file": "verification/verus/w24_c14_steps/laws.rs", "function": "a_run_cannot_hide_a_different_marker", "category": "postcondition not satisfied"}]
+    },
+    "partition_merge_drops_middle": {
+      "defect": "Merge the last partition twice and omit the middle partition's timestamp.",
+      "mutate": [{"file": "verification/verus/w24_c14_steps/laws.rs", "find": "position_step::latest(b, c)", "replace": "position_step::latest(c, c)"}],
+      "expect": [{"file": "verification/verus/w24_c14_steps/laws.rs", "function": "partition_merge_is_associative", "category": "postcondition not satisfied"}]
+    },
+    "retain_looser_cap": {
+      "defect": "Apply the higher cap again when tightening an already capped timestamp.",
+      "mutate": [{"file": "verification/verus/w24_c14_steps/laws.rs", "find": ")), (low, low)) == position_step::capped", "replace": ")), (high, high)) == position_step::capped"}],
+      "expect": [{"file": "verification/verus/w24_c14_steps/laws.rs", "function": "a_tighter_cap_subsumes_a_looser_one", "category": "postcondition not satisfied"}]
+    },
     "w24_c14_ignore_eviction": {
       "defect": "Keep an evicted route in the balance used for admission.",
       "mutate": [{"file": "verification/verus/w24_c14_steps/laws.rs", "find": "point_evidence::released(held, evicted)", "replace": "point_evidence::released(held, 0)"}],

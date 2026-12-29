@@ -63,6 +63,51 @@
     "proof::laws::leaving_after_a_join_restores_the_cursor": "verification/verus/w24_c06_steps/laws.rs"
   },
   "controls": {
+    "highest_weight_uses_smallest_corpus": {
+      "defect": "Compute the upper weight with the lower document count.",
+      "mutate": [{"file": "verification/verus/w24_c06_steps/laws.rs", "find": "stability::highest(documents.1, frequencies) ==", "replace": "stability::highest(documents.0, frequencies) =="}],
+      "expect": [{"file": "verification/verus/w24_c06_steps/laws.rs", "function": "a_weight_is_bounded_from_opposite_corners", "category": "postcondition not satisfied"}]
+    },
+    "average_reverses_document_counts": {
+      "defect": "Pair the shortest corpus with the fewest documents when bounding the average.",
+      "mutate": [{"file": "verification/verus/w24_c06_steps/laws.rs", "find": "stability::corners(length, documents).0.1 >= stability::corners(length, documents).1.1", "replace": "stability::corners(length, documents).1.1 >= stability::corners(length, documents).0.1"}],
+      "expect": [{"file": "verification/verus/w24_c06_steps/laws.rs", "function": "an_average_is_bounded_from_opposite_corners", "category": "postcondition not satisfied"}]
+    },
+    "singleton_length_starts_at_zero": {
+      "defect": "Widen a known corpus length to a range starting at zero.",
+      "mutate": [{"file": "verification/verus/w24_c06_steps/laws.rs", "find": "stability::corners((length, length), (documents, documents))", "replace": "stability::corners((0, length), (documents, documents))"}],
+      "expect": [{"file": "verification/verus/w24_c06_steps/laws.rs", "function": "a_box_of_one_corpus_has_one_average", "category": "postcondition not satisfied"}]
+    },
+    "answer_ignores_wait_limit": {
+      "defect": "Use the page size as the waiter's allowance even for a shorter request.",
+      "mutate": [{"file": "verification/verus/w24_c06_steps/laws.rs", "find": "route::cut(offset, entries, limit) - offset", "replace": "route::cut(offset, entries, entries) - offset"}],
+      "expect": [{"file": "verification/verus/w24_c06_steps/laws.rs", "function": "an_answer_keeps_both_limits", "category": "postcondition not satisfied"}]
+    },
+    "repeat_first_allowance": {
+      "defect": "Reuse the first waiter's allowance for the second page slice.",
+      "mutate": [{"file": "verification/verus/w24_c06_steps/laws.rs", "find": "route::cut(route::cut(offset, entries, one), entries, other)", "replace": "route::cut(route::cut(offset, entries, one), entries, one)"}],
+      "expect": [{"file": "verification/verus/w24_c06_steps/laws.rs", "function": "two_answers_join_to_one", "category": "postcondition not satisfied"}]
+    },
+    "four_digit_server_error": {
+      "defect": "Emit a four-digit replacement status for a server error.",
+      "mutate": [{"file": "verification/verus/w24_c06_steps/laws.rs", "find": "health::carried(500)", "replace": "health::carried(5000)"}],
+      "expect": [{"file": "verification/verus/w24_c06_steps/laws.rs", "function": "a_replaced_status_is_carried", "category": "postcondition not satisfied"}]
+    },
+    "late_judgement_takes_over": {
+      "defect": "Treat the late judgement as newer than the current record.",
+      "mutate": [{"file": "verification/verus/w24_c06_steps/laws.rs", "find": "late, Ordering::Less)", "replace": "late, Ordering::Greater)"}],
+      "expect": [{"file": "verification/verus/w24_c06_steps/laws.rs", "function": "a_late_judgement_is_dropped", "category": "postcondition not satisfied"}]
+    },
+    "swap_instants_without_reversing_order": {
+      "defect": "Keep the original comparison when the earlier instant moves to the second argument.",
+      "mutate": [{"file": "verification/verus/w24_c06_steps/laws.rs", "find": "held::sooner(other, one, Ordering::Greater)", "replace": "held::sooner(other, one, Ordering::Less)"}],
+      "expect": [{"file": "verification/verus/w24_c06_steps/laws.rs", "function": "the_sooner_instant_ignores_the_order_of_arguments", "category": "postcondition not satisfied"}]
+    },
+    "posting_budget_per_destination": {
+      "defect": "Give each destination all four postings instead of sharing the allowance.",
+      "mutate": [{"file": "verification/verus/w24_c06_steps/laws.rs", "find": "4int / place::listings(destinations)", "replace": "4int"}],
+      "expect": [{"file": "verification/verus/w24_c06_steps/laws.rs", "function": "the_ids_of_an_interest_take_four_postings", "category": "postcondition not satisfied"}]
+    },
     "w24_c06_leave_before_join": {
       "defect": "Subtract the departing waiter from the pre-join count.",
       "mutate": [{"file": "verification/verus/w24_c06_steps/laws.rs", "find": "route::remaining_interest(after)", "replace": "route::remaining_interest(count)"}],
