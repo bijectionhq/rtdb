@@ -61,6 +61,7 @@
     "proof::data_step::query_has_staged_edits": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::data_step::clamp_read_wait_millis": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::pool_heads_step::BirthSlot::is_over": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::standing_or_unborn": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::slot": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::resume_open": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::terminal_retention_consistent": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -89,6 +90,23 @@
     "proof::pool_heads_step::loss_order_matches": "rust/crates/cell/src/lifecycle/pool_heads_step.rs"
   },
   "controls": {
+    "cell_standing_or_unborn": {
+      "defect": "An absent head reports revision one before birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "None => (0, initial),",
+          "replace": "None => (1, initial),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "standing_or_unborn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "cell_live_id_spent": {
       "defect": "A live database is reported as permanently spent.",
       "mutate": [

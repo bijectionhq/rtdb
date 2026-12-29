@@ -160,3 +160,16 @@ pub(super) fn terminal_binding(same_database: bool, same_digest: bool) -> bool {
 pub(super) fn loss_order_matches(same_standing: bool, same_successor: bool, complete: bool) -> bool {
     same_standing && same_successor && complete
 }
+
+/// Only an absent head substitutes the initial standing at revision zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        head is Some ==> Some(out) == head,
+        head is None ==> out == (0u64, initial),
+))]
+pub(super) fn standing_or_unborn<S>(head: Option<(u64, S)>, initial: S) -> (u64, S) {
+    match head {
+        Some(pair) => pair,
+        None => (0, initial),
+    }
+}

@@ -14,3 +14,11 @@ use vstd::prelude::*;
 pub(super) fn asks_report(handed_off: Option<bool>) -> bool {
     match handed_off { Some(handed_off) => handed_off, None => false }
 }
+
+/// Discard the log position while keeping the revision paired with its standing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (head.0, head.2),
+))]
+pub(super) fn without_position<S>(head: (u64, u64, S)) -> (u64, S) {
+    (head.0, head.2)
+}

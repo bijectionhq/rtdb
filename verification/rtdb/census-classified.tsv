@@ -5589,6 +5589,7 @@ rust/crates/cell/src/lifecycle/acts.rs	from	shell	wraps or unwraps the error
 rust/crates/cell/src/lifecycle/acts.rs	left_this_pool	shell	terminal_step::left_this_pool_error decides; reads the four facts of the error that it takes
 rust/crates/cell/src/lifecycle/acts.rs	new	shell	stores the ports
 rust/crates/cell/src/lifecycle/acts.rs	of	shell	keeps whether the write error is definite, as the write error says it
+rust/crates/cell/src/lifecycle/acts.rs	read_standing_version	shell	Reads the full head and delegates removal of the log position to acts_step::without_position.
 rust/crates/cell/src/lifecycle/acts.rs	record_incident	shell	Persists the incident, settles it in the tenancy and releases the sealed seat.
 rust/crates/cell/src/lifecycle/acts.rs	release_sealed_tenancy	shell	releases the held writer, if there is one, before the tenancy is marked released
 rust/crates/cell/src/lifecycle/acts.rs	report_position	shell	Renders the writer or sealed position chosen by report_step::writer_reports.
@@ -5974,6 +5975,7 @@ rust/crates/cell/src/lifecycle/node_heads.rs	parked_version	shell	parks a head t
 rust/crates/cell/src/lifecycle/node_heads.rs	prepare_terminal_seal	shell	checks the children of the terminal seal before the park, after it or both, by the kind of the seal and the parked version
 rust/crates/cell/src/lifecycle/node_heads.rs	prepared_move_version	shell	passes the call to the heads; open callees: prepared_move_version (cell/src/lifecycle/pool_heads.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	read_standing	shell	passes the call to the heads; open callees: read_standing (cell/src/lifecycle/pool_heads.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	read_standing_version	shell	Forwards the version-only read to the pool without requesting the log position.
 rust/crates/cell/src/lifecycle/node_heads.rs	record_incident	shell	Forwards incident persistence to pool heads.
 rust/crates/cell/src/lifecycle/node_heads.rs	recorded_restore	shell	passes the call to the seats; open callees: recorded_restore (cell/src/lifecycle/seats/restore.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	release	shell	passes the call to the seats; open callees: release (cell/src/lifecycle/seats.rs or cell/src/peer/node.rs)
@@ -6121,6 +6123,7 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	position	shell	names the recorded p
 rust/crates/cell/src/lifecycle/pool_heads.rs	prepared_move_version	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	read	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	read_standing	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
+rust/crates/cell/src/lifecycle/pool_heads.rs	read_standing_version	shell	Reads the head without querying the log tip and delegates absence to pool_heads_step::standing_or_unborn.
 rust/crates/cell/src/lifecycle/pool_heads.rs	record_quarantine	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	refuse_move	shell	Checks refusal_selection_step before the move guard and move_refusal. Retires the standing with the position supplied by mark_position_step.
 rust/crates/cell/src/lifecycle/pool_heads.rs	rely_for_drop	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step

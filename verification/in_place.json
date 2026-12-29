@@ -17584,6 +17584,7 @@
         "rtdb_cell::lifecycle::seats::wake::seating_step::quarantine_fault": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
         "rtdb_cell::lifecycle::seats::wake::seating_step::remaining_retries": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
         "rtdb_cell::lifecycle::pool_heads::pool_heads_step::BirthSlot::is_over": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+        "rtdb_cell::lifecycle::pool_heads::pool_heads_step::standing_or_unborn": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads::pool_heads_step::slot": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads::pool_heads_step::drop_predecessor": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads::pool_heads_step::terminal_binding": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -17660,6 +17661,7 @@
         "rtdb_cell::head_evidence::head_evidence_step::is_recorded_drop": "rust/crates/cell/src/head_evidence_step.rs",
         "rtdb_cell::head_evidence::head_evidence_step::name_standing": "rust/crates/cell/src/head_evidence_step.rs",
         "rtdb_cell::head_evidence::head_evidence_w33_step::bound_to": "rust/crates/cell/src/head_evidence_w33_step.rs",
+        "rtdb_cell::lifecycle::acts::acts_step::without_position": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
         "rtdb_cell::lifecycle::acts::acts_step::asks_report": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
         "rtdb_cell::lifecycle::acts::acts_w50_step::effects": "rust/crates/cell/src/lifecycle/acts_w50_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_step::fork_refusal": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
@@ -20187,6 +20189,13 @@
           "replace": "matches!(self, Self::Held | Self::Fenced | Self::Dropped)",
           "defect": "A live database is reported as permanently spent."
         },
+        "cell_standing_or_unborn": {
+          "function": "rtdb_cell::lifecycle::pool_heads::pool_heads_step::standing_or_unborn",
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "None => (0, initial),",
+          "replace": "None => (1, initial),",
+          "defect": "An absent head reports revision one before birth."
+        },
         "cell_fence_allows_birth": {
           "function": "rtdb_cell::lifecycle::pool_heads::pool_heads_step::slot",
           "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -22025,6 +22034,13 @@
           "file": "rust/crates/cell/src/lifecycle/seats/birth_step.rs",
           "find": "Descent::Fork | Descent::BitemporalFork => false",
           "replace": "Descent::Fork | Descent::BitemporalFork => true"
+        },
+        "cell_without_position": {
+          "function": "rtdb_cell::lifecycle::acts::acts_step::without_position",
+          "file": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
+          "find": "    (head.0, head.2)\n}",
+          "replace": "    (head.1, head.2)\n}",
+          "defect": "The log position replaces the standing revision."
         },
         "w16_c05_acts_asks_report": {
           "function": "rtdb_cell::lifecycle::acts::acts_step::asks_report",

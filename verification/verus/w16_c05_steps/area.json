@@ -48,6 +48,7 @@
     "proof::range_step::behind": "rust/crates/read/src/read/series/range/range_step.rs",
     "proof::range_step::asked": "rust/crates/read/src/read/series/range/range_step.rs",
     "proof::range_step::asks_units": "rust/crates/read/src/read/series/range/range_step.rs",
+    "proof::acts_step::without_position": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
     "proof::acts_step::asks_report": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
     "proof::unconfirmed_holds_step::is_final": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
     "proof::unconfirmed_holds_step::waits": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_step.rs",
@@ -60,6 +61,23 @@
     "proof::flush_step::needs_commit_margin": "rust/crates/writer/src/pipeline/flush/flush_step.rs"
   },
   "controls": {
+    "cell_without_position": {
+      "defect": "The log position replaces the standing revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
+          "find": "    (head.0, head.2)\n}",
+          "replace": "    (head.1, head.2)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
+          "function": "without_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_mask_disappears_for_an_absent_list": {
       "defect": "The writer drops every padding slot for a masked fixed-width row.",
       "mutate": [{"file": "verification/verus/w16_c05_steps/laws.rs", "find": "values_funded_step::list_slots(None, Some(mask))", "replace": "values_funded_step::list_slots(None, None)"}],

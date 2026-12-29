@@ -197,10 +197,8 @@ impl PoolHeads {
 
     /// `(version, standing)` of `db` without querying a live writer's log tip. An unborn database answers the default standing at version 0.
     pub async fn read_standing_version(&self, db: Db) -> Result<(u64, Standing)> {
-        Ok(match self.read(db).await? {
-            Some(observed) => (observed.version(), observed.standing),
-            None => (0, Standing::default()),
-        })
+        let head = self.read(db).await?.map(|observed| (observed.version(), observed.standing));
+        Ok(pool_heads_step::standing_or_unborn(head, Standing::default()))
     }
 
     async fn expect(&self, db: Db, expected_version: u64) -> Result<Observed> {

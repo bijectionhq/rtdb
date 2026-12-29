@@ -2,6 +2,30 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/acts.rs"
+      ],
+      "require": {
+        "the default version read drops only the position": "async fn read_standing_version\\(\\&self, db: Db\\) \\-> Result<\\(u64, Standing\\)> \\{\\s*Ok\\(acts_step::without_position\\(self\\.read_standing\\(db\\)\\.await\\?\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/node_heads.rs"
+      ],
+      "require": {
+        "the node forwards the version read without requesting a position": "async fn read_standing_version\\(\\&self, db: Db\\) \\-> Result<\\(u64, Standing\\)> \\{\\s*self\\.heads\\.read_standing_version\\(db\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
+      "require": {
+        "the pool pairs each revision with its own standing without reading the tip": "async fn read_standing_version\\(\\&self, db: Db\\) \\-> Result<\\(u64, Standing\\)> \\{\\s*let head = self\\.read\\(db\\)\\.await\\?\\.map\\(\\|observed\\| \\(observed\\.version\\(\\), observed\\.standing\\)\\);\\s*Ok\\(pool_heads_step::standing_or_unborn\\(head, Standing::default\\(\\)\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell-registers/src/records/database_standing.rs"
       ],
       "require": {
