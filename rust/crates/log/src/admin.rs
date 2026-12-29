@@ -35,7 +35,7 @@ pub fn destruction_message(cell: &CellName, source: SourceId, store: StoreId) ->
     bytes
 }
 
-fn append_store(bytes: &mut Vec<u8>, cell: &CellName, source: SourceId, store: StoreId) {
+pub(super) fn append_store(bytes: &mut Vec<u8>, cell: &CellName, source: SourceId, store: StoreId) {
     bytes.extend_from_slice(&source.0.to_be_bytes());
     bytes.extend_from_slice(&store.0.to_be_bytes());
     bytes.extend_from_slice(cell.as_str().as_bytes());

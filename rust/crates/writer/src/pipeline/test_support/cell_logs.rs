@@ -3,18 +3,12 @@
 //! The log is the real client over a Logkeeper cluster in this process. Databases are born at rest, and a writer takes a log
 //! over once the writer before it is silent. A test sets only the time that a round of the keepers proves.
 
-use std::{future::Future, pin::Pin, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}, time::Duration};
+use std::{future::Future, pin::Pin, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
 
-use futures::future::BoxFuture;
-use logkeeper::{
-    Admin, ClusterId, KeeperId, Log, LogBackend, LogConfig, LogId, LogReader, LogRef, LogWriter, Refusal, ScopeId,
-    StoreDestructionAuthority, StoreIncarnation, TrustedTime,
-};
-use logkeeper_contract::Signer;
-use logkeeper_proto::{HeadReads, StoreDestroyed};
-use logkeeper_testkit::{Node, TestCluster};
+use rtdb_effects::deterministic::{Seed, SeededEntropy};
+use rtdb_log::test_support::timed::{ProvenTime, TimedCluster};
 use rtdb_fold_persisted::{domain_reclaim::EndedDatabase, durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootBasis}};
-use rtdb_log::{Adapter, DurableRoot, Frame, RtdbLog, State, StorageRefusal};
+use rtdb_log::{DurableRoot, Frame, RtdbLog, State, StorageRefusal};
 use rtdb_reclaim_ledger::collection::DisposalEnd;
 use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -60,76 +54,15 @@ const ENDING_NODE: u8 = 250;
 /// How long a writer is silent before the keepers let another one take its log.
 const QUIET: Duration = Duration::from_nanos(1);
 
-/// The bounds on now that every round of the keepers proves.
-#[derive(Default)]
-struct ProvenTime(Mutex<(u64, u64)>);
-
-struct Timed {
-    log: Log,
-    time: Arc<ProvenTime>,
-}
-
-impl LogBackend for Timed {
-    fn client(&self) -> &Log { &self.log }
-
-    fn trusted_time(&self) -> BoxFuture<'_, std::result::Result<TrustedTime, Refusal>> {
-        let (lower, upper) = *self.time.0.lock().unwrap();
-        Box::pin(async move { Ok(TrustedTime { bound_us: lower, skew_us: upper - lower }) })
-    }
-
-    fn log_ref_of(&self, id: LogId) -> LogRef { self.log.log_ref_of(id) }
-    fn reader(&self) -> LogReader { LogBackend::reader(&self.log) }
-    fn writer(&self) -> LogWriter { LogBackend::writer(&self.log) }
-    fn admin(&self) -> Admin { LogBackend::admin(&self.log) }
-}
-
-/// Passive: the keepers of one cell, and the time that they prove.
-#[derive(Clone)]
-pub struct CellKeepers {
-    cluster: Arc<TestCluster>,
-    time: Arc<ProvenTime>,
-}
-
-struct Operator(Signer);
-
-impl StoreDestructionAuthority for Operator {
-    fn statement<'a>(
-        &'a self, cluster: &'a ClusterId, _scope: &'a ScopeId, keeper: KeeperId, store: StoreIncarnation,
-    ) -> BoxFuture<'a, std::result::Result<Vec<u8>, Refusal>> {
-        Box::pin(async move { Ok(StoreDestroyed::sign(cluster.clone(), keeper, store, &self.0).bytes()) })
-    }
-}
-
-fn operator() -> Signer { Signer::from_seed(&[45; 32]) }
-
-impl CellKeepers {
-    pub fn new() -> Self {
-        let mut config = LogConfig::new(QUIET);
-        config.operator_key = Some(operator().public_key());
-        let cluster = TestCluster::builder().config(config).build();
-        Self { cluster: Arc::new(cluster), time: Arc::default() }
-    }
-
-    /// A new process of node `node` over the logs of the cell.
-    pub fn log(&self, node: u8) -> Arc<dyn RtdbLog> {
-        Arc::new(Adapter::bind(Timed { log: self.cluster.log(Node(usize::from(node))), time: Arc::clone(&self.time) }))
-    }
-
-    /// The cluster itself. A test stops a replica here, or cuts a node off.
-    pub fn cluster(&self) -> &TestCluster { &self.cluster }
-
-    /// Sets the bounds that a round proves from now on.
-    pub fn set_interval(&self, lower: i64, upper: i64) {
-        assert!(lower <= upper, "the keepers prove an interval");
-        *self.time.0.lock().unwrap() = (lower.try_into().unwrap(), upper.try_into().unwrap());
-    }
+pub fn cell_keepers() -> TimedCluster {
+    TimedCluster::new(QUIET, Arc::new(SeededEntropy::new(Seed(0))), ProvenTime::new(0))
 }
 
 /// Passive: one cell's databases, their logs on in-process keepers and their objects in one storage domain, as the cell's
 /// nodes act on them.
 #[derive(Clone)]
 pub struct CellLogs {
-    keepers: CellKeepers,
+    keepers: TimedCluster,
     storage: DatabaseOpener,
     jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
     store: Arc<UnitStore>,
@@ -141,7 +74,7 @@ impl CellLogs {
     /// `store` is the store `storage` was opened over, which holds every database's root objects, and `jobs` plans and
     /// builds the domain's compactions.
     pub fn new(
-        keepers: CellKeepers, storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>,
+        keepers: TimedCluster, storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>,
         standings: Arc<MemoryStandings>,
     ) -> Self {
         let observer = keepers.log(OBSERVER);
@@ -151,7 +84,7 @@ impl CellLogs {
     /// The same log, whose databases open from here on under `storage`, a reconfiguration of this cell's own.
     pub fn with_storage(&self, storage: DatabaseOpener) -> Self { Self { storage, ..self.clone() } }
 
-    pub fn keepers(&self) -> &CellKeepers { &self.keepers }
+    pub fn keepers(&self) -> &TimedCluster { &self.keepers }
     pub fn storage(&self) -> &DatabaseOpener { &self.storage }
     pub fn standings(&self) -> &Arc<MemoryStandings> { &self.standings }
 
@@ -249,12 +182,7 @@ impl CellLogs {
 
     /// Closes the log of `db` at its committed tip while keeping its segment keys readable until disposal calls `retire_log`.
     pub async fn close_log(&self, db: Uuid) -> Result<()> {
-        let client = self.keepers.cluster().log(Node(usize::from(OBSERVER)));
-        let name = client.log_ref_of(LogId(db.as_u128()));
-        let writer = client.writer().open(&name).await.map_err(|e| rtdb_log::MutationError::from(e).anomaly())?;
-        let through = client.reader().tip(&name).await.map_err(|e| StorageRefusal::from(e).anomaly())?;
-        writer.end(through, bytes::Bytes::new()).await.map_err(|e| rtdb_log::MutationError::from(e).anomaly())?;
-        Ok(())
+        self.keepers.close(DatabaseId::from_uuid(db)).await
     }
 
     pub async fn end_retained(&self, db: Uuid, retain_until: Option<rtdb_value::timestamp::Timestamp>) -> Result<EndedDatabase> {
@@ -276,33 +204,15 @@ impl CellLogs {
     /// verified [`rtdb_reclaim_ledger::collection::ContinuedLoss`].
     pub async fn declare_loss(&self, db: Uuid, successor: Uuid) -> Result<rtdb_reclaim_ledger::collection::ContinuedLoss> {
         let database = DatabaseId::from_uuid(db);
-        let _opened = match self.state(db).await? {
+        let opened = match self.state(db).await? {
             State::Writing(_) => None,
             State::Parked { .. } => Some(self.observer.open_writer(database).await.map_err(rtdb_log::MutationError::anomaly)?),
             State::Closed { .. } | State::Lost { .. } => {
                 return Err(rtdb_value::error::Anomaly::gone("the log is already ended"));
             }
         };
-        let client = self.keepers.cluster().log(Node(usize::from(OBSERVER)));
-        let name = client.log_ref_of(LogId(db.as_u128()));
-        let head = client.head(&name).await.map_err(|e| StorageRefusal::from(e.refusal(logkeeper::Lsn(0))).anomaly())?
-            .ok_or_else(|| StorageRefusal::NotFound.anomaly())?;
-        let segment = head.value.segment().expect("writing log has an open segment").clone();
-        let operated = client.clone().with_operator(Arc::new(Operator(operator())))
-            .map_err(|e| StorageRefusal::from(e).anomaly())?;
-        let destroyed: Vec<_> = segment.members().iter().take(2).cloned().collect();
-        for member in &destroyed {
-            let replica = self.keepers.cluster().replicas()
-                .find(|replica| self.keepers.cluster().keeper_id(*replica) == member.keeper).unwrap();
-            self.keepers.cluster().crash(replica);
-            operated.declare_store_destroyed(&name.owner.scope, member.keeper, member.store).await
-                .map_err(|e| rtdb_log::MutationError::from(e).anomaly())?;
-        }
-        let lost = self.observer.admin().declare_loss(database).await.map_err(rtdb_log::MutationError::anomaly)?;
-        drop(_opened);
-        for replica in self.keepers.cluster().replicas() {
-            if !self.keepers.cluster().is_up(replica) { self.keepers.cluster().wipe(replica); }
-        }
+        let lost = self.keepers.declare_loss(self.observer.as_ref(), database).await?;
+        drop(opened);
         self.standings.end(db, End::Lost { successor, proof: lost.proof().clone() });
         rtdb_reclaim_ledger::collection::ContinuedLoss::new(&lost, successor)
     }

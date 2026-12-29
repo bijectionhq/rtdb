@@ -167,27 +167,27 @@ impl Break {
     const ALL: [Self; 4] = [Self::Refused, Self::Lost, Self::Unread, Self::Gone];
 
     async fn inject(self, cell: &HostedCell, writer: &WriterHandle) {
-        let keepers = cell.keepers().keepers();
+        let cluster = cell.keepers().cluster();
         match self {
             Self::Refused => {
                 // Deposing the writer before it sends makes every keeper refuse its append definitively.
                 drop(cell.writer(ID, 3).await);
             }
             Self::Lost => {
-                for member in keepers.members() { keepers.cut([1; 32], member.keeper, true); }
+                for keeper in cluster.keepers() { cluster.cut([1; 32], keeper, true); }
             }
             Self::Unread => {
-                for member in keepers.members() { keepers.delay_replies(member.keeper, Duration::from_secs(3)); }
+                for keeper in cluster.keepers() { cluster.hold_replies(keeper, Duration::from_secs(3)); }
             }
             Self::Gone => writer.end_by_panic().await,
         }
     }
 
     fn heal(self, cell: &HostedCell) {
-        let keepers = cell.keepers().keepers();
-        for member in keepers.members() {
-            keepers.cut([1; 32], member.keeper, false);
-            keepers.delay_replies(member.keeper, Duration::ZERO);
+        let cluster = cell.keepers().cluster();
+        for keeper in cluster.keepers() {
+            cluster.cut([1; 32], keeper, false);
+            cluster.hold_replies(keeper, Duration::ZERO);
         }
     }
 
@@ -313,8 +313,8 @@ async fn every_write_of_a_failed_burst_is_told_as_its_log_shows() {
 
 /// Counts WAL events across keepers and waits until a quorum grows past `before`.
 fn wal_lengths(cell: &HostedCell) -> Vec<usize> {
-    let keepers = cell.keepers().keepers();
-    keepers.members().into_iter().map(|member| keepers.wal(member.keeper).len()).collect()
+    let cluster = cell.keepers().cluster();
+    cluster.keepers().into_iter().map(|keeper| cluster.wal_len(keeper)).collect()
 }
 
 async fn stored_wal(cell: &HostedCell, before: &[usize]) {
@@ -331,14 +331,14 @@ async fn a_write_cancelled_while_its_append_is_open_may_have_applied() {
     let surface = Surface::Attachment;
     let (cell, writer, epoch) = faulty_writer(surface).await;
     let before = wal_lengths(&cell);
-    let keepers = cell.keepers().keepers();
-    for member in keepers.members() { keepers.delay_replies(member.keeper, Duration::from_secs(10)); }
+    let cluster = cell.keepers().cluster();
+    for keeper in cluster.keepers() { cluster.hold_replies(keeper, Duration::from_secs(10)); }
     let cancellation = CancellationToken::new();
     let (answer, ()) = tokio::join!(surface.send(&writer, &cell, epoch, 2, &cancellation), async {
         stored_wal(&cell, &before).await;
         cancellation.cancel();
     });
-    for member in keepers.members() { keepers.delay_replies(member.keeper, Duration::ZERO); }
+    for keeper in cluster.keepers() { cluster.hold_replies(keeper, Duration::ZERO); }
     assert_eq!(Told::of(&answer), Told::Unknown);
     let successor = Arc::new(cell.writer(ID, 2).await);
     assert!(stands(surface, &cell, &successor, 2).await);
@@ -460,8 +460,8 @@ async fn a_cancelled_session_is_told_what_its_log_shows() {
                     }
                 }
                 When::During => {
-                    let keepers = running.cell.keepers().keepers();
-                    for member in keepers.members() { keepers.delay_replies(member.keeper, Duration::from_secs(10)); }
+                    let cluster = running.cell.keepers().cluster();
+                    for keeper in cluster.keepers() { cluster.hold_replies(keeper, Duration::from_secs(10)); }
                     client.send(tag, &commit).await;
                     stored_wal(&running.cell, &before).await;
                     cancel(&running, &client).await;
@@ -470,11 +470,11 @@ async fn a_cancelled_session_is_told_what_its_log_shows() {
                         Ok(frames) => frames,
                         // The session waits for its commit rather than leave it: the append is acknowledged now.
                         Err(_) => {
-                            for member in keepers.members() { keepers.delay_replies(member.keeper, Duration::ZERO); }
+                            for keeper in cluster.keepers() { cluster.hold_replies(keeper, Duration::ZERO); }
                             answer.await
                         }
                     };
-                    for member in keepers.members() { keepers.delay_replies(member.keeper, Duration::ZERO); }
+                    for keeper in cluster.keepers() { cluster.hold_replies(keeper, Duration::ZERO); }
                     frames
                 }
                 When::After => {

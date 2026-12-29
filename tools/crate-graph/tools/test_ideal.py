@@ -829,14 +829,13 @@ class Architecture(unittest.TestCase):
         packages['rtdb-query'] = {'dependencies': [dict(name='rtdb-store', kind=None), dict(name='tokio', kind=None)]}
         self.assertEqual(ideal.forbidden_edges(packages), set())
 
-    def test_loss_evidence_dependencies_are_confined_to_writer_and_erasure_tests_in_the_write_path(self):
-        for dst in ('logkeeper-contract', 'logkeeper-proto'):
-            for crate in ideal.BANDS['Write path'].split():
-                src = f'rtdb-{crate}'
-                with self.subTest(src=src, dst=dst):
-                    self.assertTrue(ideal.quarantined(src, dst, 'normal'))
-                    self.assertTrue(ideal.quarantined(src, dst, 'build'))
-                    self.assertEqual(ideal.quarantined(src, dst, 'dev'), crate not in {'writer', 'erasure'})
+    def test_keeper_fixtures_use_the_log_port_even_for_loss_evidence(self):
+        for crate in (*ideal.BANDS['Write path'].split(), 'cell', 'host'):
+            src = f'rtdb-{crate}'
+            for dst in ('logkeeper', 'logkeeper-contract', 'logkeeper-proto', 'logkeeper-testkit'):
+                for kind in ('normal', 'dev', 'build'):
+                    with self.subTest(src=src, dst=dst, kind=kind):
+                        self.assertTrue(ideal.quarantined(src, dst, kind))
 
     def test_engine_edges_are_limited_to_designated_ports_and_existing_band_one_edges(self):
         workspace = ideal.workspace(metadata(ideal.REPO))
@@ -856,10 +855,10 @@ class Architecture(unittest.TestCase):
                     packages = {src: dict(dependencies=[dict(name=dst, rename='renamed', kind=kind)])
                                 for src in ideal.MAP.keys() | {'rtdb-future'}}
                     permitted = {
-                        'logkeeper': {'rtdb-log', 'rtdb-local-log', 'rtdb-cell', 'rtdb-host'},
+                        'logkeeper': {'rtdb-log', 'rtdb-local-log'},
                         'logkeeper-local': {'rtdb-local-log'},
-                        'logkeeper-contract': {'rtdb-log', 'rtdb-cell', 'rtdb-host'},
-                        'logkeeper-testkit': {'rtdb-log', 'rtdb-testkit', 'rtdb-sim', 'rtdb-cell', 'rtdb-host'},
+                        'logkeeper-contract': {'rtdb-log'},
+                        'logkeeper-testkit': {'rtdb-log', 'rtdb-testkit', 'rtdb-sim'},
                     }.get(dst, set()) if kind != 'build' else set()
                     if kind != 'build':
                         permitted |= {src for src in packages if (kind, src, dst) in declared

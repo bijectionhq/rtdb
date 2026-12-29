@@ -821,7 +821,7 @@ The sole test exception is the regional recovery fixture in `rtdb-cell`, which u
   `assemble(ProcessSpec, Providers)` is the one way to obtain a running process; `Providers` is the only thing that differs between production and test, and `MemoryMedia` builds one cell's shared memory media and each process's `Providers` over them.
   The host takes a direct dependency on `rtdb-crypto` for servers, memory media, deterministic fast crypto and tests.
   Memory media sit behind `rtdb-host`'s `memory` feature, which only tests enable.
-  Their logs run over the in-process keepers of `logkeeper-testkit`, which the host takes only behind that feature.
+  Their logs run over the in-process keepers of `rtdb-log/test-support`.
   `rtdb-cell` runs its own tests over the same keepers behind `test-support`.
   `MemoryMedia::simulated`, whose keepers read the clock of the simulated runtime, sits behind `sim` for deterministic simulation and tests.
   No production build (the `rtdb` binary, `rtdb-ffi`, `rtdb-ffi-ephemeral`, `rtdb-ffi-sql`, `rtdb-embedded`, `rtdb-identity-issuer`) enables a `sim`, `test-support`, `test-fixtures`, `buggify` or `deterministic` feature, nor depends on `logkeeper-testkit`, `rtdb-conformance`, `rtdb-testkit` or `rtdb-sim`.
@@ -1104,8 +1104,8 @@ Only `rtdb-keys` depends directly on `keyhome`, through a normal dependency.
 The restriction covers every workspace member, including tests and build scripts.
 The crates below have no normal or build edge to `logkeeper`, `logkeeper-contract`, `logkeeper-durable`, `logkeeper-keeper`, `logkeeper-net`, `logkeeper-proto`, and no entry under [Known violations](#known-violations) can exempt one.
 Band 1 keeps the specific dev edges that build evidence for tests.
-The collection tests in `rtdb-erasure` and the recovery tests in `rtdb-writer` use `logkeeper` and `logkeeper-testkit` to run a cluster.
-Their loss fixtures use `logkeeper-proto` to read the open segment's members and `logkeeper-contract` and `logkeeper-proto` to sign destruction statements for those exact stores.
+The collection tests in `rtdb-erasure` and the recovery tests in `rtdb-writer` use `rtdb-log/test-support` to control the time a cluster proves.
+Its loss fixture identifies two stores holding the open generation and signs destruction statements for their exact incarnations through `StoreAdmin`.
 Across the workspace, `LOGKEEPER_BAND_ONE` in `tools/crate-graph/ideal.py` lists each remaining edge outside the designated ports by dependency kind, source and destination.
 Remove its entry when an edge disappears.
 No build script may depend on the engine, and a dev edge grants no production access.
@@ -1114,7 +1114,7 @@ Band 2 leaves only the designated `LOGKEEPER_PORTS` for normal and dev dependenc
 `rtdb-log` uses `logkeeper` and takes the append limits and segment identifier from `logkeeper-contract`.
 It takes `logkeeper-testkit` only behind `test-support`.
 `rtdb-local-log` uses `logkeeper` and `logkeeper-local` to open the in-process logs of `rtdb-embedded` and `rtdb-engine-memory`.
-`rtdb-cell` and `rtdb-host` use `logkeeper`, `logkeeper-contract` and `logkeeper-testkit` as optional dependencies: the cell only behind `test-support`, and the host only behind `memory`.
+`rtdb-cell/test-support` and `rtdb-host/memory` enable `rtdb-log/test-support` for their shared keeper cluster and faults.
 No production build enables either feature, and `production_features.py` refuses one that links `logkeeper-testkit`.
 The remaining `logkeeper-testkit` ports are `rtdb-testkit` and `rtdb-sim`.
 

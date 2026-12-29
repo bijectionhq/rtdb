@@ -1,9 +1,9 @@
 //! Exercise trim refusal and retry through the same backend that accepted the append.
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::sync::Arc;
 
 use bijection_object_store::{Bucket, Condition};
 use bytes::Bytes;
-use futures::{TryStreamExt, future::BoxFuture};
+use futures::TryStreamExt;
 use rtdb_domain::time::TimeOracle;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, RootReadBack, TrimEvidence, TrimRefusal};
 use rtdb_reclaim_ledger::seal_archive::AccountedHistory;
@@ -11,39 +11,13 @@ use uuid::Uuid;
 
 use crate::pipeline::{LogAppend, LogBudget};
 use crate::test_support::{Cell, DATABASE};
-use logkeeper::{Log, LogBackend, Precondition, Refusal, WriteError};
-use logkeeper_testkit::{Node, TestCluster};
-use rtdb_log::{Adapter, AppendBatch, AppendOutcome, Frame, MutationError, RtdbLog, StorageRefusal, root_digest};
+use rtdb_log::test_support::held_log;
+use rtdb_log::{AppendBatch, AppendOutcome, Frame, MutationError, RtdbLog, StorageRefusal, root_digest};
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn};
-
-struct RetentionHold {
-    log: Log,
-    held: Arc<AtomicBool>,
-}
-
-impl LogBackend for RetentionHold {
-    fn client(&self) -> &Log { &self.log }
-    fn reader(&self) -> logkeeper::LogReader { self.log.reader() }
-    fn writer(&self) -> logkeeper::LogWriter { self.log.writer() }
-    fn admin(&self) -> logkeeper::Admin { self.log.admin() }
-    fn log_ref_of(&self, id: logkeeper::LogId) -> logkeeper::LogRef { self.log.log_ref_of(id) }
-
-    fn trim<'a>(
-        &'a self, cursor: &'a logkeeper::LogCursor, root: logkeeper::Digest32,
-    ) -> BoxFuture<'a, Result<logkeeper::DurableRoot, WriteError>> {
-        if self.held.load(Ordering::Acquire) {
-            let why = Precondition::StillNeeded { through: cursor.through() };
-            return Box::pin(async move { Err(WriteError::Refused(Refusal::Precondition(why))) });
-        }
-        LogBackend::trim(&self.log, cursor, root)
-    }
-}
 
 #[tokio::test]
 async fn a_held_trim_preserves_the_suffix_until_retry_on_the_same_admin_handle() {
-    let cluster = TestCluster::builder().cluster("cell-a").scope("domain-a").group("pool-a").build();
-    let held = Arc::new(AtomicBool::new(true));
-    let log = Adapter::bind(RetentionHold { log: cluster.log(Node(0)), held: held.clone() });
+    let (log, hold) = held_log();
     let database = DatabaseId([4; 16]);
     log.birth(database, root_digest(b"empty")).await.unwrap();
     let initial_root = log.durable_root(database).await.unwrap();
@@ -72,7 +46,7 @@ async fn a_held_trim_preserves_the_suffix_until_retry_on_the_same_admin_handle()
     assert_eq!(refused, MutationError::Refused(StorageRefusal::StillNeeded { through: Lsn(1) }));
     assert_eq!(log.durable_root(database).await.unwrap(), Some(before));
 
-    held.store(false, Ordering::Release);
+    hold.release();
     let installed = admin.trim(receipt.cursor(), digest).await.unwrap();
     assert_eq!(installed.cursor(), receipt.cursor());
     assert!(installed.matches(b"image"));
@@ -95,9 +69,7 @@ async fn a_reopened_writer_cannot_trim_before_registration_readback_and_archive_
     let cell = Cell::new();
     rtdb_unit_store::birth_records::write_birth(cell.store.as_ref(), DATABASE, DATABASE).await.unwrap();
     let database = DatabaseId::from(DATABASE);
-    let cluster = TestCluster::builder().build();
-    let held = Arc::new(AtomicBool::new(true));
-    let log = Adapter::bind(RetentionHold { log: cluster.log(Node(0)), held: held.clone() });
+    let (log, hold) = held_log();
     let records = CollectionRecords::new(cell.store.as_ref());
     let images = Images(rtdb_keys::memory::memory_bucket("recovery"));
     log.birth(database, root_digest(b"empty")).await.unwrap();
@@ -137,7 +109,7 @@ async fn a_reopened_writer_cannot_trim_before_registration_readback_and_archive_
     let archive = AccountedHistory::read(cell.store.as_ref(), domain, DATABASE, Lsn(1)).await.unwrap().unwrap();
     assert_eq!(fresh.retire_through(&log, &basis, &archive).await.unwrap(), owed);
     assert_eq!(images.0.get("image").await.unwrap().unwrap().0, image);
-    // A parked cut covers Lsn(1) via its sealed predecessor, so `read` reports it retired while `RetentionHold` holds retirement.
+    // A parked cut covers Lsn(1) via its sealed predecessor, so `read` reports it retired while the hold prevents retirement.
     assert!(matches!(log.read(database, Lsn(1), Lsn(1)).unwrap().try_collect::<Vec<_>>().await, Err(StorageRefusal::Gone)));
 
     let now = log.time_window().await.unwrap().into();
@@ -152,7 +124,7 @@ async fn a_reopened_writer_cannot_trim_before_registration_readback_and_archive_
     let Err(pressure) = budget(first).admit([1].into_iter(), LogAppend::Client) else { panic!("expected pressure") };
     assert_eq!(pressure.code, crate::errors::LOG_FLUSH_PRESSURE);
     assert!(budget(first).admit([1].into_iter(), LogAppend::Flush).is_ok());
-    held.store(false, Ordering::Release);
+    hold.release();
     let caught_up = fresh.retire_through(&log, &basis, &archive).await.unwrap();
     assert!(!caught_up.is_owed());
     assert_eq!(fresh.log_retirement(DATABASE).await.unwrap(), caught_up);

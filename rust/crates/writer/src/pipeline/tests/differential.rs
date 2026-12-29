@@ -387,7 +387,7 @@ impl DifferentialCell {
         );
         let keys = Arc::new(rtdb_keys::memory::LocalKeyService::new(rtdb_effects::system::entropy()));
         let incidents = Arc::new(IncidentRecorder::default());
-        let keepers = crate::cell_logs::CellKeepers::new();
+        let keepers = crate::cell_logs::cell_keepers();
         let standings = Arc::new(rtdb_writer_retention::standing::memory::MemoryStandings::default());
         let reclaim = Arc::new(NoopCollection(rtdb_erasure::DomainCollection::new(
             rtdb_erasure::ByReachability::without_retirement(),

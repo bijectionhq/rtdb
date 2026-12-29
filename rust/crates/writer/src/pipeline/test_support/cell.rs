@@ -24,7 +24,7 @@ use rtdb_fold_persisted::domain_reclaim::EndedDatabase;
 use rtdb_log::{DurableRoot, RtdbLog};
 use rtdb_writer_retention::standing::{Standings, memory::MemoryStandings};
 
-use crate::cell_logs::{CellKeepers, CellLogs};
+use crate::cell_logs::{CellLogs, cell_keepers};
 
 pub const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 pub const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
@@ -307,7 +307,7 @@ impl Cell {
         let (domain_units, faulty_units) = (shipping(domain_units), shipping(faulty_units));
         let store: Arc<UnitStore> = Arc::new(domain_units.clone());
         let time = Arc::new(AtomicI64::new(10));
-        let keepers = CellKeepers::new();
+        let keepers = cell_keepers();
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         keepers.set_interval(time.load(Ordering::SeqCst), time.load(Ordering::SeqCst));
         let standings = Arc::new(MemoryStandings::default());

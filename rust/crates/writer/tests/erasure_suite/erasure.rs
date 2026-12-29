@@ -4049,12 +4049,10 @@ struct LostRangeLog {
 
 impl LostRangeLog {
     async fn new(inner: Arc<dyn rtdb_log::RtdbLog>, db: Uuid, end: u64) -> Arc<Self> {
-        use logkeeper_testkit::{Node, TestCluster};
-        use rtdb_log::{Adapter, AppendBatch, AppendOutcome, Frame, RtdbLog};
+        use rtdb_log::{AppendBatch, AppendOutcome, Frame, RtdbLog};
         use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn};
 
-        let scratch = TestCluster::builder().build();
-        let scratch_log = Adapter::bind(scratch.log(Node(0)));
+        let scratch_log = rtdb_log::test_support::memory_log();
         let database = DatabaseId::from_uuid(db);
         scratch_log.birth(database, rtdb_log::root_digest(b"empty")).await.unwrap();
         let writer = scratch_log.open_writer(database).await.unwrap();

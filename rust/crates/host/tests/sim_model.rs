@@ -56,7 +56,6 @@ use arrow_array::{Array, Int32Array, Int64Array, RecordBatch, StringArray, Times
 
 use rtdb_columnar::read_value;
 use bijection_effects::WallTime;
-use logkeeper_testkit::RegisterFaults;
 use rtdb_buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats};
 use rtdb_effects::{deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -441,7 +440,7 @@ impl World {
     fn fault_heads(&self, rng: &mut Rng) {
         let busy = u32::try_from(rng.below(3)).unwrap();
         let ambiguous = if busy == 0 { 1 } else { u32::try_from(rng.below(2)).unwrap() };
-        self.placed.cell.keepers().heads.fault(RegisterFaults { busy, ambiguous });
+        self.placed.cell.keepers().cluster().fault_heads(busy, ambiguous);
     }
 
     async fn session(&self) -> std::result::Result<rtdb_session::session::Session, Anomaly> {
@@ -2169,7 +2168,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask, swarm: SwarmProf
             clients.spawn(client(Arc::clone(&world), Arc::clone(&journal), Arc::clone(&plan), id, mask.clone()));
         }
         let steps = maintenance(Arc::clone(&world), Arc::clone(&plan), swarm, fault_heads).await;
-        world.placed.cell.keepers().heads.heal();
+        world.placed.cell.keepers().cluster().heal_heads();
         // Maintenance hands off sole ownership of restarts here. A notification from
         // before handoff stays pending. Finish each restart before draining another client.
         if fault_heads && !clients.is_empty() {

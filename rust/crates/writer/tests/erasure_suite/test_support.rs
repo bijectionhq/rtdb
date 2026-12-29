@@ -18,7 +18,7 @@ use rtdb_log::{DurableRoot, RtdbLog};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
 use rtdb_writer_retention::{parked_floor::ParkedFloor, standing::{Standings, memory::MemoryStandings}};
 
-use super::cell_logs::{CellKeepers, CellLogs, OBSERVER};
+use super::cell_logs::{CellLogs, OBSERVER, cell_keepers};
 
 impl CellLogs {
     pub async fn writer(&self, db: Uuid, node: u8) -> Result<WriterHandle> {
@@ -35,13 +35,7 @@ impl CellLogs {
     }
 
     pub fn partitioned_log(&self) -> Arc<dyn RtdbLog> {
-        use logkeeper_testkit::{Node, TestCluster};
-        let cluster = TestCluster::builder().build();
-        let observer = Node(0);
-        for replica in cluster.replicas() {
-            cluster.partition(observer, replica);
-        }
-        Arc::new(rtdb_log::Adapter::bind(cluster.log(observer)))
+        Arc::new(rtdb_log::test_support::partitioned_log())
     }
 
     pub async fn reader(&self, db: Uuid) -> Result<WriterHandle> {
@@ -569,7 +563,7 @@ impl Cell {
             rtdb_store::register::RegisterStore::new(marks_space.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
         );
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
-        let keepers = CellKeepers::new();
+        let keepers = cell_keepers();
         keepers.set_interval(time.load(Ordering::SeqCst), time.load(Ordering::SeqCst));
         let standings = Arc::new(MemoryStandings::default());
         let place = rtdb_writer::opener::PoolPlace {

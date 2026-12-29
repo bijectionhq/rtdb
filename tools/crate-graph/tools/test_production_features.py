@@ -31,9 +31,8 @@ def clean(**extra):
          "rtdb-embedded": ([dep("rtdb-local-log")], {"sim": ["rtdb-local-log/sim"], "test-support": []}),
          "rtdb-local-log": ([dep("logkeeper"), dep("logkeeper-local")], {"sim": ["logkeeper-local/sim"]}),
          "rtdb-identity-issuer": ([dep("rtdb-identity")], {}),
-         "rtdb-host": ([dep("rtdb-log"), dep("logkeeper", optional=True), dep("logkeeper-testkit", optional=True)],
-                       {"cloudwatch": [], "memory": ["dep:logkeeper", "dep:logkeeper-testkit"], "sim": ["memory"]}),
-         "rtdb-log": ([dep("logkeeper")], {})},
+         "rtdb-host": ([dep("rtdb-log")], {"cloudwatch": [], "memory": ["rtdb-log/test-support"], "sim": ["memory"]}),
+         "rtdb-log": ([dep("logkeeper"), dep("logkeeper-testkit", optional=True)], {"test-support": ["dep:logkeeper-testkit"]})},
         **extra)
 
 
@@ -245,6 +244,7 @@ class ProductionFeatures(unittest.TestCase):
         packages["rtdb-cli"][0][0] = dep("rtdb-host", ["memory"])
         self.assertEqual(production_features.problems(meta(**packages)), [
             "rtdb-cli reaches memory media feature rtdb-host/memory",
+            "rtdb-cli reaches simulation or test feature rtdb-log/test-support",
             "rtdb-cli links test package logkeeper-testkit",
         ])
 
@@ -351,7 +351,7 @@ class ProductionFeatures(unittest.TestCase):
 
     def test_a_normal_edge_to_a_test_package_is_refused(self):
         packages = clean()
-        packages["rtdb-log"][0].append(dep("logkeeper-testkit"))
+        packages["rtdb-log"][0][1]["optional"] = False
         found = production_features.problems(meta(**packages))
         self.assertIn("rtdb-cli links test package logkeeper-testkit", found)
         self.assertIn("rtdb-ffi-ephemeral links test package logkeeper-testkit", found)

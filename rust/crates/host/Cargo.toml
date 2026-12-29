@@ -46,7 +46,7 @@ test-support = ["memory", "rtdb-host-config/test-support", "rtdb-auth/test-suppo
 # enable it.
 memory = [
     "dep:bijection-object-store", "dep:rtdb-cell-ingress", "dep:rtdb-crypto", "dep:rtdb-pool-feed", "dep:rtdb-wire",
-    "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-testkit",
+    "rtdb-log/test-support",
 ]
 # `MemoryMedia::simulated`: a cell of a deterministic simulation. No production build enables it.
 sim = ["memory", "dep:rtdb-format", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-read-tiers/sim"]
@@ -148,9 +148,6 @@ rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-unit-store = { workspace = true, features = ["key-home"] }
 fs2.workspace = true
 parking_lot.workspace = true
-logkeeper = { workspace = true, optional = true }
-logkeeper-contract = { workspace = true, optional = true }
-logkeeper-testkit = { workspace = true, optional = true }
 rtdb-pool-feed = { workspace = true, optional = true }
 rtdb-cell.workspace = true
 rtdb-cell-membership = { workspace = true, features = ["network"] }

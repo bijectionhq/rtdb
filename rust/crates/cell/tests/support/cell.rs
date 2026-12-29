@@ -290,10 +290,10 @@ impl SharedLogs {
     pub fn set_time(&self, micros: i64) { self.0.set_time(micros) }
 
     /// The head registers refuse everything while they are down.
-    pub fn set_heads_down(&self, down: bool) { self.0.heads.set_down(down) }
+    pub fn set_heads_down(&self, down: bool) { self.0.cluster().set_heads_down(down) }
 
     /// The next write of a head takes effect, and its answer is lost.
-    pub fn lose_head_reply(&self) { self.0.heads.lose_reply() }
+    pub fn lose_head_reply(&self) { self.0.cluster().lose_head_replies(1) }
 
     /// The node `name` with the key `[node; 32]`, whose own pool is the first of `pools`.
     pub fn node(&self, registers: &DueStore, storage: &Arc<FakeStorage>, pools: &[Pool], name: &str, node: u8) -> Node {

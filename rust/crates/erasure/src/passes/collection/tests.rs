@@ -17,7 +17,8 @@ use std::{sync::{Arc, Mutex, atomic::AtomicI64}, time::Duration};
 use uuid::Uuid;
 use rtdb_blob::{BlobStore as _, ReadContext, StorageRoot, memory::MemoryBlobStore};
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::{PlaintextTier, UnitStore}};
-use crate::test_log::{ProvenTime, TestLog};
+use rtdb_log::test_support::timed::ProvenTime;
+use crate::test_log::TestLog;
 use rtdb_writer_retention::standing::memory::MemoryStandings;
 use super::{Collected, Disposal, Reclamation, RetirementProbe, RetirementState, disposal};
 

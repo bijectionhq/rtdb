@@ -6696,7 +6696,7 @@ async fn a_page_between_two_restores_takes_its_time_from_its_own_incarnation() {
     writer.archive_feed(authority).archive(Lsn(u64::MAX)).await.unwrap();
     let head = writer.head().with_meta(Arc::new(meta));
     let source = cell.storage.archive_source(DATABASE).await.unwrap();
-    let trust = cell.logs.keepers().cluster().verifier();
+    let trust = cell.logs.keepers().identities();
     let archive = cut_evidence::HomeArchive::new(cell.observer_log(), source, Arc::clone(&trust));
     let selection = Selection { tables: vec![1], windows: vec![CellRange::ALL] };
     let verified = |page: &cut_evidence::CertifiedHomePage, after, incarnation| {

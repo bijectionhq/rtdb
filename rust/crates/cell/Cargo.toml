@@ -13,9 +13,7 @@ verify = true
 [features]
 test-support = [
     "rtdb-effects/test-support",
-    "dep:logkeeper",
-    "dep:logkeeper-contract",
-    "dep:logkeeper-testkit",
+    "rtdb-log/test-support",
     "dep:rtdb-fold-core",
     "dep:rtdb-schema",
     "dep:rtdb-series",
@@ -80,9 +78,6 @@ verus = [
 ]
 
 [dependencies]
-logkeeper = { workspace = true, optional = true }
-logkeeper-contract = { workspace = true, optional = true }
-logkeeper-testkit = { workspace = true, optional = true }
 rtdb-fold-core = { workspace = true, optional = true }
 rtdb-served.workspace = true
 rtdb-series = { workspace = true, optional = true }

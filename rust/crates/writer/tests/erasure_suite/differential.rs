@@ -96,7 +96,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let domain = StorageDomain::new("test").unwrap();
     let objects = rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(object_retirement));
     let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
-    let keepers = super::cell_logs::CellKeepers::new();
+    let keepers = super::cell_logs::cell_keepers();
     let standings = Arc::new(rtdb_writer_retention::standing::memory::MemoryStandings::default());
     let place = rtdb_writer::opener::PoolPlace {
         cell: rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap(),
