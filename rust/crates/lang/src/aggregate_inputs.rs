@@ -11,6 +11,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+#[verifier::opaque]
 pub open spec fn tens(digits: nat) -> int
     decreases digits,
 {
@@ -35,6 +36,7 @@ proof fn tens_rise(few: nat, many: nat)
     ensures 1 <= tens(few) <= tens(many),
     decreases many,
 {
+    reveal(tens);
     if few < many { tens_rise(few, (many - 1) as nat); }
     else if many > 0 { tens_rise((few - 1) as nat, (many - 1) as nat); }
 }
@@ -54,6 +56,7 @@ pub fn sum_digits(precision: i32, bit_width: u16) -> i32 {
     let most = match bit_width { 32 => 9, 64 => 18, 128 => 38, 256 => 76, _ => precision };
     #[cfg(verus_keep_ghost)]
     proof! {
+        reveal(tens);
         assert(tens(9) == 1_000_000_000 && tens(10) == 10_000_000_000) by (compute_only);
         assert(tens(18) == 1_000_000_000_000_000_000 && tens(19) == 10_000_000_000_000_000_000) by (compute_only);
         assert(tens(38) <= 170_141_183_460_469_231_731_687_303_715_884_105_728int) by (compute_only);

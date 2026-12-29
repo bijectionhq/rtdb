@@ -10,6 +10,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 /// The prefix with its last byte below 255 raised by one and everything after it dropped, or empty where every byte is 255.
+#[verifier::opaque]
 pub open spec fn successor_spec(prefix: Seq<u8>) -> Seq<u8>
     decreases prefix.len(),
 {
@@ -45,6 +46,7 @@ pub proof fn below_successor(key: Seq<u8>, prefix: Seq<u8>)
             == (extends(key, prefix) || lex::before(key, prefix)),
     decreases prefix.len(),
 {
+    reveal(successor_spec);
     let end = successor_spec(prefix);
     if prefix.len() == 0 {
         assert(extends(key, prefix));
@@ -100,6 +102,7 @@ pub proof fn has_successor(prefix: Seq<u8>, i: int)
     ensures successor_spec(prefix).len() > 0,
     decreases prefix.len(),
 {
+    reveal(successor_spec);
     if prefix.last() == 255 { has_successor(prefix.drop_last(), i); }
 }
 }
@@ -124,6 +127,9 @@ pub fn successor(prefix: &[u8]) -> Vec<u8> {
             let held = prefix@.take(len as int);
             assert(held.last() == prefix@[len - 1]);
             assert(held.drop_last() =~= prefix@.take(len - 1));
+            if held.last() == 255 {
+                assert(successor_spec(held) == successor_spec(held.drop_last())) by { reveal(successor_spec); }
+            }
         }
         let last = prefix[len - 1];
         if last < 255 {
@@ -131,11 +137,13 @@ pub fn successor(prefix: &[u8]) -> Vec<u8> {
             end.extend_from_slice(&prefix[0..len - 1]);
             end.push(last + 1);
             #[cfg(verus_keep_ghost)]
-            proof! { assert(end@ =~= successor_spec(prefix@)); }
+            proof! { assert(end@ =~= successor_spec(prefix@.take(len as int))) by { reveal(successor_spec); } }
             return end;
         }
         len -= 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(successor_spec(prefix@.take(0)).len() == 0) by { reveal(successor_spec); } }
     Vec::new()
 }
 

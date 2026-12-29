@@ -11,6 +11,7 @@ proof fn a_part_lies_in_its_key(raw: Seq<u8>, from: int)
     ensures from <= unit_name_step::first_slash(raw, from) <= raw.len(),
     decreases raw.len() - from,
 {
+    reveal(unit_name_step::first_slash);
     if from < raw.len() && raw[from] != 47 {
         a_part_lies_in_its_key(raw, from + 1);
     }

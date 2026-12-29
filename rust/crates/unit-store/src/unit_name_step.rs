@@ -18,6 +18,7 @@ pub open spec fn holds_at(raw: Seq<u8>, from: int, word: Seq<u8>) -> bool {
 }
 
 /// The first slash from `from` on, or the end of `raw`.
+#[verifier::opaque]
 pub open spec fn first_slash(raw: Seq<u8>, from: int) -> int
     decreases raw.len() - from,
 {
@@ -88,11 +89,21 @@ pub(crate) fn slash(raw: &[u8], from: usize) -> Option<usize> {
         decreases raw@.len() - at,
     ))]
     while at < raw.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(first_slash(raw@, at as int) == (if raw@[at as int] == 47 {
+                at as int
+            } else {
+                first_slash(raw@, at + 1)
+            })) by { reveal(first_slash); }
+        }
         if raw[at] == 47 {
             return Some(at);
         }
         at += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(first_slash(raw@, at as int) == raw@.len()) by { reveal(first_slash); } }
     None
 }
 

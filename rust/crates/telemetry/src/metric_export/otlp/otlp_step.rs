@@ -22,6 +22,7 @@ pub open spec fn with_tag(held: int, key: int, value: int) -> int { held + 256 +
 pub open spec fn refused(count: u64, rejected: u64) -> u64 { if rejected < count { rejected } else { count } }
 
 /// The observations of a timer in all of its buckets.
+#[verifier::opaque]
 pub open spec fn total(buckets: Seq<u64>) -> int
     decreases buckets.len(),
 {
@@ -37,6 +38,7 @@ proof fn first_buckets_hold_no_more(buckets: Seq<u64>, upto: int)
     if upto < buckets.len() {
         first_buckets_hold_no_more(buckets, upto + 1);
         assert(buckets.take(upto + 1).drop_last() =~= buckets.take(upto));
+        assert(total(buckets.take(upto)) <= total(buckets.take(upto + 1))) by { reveal(total); }
     } else {
         assert(buckets.take(upto) =~= buckets);
     }
@@ -124,6 +126,8 @@ pub(super) fn left_after(remaining: u64, count: u64) -> u64 {
 pub(super) fn buckets_hold(buckets: &[u64], count: u64) -> bool {
     let mut left = count;
     let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(total(buckets@.take(0)) == 0) by { reveal(total); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= buckets.len(),
@@ -136,6 +140,7 @@ pub(super) fn buckets_hold(buckets: &[u64], count: u64) -> bool {
         proof! {
             assert(buckets@.take(i + 1).drop_last() =~= buckets@.take(i as int));
             assert(buckets@.take(i + 1).last() == bucket);
+            assert(total(buckets@.take(i + 1)) == total(buckets@.take(i as int)) + bucket) by { reveal(total); }
             first_buckets_hold_no_more(buckets@, i + 1);
         }
         if bucket > left {

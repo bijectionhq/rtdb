@@ -33,6 +33,7 @@ proof fn a_charge_ignores_the_order_of_rows_and_tags(held: int, name: int, key: 
 proof fn a_last_bucket_adds_its_observations(buckets: Seq<u64>, last: u64)
     ensures otlp_step::total(buckets.push(last)) == otlp_step::total(buckets) + last,
 {
+    reveal(otlp_step::total);
     assert(buckets.push(last).drop_last() =~= buckets);
 }
 
