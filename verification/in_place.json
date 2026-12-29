@@ -70041,8 +70041,8 @@
         "items_reset_cursor": {
           "function": "rtdb_frame_evidence::frame_header::idle::stored::take_items",
           "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
-          "find": "    Ok((items, rest))",
-          "replace": "    Ok((items, bytes))",
+          "find": "    Ok((items, rest))\n}",
+          "replace": "    Ok((items, bytes))\n}",
           "defect": "Resets the input cursor after decoding the items."
         },
         "crossing_swapped_indices": {
