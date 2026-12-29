@@ -1,8 +1,9 @@
-//! What `frame-evidence/src/writer_evidence/path.rs` names of Logkeeper and this area doesn't mount.
+//! Logkeeper inputs to `frame-evidence/src/writer_evidence/seal_admission.rs`.
 //!
-//! A segment's identity, the seed of its chain and the check of a signature are hashes and a library's cryptography. Here
-//! they have no contract, and their bodies never answer, so no proof takes anything from them. The header and the
-//! checkpoint have the fields that the file reads, and `genesis` has the contract and the body that it has in Logkeeper.
+//! The caller supplies the result of native identification with each genesis or checkpoint header.
+//! Every identity is possible for every key and pair of bounds.
+//! The model checks which identity is returned and assumes nothing about collision resistance.
+//! The chain seed and signature check still have no contract and never answer.
 
 use crate::batch_wire::BatchSeal;
 use crate::positions::{Lsn, SegmentId};
@@ -10,11 +11,17 @@ use crate::sign_kind::SignKind;
 use crate::{Digest32, lineage};
 use vstd::prelude::*;
 
-pub type SegmentGenesis = lineage::SegmentGenesis<(), (), (), Checkpoint>;
-
 verus! {
 
+pub struct SegmentGenesis {
+    pub reference_id: SegmentId,
+    pub segment_key: Digest32,
+    pub base: Lsn,
+    pub last_allowed: Lsn,
+}
+
 pub struct SegmentHeader {
+    pub segment: SegmentId,
     pub segment_key: Digest32,
     pub base: Lsn,
     pub last_allowed: Lsn,
@@ -49,13 +56,35 @@ impl Checkpoint {
 }
 
 impl SegmentHeader {
-    #[verifier::exec_allows_no_decreases_clause]
-    pub fn id(&self) -> SegmentId { loop {} }
+    pub fn id(&self) -> (out: SegmentId)
+        ensures out == self.segment,
+    {
+        self.segment
+    }
 }
 
-impl lineage::SegmentGenesis<(), (), (), Checkpoint> {
-    #[verifier::exec_allows_no_decreases_clause]
-    pub fn id(&self) -> SegmentId { loop {} }
+impl SegmentGenesis {
+    /// Project the fields read by seal admission from one named segment.
+    pub fn from_reference<D, N, C>(reference: &lineage::SegmentRef<D, N, C>) -> (out: Self)
+        ensures
+            out.reference_id == reference.id,
+            out.segment_key == reference.genesis.segment_key,
+            out.base == reference.genesis.base,
+            out.last_allowed == reference.genesis.last_allowed,
+    {
+        Self {
+            reference_id: reference.id,
+            segment_key: reference.genesis.segment_key,
+            base: reference.genesis.base,
+            last_allowed: reference.genesis.last_allowed,
+        }
+    }
+
+    pub fn id(&self) -> (out: SegmentId)
+        ensures out == self.reference_id,
+    {
+        self.reference_id
+    }
 }
 
 #[verifier::exec_allows_no_decreases_clause]

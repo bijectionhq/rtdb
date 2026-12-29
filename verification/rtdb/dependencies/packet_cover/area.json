@@ -1,5 +1,5 @@
 {
-  "summary": "The signed batch end and its reported commit must each fit the same inclusive segment cutoff. A re-signature can advance a commit beyond the batch end without widening that cutoff. The path checker constructs the signed message for the supplied segment, invokes the verifier on that exact message, signing domain, key and signature, and proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic signature and seed callbacks the RTDB verdict is exact, with signature refusal first. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. For a checked committed checkpoint, an exact kept seal admitted at any held position under the same header is interchangeable for every later path decision, and conversely. A fenced checkpoint checks only position and chain. Header identity and checkpoint verification are native inputs. Recovering an exact predecessor end requires its owned checkpoint at a nonempty cut and permits an earlier image at the same position after an empty roll. For a comparison involving a nonempty cut, all such image decisions coincide exactly for equal nonempty tips. Both parked and recovery packet checks compose the actual signature and segment validator with the exact checkpoint observation. The header projection, writer binding, carried quorum and native checkpoint verification remain caller obligations. Replay image placement distinguishes the base, cutoff and, exactly for a nonempty interval, the owner. Native head extraction, the database walk and I/O remain external.",
+  "summary": "The signed batch end and its reported commit must each fit the same inclusive segment cutoff. A re-signature can advance a commit beyond the batch end without widening that cutoff. The path checker constructs the signed message for the supplied segment, invokes the verifier on that exact message, signing domain, key and signature, and proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. The model projects the identity, key and bounds from a named segment and returns the identity supplied with each checkpoint header. Computing the identity and verifying the signature stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic signature and seed callbacks the RTDB verdict is exact, with signature refusal first. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. For a checked committed checkpoint, an exact kept seal admitted at any held position under the same header is interchangeable for every later path decision, and conversely. A fenced checkpoint checks only position and chain. Header identity and checkpoint verification are native inputs. Recovering an exact predecessor end requires its owned checkpoint at a nonempty cut and permits an earlier image at the same position after an empty roll. For a comparison involving a nonempty cut, all such image decisions coincide exactly for equal nonempty tips. Both parked and recovery packet checks compose the actual signature and segment validator with the exact checkpoint observation. The header projection, writer binding, carried quorum and native checkpoint verification remain caller obligations. Replay image placement distinguishes the base, cutoff and, exactly for a nonempty interval, the owner. Native head extraction, the database walk and I/O remain external.",
   "flags": [
     "--edition",
     "2024",
@@ -40,6 +40,9 @@
     "rust/crates/cell/src/lifecycle/seats/fork.rs"
   ],
   "required_functions": {
+    "proof::natives::SegmentGenesis::from_reference": "verification/rtdb/dependencies/packet_cover/natives.rs",
+    "proof::natives::SegmentGenesis::id": "verification/rtdb/dependencies/packet_cover/natives.rs",
+    "proof::natives::SegmentHeader::id": "verification/rtdb/dependencies/packet_cover/natives.rs",
     "proof::natives::Checkpoint::genesis": "verification/rtdb/dependencies/packet_cover/natives.rs",
     "proof::path::VerifiedSeal::opens_by": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
     "proof::path::VerifiedSeal::for_checkpoint": "rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs",
@@ -87,13 +90,98 @@
     "proof::commit::attests": "rust/crates/frame-evidence/src/writer_evidence/commit.rs"
   },
   "controls": {
+    "header_position_as_identity": {
+      "defect": "The checkpoint header returns its base position as the segment identity.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
+          "find": "        self.segment\n",
+          "replace": "        SegmentId(self.base.0 as u128)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
+          "function": "id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_nonce_as_identity": {
+      "defect": "The genesis projection substitutes the nonce for the identity of the named segment.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
+          "find": "reference_id: reference.id,",
+          "replace": "reference_id: SegmentId(reference.genesis.nonce),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
+          "function": "from_reference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_writer_as_segment_key": {
+      "defect": "Seal verification receives the writer digest in place of the segment key.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
+          "find": "segment_key: reference.genesis.segment_key,",
+          "replace": "segment_key: reference.genesis.writer,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
+          "function": "from_reference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_reverses_bounds": {
+      "defect": "The projection reverses the inclusive segment bounds.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
+          "find": "base: reference.genesis.base,\n            last_allowed: reference.genesis.last_allowed,",
+          "replace": "base: reference.genesis.last_allowed,\n            last_allowed: reference.genesis.base,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
+          "function": "from_reference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_cutoff_as_identity": {
+      "defect": "The genesis returns the segment cutoff as its identity.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
+          "find": "        self.reference_id\n",
+          "replace": "        SegmentId(self.last_allowed.0 as u128)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
+          "function": "id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "committed_cut_replaces_segment_limit": {
       "defect": "A committed checkpoint treats the current cut as the last position allowed by its segment.",
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
           "find": "            CheckpointEvidence::Committed { genesis, .. } => genesis,",
-          "replace": "            CheckpointEvidence::Committed { genesis, .. } => SegmentHeader { segment_key: genesis.segment_key, base: genesis.base, last_allowed: self.through },"
+          "replace": "            CheckpointEvidence::Committed { genesis, .. } => SegmentHeader { segment: genesis.segment, segment_key: genesis.segment_key, base: genesis.base, last_allowed: self.through },"
         }
       ],
       "expect": [
@@ -110,7 +198,7 @@
         {
           "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
           "find": "            CheckpointEvidence::Sealed { genesis, .. } => genesis,",
-          "replace": "            CheckpointEvidence::Sealed { genesis, .. } => SegmentHeader { segment_key: genesis.segment_key, base: self.through, last_allowed: genesis.last_allowed },"
+          "replace": "            CheckpointEvidence::Sealed { genesis, .. } => SegmentHeader { segment: genesis.segment, segment_key: genesis.segment_key, base: self.through, last_allowed: genesis.last_allowed },"
         }
       ],
       "expect": [

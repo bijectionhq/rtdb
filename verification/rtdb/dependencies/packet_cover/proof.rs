@@ -47,7 +47,8 @@ pub use append_claim::{AppendCommitment, AppendExpectation, Digest32, MAX_APPEND
 pub use natives::{Checkpoint, CheckpointEvidence, SegmentGenesis, SegmentHeader, chain_base, verify_signature};
 pub use append_packet::{Appended, VerifiedPacket};
 pub use batch_wire::{BATCH_SEAL_BYTES, BatchSeal};
-pub use identity::Replication;
+pub use fence_check::FenceCertificate;
+pub use identity::{IdentitySignature, Member, Replication};
 pub use lease::head_lease_holds;
 pub use positions::{Lsn, SegmentId};
 pub use segment::{

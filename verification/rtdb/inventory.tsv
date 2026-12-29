@@ -13237,8 +13237,8 @@ verification/rtdb/dependencies/own_cut/proof.rs	-	verus	keep	r-w2-fold	Canonical
 verification/rtdb/dependencies/own_cut/proof.rs	own_cut	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, boundary adjacency and matching local key	design	active
 verification/rtdb/dependencies/packet_cover/area.json	-	verus	keep	r-w1-log-link	Production packet overlap against the rtdb-log checkpoint and seal contracts	design	active
 verification/rtdb/dependencies/packet_cover/area.json	packet_cover	verus	keep	r-w1-log-link	Production packet overlap against the rtdb-log checkpoint and seal contracts	design	active
-verification/rtdb/dependencies/packet_cover/natives.rs	-	verus	keep	r-w1-log-link	The fields of a header and a checkpoint that the check of a seal reads, and three names of cryptography without a contract	design	active
-verification/rtdb/dependencies/packet_cover/natives.rs	packet_cover	verus	keep	r-w1-log-link	The fields of a header and a checkpoint that the check of a seal reads, and three names of cryptography without a contract	design	active
+verification/rtdb/dependencies/packet_cover/natives.rs	-	verus	keep	r-w1-log-link	Segment identities and seal admission fields projected from a named segment or checkpoint, with external chain seed and signature callbacks	design	active
+verification/rtdb/dependencies/packet_cover/natives.rs	packet_cover	verus	keep	r-w1-log-link	Segment identities and seal admission fields projected from a named segment or checkpoint, with external chain seed and signature callbacks	design	active
 verification/rtdb/dependencies/packet_cover/proof.rs	-	verus	keep	r-w1-log-link	Production packet overlap against the rtdb-log checkpoint and seal contracts	design	active
 verification/rtdb/dependencies/packet_cover/proof.rs	packet_cover	verus	keep	r-w1-log-link	Production packet overlap against the rtdb-log checkpoint and seal contracts	design	active
 verification/rtdb/dependencies/receipt_lifetime/area.json	-	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
