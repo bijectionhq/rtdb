@@ -13904,7 +13904,7 @@ rust/crates/fold-persisted/src/durable_roots/basis.rs	own	shell	Projects only th
 rust/crates/fold-persisted/src/durable_roots/basis.rs	parent	shell	Projects only the fork parent payload of the basis.
 rust/crates/fold-persisted/src/durable_roots/basis.rs	through	shell	Converts the own cut position through basis_position to a log coordinate.
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	bytes	shell	writes the tag_of a basis and its checkpoint
-rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	cut	shell	Decodes UUID, big-endian position and digest from the cut payload whose size stated_by checks.
+rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	cut	shell	Converts the three slices from cut_fields to a UUID, big-endian position and digest.
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	read	shell	reads the checkpoint behind the tag that stated_by names
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	cached	shell	builds an empty parent cache with bounded permits
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	failed_read_delay	shell	Logs the failure and returns the original anomaly when read_delay refuses another attempt.
@@ -13926,7 +13926,7 @@ rust/crates/fold-persisted/src/durable_roots/publication.rs	put_root	shell	uses 
 rust/crates/fold-persisted/src/durable_roots/publication.rs	put_unstaged_root	shell	passes the opened fixture through CertifiedRoot::of and put_root
 rust/crates/fold-persisted/src/durable_roots/publication/certified.rs	acknowledged	shell	Collects digest equality and decode round-trip evidence for uncertified and translates its two refusal variants.
 rust/crates/fold-persisted/src/durable_roots/publication/certified.rs	fixture	shell	Delegates log-free test construction to acknowledged.
-rust/crates/fold-persisted/src/durable_roots/publication/certified.rs	of	shell	checks consumed.admits and passes digest, masking positions and image readback to uncertified
+rust/crates/fold-persisted/src/durable_roots/publication/certified.rs	of	shell	Checks the cursor with acknowledges_position before passing the database and root to acknowledged.
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	are	shell	compares the projected names with the stored evidence through names_agree
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	find	shell	joins bounded object lookups before reading the installed manifest
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	find_one	shell	checks provider presence for the published key before projecting its name

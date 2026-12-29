@@ -6,7 +6,7 @@ use rtdb_value::error::Result;
 use uuid::Uuid;
 
 use super::super::{ColdImage, ColdRoot, RootRef, malformed};
-use super::super::root_identity::{Uncertified, uncertified};
+use super::super::root_identity::{Uncertified, acknowledges_position, uncertified};
 
 /// A root of the database whose log acknowledged every record that its image folds. A root object is put only from this
 /// ([`super::put_root`]).
@@ -22,7 +22,9 @@ pub struct CertifiedRoot {
 impl CertifiedRoot {
     /// Refuses a root that ends elsewhere than `committed`, and one that does not read back from its bytes.
     pub fn of(root: RootRef, committed: &LogCursor) -> Result<Self> {
-        if committed.through() != root.through { return Err(malformed("a root ends at another position than its acknowledged records")); }
+        if !acknowledges_position(committed.through().0, root.through.0) {
+            return Err(malformed("a root ends at another position than its acknowledged records"));
+        }
         Self::acknowledged(committed.database().uuid(), root)
     }
 

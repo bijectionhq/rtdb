@@ -7,7 +7,7 @@ use super::{RootBasis, RootCut};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod basis_codec_step;
-use basis_codec_step::{Stated, stated_by, tag_of};
+use basis_codec_step::{Stated, cut_fields, stated_by, tag_of};
 
 pub(super) fn bytes(basis: &RootBasis) -> Vec<u8> {
     let (stated, cut) = match basis {
@@ -35,14 +35,26 @@ pub(super) fn read(bytes: &[u8]) -> Option<RootBasis> {
 }
 
 fn cut(bytes: &[u8]) -> Option<RootCut> {
-    let (database, rest) = bytes.split_first_chunk::<16>()?;
-    let (through, digest) = rest.split_first_chunk::<8>()?;
-    Some(RootCut { database: Uuid::from_bytes(*database), through: Lsn(u64::from_be_bytes(*through)), digest: digest.try_into().ok()? })
+    let (database, through, digest) = cut_fields(bytes)?;
+    Some(RootCut {
+        database: Uuid::from_bytes(database.try_into().ok()?),
+        through: Lsn(u64::from_be_bytes(through.try_into().ok()?)),
+        digest: digest.try_into().ok()?,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cut_uses_exactly_the_three_wire_fields() {
+        let bytes = [0u8; 57];
+        assert_eq!(cut_fields(&bytes[..55]), None);
+        assert_eq!(cut_fields(&bytes), None);
+        let payload = [[1u8; 16].as_slice(), &[2; 8], &[3; 32]].concat();
+        assert_eq!(cut_fields(&payload), Some((&payload[..16], &payload[16..24], &payload[24..])));
+    }
 
     #[test]
     fn a_basis_reads_back_and_one_with_other_bytes_is_refused() {

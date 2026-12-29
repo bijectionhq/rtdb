@@ -50726,6 +50726,7 @@
         "rtdb_fold_persisted::census::timeline::timeline_step::in_segment": "rust/crates/fold-persisted/src/census/timeline_step.rs",
         "rtdb_fold_persisted::census::timeline::timeline_step::index_bytes": "rust/crates/fold-persisted/src/census/timeline_step.rs",
         "rtdb_fold_persisted::census::timeline::timeline_step::unversioned": "rust/crates/fold-persisted/src/census/timeline_step.rs",
+        "rtdb_fold_persisted::durable_roots::basis_codec::basis_codec_step::cut_fields": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
         "rtdb_fold_persisted::durable_roots::basis_codec::basis_codec_step::stated_by": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
         "rtdb_fold_persisted::durable_roots::basis_codec::basis_codec_step::tag_of": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
         "rtdb_fold_persisted::durable_roots::birth_order::Attempt::next": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
@@ -50809,6 +50810,7 @@
         "rtdb_fold_persisted::durable_roots::root_evidence::staged_opening": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
         "rtdb_fold_persisted::durable_roots::root_evidence::staged_puncture": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
         "rtdb_fold_persisted::durable_roots::root_evidence::still_owned": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+        "rtdb_fold_persisted::durable_roots::root_identity::acknowledges_position": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::publication_order": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::trim_checkpoint": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::basis_position": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
@@ -52366,6 +52368,90 @@
           "file": "rust/crates/fold-persisted/src/obligations/disposal_step.rs",
           "find": "LogEnd::Closed(through)) => through == end",
           "replace": "LogEnd::Closed(through)) => through >= end"
+        },
+        "fold_persisted_cut_fields": {
+          "function": "rtdb_fold_persisted::durable_roots::basis_codec::basis_codec_step::cut_fields",
+          "file": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
+          "find": "prefix.split_at(16)",
+          "replace": "prefix.split_at(15)"
+        },
+        "fold_persisted_acknowledges_position": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::acknowledges_position",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "    committed == folded",
+          "replace": "    committed >= folded"
+        },
+        "fold_persisted_newest_at": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::newest_at",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "    Some(newest)",
+          "replace": "    Some(if positions[0] == positions[newest] { 0 } else { newest })"
+        },
+        "fold_persisted_misfiled": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::misfiled",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "if !named { Some(Misfiled::Name) }",
+          "replace": "if !named { Some(Misfiled::Owner) }"
+        },
+        "fold_persisted_uncertified": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::uncertified",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "if !names_bytes { return Some(Uncertified::Foreign); }",
+          "replace": "if !names_bytes && reads_back { return Some(Uncertified::Foreign); }"
+        },
+        "fold_persisted_publication_checks": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::publication_checks",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "Some(exact) => (exact, Some(published)),",
+          "replace": "Some(exact) => (published, Some(exact)),"
+        },
+        "fold_persisted_owned_by": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::owned_by",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "Some(owner) => owner == db, None => false",
+          "replace": "Some(owner) => owner != db, None => false"
+        },
+        "fold_persisted_is_parent_root": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::is_parent_root",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "same_root(carried, read) && covers == frontier",
+          "replace": "same_root(carried, read) && covers >= frontier"
+        },
+        "fold_persisted_stands_as": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::stands_as",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "same_root(named, wanted) && through == wanted.0",
+          "replace": "same_root(named, wanted) && through <= wanted.0"
+        },
+        "fold_persisted_is_at_its_cut": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::Import::is_at_its_cut",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "self.owner != 0 && self.owner != self.source && named && self.cut_of == self.source",
+          "replace": "self.owner != 0 && self.owner != self.source && named && self.cut_of != self.source"
+        },
+        "fold_persisted_pins": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::pins",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "Some((owner, holds)) => owner && holds",
+          "replace": "Some((owner, holds)) => owner == holds"
+        },
+        "fold_persisted_reads_as_of": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::reads_as_of",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "        ReadTime::Exact { cap } => cap,",
+          "replace": "        ReadTime::Exact { cap: _ } => None,"
+        },
+        "fold_persisted_window_admitted": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::window_admitted",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "-> bool { 0 < window && window <= most }",
+          "replace": "-> bool { 0 < window && window < most }"
+        },
+        "fold_persisted_beside": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::beside",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "if through == at && names_bytes { Beside::Own }",
+          "replace": "if through <= at && names_bytes { Beside::Own }"
         },
         "fold_persisted_publication_order": {
           "function": "rtdb_fold_persisted::durable_roots::root_identity::publication_order",

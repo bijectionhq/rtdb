@@ -77,7 +77,8 @@ pub(super) fn is_parent_root(carried: Identity, covers: u64, read: Identity, fro
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> positions@.len() == 0,
     out is Some ==> out->0 < positions@.len()
-        && forall|i: int| 0 <= i < positions@.len() ==> #[trigger] positions@[i] <= positions@[out->0 as int],
+        && (forall|i: int| 0 <= i < positions@.len() ==> #[trigger] positions@[i] <= positions@[out->0 as int])
+        && (forall|i: int| out->0 < i < positions@.len() ==> #[trigger] positions@[i] < positions@[out->0 as int]),
 ))]
 #[allow(clippy::arithmetic_side_effects, clippy::indexing_slicing, reason = "Verus proves the sums and indexes in range.")]
 pub(super) fn newest_at(positions: &[u64]) -> Option<usize> {
@@ -88,6 +89,7 @@ pub(super) fn newest_at(positions: &[u64]) -> Option<usize> {
         invariant
             newest < at <= positions@.len(),
             forall|i: int| 0 <= i < at ==> #[trigger] positions@[i] <= positions@[newest as int],
+            forall|i: int| newest < i < at ==> #[trigger] positions@[i] < positions@[newest as int],
         decreases positions@.len() - at,
     ))]
     while at < positions.len() {
@@ -139,7 +141,10 @@ pub(super) open spec fn belongs(held: Held, birth_key: bool, at_position: bool) 
 /// Whether the object lies where its content says. `birth_key` says that the key is the one of a birth root or of its copy.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> belongs(held, birth_key, at_position),
-    out == Some(Misfiled::Birth) ==> held is Birth && !birth_key,
+    out == Some(Misfiled::Position) <==> !at_position,
+    out == Some(Misfiled::Name) <==> at_position && (held matches Held::Own { named, .. } && !named),
+    out == Some(Misfiled::Owner) <==> at_position && held == Held::Own { named: true, owned: false },
+    out == Some(Misfiled::Birth) <==> at_position && held is Birth && !birth_key,
 ))]
 pub(super) fn misfiled(held: Held, birth_key: bool, at_position: bool) -> Option<Misfiled> {
     if !at_position { return Some(Misfiled::Position); }
@@ -188,6 +193,12 @@ pub(super) enum Uncertified {
     Foreign,
     /// The bytes read back as another root.
     Unreadable,
+}
+
+/// A cursor acknowledges exactly the records folded by the candidate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (committed == folded)))]
+pub(super) fn acknowledges_position(committed: u64, folded: u64) -> bool {
+    committed == folded
 }
 
 /// Whether a root may be put under its cut.
@@ -248,7 +259,21 @@ mod tests {
     }
 
     #[test]
+    fn only_the_acknowledged_position_can_be_certified() {
+        assert!(acknowledges_position(7, 7));
+        assert!(!acknowledges_position(7, 6));
+        assert!(!acknowledges_position(7, 8));
+    }
+
+    #[test]
+    fn the_last_equal_maximum_wins() {
+        assert_eq!(newest_at(&[2, 8, 3, 8, 5]), Some(3));
+    }
+
+    #[test]
     fn a_birth_root_under_a_publication_key_is_misfiled() {
+        assert_eq!(misfiled(Held::Own { named: false, owned: false }, false, false), Some(Misfiled::Position));
+        assert_eq!(misfiled(Held::Own { named: false, owned: false }, false, true), Some(Misfiled::Name));
         assert_eq!(misfiled(Held::Birth, false, true), Some(Misfiled::Birth));
         assert_eq!(misfiled(Held::Birth, true, true), None);
         assert_eq!(misfiled(Held::Own { named: true, owned: false }, false, true), Some(Misfiled::Owner));

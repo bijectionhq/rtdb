@@ -52,3 +52,19 @@ pub(super) fn stated_by(found: u8, rest: usize) -> Option<Stated> {
         _ => None,
     }
 }
+
+/// The database, big-endian log position and digest occupy the whole payload.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> bytes@.len() == 56,
+    out matches Some(parts) ==> {
+        &&& parts.0@ =~= bytes@.subrange(0, 16)
+        &&& parts.1@ =~= bytes@.subrange(16, 24)
+        &&& parts.2@ =~= bytes@.subrange(24, 56)
+    },
+))]
+pub(super) fn cut_fields(bytes: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
+    if bytes.len() != CUT_BYTES { return None; }
+    let (prefix, digest) = bytes.split_at(24);
+    let (database, through) = prefix.split_at(16);
+    Some((database, through, digest))
+}
