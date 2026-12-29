@@ -934,7 +934,7 @@ impl LifecycleActs {
                 let loss = self.loss_onto(db, named.as_ref()).await?;
                 Told::Loss(named, loss)
             }
-            Observation::Caller(named) => Told::Caller(self.awaiting_caller(db, &named).await?),
+            Observation::Caller(named) => Told::Caller(self.awaiting_caller(db, named).await?),
             Observation::Head => Told::Head(self.unbound_head(db).await?),
             Observation::Time => Told::Time(if self.births_open().await? {
                 Some(self.heads.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros())
@@ -981,17 +981,14 @@ impl LifecycleActs {
 
     /// Who has the id of `db`, by its birth record, the name of that record and the disposition of a reserved fork.
     async fn unbound_owner(&self, db: Db) -> Result<unbound_run::Owner<NamedRecord>> {
-        use unbound_run::Owner;
-        // The record first: an import that reserves the route after the second read finds it, and gives way.
+        // A later import reservation must see the birth record and give way.
         let named = self.records.named(&self.cell, db).await?.map(|observed| observed.value);
-        if self.records.import_reservation(&self.cell, db).await?.is_some() { return Ok(Owner::Elsewhere); }
-        let Some(named) = named else { return Ok(Owner::Nobody(None)) };
-        if let Some(name) = named.name.as_deref()
-            && self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) == Some(db)
-        {
-            return Ok(Owner::Named(named));
-        }
-        Ok(Owner::Nobody(Some(named)))
+        let reserved = self.records.import_reservation(&self.cell, db).await?.is_some();
+        let serves = match (reserved, named.as_ref().and_then(|record| record.name.as_deref())) {
+            (false, Some(name)) => self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) == Some(db),
+            _ => false,
+        };
+        Ok(terminal_w50_step::owner(reserved, named, serves))
     }
 
     /// Whether a declared loss made `db` the successor of another database, or still can.
@@ -1017,28 +1014,18 @@ impl LifecycleActs {
     /// Who may ask for a create under this id again, because its caller chose the id or genesis declared it, and until when the
     /// unborn id is kept for it. An id that ends is spent for good. The deployment has no other id to begin again with, so its
     /// declared one is kept as long as its pool takes a birth.
-    async fn awaiting_caller(&self, db: Db, named: &NamedRecord) -> Result<unbound_run::Caller<AwaitingCaller>> {
-        use unbound_run::Caller;
-        let until = match &named.provisioned {
-            Some(birth) if birth.pool == self.pool => birth.held_until_micros,
-            // An order stopped here between its timer and its record, and its retry reserved the birth in another pool. The timer
-            // of that pool judges it. A fence of the id here could refuse that birth.
-            Some(_) => return Ok(Caller::Elsewhere),
-            None => match GenesisDatabase::awaited_in(&self.records, &self.cell, db, named).await? {
-                Some(pool) if pool == self.pool => Some(i64::MAX),
-                Some(_) => return Ok(Caller::Elsewhere),
-                None => None,
+    async fn awaiting_caller(&self, db: Db, named: NamedRecord) -> Result<unbound_run::Caller<AwaitingCaller>> {
+        use terminal_w50_step::BirthClaim;
+        let claim = match &named.provisioned {
+            Some(birth) => BirthClaim::Provisioned { local: birth.pool == self.pool, until: birth.held_until_micros },
+            None => match GenesisDatabase::awaited_in(&self.records, &self.cell, db, &named).await? {
+                Some(pool) => BirthClaim::Genesis { local: pool == self.pool },
+                None => BirthClaim::Absent,
             },
         };
-        Ok(match (&named.name, until) {
-            (Some(name), Some(until)) => Caller::Waits {
-                name: AwaitingCaller {
-                    name: name.clone(), asked_micros: named.provisioned.as_ref().and_then(|birth| birth.asked_at_micros()),
-                },
-                until,
-            },
-            _ => Caller::Nobody,
-        })
+        let asked_micros = named.provisioned.as_ref().and_then(|birth| birth.asked_at_micros());
+        let caller = named.name.map(|name| AwaitingCaller { name, asked_micros });
+        Ok(terminal_w50_step::caller(claim, caller))
     }
 
     /// Completes the records of an End that [`Self::drop_unbound_locked`] sealed, where a crash came between.

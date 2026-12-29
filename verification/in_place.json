@@ -17102,6 +17102,8 @@
         "rtdb_cell::lifecycle::acts::terminal::terminal_w31_step::asks_the_head": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_w31_step::drop_found": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_w31_step::reserved": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
+        "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::owner": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+        "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::caller": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::action": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::head_state": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
         "rtdb_cell::lifecycle::acts::verbs::verbs_step::admission": "rust/crates/cell/src/lifecycle/acts/verbs_step.rs",
@@ -24005,6 +24007,20 @@
           "find": "    if same_request { outcome } else { None }\n}\n",
           "replace": "    if !same_request { outcome } else { None }\n}\n",
           "defect": "Accepts another request\u2019s recorded move."
+        },
+        "cell_unbound_ignores_import": {
+          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::owner",
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+          "find": "if reserved { return Owner::Elsewhere; }",
+          "replace": "if reserved { return Owner::Nobody(named); }",
+          "defect": "Allows this pool to judge an id reserved by an import."
+        },
+        "cell_genesis_expires": {
+          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::caller",
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+          "find": "BirthClaim::Genesis { local: true } => Some(i64::MAX),",
+          "replace": "BirthClaim::Genesis { local: true } => None,",
+          "defect": "Forgets the named genesis caller while the local pool still accepts births."
         },
         "w50-a03-terminal-action": {
           "function": "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::action",

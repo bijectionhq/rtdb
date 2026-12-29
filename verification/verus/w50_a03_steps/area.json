@@ -15,6 +15,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::terminal_w50_step::owner": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+    "proof::terminal_w50_step::caller": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
     "proof::terminal_w50_step::action": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
     "proof::terminal_w50_step::head_state": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
     "proof::admission_w50_step::terminal_hold": "rust/crates/cell/src/lifecycle/desk/admission/admission_w50_step.rs",
@@ -27,6 +29,91 @@
     "proof::laws::published_is_never_unbound": "verification/verus/w50_a03_steps/laws.rs"
   },
   "controls": {
+    "cell_unbound_ignores_import": {
+      "defect": "Allows this pool to judge an id reserved by an import.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+          "find": "if reserved { return Owner::Elsewhere; }",
+          "replace": "if reserved { return Owner::Nobody(named); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+          "function": "owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_genesis_expires": {
+      "defect": "Forgets the named genesis caller while the local pool still accepts births.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+          "find": "BirthClaim::Genesis { local: true } => Some(i64::MAX),",
+          "replace": "BirthClaim::Genesis { local: true } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+          "function": "caller",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_foreign_claim_spent": {
+      "defect": "Spends a birth reserved by another pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+          "find": "BirthClaim::Genesis { local: false } => return Caller::Elsewhere,",
+          "replace": "BirthClaim::Genesis { local: false } => return Caller::Nobody,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+          "function": "caller",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_birth_deadline_lost": {
+      "defect": "Forgets the explicit hold for a provisioned birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+          "find": "BirthClaim::Provisioned { local: true, until } => until,",
+          "replace": "BirthClaim::Provisioned { local: true, .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+          "function": "caller",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_unbound_forgets_name": {
+      "defect": "Drops evidence that the name already serves the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+          "find": "(Some(record), true) => Owner::Named(record),",
+          "replace": "(Some(record), true) => Owner::Nobody(Some(record)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w50_step.rs",
+          "function": "owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w50-a03-terminal-action": {
       "defect": "Reads the head instead of checking whether birth began.",
       "mutate": [

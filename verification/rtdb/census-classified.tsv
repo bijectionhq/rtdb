@@ -5705,7 +5705,7 @@ rust/crates/cell/src/lifecycle/acts/suspension.rs	suspend_outcome	shell	Fetches 
 rust/crates/cell/src/lifecycle/acts/suspension.rs	suspend_unfinished	shell	gives each end of suspend_run its error
 rust/crates/cell/src/lifecycle/acts/suspension.rs	told_of	shell	Projects sealed coordinates or equivocation and passes the certainty and error of a failed seal to unwritten_step.
 rust/crates/cell/src/lifecycle/acts/suspension.rs	withdraw_left_resume	shell	reads the pending Resume; pending_resume::left and withdrawal decide
-rust/crates/cell/src/lifecycle/acts/terminal.rs	awaiting_caller	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 8 <= 8)
+rust/crates/cell/src/lifecycle/acts/terminal.rs	awaiting_caller	shell	Reads genesis only without a provision and passes the claim, pool comparison and requested name to caller.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	birth_loss_successor	shell	Carries the predecessor version, custody and inherited audience into the successor birth.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	check_drop	shell	Checks the listed database and retained resume before building the drop seal over the observed version.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	clear_act	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 8 <= 8)
@@ -5759,7 +5759,7 @@ rust/crates/cell/src/lifecycle/acts/terminal.rs	terminal_outcome	shell	thin wrap
 rust/crates/cell/src/lifecycle/acts/terminal.rs	terminal_unsettled	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	unbound_act	shell	Carries out the action selected by terminal_w50_step under the held tenancy.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	unbound_head	shell	Maps the observed standing through head_state and preserves gone and unreadable heads separately.
-rust/crates/cell/src/lifecycle/acts/terminal.rs	unbound_owner	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 7 <= 8)
+rust/crates/cell/src/lifecycle/acts/terminal.rs	unbound_owner	shell	Reads the birth before the import reservation and passes any name lookup for this database to owner.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	wake_cleared	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/lifecycle/acts/verbs.rs	act	shell	dispatch_act decides; a terminal seal that it names is carried out; open callees: dispatch_act (this file), seal_terminal (cell/src/lifecycle/acts/terminal.rs)
 rust/crates/cell/src/lifecycle/acts/verbs.rs	act_within	shell	Executes the terminal order selected by for_caller with its original budget.

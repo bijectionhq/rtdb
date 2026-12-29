@@ -45,6 +45,7 @@ pub enum Act<R, N, V> {
 }
 
 /// Who has the id, by its birth record.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Owner<R> {
     /// The name leads to the database.
     Named(R),
@@ -62,6 +63,7 @@ pub enum Loss {
     Accepted,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Caller<N> {
     Nobody,
     /// Another pool reserved the birth, and its timer judges it.
