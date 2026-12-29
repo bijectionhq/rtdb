@@ -64255,6 +64255,244 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_catalog_time_grain_is_coarse": {
+          "function": "rtdb_format::catalog_time::grain::is_coarse",
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "find": "Some(past) => past == 0, None => false",
+          "replace": "Some(past) => past != 0, None => false",
+          "defect": "Reject exact multiples and admit times between grain boundaries."
+        },
+        "format_catalog_time_grain_floor": {
+          "function": "rtdb_format::catalog_time::grain::floor",
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "find": "if grain <= 0 { return i64::MIN; }",
+          "replace": "if grain <= 0 { return i64::MAX; }",
+          "defect": "Round an interior lower bound to the far future for a nonpositive grain."
+        },
+        "format_catalog_time_grain_ceil": {
+          "function": "rtdb_format::catalog_time::grain::ceil",
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "find": "if grain <= 0 { return i64::MAX; }",
+          "replace": "if grain <= 0 { return i64::MIN; }",
+          "defect": "Round an interior upper bound to the far past for a nonpositive grain."
+        },
+        "format_catalog_time_grain_bound_is_coarse": {
+          "function": "rtdb_format::catalog_time::grain::bound_is_coarse",
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "find": "match bound { Some(t) => is_coarse(t, grain), None => true }",
+          "replace": "match bound { Some(t) => is_coarse(t, grain), None => false }",
+          "defect": "Reject an absent time bound as off grain."
+        },
+        "format_catalog_time_grain_all_coarse": {
+          "function": "rtdb_format::catalog_time::grain::all_coarse",
+          "file": "rust/crates/format/src/catalog_time/grain.rs",
+          "find": "&& bound_is_coarse(times.valid_to.most, grain)",
+          "replace": "&& bound_is_coarse(times.valid_to.least, grain)",
+          "defect": "Ignore an off-grain maximum valid-to time."
+        },
+        "format_entity_history_tiling_tiling_new": {
+          "function": "rtdb_format::entity_history::tiling::Tiling::new",
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "find": "Tiling { end: 0, place: None }",
+          "replace": "Tiling { end: 1, place: None }",
+          "defect": "Charge one byte to an empty history directory."
+        },
+        "format_entity_history_tiling_tiling_accept": {
+          "function": "rtdb_format::entity_history::tiling::Tiling::accept",
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "find": "if end > limit { return Err(Fault::PastEnd); }",
+          "replace": "if end >= limit { return Err(Fault::PastEnd); }",
+          "defect": "Refuse a final span that ends exactly at the object limit."
+        },
+        "format_entity_history_tiling_tiling_reaches": {
+          "function": "rtdb_format::entity_history::tiling::Tiling::reaches",
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "find": "{ self.end == limit }",
+          "replace": "{ self.end <= limit }",
+          "defect": "Declare a history object complete with an uncovered suffix."
+        },
+        "format_event_operation_operation_erases_history": {
+          "function": "rtdb_format::event::operation::Operation::erases_history",
+          "file": "rust/crates/format/src/event/operation.rs",
+          "find": "matches!(self, Self::Erase)",
+          "replace": "matches!(self, Self::Erase | Self::Delete(_))",
+          "defect": "Treat a delete as an erase of the entire history."
+        },
+        "format_event_operation_operation_document": {
+          "function": "rtdb_format::event::operation::Operation::document",
+          "file": "rust/crates/format/src/event/operation.rs",
+          "find": "Self::Put(cells) => Some(cells),",
+          "replace": "Self::Put(_) => None,",
+          "defect": "Hide the document carried by a put."
+        },
+        "format_event_stored_op_told": {
+          "function": "rtdb_format::event::stored_op::told",
+          "file": "rust/crates/format/src/event/stored_op.rs",
+          "find": "Operation::Redacted => EventOp::Redacted,",
+          "replace": "Operation::Redacted => EventOp::Erase,",
+          "defect": "Report a redacted row as an erase in the event header."
+        },
+        "format_frame_step_frame_is": {
+          "function": "rtdb_format::frame_step::frame_is",
+          "file": "rust/crates/format/src/frame_step.rs",
+          "find": "while at < 32 {",
+          "replace": "while at < 31 {",
+          "defect": "Admit a page whose digest differs in the last byte."
+        },
+        "format_float_xor_window_step_window_named": {
+          "function": "rtdb_format::float_xor::window_step::Window::named",
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "len > 64 - leading { return None; }",
+          "replace": "len >= 64 - leading { return None; }",
+          "defect": "Reject a window that extends through the least significant bit."
+        },
+        "format_float_xor_window_step_window_len": {
+          "function": "rtdb_format::float_xor::window_step::Window::len",
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "{ 64 - self.leading - self.trailing }",
+          "replace": "{ 64 - self.leading }",
+          "defect": "Count trailing zeros as payload bits."
+        },
+        "format_float_xor_window_step_window_of": {
+          "function": "rtdb_format::float_xor::window_step::Window::of",
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "trailing: xor.trailing_zeros() as u64,",
+          "replace": "trailing: 0,",
+          "defect": "Keep all low zero bits in the window of a changed value."
+        },
+        "format_float_xor_window_step_window_fits": {
+          "function": "rtdb_format::float_xor::window_step::Window::fits",
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "self.leading <= own.leading && self.trailing <= own.trailing",
+          "replace": "self.leading <= own.leading && self.trailing < own.trailing",
+          "defect": "Reject reuse when the low edges of the windows coincide."
+        },
+        "format_float_xor_window_step_step": {
+          "function": "rtdb_format::float_xor::window_step::step",
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "return Coded::Kept(window, xor >> window.trailing);",
+          "replace": "return Coded::Opened(window, xor >> window.trailing);",
+          "defect": "Reopen the current window when the changed bits already fit."
+        },
+        "format_float_xor_window_step_kept": {
+          "function": "rtdb_format::float_xor::window_step::kept",
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "fn kept(window: Window, bits: u64) -> Option<u64> {\n    let xor = bits << window.trailing;\n    if xor == 0 { return None; }",
+          "replace": "fn kept(window: Window, bits: u64) -> Option<u64> {\n    let xor = bits << window.trailing;\n    if xor == 0 { return Some(0); }",
+          "defect": "Accept an unchanged value encoded as a reused window."
+        },
+        "format_float_xor_window_step_opened": {
+          "function": "rtdb_format::float_xor::window_step::opened",
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "if open.fits(xor) { return None; }",
+          "replace": "if open.fits(xor) { return Some(xor); }",
+          "defect": "Accept a new window when the writer must reuse the open window."
+        },
+        "format_float_xor_bit_stream_bit_writer_finish": {
+          "function": "rtdb_format::float_xor::bit_stream::BitWriter::finish",
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "\n        self.bytes\n",
+          "replace": "\n        Vec::new()\n",
+          "defect": "Discard the accumulated bytes when finishing a nonempty stream."
+        },
+        "format_float_xor_bit_stream_bit_reader_new": {
+          "function": "rtdb_format::float_xor::bit_stream::BitReader::new",
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "Self { bytes, next: 0, used: 0 }",
+          "replace": "Self { bytes, next: 1, used: 0 }",
+          "defect": "Start reading after the first byte."
+        },
+        "format_float_xor_bit_stream_bit_reader_read": {
+          "function": "rtdb_format::float_xor::bit_stream::BitReader::read",
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "\n        Some(value)\n",
+          "replace": "\n        Some(0)\n",
+          "defect": "Return zero after consuming a nonzero bit field."
+        },
+        "format_float_xor_bit_stream_bit_reader_has_spare_byte": {
+          "function": "rtdb_format::float_xor::bit_stream::BitReader::has_spare_byte",
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "else { self.next + 1 < len }",
+          "replace": "else { self.next + 1 <= len }",
+          "defect": "Count a partially consumed final byte as a whole spare byte."
+        },
+        "format_float_xor_bit_stream_bit_reader_has_set_padding": {
+          "function": "rtdb_format::float_xor::bit_stream::BitReader::has_set_padding",
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "        padding != 0",
+          "replace": "        padding > 1",
+          "defect": "Miss a set padding bit in the least significant position."
+        },
+        "format_iid_block_less": {
+          "function": "rtdb_format::iid_block::less",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "iid_native::before(left, right)",
+          "replace": "iid_native::before(right, left)",
+          "defect": "Reverse the byte ordering of two IDs."
+        },
+        "format_iid_block_rank": {
+          "function": "rtdb_format::iid_block::rank",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "else if less(right, left) { Ordering::Greater } else { Ordering::Equal }",
+          "replace": "else if less(right, left) { Ordering::Greater } else { Ordering::Less }",
+          "defect": "Rank equal IDs as strictly increasing."
+        },
+        "format_iid_block_same": {
+          "function": "rtdb_format::iid_block::same",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "!less(left, right) && !less(right, left)",
+          "replace": "!less(left, right)",
+          "defect": "Treat a greater left ID as equal to the right ID."
+        },
+        "format_iid_block_is_fenced": {
+          "function": "rtdb_format::iid_block::is_fenced",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "same(&keys[0], first) && same(&keys[rows - 1], last) && in_order(keys)",
+          "replace": "same(&keys[0], first) && same(&keys[rows - 1], last)",
+          "defect": "Accept a block with correct endpoints but an interior inversion."
+        },
+        "format_iid_block_seek": {
+          "function": "rtdb_format::iid_block::seek",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "let at = cut::partition_within(keys, from, to, test);\n    at",
+          "replace": "let at = cut::partition_within(keys, from, to, test);\n    at - from",
+          "defect": "Return a relative index for a key search starting inside the block."
+        },
+        "format_iid_block_seek_probe": {
+          "function": "rtdb_format::iid_block::seek_probe",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "let at = cut::partition_within(probes, from, to, test);\n    at",
+          "replace": "let at = cut::partition_within(probes, from, to, test);\n    at - from",
+          "defect": "Return the number of skipped probes instead of their absolute end position."
+        },
+        "format_iid_block_rows_of": {
+          "function": "rtdb_format::iid_block::rows_of",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "*cursor = end;",
+          "replace": "*cursor = start;",
+          "defect": "Leave the cursor at the first matching row after returning the entire run."
+        },
+        "format_iid_block_intersects": {
+          "function": "rtdb_format::iid_block::intersects",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "                return true;",
+          "replace": "                return false;",
+          "defect": "Deny an intersection after finding an exact probe match."
+        },
+        "format_iid_block_selection_walk_from": {
+          "function": "rtdb_format::iid_block::SelectionWalk::from",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "Self { probes, at }",
+          "replace": "Self { probes, at: probes.len() - at }",
+          "defect": "Use the remaining probe count as the starting index, skipping a match at the first probe."
+        },
+        "format_iid_block_selection_walk_holds": {
+          "function": "rtdb_format::iid_block::SelectionWalk::holds",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "\n        found\n",
+          "replace": "\n        found && self.at > 0\n",
+          "defect": "Miss a matching ID at the first probe."
+        },
         "format_ipc_file_step_sparse_read_in_bounds": {
           "function": "rtdb_format::ipc::file::file_step::sparse_read_in_bounds",
           "file": "rust/crates/format/src/ipc/file_step.rs",
