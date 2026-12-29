@@ -769,7 +769,7 @@ The table says what is registered. A run record says what passed.
 | [`aligned_frame`](../verus/aligned_frame/area.json) | 26 | 31 | `rust/crates/storage-encoding/src/aligned/layout.rs`, `rust/crates/storage-encoding/src/aligned_step.rs` |
 | [`analytical_admission`](../verus/analytical_admission/area.json) | 42 | 71 | `rust/crates/client/src/arrow/admission/reply_step.rs`, `rust/crates/client/src/arrow/arrow_w39_step.rs`, `rust/crates/client/src/arrow/refusal/refusal_step.rs`, `rust/crates/client/src/arrow/request_step.rs`, `rust/crates/wire/src/fields_rule.rs` |
 | [`anchored_request`](../verus/anchored_request/area.json) | 4 | 3 | `rust/crates/tx-derive/src/family/request/placed.rs` |
-| [`angular_sectors`](../verus/angular_sectors/area.json) | 30 | 15 | `rust/crates/geometry/src/topology/sectors.rs` |
+| [`angular_sectors`](../verus/angular_sectors/area.json) | 30 | 33 | `rust/crates/geometry/src/topology/sectors.rs` |
 | [`anomaly_kind`](../verus/anomaly_kind/area.json) | 7 | 8 | `rust/crates/value/src/error/kind.rs` |
 | [`answer_delivery`](../verus/answer_delivery/area.json) | 10 | 11 | `rust/crates/database/src/serving/delivery_step.rs`, `rust/crates/session/src/admission/authority.rs` |
 | [`answer_evidence`](../verus/answer_evidence/area.json) | 6 | 13 | `rust/crates/adapter-api/src/evidence/cut/judge.rs` |
