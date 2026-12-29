@@ -431,8 +431,10 @@ unsafe fn foreign_schema_bound(schema: &FFI_ArrowSchema, depth: usize) -> Result
         // SAFETY: a child has the contract of its parent.
         bytes = super::add(bytes, unsafe { foreign_schema_bound(child, depth + 1) }?)?;
     }
-    // SAFETY: a dictionary has the contract of its header.
-    if !header.dictionary.is_null() { bytes = super::add(bytes, unsafe { foreign_schema_bound(&*header.dictionary, depth + 1) }?)?; }
+    if let Some(dictionary) = schema.dictionary() {
+        // SAFETY: a dictionary has the contract of its header.
+        bytes = super::add(bytes, unsafe { foreign_schema_bound(dictionary, depth + 1) }?)?;
+    }
     Ok(bytes)
 }
 
@@ -445,20 +447,20 @@ unsafe fn visit_foreign_metadata(schema: &FFI_ArrowSchema, mut visit: impl FnMut
     // SAFETY: the encoding starts with its number of entries.
     let count = unsafe { pointer.cast::<i32>().read_unaligned() };
     if count < 0 { return Err(super::invalid("Arrow metadata has a negative entry count")); }
-    // SAFETY: the entries follow the count.
-    pointer = unsafe { pointer.add(4) };
+    pointer = pointer.wrapping_add(size_of::<i32>());
     for _ in 0..count {
         for is_key in [true, false] {
             // SAFETY: each string of the counted entries starts with its length.
             let length = unsafe { pointer.cast::<i32>().read_unaligned() };
             if length < 0 { return Err(super::invalid("Arrow metadata has a negative string length")); }
             let length = length as usize;
-            let next = super::add(length, 4)?;
-            // SAFETY: the string has that many bytes after its length.
-            let text = unsafe { std::slice::from_raw_parts(pointer.add(4), length) };
+            let next = super::add(size_of::<i32>(), length)?;
+            let start = pointer.wrapping_add(size_of::<i32>());
+            // SAFETY: the producer supplies `length` readable bytes immediately after
+            // the length field in the same live metadata allocation.
+            let text = unsafe { std::slice::from_raw_parts(start, length) };
             visit(text, is_key)?;
-            // SAFETY: `next` is the size of the string just read, with its length.
-            pointer = unsafe { pointer.add(next) };
+            pointer = pointer.wrapping_add(next);
         }
     }
     Ok(())
@@ -816,6 +818,22 @@ fn foreign_carrier(schema: &FFI_ArrowSchema, decimals: &mut Vec<DecimalParameter
 }
 fn reserved_decimal_key(key: &str) -> bool { matches!(key, rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY | rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY) }
 pub(crate) fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly { Anomaly::from_code(crate::errors::ARROW, error.to_string()) }
+
+#[cfg(test)]
+#[test]
+#[allow(unsafe_code)]
+fn c_schema_bound_counts_empty_and_unaligned_metadata_across_entries() {
+    let memory = MemoryBudget::new(1 << 20);
+    let plain = export_schema(&Schema::empty(), &memory).unwrap();
+    let schema = Schema::empty().with_metadata([("a", ""), ("xyz", "value")]);
+    let exported = export_schema(&schema, &memory).unwrap();
+
+    // SAFETY: both exported schemas own their metadata for the duration of the reads.
+    let baseline = unsafe { foreign_schema_bound(&plain, 0) }.unwrap();
+    // SAFETY: the export is still live and immutable.
+    let bound = unsafe { foreign_schema_bound(&exported, 0) }.unwrap();
+    assert_eq!(bound - baseline, 4 * 256 + (1 + 3 + 5) * 8);
+}
 
 #[cfg(test)]
 #[test]
