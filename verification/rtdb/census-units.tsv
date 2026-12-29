@@ -46,17 +46,17 @@ rust/crates/erase-ledger	kernel	828	138	36	47	0	0	0	345	229	33	39.05	174	30.74	0
 rust/crates/erasure	kernel	2224	300	98	91	0	0	1	1175	471	88	29.37	396	23.78	0
 rust/crates/eval	kernel	697	141	0	17	0	0	0	443	59	37	26.29	141	23.46	0
 rust/crates/ffi	out-of-scope	3	0	0	0	0	0	0	0	3	0	-	0	-	0
-rust/crates/ffi-core	out-of-scope	535	0	0	0	0	0	0	0	535	0	-	0	-	0
+rust/crates/ffi-core	out-of-scope	541	0	0	0	0	0	0	0	541	0	-	0	-	0
 rust/crates/ffi-ephemeral	kernel	2	0	0	0	0	0	0	1	1	0	0.00	0	0.00	0
 rust/crates/ffi-sql	out-of-scope	3	0	0	0	0	0	0	0	3	0	-	0	-	0
 rust/crates/file-rewrite	kernel	116	34	0	7	0	0	0	29	44	2	58.57	34	48.57	0
 rust/crates/flight-sql	kernel	548	114	0	30	0	0	5	313	58	28	31.17	114	24.68	0
 rust/crates/flush-cut	kernel	45	11	0	2	0	0	0	25	6	1	34.21	11	28.95	0
 rust/crates/fold-core	kernel	628	185	28	56	0	0	0	175	159	25	60.59	213	47.97	0
-rust/crates/fold-persisted	kernel	7914	1871	159	663	0	5	5	3364	1561	286	44.39	2029	33.44	0
+rust/crates/fold-persisted	kernel	7921	1875	159	663	0	0	5	3368	1564	287	44.43	2033	33.49	0
 rust/crates/format	kernel	3326	865	102	181	0	0	0	1307	749	122	46.76	965	39.31	0
 rust/crates/format-keys	kernel	328	117	6	39	0	0	0	98	47	21	62.31	123	47.31	0
-rust/crates/frame-evidence	kernel	716	289	8	18	0	0	0	188	168	45	62.62	291	57.85	0
+rust/crates/frame-evidence	kernel	716	290	8	17	0	0	0	188	168	45	62.62	292	58.05	0
 rust/crates/gc	kernel	344	199	23	9	0	0	0	24	52	37	90.59	221	86.67	0
 rust/crates/geometry	kernel	2548	724	25	49	0	0	0	1211	412	127	39.72	740	36.83	0
 rust/crates/grpc	kernel	321	71	0	26	0	0	13	94	99	18	47.55	71	34.80	0
@@ -140,10 +140,10 @@ rust/crates/unit-store	kernel	1997	392	23	118	0	0	5	899	415	145	37.09	411	28.60	
 rust/crates/value	kernel	474	210	25	36	0	5	0	93	63	42	73.44	235	63.69	0
 rust/crates/wire	kernel	236	73	8	8	0	0	4	78	40	25	52.05	81	47.37	0
 rust/crates/wire-build	kernel	3	0	0	0	0	0	0	0	3	0	-	0	-	0
-rust/crates/writer	kernel	5370	848	123	263	0	0	28	1806	2082	220	40.22	961	31.32	0
+rust/crates/writer	kernel	5377	850	123	263	0	0	28	1808	2084	221	40.23	963	31.35	0
 rust/crates/writer-index	kernel	133	44	0	6	0	0	0	58	20	5	46.30	44	40.74	0
 rust/crates/writer-retention	kernel	106	17	16	22	0	0	0	29	16	6	65.48	33	39.29	0
 rust/crates/xtql	kernel	700	83	0	5	0	0	0	310	273	29	22.11	83	20.85	0
-TOTAL	-	105172	22930	2172	6055	826	72	376	40527	26614	5600	42.71	24997	34.26	12
-# RTDB: covered 31157/72958 in scope = 42.71% [contract with a planted error 24997/72958 = 34.26%; decisions covered 31157/32431 = 96.07%; shells reviewed 40527/72958 = 55.55%] (verified 22930, linked 2172, glue 6055; trusted 826, open 72, schedule 376, reviewed shell 40527; out of scope 26614; types 5600); kernel tier 31157/72133 = 43.19%; Verus-only twins 0; unused links 0; order and time 376 (modelled 337, only tested 39, none 0; steps proved 0); assumed of our own code 12; contracts for types that no law names 0; contracts on arguments that not every caller gives 0; in-place contracts that no run names 52, named by a run of older source 12076; contracts only assumed 3; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 261 functions, covered 117, open 0
+TOTAL	-	105192	22937	2172	6054	826	67	376	40533	26625	5602	42.71	25004	34.27	12
+# RTDB: covered 31163/72965 in scope = 42.71% [contract with a planted error 25004/72965 = 34.27%; decisions covered 31163/32432 = 96.09%; shells reviewed 40533/72965 = 55.55%] (verified 22937, linked 2172, glue 6054; trusted 826, open 67, schedule 376, reviewed shell 40533; out of scope 26625; types 5602); kernel tier 31163/72140 = 43.20%; Verus-only twins 0; unused links 0; order and time 376 (modelled 337, only tested 39, none 0; steps proved 0); assumed of our own code 12; contracts for types that no law names 0; contracts on arguments that not every caller gives 0; in-place contracts that no run names 52, named by a run of older source 12076; contracts only assumed 3; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 261 functions, covered 117, open 0
 # trust that is in no row: axioms 2 (in shipped files 2, in files of the proofs 0); external bodies in stand-ins 0, in 0 files; assumed contracts of library functions 0
