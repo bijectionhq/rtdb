@@ -1,4 +1,5 @@
 //! CPU hints for the next element of a lookup.
+#![cfg_attr(not(any(target_arch = "x86_64", target_arch = "aarch64")), forbid(unsafe_code))]
 
 /// Hint that the caller will soon read this element.
 #[inline]

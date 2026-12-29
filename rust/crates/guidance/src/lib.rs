@@ -13,6 +13,7 @@
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![deny(unsafe_code)]
+#![cfg_attr(not(feature = "sancov"), forbid(unsafe_code))]
 
 use std::{
     collections::{BTreeMap, VecDeque},

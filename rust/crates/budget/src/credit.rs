@@ -232,6 +232,7 @@ impl BudgetAlloc {
 // handle without moving or invalidating any heap allocation.
 #[allow(unsafe_code)]
 unsafe impl Allocator for BudgetAlloc {
+    #[forbid(unsafe_code)]
     fn allocate(&self, layout: Layout) -> std::result::Result<NonNull<[u8]>, AllocError> {
         let size = layout.size();
         if !step::is_charged(size) {
@@ -247,6 +248,7 @@ unsafe impl Allocator for BudgetAlloc {
         }
     }
 
+    #[forbid(unsafe_code)]
     fn allocate_zeroed(&self, layout: Layout) -> std::result::Result<NonNull<[u8]>, AllocError> {
         let size = layout.size();
         if !step::is_charged(size) {
