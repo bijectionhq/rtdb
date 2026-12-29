@@ -6386,18 +6386,19 @@ rust/crates/cell/src/lifecycle/seats/parking.rs	park_act	shell	carries out what 
 rust/crates/cell/src/lifecycle/seats/parking.rs	park_for	shell	park_run decides; words the refusals
 rust/crates/cell/src/lifecycle/seats/parking.rs	park_selected	shell	is_selected decides; compares the Standing and parks
 rust/crates/cell/src/lifecycle/seats/parking.rs	park_suspended	shell	reads the head and suspends it cold or parks it; suspendable decides
-rust/crates/cell/src/lifecycle/seats/parking.rs	ready_to_park	shell	transient_end and names_tenure decide; reads what a park needs
+rust/crates/cell/src/lifecycle/seats/parking.rs	ready_to_park	shell	Checks the named writer through park_tenure_step and the controlled standing through tenure::authorizes after transient_end selects the purpose.
 rust/crates/cell/src/lifecycle/seats/parking.rs	report_parked	shell	arms_pass decides; reports the due work of the parked head
 rust/crates/cell/src/lifecycle/seats/parking.rs	require_suspendable_writer	shell	suspend_writer_step decides; words the refusals
 rust/crates/cell/src/lifecycle/seats/parking.rs	sealed	shell	names the version and the recorded position of the head and the writer epoch; open callees: recorded (cell/src/lifecycle/region_recovery/installer.rs)
-rust/crates/cell/src/lifecycle/seats/parking.rs	suspend_parked	shell	has_batch decides what the cut states; seals it by one compare
+rust/crates/cell/src/lifecycle/seats/parking.rs	write_suspension	shell	Compares the standing once and uses suspension_readback_step on conflict or lost reply to confirm, refresh the tag or refuse.
+rust/crates/cell/src/lifecycle/seats/parking.rs	suspend_parked	shell	Builds the suspension at each successor revision and arms a pass only when write_suspension confirms the revision.
 rust/crates/cell/src/lifecycle/seats/parking.rs	suspension_cut	shell	checked_home_version decides; finds the frame at the cut
 rust/crates/cell/src/lifecycle/seats/quarantine.rs	corrupt	shell	constructs QUARANTINE_EVIDENCE for malformed evidence
 rust/crates/cell/src/lifecycle/seats/quarantine.rs	install_quarantine_successor	shell	Dispatches the installation plan and checks the chosen head against the exact held certificate.
 rust/crates/cell/src/lifecycle/seats/quarantine.rs	outside_bound	shell	reports the database and through position in QUARANTINE_OUTSIDE_BOUND
 rust/crates/cell/src/lifecycle/seats/quarantine.rs	quarantined	shell	decodes the evidence and maps seal, log and acknowledged-bound decisions to refusals
 rust/crates/cell/src/lifecycle/seats/quarantine.rs	roll_quarantined	shell	Keeps open votes, submits the counted recovery and checks the returned successor with follows.
-rust/crates/cell/src/lifecycle/seats/quarantine.rs	verify_quarantine_bound	shell	uses the certified bound or asks keepers for the matching recovery seal
+rust/crates/cell/src/lifecycle/seats/quarantine.rs	verify_quarantine_bound	shell	Uses bound to take the log when required, then passes the applied position and fenced tip to verified_bound_step.
 rust/crates/cell/src/lifecycle/seats/refused_open.rs	advice	shell	looks up the text of the code; may_pass decides for every other
 rust/crates/cell/src/lifecycle/seats/refused_open.rs	declaring	shell	tells_loss decides
 rust/crates/cell/src/lifecycle/seats/refused_open.rs	detail	shell	words the incident; warns_of_loss decides

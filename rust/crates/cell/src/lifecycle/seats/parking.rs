@@ -162,24 +162,25 @@ impl Seats {
             let successor = successor_of(&prior.value)?;
             let cut = self.suspension_cut(through, successor, end, sealed)?;
             let next = before.standing.suspend_at(identity.clone(), cut, sealed)?;
-            let sent = own_write(self.records.replace_standing(&self.cell, &prior, &next),
-                |answer| matches!(answer, Ok(CasOutcome::Conflict))).await;
-            let version = match sent {
-                Ok(CasOutcome::Applied(_)) => successor,
-                Ok(CasOutcome::Conflict) | Err(_) => {
-                    let now = self.records.read_standing(&self.cell, db).await?.ok_or_else(no_head)?;
-                    if now.value.standing()? != next {
-                        if !now.value.seats_as(&before.record.value) { return Err(head_moved(db, "a wake or another order came first")); }
-                        prior = now;
-                        continue;
-                    }
-                    now.value.revision()
-                }
-            };
+            let Some(version) = self.write_suspension(before, &mut prior, &next, successor).await? else { continue };
             self.arm_suspended_pass(db).await;
             return Ok(ParkedAt { version, lsn: through.0, writer_epoch });
         }
         Err(crate::lifecycle::pool_heads::seal_unsettled(db))
+    }
+
+    async fn write_suspension(
+        &self, before: &Observed, prior: &mut Tagged<StandingRecord>, next: &Standing, successor: u64,
+    ) -> Result<Option<u64>> {
+        let sent = own_write(self.records.replace_standing(&self.cell, prior, next),
+            |answer| matches!(answer, Ok(CasOutcome::Conflict))).await;
+        if matches!(sent, Ok(CasOutcome::Applied(_))) { return Ok(Some(successor)); }
+        let now = self.records.read_standing(&self.cell, before.db).await?.ok_or_else(no_head)?;
+        let confirmed = parking_step::suspension_readback_step(
+            now.value.standing()? == *next, now.value.seats_as(&before.record.value), now.value.revision(),
+        ).map_err(|_| head_moved(before.db, "a wake or another order came first"))?;
+        if confirmed.is_none() { *prior = now; }
+        Ok(confirmed)
     }
 
     /// The record at the end of the parked log. The writer that parked it stated it, unless it died before.
@@ -271,7 +272,8 @@ impl Seats {
         let seated = self.residency.get(db).and_then(|tenancy| tenancy.held()).ok_or_else(|| not_held(db))?;
         let (idle, transient, epoch) = (matches!(asked, ParkPurpose::Idle), seated.transient_erase(), seated.writer_epoch());
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
-        if !self.names_tenure(&observed, &seated.seat).is_some_and(|serving| serving.holds(epoch)) {
+        let held = self.names_tenure(&observed, &seated.seat).map(|serving| serving.holds(epoch));
+        if !parking_step::park_tenure_step(held) {
             return Ok(Told::Left(head_moved(db, "the writer that is held lost its tenure before the park")));
         }
         observed.record.value.require_not_moving()?;

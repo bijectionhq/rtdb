@@ -43,3 +43,42 @@ pub(super) fn is_of_end(end: u64, through: u64) -> bool {
 pub(super) fn arms_pass(suspends: bool, erases: bool) -> bool {
     suspends || erases
 }
+
+/// No observation of the serving writer gives no authority to park.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> held == Some(true)))]
+pub(super) fn park_tenure_step(held: Option<bool>) -> bool {
+    matches!(held, Some(true))
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct SeatChanged;
+
+/// A matching suspension confirms the revision that was read back, even after a lost reply.
+/// A different standing permits another compare only under the original seat.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    confirmed ==> out == Ok(Some(revision)),
+    !confirmed && same_seat ==> out == Ok(None),
+    !confirmed && !same_seat ==> out == Err(SeatChanged),
+))]
+pub(super) fn suspension_readback_step(confirmed: bool, same_seat: bool, revision: u64) -> Result<Option<u64>, SeatChanged> {
+    if confirmed { Ok(Some(revision)) } else if same_seat { Ok(None) } else { Err(SeatChanged) }
+}
+
+#[cfg(test)]
+mod suspension_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_named_tenure_can_park() {
+        assert!(park_tenure_step(Some(true)));
+        assert!(!park_tenure_step(Some(false)));
+        assert!(!park_tenure_step(None));
+    }
+
+    #[test]
+    fn readback_confirms_before_considering_a_retry() {
+        assert!(matches!(suspension_readback_step(true, false, 8), Ok(Some(8))));
+        assert!(matches!(suspension_readback_step(false, true, 8), Ok(None)));
+        assert!(suspension_readback_step(false, false, 8).is_err());
+    }
+}

@@ -17557,6 +17557,7 @@
         "rtdb_cell::standings::standings_step::source": "rust/crates/cell/src/standings_step.rs",
         "rtdb_cell::standings::standings_step::moved_on": "rust/crates/cell/src/standings_step.rs",
         "rtdb_cell::agent::key_watch::key_watch_step::seats_in_doubt": "rust/crates/cell/src/agent/key_watch_step.rs",
+        "rtdb_cell::lifecycle::seats::quarantine::quarantine_step::verified_bound_step": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
         "rtdb_cell::lifecycle::seats::quarantine::quarantine_step::bound": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
         "rtdb_cell::lifecycle::seats::movement::movement_step::is_as_parked": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
         "rtdb_cell::lifecycle::seats::movement::movement_step::take": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
@@ -17570,6 +17571,8 @@
         "rtdb_cell::lifecycle::pool_heads::pool_heads_step::standing_reread_confirms_commit": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads::pool_heads_step::terminal_retention_consistent": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::region_recovery::partner::partner_step::stands_on_birth_root": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs",
+        "rtdb_cell::lifecycle::seats::parking::parking_step::suspension_readback_step": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+        "rtdb_cell::lifecycle::seats::parking::parking_step::park_tenure_step": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
         "rtdb_cell::lifecycle::seats::parking::parking_step::arms_pass": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
         "rtdb_cell::lifecycle::seats::parking::parking_step::transient_end": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
         "rtdb_cell::lifecycle::seats::parking::parking_step::is_of_end": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
@@ -23590,6 +23593,13 @@
           "replace": "    held > decided_on",
           "defect": "Treats a lower revision as the one that decided the edit."
         },
+        "cell_verified_bound_step": {
+          "function": "rtdb_cell::lifecycle::seats::quarantine::quarantine_step::verified_bound_step",
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "find": "if applied != tip { return None; }",
+          "replace": "if applied > tip { return None; }",
+          "defect": "Clears quarantine after reading only a prefix of the fenced log."
+        },
         "cell_quarantine_bound_reads_open": {
           "function": "rtdb_cell::lifecycle::seats::quarantine::quarantine_step::bound",
           "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
@@ -23659,6 +23669,20 @@
           "find": "else if !same { After::Moved }",
           "replace": "else if !same { After::Again }",
           "defect": "Asks for the seat again over a fact that nobody judged for it."
+        },
+        "cell_suspension_readback_step": {
+          "function": "rtdb_cell::lifecycle::seats::parking::parking_step::suspension_readback_step",
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "else if same_seat { Ok(None) }",
+          "replace": "else if !same_seat { Ok(None) }",
+          "defect": "Retries a suspension after a wake changed the seat."
+        },
+        "cell_park_tenure_step": {
+          "function": "rtdb_cell::lifecycle::seats::parking::parking_step::park_tenure_step",
+          "file": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
+          "find": "matches!(held, Some(true))",
+          "replace": "held.is_some()",
+          "defect": "Accepts a different writer epoch as authority to park."
         },
         "w19_c09_parking_arms_pass": {
           "function": "rtdb_cell::lifecycle::seats::parking::parking_step::arms_pass",

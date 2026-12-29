@@ -39,8 +39,8 @@ impl Seats {
         let id = DatabaseId::from(db.0);
         let through = self.own.log.tip(id).await.map_err(StorageRefusal::anomaly)?;
         let applied = self.databases.opener().latest_reader(db.0).await?.applied_frontier().await?;
-        if applied.cut.basis.position() != through.0 { return Err(outside_bound(db, "its log was not read to the end")); }
-        Ok(through.0)
+        quarantine_step::verified_bound_step(applied.cut.basis.position(), through.0)
+            .ok_or_else(|| outside_bound(db, "its log was not read to the end"))
     }
 }
 
