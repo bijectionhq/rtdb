@@ -13338,6 +13338,125 @@
         "rtdb_bounds::bound::addresses::block_key_of": "rust/crates/bounds/src/bound/addresses.rs"
       },
       "controls": {
+        "bound_clone_debt_as_free": {
+          "function": "rtdb_bounds::bound::account::BoundRow::clone",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "free: self.free, debt: self.debt, blocks, credits",
+          "replace": "free: self.debt, debt: self.debt, blocks, credits",
+          "defect": "Copy debt into the cloned row's free balance."
+        },
+        "timeline_copy_drops_leaf_points": {
+          "function": "rtdb_bounds::bound::timeline::tree::Node::copy",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "Self::Leaf(copy)",
+          "replace": "Self::Leaf(Vec::new())",
+          "defect": "Return an empty leaf after copying its points."
+        },
+        "timeline_leaf_span_single_zero": {
+          "function": "rtdb_bounds::bound::timeline::tree::Node::span",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "Self::Leaf(points) => leaf_span(points.as_slice()),",
+          "replace": "Self::Leaf(_) => Some(Span::one(0)),",
+          "defect": "Summarize every leaf as a single zero change."
+        },
+        "timeline_build_detaches_leaf": {
+          "function": "rtdb_bounds::bound::timeline::tree::Timeline::build",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "                    Ok(child)\n",
+          "replace": "                    Ok(Child { place: Place::ROOT, span: child.span })\n",
+          "defect": "Point the built leaf at the root above its required depth."
+        },
+        "timeline_missing_child_is_leaf": {
+          "function": "rtdb_bounds::bound::timeline::tree::Timeline::child",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "Ok(None) => return Err(Fault::Invalid),",
+          "replace": "Ok(None) => return Ok(Node::Leaf(Vec::new())),",
+          "defect": "Report a missing child as a successfully read empty leaf."
+        },
+        "timeline_children_lose_partition": {
+          "function": "rtdb_bounds::bound::timeline::tree::Timeline::children",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "        Ok(children)\n",
+          "replace": "        Ok(Vec::new())\n",
+          "defect": "Return no children after partitioning a nonempty run."
+        },
+        "timeline_gather_rejects_full_leaf": {
+          "function": "rtdb_bounds::bound::timeline::tree::Timeline::gather",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "if held > LEAF as u64 { return Ok(None); }",
+          "replace": "if held >= LEAF as u64 { return Ok(None); }",
+          "defect": "Refuse to gather a run that fits exactly in one leaf."
+        },
+        "timeline_highest_returns_zero": {
+          "function": "rtdb_bounds::bound::timeline::tree::Timeline::highest",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "Ok(scan.answer())",
+          "replace": "Ok(0)",
+          "defect": "Report zero even when the scanned maximum is positive."
+        },
+        "timeline_moved_skips_changes": {
+          "function": "rtdb_bounds::bound::timeline::tree::Timeline::moved",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "if !stays {",
+          "replace": "if stays {",
+          "defect": "Emit unchanged entries and skip the changed nodes."
+        },
+        "timeline_cached_node_absent": {
+          "function": "rtdb_bounds::bound::timeline::tree::Timeline::node",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "if let Some(node) = self.nodes.get(&key) { return Ok(copy_of(node)); }",
+          "replace": "if let Some(_) = self.nodes.get(&key) { return Ok(None); }",
+          "defect": "Report every cached node as absent."
+        },
+        "timeline_open_empty_unread": {
+          "function": "rtdb_bounds::bound::timeline::tree::Timeline::open",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "if unread.is_empty() { Ok(()) } else { Err(Fault::Unread(unread)) }",
+          "replace": "if !unread.is_empty() { Ok(()) } else { Err(Fault::Unread(unread)) }",
+          "defect": "Return an unread fault with no places left to read."
+        },
+        "timeline_scan_stops_inside_child": {
+          "function": "rtdb_bounds::bound::timeline::tree::Timeline::scan",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "if scan.ends_before(begins) {",
+          "replace": "if scan.ends_before(ends) {",
+          "defect": "Skip a partially covered child when the scan ends inside it."
+        },
+        "timeline_set_clears_node": {
+          "function": "rtdb_bounds::bound::timeline::tree::Timeline::set",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "self.nodes.insert(place.to_key(), node);",
+          "replace": "self.nodes.insert(place.to_key(), None);",
+          "defect": "Clear the place even when setting a present node."
+        },
+        "timeline_shift_ignores_credit": {
+          "function": "rtdb_bounds::bound::timeline::tree::Timeline::shift",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "if change == 0 { return Ok(()); }",
+          "replace": "if change >= 0 { return Ok(()); }",
+          "defect": "Acknowledge positive changes without applying them."
+        },
+        "timeline_shift_child_stale_span": {
+          "function": "rtdb_bounds::bound::timeline::tree::Timeline::shift_child",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "children[i] = after;",
+          "replace": "children[i] = Child { place: after.place, span: child.span };",
+          "defect": "Keep the old span when installing the shifted child."
+        },
+        "timeline_shift_in_loses_fork": {
+          "function": "rtdb_bounds::bound::timeline::tree::Timeline::shift_in",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "return Ok(Some(after));",
+          "replace": "return Ok(Some(child));",
+          "defect": "Return the original child instead of the fork containing the added point."
+        },
+        "timeline_store_reports_root": {
+          "function": "rtdb_bounds::bound::timeline::tree::Timeline::store",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "Ok(Child { place, span })",
+          "replace": "Ok(Child { place: Place::ROOT, span })",
+          "defect": "Report the root as the location of a stored nonroot child."
+        },
         "account_total_short": {
           "function": "rtdb_bounds::bound::account::a_sum_is_the_total",
           "file": "rust/crates/bounds/src/bound/account.rs",
@@ -83117,6 +83236,83 @@
         "rtdb_geometry::pattern_step::takes": "rust/crates/geometry/src/pattern_step.rs"
       },
       "controls": {
+        "geometry_boundary_uses_seam": {
+          "function": "rtdb_geometry::predicates::answers::nearest_edges",
+          "file": "rust/crates/geometry/src/predicates/answers.rs",
+          "find": "if within_slack(boundary, accuracy) {",
+          "replace": "if within_slack(seam, accuracy) {",
+          "defect": "Report a nearby boundary solely because the seam is near."
+        },
+        "geometry_zero_reach_everywhere": {
+          "function": "rtdb_geometry::predicates::answers::beyond",
+          "file": "rust/crates/geometry/src/predicates/answers.rs",
+          "find": "return Beyond::Nothing;",
+          "replace": "return Beyond::Everywhere;",
+          "defect": "Search everywhere for a nonpositive reach."
+        },
+        "geometry_angle_limit_reversed": {
+          "function": "rtdb_geometry::predicates::answers::may_be_within",
+          "file": "rust/crates/geometry/src/predicates/answers.rs",
+          "find": "at_most(kept, limit)",
+          "replace": "at_most(limit, kept)",
+          "defect": "Accept an adjusted angle above the limit and reject one below it."
+        },
+        "geometry_clip_reverses_interval": {
+          "function": "rtdb_geometry::predicates::box_sides::clip",
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "find": "parts.push((low, high));",
+          "replace": "parts.push((high, low));",
+          "defect": "Reverse the endpoints of each clipped longitude interval."
+        },
+        "geometry_central_turn_collapses": {
+          "function": "rtdb_geometry::predicates::box_sides::on_every_turn",
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "find": "lowered(east, TURN)), (west, east),",
+          "replace": "lowered(east, TURN)), (west, west),",
+          "defect": "Collapse the central nonwrapping interval to its western end."
+        },
+        "geometry_meridian_off_longitude": {
+          "function": "rtdb_geometry::predicates::latitudes::meridian_meets",
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "let out = abreast && at_most(low, north) && at_most(south, high);",
+          "replace": "let out = !abreast && at_most(low, north) && at_most(south, high);",
+          "defect": "Require longitude misalignment for a nonpolar intersection."
+        },
+        "geometry_box_drops_north": {
+          "function": "rtdb_geometry::predicates::places::bounding_sides",
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "!(goes_on && at_most(POLE, area[3])),",
+          "replace": "!(goes_on && at_most(area[3], POLE)),",
+          "defect": "Omit the northern boundary of a box ending below the pole."
+        },
+        "geometry_circle_uses_nearest": {
+          "function": "rtdb_geometry::predicates::places::in_circle",
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "if at_most(farthest, radius) {",
+          "replace": "if at_most(nearest, radius) {",
+          "defect": "Classify a position straddling the circle as fully inside."
+        },
+        "geometry_way_reverses_nonwrapping_part": {
+          "function": "rtdb_geometry::predicates::places::way_in_parts",
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "parts.push((west, east));",
+          "replace": "parts.push((east, west));",
+          "defect": "Reverse the single interval for a path that does not cross the antimeridian."
+        },
+        "geometry_slack_inverts_acceptance": {
+          "function": "rtdb_geometry::predicates::reach::within_slack",
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "find": "let out = places::reaches(distance, slack, limit);",
+          "replace": "let out = !places::reaches(distance, slack, limit);",
+          "defect": "Reject distances within tolerance and accept distances beyond it."
+        },
+        "geometry_reach_falls_back_to_limit": {
+          "function": "rtdb_geometry::predicates::reach::distance_reach",
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "find": "places::sought_to(guess, slack, limit, MAX_POINT_DISTANCE_METRES)",
+          "replace": "places::sought_to(guess, slack, limit, limit)",
+          "defect": "Fall back to the accepted limit when the search guess is still within tolerance."
+        },
         "spatial_tree_seed_frontier": {
           "function": "rtdb_geometry::spatial_tree::frontier::Frontier::new",
           "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
