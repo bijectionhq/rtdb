@@ -1,5 +1,5 @@
 use crate::production::{TimeRefusal, TimeReq, assign, after, step_past, earliest, predecessor, settled};
-use crate::{coord::{Cut, TimedCut, Version}, cursor, event_revision, sequencer::{self, Fault}, version_line};
+use crate::{coord::{Cut, TimedCut, Version}, event_revision, pipeline, sequencer::{self, Fault}, version_line};
 use crate::time_window::{TimeWindow, WindowFit};
 use crate::timestamp::Timestamp;
 use crate::transact::{FrameOrder, GrantedTime, OrderFields, RecordOrder, Ungranted, granted_at};
@@ -570,7 +570,7 @@ pub fn resumed_batch(head: u64, cut: TimedCut, offset: i64, witness: Option<Time
         assert(end + count > i64::MAX);
         return;
     };
-    let Some((last, next)) = cursor::after(head, current, through) else {
+    let Some((last, next)) = pipeline::after(head, current, through) else {
         assert(end + count > i64::MAX);
         return;
     };

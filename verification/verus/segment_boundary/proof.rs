@@ -30,7 +30,7 @@ pub mod replay {
     pub use crate::visit::Replayed;
 }
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
-mod cursor;
+mod pipeline;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/inquiry.rs"]
 mod inquiry;
 #[path = "../../../rust/crates/writer/src/speculation/durable.rs"]

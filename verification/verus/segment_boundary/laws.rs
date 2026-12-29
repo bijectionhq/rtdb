@@ -622,7 +622,7 @@ pub fn opening(flushed: Option<TransactionKey>, end: Lsn, root: Version, frame: 
 // publication refuses and the writer withdraws, serving nothing more (`Publication::install`, `follow_successors`).
 // Folding a control frame and rebasing the representation keep the durable cut. So every durable position the serving
 // successor reads at lies at or above the serving head. `installs` are the durable positions the publications reach.
-pub(crate) fn durable_after_succession(serving: &crate::cursor::Serving, prefix_head: u64, installs: &Vec<u64>) -> (out: Option<u64>)
+pub(crate) fn durable_after_succession(serving: &crate::pipeline::Serving, prefix_head: u64, installs: &Vec<u64>) -> (out: Option<u64>)
     ensures out matches Some(durable) ==> serving.won().at() <= durable,
 {
     if !serving.captures(prefix_head) {
@@ -656,7 +656,7 @@ pub(crate) fn a_captured_head_resumes_right_above_itself(
 ) {
     let row = applied.row_cut().0;
     let captured = applied.capture(Version(current), recorded);
-    let resumed = crate::cursor::after(head, current, row);
+    let resumed = crate::pipeline::after(head, current, row);
     if captured.is_some() {
         assert(row <= current);
         assert(head < u64::MAX ==> (resumed matches Some((decided, next)) && decided == current && next == head + 1));

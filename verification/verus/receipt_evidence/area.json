@@ -19,7 +19,7 @@
     "proof::receipt_evidence::Recorded::at": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::Recorded::open": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::database::DatabaseId::same": "rust/crates/value/src/database/identity.rs",
-    "proof::cursor::Serving::database": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::pipeline::Serving::database": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::log_end::LogEnd::answered": "rust/crates/writer/src/log_end.rs",
     "proof::log_end::LogEnd::database": "rust/crates/writer/src/log_end.rs",
     "proof::log_end::LogEnd::head": "rust/crates/writer/src/log_end.rs",

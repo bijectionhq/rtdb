@@ -79,7 +79,7 @@ pub mod replay {
 }
 
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
-mod cursor;
+mod pipeline;
 
 #[path = "../../../rust/crates/writer/src/pipeline/sequencer.rs"]
 mod sequencer;

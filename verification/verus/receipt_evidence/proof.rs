@@ -29,8 +29,8 @@ pub mod replay {
     pub use crate::visit::Replayed;
 }
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
-mod cursor;
-use cursor::Serving;
+mod pipeline;
+use pipeline::Serving;
 #[path = "../../../rust/crates/writer/src/log_end.rs"]
 mod log_end;
 #[path = "../../../rust/crates/writer/src/pipeline/seat/mode.rs"]

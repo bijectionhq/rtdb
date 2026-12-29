@@ -53,7 +53,7 @@ pub mod replay {
 }
 
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
-mod cursor;
+mod pipeline;
 
 pub mod basis {
     pub use super::interval::{RestoreLink, UndoneSpan, clear, covers, wins};

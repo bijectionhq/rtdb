@@ -62,7 +62,7 @@ pub mod replay {
 mod chain;
 
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
-mod cursor;
+mod pipeline;
 
 mod journal_checkpoint;
 
