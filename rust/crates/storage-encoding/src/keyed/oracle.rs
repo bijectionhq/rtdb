@@ -7674,3 +7674,120 @@ pub(super) fn bounded_write(
 ) -> bool {
     replacement_bounds(key, value, bounds.0, bounds.1) && write_size(sizes.0, sizes.1, prior)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures only(*old(map), *final(map), key, prior), out == prior,
+))]
+fn restore_value<M: Rows<u32, u32>>(map: &mut M, key: u32, prior: Option<u32>) -> Option<u32> {
+    match prior {
+        Some(value) => map.set(key, value),
+        None => { map.take(&key); }
+    }
+    read_value(map, key)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (Some(value), old(map).held(key)),
+        forall|k: u32| #[trigger] final(map).held(k) == old(map).held(k),
+))]
+pub(super) fn temporary_write<M: Rows<u32, u32>>(
+    map: &mut M, key: u32, value: u32,
+) -> (Option<u32>, Option<u32>) {
+    let prior = read_value(map, key);
+    let observed = write_and_read(map, key, value);
+    (observed, restore_value(map, key, prior))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(map).held(key), None::<u32>, old(map).held(key)),
+        forall|k: u32| #[trigger] final(map).held(k) == old(map).held(k),
+))]
+pub(super) fn temporary_take<M: Rows<u32, u32>>(map: &mut M, key: u32) -> (Option<u32>, Option<u32>, Option<u32>) {
+    let (taken, vacant) = take_and_read(map, key);
+    (taken, vacant, restore_value(map, key, taken))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (written == (Some(value), prior) && removed == (prior, None, prior)
+        && sizes.0 == sizes.1 && sizes.0 == sizes.2),
+))]
+pub(super) fn restored_map(
+    prior: Option<u32>, value: u32, written: (Option<u32>, Option<u32>), removed: (Option<u32>, Option<u32>, Option<u32>), sizes: (usize, usize, usize),
+) -> bool {
+    written == (Some(value), prior) && removed == (prior, None, prior) && sizes.0 == sizes.1 && sizes.0 == sizes.2
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!old(set).has(key), !old(set).has(key)),
+        forall|k: u32| #[trigger] final(set).has(k) == old(set).has(k),
+))]
+pub(super) fn temporary_enter<S: Members<u32>>(set: &mut S, key: u32) -> (bool, bool) {
+    let inserted = set.enter(key);
+    let undone = inserted && set.leave(&key);
+    (inserted, undone)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(set).has(key), old(set).has(key)),
+        forall|k: u32| #[trigger] final(set).has(k) == old(set).has(k),
+))]
+pub(super) fn temporary_leave<S: Members<u32>>(set: &mut S, key: u32) -> (bool, bool) {
+    let removed = set.leave(&key);
+    let undone = removed && set.enter(key);
+    (removed, undone)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (entered == (!present, !present) && left == (present, present)),
+))]
+pub(super) fn restored_members(present: bool, entered: (bool, bool), left: (bool, bool)) -> bool {
+    entered == (!present, !present) && left == (present, present)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (set.has(key) == present && ((forall|k: u32| !#[trigger] set.has(k)) == empty)),
+))]
+pub(super) fn restored_set<S: super::Asked<u32> + EmptyGroup<u32>>(
+    set: &S, key: u32, present: bool, empty: bool,
+) -> bool {
+    set.holds(&key) == present && set.is_none() == empty
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.1 == (true, false, true, true),
+        forall|k: u32| !#[trigger] out.0.has(k),
+))]
+pub(super) fn singleton_cycle<S: Members<u32> + EmptyGroup<u32>>(key: u32) -> (S, (bool, bool, bool, bool)) {
+    let mut group = S::none();
+    let (entered, empty) = enter_and_check_empty(&mut group, key);
+    let left = group.leave(&key);
+    let drained = group.is_none();
+    (group, (entered, empty, left, drained))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match first { Some((k, v)) => removed == Some(v) && probe == k,
+        None => removed is None && probe == 2 }),
+))]
+pub(super) fn scan_take(first: SlotHit, probe: u32, removed: Option<u32>) -> bool {
+    match first {
+        Some((key, value)) => removed == Some(value) && probe == key,
+        None => removed.is_none() && probe == 2,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (next == page.1 && resumed == page.1 && (page.0 is None ==> next is None)),
+))]
+pub(super) fn scan_after_delete(page: SlotHits, next: SlotHit, resumed: SlotHit) -> bool {
+    next == page.1 && resumed == page.1 && (page.0.is_some() || next.is_none())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == restored && before == after && (first is Some ==> displaced is None)),
+))]
+pub(super) fn scan_after_restore(
+    first: SlotHit, restored: SlotHit, before: usize, after: usize, displaced: Option<u32>,
+) -> bool {
+    first == restored && before == after && (first.is_none() || displaced.is_none())
+}

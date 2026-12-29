@@ -154173,6 +154173,18 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::oracle::restore_value": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::temporary_write": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::temporary_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::restored_map": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::temporary_enter": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::temporary_leave": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::restored_members": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::restored_set": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::singleton_cycle": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::scan_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::scan_after_delete": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::scan_after_restore": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::mirrored_boundary": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::page_remainders": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::threshold_partition": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -161699,6 +161711,90 @@
           "find": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_none() && size == 1\n}",
           "replace": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_some() && size == 1\n}",
           "defect": "Allows a borrowed key to be removed twice."
+        },
+        "keyed_oracle_restore_value": {
+          "function": "rtdb_storage_encoding::keyed::oracle::restore_value",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "fn restore_value<M: Rows<u32, u32>>(map: &mut M, key: u32, prior: Option<u32>) -> Option<u32> {\n    match prior {\n        Some(value) => map.set(key, value),\n        None => { map.take(&key); }\n    }\n    read_value(map, key)\n}",
+          "replace": "fn restore_value<M: Rows<u32, u32>>(map: &mut M, key: u32, prior: Option<u32>) -> Option<u32> {\n    match prior {\n        Some(value) => map.set(key, key),\n        None => { map.take(&key); }\n    }\n    read_value(map, key)\n}",
+          "defect": "Restores the key as its own payload."
+        },
+        "keyed_oracle_temporary_write": {
+          "function": "rtdb_storage_encoding::keyed::oracle::temporary_write",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn temporary_write<M: Rows<u32, u32>>(\n    map: &mut M, key: u32, value: u32,\n) -> (Option<u32>, Option<u32>) {\n    let prior = read_value(map, key);\n    let observed = write_and_read(map, key, value);\n    (observed, restore_value(map, key, prior))\n}",
+          "replace": "pub(super) fn temporary_write<M: Rows<u32, u32>>(\n    map: &mut M, key: u32, value: u32,\n) -> (Option<u32>, Option<u32>) {\n    let prior = read_value(map, key);\n    let observed = write_and_read(map, key, value);\n    (observed, restore_value(map, key, Some(value)))\n}",
+          "defect": "Retains the temporary value after a write."
+        },
+        "keyed_oracle_temporary_take": {
+          "function": "rtdb_storage_encoding::keyed::oracle::temporary_take",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn temporary_take<M: Rows<u32, u32>>(map: &mut M, key: u32) -> (Option<u32>, Option<u32>, Option<u32>) {\n    let (taken, vacant) = take_and_read(map, key);\n    (taken, vacant, restore_value(map, key, taken))\n}",
+          "replace": "pub(super) fn temporary_take<M: Rows<u32, u32>>(map: &mut M, key: u32) -> (Option<u32>, Option<u32>, Option<u32>) {\n    let (taken, vacant) = take_and_read(map, key);\n    (taken, vacant, restore_value(map, key, vacant))\n}",
+          "defect": "Drops the removed entry during restoration."
+        },
+        "keyed_oracle_restored_map": {
+          "function": "rtdb_storage_encoding::keyed::oracle::restored_map",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn restored_map(\n    prior: Option<u32>, value: u32, written: (Option<u32>, Option<u32>), removed: (Option<u32>, Option<u32>, Option<u32>), sizes: (usize, usize, usize),\n) -> bool {\n    written == (Some(value), prior) && removed == (prior, None, prior) && sizes.0 == sizes.1 && sizes.0 == sizes.2\n}",
+          "replace": "pub(super) fn restored_map(\n    prior: Option<u32>, value: u32, written: (Option<u32>, Option<u32>), removed: (Option<u32>, Option<u32>, Option<u32>), sizes: (usize, usize, usize),\n) -> bool {\n    written == (Some(value), prior) && removed == (prior, None, prior) && sizes.0 == sizes.1 && sizes.0 != sizes.2\n}",
+          "defect": "Accepts a changed map size after a take."
+        },
+        "keyed_oracle_temporary_enter": {
+          "function": "rtdb_storage_encoding::keyed::oracle::temporary_enter",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn temporary_enter<S: Members<u32>>(set: &mut S, key: u32) -> (bool, bool) {\n    let inserted = set.enter(key);\n    let undone = inserted && set.leave(&key);\n    (inserted, undone)\n}",
+          "replace": "pub(super) fn temporary_enter<S: Members<u32>>(set: &mut S, key: u32) -> (bool, bool) {\n    let inserted = set.enter(key);\n    let undone = !inserted && set.leave(&key);\n    (inserted, undone)\n}",
+          "defect": "Removes an existing member instead of undoing a fresh insertion."
+        },
+        "keyed_oracle_temporary_leave": {
+          "function": "rtdb_storage_encoding::keyed::oracle::temporary_leave",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn temporary_leave<S: Members<u32>>(set: &mut S, key: u32) -> (bool, bool) {\n    let removed = set.leave(&key);\n    let undone = removed && set.enter(key);\n    (removed, undone)\n}",
+          "replace": "pub(super) fn temporary_leave<S: Members<u32>>(set: &mut S, key: u32) -> (bool, bool) {\n    let removed = set.leave(&key);\n    let undone = !removed && set.enter(key);\n    (removed, undone)\n}",
+          "defect": "Reinserts only on a removal miss."
+        },
+        "keyed_oracle_restored_members": {
+          "function": "rtdb_storage_encoding::keyed::oracle::restored_members",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn restored_members(present: bool, entered: (bool, bool), left: (bool, bool)) -> bool {\n    entered == (!present, !present) && left == (present, present)\n}",
+          "replace": "pub(super) fn restored_members(present: bool, entered: (bool, bool), left: (bool, bool)) -> bool {\n    entered == (!present, !present) && left == (present, !present)\n}",
+          "defect": "Inverts the expected reinsertion result."
+        },
+        "keyed_oracle_restored_set": {
+          "function": "rtdb_storage_encoding::keyed::oracle::restored_set",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn restored_set<S: super::Asked<u32> + EmptyGroup<u32>>(\n    set: &S, key: u32, present: bool, empty: bool,\n) -> bool {\n    set.holds(&key) == present && set.is_none() == empty\n}",
+          "replace": "pub(super) fn restored_set<S: super::Asked<u32> + EmptyGroup<u32>>(\n    set: &S, key: u32, present: bool, empty: bool,\n) -> bool {\n    set.holds(&key) != present && set.is_none() == empty\n}",
+          "defect": "Accepts a flipped membership after rollback."
+        },
+        "keyed_oracle_singleton_cycle": {
+          "function": "rtdb_storage_encoding::keyed::oracle::singleton_cycle",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn singleton_cycle<S: Members<u32> + EmptyGroup<u32>>(key: u32) -> (S, (bool, bool, bool, bool)) {\n    let mut group = S::none();\n    let (entered, empty) = enter_and_check_empty(&mut group, key);\n    let left = group.leave(&key);\n    let drained = group.is_none();\n    (group, (entered, empty, left, drained))\n}",
+          "replace": "pub(super) fn singleton_cycle<S: Members<u32> + EmptyGroup<u32>>(key: u32) -> (S, (bool, bool, bool, bool)) {\n    let mut group = S::none();\n    let (entered, empty) = enter_and_check_empty(&mut group, key);\n    let left = group.leave(&key);\n    let drained = group.is_none();\n    (group, (entered, drained, left, empty))\n}",
+          "defect": "Swaps occupied and drained emptiness observations."
+        },
+        "keyed_oracle_scan_take": {
+          "function": "rtdb_storage_encoding::keyed::oracle::scan_take",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn scan_take(first: SlotHit, probe: u32, removed: Option<u32>) -> bool {\n    match first {\n        Some((key, value)) => removed == Some(value) && probe == key,\n        None => removed.is_none() && probe == 2,\n    }\n}",
+          "replace": "pub(super) fn scan_take(first: SlotHit, probe: u32, removed: Option<u32>) -> bool {\n    match first {\n        Some((key, value)) => removed == Some(key) && probe == key,\n        None => removed.is_none() && probe == 2,\n    }\n}",
+          "defect": "Checks the removed key in place of its payload."
+        },
+        "keyed_oracle_scan_after_delete": {
+          "function": "rtdb_storage_encoding::keyed::oracle::scan_after_delete",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn scan_after_delete(page: SlotHits, next: SlotHit, resumed: SlotHit) -> bool {\n    next == page.1 && resumed == page.1 && (page.0.is_some() || next.is_none())\n}",
+          "replace": "pub(super) fn scan_after_delete(page: SlotHits, next: SlotHit, resumed: SlotHit) -> bool {\n    next == page.0 && resumed == page.1 && (page.0.is_some() || next.is_none())\n}",
+          "defect": "Accepts a deleted first hit in the next scan."
+        },
+        "keyed_oracle_scan_after_restore": {
+          "function": "rtdb_storage_encoding::keyed::oracle::scan_after_restore",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn scan_after_restore(\n    first: SlotHit, restored: SlotHit, before: usize, after: usize, displaced: Option<u32>,\n) -> bool {\n    first == restored && before == after && (first.is_none() || displaced.is_none())\n}",
+          "replace": "pub(super) fn scan_after_restore(\n    first: SlotHit, restored: SlotHit, before: usize, after: usize, displaced: Option<u32>,\n) -> bool {\n    first == restored && before != after && (first.is_none() || displaced.is_none())\n}",
+          "defect": "Requires the size to change across reinsertion."
         },
         "keyed_oracle_mirrored_boundary": {
           "function": "rtdb_storage_encoding::keyed::oracle::mirrored_boundary",
