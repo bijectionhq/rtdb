@@ -138602,8 +138602,8 @@
         "the_zeros_of_collections_tie": {
           "function": "rtdb_scalar::extremum::by_zeros",
           "file": "rust/crates/scalar/src/extremum.rs",
-          "find": "        at += 1;\n    }\n    decided\n",
-          "replace": "        at += 1;\n    }\n    let _ = decided;\n    order\n"
+          "find": "    decided\n}\n",
+          "replace": "    let _ = decided;\n    order\n}\n"
         },
         "two_bytes_of_a_word_change_places": {
           "function": "rtdb_scalar::big_endian::word32",
@@ -139679,8 +139679,8 @@
         "equal_digits_are_ordered": {
           "function": "rtdb_scalar::decimal_order::magnitudes",
           "file": "rust/crates/scalar/src/decimal_order.rs",
-          "find": "        at += 1;\n    }\n    Order::Equal\n",
-          "replace": "        at += 1;\n    }\n    Order::Less\n",
+          "find": "    Order::Equal\n}\n",
+          "replace": "    Order::Less\n}\n",
           "defect": "Orders two magnitudes with the same places and digits."
         },
         "two_positive_numerals_order_in_reverse": {

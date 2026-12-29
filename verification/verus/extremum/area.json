@@ -96,8 +96,8 @@
       "mutate": [
         {
           "file": "rust/crates/scalar/src/extremum.rs",
-          "find": "        at += 1;\n    }\n    decided\n",
-          "replace": "        at += 1;\n    }\n    let _ = decided;\n    order\n"
+          "find": "    decided\n}\n",
+          "replace": "    let _ = decided;\n    order\n}\n"
         }
       ],
       "expect": [
