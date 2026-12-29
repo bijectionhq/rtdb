@@ -37,6 +37,36 @@
     "proof::database_w40_step::failed": "rust/crates/embedded/src/database/database_w40_step.rs"
   },
   "controls": {
+    "discard_second_unknown": {
+      "defect": "Refuse to replace an unresolved failure with a second unknown outcome.",
+      "mutate": [{"file": "verification/verus/w40_c04_steps/laws.rs", "find": "database_w40_step::replaces(Failed::Unknown, false),", "replace": "!database_w40_step::replaces(Failed::Unknown, false),"}],
+      "expect": [{"file": "verification/verus/w40_c04_steps/laws.rs", "function": "a_doubt_survives_the_second_attempt", "category": "postcondition not satisfied"}]
+    },
+    "retry_settled_failure": {
+      "defect": "Retry a failure already settled by the log.",
+      "mutate": [{"file": "verification/verus/w40_c04_steps/laws.rs", "find": "!database_w40_step::asked_again(Failed::Settled, stopped)", "replace": "database_w40_step::asked_again(Failed::Settled, stopped)"}],
+      "expect": [{"file": "verification/verus/w40_c04_steps/laws.rs", "function": "a_settled_failure_is_final", "category": "postcondition not satisfied"}]
+    },
+    "advance_joined_version": {
+      "defect": "Advance the second version by one at the same commit.",
+      "mutate": [{"file": "verification/verus/w40_c04_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one + 1 == other,"}],
+      "expect": [{"file": "verification/verus/w40_c04_steps/laws.rs", "function": "a_commit_joins_one_version", "category": "postcondition not satisfied"}]
+    },
+    "birth_before_zero": {
+      "defect": "Require the birth catalog to precede even a root cut at zero.",
+      "mutate": [{"file": "verification/verus/w40_c04_steps/laws.rs", "find": "placed(filtered, shared, parent) <= durable_roots_w40_step::masked(Some(cut))", "replace": "placed(filtered, shared, parent) < durable_roots_w40_step::masked(Some(cut))"}],
+      "expect": [{"file": "verification/verus/w40_c04_steps/laws.rs", "function": "an_own_catalog_stands_at_the_birth", "category": "postcondition not satisfied"}]
+    },
+    "ignore_instant_filter": {
+      "defect": "Treat an instant read as a scan across valid times.",
+      "mutate": [{"file": "verification/verus/w40_c04_steps/laws.rs", "find": "!rank_windows_w40_step::shows_versions(valid_time, true)", "replace": "!rank_windows_w40_step::shows_versions(valid_time, false)"}],
+      "expect": [{"file": "verification/verus/w40_c04_steps/laws.rs", "function": "an_instant_shows_one_version", "category": "postcondition not satisfied"}]
+    },
+    "reserve_two_receipts": {
+      "defect": "Assume two receipts fit whenever one slot remains.",
+      "mutate": [{"file": "verification/verus/w40_c04_steps/laws.rs", "find": "ensures held + 1 <= limit,", "replace": "ensures held + 2 <= limit,"}],
+      "expect": [{"file": "verification/verus/w40_c04_steps/laws.rs", "function": "a_page_with_room_stays_within_its_limit", "category": "postcondition not satisfied"}]
+    },
     "w40-c04-database-asks-again": {
       "defect": "Asks once more though the engine runs.",
       "mutate": [

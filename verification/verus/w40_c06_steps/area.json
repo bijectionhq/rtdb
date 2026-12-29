@@ -48,6 +48,36 @@
     "proof::laws::a_width_names_one_part": "verification/verus/w40_c06_steps/laws.rs"
   },
   "controls": {
+    "trust_unsigned_cell": {
+      "defect": "Treat the second unsigned certificate as signed.",
+      "mutate": [{"file": "verification/verus/w40_c06_steps/laws.rs", "find": "== verifier_w40_step::takeover_of(false, other)", "replace": "== verifier_w40_step::takeover_of(true, other)"}],
+      "expect": [{"file": "verification/verus/w40_c06_steps/laws.rs", "function": "an_unsigned_takeover_says_nothing", "category": "postcondition not satisfied"}]
+    },
+    "forget_joined_key": {
+      "defect": "Forget that the key was already held before checking for another join.",
+      "mutate": [{"file": "verification/verus/w40_c06_steps/laws.rs", "find": "evidence_w40_step::key_step(here, true) is New", "replace": "evidence_w40_step::key_step(here, false) is New"}],
+      "expect": [{"file": "verification/verus/w40_c06_steps/laws.rs", "function": "a_key_joins_once", "category": "postcondition not satisfied"}]
+    },
+    "ignore_second_spacing": {
+      "defect": "Compare the first spacing tag with itself and conflate distinct spacings.",
+      "mutate": [{"file": "verification/verus/w40_c06_steps/laws.rs", "find": "numeric_w40_step::spacing_of(first) == numeric_w40_step::spacing_of(second)", "replace": "numeric_w40_step::spacing_of(first) == numeric_w40_step::spacing_of(first)"}],
+      "expect": [{"file": "verification/verus/w40_c06_steps/laws.rs", "function": "a_series_tag_names_one_form", "category": "postcondition not satisfied"}]
+    },
+    "double_middle_cost": {
+      "defect": "Count the middle part twice when summing from the right.",
+      "mutate": [{"file": "verification/verus/w40_c06_steps/laws.rs", "find": "numeric_w40_step::capped(one + numeric_w40_step::capped(two + three))", "replace": "numeric_w40_step::capped(one + two + numeric_w40_step::capped(two + three))"}],
+      "expect": [{"file": "verification/verus/w40_c06_steps/laws.rs", "function": "costs_add_up_in_any_order", "category": "postcondition not satisfied"}]
+    },
+    "charge_empty_column_extra": {
+      "defect": "Require a surcharge even for a column with no samples.",
+      "mutate": [{"file": "verification/verus/w40_c06_steps/laws.rs", "find": "numeric_w40_step::capped(field) <= numeric_w40_step::capped(field + 8 * samples)", "replace": "numeric_w40_step::capped(field) < numeric_w40_step::capped(field + 8 * samples)"}],
+      "expect": [{"file": "verification/verus/w40_c06_steps/laws.rs", "function": "a_column_costs_no_less_than_its_field", "category": "postcondition not satisfied"}]
+    },
+    "confuse_distinct_widths": {
+      "defect": "Identify certificate parts with different widths as the same layout.",
+      "mutate": [{"file": "verification/verus/w40_c06_steps/laws.rs", "find": "takeover_w40_step::width(one) == takeover_w40_step::width(other)", "replace": "takeover_w40_step::width(one) != takeover_w40_step::width(other)"}],
+      "expect": [{"file": "verification/verus/w40_c06_steps/laws.rs", "function": "a_width_names_one_part", "category": "postcondition not satisfied"}]
+    },
     "adapter_unique_version": {
       "defect": "Accepts the first of multiple source entries in the certified cut.",
       "mutate": [

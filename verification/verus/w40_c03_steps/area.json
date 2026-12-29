@@ -62,6 +62,41 @@
     "proof::site_w40_step::file_named": "rust/crates/embedded/src/site/site_w40_step.rs"
   },
   "controls": {
+    "restrict_log_to_pool": {
+      "defect": "Scope a log key pattern to a single pool.",
+      "mutate": [{"file": "verification/verus/w40_c03_steps/laws.rs", "find": "ensures key_home_w40_step::area(keys) is Whole,", "replace": "ensures key_home_w40_step::area(keys) is Pool,"}],
+      "expect": [{"file": "verification/verus/w40_c03_steps/laws.rs", "function": "the_logs_home_is_named_whole", "category": "postcondition not satisfied"}]
+    },
+    "expand_pool_to_home": {
+      "defect": "Give pool-specific keys the entire home.",
+      "mutate": [{"file": "verification/verus/w40_c03_steps/laws.rs", "find": "key_home_w40_step::of_one_pool(keys) ==> key_home_w40_step::area(keys) is Pool", "replace": "key_home_w40_step::of_one_pool(keys) ==> key_home_w40_step::area(keys) is Whole"}],
+      "expect": [{"file": "verification/verus/w40_c03_steps/laws.rs", "function": "only_a_pool_area_needs_a_pool", "category": "postcondition not satisfied"}]
+    },
+    "repeat_listing_entry": {
+      "defect": "Visit the second entry twice and omit the first in the reversed listing.",
+      "mutate": [{"file": "verification/verus/w40_c03_steps/laws.rs", "find": "after_both(seen, one, other) == after_both(seen, other, one)", "replace": "after_both(seen, one, other) == after_both(seen, other, other)"}],
+      "expect": [{"file": "verification/verus/w40_c03_steps/laws.rs", "function": "the_order_of_a_listing_does_not_matter", "category": "postcondition not satisfied"}]
+    },
+    "clear_site_conflict": {
+      "defect": "Clear a marked site's conflict after any accepted entry.",
+      "mutate": [{"file": "verification/verus/w40_c03_steps/laws.rs", "find": "Some(next) ==> site_w40_step::conflicts(next)", "replace": "Some(next) ==> !site_w40_step::conflicts(next)"}],
+      "expect": [{"file": "verification/verus/w40_c03_steps/laws.rs", "function": "a_conflict_stays", "category": "postcondition not satisfied"}]
+    },
+    "open_unpublished_site": {
+      "defect": "Serve a reader from a site still available for creation.",
+      "mutate": [{"file": "verification/verus/w40_c03_steps/laws.rs", "find": "site_w40_step::opens(layout, reader) is Absent", "replace": "site_w40_step::opens(layout, reader) is Serves"}],
+      "expect": [{"file": "verification/verus/w40_c03_steps/laws.rs", "function": "a_site_is_created_or_opened", "category": "postcondition not satisfied"}]
+    },
+    "serve_wrong_profile": {
+      "defect": "Serve a published site only to a different profile.",
+      "mutate": [{"file": "verification/verus/w40_c03_steps/laws.rs", "find": "is Serves <==> owner == reader", "replace": "is Serves <==> owner != reader"}],
+      "expect": [{"file": "verification/verus/w40_c03_steps/laws.rs", "function": "a_published_creation_serves_its_own_kind", "category": "postcondition not satisfied"}]
+    },
+    "drop_foreign_row_status": {
+      "defect": "Apply the local cut to a foreign row when advancing the cut.",
+      "mutate": [{"file": "verification/verus/w40_c03_steps/laws.rs", "find": "ensures materialized_w40_step::stands(foreign, position, later),", "replace": "ensures materialized_w40_step::stands(false, position, later),"}],
+      "expect": [{"file": "verification/verus/w40_c03_steps/laws.rs", "function": "a_row_that_stands_goes_on_standing", "category": "postcondition not satisfied"}]
+    },
     "adapter_visible_ties": {
       "defect": "A hidden sort field allows the cursor to change the valid start.",
       "mutate": [

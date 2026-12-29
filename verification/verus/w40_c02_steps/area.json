@@ -62,6 +62,56 @@
     "proof::typed_tables_w40_step::admits_untyped": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs"
   },
   "controls": {
+    "grow_full_feed_set": {
+      "defect": "Keep another idle feed even at capacity.",
+      "mutate": [{"file": "verification/verus/w40_c02_steps/laws.rs", "find": "database::kept(most, most) == most", "replace": "database::kept(most, most) == most + 1"}],
+      "expect": [{"file": "verification/verus/w40_c02_steps/laws.rs", "function": "idle_feeds_stay_within_their_limit", "category": "postcondition not satisfied"}]
+    },
+    "exclude_empty_basis": {
+      "defect": "Require a positive basis even when both samples are absent.",
+      "mutate": [{"file": "verification/verus/w40_c02_steps/laws.rs", "find": "query::reads(method, at, gap, value, other, before, after),\n    ensures one == other,", "replace": "query::reads(method, at, gap, value, other, before, after),\n    ensures one == other && one > 0,"}],
+      "expect": [{"file": "verification/verus/w40_c02_steps/laws.rs", "function": "a_reading_has_one_basis", "category": "postcondition not satisfied"}]
+    },
+    "reverse_sample_order": {
+      "defect": "Swap the previous and next samples when widening the gap.",
+      "mutate": [{"file": "verification/verus/w40_c02_steps/laws.rs", "find": "ensures query::reads(method, at, longer, value, basis, before, after),", "replace": "ensures query::reads(method, at, longer, value, basis, after, before),"}],
+      "expect": [{"file": "verification/verus/w40_c02_steps/laws.rs", "function": "a_longer_gap_keeps_every_reading", "category": "postcondition not satisfied"}]
+    },
+    "count_as_exact_cell": {
+      "defect": "Classify a positive integer count as an exact text or null cell.",
+      "mutate": [{"file": "verification/verus/w40_c02_steps/laws.rs", "find": "query::fitting(query::Wants::Number, cell),", "replace": "query::fitting(query::Wants::Exact, cell),"}],
+      "expect": [{"file": "verification/verus/w40_c02_steps/laws.rs", "function": "a_positive_count_is_a_natural_one", "category": "postcondition not satisfied"}]
+    },
+    "retain_consumed_page": {
+      "defect": "Charge the consumed page again to the remaining bytes.",
+      "mutate": [{"file": "verification/verus/w40_c02_steps/laws.rs", "find": "pages::paged(length - pages::part(length), count - 1)", "replace": "pages::paged(length - pages::part(length), count)"}],
+      "expect": [{"file": "verification/verus/w40_c02_steps/laws.rs", "function": "a_page_leaves_a_paged_rest", "category": "postcondition not satisfied"}]
+    },
+    "charge_empty_value": {
+      "defect": "Require a page even for a zero-length value.",
+      "mutate": [{"file": "verification/verus/w40_c02_steps/laws.rs", "find": "pages::paged(length, other),\n    ensures one == other,", "replace": "pages::paged(length, other),\n    ensures one == other && one >= 1,"}],
+      "expect": [{"file": "verification/verus/w40_c02_steps/laws.rs", "function": "a_value_has_one_page_count", "category": "postcondition not satisfied"}]
+    },
+    "exclude_upper_endpoint": {
+      "defect": "Drop an instant exactly at the inclusive upper bound.",
+      "mutate": [{"file": "verification/verus/w40_c02_steps/laws.rs", "find": "ensures range::holds(wider, at),", "replace": "ensures range::holds(wider, at) && at < wider.1,"}],
+      "expect": [{"file": "verification/verus/w40_c02_steps/laws.rs", "function": "a_wider_window_keeps_what_is_shared", "category": "postcondition not satisfied"}]
+    },
+    "allow_untyped_storage_write": {
+      "defect": "Allow an untyped write to typed engine storage.",
+      "mutate": [{"file": "verification/verus/w40_c02_steps/laws.rs", "find": "!tables::untyped_allowed(tables::engine_only(engine, true, true, false), tables::typed(true, application))", "replace": "tables::untyped_allowed(tables::engine_only(engine, true, true, false), tables::typed(true, application))"}],
+      "expect": [{"file": "verification/verus/w40_c02_steps/laws.rs", "function": "typed_storage_is_held_back_by_its_schema", "category": "postcondition not satisfied"}]
+    },
+    "require_speculative_evidence": {
+      "defect": "Require durable evidence for a speculative head.",
+      "mutate": [{"file": "verification/verus/w40_c02_steps/laws.rs", "find": "ensures !admission::based(false, head, evidence, position), !evidence,", "replace": "ensures !admission::based(false, head, evidence, position), evidence,"}],
+      "expect": [{"file": "verification/verus/w40_c02_steps/laws.rs", "function": "a_speculative_basis_is_no_durable_one", "category": "postcondition not satisfied"}]
+    },
+    "timestamp_genesis": {
+      "defect": "Distinguish genesis cursors by their supplied times.",
+      "mutate": [{"file": "verification/verus/w40_c02_steps/laws.rs", "find": "<==> (position == 0 || time == other),", "replace": "<==> (time == other),"}],
+      "expect": [{"file": "verification/verus/w40_c02_steps/laws.rs", "function": "a_cut_has_one_stamp", "category": "postcondition not satisfied"}]
+    },
     "w40-c02-series-page-prefix": {
       "defect": "Copies the remaining suffix instead of the requested prefix.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs", "find": "page.split_at(taken(page.len(), wanted, held)).0", "replace": "page.split_at(taken(page.len(), wanted, held)).1"}],
