@@ -1,5 +1,5 @@
 {
-  "summary": "How often the writer prepares one checkpoint again and when it closes intake. checkpoint_intake refuses an image or a retention search after the limit, closes intake for the last retention search, and never refuses the scan of segments that follows a published root. closes_intake also stops fresh submissions once a step has finished.",
+  "summary": "The last retention search closes intake. Once the retry budget is exhausted only trim can proceed, with intake open until the step finishes. Only a checkpoint can hand off to a successor's files.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/writer/src/pipeline/writer/submission.rs"
@@ -12,7 +12,11 @@
     "proof::cut_attempt::closes_intake": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs",
     "proof::laws::the_last_search_runs_alone": "verification/verus/cut_attempt/laws.rs",
     "proof::laws::an_earlier_attempt_leaves_intake_open": "verification/verus/cut_attempt/laws.rs",
-    "proof::laws::a_segment_scan_is_never_refused": "verification/verus/cut_attempt/laws.rs",
+    "proof::laws::trim_is_never_refused": "verification/verus/cut_attempt/laws.rs",
+    "proof::laws::only_trim_survives_exhaustion": "verification/verus/cut_attempt/laws.rs",
+    "proof::laws::only_a_checkpoint_can_hand_off": "verification/verus/cut_attempt/laws.rs",
+    "proof::cut_action::CutPhase::next": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+    "proof::cut_action::checkpoint_follows_files": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
     "proof::cut_slot::CutTask::phase": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
     "proof::cut_slot::CutTask::blocks_intake": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
     "proof::cut_slot::cut_phase": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
@@ -24,6 +28,56 @@
     "proof::laws::a_task_goes_on_only_where_the_machine_does": "verification/verus/cut_attempt/laws.rs"
   },
   "controls": {
+    "trim_spends_an_attempt": {
+      "defect": "A published root loses its trim when preparation exhausts the budget.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs", "find": "CheckpointWork::Trim => Some(CutIntake::Concurrent),", "replace": "CheckpointWork::Trim => if attempt < limit { Some(CutIntake::Concurrent) } else { None },"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs", "function": "checkpoint_intake", "category": "postcondition not satisfied"}]
+    },
+    "trim_blocks_writes": {
+      "defect": "Trim prevents writes for its whole duration.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs", "find": "CheckpointWork::Trim => Some(CutIntake::Concurrent),", "replace": "CheckpointWork::Trim => Some(CutIntake::FinalRetention),"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs", "function": "checkpoint_intake", "category": "postcondition not satisfied"}]
+    },
+    "retention_retries_at_limit": {
+      "defect": "A retention search starts after the last allowed attempt.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs", "find": "} else if attempt < limit {", "replace": "} else if attempt <= limit {"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs", "function": "checkpoint_intake", "category": "postcondition not satisfied"}]
+    },
+    "last_search_waits_for_completion": {
+      "defect": "Writes can displace the last search before it finishes.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs", "find": "CutIntake::FinalRetention => true,", "replace": "CutIntake::FinalRetention => finished,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/cut_attempt.rs", "function": "closes_intake", "category": "postcondition not satisfied"}]
+    },
+    "slot_ignores_final_retention": {
+      "defect": "A running checkpoint ignores the closed intake of its final search.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs", "find": "Self::Checkpoint { intake, .. } => closes_intake(*intake, done),", "replace": "Self::Checkpoint { .. } => done,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs", "function": "blocks_intake", "category": "postcondition not satisfied"}]
+    },
+    "handoff_from_files": {
+      "defect": "An upload hands off to a successor before reaching its checkpoint.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/cut_action.rs", "find": "Self::Idle | Self::Files => None,", "replace": "Self::Idle => None,\n                Self::Files => Some(Self::Files),"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/cut_action.rs", "function": "next", "category": "postcondition not satisfied"}]
+    },
+    "handoff_skips_successor_files": {
+      "defect": "A successor begins directly at its checkpoint.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/cut_action.rs", "find": "Self::Checkpoint => Some(Self::Files),", "replace": "Self::Checkpoint => Some(Self::Checkpoint),"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/cut_action.rs", "function": "next", "category": "postcondition not satisfied"}]
+    },
+    "retire_keeps_slot_busy": {
+      "defect": "A retired cut leaves an occupied slot.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/cut_action.rs", "find": "CutEvent::Retire => Some(Self::Idle),", "replace": "CutEvent::Retire => Some(Self::Checkpoint),"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/cut_action.rs", "function": "next", "category": "postcondition not satisfied"}]
+    },
+    "missing_phase_admits_task": {
+      "defect": "An absent prior phase admits an upload.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs", "find": "Some(prior) => prior.next(event).is_some(),\n            None => false,", "replace": "Some(prior) => prior.next(event).is_some(),\n            None => true,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs", "function": "taken", "category": "postcondition not satisfied"}]
+    },
+    "handoff_discards_successor": {
+      "defect": "The slot loses the successor upload at handoff.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs", "find": "fn task(self) -> Option<T> {\n        match self {\n            Self::Advance(task) => Some(task),\n            Self::Handoff(task) => Some(task),", "replace": "fn task(self) -> Option<T> {\n        match self {\n            Self::Advance(task) => Some(task),\n            Self::Handoff(_) => None,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/cut_slot.rs", "function": "task", "category": "postcondition not satisfied"}]
+    },
     "the_last_search_leaves_intake_open": {
       "defect": "Writes go on beside the last retention search and can displace it.",
       "mutate": [

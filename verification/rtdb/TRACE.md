@@ -940,7 +940,7 @@ The table says what is registered. A run record says what passed.
 | [`credential_life`](../verus/credential_life/area.json) | 6 | 10 | `rust/crates/outbound/src/refresh/life_step.rs` |
 | [`cursor_acknowledgement`](../verus/cursor_acknowledgement/area.json) | 5 | 5 | `rust/crates/adapter-services/src/verbs/acknowledge_step.rs` |
 | [`cursor_binding`](../verus/cursor_binding/area.json) | 9 | 9 | `rust/crates/read/src/query/binding.rs` |
-| [`cut_attempt`](../verus/cut_attempt/area.json) | 14 | 10 | `rust/crates/writer/src/pipeline/writer/cut_attempt.rs`, `rust/crates/writer/src/pipeline/writer/cut_slot.rs` |
+| [`cut_attempt`](../verus/cut_attempt/area.json) | 18 | 20 | `rust/crates/writer/src/pipeline/writer/cut_action.rs`, `rust/crates/writer/src/pipeline/writer/cut_attempt.rs`, `rust/crates/writer/src/pipeline/writer/cut_slot.rs` |
 | [`cut_census`](../verus/cut_census/area.json) | 8 | 10 | `rust/crates/fold-persisted/src/census/counted.rs` |
 | [`cut_line`](../verus/cut_line/area.json) | 20 | 14 | `rust/crates/storage-encoding/src/coord/basis.rs`, `rust/crates/storage-encoding/src/coord/cut_line.rs`, `rust/crates/storage-encoding/src/coord/terminal.rs`, `rust/crates/submit/src/submit/incarnation.rs`, `rust/crates/value/src/database/identity.rs`, `rust/crates/value/src/record_field.rs` |
 | [`cut_tick`](../verus/cut_tick/area.json) | 2 | 3 | `rust/crates/storage-encoding/src/cut_tick.rs` |

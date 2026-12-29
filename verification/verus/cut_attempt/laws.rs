@@ -1,6 +1,6 @@
 // What the attempts of one checkpoint keep (`rtdb_writer` `CutTask::checkpoint`).
 use crate::cut_action::{CutEvent, CutPhase, cut_next};
-use crate::cut_attempt::{CheckpointWork, CutIntake, intake_of};
+use crate::cut_attempt::{CheckpointWork, CutIntake, checkpoint_intake, closes_intake, intake_of};
 use crate::cut_slot::{CutStep, CutTask, cut_phase};
 use vstd::prelude::*;
 
@@ -23,10 +23,29 @@ proof fn an_earlier_attempt_leaves_intake_open(attempt: usize, limit: usize, wor
 {
 }
 
-/// A published root always gets its scan of segments.
-proof fn a_segment_scan_is_never_refused(attempt: usize, limit: usize)
-    ensures intake_of(attempt, limit, CheckpointWork::Segments) == Some(CutIntake::Concurrent),
+/// A published root can always proceed to trim, even after the preparation budget runs out.
+proof fn trim_is_never_refused(attempt: usize, limit: usize)
+    ensures intake_of(attempt, limit, CheckpointWork::Trim) == Some(CutIntake::Concurrent),
 {
+}
+
+fn only_trim_survives_exhaustion(attempt: usize, limit: usize, work: CheckpointWork)
+    requires attempt >= limit,
+{
+    let intake = checkpoint_intake(attempt, limit, work);
+    assert(intake is Some <==> work is Trim);
+    if let Some(mode) = intake {
+        let running = closes_intake(mode, false);
+        let finished = closes_intake(mode, true);
+        assert(!running && finished);
+    }
+}
+
+fn only_a_checkpoint_can_hand_off<T>(prior: Option<CutPhase>, successor: T) {
+    let (task, event) = CutStep::Handoff(successor).taken(prior);
+    assert(task is Some <==> prior == Some(CutPhase::Checkpoint));
+    assert(event is Handoff <==> task is Some);
+    assert(event is Retire <==> task is None);
 }
 
 /// No cut begins in a slot that holds one, so no cut in flight is replaced.
