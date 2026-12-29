@@ -9,6 +9,31 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::keyed::oracle::walk_exhausted": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::partition_hits": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::trace_position": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::time_count": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::map_fork": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::set_fork": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::removed_alias": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::retained_rows": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::walk_hint": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::resume_key": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::range_progress": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::trace_length": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::exact_duplicates": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::same_lookup": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::compare_write": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::compare_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::same_interval": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::same_members": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::compare_enter": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::compare_leave": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::compare_displaced": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::compare_removed": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::vacant_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::compare_empty": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::isolated_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::from_back": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::walk_index": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::map_turn": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -325,6 +350,131 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "oracle_walk_exhausted": {
+      "defect": "Accepts a remaining item at one end.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "front.is_none() && back.is_none()", "replace": "front.is_none() || back.is_none()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "walk_exhausted", "category": "postcondition not satisfied"}]
+    },
+    "oracle_partition_hits": {
+      "defect": "Allows the right search to return the pivot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some((key, _)) => key > pivot", "replace": "Some((key, _)) => key >= pivot"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "partition_hits", "category": "postcondition not satisfied"}]
+    },
+    "oracle_trace_position": {
+      "defect": "Counts the excluded lower cut as a visit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "key as i128 - lo as i128 - 1 == visited as i128", "replace": "key as i128 - lo as i128 == visited as i128"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "trace_position", "category": "postcondition not satisfied"}]
+    },
+    "oracle_time_count": {
+      "defect": "Counts the first two searches twice.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "head + tail", "replace": "head + head"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "time_count", "category": "postcondition not satisfied"}]
+    },
+    "oracle_map_fork": {
+      "defect": "Checks the old value in the edited map.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "read_value(saved, key) == prior", "replace": "read_value(live, key) == prior"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "map_fork", "category": "postcondition not satisfied"}]
+    },
+    "oracle_set_fork": {
+      "defect": "Checks saved membership against the edited list.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "agrees_snapshot(prior, item, saved)", "replace": "agrees_snapshot(current, item, saved)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "set_fork", "category": "postcondition not satisfied"}]
+    },
+    "oracle_removed_alias": {
+      "defect": "Expects a surviving alias after removal.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    size_agrees(before, after, true, false) && !original && !alias", "replace": "    size_agrees(before, after, true, false) && !original && alias"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "removed_alias", "category": "postcondition not satisfied"}]
+    },
+    "oracle_retained_rows": {
+      "defect": "Accepts the first surviving value in the second row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "entries[1] == (1, 3)", "replace": "entries[1] == (1, 8)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "retained_rows", "category": "postcondition not satisfied"}]
+    },
+    "oracle_walk_hint": {
+      "defect": "Rejects a tight upper bound on the remaining walk.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    if consumed > total { return false; }\n    let remaining = total - consumed;\n    hint.0 <= remaining && match hint.1 { Some(limit) => remaining <= limit, None => true }", "replace": "    if consumed > total { return false; }\n    let remaining = total - consumed;\n    hint.0 <= remaining && match hint.1 { Some(limit) => remaining < limit, None => true }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "walk_hint", "category": "postcondition not satisfied"}]
+    },
+    "oracle_resume_key": {
+      "defect": "Drops the original lower bound after a miss.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    match hit { Some((key, _)) => Some(key), None => after }", "replace": "    match hit { Some((key, _)) => Some(key), None => None }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "resume_key", "category": "postcondition not satisfied"}]
+    },
+    "oracle_range_progress": {
+      "defect": "Permits the resumed search to return the same key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    match (first, second) {\n        (_, None) => true,\n        (Some((key, _)), Some((next, _))) => key < next,\n        (None, Some(_)) => false,\n    }", "replace": "    match (first, second) {\n        (_, None) => true,\n        (Some((key, _)), Some((next, _))) => key <= next,\n        (None, Some(_)) => false,\n    }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "range_progress", "category": "postcondition not satisfied"}]
+    },
+    "oracle_trace_length": {
+      "defect": "Omits the first qualifying visit above the threshold.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    if hi <= lo { return visits == 0; }\n    let stop = if lo >= 3 { lo + 1 } else if hi >= 3 { 3 } else { hi };\n    visits as i128 == stop as i128 - lo as i128", "replace": "    if hi <= lo { return visits == 0; }\n    let stop = if lo >= 3 { lo } else if hi >= 3 { 3 } else { hi };\n    visits as i128 == stop as i128 - lo as i128"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "trace_length", "category": "postcondition not satisfied"}]
+    },
+    "oracle_exact_duplicates": {
+      "defect": "Uses the minimum duplicate as the first lookup.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    lookup == Some(9) && least == Some((3, 8)) && odd == Some((7, 5))", "replace": "    lookup == Some(5) && least == Some((3, 8)) && odd == Some((7, 5))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "exact_duplicates", "category": "postcondition not satisfied"}]
+    },
+    "oracle_same_lookup": {
+      "defect": "Checks the first map twice and misses disagreement in the second.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    read_value(left, key) == expected && read_value(right, key) == expected", "replace": "    read_value(left, key) == expected && read_value(left, key) == expected"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "same_lookup", "category": "postcondition not satisfied"}]
+    },
+    "oracle_compare_write": {
+      "defect": "Ignores the value displaced by a write.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    let prior = read_value(map, key);\n    map.set(key, value);\n    prior == displaced && read_value(map, probe) == expected", "replace": "    let prior = read_value(map, key);\n    map.set(key, value);\n    read_value(map, probe) == expected"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "compare_write", "category": "postcondition not satisfied"}]
+    },
+    "oracle_compare_take": {
+      "defect": "Accepts a removal returning the wrong value.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    let taken = map.take(&key);\n    taken == removed && read_value(map, key).is_none() && read_value(map, probe) == expected", "replace": "    let taken = map.take(&key);\n    read_value(map, key).is_none() && read_value(map, probe) == expected"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "compare_take", "category": "postcondition not satisfied"}]
+    },
+    "oracle_same_interval": {
+      "defect": "Admits a hit at the exclusive lower bound.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    match found {\n        Some((k, v)) => match expected {\n            Some((other, value)) => low < k && k <= high && other == k && value == v,\n            None => false,\n        },\n        None => expected.is_none(),\n    }", "replace": "    match found {\n        Some((k, v)) => match expected {\n            Some((other, value)) => low <= k && k <= high && other == k && value == v,\n            None => false,\n        },\n        None => expected.is_none(),\n    }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "same_interval", "category": "postcondition not satisfied"}]
+    },
+    "oracle_same_members": {
+      "defect": "Checks the edited member twice instead of the sibling.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    set.holds(&item) == present && set.holds(&probe) == retained", "replace": "    set.holds(&item) == present && set.holds(&item) == retained"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "same_members", "category": "postcondition not satisfied"}]
+    },
+    "oracle_compare_enter": {
+      "defect": "Reverses the reported insertion effect.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    let changed = set.enter(item);\n    changed == added && set.holds(&item)", "replace": "    let changed = set.enter(item);\n    changed != added && set.holds(&item)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "compare_enter", "category": "postcondition not satisfied"}]
+    },
+    "oracle_compare_leave": {
+      "defect": "Reverses the reported removal effect.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    let changed = set.leave(&item);\n    changed == removed && !set.holds(&item)", "replace": "    let changed = set.leave(&item);\n    changed != removed && !set.holds(&item)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "compare_leave", "category": "postcondition not satisfied"}]
+    },
+    "oracle_compare_displaced": {
+      "defect": "Accepts replacement of a different member.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    let added = set.enter(item);\n    if added { displaced.is_none() } else { displaced == Some(item) }", "replace": "    let added = set.enter(item);\n    if added { displaced.is_none() } else { displaced.is_some() }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "compare_displaced", "category": "postcondition not satisfied"}]
+    },
+    "oracle_compare_removed": {
+      "defect": "Accepts removal of a different member.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    if set.leave(&item) { removed == Some(item) } else { removed.is_none() }", "replace": "    if set.leave(&item) { removed.is_some() } else { removed.is_none() }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "compare_removed", "category": "postcondition not satisfied"}]
+    },
+    "oracle_vacant_group": {
+      "defect": "Accepts a singleton size for a fresh group.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    initial && first.is_none() && last.is_none() && size == 0", "replace": "    initial && first.is_none() && last.is_none() && size == 1"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "vacant_group", "category": "postcondition not satisfied"}]
+    },
+    "oracle_compare_empty": {
+      "defect": "Reverses the relationship between cardinality and emptiness.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    set.is_none() == (size == 0)", "replace": "    set.is_none() == (size != 0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "compare_empty", "category": "postcondition not satisfied"}]
+    },
+    "oracle_isolated_member": {
+      "defect": "Checks the snapshot against the edited group.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    saved_size == prior_size && saved == before && live == expected", "replace": "    saved_size == prior_size && saved == live && live == expected"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "isolated_member", "category": "postcondition not satisfied"}]
+    },
     "oracle_from_back": {
       "defect": "Starts a mixed walk at the back.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "    turn % 2 != 0", "replace": "    turn % 2 == 0"}],
