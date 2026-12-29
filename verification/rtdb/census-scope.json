@@ -1554,9 +1554,9 @@
       "model": "Turns",
       "test": "rust/crates/writer/src/pipeline/writer/turns/tests.rs::only_an_idle_cut_slot_is_offered_a_new_cut"
     },
-    "rust/crates/writer/src/pipeline/writer/append.rs::drive_claim": {
+    "rust/crates/writer/src/pipeline/writer/append.rs::observe": {
       "model": "WriterConcurrency",
-      "test": "rust/crates/writer/src/pipeline/writer/append.rs::ordinary_settlement_binds_interior_bytes_then_rechecks_the_sending_seat"
+      "test": "rust/crates/writer/src/pipeline/writer/append.rs::an_append_that_nobody_waits_for_stays_in_doubt_until_it_answers"
     },
     "rust/crates/writer/src/pipeline/writer/append.rs::poll": {
       "model": "WriterConcurrency",
@@ -1564,15 +1564,15 @@
     },
     "rust/crates/writer/src/pipeline/writer/confirmed.rs::confirmed_prefix": {
       "model": "WriterConcurrency",
-      "test": "rust/crates/writer/src/pipeline/writer/confirmed.rs::a_leased_writer_confirms_linearizable_reads_without_a_fresh_round"
+      "test": "rust/crates/writer/src/pipeline/writer/confirmed.rs::a_confirmed_prefix_covers_its_target_and_requires_an_open_seat"
     },
     "rust/crates/writer/src/pipeline/writer/decisions.rs::read_task": {
       "model": "WriterConcurrency",
       "test": "rust/crates/writer/src/pipeline/writer/decisions.rs::reads_prepared_at_the_cut_of_the_decision_count_once"
     },
-    "rust/crates/writer/src/pipeline/writer/leave.rs::room": {
+    "rust/crates/writer/src/pipeline/writer/leave.rs::overdue": {
       "model": "Handover",
-      "test": "rust/crates/writer/src/pipeline/writer/leave.rs::a_wait_for_room_ends_while_the_writer_is_asked_to_leave_and_only_then"
+      "test": "rust/crates/writer/src/pipeline/writer/leave.rs::an_append_is_left_behind_only_once_the_writer_was_asked_to_leave_for_the_whole_wait"
     },
     "rust/crates/writer/src/pipeline/writer/recovery.rs::beside": {
       "model": "Handover",
@@ -1585,14 +1585,6 @@
     "rust/crates/writer/src/pipeline/writer/submission.rs::drive": {
       "model": "Handover",
       "test": "rust/crates/writer/src/pipeline/writer/tests.rs::a_batch_that_waits_for_room_behind_its_first_group_hears_that_the_writer_leaves"
-    },
-    "rust/crates/writer/src/pipeline/writer/submission.rs::enqueue": {
-      "model": "Handover",
-      "test": "rust/crates/writer/src/pipeline/writer/submission.rs::intake_charges_whole_typed_requests_across_passes_without_consuming_the_next_arrival"
-    },
-    "rust/crates/writer/src/pipeline/writer/submission.rs::ready": {
-      "model": "Handover",
-      "test": "rust/crates/writer/src/pipeline/writer/submission.rs::a_refresh_holds_matching_arrivals_and_its_ready_prefix_precedes_new_intake"
     },
     "rust/crates/writer/src/pipeline/writer/submission.rs::start_pending": {
       "model": "Handover",
