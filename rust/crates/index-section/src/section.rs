@@ -201,12 +201,29 @@ impl crate::zone_map::SectionZoneMap {
             (entry.key.as_slice(), slice)
         }), zone_map_salt)
     }
+}
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
+impl crate::zone_map::SectionZoneMap {
     /// Returns `true` iff this section may contain entries matching `scope_mask` and `valid_window`.
     ///
     /// Guarantees zero false negatives.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        ({
+            let bounds = match valid_window {
+                Some(window) => Some((window.from, window.to)),
+                None => None,
+            };
+            forall|entry: crate::zone_rules::Zoned| self.holds(entry)
+                && #[trigger] crate::zone_rules::counts(entry, scope_mask, bounds) ==> out
+        }),
+    ))]
     pub fn may_match(&self, scope_mask: Option<u64>, valid_window: Option<ValidSlice>) -> bool {
-        self.may_count(scope_mask, valid_window.map(|window| crate::zone_map::interval(window.from, window.to)))
+        let bounds = match valid_window {
+            Some(window) => Some(crate::zone_map::interval(window.from, window.to)),
+            None => None,
+        };
+        self.may_count(scope_mask, bounds)
     }
 }
 
@@ -1548,7 +1565,15 @@ impl<'a> IndexRead<'a> {
     }
 }
 
-fn valid_key(key: &[u8]) -> &[u8] { ValidSlice::split(key).map_or(key, |(key, _)| key) }
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+    out@ == if key@.len() >= 16 { key@.take(key@.len() - 16) } else { key@ },
+))]
+fn valid_key(key: &[u8]) -> &[u8] {
+    match ValidSlice::split(key) {
+        Some((prefix, _)) => prefix,
+        None => key,
+    }
+}
 
 impl From<ValidSlice> for Window {
     fn from(slice: ValidSlice) -> Self { Self { from: slice.from, to: slice.to } }

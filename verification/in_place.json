@@ -100620,6 +100620,7 @@
         "rtdb_index_section::section::selection::shown_width": "rust/crates/index-section/src/section/selection.rs",
         "rtdb_index_section::section::selection::taking": "rust/crates/index-section/src/section/selection.rs",
         "rtdb_index_section::section::sliced_entry_key": "rust/crates/index-section/src/section.rs",
+        "rtdb_index_section::section::valid_key": "rust/crates/index-section/src/section.rs",
         "rtdb_index_section::version::VersionId::decode": "rust/crates/index-section/src/version.rs",
         "rtdb_index_section::version::VersionId::encode": "rust/crates/index-section/src/version.rs",
         "rtdb_index_section::version::VersionId::from_row": "rust/crates/index-section/src/version.rs",
@@ -100630,6 +100631,7 @@
         "rtdb_index_section::zone_map::zone_map_step::reuse": "rust/crates/index-section/src/zone_map_step.rs",
         "rtdb_index_section::zone_rules::SectionZoneMap::empty": "rust/crates/index-section/src/zone_rules.rs",
         "rtdb_index_section::zone_rules::SectionZoneMap::may_count": "rust/crates/index-section/src/zone_rules.rs",
+        "rtdb_index_section::zone_rules::SectionZoneMap::may_match": "rust/crates/index-section/src/section.rs",
         "rtdb_index_section::zone_rules::SectionZoneMap::with": "rust/crates/index-section/src/zone_rules.rs"
       },
       "controls": {
@@ -100737,6 +100739,20 @@
           "find": "Self { from, to }.width()",
           "replace": "self.width()",
           "defect": "Ignore the requested window."
+        },
+        "index_section_keep_valid_suffix": {
+          "function": "rtdb_index_section::section::valid_key",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "Some((prefix, _)) => prefix,",
+          "replace": "Some((_prefix, _)) => key,",
+          "defect": "Group valid-time reads by the full key including the slice suffix."
+        },
+        "index_section_reverse_zone_window": {
+          "function": "rtdb_index_section::zone_rules::SectionZoneMap::may_match",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "Some(window) => Some(crate::zone_map::interval(window.from, window.to))",
+          "replace": "Some(window) => Some(crate::zone_map::interval(window.to, window.from))",
+          "defect": "Reverse the requested window and prune a section containing a matching entry."
         },
         "index_section_keep_version": {
           "function": "rtdb_index_section::section::sliced_entry_key",

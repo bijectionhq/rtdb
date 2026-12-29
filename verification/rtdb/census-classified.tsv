@@ -20439,6 +20439,7 @@ rust/crates/index-section/src/section.rs	first_counted_key	shell	thin section or
 rust/crates/index-section/src/section.rs	for_sections	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	from	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	from_deltas	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
+rust/crates/index-section/src/section.rs	from_entries	shell	Projects entry keys and optional temporal bounds for SectionZoneMap::from_keys, forwarding the zone map salt.
 rust/crates/index-section/src/section.rs	from_le_sums	shell	Retains rows and length and decodes each full-width sum with Coefficient::from_le_bytes.
 rust/crates/index-section/src/section.rs	hides	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	holds_whole_run	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
@@ -20492,7 +20493,6 @@ rust/crates/index-section/src/section.rs	take_entry	shell	thin section orchestra
 rust/crates/index-section/src/section.rs	temporal_bounds	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	through	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	total_boundary	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
-rust/crates/index-section/src/section.rs	valid_key	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	view	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	weight	shell	thin section orchestration delegating pure decisions to section_step, blocks, clock, key_run, run_read, and selection
 rust/crates/index-section/src/section.rs	widen	shell	Widens rows and length to i128 and maps coefficient::widen over the stored sums in order.
