@@ -1,5 +1,5 @@
 {
-  "summary": "Witnessed time, frame placement and record selection in log, failure attribution and reply admission in maintenance.",
+  "summary": "File rewrite findings, maintenance failure attribution, frontier encoding and worker reply admission.",
   "caller_sources": [
     "rust/crates/file-rewrite/src/findings.rs",
     "rust/crates/maintenance/src/failure.rs",
@@ -42,6 +42,21 @@
     "proof::failure_step::RemovalState::throttled": "rust/crates/maintenance/src/failure/failure_step.rs"
   },
   "controls": {
+    "omit_distinct_frontier": {
+      "defect": "The wire representation omits the frontier even when it differs from the through position.",
+      "mutate": [{"file": "verification/verus/w13_c02_steps/laws.rs", "find": "jobs_step::decoded(jobs_step::encoded(frontier, through), through)", "replace": "jobs_step::decoded(None, through)"}],
+      "expect": [{"file": "verification/verus/w13_c02_steps/laws.rs", "function": "split_frontier_round_trip", "category": "postcondition not satisfied"}]
+    },
+    "allowed_byte_excludes_label": {
+      "defect": "A single allowed byte suffices to reject a valid operation label.",
+      "mutate": [{"file": "verification/verus/w13_c02_steps/laws.rs", "find": "!failure_step::allowed(bytes[i])", "replace": "failure_step::allowed(bytes[i])"}],
+      "expect": [{"file": "verification/verus/w13_c02_steps/laws.rs", "function": "invalid_byte_excludes_label", "category": "postcondition not satisfied"}]
+    },
+    "reply_ignores_database": {
+      "defect": "A matching table admits a successor from another database.",
+      "mutate": [{"file": "verification/verus/w13_c02_steps/laws.rs", "find": "jobs_step::reply_scope(false, table)", "replace": "jobs_step::reply_scope(true, table)"}],
+      "expect": [{"file": "verification/verus/w13_c02_steps/laws.rs", "function": "job_reply_coordinates", "category": "assertion failed"}]
+    },
     "w13_c02_failure_step_operation_byte": {
       "defect": "Excludes the last lowercase letter.",
       "mutate": [

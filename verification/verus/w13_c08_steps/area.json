@@ -84,6 +84,51 @@
     "proof::append_step::frame_work": "rust/crates/writer/src/pipeline/writer/append/append_step.rs"
   },
   "controls": {
+    "expiry_releases_consumed_stock": {
+      "defect": "Expired stock becomes releasable after consumption.",
+      "mutate": [{"file": "verification/verus/w13_c08_steps/laws.rs", "find": "!(receipts_step::blocking(expired) is Release)", "replace": "expired ==> (receipts_step::blocking(expired) is Release)"}],
+      "expect": [{"file": "verification/verus/w13_c08_steps/laws.rs", "function": "consumed_stock_stays_blocked", "category": "postcondition not satisfied"}]
+    },
+    "offload_survives_shrinking": {
+      "defect": "Shrinking a group below the frame threshold preserves offload eligibility.",
+      "mutate": [{"file": "verification/verus/w13_c08_steps/laws.rs", "find": "requires small <= large", "replace": "requires small >= large"}],
+      "expect": [{"file": "verification/verus/w13_c08_steps/laws.rs", "function": "larger_groups_keep_offload", "category": "postcondition not satisfied"}]
+    },
+    "commit_survives_head_regression": {
+      "defect": "A row remains committed even when the head retreats behind its position.",
+      "mutate": [{"file": "verification/verus/w13_c08_steps/laws.rs", "find": "head <= later, since < at", "replace": "head >= later, since < at"}],
+      "expect": [{"file": "verification/verus/w13_c08_steps/laws.rs", "function": "committed_suffix_monotone", "category": "postcondition not satisfied"}]
+    },
+    "reverse_request_tags": {
+      "defect": "Decoding reverses the two distinct request tags.",
+      "mutate": [{"file": "verification/verus/w13_c08_steps/laws.rs", "find": "request_step::read_choice(code, first, other)", "replace": "request_step::read_choice(code, other, first)"}],
+      "expect": [{"file": "verification/verus/w13_c08_steps/laws.rs", "function": "request_round_trip", "category": "assertion failed"}]
+    },
+    "publication_ignores_manifest": {
+      "defect": "Publication admission assumes a manifest exists for every intent.",
+      "mutate": [{"file": "verification/verus/w13_c08_steps/laws.rs", "find": "request_step::valid_publication(intent, manifest)", "replace": "request_step::valid_publication(intent, true)"}],
+      "expect": [{"file": "verification/verus/w13_c08_steps/laws.rs", "function": "publication_retention", "category": "assertion failed"}]
+    },
+    "suffix_uses_head": {
+      "defect": "Suffix selection compares the head with the scan boundary instead of the row position.",
+      "mutate": [{"file": "verification/verus/w13_c08_steps/laws.rs", "find": "rows_step::in_suffix(at, since)", "replace": "rows_step::in_suffix(head, since)"}],
+      "expect": [{"file": "verification/verus/w13_c08_steps/laws.rs", "function": "row_suffix", "category": "assertion failed"}]
+    },
+    "seal_unmatched_capture": {
+      "defect": "The tail capture is compared with itself and can name a different position from the seal.",
+      "mutate": [{"file": "verification/verus/w13_c08_steps/laws.rs", "find": "append_step::capture_matches(captured, at)", "replace": "append_step::capture_matches(captured, captured)"}],
+      "expect": [{"file": "verification/verus/w13_c08_steps/laws.rs", "function": "sealed_tail", "category": "assertion failed"}]
+    },
+    "rewrite_loses_issuer": {
+      "defect": "A rewrite follow-up loses the peer that identifies the original issuer.",
+      "mutate": [{"file": "verification/verus/w13_c08_steps/laws.rs", "find": "if rewrite { Some(peer) } else { None }", "replace": "if rewrite { Some(database) } else { None }"}],
+      "expect": [{"file": "verification/verus/w13_c08_steps/laws.rs", "function": "follow_up_owner", "category": "assertion failed"}]
+    },
+    "redaction_becomes_miss": {
+      "defect": "Receipt selection discards a redaction denial and reports a missing receipt.",
+      "mutate": [{"file": "verification/verus/w13_c08_steps/laws.rs", "find": "receipts_step::selected_body(Some(body))", "replace": "receipts_step::selected_body::<u64, receipts_step::Denial>(None)"}],
+      "expect": [{"file": "verification/verus/w13_c08_steps/laws.rs", "function": "redaction_is_occupied", "category": "assertion failed"}]
+    },
     "tx_payload_start": {
       "defect": "A second anchor prefix can enter the protobuf decoder.",
       "mutate": [
