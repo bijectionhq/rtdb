@@ -10445,3 +10445,117 @@ pub(super) fn prefix_first(rows: PrefixRows, after: u32, through: u32, odd: bool
         None => prefix_hit(1, first_slot(right.0, right.1, right.2)),
     }
 }
+
+type PrefixHit = Option<(PairKey, u32)>;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == (0u32, 0u32), out@[1] == (0u32, 1u32), out@[2] == (0u32, u32::MAX),
+        out@[3] == (1u32, 0u32), out@[4] == (1u32, 1u32), out@[5] == (1u32, u32::MAX),
+))]
+pub(super) fn prefix_keys() -> [PairKey; 6] {
+    [(0, 0), (0, 1), (0, u32::MAX), (1, 0), (1, 1), (1, u32::MAX)]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == Some(10u32), out@[1] == Some(11u32),
+        out@[2] == None, out@[3] == None, out@[4] == original,
+))]
+pub(super) fn prefix_edits(original: Option<u32>) -> [Option<u32>; 5] {
+    [Some(10), Some(11), None, None, original]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if probe == key { made } else { previous }),
+))]
+pub(super) fn prefix_expected(key: PairKey, made: Option<u32>, probe: PairKey, previous: Option<u32>) -> Option<u32> {
+    if probe == key { made } else { previous }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rows.0 == original.0 && rows.1 == original.1),
+))]
+pub(super) fn prefix_restored(rows: PrefixRows, original: PrefixRows) -> bool {
+    rows == original
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit { Some((k, v)) => Some((*k, *v)), None => None }),
+))]
+pub(super) fn copy_prefix_hit(hit: Option<(&PairKey, &u32)>) -> PrefixHit {
+    match hit { Some((key, value)) => Some((*key, *value)), None => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (after.0 < key.0 || (after.0 == key.0 && after.1 < key.1)),
+))]
+fn prefix_above(key: PairKey, after: PairKey) -> bool {
+    key.0 > after.0 || (key.0 == after.0 && key.1 > after.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((after.0 < key.0 || (after.0 == key.0 && after.1 < key.1))
+        && (key.0 < 1 || (key.0 == 1 && key.1 <= through)) && (!odd || value % 2 == 1)),
+))]
+pub(super) fn prefix_eligible(key: PairKey, value: u32, after: PairKey, through: u32, odd: bool) -> bool {
+    prefix_above(key, after) && !prefix_above(key, (1, through)) && passes_filter(value, odd)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit { Some((key, _)) => key, None => after }),
+))]
+pub(super) fn prefix_resume(after: PairKey, hit: PrefixHit) -> PairKey {
+    match hit { Some((key, _)) => key, None => after }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if after.0 == 0 {
+        match prefix_candidate(rows.0, Some(after.1), None, odd) {
+            Some((k, v)) => Some(((0u32, k), v)),
+            None => match prefix_candidate(rows.1, None, Some(through), odd) {
+                Some((k, v)) => Some(((1u32, k), v)), None => None,
+            },
+        }
+    } else if after.0 == 1 {
+        match prefix_candidate(rows.1, Some(after.1), Some(through), odd) {
+            Some((k, v)) => Some(((1u32, k), v)), None => None,
+        }
+    } else { None }),
+))]
+pub(super) fn prefix_next(rows: PrefixRows, after: PairKey, through: u32, odd: bool) -> PrefixHit {
+    if after.0 == 0 {
+        prefix_first(rows, after.1, through, odd)
+    } else if after.0 == 1 {
+        let hits = eligible_slots(rows.1, Some(after.1), Some(through), odd);
+        prefix_hit(1, first_slot(hits.0, hits.1, hits.2))
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (actual == expected && actual == iterated
+        && (match actual {
+            Some((key, _)) => after.0 < key.0 || (after.0 == key.0 && after.1 < key.1),
+            None => true,
+        })),
+))]
+pub(super) fn prefix_step(after: PairKey, expected: PrefixHit, actual: PrefixHit, iterated: PrefixHit) -> bool {
+    actual == expected && actual == iterated && match actual {
+        Some((key, _)) => prefix_above(key, after),
+        None => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit { Some((key, _)) => key, None => (1u32, through) }),
+))]
+pub(super) fn prefix_ceiling(through: u32, hit: PrefixHit) -> PairKey {
+    match hit { Some((key, _)) => key, None => (1, through) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (next == None && remaining == 0),
+))]
+pub(super) fn prefix_exhausted(next: PrefixHit, remaining: usize) -> bool {
+    next.is_none() && remaining == 0
+}

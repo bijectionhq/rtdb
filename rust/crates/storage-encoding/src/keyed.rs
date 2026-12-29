@@ -684,14 +684,27 @@ mod tests {
         for after in oracle::slot_keys() {
             for through in oracle::slot_keys() {
                 for odd in [false, true] {
-                    let found = tree.first_where(
-                        Some(&(0, after)), Some(&(1, through)),
-                        |_, value| oracle::passes_filter(*value, odd),
-                    );
-                    assert_eq!(
-                        found.map(|(k, v)| (*k, *v)),
-                        oracle::prefix_first(rows, after, through, odd),
-                    );
+                    let start = (0, after);
+                    let mut eligible = tree.iter().filter(|(k, v)| {
+                        oracle::prefix_eligible(**k, **v, start, through, odd)
+                    });
+                    let scan = |cut, end| oracle::copy_prefix_hit(tree.first_where(
+                        Some(&cut), Some(&end), |_, value| oracle::passes_filter(*value, odd),
+                    ));
+                    let mut cut = start;
+                    for _ in oracle::prefix_keys() {
+                        let found = scan(cut, (1, through));
+                        assert!(oracle::prefix_step(
+                            cut, oracle::prefix_next(rows, cut, through, odd), found,
+                            oracle::copy_prefix_hit(eligible.next()),
+                        ), "{rows:?} {cut:?} {through} {odd} {found:?}");
+                        assert_eq!(scan(cut, oracle::prefix_ceiling(through, found)), found);
+                        cut = oracle::prefix_resume(cut, found);
+                        if found.is_none() {
+                            break;
+                        }
+                    }
+                    assert!(oracle::prefix_exhausted(scan(cut, (1, through)), eligible.count()));
                 }
             }
         }
@@ -700,7 +713,12 @@ mod tests {
     #[test]
     fn borrowed_edits_preserve_sibling_prefixes_and_scans_cross_the_cut() {
         type Key = (u32, u32);
-        let keys = [(0, 0), (0, 1), (0, u32::MAX), (1, 0), (1, 1), (1, u32::MAX)];
+        let keys = oracle::prefix_keys();
+        let hit = Some(((1, 0), 7));
+        assert!(!oracle::prefix_step((1, 0), hit, hit, hit));
+        assert!(!oracle::prefix_step((0, u32::MAX), hit, hit, None));
+        assert!(!oracle::prefix_exhausted(None, 1));
+        assert!(!oracle::prefix_exhausted(hit, 0));
         for left in oracle::slot_cases() {
             for right in oracle::slot_cases() {
                 let mut rows = (left, right);
@@ -719,7 +737,8 @@ mod tests {
                 for key in keys {
                     let borrowed = (key.0, &key.1);
                     let original = oracle::prefix_value(rows, key);
-                    for made in [Some(10), Some(11), None, None, original] {
+                    for made in oracle::prefix_edits(original) {
+                        let before = rows;
                         let prior = oracle::prefix_value(rows, key);
                         match made {
                             Some(value) => {
@@ -742,7 +761,8 @@ mod tests {
                         )));
                         for probe in keys {
                             let alias = (probe.0, &probe.1);
-                            let expected = oracle::prefix_value(rows, probe);
+                            let expected = oracle::prefix_expected(key, made, probe, oracle::prefix_value(before, probe));
+                            assert_eq!(oracle::prefix_value(rows, probe), expected);
                             assert!(oracle::prefix_lookup(
                                 expected, Tables::get(&tree, &probe).copied(),
                                 Tables::get(&shared, &probe).copied(), Tables::get(&shared, &alias).copied(),
@@ -753,7 +773,7 @@ mod tests {
                         }
                         check_prefix_scans(&tree, rows);
                     }
-                    assert_eq!(rows, (left, right));
+                    assert!(oracle::prefix_restored(rows, (left, right)));
                 }
             }
         }
