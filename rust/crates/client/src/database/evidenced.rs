@@ -7,7 +7,7 @@ use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{Anomaly, Kind, UnsupportedKind};
 use prost::Message as _;
 
-use super::HostedDatabase;
+use super::{HostedDatabase, database_w40_step};
 use crate::{
     admin::{BirthReceipt, VerifiedLineage},
     answers::{self, malformed},
@@ -63,7 +63,7 @@ impl HostedDatabase {
         let database = self.config.id;
         let admitted = rtdb_adapter_api::evidence::floors::admit_retained(&database.0, &retained).map_err(|_| malformed())?;
         let observation = retained.lineage.ok_or_else(malformed)?;
-        if observation.challenge.as_ref() != challenge { return Err(malformed()); }
+        if !database_w40_step::lineage_challenge(&observation.challenge, &challenge) { return Err(malformed()); }
         let birth = BirthReceipt::verify(database, observation.birth, trust)?;
         VerifiedLineage::observed(database, birth, Version(admitted.floor.position), observation.writer_epoch, observation.head)
     }
@@ -104,9 +104,13 @@ impl HostedDatabase {
 }
 
 fn settlement(certificate: ErasureCertificate) -> EvidenceSettlement<ErasureCertificate> {
-    match certificate.status {
-        ErasureStatus::Pending => EvidenceSettlement::Pending,
-        ErasureStatus::Destroyed => EvidenceSettlement::Settled(certificate),
+    let destroyed = match certificate.status {
+        ErasureStatus::Pending => false,
+        ErasureStatus::Destroyed => true,
+    };
+    match database_w40_step::settled_erasure(destroyed, certificate) {
+        None => EvidenceSettlement::Pending,
+        Some(certificate) => EvidenceSettlement::Settled(certificate),
     }
 }
 

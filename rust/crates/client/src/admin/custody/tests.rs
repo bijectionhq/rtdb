@@ -166,6 +166,7 @@ fn a_freeze_recovers_the_standing_key_and_never_uses_an_ended_epoch_as_a_token()
     let ended = proto::Suspension { freeze: Some(Freeze::EpochEnded(scope().encode_to_vec())), ..Default::default() };
     assert_eq!(check(ended.clone()), Ok(FreezeOutcome::EpochEnded));
     assert!(frozen(&order, WriterEpoch(5), ended.clone(), &trust).is_err());
+    assert!(check(proto::Suspension { retry_key: key(1).as_bytes().to_vec(), ..ended.clone() }).is_err());
     assert!(check(proto::Suspension { token: vec![1], ..ended }).is_err());
 }
 
@@ -198,6 +199,8 @@ fn only_a_sealed_end_with_its_own_final_cut_settles() {
     let read = |seal| terminal(DB, reply(State::Ended, Some(Terminal::Sealed(seal))));
     assert_eq!(terminal(DB, reply(State::Serving, None)), Ok(EvidenceSettlement::Pending));
     assert_eq!(terminal(DB, reply(State::Ended, Some(Terminal::AwaitingEvidence(true)))), Ok(EvidenceSettlement::Pending));
+    assert_eq!(terminal(DB, reply(State::Serving, Some(Terminal::AwaitingEvidence(true)))), Err(malformed()));
+    assert_eq!(terminal(DB, reply(State::Ended, Some(Terminal::AwaitingEvidence(false)))), Err(malformed()));
     assert_eq!(terminal(DB, reply(State::Ended, None)), Err(Anomaly::ended()));
     assert!(terminal(DB, reply(State::Serving, Some(Terminal::Sealed(seal.clone())))).is_err());
     let EvidenceSettlement::Settled(record) = read(seal.clone()).unwrap() else { panic!() };
@@ -205,6 +208,7 @@ fn only_a_sealed_end_with_its_own_final_cut_settles() {
     assert_eq!(record.final_cut.version, Version(7));
     assert_eq!(record.capture_digest, [4; 32]);
     assert!(read(proto::TerminalSeal { successor: DB.0.to_vec(), ..seal.clone() }).is_err());
+    assert!(read(proto::TerminalSeal { sealed_batch: Some(vec![]), ..seal.clone() }).is_err());
     assert!(read(proto::TerminalSeal { sealed_batch: None, ..seal.clone() }).is_err());
     assert!(read(proto::TerminalSeal { evidence_digest: vec![3; 31], ..seal.clone() }).is_err());
     assert!(read(proto::TerminalSeal { final_cut: None, ..seal }).is_err());

@@ -7242,11 +7242,14 @@ rust/crates/client-api/src/view.rs	top	shell	goes on reading at the first cut un
 rust/crates/client/src/admin.rs	addressed	shell	addresses a message to the target of its session
 rust/crates/client/src/admin.rs	admit	shell	Copies the sensitive login value into the request authorization header.
 rust/crates/client/src/admin.rs	create_database	shell	sends a create to the entry pool; messages::named judges the answer
+rust/crates/client/src/admin.rs	create_database_reply	shell	Encodes the order with messages::create and sends it through the entry pool on the new database session.
 rust/crates/client/src/admin.rs	database_status	shell	Orders the addressed status request on the database session and passes the reply to messages::status.
+rust/crates/client/src/admin.rs	database_status_reply	shell	Orders the addressed status call on the database session and returns the raw reply.
 rust/crates/client/src/admin.rs	delete_database	shell	sends a delete to its database; messages::deleted judges the answer
 rust/crates/client/src/admin.rs	failover_region	shell	Forwards the certified digest to the takeover and the observed version to restored_cut.
 rust/crates/client/src/admin.rs	fmt	shell	formats a redacted login or the public database, key and fence of a suspension
 rust/crates/client/src/admin.rs	fork_database	shell	sends a fork to its parent; messages::named judges the answer
+rust/crates/client/src/admin.rs	fork_database_reply	shell	Encodes the fork and sends it on the addressed parent session.
 rust/crates/client/src/admin.rs	from_bytes	shell	admin_step::key_fits decides over the length and key_dated over the leading time; keeps the bytes
 rust/crates/client/src/admin.rs	in_time	shell	races the admin response against the client timeout and maps each result through answers
 rust/crates/client/src/admin.rs	new	shell	admin_step::key_millis decides; joins the time and the drawn bytes
@@ -7259,6 +7262,20 @@ rust/crates/client/src/admin.rs	resume_database	shell	sends a resume to its data
 rust/crates/client/src/admin.rs	send	shell	sends one request under the login and ends its wait after the patience of the client
 rust/crates/client/src/admin.rs	signed	shell	puts the login beside a request where there is one
 rust/crates/client/src/admin.rs	suspend_database	shell	sends a suspend to its database; messages::suspended judges the answer
+rust/crates/client/src/admin.rs	suspend_database_reply	shell	Passes the optional epoch to messages::suspend and sends the addressed order on the database session.
+rust/crates/client/src/admin/custody.rs	create	shell	Routes the create RPC result to created or create_refusal with the requested trust anchors.
+rust/crates/client/src/admin/custody.rs	create_refusal	shell	Projects the spent detail and availability kind to admin_step::create_refusal and renders its outcome.
+rust/crates/client/src/admin/custody.rs	created	shell	Decodes creation or replay, checks the name and proof and passes database and statement agreement to birth_matches.
+rust/crates/client/src/admin/custody.rs	fork	shell	Decodes the fork arm and passes its name and proof through named, BirthReceipt::verify and forked or maps the refusal.
+rust/crates/client/src/admin/custody.rs	fork_refusal	shell	Projects the spent and retired details and cut loss kinds to admin_step::fork_refusal and renders its outcome.
+rust/crates/client/src/admin/custody.rs	forked	shell	Extracts the branch origin and passes child agreement and Cut::is_at to birth_matches.
+rust/crates/client/src/admin/custody.rs	freeze_writer	shell	Checks freeze_epoch before sending the epoch and marks failed receipt checks as prior use unknown.
+rust/crates/client/src/admin/custody.rs	frozen	shell	Decodes the freeze arm and original key, checks ended_epoch or freeze_scope and delegates the signed fence to verify_fence.
+rust/crates/client/src/admin/custody.rs	observed	shell	Projects the birth and head to lineage_identity and lineage_bounds before assembling the verified observation.
+rust/crates/client/src/admin/custody.rs	seal_terminal	shell	Passes the status reply for the requested database to terminal.
+rust/crates/client/src/admin/custody.rs	terminal	shell	Decodes status and seal fields around terminal_action and terminal_seal, preserving both digests.
+rust/crates/client/src/admin/custody.rs	verify	shell	Decodes the birth, checks its database against the lineage verifier’s answer and retains the original proof.
+rust/crates/client/src/admin/custody.rs	verify_fence	shell	Checks freeze_cut, opens the page with the receipt seal and maps the verified record to fence_record.
 rust/crates/client/src/admin/messages.rs	certified_cut	shell	Decodes the certified cut arm and checks its lost cell with is_same.
 rust/crates/client/src/admin/messages.rs	create	shell	projects the order into its request
 rust/crates/client/src/admin/messages.rs	cut	shell	projects a database and a standing into a cut
@@ -7385,8 +7402,13 @@ rust/crates/client/src/database.rs	unopened	shell	retry::may_repeat decides whic
 rust/crates/client/src/database.rs	verify_commit	shell	passes the certified handle anchors, database and version to EvidenceVerifier
 rust/crates/client/src/database.rs	witnessed_time	shell	one repeated read of the head; answers::witnessed reads its time
 rust/crates/client/src/database/evidenced.rs	anchors	shell	lends the trust anchors, or says that the client holds none
+rust/crates/client/src/database/evidenced.rs	attest_lineage	shell	Draws a challenge, verifies the retained floor, checks lineage_challenge and passes the certified birth to observed.
 rust/crates/client/src/database/evidenced.rs	erase_progress	shell	maps each outcome of an erase once the verifier has judged it
+rust/crates/client/src/database/evidenced.rs	erasure_certificate	shell	Sends the admitted lookup, routes database and refusal checks through answers and verifies the encoded reply.
+rust/crates/client/src/database/evidenced.rs	erasure_settlement	shell	Passes the verified erasure certificate to settlement.
 rust/crates/client/src/database/evidenced.rs	hears_seals	shell	asks for the capability only where the client has anchors
+rust/crates/client/src/database/evidenced.rs	read_retained	shell	Sends the admitted floor request with its optional challenge and decodes the addressed result or refusal.
+rust/crates/client/src/database/evidenced.rs	settlement	shell	Maps the two erasure statuses to the destruction fact and renders the certificate returned by settled_erasure.
 rust/crates/client/src/database/evidenced.rs	verifier	shell	uses the configured trust anchors for each evidence judgment
 rust/crates/client/src/database/evidenced.rs	verify_raise	shell	hands a raised floor to the verifier where a seal is owed, and marks an error as one after the raise
 rust/crates/client/src/database/evidenced.rs	verify_retained	shell	hands a retained floor to the verifier where a seal is owed

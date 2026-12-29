@@ -96,7 +96,9 @@ impl VerifiedLineage {
         let position = head.position.ok_or_else(malformed)?;
         let epoch = epoch.ok_or_else(malformed)?;
         let first = birth.birth.created().map_or(0, |(_, writer)| writer.0);
-        if birth.birth.database() != database_id || head.database_id.as_ref() != database_id.0 || head.time_micros.is_some()
+        if !admin_step::lineage_identity(
+            birth.birth.database() == database_id, head.database_id.as_ref() == database_id.0, head.time_micros.is_some(),
+        )
             || !admin_step::lineage_bounds(epoch, first, position, retained_floor.0, birth.born_at.0)
         { return Err(malformed()); }
         Ok(Self {
@@ -145,7 +147,7 @@ impl AdminClient {
     pub async fn freeze_writer(
         &self, order: &SuspendDatabase, epoch: WriterEpoch, trust: &TrustBundle,
     ) -> Result<FreezeOutcome, Anomaly> {
-        if epoch.0 == 0 { return Err(invalid("A writer epoch must be positive")); }
+        if !admin_step::freeze_epoch(epoch.0) { return Err(invalid("A writer epoch must be positive")); }
         let reply = self.suspend_database_reply(order, Some(epoch.0)).await?;
         frozen(order, epoch, reply, trust).map_err(Anomaly::with_prior_use_unknown)
     }
@@ -157,17 +159,25 @@ impl AdminClient {
 }
 
 fn create_refusal(error: Anomaly) -> Result<CreateOutcome, Anomaly> {
-    if error.has_detail(public::BIRTH_ENDED_UNBORN) { return Ok(CreateOutcome::IdSpent); }
-    if matches!(error.kind, Kind::Unavailable(UnavailableKind::Unavailable)) { return Ok(CreateOutcome::BirthInProgress); }
-    Err(error)
+    use admin_step::CreateRefusal;
+    let unavailable = matches!(error.kind, Kind::Unavailable(UnavailableKind::Unavailable));
+    match admin_step::create_refusal(error.has_detail(public::BIRTH_ENDED_UNBORN), unavailable) {
+        CreateRefusal::Spent => Ok(CreateOutcome::IdSpent),
+        CreateRefusal::InProgress => Ok(CreateOutcome::BirthInProgress),
+        CreateRefusal::Propagate => Err(error),
+    }
 }
 
 fn fork_refusal(error: Anomaly) -> Result<ForkOutcome, Anomaly> {
-    if error.has_detail(public::FORK_ID_SPENT) { return Ok(ForkOutcome::IdSpent); }
-    if error.has_detail(public::CUT_RETIRED) || matches!(error.kind,
+    use admin_step::ForkRefusal;
+    let lost = matches!(error.kind,
         Kind::NotFound(NotFoundKind::NotRetained) | Kind::Conflict(ConflictKind::CutUndone | ConflictKind::EraseRetired)
-    ) { return Ok(ForkOutcome::ParentCutGone); }
-    Err(error)
+    );
+    match admin_step::fork_refusal(error.has_detail(public::FORK_ID_SPENT), error.has_detail(public::CUT_RETIRED), lost) {
+        ForkRefusal::Spent => Ok(ForkOutcome::IdSpent),
+        ForkRefusal::CutGone => Ok(ForkOutcome::ParentCutGone),
+        ForkRefusal::Propagate => Err(error),
+    }
 }
 
 fn created(
@@ -183,14 +193,18 @@ fn created(
     };
     let receipt = verify(proof.into()).map_err(Anomaly::with_prior_use_unknown)?;
     let (database, _) = receipt.birth.created().ok_or_else(malformed)?;
-    if database != order.database || receipt.birth.statement().bytes() != order.statement { return Err(malformed()); }
+    if !admin_step::birth_matches(database == order.database, receipt.birth.statement().bytes() == order.statement) {
+        return Err(malformed());
+    }
     Ok(outcome(receipt))
 }
 
 fn forked(order: &ForkDatabase, birth: BirthReceipt) -> Result<ForkOutcome, Anomaly> {
     let fork = birth.birth.forked().ok_or_else(malformed)?;
     let ForkOrigin::Branch { from } = fork.origin() else { return Err(malformed()) };
-    if birth.birth.database() != order.child || !from.is_at(order.parent.0, order.at.0) { return Err(malformed()); }
+    if !admin_step::birth_matches(birth.birth.database() == order.child, from.is_at(order.parent.0, order.at.0)) {
+        return Err(malformed());
+    }
     Ok(ForkOutcome::Forked(ForkReceipt { parent_cut: from, birth }))
 }
 
@@ -201,7 +215,7 @@ fn frozen(
     let expected = tables::ScopeRef { database_id: Bytes::copy_from_slice(&order.database.0), writer_epoch: epoch.0 };
     let (proof, key, outcome): (_, _, fn(FrozenWriter) -> FreezeOutcome) = match reply.freeze.take().ok_or_else(malformed)? {
         Freeze::EpochEnded(scope) => {
-            if scope != expected.encode_to_vec() || reply.fence.is_some() || !reply.token.is_empty() || !reply.retry_key.is_empty() {
+            if !admin_step::ended_epoch(scope == expected.encode_to_vec(), reply.fence.is_some(), reply.token.len(), reply.retry_key.len()) {
                 return Err(malformed());
             }
             return Ok(FreezeOutcome::EpochEnded);
@@ -213,43 +227,58 @@ fn frozen(
         }
     };
     let receipt = peer::SuspensionReceipt::decode(proof.as_slice()).map_err(|_| malformed())?;
-    let scope = receipt.scope.ok_or_else(malformed)?;
-    if receipt.fence_head_version == 0 || scope.r#ref.as_ref() != Some(&expected) || scope.cell != trust.cell().as_str() || scope.pool.is_empty()
-        || reply.token != expected.encode_to_vec() || receipt.retry_key.as_ref() != key.as_bytes()
-    { return Err(malformed()); }
+    let scope = receipt.scope.as_ref().ok_or_else(malformed)?;
+    if !admin_step::freeze_scope(
+        receipt.fence_head_version, scope.r#ref.as_ref() == Some(&expected), scope.cell == trust.cell().as_str(),
+        scope.pool.len(), reply.token == expected.encode_to_vec(), receipt.retry_key.as_ref() == key.as_bytes(),
+    ) { return Err(malformed()); }
     let suspension = messages::suspended(&SuspendDatabase { database: order.database, key }, reply)?;
     let fence_cut = suspension.fence();
-    let cut = receipt.fence_cut.ok_or_else(malformed)?;
-    if cut.database_id != expected.database_id || cut.position != Some(fence_cut.version.0)
-        || cut.time_micros != fence_cut.time.map(|time| time.0) { return Err(malformed()); }
-    let mut evidence = receipt.cut_evidence.ok_or_else(malformed)?;
-    if evidence.sealed.is_some() { return Err(malformed()); }
-    evidence.sealed = receipt.sealed;
-    let page = tables::ReadPage { cut: Some(cut), evidence: Some(evidence), ..Default::default() };
-    match trust.replies(order.database).page_record(&page)? {
-        PageRecord::Empty if fence_cut.time.is_none() => {}
-        PageRecord::Frame { .. } => {}
-        _ => return Err(malformed()),
-    }
+    verify_fence(order.database, fence_cut, receipt, trust)?;
     Ok(outcome(FrozenWriter { epoch, fence_cut, suspension, proof }))
 }
 
+fn verify_fence(
+    database: DatabaseId, fence_cut: Standing, receipt: peer::SuspensionReceipt, trust: &TrustBundle,
+) -> Result<(), Anomaly> {
+    let cut = receipt.fence_cut.ok_or_else(malformed)?;
+    let mut evidence = receipt.cut_evidence.ok_or_else(malformed)?;
+    if !admin_step::freeze_cut(
+        cut.database_id.as_ref() == database.0, cut.position, fence_cut.version.0, cut.time_micros,
+        fence_cut.time.map(|time| time.0), evidence.sealed.is_some(),
+    ) { return Err(malformed()); }
+    evidence.sealed = receipt.sealed;
+    let page = tables::ReadPage { cut: Some(cut), evidence: Some(evidence), ..Default::default() };
+    let record = match trust.replies(database).page_record(&page)? {
+        PageRecord::Empty => admin_step::FenceRecord::Empty,
+        PageRecord::Frame { .. } => admin_step::FenceRecord::Frame,
+        PageRecord::Birth { .. } => admin_step::FenceRecord::Birth,
+    };
+    if !admin_step::fence_record(record, fence_cut.time.is_some()) { return Err(malformed()); }
+    Ok(())
+}
+
 fn terminal(database_id: DatabaseId, mut reply: proto::DatabaseStatus) -> Result<EvidenceSettlement<TerminalEvidence>, Anomaly> {
-    let seal = reply.terminal.take();
+    use admin_step::{TerminalAction, TerminalReply};
+    use proto::database_status::Terminal;
+    let answer = match reply.terminal.take() {
+        None => TerminalReply::Missing,
+        Some(Terminal::AwaitingEvidence(waiting)) => TerminalReply::Awaiting(waiting),
+        Some(Terminal::Sealed(seal)) => TerminalReply::Sealed(seal),
+    };
     let head = messages::status(database_id, reply)?;
-    if head.state != DatabaseStatus::Ended {
-        return if seal.is_none() { Ok(EvidenceSettlement::Pending) } else { Err(malformed()) };
-    }
-    let seal = match seal.ok_or_else(Anomaly::ended)? {
-        proto::database_status::Terminal::AwaitingEvidence(true) => return Ok(EvidenceSettlement::Pending),
-        proto::database_status::Terminal::AwaitingEvidence(false) => return Err(malformed()),
-        proto::database_status::Terminal::Sealed(seal) => seal,
+    let seal = match admin_step::terminal_action(head.state == DatabaseStatus::Ended, answer) {
+        TerminalAction::Pending => return Ok(EvidenceSettlement::Pending),
+        TerminalAction::Ended => return Err(Anomaly::ended()),
+        TerminalAction::Malformed => return Err(malformed()),
+        TerminalAction::Check(seal) => seal,
     };
     let successor = DatabaseId(seal.successor.try_into().map_err(|_| malformed())?);
     let final_cut = messages::standing(database_id, seal.final_cut)?;
-    if successor == database_id || successor.0 == [0; 16] || seal.sealed_batch.as_ref().is_some_and(Vec::is_empty)
-        || !admin_step::terminal_cut(final_cut.version.0, final_cut.time.is_some(), seal.sealed_batch.is_some())
-    { return Err(malformed()); }
+    if !admin_step::terminal_seal(
+        successor == database_id, successor.0 == [0; 16], seal.sealed_batch.as_ref().map(Vec::len),
+        final_cut.version.0, final_cut.time.is_some(),
+    ) { return Err(malformed()); }
     Ok(EvidenceSettlement::Settled(TerminalEvidence {
         database_id, head_version: head.head_version, successor, final_cut, sealed_batch: seal.sealed_batch,
         retain_for_seconds: seal.retain_for_seconds, retain_until_micros: seal.retain_until_micros,

@@ -33217,6 +33217,21 @@
     },
     "rust/crates/client": {
       "required": {
+        "rtdb_client::admin::admin_step::terminal_cut": "rust/crates/client/src/admin/admin_step.rs",
+        "rtdb_client::admin::admin_step::lineage_bounds": "rust/crates/client/src/admin/admin_step.rs",
+        "rtdb_client::admin::admin_step::create_refusal": "rust/crates/client/src/admin/admin_step.rs",
+        "rtdb_client::admin::admin_step::fork_refusal": "rust/crates/client/src/admin/admin_step.rs",
+        "rtdb_client::admin::admin_step::lineage_identity": "rust/crates/client/src/admin/admin_step.rs",
+        "rtdb_client::admin::admin_step::birth_matches": "rust/crates/client/src/admin/admin_step.rs",
+        "rtdb_client::admin::admin_step::freeze_epoch": "rust/crates/client/src/admin/admin_step.rs",
+        "rtdb_client::admin::admin_step::ended_epoch": "rust/crates/client/src/admin/admin_step.rs",
+        "rtdb_client::admin::admin_step::freeze_scope": "rust/crates/client/src/admin/admin_step.rs",
+        "rtdb_client::admin::admin_step::freeze_cut": "rust/crates/client/src/admin/admin_step.rs",
+        "rtdb_client::admin::admin_step::fence_record": "rust/crates/client/src/admin/admin_step.rs",
+        "rtdb_client::admin::admin_step::terminal_seal": "rust/crates/client/src/admin/admin_step.rs",
+        "rtdb_client::admin::admin_step::terminal_action": "rust/crates/client/src/admin/admin_step.rs",
+        "rtdb_client::database::database_w40_step::settled_erasure": "rust/crates/client/src/database/database_w40_step.rs",
+        "rtdb_client::database::database_w40_step::lineage_challenge": "rust/crates/client/src/database/database_w40_step.rs",
         "rtdb_client::evidence::evidence_w40_step::bundle_cell": "rust/crates/client/src/evidence/evidence_w40_step.rs",
         "rtdb_client::evidence::evidence_w40_step::new_control": "rust/crates/client/src/evidence/evidence_w40_step.rs",
         "rtdb_client::admin::messages::messages_w40_step::head_for": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
@@ -33368,6 +33383,111 @@
         "rtdb_client::window_step::registration": "rust/crates/client/src/window_step.rs"
       },
       "controls": {
+        "client_terminal_cut": {
+          "function": "rtdb_client::admin::admin_step::terminal_cut",
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "find": "    if position == 0 { !timed && !sealed } else { sealed }",
+          "replace": "    if position == 0 { !sealed } else { sealed }",
+          "defect": "Allow a timestamp on an empty final cut."
+        },
+        "client_lineage_bounds": {
+          "function": "rtdb_client::admin::admin_step::lineage_bounds",
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "find": "    epoch > 0 && epoch >= first_epoch && head >= floor && head >= birth",
+          "replace": "    epoch > 0 && epoch >= first_epoch && head >= floor",
+          "defect": "Allow a head before the certified birth."
+        },
+        "client_create_refusal": {
+          "function": "rtdb_client::admin::admin_step::create_refusal",
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "find": "    if unborn { CreateRefusal::Spent }",
+          "replace": "    if unborn && !unavailable { CreateRefusal::Spent }",
+          "defect": "Let unavailability mask a spent reservation."
+        },
+        "client_fork_refusal": {
+          "function": "rtdb_client::admin::admin_step::fork_refusal",
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "find": "    else if retired || lost { ForkRefusal::CutGone }",
+          "replace": "    else if retired && lost { ForkRefusal::CutGone }",
+          "defect": "Require both forms of parent cut loss."
+        },
+        "client_lineage_identity": {
+          "function": "rtdb_client::admin::admin_step::lineage_identity",
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "find": "    birth_matches && head_matches && !timed",
+          "replace": "    birth_matches && !timed",
+          "defect": "Accept a foreign head."
+        },
+        "client_birth_matches": {
+          "function": "rtdb_client::admin::admin_step::birth_matches",
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "find": "    same_database && same_origin",
+          "replace": "    same_database || same_origin",
+          "defect": "Accept a different origin on the requested database."
+        },
+        "client_freeze_epoch": {
+          "function": "rtdb_client::admin::admin_step::freeze_epoch",
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "find": "    epoch != 0",
+          "replace": "    epoch == 0",
+          "defect": "Allow freezing epoch zero."
+        },
+        "client_ended_epoch": {
+          "function": "rtdb_client::admin::admin_step::ended_epoch",
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "find": "    same_scope && !fenced && token_len == 0 && key_len == 0",
+          "replace": "    same_scope && !fenced && token_len == 0",
+          "defect": "Allow a retry key on an ended epoch."
+        },
+        "client_freeze_scope": {
+          "function": "rtdb_client::admin::admin_step::freeze_scope",
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "find": "    revision != 0 && same_scope && same_cell && pool_len != 0 && same_token && same_key",
+          "replace": "    revision != 0 && same_scope && same_cell && pool_len != 0 && same_key",
+          "defect": "Accept a suspension token for a foreign scope."
+        },
+        "client_freeze_cut": {
+          "function": "rtdb_client::admin::admin_step::freeze_cut",
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "find": "    same_database && position == Some(version) && time == expected_time && !nested_seal",
+          "replace": "    same_database && position == Some(version) && time == expected_time",
+          "defect": "Accept a nested seal on a fence."
+        },
+        "client_fence_record": {
+          "function": "rtdb_client::admin::admin_step::fence_record",
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "find": "        FenceRecord::Birth => false,",
+          "replace": "        FenceRecord::Birth => true,",
+          "defect": "Treat a birth record as a fence frame."
+        },
+        "client_terminal_seal": {
+          "function": "rtdb_client::admin::admin_step::terminal_seal",
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "find": "    !same_database && !zero && batch_len != Some(0) && terminal_cut(position, timed, batch_len.is_some())",
+          "replace": "    !same_database && !zero && terminal_cut(position, timed, batch_len.is_some())",
+          "defect": "Accept an empty sealed batch."
+        },
+        "client_terminal_action": {
+          "function": "rtdb_client::admin::admin_step::terminal_action",
+          "file": "rust/crates/client/src/admin/admin_step.rs",
+          "find": "            if ended && waiting { TerminalAction::Pending } else { TerminalAction::Malformed }",
+          "replace": "            if waiting { TerminalAction::Pending } else { TerminalAction::Malformed }",
+          "defect": "Accept an awaiting marker on a live database."
+        },
+        "client_settled_erasure": {
+          "function": "rtdb_client::database::database_w40_step::settled_erasure",
+          "file": "rust/crates/client/src/database/database_w40_step.rs",
+          "find": "    if destroyed { Some(certificate) } else { None }",
+          "replace": "    if !destroyed { Some(certificate) } else { None }",
+          "defect": "Release pending erasure evidence."
+        },
+        "client_lineage_challenge": {
+          "function": "rtdb_client::database::database_w40_step::lineage_challenge",
+          "file": "rust/crates/client/src/database/database_w40_step.rs",
+          "find": "    same\n}",
+          "replace": "    !same\n}",
+          "defect": "Accept a mismatched lineage challenge."
+        },
         "primary_rows_invalid_envelope_as_size": {
           "function": "rtdb_client::arrow::refusal::refusal_step::diagnose_step",
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",

@@ -73,3 +73,19 @@ pub(super) fn pin_receipt<T>(requested: u64, echoed: Option<u64>, outcome: Optio
 pub(super) fn pin_advances(after: u64, recorded: u64) -> bool {
     recorded > after
 }
+
+/// Only destruction releases the verified certificate, unchanged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if destroyed { Some(certificate) } else { None },
+))]
+pub(super) fn settled_erasure<T>(destroyed: bool, certificate: T) -> Option<T> {
+    if destroyed { Some(certificate) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> echoed@ =~= challenge@))]
+pub(super) fn lineage_challenge(echoed: &[u8], challenge: &[u8]) -> bool {
+    let same = echoed == challenge;
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(echoed@ =~= challenge@); } }
+    same
+}
