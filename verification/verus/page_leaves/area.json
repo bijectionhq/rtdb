@@ -19,6 +19,11 @@
     "proof::laws::a_padded_prefix_is_read": "verification/verus/page_leaves/laws.rs"
   },
   "controls": {
+    "block_starts_before_padding": {
+      "defect": "The first block starts at the unpadded prefix length.",
+      "mutate": [{"file": "verification/verus/page_leaves/laws.rs", "find": "prefix::block_end(length as u64, rows)", "replace": "prefix::block_end(written as u64, rows)"}],
+      "expect": [{"file": "verification/verus/page_leaves/laws.rs", "function": "a_padded_prefix_is_read", "category": "assertion failed"}]
+    },
     "a_page_of_the_list_without_a_leaf_passes": {
       "defect": "a list of leaves is accepted although a page has none",
       "mutate": [

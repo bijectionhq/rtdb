@@ -8,6 +8,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::iid_native::number_order": "rust/crates/format/src/iid_native.rs",
+    "proof::big_endian_128::append_byte": "rust/crates/scalar/src/big_endian_128.rs",
+    "proof::big_endian_128::append_word": "rust/crates/scalar/src/big_endian_128.rs",
+    "proof::big_endian_128::word": "rust/crates/scalar/src/big_endian_128.rs",
+    "proof::big_endian_128::read": "rust/crates/scalar/src/big_endian_128.rs",
     "proof::page_range::later_end": "rust/crates/query-scan/src/page_range.rs",
     "proof::page_range::earlier_end": "rust/crates/query-scan/src/page_range.rs",
     "proof::page_range::PageRange::confined": "rust/crates/query-scan/src/page_range.rs",
@@ -18,6 +23,51 @@
     "proof::page_range::pages_of_part": "rust/crates/query-scan/src/page_range.rs"
   },
   "controls": {
+    "first_lower_bound_suffices": {
+      "defect": "An ID at or above the first lower bound always clears the second.",
+      "mutate": [{"file": "rust/crates/query-scan/src/page_range.rs", "find": "(!lex::before(id, one) && !lex::before(id, other)),", "replace": "(!lex::before(id, one) && !lex::before(id, other)),\n        !lex::before(id, one) ==> !lex::before(id, other),"}],
+      "expect": [{"file": "rust/crates/query-scan/src/page_range.rs", "function": "later_end", "category": "postcondition not satisfied"}]
+    },
+    "first_upper_bound_suffices": {
+      "defect": "An ID at or below the first upper bound always clears the second.",
+      "mutate": [{"file": "rust/crates/query-scan/src/page_range.rs", "find": "(!lex::before(one, id) && !lex::before(other, id)),", "replace": "(!lex::before(one, id) && !lex::before(other, id)),\n        !lex::before(one, id) ==> !lex::before(other, id),"}],
+      "expect": [{"file": "rust/crates/query-scan/src/page_range.rs", "function": "earlier_end", "category": "postcondition not satisfied"}]
+    },
+    "matching_page_must_come_first": {
+      "defect": "A matching page must be the first page in the task.",
+      "mutate": [{"file": "rust/crates/query-scan/src/page_range.rs", "find": "ensures pages.filter(meets(ranges, part)).contains(pages[at]),", "replace": "ensures pages.filter(meets(ranges, part)).contains(pages[at]), pages[at] == pages[0],"}],
+      "expect": [{"file": "rust/crates/query-scan/src/page_range.rs", "function": "a_part_has_each_page_of_its_ids", "category": "postcondition not satisfied"}]
+    },
+    "equal_ids_precede": {
+      "defect": "The scan compares equal IDs as strictly ordered.",
+      "mutate": [{"file": "rust/crates/format/src/iid_native.rs", "find": "read(left) < read(right)", "replace": "read(left) <= read(right)"}],
+      "expect": [{"file": "rust/crates/format/src/iid_native.rs", "function": "before", "category": "postcondition not satisfied"}]
+    },
+    "last_byte_decides_order": {
+      "defect": "The final byte decides the order even when higher bytes differ.",
+      "mutate": [{"file": "rust/crates/format/src/iid_native.rs", "find": "ensures lex::before(a, b) == (number(a) < number(b)),", "replace": "ensures lex::before(a, b) == (number(a) < number(b)),\n        a.len() > 0 && a.last() < b.last() ==> lex::before(a, b),"}],
+      "expect": [{"file": "rust/crates/format/src/iid_native.rs", "function": "number_order", "category": "postcondition not satisfied"}]
+    },
+    "byte_drops_prefix": {
+      "defect": "Appending a byte discards all higher bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian_128.rs", "find": "256 * number(bytes.take(i)) + bytes[i] as int,", "replace": "256 * number(bytes.take(i)) + bytes[i] as int,\n        number(bytes.take(i + 1)) == bytes[i] as int,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian_128.rs", "function": "append_byte", "category": "postcondition not satisfied"}]
+    },
+    "word_has_no_low_byte": {
+      "defect": "Appending a four-byte word pads the last byte with zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian_128.rs", "find": "256int * bytes[i + 2] + bytes[i + 3],", "replace": "256int * bytes[i + 2] + bytes[i + 3],\n        number(bytes.take(i + 4)) == 256 * number(bytes.take(i + 3)),"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian_128.rs", "function": "append_word", "category": "postcondition not satisfied"}]
+    },
+    "swap_low_bytes": {
+      "defect": "A decoded word swaps the final two bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian_128.rs", "find": "+ c as u32) * 256 + d as u32", "replace": "+ d as u32) * 256 + c as u32"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian_128.rs", "function": "word", "category": "postcondition not satisfied"}]
+    },
+    "repeat_high_word": {
+      "defect": "The ID decoder reads the first word again in place of the last.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian_128.rs", "find": "let d = word(bytes[12], bytes[13], bytes[14], bytes[15]);", "replace": "let d = a;"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian_128.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
     "a_share_reads_past_its_end": {
       "defect": "A range confined to a share keeps its own upper end.",
       "mutate": [

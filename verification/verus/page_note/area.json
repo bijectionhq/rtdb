@@ -39,6 +39,96 @@
     "proof::laws::a_commit_that_the_judge_passes_changes_no_page": "verification/verus/page_note/laws.rs"
   },
   "controls": {
+    "singleton_idle": {
+      "defect": "A single range counts as no work.",
+      "mutate": [{"file": "rust/crates/query/src/sections/page_note_step.rs", "find": "    count != 0\n}", "replace": "    count > 1\n}"}],
+      "expect": [{"file": "rust/crates/query/src/sections/page_note_step.rs", "function": "has_work", "category": "postcondition not satisfied"}]
+    },
+    "empty_read_keeps_boundary": {
+      "defect": "An empty read retains a supplied stopping point.",
+      "mutate": [{"file": "rust/crates/query/src/sections/page_note_step.rs", "find": "if has_work(count) { first } else { None }", "replace": "first"}],
+      "expect": [{"file": "rust/crates/query/src/sections/page_note_step.rs", "function": "boundary", "category": "postcondition not satisfied"}]
+    },
+    "run_discards_stop": {
+      "defect": "An ordered run loses the first undelivered position.",
+      "mutate": [{"file": "rust/crates/query/src/sections/page_note_step.rs", "find": "    boundary(count, first)\n}", "replace": "    None\n}"}],
+      "expect": [{"file": "rust/crates/query/src/sections/page_note_step.rs", "function": "run_end", "category": "postcondition not satisfied"}]
+    },
+    "empty_read_is_single": {
+      "defect": "The single range path accepts an empty list.",
+      "mutate": [{"file": "rust/crates/query/src/sections/page_note_step.rs", "find": "    count == 1\n}", "replace": "    count <= 1\n}"}],
+      "expect": [{"file": "rust/crates/query/src/sections/page_note_step.rs", "function": "single", "category": "postcondition not satisfied"}]
+    },
+    "inverted_range_is_full": {
+      "defect": "The full coverage shortcut accepts inverted bounds.",
+      "mutate": [{"file": "rust/crates/query/src/sections/page_note_step.rs", "find": "    lo <= hi && hi <= limit\n}", "replace": "    hi <= limit\n}"}],
+      "expect": [{"file": "rust/crates/query/src/sections/page_note_step.rs", "function": "fully_covered", "category": "postcondition not satisfied"}]
+    },
+    "leaf_past_limit": {
+      "defect": "The last leaf ignores the page limit.",
+      "mutate": [{"file": "rust/crates/query/src/sections/page_note_step.rs", "find": "    if hi < limit { hi } else { limit }\n}", "replace": "    hi\n}"}],
+      "expect": [{"file": "rust/crates/query/src/sections/page_note_step.rs", "function": "last_leaf", "category": "postcondition not satisfied"}]
+    },
+    "intersection_keeps_original_end": {
+      "defect": "A partially covered range records leaves beyond the stop.",
+      "mutate": [{"file": "rust/crates/query/src/sections/page_note_step.rs", "find": "Some((lo, last))", "replace": "Some((lo, hi))"}],
+      "expect": [{"file": "rust/crates/query/src/sections/page_note_step.rs", "function": "intersection", "category": "postcondition not satisfied"}]
+    },
+    "prefix_excludes_extensions": {
+      "defect": "The prefix bound counts extensions as keys strictly below the prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "find": "== (extends(key, prefix) || lex::before(key, prefix)),", "replace": "== (extends(key, prefix) || lex::before(key, prefix)),\n        extends(key, prefix) ==> lex::before(key, prefix),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "function": "below_successor", "category": "postcondition not satisfied"}]
+    },
+    "successor_reuses_last_byte": {
+      "defect": "The successor leaves the last nonmaximal byte unchanged.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "find": "end.push(last + 1);", "replace": "end.push(last);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/bound.rs", "function": "successor", "category": "assertion failed"}]
+    },
+    "clipped_note_drops_ranges": {
+      "defect": "The page loses the intersecting ranges after clipping.",
+      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "proof! { assert(ranges@.take(next as int) =~= ranges@); }\n    out", "replace": "proof! { assert(ranges@.take(next as int) =~= ranges@); }\n    Vec::new()"}],
+      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "clipped", "category": "postcondition not satisfied"}]
+    },
+    "leaf_clip_keeps_original": {
+      "defect": "Spatial clipping returns every original leaf even outside the envelope.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/leaf_range.rs", "find": "proof! { assert(leaves@.take(next as int) =~= leaves@); }\n    kept", "replace": "proof! { assert(leaves@.take(next as int) =~= leaves@); }\n    leaves"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/leaf_range.rs", "function": "clip", "category": "postcondition not satisfied"}]
+    },
+    "empty_run_bound": {
+      "defect": "Copying a nonempty run bound loses its bytes.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/observed.rs", "find": "    copy\n}", "replace": "    Vec::new()\n}"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/observed.rs", "function": "copied", "category": "postcondition not satisfied"}]
+    },
+    "omit_first_run": {
+      "defect": "The footprint omits the first open run.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/observed.rs", "find": "if open { out.push(range); }", "replace": "if open && next > 0 { out.push(range); }"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/observed.rs", "function": "observed", "category": "assertion failed"}]
+    },
+    "wrong_side_of_stop": {
+      "defect": "The page clips on the opposite side of the stopping position.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/page.rs", "find": "clip(range, position_key(prefix, last.0), reverse, ties)", "replace": "clip(range, position_key(prefix, last.0), !reverse, ties)"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/page.rs", "function": "through", "category": "postcondition not satisfied"}]
+    },
+    "ignore_first_range": {
+      "defect": "The judge ignores keys held by the first range alone.",
+      "mutate": [{"file": "rust/crates/index-witness/src/cover.rs", "find": "    held\n}", "replace": "    held && started > 1\n}"}],
+      "expect": [{"file": "rust/crates/index-witness/src/cover.rs", "function": "contains", "category": "postcondition not satisfied"}]
+    },
+    "held_key_in_first_range": {
+      "defect": "A key held by any range must lie in the first range.",
+      "mutate": [{"file": "verification/verus/page_note/laws.rs", "find": "assert(crate::span::lies_in(ranges[j], key));", "replace": "assert(crate::span::lies_in(ranges[j], key));\n    assert(crate::span::lies_in(ranges[0], key));"}],
+      "expect": [{"file": "verification/verus/page_note/laws.rs", "function": "a_held_key_is_covered", "category": "assertion failed"}]
+    },
+    "unrelated_writes_forbidden": {
+      "defect": "A commit outside the judged ranges must leave even unobserved keys unchanged.",
+      "mutate": [{"file": "verification/verus/page_note/laws.rs", "find": "ensures page(recorded) == page(now),\n{\n    assert forall|item: Item|", "replace": "ensures page(recorded) == page(now), recorded(Item::Key(Seq::<u8>::empty())) == now(Item::Key(Seq::<u8>::empty())),\n{\n    assert forall|item: Item|"}],
+      "expect": [{"file": "verification/verus/page_note/laws.rs", "function": "a_commit_that_meets_no_judged_range_changes_no_page", "category": "postcondition not satisfied"}]
+    },
+    "passing_commit_is_empty": {
+      "defect": "The judge can pass only an empty commit.",
+      "mutate": [{"file": "verification/verus/page_note/laws.rs", "find": "ensures page(recorded) == page(now),\n{\n    let written =", "replace": "ensures page(recorded) == page(now), commit.len() == 0,\n{\n    let written ="}],
+      "expect": [{"file": "verification/verus/page_note/laws.rs", "function": "a_commit_that_the_judge_passes_changes_no_page", "category": "postcondition not satisfied"}]
+    },
     "only_the_empty_key_is_not_before_it": {
       "defect": "A key that does not lie before the empty key is empty.",
       "mutate": [{"file": "rust/crates/query/src/sections/page_note.rs", "find": "ensures !lex::before(key, Seq::<u8>::empty()),", "replace": "ensures !lex::before(key, Seq::<u8>::empty()), key.len() == 0,"}],
