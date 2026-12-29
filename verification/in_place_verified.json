@@ -22472,7 +22472,7 @@
       }
     },
     "rust/crates/reclaim-ledger": {
-      "source": "31f6e123a9ecfce06e76766792b7a6ba5be6ee6947585f38c627233b19b97fa9",
+      "source": "a2af3535db9615db7be5f20af430d6c45132d15132d25a9556141c1c1e582f1b",
       "functions": {
         "rust/crates/reclaim-ledger/src/collection/basis.rs": {
           "136": "rtdb_reclaim_ledger::collection::basis::TrimEvidence::checkpoint",
@@ -22620,6 +22620,12 @@
           "215": "rtdb_reclaim_ledger::collection::object_names::all_may_go",
           "241": "rtdb_reclaim_ledger::collection::object_names::reserve",
           "274": "rtdb_reclaim_ledger::collection::object_names::once_each"
+        },
+        "rust/crates/reclaim-ledger/src/collection/opening.rs": {
+          "88": "rtdb_reclaim_ledger::collection::opening::WriterRoots::opened",
+          "103": "rtdb_reclaim_ledger::collection::opening::WriterRoots::checkpoint",
+          "112": "rtdb_reclaim_ledger::collection::opening::WriterRoots::overtaken_by",
+          "122": "rtdb_reclaim_ledger::collection::opening::WriterRoots::withheld"
         },
         "rust/crates/reclaim-ledger/src/collection/parked/identity.rs": {
           "50": "rtdb_reclaim_ledger::collection::parked::identity::ParkedObject::written",

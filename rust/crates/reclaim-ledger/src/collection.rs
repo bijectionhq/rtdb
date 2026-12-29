@@ -68,6 +68,7 @@ mod drop_step;
 mod edit;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod opening;
 mod parked;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
