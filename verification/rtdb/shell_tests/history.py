@@ -3352,6 +3352,11 @@ class HistoryShellTests(ShellCase):
             ("floor-raise", "a projected time floor uses the first surviving version from History",
              "first_surviving_version_at_or_after(head, &self.buffers, time).await?",
              ("Some(batch_written_at(head, &self.buffers, time).await?)",)),
+            ("floor-raise", "a projected time floor uses the first surviving version from History",
+             "known_start(time.0)", ("known_start(i64::MIN)",)),
+            ("floor-raise", "a projected time floor uses the first surviving version from History",
+             "readable_position(first.map(|version| version.0), head.cut().basis.version().0)",
+             ("readable_position(None, head.cut().basis.version().0)", "readable_position(first.map(|version| version.0), 0)")),
             ("floor-raise", "the version that stood as the window opened joins the holds of every floor",
              "self.standing_at(opening).await?", ("None",)),
             ("floor-raise", "the version that stood as the window opened joins the holds of every floor",
@@ -3360,9 +3365,12 @@ class HistoryShellTests(ShellCase):
             ("floor-raise", "the version that stood as the window opened joins the holds of every floor",
              "need_births(recorded.map(|time| time.0), opening.0)", ("false",)),
             ("floor-raise", "the standing version is the one below the first commit after the opening moment",
-             "opening.0.saturating_add(1)", ("opening.0",)),
+             "opening_instant(opening.0)", ("opening.0",)),
             ("floor-raise", "the standing version is the one below the first commit after the opening moment",
-             "if !in_moment && head.meta", ("if head.meta",)),
+             "predecessor_candidate(next.0, recorded.map(|time| time.0), moment.0)",
+             ("predecessor_candidate(next.0, None, moment.0)",)),
+            ("floor-raise", "the standing version is the one below the first commit after the opening moment",
+             "Some(before) if head.meta.check_not_undone(before).is_ok()", ("Some(before)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

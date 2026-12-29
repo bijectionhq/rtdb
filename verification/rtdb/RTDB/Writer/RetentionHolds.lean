@@ -46,6 +46,37 @@ def fenced (fence : Nat) (raised : Option Nat) (expired : Bool) : Option Nat :=
 
 def searchOpening (floor opening : Int) : Prop := floor < opening
 
+def openingInstant (opening : Int) : Int :=
+  if opening = 9223372036854775807 then opening else opening + 1
+
+def tryPredecessor (next : Nat) (recorded : Option Int) (moment : Int) : Prop :=
+  0 < next ∧ recorded ≠ some moment
+
+def knownStart (time : Int) : Option Nat :=
+  if time = -9223372036854775808 then some 0 else none
+
+def readablePosition (first : Option Nat) (frontier : Nat) : Nat := first.getD frontier
+
+theorem the_first_instant_excludes_an_exact_predecessor (opening : Int) (next : Nat)
+    (room : opening < 9223372036854775807) :
+    opening < openingInstant opening ∧
+      ¬ tryPredecessor next (some (openingInstant opening)) (openingInstant opening) := by
+  constructor
+  · rw [openingInstant, ite_eq_right (ne_of_lt room)]
+    omega
+  · exact fun candidate => candidate.2 rfl
+
+theorem the_readable_start_stays_within_the_frontier (time : Int) (first : Option Nat) (frontier : Nat)
+    (found : ∀ version, first = some version → withinFrontier version frontier) :
+    withinFrontier ((knownStart time).getD (readablePosition first frontier)) frontier := by
+  by_cases unbounded : time = -9223372036854775808
+  · rw [knownStart, ite_eq_left unbounded]
+    exact Nat.zero_le frontier
+  · rw [knownStart, ite_eq_right unbounded]
+    cases first with
+    | none => exact Nat.le_refl frontier
+    | some version => exact found version rfl
+
 def held (floor opening : Int) (recorded : Option Int) : Prop :=
   ∃ time, recorded = some time ∧ floor ≤ time ∧ time < opening
 

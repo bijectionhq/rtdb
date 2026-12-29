@@ -36793,10 +36793,10 @@ rust/crates/writer-retention/src/retention.rs	held_lane	shell	joins holds with w
 rust/crates/writer-retention/src/retention.rs	held_position	shell	collects the version of the lane and of each live pin for kept_floor
 rust/crates/writer-retention/src/retention.rs	lane	shell	reads the recording time of a supplied version while preserving both kinds of absence
 rust/crates/writer-retention/src/retention.rs	project	shell	reads the holds and the first survivor, checks past_opening and within_frontier and reads the time requested by floor_time
-rust/crates/writer-retention/src/retention.rs	readable_from	shell	folds the window with the oldest pin and reads the first version past it; held_from decides for an undated lane
+rust/crates/writer-retention/src/retention.rs	readable_from	shell	folds the window with the oldest pin and held_from, then uses known_start or reads the first crossing for readable_position
 rust/crates/writer-retention/src/retention.rs	recorded_time	shell	passes the call on with its own arguments; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs)
-rust/crates/writer-retention/src/retention.rs	standing	shell	reads the versions around the moment; the restore record says which of them survived
-rust/crates/writer-retention/src/retention.rs	standing_at	shell	queries the first instant after the opening for search_opening and selects the version by holds_opening
+rust/crates/writer-retention/src/retention.rs	standing	shell	reads the first crossing and its time, uses predecessor_candidate only if the restore record accepts it, and otherwise asks History
+rust/crates/writer-retention/src/retention.rs	standing_at	shell	queries opening_instant when search_opening permits the lookup and returns the version selected by holds_opening
 rust/crates/writer-retention/src/retention.rs	still_applies	shell	Projects the history and holds into Frozen for same_log and holds_stand.
 rust/crates/writer-retention/src/standing/memory.rs	edit	shell	looks up the locked standing and dispatches decide_edit, advancing only an applied edit with next_revision
 rust/crates/writer-retention/src/standing/memory.rs	end	shell	updates the phase of a present record under the lock and advances it with next_revision

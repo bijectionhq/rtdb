@@ -54,6 +54,22 @@ theorem link_search_opening_spec (floor opening : Int) :
     search_opening_spec floor opening ↔ RetentionHolds.searchOpening floor opening := by
   simp [search_opening_spec, RetentionHolds.searchOpening]
 
+theorem link_opening_instant_spec (opening : Int) :
+    opening_instant_spec opening = RetentionHolds.openingInstant opening := by
+  simp [opening_instant_spec, RetentionHolds.openingInstant]
+
+theorem link_predecessor_candidate_spec (next : Nat) (recorded : Option Int) (moment : Int) :
+    predecessor_candidate_spec next recorded moment ↔ RetentionHolds.tryPredecessor next recorded moment := by
+  simp [predecessor_candidate_spec, RetentionHolds.tryPredecessor]
+
+theorem link_known_start_spec (time : Int) :
+    known_start_spec time = RetentionHolds.knownStart time := by
+  simp [known_start_spec, RetentionHolds.knownStart]
+
+theorem link_readable_position_spec (first : Option Nat) (frontier : Nat) :
+    readable_position_spec first frontier = RetentionHolds.readablePosition first frontier := by
+  cases first <;> rfl
+
 theorem link_opening_held (floor opening : Int) (recorded : Option Int) :
     opening_held floor opening recorded ↔ RetentionHolds.held floor opening recorded := by
   cases recorded <;> simp [opening_held, RetentionHolds.held]
@@ -71,6 +87,12 @@ theorem link_opening_held (floor opening : Int) (recorded : Option Int) :
 #print axioms link_fence_stands
 #print axioms link_fenced
 #print axioms link_search_opening_spec
+#print axioms link_opening_instant_spec
+#print axioms link_predecessor_candidate_spec
+#print axioms link_known_start_spec
+#print axioms link_readable_position_spec
+#print axioms RetentionHolds.the_first_instant_excludes_an_exact_predecessor
+#print axioms RetentionHolds.the_readable_start_stays_within_the_frontier
 #print axioms link_opening_held
 #print axioms RetentionHolds.unknown_time_protects_both
 #print axioms RetentionHolds.skip_births_requires_evidence

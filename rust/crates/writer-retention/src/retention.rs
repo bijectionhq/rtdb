@@ -11,7 +11,10 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::coord::{SuspensionFence, Version};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
-use crate::floor_step::{Frozen, holds_stand, fence_retired, fenced_lane, holds_opening, kept_floor, lowest_lane, need_births, past_opening, search_opening, window_lane};
+use crate::floor_step::{
+    Frozen, fence_retired, fenced_lane, holds_opening, holds_stand, kept_floor, known_start, lowest_lane,
+    need_births, opening_instant, past_opening, predecessor_candidate, readable_position, search_opening, window_lane,
+};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retention_w36_step;
 #[path = "retention_w46_step.rs"]
@@ -24,9 +27,9 @@ use retention_w36_step::{FloorTime, floor_time, held_from};
 pub async fn standing(head: &HeadState, buffers: &Arc<BufferPool>, moment: Timestamp) -> Result<(Version, Option<Timestamp>)> {
     let at = match first_surviving_version_at_or_after(head, buffers, moment).await? {
         Some(next) => {
-            let in_moment = surviving_data_time(head, buffers, next).await? == Some(moment);
-            match next.0.checked_sub(1) {
-                Some(before) if !in_moment && head.meta.check_not_undone(before).is_ok() => Version(before),
+            let recorded = surviving_data_time(head, buffers, next).await?;
+            match predecessor_candidate(next.0, recorded.map(|time| time.0), moment.0) {
+                Some(before) if head.meta.check_not_undone(before).is_ok() => Version(before),
                 // A commit in the moment itself stands there, and the versions right below a restore are undone.
                 _ => retention_version_at(head, buffers, moment).await?,
             }
@@ -111,7 +114,7 @@ impl RetentionSnapshot {
     async fn standing_at(&self, opening: Timestamp) -> Result<Option<Version>> {
         let floor = self.head.catalog().fold().read_floor();
         if !search_opening(floor.0, opening.0) { return Ok(None); }
-        let (at, recorded) = standing(&self.head, &self.buffers, Timestamp(opening.0.saturating_add(1))).await?;
+        let (at, recorded) = standing(&self.head, &self.buffers, Timestamp(opening_instant(opening.0))).await?;
         Ok(holds_opening(floor.0, opening.0, recorded.map(|time| time.0)).then_some(at))
     }
 
@@ -149,11 +152,9 @@ impl RetentionSnapshot {
         let mut history = head.catalog().fold().clone();
         history.fold_publish(through, window, oldest_pin);
         let time = history.read_floor();
-        let readable = if time == Timestamp::MIN { 0 } else {
-            first_surviving_version_at_or_after(head, &self.buffers, time).await?
-                .unwrap_or(head.cut().basis.version()).0
-        };
-        Ok(readable)
+        if let Some(start) = known_start(time.0) { return Ok(start); }
+        let first = first_surviving_version_at_or_after(head, &self.buffers, time).await?;
+        Ok(readable_position(first.map(|version| version.0), head.cut().basis.version().0))
     }
 
     /// `readable`, held down by the lane and each live pin, and never below the floor that the owner raised.

@@ -126,6 +126,26 @@ pub open spec fn search_opening_spec(floor: i64, opening: i64) -> bool {
     floor < opening
 }
 
+// lean-link: retention_holds = RTDB.Writer.RetentionHolds.openingInstant
+pub open spec fn opening_instant_spec(opening: i64) -> int {
+    if opening == i64::MAX { opening as int } else { opening as int + 1 }
+}
+
+// lean-link: retention_holds = RTDB.Writer.RetentionHolds.tryPredecessor
+pub open spec fn predecessor_candidate_spec(next: u64, recorded: Option<i64>, moment: i64) -> bool {
+    next > 0 && recorded != Some(moment)
+}
+
+// lean-link: retention_holds = RTDB.Writer.RetentionHolds.knownStart
+pub open spec fn known_start_spec(time: i64) -> Option<u64> {
+    if time == i64::MIN { Some(0) } else { None }
+}
+
+// lean-link: retention_holds = RTDB.Writer.RetentionHolds.readablePosition
+pub open spec fn readable_position_spec(first: Option<u64>, frontier: u64) -> u64 {
+    match first { Some(version) => version, None => frontier }
+}
+
 /// Whether the commit that stood as the window opened keeps the floor at its time: the window alone would pass it, and the
 /// `floor` in force has not.
 // lean-link: retention_holds = RTDB.Writer.RetentionHolds.held
@@ -160,6 +180,36 @@ pub fn window_lane(after: Option<u64>, standing: Option<u64>) -> Option<u64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == search_opening_spec(floor, opening)))]
 pub fn search_opening(floor: i64, opening: i64) -> bool {
     opening > floor
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out as int == opening_instant_spec(opening)))]
+pub fn opening_instant(opening: i64) -> i64 {
+    if opening == i64::MAX { opening } else { opening + 1 }
+}
+
+/// A commit exactly at the moment needs the time lookup, as does a predecessor undone by a restore.
+/// The caller checks the candidate against the restore record before using it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> predecessor_candidate_spec(next, recorded, moment),
+    out matches Some(before) ==> before as int + 1 == next,
+))]
+pub fn predecessor_candidate(next: u64, recorded: Option<i64>, moment: i64) -> Option<u64> {
+    if next == 0 { return None; }
+    if let Some(time) = recorded {
+        if time == moment { return None; }
+    }
+    Some(next - 1)
+}
+
+/// Only an unbounded window fixes the start without consulting the time index.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == known_start_spec(time)))]
+pub fn known_start(time: i64) -> Option<u64> {
+    if time > i64::MIN { None } else { Some(0) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == readable_position_spec(first, frontier)))]
+pub fn readable_position(first: Option<u64>, frontier: u64) -> u64 {
+    match first { Some(at) => at, None => frontier }
 }
 
 /// Whether a projected floor still holds. Later records only extend the time index that it was read from, but a changed hold,
@@ -289,6 +339,25 @@ pub fn held_time(readable: i64, lane: Option<i64>, pin: Option<i64>, recorded: O
         if at < floor { floor = at; }
     }
     floor
+}
+
+#[test]
+fn opening_uses_the_next_instant_and_never_skips_an_exact_commit() {
+    assert_eq!(opening_instant(-1), 0);
+    assert_eq!(opening_instant(i64::MAX), i64::MAX);
+    assert_eq!(predecessor_candidate(0, None, 5), None);
+    assert_eq!(predecessor_candidate(1, None, 5), Some(0));
+    assert_eq!(predecessor_candidate(7, Some(5), 5), None);
+    assert_eq!(predecessor_candidate(7, Some(6), 5), Some(6));
+}
+
+#[test]
+fn an_unbounded_window_starts_at_zero_and_a_missing_crossing_keeps_the_head() {
+    assert_eq!(known_start(i64::MIN), Some(0));
+    assert_eq!(known_start(i64::MIN + 1), None);
+    assert_eq!(readable_position(None, 11), 11);
+    assert_eq!(readable_position(Some(0), 11), 0);
+    assert_eq!(readable_position(Some(7), 11), 7);
 }
 
 #[test]

@@ -42,7 +42,11 @@
     "proof::memory_step::collection_stands": "rust/crates/writer-retention/src/standing/memory_step.rs",
     "proof::memory_step::restore_stands": "rust/crates/writer-retention/src/standing/memory_step.rs",
     "proof::memory_step::already_given_up": "rust/crates/writer-retention/src/standing/memory_step.rs",
-    "proof::floor_step::within_frontier": "rust/crates/writer-retention/src/retention/floor_step.rs"
+    "proof::floor_step::within_frontier": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "proof::floor_step::opening_instant": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "proof::floor_step::predecessor_candidate": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "proof::floor_step::known_start": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "proof::floor_step::readable_position": "rust/crates/writer-retention/src/retention/floor_step.rs"
   },
   "controls": {
     "an_undated_suspension_is_retired": {
@@ -510,6 +514,74 @@
         {
           "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "within_frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retention_opening_instant": {
+      "defect": "Queries the opening itself even when another instant exists.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "    if opening == i64::MAX { opening } else { opening + 1 }",
+          "replace": "    opening"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "function": "opening_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retention_predecessor_candidate": {
+      "defect": "Skips the commit exactly at the requested moment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "if time == moment { return None; }",
+          "replace": "if time != moment { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "function": "predecessor_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retention_known_start": {
+      "defect": "Loses version zero for an unbounded window.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "if time > i64::MIN { None } else { Some(0) }",
+          "replace": "if time > i64::MIN { None } else { Some(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "function": "known_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retention_readable_position": {
+      "defect": "Uses the head in place of a surviving crossing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "match first { Some(at) => at, None => frontier }",
+          "replace": "match first { Some(_) => frontier, None => frontier }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "function": "readable_position",
           "category": "postcondition not satisfied"
         }
       ]

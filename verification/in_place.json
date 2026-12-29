@@ -163713,6 +163713,10 @@
       "required": {
         "rtdb_writer_retention::parked_floor::parked_floor_step::admit_root": "rust/crates/writer-retention/src/parked_floor_step.rs",
         "rtdb_writer_retention::floor_step::within_frontier": "rust/crates/writer-retention/src/retention/floor_step.rs",
+        "rtdb_writer_retention::floor_step::opening_instant": "rust/crates/writer-retention/src/retention/floor_step.rs",
+        "rtdb_writer_retention::floor_step::predecessor_candidate": "rust/crates/writer-retention/src/retention/floor_step.rs",
+        "rtdb_writer_retention::floor_step::known_start": "rust/crates/writer-retention/src/retention/floor_step.rs",
+        "rtdb_writer_retention::floor_step::readable_position": "rust/crates/writer-retention/src/retention/floor_step.rs",
         "rtdb_writer_retention::parked_floor::parked_floor_step::cold_image": "rust/crates/writer-retention/src/parked_floor_step.rs",
         "rtdb_writer_retention::parked_floor::parked_floor_step::floor": "rust/crates/writer-retention/src/parked_floor_step.rs",
         "rtdb_writer_retention::parked_floor::parked_floor_step::live_floor": "rust/crates/writer-retention/src/parked_floor_step.rs",
@@ -163785,6 +163789,34 @@
           "find": "    frontier >= position",
           "replace": "    frontier > position",
           "defect": "Rejects a survivor exactly at the applied frontier."
+        },
+        "retention_opening_instant": {
+          "function": "rtdb_writer_retention::floor_step::opening_instant",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "    if opening == i64::MAX { opening } else { opening + 1 }",
+          "replace": "    opening",
+          "defect": "Queries the opening itself even when another instant exists."
+        },
+        "retention_predecessor_candidate": {
+          "function": "rtdb_writer_retention::floor_step::predecessor_candidate",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "if time == moment { return None; }",
+          "replace": "if time != moment { return None; }",
+          "defect": "Skips the commit exactly at the requested moment."
+        },
+        "retention_known_start": {
+          "function": "rtdb_writer_retention::floor_step::known_start",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "if time > i64::MIN { None } else { Some(0) }",
+          "replace": "if time > i64::MIN { None } else { Some(1) }",
+          "defect": "Loses version zero for an unbounded window."
+        },
+        "retention_readable_position": {
+          "function": "rtdb_writer_retention::floor_step::readable_position",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "match first { Some(at) => at, None => frontier }",
+          "replace": "match first { Some(_) => frontier, None => frontier }",
+          "defect": "Uses the head in place of a surviving crossing."
         },
         "w25_c15_parked_floor_cold_image": {
           "function": "rtdb_writer_retention::parked_floor::parked_floor_step::cold_image",

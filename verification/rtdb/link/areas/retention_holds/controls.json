@@ -75,5 +75,33 @@
     "find": "    position <= frontier",
     "replace": "    position < frontier",
     "theorem": "link_within_frontier_spec"
+  },
+  {
+    "name": "advance_past_the_last_instant",
+    "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "find": "if opening == i64::MAX { opening as int } else { opening as int + 1 }",
+    "replace": "opening as int + 1",
+    "theorem": "link_opening_instant_spec"
+  },
+  {
+    "name": "a_tied_commit_selects_the_predecessor",
+    "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "find": "next > 0 && recorded != Some(moment)",
+    "replace": "next > 0 && recorded == Some(moment)",
+    "theorem": "link_predecessor_candidate_spec"
+  },
+  {
+    "name": "an_unbounded_window_starts_at_one",
+    "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "find": "if time == i64::MIN { Some(0) } else { None }",
+    "replace": "if time == i64::MIN { Some(1) } else { None }",
+    "theorem": "link_known_start_spec"
+  },
+  {
+    "name": "a_missing_crossing_resets_the_head",
+    "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "find": "match first { Some(version) => version, None => frontier }",
+    "replace": "match first { Some(version) => version, None => 0 }",
+    "theorem": "link_readable_position_spec"
   }
 ]
