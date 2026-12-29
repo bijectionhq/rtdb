@@ -42,6 +42,101 @@
     "proof::laws::one_value_has_one_reduced_form": "verification/verus/decimal_order/laws.rs"
   },
   "controls": {
+    "zero_exponent_scales_up": {
+      "defect": "Treat the identity scale as a multiplier greater than one.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_order.rs", "find": "ensures ten_to(exponent) >= 1,", "replace": "ensures ten_to(exponent) > 1,"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_order.rs", "function": "ten_to_positive", "category": "postcondition not satisfied"}]
+    },
+    "negative_becomes_positive": {
+      "defect": "Rescaling a negative coefficient loses its sign.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_order.rs", "find": "value < 0 ==> value * factor < 0,", "replace": "value < 0 ==> value * factor > 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_order.rs", "function": "sign_kept", "category": "postcondition not satisfied"}]
+    },
+    "scale_factors_added": {
+      "defect": "Combine consecutive scale factors by addition.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_order.rs", "find": "ensures ten_to(a + b) == ten_to(a) * ten_to(b),", "replace": "ensures ten_to(a + b) == ten_to(a) + ten_to(b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_order.rs", "function": "ten_to_add", "category": "postcondition not satisfied"}]
+    },
+    "equal_exponents_strictly_ordered": {
+      "defect": "Require a strictly larger multiplier even when the scales coincide.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_order.rs", "find": "ensures ten_to(a) <= ten_to(b),", "replace": "ensures ten_to(a) < ten_to(b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_order.rs", "function": "ten_to_monotone", "category": "postcondition not satisfied"}]
+    },
+    "suffix_must_have_a_digit": {
+      "defect": "Require a nonempty suffix after consuming the last digit.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_order.rs", "find": "ensures all_digits(digits.drop_first()),", "replace": "ensures all_digits(digits.drop_first()) && digits.drop_first().len() > 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_order.rs", "function": "all_digits_rest", "category": "postcondition not satisfied"}]
+    },
+    "leading_one_excluded": {
+      "defect": "Exclude the exact lower bound represented by a one followed by zeros.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_order.rs", "find": "digits[0] != 48u8 ==> ten_to((digits.len() - 1) as nat) <= numeral_value(digits),", "replace": "digits[0] != 48u8 ==> ten_to((digits.len() - 1) as nat) < numeral_value(digits),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_order.rs", "function": "numeral_bounds", "category": "postcondition not satisfied"}]
+    },
+    "padding_counts_as_value": {
+      "defect": "Assign the number of padding digits as their numeric value.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_order.rs", "find": "ensures numeral_value(zeros(count)) == 0,", "replace": "ensures numeral_value(zeros(count)) == count as int,"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_order.rs", "function": "zeros_value", "category": "postcondition not satisfied"}]
+    },
+    "padding_adds_a_place": {
+      "defect": "Charge an extra factor of ten when appending zero digits.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_order.rs", "find": "ensures numeral_value(digits + zeros(count)) == numeral_value(digits) * ten_to(count),", "replace": "ensures numeral_value(digits + zeros(count)) == numeral_value(digits) * ten_to(count + 1),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_order.rs", "function": "padded_value", "category": "postcondition not satisfied"}]
+    },
+    "padding_appends_target_width": {
+      "defect": "Append the entire requested width instead of the missing digits.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_order.rs", "find": "padded(digits, length).len() == length,", "replace": "padded(digits, length).len() == digits.len() + length,"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_order.rs", "function": "padded_digits", "category": "postcondition not satisfied"}]
+    },
+    "reversed_digit_comparison": {
+      "defect": "Compare equal-width digit strings in the opposite operand order.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_order.rs", "find": "ensures by_value(numeral_value(left), numeral_value(right)) == digit_order(left, right),", "replace": "ensures by_value(numeral_value(left), numeral_value(right)) == digit_order(right, left),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_order.rs", "function": "digit_order_value", "category": "postcondition not satisfied"}]
+    },
+    "places_ignore_scale": {
+      "defect": "Compare the number of digits alone when the leading places differ.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_order.rs", "find": "== by_value(left.len() - left_scale, right.len() - right_scale),", "replace": "== by_value(left.len() as int, right.len() as int),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_order.rs", "function": "places_separate", "category": "postcondition not satisfied"}]
+    },
+    "tied_places_skip_padding": {
+      "defect": "Stop at the shorter numeral when leading places coincide, tying 1 with 1.1.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_order.rs", "find": "== digit_order(padded(left, length), padded(right, length)),", "replace": "== digit_order(left, right),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_order.rs", "function": "places_tie", "category": "postcondition not satisfied"}]
+    },
+    "negation_preserves_order": {
+      "defect": "Negating both coefficients leaves unequal decimals in their original order.",
+      "mutate": [{"file": "rust/crates/scalar/src/decimal_order.rs", "find": "== scalar_order::reverse_order(decimal_order(left, left_scale, right, right_scale)),", "replace": "== decimal_order(left, left_scale, right, right_scale),"}],
+      "expect": [{"file": "rust/crates/scalar/src/decimal_order.rs", "function": "decimal_order_negated", "category": "postcondition not satisfied"}]
+    },
+    "one_sided_factor": {
+      "defect": "Scale only the left coefficient while claiming to preserve order.",
+      "mutate": [{"file": "verification/verus/decimal_order/laws.rs", "find": "ensures by_value(left * factor, right * factor) == by_value(left, right),", "replace": "ensures by_value(left * factor, right) == by_value(left, right),"}],
+      "expect": [{"file": "verification/verus/decimal_order/laws.rs", "function": "a_factor_keeps_the_order", "category": "postcondition not satisfied"}]
+    },
+    "shared_scale_uses_left_distance_twice": {
+      "defect": "Rescale both coefficients by the distance from the left scale.",
+      "mutate": [{"file": "verification/verus/decimal_order/laws.rs", "find": "right * ten_to((scale - right_scale) as nat)),", "replace": "right * ten_to((scale - left_scale) as nat)),"}],
+      "expect": [{"file": "verification/verus/decimal_order/laws.rs", "function": "at_one_scale", "category": "postcondition not satisfied"}]
+    },
+    "swap_leaves_order_unchanged": {
+      "defect": "Exchange the operands without reversing the comparison.",
+      "mutate": [{"file": "verification/verus/decimal_order/laws.rs", "find": "== reverse_order(decimal_order(right, right_scale, left, left_scale)),", "replace": "== decimal_order(right, right_scale, left, left_scale),"}],
+      "expect": [{"file": "verification/verus/decimal_order/laws.rs", "function": "the_order_is_mirrored", "category": "postcondition not satisfied"}]
+    },
+    "one_tie_collapses_chain": {
+      "defect": "A tie on either adjacent pair forces both endpoints to tie.",
+      "mutate": [{"file": "verification/verus/decimal_order/laws.rs", "find": "== (decimal_order(a, a_scale, b, b_scale) == Order::Equal && decimal_order(b, b_scale, c, c_scale) == Order::Equal),", "replace": "== (decimal_order(a, a_scale, b, b_scale) == Order::Equal || decimal_order(b, b_scale, c, c_scale) == Order::Equal),"}],
+      "expect": [{"file": "verification/verus/decimal_order/laws.rs", "function": "the_order_is_transitive", "category": "postcondition not satisfied"}]
+    },
+    "wrong_coefficient_has_trailing_zero": {
+      "defect": "Require the shorter representation of a tie to be reducible.",
+      "mutate": [{"file": "verification/verus/decimal_order/laws.rs", "find": "ensures !reduced_form(left, left_scale),", "replace": "ensures !reduced_form(right, right_scale),"}],
+      "expect": [{"file": "verification/verus/decimal_order/laws.rs", "function": "more_places_end_in_a_zero", "category": "postcondition not satisfied"}]
+    },
+    "unreduced_right_is_unique": {
+      "defect": "Claim uniqueness even when the right coefficient retains trailing zeros.",
+      "mutate": [{"file": "verification/verus/decimal_order/laws.rs", "find": "        reduced_form(right, right_scale),\n        decimal_order(left, left_scale, right, right_scale) == Order::Equal,", "replace": "        decimal_order(left, left_scale, right, right_scale) == Order::Equal,"}],
+      "expect": [{"file": "verification/verus/decimal_order/laws.rs", "function": "one_value_has_one_reduced_form", "category": "postcondition not satisfied"}]
+    },
     "signs_reversed": {
       "defect": "Values of opposite signs order reversed.",
       "mutate": [
