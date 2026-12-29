@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_value;
+extern crate self as rtdb_scalar;
+extern crate self as rtdb_storage_encoding;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;

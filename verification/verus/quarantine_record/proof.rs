@@ -1,7 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_store;
-extern crate self as rtdb_value;
+extern crate self as rtdb_scalar;
 
 #[path = "../../../rust/crates/store/src/register/exchange.rs"]
 mod exchange;
