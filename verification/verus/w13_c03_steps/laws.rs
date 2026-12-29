@@ -30,15 +30,22 @@ proof fn admitted_total_is_exact(used: u64, extra: u64, limit: u64)
         pressure_step::capped_sum(used, extra) <= limit,
 {}
 
-proof fn whole_and_partial_are_disjoint(status: u16, has_range: bool, length: bool, chunked: bool)
-    requires
-        object_step::expected_status(status, false),
-        object_step::whole(has_range, object_step::named_end(length, chunked)),
-    ensures
-        !object_step::expected_status(status, true),
-        !has_range,
-        length || chunked,
-{}
+fn provider_page_respects_both_limits(requested: usize, maximum: usize, index: usize)
+    requires requested > 0, maximum > 0,
+{
+    let fits = object_step::requested_page_fits(requested, maximum);
+    let limit = if fits { requested } else { maximum };
+    let beyond = object_step::beyond_page(index, limit);
+    assert(!beyond <==> (index < requested && index < maximum));
+}
+
+fn repeated_child_is_never_counted_again(named: bool) {
+    let first = object_step::entry_kind(false, named);
+    let repeated = object_step::entry_kind(true, named);
+    assert((first is Child) <==> named);
+    assert((first is Unreadable) <==> !named);
+    assert(repeated is Duplicate);
+}
 
 proof fn next_guard_cannot_release_an_older_context(id: u64, next: u64, active: u64)
     requires io_region_step::successor(id) == Some(next), active <= id,

@@ -76,11 +76,42 @@
     "proof::laws::inherited_input_uses_file_frontier": "verification/verus/w13_c03_steps/laws.rs",
     "proof::laws::posting_keys_and_attachments_require_puts": "verification/verus/w13_c03_steps/laws.rs",
     "proof::laws::admitted_total_is_exact": "verification/verus/w13_c03_steps/laws.rs",
-    "proof::laws::whole_and_partial_are_disjoint": "verification/verus/w13_c03_steps/laws.rs",
+    "proof::laws::provider_page_respects_both_limits": "verification/verus/w13_c03_steps/laws.rs",
+    "proof::laws::repeated_child_is_never_counted_again": "verification/verus/w13_c03_steps/laws.rs",
     "proof::laws::next_guard_cannot_release_an_older_context": "verification/verus/w13_c03_steps/laws.rs",
     "proof::laws::boundary_insertions_preserve_shape": "verification/verus/w13_c03_steps/laws.rs"
   },
   "controls": {
+    "inherited_file_uses_admission": {
+      "defect": "An inherited file uses the local admission cut instead of its own frontier.",
+      "mutate": [{"file": "verification/verus/w13_c03_steps/laws.rs", "find": "cap(false, admission, frontier) == frontier", "replace": "cap(false, admission, frontier) == admission"}],
+      "expect": [{"file": "verification/verus/w13_c03_steps/laws.rs", "function": "inherited_input_uses_file_frontier", "category": "postcondition not satisfied"}]
+    },
+    "admission_requires_spare_capacity": {
+      "defect": "A charge that exactly fills the budget cannot be admitted.",
+      "mutate": [{"file": "verification/verus/w13_c03_steps/laws.rs", "find": "capped_sum(used, extra) <= limit", "replace": "capped_sum(used, extra) < limit"}],
+      "expect": [{"file": "verification/verus/w13_c03_steps/laws.rs", "function": "admitted_total_is_exact", "category": "postcondition not satisfied"}]
+    },
+    "provider_ignores_smaller_request": {
+      "defect": "The provider always applies its maximum even when the caller requested fewer entries.",
+      "mutate": [{"file": "verification/verus/w13_c03_steps/laws.rs", "find": "if fits { requested } else { maximum }", "replace": "maximum"}],
+      "expect": [{"file": "verification/verus/w13_c03_steps/laws.rs", "function": "provider_page_respects_both_limits", "category": "assertion failed"}]
+    },
+    "repeat_loses_duplicate_flag": {
+      "defect": "A repeated child is classified as a first observation.",
+      "mutate": [{"file": "verification/verus/w13_c03_steps/laws.rs", "find": "entry_kind(true, named)", "replace": "entry_kind(false, named)"}],
+      "expect": [{"file": "verification/verus/w13_c03_steps/laws.rs", "function": "repeated_child_is_never_counted_again", "category": "assertion failed"}]
+    },
+    "successor_releases_current_guard": {
+      "defect": "The next guard can release the context still owned by the current guard.",
+      "mutate": [{"file": "verification/verus/w13_c03_steps/laws.rs", "find": "!io_region_step::owns(active, next)", "replace": "active == id ==> io_region_step::owns(active, next)"}],
+      "expect": [{"file": "verification/verus/w13_c03_steps/laws.rs", "function": "next_guard_cannot_release_an_older_context", "category": "postcondition not satisfied"}]
+    },
+    "boundary_without_cell": {
+      "defect": "Inserting a boundary leaves the cell count unchanged.",
+      "mutate": [{"file": "verification/verus/w13_c03_steps/laws.rs", "find": "(cells as int + temporal_step::added(lower, upper)) as usize", "replace": "cells"}],
+      "expect": [{"file": "verification/verus/w13_c03_steps/laws.rs", "function": "boundary_insertions_preserve_shape", "category": "postcondition not satisfied"}]
+    },
     "w13_c03_publish_input_cap": {
       "defect": "Uses the child admission for an inherited file.",
       "mutate": [
