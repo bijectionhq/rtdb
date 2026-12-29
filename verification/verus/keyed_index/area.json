@@ -9,6 +9,42 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::keyed::oracle::prefix_rows": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_value": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_count": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_extent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_empty": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_lookup": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_presence": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_insert": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_remove": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_first": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_keys": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_edits": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_expected": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_restored": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::copy_prefix_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_above": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_eligible": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_resume": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_next": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_ceiling": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_exhausted": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_peer": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_read_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_write_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_take_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_enter_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_leave_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_fork_lookup": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_fork_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_saved_extent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_saved_empty": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_suffix_match": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_suffix_first": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_window": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_candidates": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_advance": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -689,6 +725,186 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "incorrect_prefix_rows": {
+      "defect": "Reads the first prefix for tag one.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_rows(rows: PrefixRows, tag: u32) -> Slots {\n    if tag == 0 { rows.0 } else if tag == 1 { rows.1 } else { (None, None, None) }\n}", "replace": "pub(super) fn prefix_rows(rows: PrefixRows, tag: u32) -> Slots {\n    if tag == 0 { rows.0 } else if tag == 1 { rows.0 } else { (None, None, None) }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rows", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_value": {
+      "defect": "Looks up the tag as the suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_value(rows: PrefixRows, key: PairKey) -> Option<u32> {\n    slot_value(prefix_rows(rows, key.0), key.1)\n}", "replace": "pub(super) fn prefix_value(rows: PrefixRows, key: PairKey) -> Option<u32> {\n    slot_value(prefix_rows(rows, key.0), key.0)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_value", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_edit": {
+      "defect": "Builds the edited second prefix from the first.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_edit(rows: PrefixRows, key: PairKey, value: Option<u32>) -> PrefixRows {\n    if key.0 == 0 {\n        (slot_edit(rows.0, key.1, value), rows.1)\n    } else if key.0 == 1 {\n        (rows.0, slot_edit(rows.1, key.1, value))\n    } else {\n        rows\n    }\n}", "replace": "pub(super) fn prefix_edit(rows: PrefixRows, key: PairKey, value: Option<u32>) -> PrefixRows {\n    if key.0 == 0 {\n        (slot_edit(rows.0, key.1, value), rows.1)\n    } else if key.0 == 1 {\n        (rows.0, slot_edit(rows.0, key.1, value))\n    } else {\n        rows\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_edit", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_count": {
+      "defect": "Counts the first prefix twice.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_count(rows: PrefixRows) -> usize {\n    slot_count(rows.0) + slot_count(rows.1)\n}", "replace": "pub(super) fn prefix_count(rows: PrefixRows) -> usize {\n    slot_count(rows.0) + slot_count(rows.0)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_count", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_extent": {
+      "defect": "Accepts a stale fourth size.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_extent(rows: PrefixRows, sizes: (usize, usize, usize, usize)) -> bool {\n    let count = prefix_count(rows);\n    sizes.0 == count && sizes.1 == count && sizes.2 == count && sizes.3 == count\n}", "replace": "pub(super) fn prefix_extent(rows: PrefixRows, sizes: (usize, usize, usize, usize)) -> bool {\n    let count = prefix_count(rows);\n    sizes.0 == count && sizes.1 == count && sizes.2 == count\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_extent", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_empty": {
+      "defect": "Ignores disagreement from the second emptiness check.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_empty(rows: PrefixRows, empty: (bool, bool)) -> bool {\n    let vacant = prefix_count(rows) == 0;\n    empty.0 == vacant && empty.1 == vacant\n}", "replace": "pub(super) fn prefix_empty(rows: PrefixRows, empty: (bool, bool)) -> bool {\n    let vacant = prefix_count(rows) == 0;\n    empty.0 == vacant\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_empty", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_lookup": {
+      "defect": "Accepts a mismatched borrowed lookup.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_lookup(expected: Option<u32>, tree: Option<u32>, shared: Option<u32>, borrowed: Option<u32>) -> bool {\n    tree == expected && shared == expected && borrowed == expected\n}", "replace": "pub(super) fn prefix_lookup(expected: Option<u32>, tree: Option<u32>, shared: Option<u32>, borrowed: Option<u32>) -> bool {\n    tree == expected && shared == expected\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_lookup", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_presence": {
+      "defect": "Ignores persistent membership.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_presence(expected: Option<u32>, owned: bool, borrowed: bool, persistent: bool) -> bool {\n    let present = expected.is_some();\n    owned == present && borrowed == present && persistent == present\n}", "replace": "pub(super) fn prefix_presence(expected: Option<u32>, owned: bool, borrowed: bool, persistent: bool) -> bool {\n    let present = expected.is_some();\n    owned == present && borrowed == present\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_presence", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_insert": {
+      "defect": "Accepts the wrong displaced value.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_insert(prior: Option<u32>, displaced: Option<u32>, tree: bool, shared: bool) -> bool {\n    displaced == prior && tree == prior.is_none() && shared == tree\n}", "replace": "pub(super) fn prefix_insert(prior: Option<u32>, displaced: Option<u32>, tree: bool, shared: bool) -> bool {\n    tree == prior.is_none() && shared == tree\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_insert", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_remove": {
+      "defect": "Ignores the second removed value.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_remove(prior: Option<u32>, taken: (Option<u32>, Option<u32>), tree: bool, shared: bool) -> bool {\n    taken.0 == prior && taken.1 == prior && tree == prior.is_some() && shared == tree\n}", "replace": "pub(super) fn prefix_remove(prior: Option<u32>, taken: (Option<u32>, Option<u32>), tree: bool, shared: bool) -> bool {\n    taken.0 == prior && tree == prior.is_some() && shared == tree\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_remove", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_hit": {
+      "defect": "Uses the payload as the suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_hit(tag: u32, hit: SlotHit) -> Option<(PairKey, u32)> {\n    match hit { Some((k, v)) => Some(((tag, k), v)), None => None }\n}", "replace": "pub(super) fn prefix_hit(tag: u32, hit: SlotHit) -> Option<(PairKey, u32)> {\n    match hit { Some((k, v)) => Some(((tag, v), v)), None => None }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_hit", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_first": {
+      "defect": "Labels a fallback hit with the first tag.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_first(rows: PrefixRows, after: u32, through: u32, odd: bool) -> Option<(PairKey, u32)> {\n    let left = eligible_slots(rows.0, Some(after), None, odd);\n    let right = eligible_slots(rows.1, None, Some(through), odd);\n    match first_slot(left.0, left.1, left.2) {\n        Some(hit) => prefix_hit(0, Some(hit)),\n        None => prefix_hit(1, first_slot(right.0, right.1, right.2)),\n    }\n}", "replace": "pub(super) fn prefix_first(rows: PrefixRows, after: u32, through: u32, odd: bool) -> Option<(PairKey, u32)> {\n    let left = eligible_slots(rows.0, Some(after), None, odd);\n    let right = eligible_slots(rows.1, None, Some(through), odd);\n    match first_slot(left.0, left.1, left.2) {\n        Some(hit) => prefix_hit(0, Some(hit)),\n        None => prefix_hit(0, first_slot(right.0, right.1, right.2)),\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_first", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_keys": {
+      "defect": "Repeats the middle key in place of the maximum suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_keys() -> [PairKey; 6] {\n    [(0, 0), (0, 1), (0, u32::MAX), (1, 0), (1, 1), (1, u32::MAX)]\n}", "replace": "pub(super) fn prefix_keys() -> [PairKey; 6] {\n    [(0, 0), (0, 1), (0, u32::MAX), (1, 0), (1, 1), (1, 1)]\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_keys", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_edits": {
+      "defect": "Always ends the edit sequence with deletion.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_edits(original: Option<u32>) -> [Option<u32>; 5] {\n    [Some(10), Some(11), None, None, original]\n}", "replace": "pub(super) fn prefix_edits(original: Option<u32>) -> [Option<u32>; 5] {\n    [Some(10), Some(11), None, None, None]\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_edits", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_expected": {
+      "defect": "Applies an edit across prefixes sharing a suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_expected(key: PairKey, made: Option<u32>, probe: PairKey, previous: Option<u32>) -> Option<u32> {\n    if probe == key { made } else { previous }\n}", "replace": "pub(super) fn prefix_expected(key: PairKey, made: Option<u32>, probe: PairKey, previous: Option<u32>) -> Option<u32> {\n    if probe.1 == key.1 { made } else { previous }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_expected", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_restored": {
+      "defect": "Checks restoration of only the first prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_restored(rows: PrefixRows, original: PrefixRows) -> bool {\n    rows == original\n}", "replace": "pub(super) fn prefix_restored(rows: PrefixRows, original: PrefixRows) -> bool {\n    rows.0 == original.0\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_restored", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_copy_prefix_hit": {
+      "defect": "Copies the suffix as the payload.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn copy_prefix_hit(hit: Option<(&PairKey, &u32)>) -> PrefixHit {\n    match hit { Some((key, value)) => Some((*key, *value)), None => None }\n}", "replace": "pub(super) fn copy_prefix_hit(hit: Option<(&PairKey, &u32)>) -> PrefixHit {\n    match hit { Some((key, value)) => Some((*key, key.1)), None => None }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "copy_prefix_hit", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_above": {
+      "defect": "Admits the resume key itself.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "fn prefix_above(key: PairKey, after: PairKey) -> bool {\n    key.0 > after.0 || (key.0 == after.0 && key.1 > after.1)\n}", "replace": "fn prefix_above(key: PairKey, after: PairKey) -> bool {\n    key.0 > after.0 || (key.0 == after.0 && key.1 >= after.1)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_above", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_eligible": {
+      "defect": "Drops the inclusive upper bound.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_eligible(key: PairKey, value: u32, after: PairKey, through: u32, odd: bool) -> bool {\n    prefix_above(key, after) && !prefix_above(key, (1, through)) && passes_filter(value, odd)\n}", "replace": "pub(super) fn prefix_eligible(key: PairKey, value: u32, after: PairKey, through: u32, odd: bool) -> bool {\n    prefix_above(key, after) && passes_filter(value, odd)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_eligible", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_resume": {
+      "defect": "Resets the resume key on a miss.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_resume(after: PairKey, hit: PrefixHit) -> PairKey {\n    match hit { Some((key, _)) => key, None => after }\n}", "replace": "pub(super) fn prefix_resume(after: PairKey, hit: PrefixHit) -> PairKey {\n    match hit { Some((key, _)) => key, None => (0, 0) }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_resume", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_next": {
+      "defect": "Restarts the second prefix before the resume cut.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_next(rows: PrefixRows, after: PairKey, through: u32, odd: bool) -> PrefixHit {\n    if after.0 == 0 {\n        prefix_first(rows, after.1, through, odd)\n    } else if after.0 == 1 {\n        let hits = eligible_slots(rows.1, Some(after.1), Some(through), odd);\n        prefix_hit(1, first_slot(hits.0, hits.1, hits.2))\n    } else {\n        None\n    }\n}", "replace": "pub(super) fn prefix_next(rows: PrefixRows, after: PairKey, through: u32, odd: bool) -> PrefixHit {\n    if after.0 == 0 {\n        prefix_first(rows, after.1, through, odd)\n    } else if after.0 == 1 {\n        let hits = eligible_slots(rows.1, None, Some(through), odd);\n        prefix_hit(1, first_slot(hits.0, hits.1, hits.2))\n    } else {\n        None\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_next", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_step": {
+      "defect": "Accepts an iterator result that disagrees with the lookup.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_step(after: PairKey, expected: PrefixHit, actual: PrefixHit, iterated: PrefixHit) -> bool {\n    actual == expected && actual == iterated && match actual {\n        Some((key, _)) => prefix_above(key, after),\n        None => true,\n    }\n}", "replace": "pub(super) fn prefix_step(after: PairKey, expected: PrefixHit, actual: PrefixHit, iterated: PrefixHit) -> bool {\n    actual == expected && match actual {\n        Some((key, _)) => prefix_above(key, after),\n        None => true,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_step", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_ceiling": {
+      "defect": "Ends a missed scan in the first prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_ceiling(through: u32, hit: PrefixHit) -> PairKey {\n    match hit { Some((key, _)) => key, None => (1, through) }\n}", "replace": "pub(super) fn prefix_ceiling(through: u32, hit: PrefixHit) -> PairKey {\n    match hit { Some((key, _)) => key, None => (0, through) }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_ceiling", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_exhausted": {
+      "defect": "Allows exhaustion with one row remaining.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_exhausted(next: PrefixHit, remaining: usize) -> bool {\n    next.is_none() && remaining == 0\n}", "replace": "pub(super) fn prefix_exhausted(next: PrefixHit, remaining: usize) -> bool {\n    next.is_none() && remaining <= 1\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_exhausted", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_peer": {
+      "defect": "Uses the tag as the sibling suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_peer(key: PairKey) -> PairKey {\n    (if key.0 == 0 { 1 } else { 0 }, key.1)\n}", "replace": "pub(super) fn prefix_peer(key: PairKey) -> PairKey {\n    (if key.0 == 0 { 1 } else { 0 }, key.0)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_peer", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_read_pair": {
+      "defect": "Reverses the two lookup results.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_read_pair<T, M: Tables<T, u32>>(map: &M, key: T, peer: T) -> (Option<u32>, Option<u32>) {\n    let first = match map.get(&key) { Some(v) => Some(*v), None => None };\n    let second = match map.get(&peer) { Some(v) => Some(*v), None => None };\n    (first, second)\n}", "replace": "pub(super) fn prefix_read_pair<T, M: Tables<T, u32>>(map: &M, key: T, peer: T) -> (Option<u32>, Option<u32>) {\n    let first = match map.get(&key) { Some(v) => Some(*v), None => None };\n    let second = match map.get(&peer) { Some(v) => Some(*v), None => None };\n    (second, first)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_read_pair", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_write_pair": {
+      "defect": "Reports the written value for the sibling.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_write_pair<T: Copy, M: Edited<T, u32>>(\n    map: &mut M, key: T, peer: T, value: u32,\n) -> (Option<u32>, Option<u32>) {\n    map.set(key, value);\n    prefix_read_pair(map, key, peer)\n}", "replace": "pub(super) fn prefix_write_pair<T: Copy, M: Edited<T, u32>>(\n    map: &mut M, key: T, peer: T, value: u32,\n) -> (Option<u32>, Option<u32>) {\n    map.set(key, value);\n    prefix_read_pair(map, key, key)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_write_pair", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_take_pair": {
+      "defect": "Reads the removed key for the retained value.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_take_pair<T, M: Rows<T, u32>>(map: &mut M, key: T, peer: T) -> (Option<u32>, Option<u32>) {\n    let taken = map.take(&key);\n    let retained = match map.get(&peer) { Some(v) => Some(*v), None => None };\n    (taken, retained)\n}", "replace": "pub(super) fn prefix_take_pair<T, M: Rows<T, u32>>(map: &mut M, key: T, peer: T) -> (Option<u32>, Option<u32>) {\n    let taken = map.take(&key);\n    let retained = match map.get(&key) { Some(v) => Some(*v), None => None };\n    (taken, retained)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_take_pair", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_enter_pair": {
+      "defect": "Reports the insertion flag as sibling membership.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_enter_pair<T, S: Members<T> + super::Asked<T>>(set: &mut S, key: T, peer: T) -> (bool, bool) {\n    let added = set.enter(key);\n    (added, set.holds(&peer))\n}", "replace": "pub(super) fn prefix_enter_pair<T, S: Members<T> + super::Asked<T>>(set: &mut S, key: T, peer: T) -> (bool, bool) {\n    let added = set.enter(key);\n    (added, added)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_enter_pair", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_leave_pair": {
+      "defect": "Checks the removed key for sibling membership.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_leave_pair<T, S: Members<T> + super::Asked<T>>(set: &mut S, key: T, peer: T) -> (bool, bool) {\n    let removed = set.leave(&key);\n    (removed, set.holds(&peer))\n}", "replace": "pub(super) fn prefix_leave_pair<T, S: Members<T> + super::Asked<T>>(set: &mut S, key: T, peer: T) -> (bool, bool) {\n    let removed = set.leave(&key);\n    (removed, set.holds(&key))\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_leave_pair", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_fork_lookup": {
+      "defect": "Reads the snapshot in place of the live map.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_fork_lookup<T, M: Tables<T, u32>>(\n    saved: &M, live: &M, key: T, previous: Option<u32>, expected: Option<u32>,\n) -> bool {\n    let prior = match saved.get(&key) { Some(v) => Some(*v), None => None };\n    let current = match live.get(&key) { Some(v) => Some(*v), None => None };\n    prior == previous && current == expected\n}", "replace": "pub(super) fn prefix_fork_lookup<T, M: Tables<T, u32>>(\n    saved: &M, live: &M, key: T, previous: Option<u32>, expected: Option<u32>,\n) -> bool {\n    let prior = match saved.get(&key) { Some(v) => Some(*v), None => None };\n    let current = match saved.get(&key) { Some(v) => Some(*v), None => None };\n    prior == previous && current == expected\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_fork_lookup", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_fork_member": {
+      "defect": "Requires live membership to match the snapshot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_fork_member(previous: Option<u32>, expected: Option<u32>, saved: bool, live: bool) -> bool {\n    saved == previous.is_some() && live == expected.is_some()\n}", "replace": "pub(super) fn prefix_fork_member(previous: Option<u32>, expected: Option<u32>, saved: bool, live: bool) -> bool {\n    saved == previous.is_some() && live == previous.is_some()\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_fork_member", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_saved_extent": {
+      "defect": "Accepts a stale snapshot group size.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_saved_extent(before: PrefixRows, map_size: usize, group_size: usize) -> bool {\n    map_size == prefix_count(before) && group_size == map_size\n}", "replace": "pub(super) fn prefix_saved_extent(before: PrefixRows, map_size: usize, group_size: usize) -> bool {\n    map_size == prefix_count(before)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_saved_extent", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_saved_empty": {
+      "defect": "Treats a singleton snapshot as empty.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_saved_empty<S: EmptyGroup<PairKey>>(before: PrefixRows, saved: &S) -> bool {\n    saved.is_none() == (prefix_count(before) == 0)\n}", "replace": "pub(super) fn prefix_saved_empty<S: EmptyGroup<PairKey>>(before: PrefixRows, saved: &S) -> bool {\n    saved.is_none() == (prefix_count(before) <= 1)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_saved_empty", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_suffix_match": {
+      "defect": "Filters by tag instead of suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_suffix_match(key: PairKey, value: u32, suffix: u32, odd: bool) -> bool {\n    key.1 == suffix && passes_filter(value, odd)\n}", "replace": "pub(super) fn prefix_suffix_match(key: PairKey, value: u32, suffix: u32, odd: bool) -> bool {\n    key.0 == suffix && passes_filter(value, odd)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_suffix_match", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_suffix_first": {
+      "defect": "Labels a first-prefix match with the second tag.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_suffix_first(suffix: u32, left: Option<u32>, right: Option<u32>, odd: bool) -> PrefixHit {\n    if let Some(v) = left {\n        if passes_filter(v, odd) { return Some(((0, suffix), v)); }\n    }\n    match right {\n        Some(v) => if passes_filter(v, odd) { Some(((1, suffix), v)) } else { None },\n        None => None,\n    }\n}", "replace": "pub(super) fn prefix_suffix_first(suffix: u32, left: Option<u32>, right: Option<u32>, odd: bool) -> PrefixHit {\n    if let Some(v) = left {\n        if passes_filter(v, odd) { return Some(((1, suffix), v)); }\n    }\n    match right {\n        Some(v) => if passes_filter(v, odd) { Some(((1, suffix), v)) } else { None },\n        None => None,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_suffix_first", "category": "postcondition not satisfied"}]
+    },
     "incorrect_prefix_window": {
       "defect": "Ends the interval in the starting prefix.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_window(after: u32, through: u32) -> (PairKey, PairKey) {\n    ((0, after), (1, through))\n}", "replace": "pub(super) fn prefix_window(after: u32, through: u32) -> (PairKey, PairKey) {\n    ((0, after), (0, through))\n}"}],
