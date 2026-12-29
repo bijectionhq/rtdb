@@ -84,6 +84,7 @@ pub open spec fn compared_bytes(a: Seq<u8>, b: Seq<u8>) -> Ordering {
 }
 
 /// The keyset's comparison of order values, folded with the production step.
+#[verifier::opaque]
 pub open spec fn folded(settled: Ordering, reverse: bool, a: Seq<Key>, b: Seq<Key>) -> Ordering
     decreases a.len(),
 {
@@ -99,6 +100,7 @@ proof fn a_decided_comparison_stays(settled: Ordering, reverse: bool, a: Seq<Key
     ensures folded(settled, reverse, a, b) == settled,
     decreases a.len(),
 {
+    reveal_with_fuel(folded, 1);
     if a.len() > 0 { a_decided_comparison_stays(settled, reverse, a.drop_first(), b.drop_first()); }
 }
 
@@ -109,6 +111,7 @@ proof fn the_first_difference_decides(reverse: bool, a: Seq<Key>, b: Seq<Key>)
         a != b ==> (folded(Ordering::Equal, reverse, a, b) == Ordering::Greater) == (tuple_before(a, b) == reverse),
     decreases a.len(),
 {
+    reveal_with_fuel(folded, 1);
     if a.len() == 0 {
         assert(a =~= b);
     } else {

@@ -157,6 +157,7 @@ pub open spec fn holds(reverse: bool, cursor: Cursor, at: Position) -> bool {
     }
 }
 
+#[verifier::opaque]
 pub open spec fn candidates_after(reverse: bool, candidates: Seq<Position>, cursor: Cursor) -> Seq<Position>
     decreases candidates.len(),
 {
@@ -168,6 +169,7 @@ pub open spec fn candidates_after(reverse: bool, candidates: Seq<Position>, curs
     }
 }
 
+#[verifier::opaque]
 pub open spec fn slices_after(reverse: bool, slices: Seq<Slice>, cursor: Cursor) -> Seq<Slice>
     decreases slices.len(),
 {
@@ -183,6 +185,7 @@ pub open spec fn tagged(at: Position, starts: Seq<int>) -> Seq<Slice> { Seq::new
 
 /// The rows of a read: each candidate hydrated in page order. `hydrate` is what a point read at the cut returns
 /// for a candidate, after visibility, expiry, masks and the row filter. It may be empty.
+#[verifier::opaque]
 pub open spec fn hydrated(candidates: Seq<Position>, hydrate: spec_fn(Position) -> Seq<int>) -> Seq<Slice>
     decreases candidates.len(),
 {
@@ -226,6 +229,7 @@ pub open spec fn separates(reverse: bool, whole: Seq<Slice>, k: int, from: Optio
 
 /// The rows of a chain of pages. Each stop is the number of rows its page delivers and the cursor it returns.
 /// The last page returns no cursor and delivers what remains.
+#[verifier::opaque]
 pub open spec fn pages(
     reverse: bool, candidates: Seq<Position>, hydrate: spec_fn(Position) -> Seq<int>, from: Option<Cursor>, stops: Seq<(int, Cursor)>,
 ) -> Seq<Slice>
@@ -239,6 +243,7 @@ pub open spec fn pages(
     }
 }
 
+#[verifier::opaque]
 pub open spec fn honest(reverse: bool, whole: Seq<Slice>, k: int, stops: Seq<(int, Cursor)>) -> bool
     decreases stops.len(),
 {
@@ -251,6 +256,7 @@ proof fn slices_after_joins(reverse: bool, a: Seq<Slice>, b: Seq<Slice>, cursor:
     ensures slices_after(reverse, a + b, cursor) == slices_after(reverse, a, cursor) + slices_after(reverse, b, cursor),
     decreases a.len(),
 {
+    reveal_with_fuel(slices_after, 1);
     let joined = slices_after(reverse, a, cursor) + slices_after(reverse, b, cursor);
     if a.len() == 0 {
         assert(a + b =~= b);
@@ -268,6 +274,7 @@ proof fn undelivered_slices_vanish(reverse: bool, slices: Seq<Slice>, cursor: Cu
     ensures slices_after(reverse, slices, cursor).len() == 0,
     decreases slices.len(),
 {
+    reveal_with_fuel(slices_after, 1);
     if slices.len() > 0 {
         assert(!delivers(reverse, cursor, slices[0]));
         assert forall|i: int| 0 <= i < slices.drop_first().len()
@@ -283,6 +290,7 @@ proof fn separation_skips(reverse: bool, slices: Seq<Slice>, k: int, cursor: Cur
     ensures slices_after(reverse, slices, cursor) == slices.skip(k),
     decreases slices.len(),
 {
+    reveal_with_fuel(slices_after, 1);
     if slices.len() == 0 {
         assert(slices_after(reverse, slices, cursor) =~= slices.skip(k));
     } else {
@@ -309,6 +317,7 @@ proof fn later_candidates_hydrate_later(
         ==> position_before(reverse, first, (#[trigger] hydrated(candidates, hydrate)[i]).0),
     decreases candidates.len(),
 {
+    reveal_with_fuel(hydrated, 1);
     if candidates.len() > 0 {
         let own = tagged(candidates[0], hydrate(candidates[0]));
         let rest = candidates.drop_first();
@@ -338,6 +347,7 @@ pub proof fn rows_have_one_order(reverse: bool, candidates: Seq<Position>, hydra
         hydrated(candidates, hydrate).no_duplicates(),
     decreases candidates.len(),
 {
+    reveal_with_fuel(hydrated, 1);
     let whole = hydrated(candidates, hydrate);
     if candidates.len() > 0 {
         let first = candidates[0];
@@ -382,6 +392,8 @@ pub proof fn clipped_hydration_keeps_every_later_row(
             == slices_after(reverse, hydrated(candidates, hydrate), cursor),
     decreases candidates.len(),
 {
+    reveal_with_fuel(candidates_after, 1);
+    reveal_with_fuel(hydrated, 1);
     if candidates.len() > 0 {
         let first = candidates[0];
         let own = tagged(first, hydrate(first));
@@ -424,6 +436,7 @@ pub proof fn last_candidate_separates(
         Some(Cursor::Candidate(candidates[m - 1]))),
     decreases m,
 {
+    reveal_with_fuel(hydrated, 1);
     let last = candidates[m - 1];
     let first = candidates[0];
     let own = tagged(first, hydrate(first));
@@ -488,6 +501,8 @@ pub proof fn every_chain_of_pages_is_one_read(
     ensures pages(reverse, candidates, hydrate, from, stops) == hydrated(candidates, hydrate).skip(k),
     decreases stops.len(),
 {
+    reveal_with_fuel(pages, 1);
+    reveal_with_fuel(honest, 1);
     let whole = hydrated(candidates, hydrate);
     a_page_and_its_continuation_are_one_read(reverse, candidates, hydrate, k, from);
     if stops.len() > 0 {
