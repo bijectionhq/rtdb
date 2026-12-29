@@ -141,6 +141,8 @@ class LogShellTests(ShellCase):
             ("a trim needs a complete archive through the published cut and a settled writer at the same root",
              "self.database.flush_read().require_settled_root(writer_epoch)?;\n        let PreparedTrim", "let PreparedTrim"),
             ("a park archives the settled prefix and reports missing packets before parking the stored cut",
+             "self.database.flush_writer().log_punctures(writer_epoch).await?;", "let _ = self.database.flush_writer().log_punctures(writer_epoch).await;"),
+            ("a park archives the settled prefix and reports missing packets before parking the stored cut",
              "self.archive_through(writer_epoch, end).await?;", ""),
             ("a park archives the settled prefix and reports missing packets before parking the stored cut",
              "feed.report_gap(at);", ""),

@@ -439,6 +439,11 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Punctures at the parked cut
+
+After `08cd3e45d5c`, `durable-writes`, `registered-retained-roots`, `restore-chain`, `seat-roll` and `terminal-successor` require `prepare_rest` to log punctures after coverage and before opening the checkpoint.
+The controls omit the call, change its writer epoch, ignore a failure or open the checkpoint first.
+
 ## Session send admission and receipt release
 
 After `8869137bc74`, `window-pending` follows the submission budget into `Budget::send_gate`.
